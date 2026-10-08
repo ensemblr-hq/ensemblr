@@ -1,5 +1,31 @@
 //! The one client both UIs use to talk to the daemon (ADR 0003).
 //!
-//! The Linux UI links this crate directly. The Mac app reaches it through
-//! `concierge-ffi`. Behaviour that is not presentation belongs in the daemon,
-//! not here and not in a UI (ADR 0002).
+//! The Linux UI and the `concierge` CLI link this crate directly. The Mac
+//! app reaches it through `concierge-ffi`. Behaviour that is not
+//! presentation belongs in the daemon, not here and not in a UI (ADR 0002).
+//!
+//! A [`Client`] holds one connection to the daemon and opens it again when
+//! it drops: the next call reconnects. A call already in flight when the
+//! connection drops fails with [`ClientError::Disconnected`] and isn't
+//! retried, because the daemon may have acted on it.
+//!
+//! [`Client::attach`] is how a view follows a Task: the history up to now,
+//! then a [`TaskSubscription`] with everything after, nothing twice and
+//! nothing missed. A subscription outlives a dropped connection: it reports
+//! [`TaskEvent::Disconnected`], then reconnects by itself and starts over
+//! with [`TaskEvent::Resubscribed`]. One whose reader falls 1024 updates
+//! behind is dropped and opened again the same way.
+
+mod client;
+mod connection;
+mod error;
+mod subscription;
+
+pub use client::Client;
+pub use concierge_protocol::{
+    Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
+    PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, Resolution, SocketPathError, TaskInfo,
+    TaskState, TaskStatus, TurnOutcome, Update, default_socket_path,
+};
+pub use error::ClientError;
+pub use subscription::{TaskEvent, TaskListEvent, TaskListSubscription, TaskSubscription};

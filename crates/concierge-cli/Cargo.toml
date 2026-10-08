@@ -1,0 +1,30 @@
+[package]
+name = "concierge-cli"
+description = "concierge: a terminal client of the Concierge daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "concierge"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+concierge-client.workspace = true
+concierge-core.workspace = true
+# Clears typed-ahead input before a permission question.
+rustix = { workspace = true, features = ["termios"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "signal", "time"] }
+
+[dev-dependencies]
+concierge-claude.workspace = true
+concierge-daemon.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["process", "rt-multi-thread"] }
+
+[lints]
+workspace = true

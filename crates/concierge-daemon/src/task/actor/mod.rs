@@ -1,0 +1,225 @@
+//! The actor behind one Task.
+//!
+//! [`Actor::run`] takes commands and what `claude` says, one at a time. The
+//! methods live by what they handle: `commands` answers clients, `session`
+//! starts and stops `claude`, `events` reads what it says, and `state`
+//! records it and tells subscribers.
+
+mod commands;
+mod events;
+mod session;
+mod state;
+
+use std::error::Error;
+use std::future::pending;
+use std::sync::Arc;
+
+use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
+use concierge_core::{ActionKind, Task};
+use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
+use tokio::sync::{mpsc, oneshot};
+
+use super::{Command, TaskHandle};
+use crate::connection::Subscriber;
+use crate::registry::Shared;
+
+/// Where a Task stands when its actor starts.
+#[derive(Debug)]
+pub(crate) struct Initial {
+    pub(crate) task: Task,
+    pub(crate) title: Option<String>,
+    pub(crate) archived: bool,
+    pub(crate) created: u64,
+    pub(crate) last_activity: u64,
+    /// The newest entry in its history.
+    pub(crate) last_entry: Option<EntryId>,
+    /// Whether its Claude Code session has had a message, so the next
+    /// `claude` resumes it instead of starting it.
+    pub(crate) resume: bool,
+}
+
+/// Starts the actor for a Task.
+pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
+    let (commands, received) = mpsc::unbounded_channel();
+    let actor = Actor {
+        shared,
+        task: initial.task,
+        title: initial.title,
+        archived: initial.archived,
+        created: initial.created,
+        last_activity: initial.last_activity,
+        last_entry: initial.last_entry,
+        resume: initial.resume,
+        status: TaskStatus::Idle,
+        session: Slot::Stopped,
+        queued: Vec::new(),
+        turn: Turn::default(),
+        partial: String::new(),
+        prompts: Vec::new(),
+        subscribers: Vec::new(),
+    };
+    tokio::spawn(actor.run(received));
+    TaskHandle { commands }
+}
+
+/// The Task's `claude`.
+#[derive(Debug)]
+enum Slot {
+    /// None runs.
+    Stopped,
+    /// One is starting; its session, or why it couldn't start, arrives here.
+    Starting(oneshot::Receiver<Result<CliSession, String>>),
+    /// One runs. Boxed: a session is large and a Task spends most of its
+    /// life without one.
+    Running(Box<CliSession>),
+}
+
+/// What the session has to say next.
+enum Signal {
+    Started(Result<CliSession, String>),
+    Event(Option<ClaudeEvent>),
+}
+
+/// The turn Claude is on, and the messages it hasn't taken yet.
+///
+/// Claude merges messages written while a turn runs into its next turn and
+/// answers them with one result, so results can't be counted against
+/// messages. Instead `claude` replays what it takes from stdin, and a
+/// replay acknowledges every message written before it.
+#[derive(Debug, Default)]
+struct Turn {
+    /// Messages written to `claude` that no replay has acknowledged yet.
+    waiting: u32,
+    /// Claude took a message, by its turn's `Init` or a replay, and the
+    /// turn's result hasn't arrived yet.
+    started: bool,
+    /// A client interrupted it, so its end is an interruption.
+    interrupting: bool,
+}
+
+impl Turn {
+    /// Whether Claude is working on a turn, or has messages to start one.
+    const fn is_running(&self) -> bool {
+        self.waiting > 0 || self.started
+    }
+}
+
+/// A permission request waiting for a client.
+#[derive(Debug)]
+struct Waiting {
+    id: PermissionRequestId,
+    /// What the call does, for when the Approval mode changes.
+    kind: ActionKind,
+    prompt: PermissionPrompt,
+}
+
+#[derive(Debug)]
+struct Actor {
+    shared: Arc<Shared>,
+    task: Task,
+    title: Option<String>,
+    archived: bool,
+    created: u64,
+    last_activity: u64,
+    last_entry: Option<EntryId>,
+    resume: bool,
+    status: TaskStatus,
+    session: Slot,
+    /// Messages for a `claude` that is still starting.
+    queued: Vec<String>,
+    turn: Turn,
+    /// The text of the answer being streamed.
+    partial: String,
+    prompts: Vec<Waiting>,
+    subscribers: Vec<Subscriber>,
+}
+impl Actor {
+    async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
+        loop {
+            tokio::select! {
+                command = commands.recv() => match command {
+                    Some(Command::Stop { reply }) => {
+                        self.stop_session().await;
+                        // The caller may have given up waiting.
+                        let _gone = reply.send(());
+                        return;
+                    }
+                    Some(command) => self.handle(command).await,
+                    None => break,
+                },
+                signal = next_signal(&mut self.session) => match signal {
+                    Signal::Started(started) => self.started(started).await,
+                    Signal::Event(Some(event)) => self.on_event(event).await,
+                    Signal::Event(None) => self.exited().await,
+                },
+            }
+        }
+        self.stop_session().await;
+    }
+
+    async fn handle(&mut self, command: Command) {
+        // A client that hung up before its answer doesn't need it.
+        match command {
+            Command::Send { text, reply } => {
+                let _gone = reply.send(self.send(text).await);
+            }
+            Command::Interrupt { reply } => {
+                let _gone = reply.send(self.interrupt().await);
+            }
+            Command::Answer {
+                request,
+                answer,
+                reply,
+            } => {
+                let _gone = reply.send(self.answer(&request, answer).await);
+            }
+            Command::SetApprovalMode { mode, reply } => {
+                let _gone = reply.send(self.set_approval_mode(mode).await);
+            }
+            Command::Archive { reply } => {
+                let _gone = reply.send(self.archive().await);
+            }
+            Command::Unarchive { reply } => {
+                let _gone = reply.send(self.unarchive().await);
+            }
+            Command::Subscribe { subscriber, reply } => {
+                self.subscribers.push(subscriber);
+                let _gone = reply.send(Ok(self.state()));
+            }
+            Command::Unsubscribe {
+                connection,
+                subscription,
+            } => self.unsubscribe(connection, subscription),
+            // `run` handles it before it gets here.
+            Command::Stop { reply } => {
+                let _gone = reply.send(());
+            }
+        }
+    }
+}
+
+/// What the session says next. Cancel safe, so the actor can wait on it
+/// beside its commands.
+async fn next_signal(slot: &mut Slot) -> Signal {
+    match slot {
+        Slot::Stopped => pending().await,
+        Slot::Starting(receiver) => Signal::Started(
+            receiver
+                .await
+                .unwrap_or_else(|_| Err("Claude's start was abandoned.".to_owned())),
+        ),
+        Slot::Running(session) => Signal::Event(session.next_event().await),
+    }
+}
+
+/// An error and its sources, one after the other.
+fn describe(error: &dyn Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}

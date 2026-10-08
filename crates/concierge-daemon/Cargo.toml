@@ -6,5 +6,35 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+concierge-claude.workspace = true
+concierge-core.workspace = true
+concierge-protocol.workspace = true
+concierge-store.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "fs",
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+tracing.workspace = true
+tracing-journald.workspace = true
+tracing-subscriber.workspace = true
+# v4 for Claude Code session ids, v7 for Task ids that sort by creation.
+uuid = { workspace = true, features = ["v4", "v7"] }
+
+[dev-dependencies]
+concierge-client.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true

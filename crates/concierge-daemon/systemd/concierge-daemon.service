@@ -1,0 +1,20 @@
+# The development unit for the daemon. `just daemon-start` installs it into
+# ~/.config/systemd/user with @daemon@ replaced by this checkout's debug
+# build. The packaged unit comes in phase 11.
+
+[Unit]
+Description=Concierge daemon (development build)
+
+[Service]
+Type=simple
+ExecStart=@daemon@
+# SIGTERM goes to the daemon alone, which stops every Task's claude itself;
+# whatever is left after TimeoutStopSec gets SIGKILL.
+KillMode=mixed
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=2
+Environment=CONCIERGE_LOG=info,concierge_daemon=debug
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,190 @@
+//! Recording what happens and telling subscribers.
+
+use std::mem;
+
+use concierge_protocol::{
+    Failure, FailureKind, PermissionPrompt, RequestId, Resolution, TaskInfo, TaskState, TaskStatus,
+    TurnOutcome, Update,
+};
+use concierge_store::{Event, TaskActivity, TaskEvent};
+
+use super::{Actor, describe};
+use crate::connection::ConnectionId;
+use crate::notify::Notice;
+use crate::task::record;
+
+impl Actor {
+    /// Appends `events` to the store and tells subscribers about them.
+    pub(super) async fn record(&mut self, events: Vec<Event>) -> Result<(), Failure> {
+        let recorded = self.shared.store.append(events).await.map_err(|error| {
+            Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't save to the history store: {}", describe(&error)),
+            )
+        })?;
+        let mut renamed = false;
+        for recorded in &recorded {
+            self.last_activity = recorded.at.wall_millis();
+            if let Event::Task(TaskEvent::Renamed { title, .. }) = &recorded.event {
+                self.title = Some(title.to_string());
+                renamed = true;
+            }
+            if let Some(entry) = record::entry(recorded) {
+                self.last_entry = Some(entry.id);
+                self.broadcast(&Update::Entry { entry });
+            }
+        }
+        if renamed {
+            self.changed();
+        } else {
+            self.shared.publish(&self.info());
+        }
+        Ok(())
+    }
+
+    /// Records what Claude did. A store that fails is logged; the Task goes
+    /// on.
+    pub(super) async fn record_activities(&mut self, activities: Vec<TaskActivity>) {
+        if activities.is_empty() {
+            return;
+        }
+        let events = activities.into_iter().map(Event::from).collect();
+        if let Err(failure) = self.record(events).await {
+            tracing::error!(task = %self.task.id(), %failure, "Claude's activity wasn't saved");
+        }
+    }
+
+    /// Tells subscribers a turn ended. The caller settles the status.
+    pub(super) fn finish_turn(&mut self, outcome: TurnOutcome) {
+        self.partial.clear();
+        self.broadcast(&Update::TurnFinished { outcome });
+    }
+
+    /// Whether Claude has a turn to work on: one it's on, an answer it
+    /// owes, or a message waiting for it to start.
+    pub(super) fn is_working(&self) -> bool {
+        self.turn.is_running() || !self.queued.is_empty()
+    }
+
+    /// Sets the status from what goes on: a request waiting for a client,
+    /// a turn, or nothing.
+    pub(super) fn settle_status(&mut self) {
+        let status = if !self.prompts.is_empty() {
+            TaskStatus::AwaitingApproval
+        } else if self.is_working() {
+            TaskStatus::Working
+        } else {
+            TaskStatus::Idle
+        };
+        self.set_status(status);
+    }
+
+    pub(super) fn resolved(&mut self, request: String, resolution: Resolution) {
+        self.broadcast(&Update::PermissionResolved {
+            request,
+            resolution,
+        });
+        if self.prompts.is_empty() && matches!(self.status, TaskStatus::AwaitingApproval) {
+            self.settle_status();
+        }
+    }
+
+    /// Withdraws every waiting request. The caller settles the status.
+    pub(super) fn withdraw_prompts(&mut self) {
+        for waiting in mem::take(&mut self.prompts) {
+            self.broadcast(&Update::PermissionResolved {
+                request: waiting.prompt.request,
+                resolution: Resolution::Withdrawn,
+            });
+        }
+    }
+
+    pub(super) fn set_status(&mut self, status: TaskStatus) {
+        if self.status == status {
+            return;
+        }
+        self.status = status.clone();
+        self.broadcast(&Update::Status { status });
+        self.shared.publish(&self.info());
+    }
+
+    /// The title, Approval mode or archive state changed.
+    pub(super) fn changed(&mut self) {
+        let task = self.info();
+        self.broadcast(&Update::TaskChanged { task: task.clone() });
+        self.shared.publish(&task);
+    }
+
+    pub(super) fn broadcast(&mut self, update: &Update) {
+        let watched = !self.subscribers.is_empty();
+        self.subscribers
+            .retain(|subscriber| subscriber.send(update.clone()));
+        if watched {
+            self.unwatched();
+        }
+    }
+
+    pub(super) fn unsubscribe(&mut self, connection: ConnectionId, subscription: RequestId) {
+        let watched = !self.subscribers.is_empty();
+        self.subscribers
+            .retain(|subscriber| !subscriber.is(connection, subscription));
+        if watched {
+            self.unwatched();
+        }
+    }
+
+    /// Raises a notification for the oldest waiting request if the last
+    /// subscriber just left: nobody else would see it.
+    fn unwatched(&self) {
+        if self.subscribers.is_empty()
+            && let Some(oldest) = self.prompts.first()
+        {
+            self.notify(&oldest.prompt);
+        }
+    }
+
+    /// Tells the user `prompt` waits, unless the daemon is stopping and
+    /// it's about to be withdrawn.
+    pub(super) fn notify(&self, prompt: &PermissionPrompt) {
+        if self.shared.is_stopping() {
+            return;
+        }
+        self.shared.notifier.permission_needed(Notice {
+            task: self.task.id(),
+            title: self.title.clone(),
+            action: record::prompt_summary(prompt),
+        });
+    }
+
+    pub(super) fn has_subscribers(&mut self) -> bool {
+        self.subscribers
+            .retain(|subscriber| !subscriber.is_closed());
+        !self.subscribers.is_empty()
+    }
+
+    pub(super) fn info(&self) -> TaskInfo {
+        TaskInfo {
+            id: self.task.id(),
+            title: self.title.clone(),
+            archived: self.archived,
+            access: self.task.access().level(),
+            approval_mode: self.task.approval_mode(),
+            status: self.status.clone(),
+            created: self.created,
+            last_activity: self.last_activity,
+        }
+    }
+
+    pub(super) fn state(&self) -> TaskState {
+        TaskState {
+            task: self.info(),
+            last_entry: self.last_entry,
+            partial: (!self.partial.is_empty()).then(|| self.partial.clone()),
+            prompts: self
+                .prompts
+                .iter()
+                .map(|waiting| waiting.prompt.clone())
+                .collect(),
+        }
+    }
+}

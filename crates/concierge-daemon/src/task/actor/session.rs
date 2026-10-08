@@ -1,0 +1,269 @@
+//! Starting and stopping the Task's `claude`.
+
+use std::mem;
+use std::time::Duration;
+
+use concierge_claude::{
+    Backend, CliBackend, CliSession, Event as ClaudeEvent, Exit, PermissionMode, Session,
+    SessionStart, SpawnSettings, StartError,
+};
+use concierge_core::WorkingDirectory;
+use concierge_protocol::{TaskStatus, TurnOutcome};
+use tokio::sync::oneshot;
+use tokio::time::{Instant, timeout, timeout_at};
+
+use super::{Actor, Slot, Turn, describe};
+use crate::task::record;
+
+/// How long a turn gets to take an interrupt, and then to end, before its
+/// `claude` is stopped anyway.
+pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
+
+impl Actor {
+    /// Starts `claude` in the background; [`Actor::started`] takes it from
+    /// there.
+    pub(super) fn start_session(&mut self) {
+        let Some(backend) = self.shared.backend.clone() else {
+            self.start_failed(
+                "Couldn't find Claude Code. Install it, then restart the Concierge daemon."
+                    .to_owned(),
+            );
+            return;
+        };
+        let settings = match self.spawn_settings() {
+            Ok(settings) => settings,
+            Err(message) => {
+                self.start_failed(message);
+                return;
+            }
+        };
+        let session = self.task.claude_session();
+        let (start, fallback) = if self.resume {
+            (SessionStart::Resume(session), SessionStart::New(session))
+        } else {
+            (SessionStart::New(session), SessionStart::Resume(session))
+        };
+        let (sender, receiver) = oneshot::channel();
+        tokio::spawn(async move {
+            let started = start_claude(&backend, &settings, start, fallback).await;
+            // If the actor stopped waiting, dropping the session ends it.
+            let _gone = sender.send(started);
+        });
+        self.session = Slot::Starting(receiver);
+    }
+
+    pub(super) fn spawn_settings(&self) -> Result<SpawnSettings, String> {
+        let directory = match self.task.working_directory() {
+            WorkingDirectory::Home => self.shared.home.clone(),
+            WorkingDirectory::Scratch | WorkingDirectory::Project(_) => {
+                return Err(
+                    "This Task needs a Scratch or a Project directory, which this daemon \
+                     doesn't make yet."
+                        .to_owned(),
+                );
+            }
+        };
+        Ok(SpawnSettings {
+            // The daemon decides every permission request by the Approval
+            // mode, so `claude` asks about everything the user's own rules
+            // don't settle, whatever mode their settings pick.
+            permission_mode: Some(PermissionMode::Default),
+            ..SpawnSettings::new(directory)
+        })
+    }
+
+    pub(super) async fn started(&mut self, started: Result<CliSession, String>) {
+        match started {
+            Ok(session) => {
+                tracing::info!(task = %self.task.id(), "claude started");
+                self.session = Slot::Running(Box::new(session));
+                for text in mem::take(&mut self.queued) {
+                    self.write_message(&text).await;
+                }
+                self.settle_status();
+            }
+            Err(message) => {
+                self.session = Slot::Stopped;
+                self.start_failed(message);
+            }
+        }
+    }
+
+    pub(super) fn start_failed(&mut self, message: String) {
+        tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
+        let working = self.is_working();
+        self.queued.clear();
+        self.turn = Turn::default();
+        if working {
+            self.finish_turn(TurnOutcome::Failed {
+                message: message.clone(),
+            });
+        }
+        self.set_status(TaskStatus::Failed { message });
+    }
+
+    /// Writes a message to the running `claude`. It counts as waiting for
+    /// Claude to take it even if the write fails: the exit that follows
+    /// fails it.
+    pub(super) async fn write_message(&mut self, text: &str) {
+        let Slot::Running(session) = &mut self.session else {
+            return;
+        };
+        self.turn.waiting = self.turn.waiting.saturating_add(1);
+        match session.send_user_message(text).await {
+            Ok(()) => self.resume = true,
+            // The process is gone; its exit arrives as the end of its
+            // events and fails the Task there.
+            Err(error) => {
+                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't send a message to claude");
+            }
+        }
+    }
+
+    /// `claude` ended without being asked to.
+    pub(super) async fn exited(&mut self) {
+        let session = match mem::replace(&mut self.session, Slot::Stopped) {
+            Slot::Running(session) => *session,
+            other => {
+                self.session = other;
+                return;
+            }
+        };
+        let message = match session.stop().await {
+            Ok(exit) => describe_exit(&exit),
+            Err(error) => format!("Claude stopped unexpectedly: {}", describe(&error)),
+        };
+        tracing::warn!(task = %self.task.id(), %message, "claude exited");
+        self.withdraw_prompts();
+        if self.turn.is_running() {
+            self.finish_turn(TurnOutcome::Failed {
+                message: message.clone(),
+            });
+        }
+        self.turn = Turn::default();
+        self.set_status(TaskStatus::Failed { message });
+    }
+
+    /// `claude` ended and its events haven't all been read: they're read
+    /// now, for at most [`WIND_DOWN`], then the exit fails the Task.
+    pub(super) async fn drain_exited(&mut self) {
+        let deadline = Instant::now() + WIND_DOWN;
+        loop {
+            let Slot::Running(session) = &mut self.session else {
+                return;
+            };
+            match timeout_at(deadline, session.next_event()).await {
+                Ok(Some(event)) => self.on_event(event).await,
+                Ok(None) => break,
+                Err(_) => {
+                    tracing::info!(task = %self.task.id(), "claude's last events didn't end in time");
+                    break;
+                }
+            }
+        }
+        self.exited().await;
+    }
+
+    /// Stops `claude` because the Task was archived or the daemon stops.
+    /// A turn in progress is interrupted first, and what Claude says until
+    /// it ends is recorded like anything else.
+    pub(super) async fn stop_session(&mut self) {
+        if self.turn.is_running() {
+            self.wind_down().await;
+        }
+        match mem::replace(&mut self.session, Slot::Stopped) {
+            Slot::Running(session) => {
+                if let Err(error) = (*session).stop().await {
+                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
+                }
+            }
+            // Dropping the receiver ends the session once it starts.
+            Slot::Starting(_) | Slot::Stopped => {}
+        }
+        let working = self.is_working();
+        self.queued.clear();
+        self.turn = Turn::default();
+        self.withdraw_prompts();
+        if working {
+            self.finish_turn(TurnOutcome::Interrupted);
+        }
+        self.settle_status();
+    }
+
+    /// Interrupts the running turn and follows `claude` until the turn
+    /// ends, each step for at most [`WIND_DOWN`].
+    async fn wind_down(&mut self) {
+        let Slot::Running(session) = &mut self.session else {
+            return;
+        };
+        self.turn.interrupting = true;
+        // A `claude` that doesn't take the interrupt won't end the turn
+        // either; it's stopped straight away.
+        match timeout(WIND_DOWN, session.interrupt()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't interrupt claude before stopping it");
+                return;
+            }
+            Err(_) => {
+                tracing::info!(task = %self.task.id(), "claude didn't take the interrupt in time");
+                return;
+            }
+        }
+        let deadline = Instant::now() + WIND_DOWN;
+        loop {
+            let Slot::Running(session) = &mut self.session else {
+                return;
+            };
+            let Ok(Some(event)) = timeout_at(deadline, session.next_event()).await else {
+                return;
+            };
+            // Nobody gets asked about a tool on the way out.
+            if matches!(event, ClaudeEvent::PermissionRequest(_)) {
+                continue;
+            }
+            let ends_turn = matches!(event, ClaudeEvent::Result(_));
+            self.on_event(event).await;
+            if ends_turn {
+                return;
+            }
+        }
+    }
+}
+
+/// Starts `claude` as `start`, and as `fallback` if that exits straight
+/// away: a session the daemon thought was new can already exist, and one
+/// it thought existed can be gone, for example when `claude` died before
+/// it wrote anything down.
+async fn start_claude(
+    backend: &CliBackend,
+    settings: &SpawnSettings,
+    start: SessionStart,
+    fallback: SessionStart,
+) -> Result<CliSession, String> {
+    match backend.start(settings, start).await {
+        Ok(session) => Ok(session),
+        Err(error @ StartError::Exited { .. }) => {
+            let first = describe(&error);
+            tracing::info!(error = %first, ?fallback, "claude exited while starting; trying the other way");
+            backend.start(settings, fallback).await.map_err(|error| {
+                format!(
+                    "{first}. Starting it the other way failed too: {}",
+                    describe(&error)
+                )
+            })
+        }
+        Err(error) => Err(describe(&error)),
+    }
+}
+
+fn describe_exit(exit: &Exit) -> String {
+    let how = exit.code.map_or_else(
+        || "Claude was stopped by a signal".to_owned(),
+        |code| format!("Claude exited with code {code}"),
+    );
+    match exit.stderr.trim().lines().last() {
+        Some(line) => format!("{how}: {}", record::sanitize(line)),
+        None => format!("{how}."),
+    }
+}

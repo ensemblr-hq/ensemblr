@@ -4,3 +4,35 @@
 //! Internal: only `concierge-daemon` and `concierge-client` depend on this
 //! crate. A UI never speaks the protocol itself; it goes through
 //! `concierge-client`, so the protocol has one implementation per side.
+//!
+//! ADR 0012 sets the encoding: each message is one frame, a 4-byte
+//! big-endian length followed by that many bytes of JSON ([`frame`]).
+//!
+//! - A connection opens with the [`handshake`]: the client says which
+//!   [`PROTOCOL_VERSION`] it speaks and the daemon accepts or rejects it.
+//!   Those two messages never change shape, so a client and a daemon of
+//!   different versions always get as far as a clear error.
+//! - After that the client sends [`ClientFrame`]s, each a [`Request`] with
+//!   an id, and the daemon answers each with a [`ServerFrame::Response`]
+//!   under the same id.
+//! - [`Request::SubscribeTask`] and [`Request::SubscribeTaskList`] open
+//!   subscriptions. The daemon pushes [`ServerFrame::Update`]s for them,
+//!   tagged with the id of the request that opened them, until the client
+//!   sends [`Request::Unsubscribe`] or disconnects.
+
+pub mod frame;
+pub mod handshake;
+mod message;
+mod socket;
+mod task;
+mod wire;
+
+pub use handshake::PROTOCOL_VERSION;
+pub use message::{
+    ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame, Update,
+};
+pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
+pub use task::{
+    Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionAnswer,
+    PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+};

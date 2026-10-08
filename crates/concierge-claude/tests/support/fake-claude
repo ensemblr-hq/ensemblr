@@ -16,6 +16,10 @@
 # After the last step it reads stdin until it closes, like an idle claude,
 # then exits 0. A session run writes its arguments to FAKE_CLAUDE_ARGS, one
 # per line, and appends every line it reads to FAKE_CLAUDE_STDIN.
+#
+# With FAKE_CLAUDE_REPLAY=1 it echoes every user message it reads, the way
+# --replay-user-messages makes Claude Code do: a `user` line with
+# "isReplay": true and the message it read, written as soon as it reads it.
 
 set -u
 
@@ -53,6 +57,20 @@ read_line() {
 		printf '%s\n' "$line" >>"$FAKE_CLAUDE_STDIN"
 	fi
 	request_id=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+	if [ "${FAKE_CLAUDE_REPLAY:-0}" = 1 ]; then
+		replay
+	fi
+}
+
+# Echoes the line just read if it is a user message. Inside its text a quote
+# is escaped, so `"message":` and `,"parent_tool_use_id"` only match keys.
+replay() {
+	case "$line" in
+	*'"type":"user"'*)
+		printf '%s\n' "$line" | sed -n \
+			"s/.*\"message\":\\(.*\\),\"parent_tool_use_id\".*/{\"type\":\"user\",\"isReplay\":true,\"message\":\\1,\"parent_tool_use_id\":null,\"session_id\":\"$session_id\"}/p"
+		;;
+	esac
 }
 
 while IFS= read -r step <&3; do

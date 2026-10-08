@@ -1,0 +1,446 @@
+//! One client's connection: the handshake, its requests and the updates
+//! its subscriptions push.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::{Future, ready};
+use std::mem;
+use std::pin::{Pin, pin};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use concierge_core::TaskId;
+use concierge_protocol::frame::{FrameError, read_message, write_message};
+use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
+use concierge_protocol::{
+    ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
+    ServerFrame, Update,
+};
+use tokio::net::UnixStream;
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::sync::{Notify, mpsc, watch};
+use tokio::task::JoinSet;
+use tokio::time::timeout;
+
+use crate::registry::Registry;
+use crate::task::{Pending, TaskHandle};
+
+/// How many frames may wait for a slow client before the daemon gives up
+/// on it. A client that falls this far behind is disconnected; when it
+/// reconnects it reads the history and picks up from there.
+const OUTBOX_CAPACITY: usize = 4096;
+
+/// How many requests one client may have waiting for an answer. Past it,
+/// the daemon reads nothing more from it until one is answered.
+const MAX_IN_FLIGHT: usize = 256;
+
+/// The rest of a request, after whatever had to happen in arrival order.
+type Answer = Pin<Box<dyn Future<Output = Result<Response, Failure>> + Send>>;
+
+/// Identifies a connection while it lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ConnectionId(pub(crate) u64);
+
+impl fmt::Display for ConnectionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+/// Frames on their way to one client. Cheap to clone; every subscription
+/// holds one.
+#[derive(Debug, Clone)]
+pub(crate) struct Outbox {
+    connection: ConnectionId,
+    frames: mpsc::Sender<ServerFrame>,
+    /// Woken when the client falls too far behind.
+    overflow: Arc<Notify>,
+}
+
+impl Outbox {
+    /// Queues a response, waiting for room if the client is slow.
+    async fn respond(&self, id: RequestId, outcome: Outcome) {
+        // A closed outbox means the client has gone; nobody waits for it.
+        let _gone = self
+            .frames
+            .send(ServerFrame::Response { id, outcome })
+            .await;
+    }
+}
+
+/// One subscription: where its updates go.
+#[derive(Debug, Clone)]
+pub(crate) struct Subscriber {
+    subscription: RequestId,
+    outbox: Outbox,
+}
+
+impl Subscriber {
+    pub(crate) const fn new(subscription: RequestId, outbox: Outbox) -> Self {
+        Self {
+            subscription,
+            outbox,
+        }
+    }
+
+    /// Queues `update` without waiting. Returns `false` when the
+    /// subscription is over: its client hung up, or fell so far behind that
+    /// its connection is being closed.
+    pub(crate) fn send(&self, update: Update) -> bool {
+        let frame = ServerFrame::Update {
+            subscription: self.subscription,
+            update,
+        };
+        match self.outbox.frames.try_send(frame) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.outbox.overflow.notify_one();
+                false
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
+    }
+
+    /// Whether its client has hung up.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.outbox.frames.is_closed()
+    }
+
+    /// Whether this is `subscription` on `connection`.
+    pub(crate) fn is(&self, connection: ConnectionId, subscription: RequestId) -> bool {
+        self.outbox.connection == connection && self.subscription == subscription
+    }
+}
+
+/// Serves one client until it hangs up, falls too far behind, or the
+/// daemon stops.
+///
+/// The read loop never waits on a Task or on the client: each request is
+/// queued with its Task in the order it arrived, and its answer is waited
+/// for and sent from a task of its own.
+pub(crate) async fn serve(
+    stream: UnixStream,
+    registry: Arc<Registry>,
+    connection: ConnectionId,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let (mut reader, mut writer) = stream.into_split();
+    match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
+        Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
+        Ok(Err(reason)) => {
+            tracing::info!(%connection, %reason, "turned a client away");
+            return;
+        }
+        Err(_) => {
+            tracing::info!(%connection, "a client didn't finish the handshake in time");
+            return;
+        }
+    }
+
+    let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
+    let overflow = Arc::new(Notify::new());
+    let outbox = Outbox {
+        connection,
+        frames,
+        overflow: Arc::clone(&overflow),
+    };
+    let sender = tokio::spawn(send_frames(writer, outgoing));
+    let mut client = Client {
+        registry,
+        outbox,
+        subscriptions: Arc::default(),
+        requests: JoinSet::new(),
+    };
+    // Kept across turns of the loop: a frame half read stays half read.
+    let mut read = pin!(read_frame(reader));
+    loop {
+        tokio::select! {
+            (reader, frame) = &mut read, if client.requests.len() < MAX_IN_FLIGHT => {
+                match frame {
+                    Ok(Some(frame)) => client.handle(frame).await,
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::info!(%connection, %error, "closing a connection that sent something unreadable");
+                        break;
+                    }
+                }
+                read.set(read_frame(reader));
+            }
+            Some(finished) = client.requests.join_next(), if !client.requests.is_empty() => {
+                if let Err(error) = finished
+                    && error.is_panic()
+                {
+                    tracing::error!(%connection, %error, "a request failed");
+                }
+            }
+            () = overflow.notified() => {
+                tracing::warn!(%connection, "a client fell too far behind; closing its connection");
+                break;
+            }
+            _ = shutdown.changed() => break,
+        }
+    }
+    client.close();
+    // Subscriptions still hold the outbox, so the sender won't see it close
+    // by itself.
+    sender.abort();
+    tracing::debug!(%connection, "client disconnected");
+}
+
+/// Reads the next frame, handing the reader back with it.
+async fn read_frame(
+    mut reader: OwnedReadHalf,
+) -> (OwnedReadHalf, Result<Option<ClientFrame>, FrameError>) {
+    let frame = read_message(&mut reader).await;
+    (reader, frame)
+}
+
+/// Reads the client's hello and answers it. Returns who the client says it
+/// is, or why it was turned away.
+async fn handshake(
+    reader: &mut OwnedReadHalf,
+    writer: &mut OwnedWriteHalf,
+) -> Result<String, String> {
+    let hello: Hello = match read_message(reader).await {
+        Ok(Some(hello)) => hello,
+        Ok(None) => return Err("it hung up before saying hello".to_owned()),
+        Err(FrameError::Malformed(error)) => {
+            let reason = "That isn't a Concierge client's hello.".to_owned();
+            reject(writer, reason).await;
+            return Err(format!("its hello didn't read: {error}"));
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    if hello.protocol != PROTOCOL_VERSION {
+        let reason = format!(
+            "This Concierge daemon speaks protocol version {PROTOCOL_VERSION}, and {} speaks \
+             version {}. Update whichever is older, then restart the daemon.",
+            hello.client, hello.protocol
+        );
+        reject(writer, reason.clone()).await;
+        return Err(reason);
+    }
+    let welcome = HelloReply::Welcome {
+        protocol: PROTOCOL_VERSION,
+        daemon: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    write_message(writer, &welcome)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(hello.client)
+}
+
+async fn reject(writer: &mut OwnedWriteHalf, reason: String) {
+    let rejected = HelloReply::Rejected {
+        protocol: PROTOCOL_VERSION,
+        reason,
+    };
+    if let Err(error) = write_message(writer, &rejected).await {
+        tracing::debug!(%error, "couldn't tell a client why it was turned away");
+    }
+}
+
+async fn send_frames(mut writer: OwnedWriteHalf, mut outgoing: mpsc::Receiver<ServerFrame>) {
+    while let Some(frame) = outgoing.recv().await {
+        if let Err(error) = write_message(&mut writer, &frame).await {
+            tracing::error!(%error, "couldn't write to a client; closing its connection");
+            break;
+        }
+    }
+}
+
+/// What a subscription watches.
+#[derive(Debug)]
+enum Watched {
+    Task(TaskHandle),
+    List,
+}
+
+/// A connected client, the subscriptions it holds and the requests it
+/// waits on.
+struct Client {
+    registry: Arc<Registry>,
+    outbox: Outbox,
+    /// Shared with the requests that wait, so a subscription that fails
+    /// can take itself out.
+    subscriptions: Arc<Mutex<HashMap<RequestId, Watched>>>,
+    requests: JoinSet<()>,
+}
+
+impl Client {
+    /// Starts `frame`'s request and answers it from a task of its own.
+    async fn handle(&mut self, frame: ClientFrame) {
+        let ClientFrame { id, request } = frame;
+        let answer = match self.start(id, request).await {
+            Ok(answer) => answer,
+            Err(failure) => Box::pin(ready(Err(failure))),
+        };
+        let outbox = self.outbox.clone();
+        self.requests.spawn(async move {
+            let outcome = match answer.await {
+                Ok(response) => Outcome::Ok(response),
+                Err(failure) => Outcome::Err(failure),
+            };
+            outbox.respond(id, outcome).await;
+        });
+    }
+
+    /// Does what has to happen in arrival order: queues the request with
+    /// its Task, or registers the subscription. Returns the rest.
+    async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
+        let registry = Arc::clone(&self.registry);
+        match request {
+            Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
+            Request::SubscribeTaskList => self.subscribe_list(id),
+            Request::Unsubscribe { subscription } => {
+                self.unsubscribe(subscription)?;
+                Ok(Box::pin(ready(Ok(Response::Done))))
+            }
+            Request::ListTasks { archived } => Ok(Box::pin(async move {
+                Ok(Response::Tasks {
+                    tasks: registry.list(archived).await?,
+                })
+            })),
+            Request::CreateTask { approval_mode } => Ok(Box::pin(async move {
+                Ok(Response::Task {
+                    task: registry.create(approval_mode).await?,
+                })
+            })),
+            Request::History {
+                task,
+                before,
+                limit,
+            } => Ok(Box::pin(async move {
+                Ok(Response::History {
+                    page: registry.history(task, before, limit).await?,
+                })
+            })),
+            command => {
+                let pending = act(&registry, command).await?;
+                Ok(Box::pin(async move {
+                    pending.reply().await?;
+                    Ok(Response::Done)
+                }))
+            }
+        }
+    }
+
+    async fn subscribe_task(&self, id: RequestId, task: TaskId) -> Result<Answer, Failure> {
+        let handle = self.registry.task(task).await?;
+        let pending = {
+            let mut subscriptions = lock(&self.subscriptions);
+            check_new(&subscriptions, id)?;
+            let pending = handle.subscribe(Subscriber::new(id, self.outbox.clone()));
+            subscriptions.insert(id, Watched::Task(handle));
+            pending
+        };
+        let subscriptions = Arc::clone(&self.subscriptions);
+        Ok(Box::pin(async move {
+            match pending.reply().await {
+                Ok(state) => Ok(Response::TaskSubscribed { state }),
+                Err(failure) => {
+                    lock(&subscriptions).remove(&id);
+                    Err(failure)
+                }
+            }
+        }))
+    }
+
+    fn subscribe_list(&self, id: RequestId) -> Result<Answer, Failure> {
+        {
+            let mut subscriptions = lock(&self.subscriptions);
+            check_new(&subscriptions, id)?;
+            self.registry
+                .subscribe_list(Subscriber::new(id, self.outbox.clone()));
+            subscriptions.insert(id, Watched::List);
+        }
+        let registry = Arc::clone(&self.registry);
+        let subscriptions = Arc::clone(&self.subscriptions);
+        let connection = self.outbox.connection;
+        Ok(Box::pin(async move {
+            match registry.list(true).await {
+                Ok(tasks) => Ok(Response::TaskListSubscribed { tasks }),
+                Err(failure) => {
+                    lock(&subscriptions).remove(&id);
+                    registry.unsubscribe_list(connection, id);
+                    Err(failure)
+                }
+            }
+        }))
+    }
+
+    fn unsubscribe(&self, subscription: RequestId) -> Result<(), Failure> {
+        let watched = lock(&self.subscriptions)
+            .remove(&subscription)
+            .ok_or_else(|| {
+                Failure::new(
+                    FailureKind::UnknownSubscription,
+                    format!("This connection has no subscription {subscription}."),
+                )
+            })?;
+        self.end(subscription, watched);
+        Ok(())
+    }
+
+    fn end(&self, subscription: RequestId, watched: Watched) {
+        let connection = self.outbox.connection;
+        match watched {
+            Watched::Task(handle) => handle.unsubscribe(connection, subscription),
+            Watched::List => self.registry.unsubscribe_list(connection, subscription),
+        }
+    }
+
+    /// Drops the requests still waiting and every subscription.
+    fn close(&mut self) {
+        self.requests.abort_all();
+        let subscriptions = mem::take(&mut *lock(&self.subscriptions));
+        for (subscription, watched) in subscriptions {
+            self.end(subscription, watched);
+        }
+    }
+}
+
+fn check_new(subscriptions: &HashMap<RequestId, Watched>, id: RequestId) -> Result<(), Failure> {
+    if subscriptions.contains_key(&id) {
+        return Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!("Request id {id} is already in use on this connection."),
+        ));
+    }
+    Ok(())
+}
+
+/// Queues a request that tells one Task to do something.
+async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failure> {
+    let task = match &request {
+        Request::SendMessage { task, .. }
+        | Request::Interrupt { task }
+        | Request::AnswerPermission { task, .. }
+        | Request::SetApprovalMode { task, .. }
+        | Request::Archive { task }
+        | Request::Unarchive { task } => *task,
+        other => return Err(misrouted(other)),
+    };
+    let handle = registry.task(task).await?;
+    Ok(match request {
+        Request::SendMessage { text, .. } => handle.send(text),
+        Request::Interrupt { .. } => handle.interrupt(),
+        Request::AnswerPermission {
+            request, answer, ..
+        } => handle.answer(request, answer),
+        Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
+        Request::Archive { .. } => handle.archive(),
+        Request::Unarchive { .. } => handle.unarchive(),
+        other => return Err(misrouted(&other)),
+    })
+}
+
+fn misrouted(request: &Request) -> Failure {
+    Failure::new(
+        FailureKind::Internal,
+        format!("The daemon routed {request:?} to the wrong place."),
+    )
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

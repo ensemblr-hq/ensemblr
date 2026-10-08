@@ -1,0 +1,260 @@
+//! A daemon on a temporary socket and database, running the fake `claude`
+//! from phase 2 (`crates/concierge-claude/tests/support/fake-claude`), and
+//! helpers to drive it through `concierge-client`.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+#![allow(
+    dead_code,
+    reason = "each test binary uses a different part of this module"
+)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use concierge_claude::Cli;
+use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
+use concierge_core::ApprovalMode;
+use concierge_daemon::{Config, Daemon, Notice, Notifier};
+use serde_json::Value;
+use tempfile::TempDir;
+use tokio::time::timeout;
+
+const FAKE_CLAUDE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../concierge-claude/tests/support/fake-claude"
+);
+
+/// Long enough for a slow machine, short enough that a hang fails the test.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Every session starts with the `initialize` handshake.
+pub(crate) const HANDSHAKE: &str = r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#;
+
+/// Reads the user's message, then streams "Hello" in two pieces and ends
+/// the turn.
+pub(crate) const REPLY: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","content":[]}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Hello"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
+"#;
+
+/// A notifier that remembers what it was asked to raise.
+#[derive(Debug, Default)]
+pub(crate) struct Recorder {
+    notices: Mutex<Vec<Notice>>,
+}
+
+impl Recorder {
+    pub(crate) fn notices(&self) -> Vec<Notice> {
+        self.notices.lock().unwrap().clone()
+    }
+}
+
+impl Notifier for Recorder {
+    fn permission_needed(&self, notice: Notice) {
+        self.notices.lock().unwrap().push(notice);
+    }
+}
+
+/// How the fake `claude` behaves.
+#[derive(Debug, Default)]
+pub(crate) struct Fake<'a> {
+    /// What it plays every time it starts.
+    pub(crate) scenario: &'a str,
+    /// It knows no session to resume: `--resume` exits 1 the way Claude
+    /// Code does.
+    pub(crate) no_sessions: bool,
+}
+
+/// A fake `claude` with its own scenario, a home directory, and a daemon
+/// that runs it.
+pub(crate) struct Harness {
+    pub(crate) directory: TempDir,
+    pub(crate) notices: Arc<Recorder>,
+    daemon: Option<Daemon>,
+}
+
+impl Harness {
+    /// A daemon whose `claude` plays `scenario` every time it starts.
+    pub(crate) fn start(scenario: &str) -> Self {
+        Self::with(&Fake {
+            scenario,
+            ..Fake::default()
+        })
+    }
+
+    /// A daemon whose `claude` behaves as `fake` says.
+    pub(crate) fn with(fake: &Fake<'_>) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name).display().to_string();
+        fs::write(path("scenario"), fake.scenario).unwrap();
+        fs::create_dir(path("home")).unwrap();
+        let mut wrapper = String::from("#!/bin/sh\n");
+        for (name, value) in [
+            ("FAKE_CLAUDE_SCENARIO", path("scenario")),
+            ("FAKE_CLAUDE_ARGS", path("arguments")),
+            ("FAKE_CLAUDE_STDIN", path("stdin")),
+            // The daemon passes `--replay-user-messages` and counts on it.
+            ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
+        ] {
+            writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+        }
+        if fake.no_sessions {
+            wrapper.push_str(
+                "for argument in \"$@\"; do\n\
+                 \tcase \"$argument\" in --resume=*)\n\
+                 \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
+                 \tesac\n\
+                 done\n",
+            );
+        }
+        writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
+        fs::write(path("claude"), wrapper).unwrap();
+        fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut harness = Self {
+            directory,
+            notices: Arc::default(),
+            daemon: None,
+        };
+        harness.restart();
+        harness
+    }
+
+    /// Starts the daemon, or starts it again after [`Harness::stop`].
+    pub(crate) fn restart(&mut self) {
+        assert!(self.daemon.is_none(), "the daemon is already running");
+        let config = Config::new(
+            self.socket(),
+            self.directory.path().join("concierge.db"),
+            self.directory.path().join("home"),
+            Some(Cli::at(self.directory.path().join("claude"))),
+        )
+        .with_notifier(Arc::clone(&self.notices) as Arc<dyn Notifier>);
+        self.daemon = Some(Daemon::start(config).unwrap());
+    }
+
+    /// Stops the daemon the way SIGTERM does.
+    pub(crate) async fn stop(&mut self) {
+        let daemon = self.daemon.take().expect("a running daemon");
+        timeout(PATIENCE, daemon.shutdown())
+            .await
+            .expect("the daemon to stop in time");
+    }
+
+    pub(crate) fn socket(&self) -> PathBuf {
+        self.directory
+            .path()
+            .join("run")
+            .join("concierge")
+            .join("daemon.sock")
+    }
+
+    pub(crate) async fn client(&self) -> Client {
+        Client::connect(self.socket(), "concierge-daemon tests")
+            .await
+            .unwrap()
+    }
+
+    /// Makes every `claude` from now on play `scenario`.
+    pub(crate) fn play(&self, scenario: &str) {
+        fs::write(self.directory.path().join("scenario"), scenario).unwrap();
+    }
+
+    /// The arguments the last `claude` started with.
+    pub(crate) fn arguments(&self) -> Vec<String> {
+        let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
+        arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// Every line the daemon wrote to every `claude`, as JSON.
+    pub(crate) fn stdin(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.path().join("stdin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+}
+
+/// The next event, failing the test if none comes in time.
+pub(crate) async fn next(subscription: &mut TaskSubscription) -> TaskEvent {
+    timeout(PATIENCE, subscription.next())
+        .await
+        .expect("an event in time")
+        .expect("a working subscription")
+}
+
+/// Every update up to and including the one `stop` picks out.
+pub(crate) async fn updates_until(
+    subscription: &mut TaskSubscription,
+    stop: impl Fn(&Update) -> bool,
+) -> Vec<Update> {
+    let mut updates = Vec::new();
+    loop {
+        match next(subscription).await {
+            TaskEvent::Update(update) => {
+                let done = stop(&update);
+                updates.push(update);
+                if done {
+                    return updates;
+                }
+            }
+            other => panic!("expected an update, got {other:?}"),
+        }
+    }
+}
+
+/// Waits until `done` holds, failing the test if it doesn't in time.
+pub(crate) async fn eventually(done: impl Fn() -> bool) {
+    timeout(PATIENCE, async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the condition to hold in time");
+}
+
+/// Runs `scenario` in a new Auto Task and returns the updates of its
+/// first message, up to the one `stop` picks out.
+pub(crate) async fn in_auto_mode(
+    scenario: &str,
+    stop: impl Fn(&Update) -> bool,
+) -> (Harness, Vec<Update>) {
+    let harness = Harness::start(&format!("{HANDSHAKE}{scenario}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client.send_message(task.id, "go ahead").await.unwrap();
+    let updates = updates_until(&mut subscription, stop).await;
+    (harness, updates)
+}
+
+/// Whether `update` ends a turn.
+pub(crate) fn turn_finished(update: &Update) -> bool {
+    matches!(update, Update::TurnFinished { .. })
+}
+
+/// The text deltas among `updates`, joined.
+pub(crate) fn streamed_text(updates: &[Update]) -> String {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::Text { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect()
+}

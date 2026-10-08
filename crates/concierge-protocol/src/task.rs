@@ -1,0 +1,260 @@
+//! Tasks as clients see them: their summary, their live state and their
+//! history.
+
+use std::path::PathBuf;
+
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+use serde::{Deserialize, Serialize};
+
+use crate::wire;
+
+/// A Task as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskInfo {
+    /// The Task.
+    #[serde(with = "wire::id")]
+    pub id: TaskId,
+    /// Its title, once it has one.
+    pub title: Option<String>,
+    /// Whether the user archived it.
+    pub archived: bool,
+    /// Its Access level.
+    #[serde(with = "wire::access_level")]
+    pub access: AccessLevel,
+    /// Its Approval mode.
+    #[serde(with = "wire::approval_mode")]
+    pub approval_mode: ApprovalMode,
+    /// What it's doing now.
+    pub status: TaskStatus,
+    /// When it started, in milliseconds since the Unix epoch.
+    pub created: u64,
+    /// When anything last happened in it, in milliseconds since the Unix
+    /// epoch.
+    pub last_activity: u64,
+}
+
+/// What a Task is doing now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TaskStatus {
+    /// Waiting for the user's next message.
+    Idle,
+    /// Claude is working on a message.
+    Working,
+    /// Claude is waiting for the user to answer a permission request.
+    AwaitingApproval,
+    /// Claude stopped unexpectedly or couldn't start. The next message
+    /// starts it again.
+    Failed {
+        /// What went wrong, in words a person can act on.
+        message: String,
+    },
+}
+
+/// A Task's live state at the moment a client subscribed to it. The
+/// updates that follow start from here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskState {
+    /// The Task.
+    pub task: TaskInfo,
+    /// The newest entry in its history at that moment, if it has any. Every
+    /// entry up to this one is in [`Request::History`](crate::Request::History);
+    /// every later one arrives as an update.
+    pub last_entry: Option<EntryId>,
+    /// The text of the answer Claude is writing, as far as it got. Later
+    /// [`Update::Text`](crate::Update::Text) deltas continue it.
+    pub partial: Option<String>,
+    /// The permission requests waiting for an answer, oldest first.
+    pub prompts: Vec<PermissionPrompt>,
+}
+
+/// Identifies an entry in a Task's history: the Machine that wrote it and
+/// its number among that Machine's entries (ADR 0011).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EntryId {
+    /// The Machine that wrote it.
+    #[serde(with = "wire::id")]
+    pub machine: MachineId,
+    /// Its number among that Machine's entries.
+    pub sequence: u64,
+}
+
+/// One thing in a Task's history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// Which entry it is.
+    pub id: EntryId,
+    /// When it was written, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// What happened.
+    pub kind: EntryKind,
+}
+
+/// What a history entry says happened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EntryKind {
+    /// A message from the user or from Claude.
+    Message {
+        /// Who wrote it.
+        author: Author,
+        /// What it says.
+        text: String,
+    },
+    /// Claude called a tool.
+    ToolCall {
+        /// Ties the call to its result.
+        call: String,
+        /// The tool's name.
+        tool: String,
+        /// The tool's input, as JSON.
+        input: String,
+    },
+    /// A tool call finished.
+    ToolResult {
+        /// The call it answers.
+        call: String,
+        /// What the tool returned.
+        output: String,
+        /// Whether the tool reported an error, or the user refused it.
+        failed: bool,
+    },
+    /// The Task created or changed a file.
+    Output {
+        /// The file.
+        path: PathBuf,
+    },
+    /// The Task started.
+    Created,
+    /// The Task got a title.
+    Renamed {
+        /// Its new title.
+        title: String,
+    },
+    /// The Task's Approval mode changed.
+    ApprovalModeChanged {
+        /// Its Approval mode from now on.
+        #[serde(with = "wire::approval_mode")]
+        approval_mode: ApprovalMode,
+    },
+    /// The Task's Access level changed.
+    AccessChanged {
+        /// Its Access level from now on.
+        #[serde(with = "wire::access_level")]
+        access: AccessLevel,
+    },
+    /// A Folder was attached to the Task.
+    FolderAttached {
+        /// The Folder.
+        path: PathBuf,
+    },
+    /// A Folder was detached from the Task.
+    FolderDetached {
+        /// The Folder.
+        path: PathBuf,
+    },
+    /// The user archived the Task.
+    Archived,
+    /// The user brought the Task back from the archive.
+    Unarchived,
+}
+
+/// Who wrote a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Author {
+    /// The user.
+    User,
+    /// Claude.
+    Claude,
+}
+
+/// Where a page of history stops. Pass it back to get the page before.
+/// Only the daemon reads what's inside.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HistoryCursor(String);
+
+impl HistoryCursor {
+    /// A cursor holding `token`. Only the daemon makes these.
+    #[must_use]
+    pub const fn new(token: String) -> Self {
+        Self(token)
+    }
+
+    /// What the cursor holds.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One page of a Task's history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryPage {
+    /// The entries on this page, newest first.
+    pub entries: Vec<Entry>,
+    /// Where the next, older page starts, or `None` on the oldest page.
+    pub older: Option<HistoryCursor>,
+}
+
+/// Claude wants to use a tool and asks the user first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionPrompt {
+    /// What to answer it under.
+    pub request: String,
+    /// The tool's name, such as `Write` or `mcp__server__tool`.
+    pub tool: String,
+    /// A name for the tool to show the user, when Claude Code gives one.
+    pub display_name: Option<String>,
+    /// A one-line summary of the call, such as the file it writes.
+    pub description: Option<String>,
+    /// The arguments Claude wants to call the tool with, as JSON.
+    pub input: String,
+    /// Why Claude Code asks instead of deciding by itself, with control
+    /// characters removed.
+    pub reason: Option<String>,
+    /// The path that made Claude Code ask, when a path did.
+    pub blocked_path: Option<String>,
+}
+
+/// The user's answer to a [`PermissionPrompt`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum PermissionAnswer {
+    /// Run the tool.
+    Allow,
+    /// Don't run it.
+    Deny {
+        /// What Claude is told, or a standard refusal when `None`.
+        message: Option<String>,
+    },
+}
+
+/// How a permission request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    /// A client allowed it.
+    Allowed,
+    /// A client refused it.
+    Denied,
+    /// Claude Code took it back, or its process ended, before anyone
+    /// answered.
+    Withdrawn,
+}
+
+/// How a turn ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum TurnOutcome {
+    /// Claude finished answering.
+    Completed,
+    /// A client interrupted it.
+    Interrupted,
+    /// It ended in an error.
+    Failed {
+        /// What went wrong.
+        message: String,
+    },
+}

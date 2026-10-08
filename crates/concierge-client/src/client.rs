@@ -1,0 +1,345 @@
+//! [`Client`]: every request the daemon answers, as an async method.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use concierge_core::{ApprovalMode, TaskId};
+use concierge_protocol::{
+    Entry, EntryId, HistoryCursor, HistoryPage, PermissionAnswer, Request, Response, TaskInfo,
+    TaskState, default_socket_path,
+};
+
+use crate::connection::Connection;
+use crate::error::ClientError;
+use crate::subscription::{Live, TaskListSubscription, TaskSubscription};
+
+/// How many entries each history request asks for.
+const HISTORY_PAGE: u32 = 500;
+
+/// A client of the daemon. Cheap to clone; clones share one connection.
+#[derive(Clone)]
+pub struct Client {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    socket: PathBuf,
+    name: String,
+    connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("socket", &self.inner.socket)
+            .field("name", &self.inner.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    /// Connects to the daemon at `socket`, introducing this client as
+    /// `name` (`concierge-cli 0.1.0`, say) for the daemon's log.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Unreachable`] when the daemon isn't running,
+    /// [`ClientError::Incompatible`] when it speaks another protocol
+    /// version, and [`ClientError::Handshake`] when whatever answers isn't
+    /// a Concierge daemon.
+    pub async fn connect(
+        socket: impl Into<PathBuf>,
+        name: impl Into<String>,
+    ) -> Result<Self, ClientError> {
+        let client = Self {
+            inner: Arc::new(Inner {
+                socket: socket.into(),
+                name: name.into(),
+                connection: tokio::sync::Mutex::default(),
+            }),
+        };
+        client.connection().await?;
+        Ok(client)
+    }
+
+    /// Connects to the daemon at its usual socket; see
+    /// [`default_socket_path`].
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::NoSocket`] when there's no socket path, and the
+    /// errors of [`Client::connect`].
+    pub async fn connect_default(name: impl Into<String>) -> Result<Self, ClientError> {
+        Self::connect(default_socket_path()?, name).await
+    }
+
+    /// The socket this client connects to.
+    #[must_use]
+    pub fn socket(&self) -> &Path {
+        &self.inner.socket
+    }
+
+    /// Every Task, the most recently active first.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_tasks(&self, archived: bool) -> Result<Vec<TaskInfo>, ClientError> {
+        match self.request(Request::ListTasks { archived }).await? {
+            Response::Tasks { tasks } => Ok(tasks),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Starts a new Task. Its `claude` starts with the first message.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn create_task(&self, approval_mode: ApprovalMode) -> Result<TaskInfo, ClientError> {
+        match self.request(Request::CreateTask { approval_mode }).await? {
+            Response::Task { task } => Ok(task),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Sends the user's next message to `task`. Returns once it's in the
+    /// Task's history; what Claude makes of it arrives through a
+    /// subscription.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Task is archived.
+    pub async fn send_message(
+        &self,
+        task: TaskId,
+        text: impl Into<String>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SendMessage {
+            task,
+            text: text.into(),
+        })
+        .await
+    }
+
+    /// Stops the turn `task` is working on.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn interrupt(&self, task: TaskId) -> Result<(), ClientError> {
+        self.done(Request::Interrupt { task }).await
+    }
+
+    /// Answers one of `task`'s permission requests.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the request was already answered.
+    pub async fn answer_permission(
+        &self,
+        task: TaskId,
+        request: impl Into<String>,
+        answer: PermissionAnswer,
+    ) -> Result<(), ClientError> {
+        self.done(Request::AnswerPermission {
+            task,
+            request: request.into(),
+            answer,
+        })
+        .await
+    }
+
+    /// Changes `task`'s Approval mode.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_approval_mode(
+        &self,
+        task: TaskId,
+        approval_mode: ApprovalMode,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetApprovalMode {
+            task,
+            approval_mode,
+        })
+        .await
+    }
+
+    /// Archives `task`, stopping its `claude` if it runs.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn archive(&self, task: TaskId) -> Result<(), ClientError> {
+        self.done(Request::Archive { task }).await
+    }
+
+    /// Brings `task` back from the archive.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn unarchive(&self, task: TaskId) -> Result<(), ClientError> {
+        self.done(Request::Unarchive { task }).await
+    }
+
+    /// A page of `task`'s history, newest first, ending just before
+    /// `before`, or at the newest entry when it's `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn history(
+        &self,
+        task: TaskId,
+        before: Option<HistoryCursor>,
+        limit: u32,
+    ) -> Result<HistoryPage, ClientError> {
+        match self
+            .request(Request::History {
+                task,
+                before,
+                limit,
+            })
+            .await?
+        {
+            Response::History { page } => Ok(page),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// `task`'s history up to and including `last`, oldest first: what a
+    /// view shows before the updates of a subscription whose
+    /// [`TaskState::last_entry`] is `last`. Empty when `last` is `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, and
+    /// [`ClientError::Unexpected`] when `last` isn't in the history.
+    pub async fn history_until(
+        &self,
+        task: TaskId,
+        last: Option<EntryId>,
+    ) -> Result<Vec<Entry>, ClientError> {
+        let Some(last) = last else {
+            return Ok(Vec::new());
+        };
+        let mut entries = Vec::new();
+        let mut reached = false;
+        let mut before = None;
+        loop {
+            let page = self.history(task, before, HISTORY_PAGE).await?;
+            for entry in page.entries {
+                reached |= entry.id == last;
+                // Entries newer than `last` arrive as updates instead.
+                if reached {
+                    entries.push(entry);
+                }
+            }
+            match page.older {
+                Some(older) => before = Some(older),
+                None => break,
+            }
+        }
+        if !reached {
+            return Err(ClientError::Unexpected);
+        }
+        entries.reverse();
+        Ok(entries)
+    }
+
+    /// Subscribes to `task`: its state now, then every change.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Task.
+    pub async fn subscribe_task(&self, task: TaskId) -> Result<TaskSubscription, ClientError> {
+        let (live, state) = self.open_task_subscription(task).await?;
+        Ok(TaskSubscription::new(self.clone(), task, live, state))
+    }
+
+    /// Follows `task`: its history so far, oldest first, and a subscription
+    /// to everything after. Together they hold every entry once.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::subscribe_task`].
+    pub async fn attach(
+        &self,
+        task: TaskId,
+    ) -> Result<(Vec<Entry>, TaskSubscription), ClientError> {
+        let subscription = self.subscribe_task(task).await?;
+        let history = self
+            .history_until(task, subscription.state().last_entry)
+            .await?;
+        Ok((history, subscription))
+    }
+
+    /// Subscribes to the Task list: every Task now, then each one that
+    /// changes.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_task_list(&self) -> Result<TaskListSubscription, ClientError> {
+        let (live, tasks) = self.open_task_list_subscription().await?;
+        Ok(TaskListSubscription::new(self.clone(), live, tasks))
+    }
+
+    pub(crate) async fn open_task_subscription(
+        &self,
+        task: TaskId,
+    ) -> Result<(Live, TaskState), ClientError> {
+        let connection = self.connection().await?;
+        let (id, response, updates) = connection
+            .subscribe(Request::SubscribeTask { task })
+            .await?;
+        let live = Live::new(connection, id, updates);
+        match response {
+            Response::TaskSubscribed { state } => Ok((live, state)),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    pub(crate) async fn open_task_list_subscription(
+        &self,
+    ) -> Result<(Live, Vec<TaskInfo>), ClientError> {
+        let connection = self.connection().await?;
+        let (id, response, updates) = connection.subscribe(Request::SubscribeTaskList).await?;
+        let live = Live::new(connection, id, updates);
+        match response {
+            Response::TaskListSubscribed { tasks } => Ok((live, tasks)),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The open connection, or a new one if it dropped.
+    async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+        let mut slot = self.inner.connection.lock().await;
+        if let Some(connection) = slot.as_ref()
+            && !connection.is_closed()
+        {
+            return Ok(Arc::clone(connection));
+        }
+        let connection = Arc::new(Connection::open(&self.inner.socket, &self.inner.name).await?);
+        *slot = Some(Arc::clone(&connection));
+        Ok(connection)
+    }
+
+    async fn request(&self, request: Request) -> Result<Response, ClientError> {
+        self.connection().await?.request(request).await
+    }
+
+    async fn done(&self, request: Request) -> Result<(), ClientError> {
+        match self.request(request).await? {
+            Response::Done => Ok(()),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}
