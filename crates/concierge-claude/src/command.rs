@@ -1,0 +1,204 @@
+//! The command line every `claude` process starts with.
+//!
+//! The only place in Concierge that builds one, so the rule from ADR 0001
+//! holds here or nowhere: nothing narrows what the user's own setup
+//! contributes. Every Task gets their settings, `CLAUDE.md`, skills,
+//! plugins, MCP servers and hooks; Concierge only appends a system prompt
+//! and layers settings on top.
+
+use std::ffi::{OsStr, OsString};
+
+use crate::settings::{SessionStart, SpawnSettings};
+
+/// Flags every process gets: print mode with stream-json both ways, partial
+/// messages, and permission prompts sent to us over the control protocol.
+///
+/// `--permission-prompts host` alone is not enough: Claude Code 2.1.292
+/// denies the prompt itself unless `--permission-prompt-tool stdio` names
+/// stdio as the host, which is also what the TypeScript Agent SDK passes.
+const FIXED_ARGUMENTS: [&str; 11] = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--permission-prompts",
+    "host",
+    "--permission-prompt-tool",
+    "stdio",
+];
+
+/// Environment every process gets on top of the daemon's own.
+///
+/// Claude Code skips the `CLAUDE.md` of a directory attached with
+/// `--add-dir` unless this is set, and a Folder's `CLAUDE.md` should count
+/// (ADR 0006).
+pub(crate) const ENVIRONMENT: [(&str, &str); 1] =
+    [("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1")];
+
+/// The arguments after the program name.
+///
+/// Values go in `--flag=value` form, so a value that starts with `-` stays
+/// a value instead of turning into a flag.
+pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = FIXED_ARGUMENTS.iter().map(OsString::from).collect();
+    arguments.push(match start {
+        SessionStart::New(id) => format!("--session-id={id}").into(),
+        SessionStart::Resume(id) => format!("--resume={id}").into(),
+    });
+    if let Some(mode) = settings.permission_mode {
+        arguments.push(format!("--permission-mode={mode}").into());
+    }
+    if let Some(model) = &settings.model {
+        arguments.push(flag("--model", model.as_ref()));
+    }
+    if let Some(prompt) = &settings.append_system_prompt {
+        arguments.push(flag("--append-system-prompt", prompt.as_ref()));
+    }
+    if let Some(extra) = &settings.settings {
+        arguments.push(flag("--settings", extra.as_ref()));
+    }
+    for directory in &settings.additional_directories {
+        arguments.push(flag("--add-dir", directory.as_os_str()));
+    }
+    arguments
+}
+
+fn flag(name: &str, value: &OsStr) -> OsString {
+    let mut argument = OsString::from(name);
+    argument.push("=");
+    argument.push(value);
+    argument
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use concierge_core::ClaudeSessionId;
+    use uuid::Uuid;
+
+    use super::arguments;
+    use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+
+    /// Flags that cut the user's own setup out of a Task (ADR 0001).
+    /// `--bare` and `--safe-mode` drop customizations, `--setting-sources`
+    /// and `--restricted` skip settings files, `--strict-mcp-config` skips
+    /// the user's MCP servers.
+    const NARROWING_FLAGS: [&str; 5] = [
+        "--bare",
+        "--safe-mode",
+        "--setting-sources",
+        "--strict-mcp-config",
+        "--restricted",
+    ];
+
+    fn session() -> ClaudeSessionId {
+        ClaudeSessionId::from_uuid(Uuid::from_u128(1))
+    }
+
+    fn everything_set() -> SpawnSettings {
+        SpawnSettings {
+            working_directory: "/home/user/project".into(),
+            append_system_prompt: Some("You are Concierge.".to_owned()),
+            settings: Some(r#"{"permissions":{"deny":["Bash"]}}"#.to_owned()),
+            additional_directories: vec!["/home/user/a".into(), "/home/user/b".into()],
+            permission_mode: Some(PermissionMode::AcceptEdits),
+            model: Some("opus".to_owned()),
+        }
+    }
+
+    fn strings(arguments: &[OsString]) -> Vec<&str> {
+        arguments.iter().map(|a| a.to_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn no_command_line_narrows_the_users_own_setup() {
+        let cases = [
+            SpawnSettings::new("/home/user"),
+            everything_set(),
+            SpawnSettings {
+                // Values that look like the flags must stay values.
+                append_system_prompt: Some("--bare".to_owned()),
+                settings: Some("--setting-sources".to_owned()),
+                model: Some("--safe-mode".to_owned()),
+                additional_directories: vec!["--strict-mcp-config".into()],
+                ..SpawnSettings::new("/home/user")
+            },
+        ];
+        for settings in &cases {
+            for start in [
+                SessionStart::New(session()),
+                SessionStart::Resume(session()),
+            ] {
+                let built = arguments(settings, start);
+                for argument in strings(&built) {
+                    for narrowing in NARROWING_FLAGS {
+                        assert!(
+                            argument != narrowing
+                                && !argument.starts_with(&format!("{narrowing}=")),
+                            "{argument} narrows the user's setup in {built:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_process_speaks_stream_json_and_asks_us_for_permission() {
+        let built = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::New(session()),
+        );
+
+        assert_eq!(
+            strings(&built),
+            [
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--permission-prompts",
+                "host",
+                "--permission-prompt-tool",
+                "stdio",
+                "--session-id=00000000-0000-0000-0000-000000000001",
+            ]
+        );
+    }
+
+    #[test]
+    fn resuming_passes_the_session_to_resume_instead_of_a_new_id() {
+        let built = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::Resume(session()),
+        );
+        let built = strings(&built);
+
+        assert!(built.contains(&"--resume=00000000-0000-0000-0000-000000000001"));
+        assert!(!built.iter().any(|a| a.starts_with("--session-id")));
+    }
+
+    #[test]
+    fn optional_settings_become_flags_with_attached_values() {
+        let built = arguments(&everything_set(), SessionStart::New(session()));
+
+        assert_eq!(
+            strings(&built)[12..],
+            [
+                "--permission-mode=acceptEdits",
+                "--model=opus",
+                "--append-system-prompt=You are Concierge.",
+                r#"--settings={"permissions":{"deny":["Bash"]}}"#,
+                "--add-dir=/home/user/a",
+                "--add-dir=/home/user/b",
+            ]
+        );
+    }
+}

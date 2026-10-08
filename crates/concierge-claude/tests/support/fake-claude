@@ -1,0 +1,71 @@
+#!/bin/sh
+# A stand-in for the `claude` CLI in the process tests (tests/process.rs).
+#
+# `--version` and `auth status --json` answer from FAKE_CLAUDE_VERSION and
+# FAKE_CLAUDE_LOGGED_IN. Anything else plays the scenario file named by
+# FAKE_CLAUDE_SCENARIO, one step per line:
+#
+#   <             read one line from stdin
+#   > {json}      write a line to stdout. {{request_id}} becomes the
+#                 request_id of the last line read, {{session_id}} the id
+#                 from --session-id or --resume.
+#   stderr text   write a line to stderr
+#   sleep N       wait N seconds, ignoring stdin meanwhile
+#   exit N        exit with code N
+#
+# After the last step it reads stdin until it closes, like an idle claude,
+# then exits 0. A session run writes its arguments to FAKE_CLAUDE_ARGS, one
+# per line, and appends every line it reads to FAKE_CLAUDE_STDIN.
+
+set -u
+
+case "${1:-}" in
+--version)
+	echo "${FAKE_CLAUDE_VERSION:-2.1.292} (Claude Code)"
+	exit 0
+	;;
+auth)
+	if [ "${FAKE_CLAUDE_LOGGED_IN:-1}" = 1 ]; then
+		echo '{"loggedIn": true, "authMethod": "claude.ai"}'
+		exit 0
+	fi
+	echo '{"loggedIn": false, "authMethod": "none"}'
+	exit 1
+	;;
+esac
+
+if [ -n "${FAKE_CLAUDE_ARGS:-}" ]; then
+	printf '%s\n' "$@" >"$FAKE_CLAUDE_ARGS"
+fi
+
+session_id=""
+for argument in "$@"; do
+	case "$argument" in
+	--session-id=*) session_id=${argument#--session-id=} ;;
+	--resume=*) session_id=${argument#--resume=} ;;
+	esac
+done
+
+request_id=""
+read_line() {
+	IFS= read -r line || exit 0
+	if [ -n "${FAKE_CLAUDE_STDIN:-}" ]; then
+		printf '%s\n' "$line" >>"$FAKE_CLAUDE_STDIN"
+	fi
+	request_id=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+}
+
+while IFS= read -r step <&3; do
+	case "$step" in
+	'<') read_line ;;
+	'> '*)
+		printf '%s\n' "${step#> }" |
+			sed -e "s/{{request_id}}/$request_id/g" -e "s/{{session_id}}/$session_id/g"
+		;;
+	'stderr '*) printf '%s\n' "${step#stderr }" >&2 ;;
+	'sleep '*) sleep "${step#sleep }" ;;
+	'exit '*) exit "${step#exit }" ;;
+	esac
+done 3<"${FAKE_CLAUDE_SCENARIO:-/dev/null}"
+
+while :; do read_line; done

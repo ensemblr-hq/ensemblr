@@ -1,0 +1,204 @@
+//! The lines a session writes to `claude`'s stdin, in the shapes the
+//! TypeScript Agent SDK 0.3.293 writes them. A test checks each against a
+//! line Claude Code 2.1.292 accepted in a live session.
+
+use serde_json::{Map, Value, json};
+
+use crate::permission::PermissionDecision;
+use crate::settings::PermissionMode;
+
+/// A control request the session sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Request {
+    /// Starts the control protocol. Sent once, before anything else.
+    Initialize,
+    /// Stops the turn in progress.
+    Interrupt,
+    /// Switches the permission mode for the rest of the session.
+    SetPermissionMode(PermissionMode),
+}
+
+/// What the session remembers about a permission request until the user
+/// answers it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AskedPermission {
+    /// The arguments Claude asked to call the tool with.
+    pub(crate) input: Value,
+    /// The id of the tool call, echoed in the answer.
+    pub(crate) tool_use_id: Option<String>,
+}
+
+/// A user message with `text` as its only content.
+pub(crate) fn user_message(text: &str) -> String {
+    json!({
+        "type": "user",
+        "session_id": "",
+        "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+        "parent_tool_use_id": null,
+    })
+    .to_string()
+}
+
+/// One of the session's own control requests.
+pub(crate) fn control_request(request_id: &str, request: Request) -> String {
+    let body = match request {
+        Request::Initialize => json!({"subtype": "initialize"}),
+        Request::Interrupt => json!({"subtype": "interrupt"}),
+        Request::SetPermissionMode(mode) => {
+            json!({"subtype": "set_permission_mode", "mode": mode.as_str()})
+        }
+    };
+    json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
+}
+
+/// The answer to a permission request.
+///
+/// An allow always carries `updatedInput`: the input Claude asked for unless
+/// the user changed it. Older CLIs reject an allow without it.
+pub(crate) fn permission_answer(
+    request_id: &str,
+    decision: PermissionDecision,
+    asked: &AskedPermission,
+) -> String {
+    let mut answer = Map::new();
+    match decision {
+        PermissionDecision::Allow { updated_input } => {
+            answer.insert("behavior".to_owned(), "allow".into());
+            let input = updated_input.unwrap_or_else(|| asked.input.clone());
+            answer.insert("updatedInput".to_owned(), input);
+        }
+        PermissionDecision::Deny { message, interrupt } => {
+            answer.insert("behavior".to_owned(), "deny".into());
+            answer.insert("message".to_owned(), message.into());
+            if interrupt {
+                answer.insert("interrupt".to_owned(), true.into());
+            }
+        }
+    }
+    if let Some(tool_use_id) = &asked.tool_use_id {
+        answer.insert("toolUseID".to_owned(), tool_use_id.as_str().into());
+    }
+    json!({
+        "type": "control_response",
+        "response": {"subtype": "success", "request_id": request_id, "response": answer},
+    })
+    .to_string()
+}
+
+/// Turns down a control request from Claude Code.
+pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
+    json!({
+        "type": "control_response",
+        "response": {"subtype": "error", "request_id": request_id, "error": error},
+    })
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::{AskedPermission, Request, control_request, permission_answer, user_message};
+    use crate::permission::PermissionDecision;
+    use crate::settings::PermissionMode;
+
+    /// Everything a live session with Claude Code 2.1.292 was sent: the
+    /// handshake, four prompts, an approved and a refused tool call, two
+    /// mode switches and two interrupts.
+    const RECORDED: &str = include_str!("../tests/fixtures/session.input.jsonl");
+
+    fn mode(name: &str) -> PermissionMode {
+        [
+            PermissionMode::Default,
+            PermissionMode::AcceptEdits,
+            PermissionMode::Plan,
+            PermissionMode::DontAsk,
+            PermissionMode::Auto,
+            PermissionMode::BypassPermissions,
+        ]
+        .into_iter()
+        .find(|mode| mode.as_str() == name)
+        .unwrap()
+    }
+
+    /// Rebuilds a recorded line from its own fields with this module.
+    fn rebuild(recorded: &Value) -> String {
+        match recorded["type"].as_str().unwrap() {
+            "user" => user_message(recorded["message"]["content"][0]["text"].as_str().unwrap()),
+            "control_request" => {
+                let request = &recorded["request"];
+                let request = match request["subtype"].as_str().unwrap() {
+                    "initialize" => Request::Initialize,
+                    "interrupt" => Request::Interrupt,
+                    "set_permission_mode" => {
+                        Request::SetPermissionMode(mode(request["mode"].as_str().unwrap()))
+                    }
+                    other => panic!("unexpected request {other}"),
+                };
+                control_request(recorded["request_id"].as_str().unwrap(), request)
+            }
+            "control_response" => {
+                let response = &recorded["response"];
+                let answer = &response["response"];
+                let asked = AskedPermission {
+                    input: answer["updatedInput"].clone(),
+                    tool_use_id: answer["toolUseID"].as_str().map(str::to_owned),
+                };
+                let decision = match answer["behavior"].as_str().unwrap() {
+                    "allow" => PermissionDecision::allow(),
+                    _ => PermissionDecision::deny(answer["message"].as_str().unwrap()),
+                };
+                permission_answer(response["request_id"].as_str().unwrap(), decision, &asked)
+            }
+            other => panic!("unexpected line type {other}"),
+        }
+    }
+
+    #[test]
+    fn every_line_matches_what_a_live_session_accepted() {
+        let mut lines = 0;
+        for line in RECORDED.lines() {
+            let recorded: Value = serde_json::from_str(line).unwrap();
+            let ours: Value = serde_json::from_str(&rebuild(&recorded)).unwrap();
+            assert_eq!(ours, recorded, "{line}");
+            lines += 1;
+        }
+        assert_eq!(lines, 11);
+    }
+
+    #[test]
+    fn an_allow_with_changed_input_sends_the_change() {
+        let asked = AskedPermission {
+            input: serde_json::json!({"file_path": "/a"}),
+            tool_use_id: None,
+        };
+        let decision = PermissionDecision::Allow {
+            updated_input: Some(serde_json::json!({"file_path": "/b"})),
+        };
+        let answer: Value =
+            serde_json::from_str(&permission_answer("r", decision, &asked)).unwrap();
+
+        assert_eq!(
+            answer["response"]["response"]["updatedInput"]["file_path"],
+            "/b"
+        );
+        assert!(answer["response"]["response"].get("toolUseID").is_none());
+    }
+
+    #[test]
+    fn a_deny_that_interrupts_says_so() {
+        let asked = AskedPermission {
+            input: Value::Null,
+            tool_use_id: Some("toolu_1".to_owned()),
+        };
+        let decision = PermissionDecision::Deny {
+            message: "no".to_owned(),
+            interrupt: true,
+        };
+        let answer: Value =
+            serde_json::from_str(&permission_answer("r", decision, &asked)).unwrap();
+
+        assert_eq!(answer["response"]["response"]["interrupt"], true);
+        assert_eq!(answer["response"]["response"]["toolUseID"], "toolu_1");
+    }
+}

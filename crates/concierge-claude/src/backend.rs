@@ -1,0 +1,84 @@
+//! The small backend trait the daemon drives Tasks through (ADR 0001).
+//!
+//! [`CliBackend`](crate::CliBackend) is the one implementation, over the
+//! user's `claude` CLI. The traits leave room for another backend without
+//! the daemon knowing which one runs.
+
+use std::future::Future;
+
+use concierge_core::ClaudeSessionId;
+
+use crate::error::{SessionError, StartError};
+use crate::event::Event;
+use crate::permission::{PermissionDecision, PermissionRequestId};
+use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+
+/// Starts sessions.
+pub trait Backend: Send + Sync {
+    /// A running session.
+    type Session: Session;
+
+    /// Starts a session with `settings`, new or resumed.
+    ///
+    /// It's ready when this returns: the next step is
+    /// [`Session::send_user_message`].
+    fn start(
+        &self,
+        settings: &SpawnSettings,
+        start: SessionStart,
+    ) -> impl Future<Output = Result<Self::Session, StartError>> + Send;
+}
+
+/// One running Claude Code session: the conversation behind a Task.
+///
+/// Every method takes `&mut self`, so one owner drives a session. Events
+/// keep arriving while a control request waits for its answer, and
+/// [`Session::next_event`] is cancel safe, so the owner can `select!`
+/// between it and its own commands.
+pub trait Session: Send + Sized {
+    /// The Claude Code session this process holds.
+    fn session_id(&self) -> ClaudeSessionId;
+
+    /// The next event, or `None` once the process has exited and everything
+    /// it wrote has been read. Cancel safe.
+    fn next_event(&mut self) -> impl Future<Output = Option<Event>> + Send;
+
+    /// Sends the user's next message. Claude starts on it at once, or after
+    /// the turn in progress.
+    fn send_user_message(
+        &mut self,
+        text: &str,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Stops the turn in progress. Its [`Event::Result`] still arrives.
+    fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Switches the permission mode for the rest of the session.
+    fn set_permission_mode(
+        &mut self,
+        mode: PermissionMode,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Answers an [`Event::PermissionRequest`].
+    fn answer_permission(
+        &mut self,
+        request: &PermissionRequestId,
+        decision: PermissionDecision,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Whether the process has already exited.
+    fn has_exited(&mut self) -> bool;
+
+    /// Ends the session: lets the process exit by itself if it does so
+    /// quickly, and kills it otherwise.
+    fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
+}
+
+/// How a session's process ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exit {
+    /// Its exit code, or `None` if a signal ended it.
+    pub code: Option<i32>,
+    /// The end of what it wrote to stderr.
+    pub stderr: String,
+}

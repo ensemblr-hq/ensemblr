@@ -1,0 +1,345 @@
+//! Keeping one `claude` process started ahead of time, so the next Chat
+//! skips the CLI's startup (ADR 0001).
+
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::backend::{Backend, Exit, Session};
+use crate::error::{SessionError, StartError};
+use crate::settings::{SessionStart, SpawnSettings};
+
+/// One session started ahead of time, for the next new Task whose
+/// [`SpawnSettings`] are equal to its own.
+///
+/// A process's working directory and flags are fixed when it starts, so a
+/// spare only fits settings equal to the ones it started with. It picks its
+/// own Claude Code session id; the Task that gets it learns the id from
+/// [`Session::session_id`]. The daemon starts by preparing one for the
+/// default Chat.
+pub struct WarmSpare<B: Backend> {
+    backend: Arc<B>,
+    slot: Arc<Mutex<Option<Spare<B::Session>>>>,
+}
+
+struct Spare<S> {
+    settings: SpawnSettings,
+    session: S,
+}
+
+impl<B> WarmSpare<B>
+where
+    B: Backend + 'static,
+    B::Session: 'static,
+{
+    /// No spare yet; [`WarmSpare::prepare`] starts one.
+    #[must_use]
+    pub fn new(backend: Arc<B>) -> Self {
+        Self {
+            backend,
+            slot: Arc::default(),
+        }
+    }
+
+    /// Starts a spare for `settings` and keeps it, in place of any spare
+    /// kept for other settings.
+    ///
+    /// # Errors
+    ///
+    /// The [`StartError`] of the spare's process, which a new Task would
+    /// hit as well.
+    pub async fn prepare(&self, settings: SpawnSettings) -> Result<(), StartError> {
+        let session = self
+            .backend
+            .start(&settings, SessionStart::new_session())
+            .await?;
+        let replaced = lock(&self.slot).replace(Spare { settings, session });
+        drop(replaced);
+        Ok(())
+    }
+
+    /// A new session with `settings`: the spare if it fits and is still
+    /// running, otherwise a freshly started one. Taking the spare starts
+    /// its replacement in the background.
+    ///
+    /// # Errors
+    ///
+    /// The [`StartError`] of a freshly started process.
+    pub async fn start(&self, settings: &SpawnSettings) -> Result<B::Session, StartError> {
+        let fitting = {
+            let mut slot = lock(&self.slot);
+            if slot
+                .as_ref()
+                .is_some_and(|spare| spare.settings == *settings)
+            {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some(mut spare) = fitting {
+            if !spare.session.has_exited() {
+                self.refill(settings.clone());
+                return Ok(spare.session);
+            }
+            tracing::warn!("the warm spare had exited; starting a new claude instead");
+        }
+        self.backend
+            .start(settings, SessionStart::new_session())
+            .await
+    }
+
+    /// Whether a spare for `settings` is ready.
+    #[must_use]
+    pub fn is_ready_for(&self, settings: &SpawnSettings) -> bool {
+        lock(&self.slot)
+            .as_ref()
+            .is_some_and(|spare| spare.settings == *settings)
+    }
+
+    /// Stops the spare, if there is one, and says how it exited.
+    ///
+    /// # Errors
+    ///
+    /// The [`SessionError`] of stopping it.
+    pub async fn discard(&self) -> Result<Option<Exit>, SessionError> {
+        let spare = lock(&self.slot).take();
+        match spare {
+            Some(spare) => spare.session.stop().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Starts a spare for `settings` in the background, unless one turns up
+    /// in the meantime.
+    fn refill(&self, settings: SpawnSettings) {
+        let backend = Arc::clone(&self.backend);
+        let slot = Arc::clone(&self.slot);
+        tokio::spawn(async move {
+            match backend.start(&settings, SessionStart::new_session()).await {
+                Ok(session) => {
+                    let spare = Spare { settings, session };
+                    let unused = {
+                        let mut slot = lock(&slot);
+                        if slot.is_none() {
+                            *slot = Some(spare);
+                            None
+                        } else {
+                            Some(spare)
+                        }
+                    };
+                    drop(unused);
+                }
+                Err(error) => tracing::warn!(%error, "couldn't start a warm spare"),
+            }
+        });
+    }
+}
+
+impl<B: Backend> fmt::Debug for WarmSpare<B> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let slot = lock(&self.slot);
+        f.debug_struct("WarmSpare")
+            .field("ready_for", &slot.as_ref().map(|spare| &spare.settings))
+            .finish_non_exhaustive()
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::{Future, ready};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use concierge_core::ClaudeSessionId;
+
+    use super::WarmSpare;
+    use crate::backend::{Backend, Exit, Session};
+    use crate::error::{SessionError, StartError};
+    use crate::event::Event;
+    use crate::permission::{PermissionDecision, PermissionRequestId};
+    use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+
+    #[derive(Debug, Default)]
+    struct FakeBackend {
+        started: Mutex<Vec<ClaudeSessionId>>,
+        sessions_exit: AtomicBool,
+    }
+
+    impl FakeBackend {
+        fn started(&self) -> Vec<ClaudeSessionId> {
+            self.started.lock().unwrap().clone()
+        }
+    }
+
+    #[derive(Debug)]
+    struct FakeSession {
+        id: ClaudeSessionId,
+        exited: bool,
+    }
+
+    impl Backend for FakeBackend {
+        type Session = FakeSession;
+
+        fn start(
+            &self,
+            _settings: &SpawnSettings,
+            start: SessionStart,
+        ) -> impl Future<Output = Result<FakeSession, StartError>> + Send {
+            let SessionStart::New(id) = start else {
+                panic!("a spare only ever starts new sessions");
+            };
+            self.started.lock().unwrap().push(id);
+            ready(Ok(FakeSession {
+                id,
+                exited: self.sessions_exit.load(Ordering::SeqCst),
+            }))
+        }
+    }
+
+    impl Session for FakeSession {
+        fn session_id(&self) -> ClaudeSessionId {
+            self.id
+        }
+
+        fn next_event(&mut self) -> impl Future<Output = Option<Event>> + Send {
+            ready(None)
+        }
+
+        fn send_user_message(
+            &mut self,
+            _text: &str,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn set_permission_mode(
+            &mut self,
+            _mode: PermissionMode,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn answer_permission(
+            &mut self,
+            _request: &PermissionRequestId,
+            _decision: PermissionDecision,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn has_exited(&mut self) -> bool {
+            self.exited
+        }
+
+        fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
+            ready(Ok(Exit {
+                code: Some(0),
+                stderr: String::new(),
+            }))
+        }
+    }
+
+    fn chat() -> SpawnSettings {
+        SpawnSettings::new("/home/user")
+    }
+
+    fn cowork() -> SpawnSettings {
+        SpawnSettings {
+            additional_directories: vec!["/home/user/Documents".into()],
+            ..chat()
+        }
+    }
+
+    async fn wait_until_ready(spare: &WarmSpare<FakeBackend>, settings: &SpawnSettings) {
+        for _ in 0..100 {
+            if spare.is_ready_for(settings) {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("no spare came back for {settings:?}");
+    }
+
+    #[tokio::test]
+    async fn a_spare_with_equal_settings_is_handed_over() {
+        let backend = Arc::new(FakeBackend::default());
+        let spare = WarmSpare::new(Arc::clone(&backend));
+        spare.prepare(chat()).await.unwrap();
+        let spare_id = backend.started()[0];
+
+        let session = spare.start(&chat()).await.unwrap();
+
+        assert_eq!(session.session_id(), spare_id);
+    }
+
+    #[tokio::test]
+    async fn taking_the_spare_starts_its_replacement() {
+        let backend = Arc::new(FakeBackend::default());
+        let spare = WarmSpare::new(Arc::clone(&backend));
+        spare.prepare(chat()).await.unwrap();
+
+        let session = spare.start(&chat()).await.unwrap();
+        wait_until_ready(&spare, &chat()).await;
+
+        let started = backend.started();
+        assert_eq!(started.len(), 2);
+        assert_ne!(started[1], session.session_id());
+    }
+
+    #[tokio::test]
+    async fn other_settings_get_a_fresh_process_and_the_spare_stays() {
+        let backend = Arc::new(FakeBackend::default());
+        let spare = WarmSpare::new(Arc::clone(&backend));
+        spare.prepare(chat()).await.unwrap();
+
+        let session = spare.start(&cowork()).await.unwrap();
+
+        assert_eq!(backend.started().len(), 2);
+        assert_ne!(session.session_id(), backend.started()[0]);
+        assert!(spare.is_ready_for(&chat()));
+    }
+
+    #[tokio::test]
+    async fn a_spare_that_exited_is_not_handed_over() {
+        let backend = Arc::new(FakeBackend::default());
+        backend.sessions_exit.store(true, Ordering::SeqCst);
+        let spare = WarmSpare::new(Arc::clone(&backend));
+        spare.prepare(chat()).await.unwrap();
+        let spare_id = backend.started()[0];
+
+        let session = spare.start(&chat()).await.unwrap();
+
+        assert_ne!(session.session_id(), spare_id);
+    }
+
+    #[tokio::test]
+    async fn preparing_for_other_settings_replaces_the_spare() {
+        let spare = WarmSpare::new(Arc::new(FakeBackend::default()));
+        spare.prepare(chat()).await.unwrap();
+
+        spare.prepare(cowork()).await.unwrap();
+
+        assert!(!spare.is_ready_for(&chat()));
+        assert!(spare.is_ready_for(&cowork()));
+    }
+
+    #[tokio::test]
+    async fn discarding_stops_the_spare() {
+        let spare = WarmSpare::new(Arc::new(FakeBackend::default()));
+        spare.prepare(chat()).await.unwrap();
+
+        let exit = spare.discard().await.unwrap();
+
+        assert_eq!(exit.map(|exit| exit.code), Some(Some(0)));
+        assert!(!spare.is_ready_for(&chat()));
+        assert_eq!(spare.discard().await.unwrap(), None);
+    }
+}

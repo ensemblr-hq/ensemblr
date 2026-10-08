@@ -1,0 +1,505 @@
+//! Parsing the recordings of live sessions in `tests/fixtures/`, plus the
+//! drift the recordings can't show.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+
+use super::{
+    AssistantError, ContentBlock, Delta, Event, Incoming, ResultSubtype, StreamEvent, parse_line,
+};
+
+/// A Claude Code 2.1.292 session: a Write approved, a long answer
+/// interrupted, a Write refused, and a Write still waiting for permission
+/// when the turn was interrupted.
+const SESSION: &str = include_str!("../../tests/fixtures/session.jsonl");
+/// The same session resumed by id.
+const RESUME: &str = include_str!("../../tests/fixtures/resume.jsonl");
+/// A session run with no login.
+const NOT_LOGGED_IN: &str = include_str!("../../tests/fixtures/not-logged-in.jsonl");
+
+fn incoming(fixture: &str) -> Vec<Incoming> {
+    fixture
+        .lines()
+        .map(|line| parse_line(line).unwrap())
+        .collect()
+}
+
+fn events(fixture: &str) -> Vec<Event> {
+    incoming(fixture)
+        .into_iter()
+        .filter_map(|incoming| match incoming {
+            Incoming::Event(event) => Some(event),
+            _ => None,
+        })
+        .collect()
+}
+
+fn parse_event(value: &Value) -> Event {
+    match parse_line(&value.to_string()).unwrap() {
+        Incoming::Event(event) => event,
+        other => panic!("not an event: {other:?}"),
+    }
+}
+
+/// A name for what an incoming line is, down to the block or delta it
+/// carries.
+fn kind(incoming: &Incoming) -> String {
+    let event = match incoming {
+        Incoming::ControlResponse(_) => return "control_response".to_owned(),
+        Incoming::ControlRequest(request) => return format!("control_request:{}", request.subtype),
+        Incoming::Event(event) => event,
+    };
+    match event {
+        Event::Init(_) => "init".to_owned(),
+        Event::System(system) => format!("system:{}", system.subtype),
+        Event::Assistant(assistant) => {
+            format!("assistant:{}", block_kind(&assistant.message.content[0]))
+        }
+        Event::User(user) => format!("user:{}", block_kind(&user.message.content[0])),
+        Event::Partial(partial) => match &partial.event {
+            StreamEvent::MessageStart { .. } => "partial:message_start".to_owned(),
+            StreamEvent::ContentBlockStart { content_block, .. } => {
+                format!("partial:block_start:{}", block_kind(content_block))
+            }
+            StreamEvent::ContentBlockDelta { delta, .. } => format!(
+                "partial:delta:{}",
+                match delta {
+                    Delta::Text(_) => "text",
+                    Delta::InputJson(_) => "input_json",
+                    Delta::Thinking(_) => "thinking",
+                    Delta::Signature(_) => "signature",
+                    Delta::Other(_) => "other",
+                }
+            ),
+            StreamEvent::ContentBlockStop { .. } => "partial:block_stop".to_owned(),
+            StreamEvent::MessageDelta { .. } => "partial:message_delta".to_owned(),
+            StreamEvent::MessageStop => "partial:message_stop".to_owned(),
+            StreamEvent::Other(_) => "partial:other".to_owned(),
+        },
+        Event::Result(result) => format!("result:{:?}", result.subtype),
+        Event::PermissionRequest(_) => "permission_request".to_owned(),
+        Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
+        Event::Unknown(raw) => format!("unknown:{}", raw["type"].as_str().unwrap_or("?")),
+    }
+}
+
+fn block_kind(block: &ContentBlock) -> &'static str {
+    match block {
+        ContentBlock::Text { .. } => "text",
+        ContentBlock::Thinking { .. } => "thinking",
+        ContentBlock::ToolUse { .. } => "tool_use",
+        ContentBlock::ToolResult { .. } => "tool_result",
+        ContentBlock::Other(_) => "other",
+    }
+}
+
+#[test]
+fn every_event_type_of_a_session_with_tool_use_a_permission_prompt_and_an_interrupt_is_typed() {
+    let kinds: BTreeSet<String> = [SESSION, RESUME, NOT_LOGGED_IN]
+        .into_iter()
+        .flat_map(incoming)
+        .map(|incoming| kind(&incoming))
+        .collect();
+
+    for expected in [
+        "init",
+        "system:status",
+        "system:hook_started",
+        "system:hook_response",
+        "system:commands_changed",
+        "system:thinking_tokens",
+        "assistant:text",
+        "assistant:thinking",
+        "assistant:tool_use",
+        "user:tool_result",
+        "user:text",
+        "partial:message_start",
+        "partial:block_start:text",
+        "partial:block_start:thinking",
+        "partial:block_start:tool_use",
+        "partial:delta:text",
+        "partial:delta:input_json",
+        "partial:delta:thinking",
+        "partial:delta:signature",
+        "partial:block_stop",
+        "partial:message_delta",
+        "partial:message_stop",
+        "result:Success",
+        "result:ErrorDuringExecution",
+        "permission_request",
+        "permission_cancelled",
+        "control_response",
+    ] {
+        assert!(kinds.contains(expected), "no {expected} in {kinds:?}");
+    }
+    // The only message type this crate leaves raw on purpose.
+    let unknown: Vec<_> = kinds
+        .iter()
+        .filter(|kind| kind.starts_with("unknown:"))
+        .collect();
+    assert_eq!(unknown, ["unknown:rate_limit_event"]);
+    assert!(
+        !kinds.iter().any(|kind| kind.ends_with(":other")),
+        "{kinds:?}"
+    );
+}
+
+#[test]
+fn init_names_the_session_and_its_setup() {
+    let Some(Event::Init(init)) = events(SESSION)
+        .into_iter()
+        .find(|e| matches!(e, Event::Init(_)))
+    else {
+        panic!("no init");
+    };
+
+    assert_eq!(init.session_id, "1bf9d451-7114-4fa4-9584-1abf98fb1539");
+    assert_eq!(init.claude_code_version, "2.1.292");
+    assert_eq!(init.permission_mode, "default");
+    assert_eq!(init.model, "claude-haiku-4-5-20251001");
+    assert_eq!(init.cwd, "/home/user/tasks/fixture");
+    assert!(init.tools.iter().any(|tool| tool == "Write"));
+    assert_eq!(init.mcp_servers[0].name, "example");
+    assert_eq!(init.mcp_servers[0].status, "connected");
+    assert!(init.extra.contains_key("apiKeySource"));
+    assert!(!init.extra.contains_key("type") && !init.extra.contains_key("subtype"));
+}
+
+#[test]
+fn a_permission_request_carries_the_tool_and_what_claude_wants_to_do_with_it() {
+    let Some(Event::PermissionRequest(request)) = events(SESSION)
+        .into_iter()
+        .find(|e| matches!(e, Event::PermissionRequest(_)))
+    else {
+        panic!("no permission request");
+    };
+
+    assert_eq!(request.tool_name, "Write");
+    assert_eq!(
+        request.input["file_path"],
+        "/home/user/tasks/fixture/note.txt"
+    );
+    assert_eq!(request.input["content"], "hello from concierge");
+    assert_eq!(
+        request.tool_use_id.as_deref(),
+        Some("toolu_01HSAjV7VQDaNB7KB5KCS87y")
+    );
+    assert_eq!(request.display_name.as_deref(), Some("Write"));
+    assert_eq!(request.description.as_deref(), Some("note.txt"));
+    assert!(request.extra.contains_key("permission_suggestions"));
+    assert!(!request.extra.contains_key("subtype"));
+}
+
+#[test]
+fn interrupting_while_permission_is_pending_withdraws_the_request() {
+    let events = events(SESSION);
+    let cancelled = events
+        .iter()
+        .find_map(|e| match e {
+            Event::PermissionCancelled(id) => Some(id),
+            _ => None,
+        })
+        .unwrap();
+    let asked = events
+        .iter()
+        .find_map(|e| match e {
+            Event::PermissionRequest(request) if request.id == *cancelled => Some(request),
+            _ => None,
+        })
+        .unwrap();
+
+    assert_eq!(
+        asked.input["file_path"],
+        "/home/user/tasks/fixture/held.txt"
+    );
+}
+
+#[test]
+fn every_turn_ends_in_a_result_and_an_interrupted_one_in_an_error() {
+    let results: Vec<_> = events(SESSION)
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Result(result) => Some(result),
+            _ => None,
+        })
+        .collect();
+
+    let outcomes: Vec<_> = results
+        .iter()
+        .map(|r| (r.subtype.clone(), r.is_error, r.result.as_deref()))
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            (ResultSubtype::Success, false, Some("done")),
+            (ResultSubtype::ErrorDuringExecution, true, None),
+            (ResultSubtype::Success, false, Some("refused")),
+            (ResultSubtype::ErrorDuringExecution, true, None),
+        ]
+    );
+    assert_eq!(results[0].errors, Vec::<String>::new());
+    assert_eq!(results[1].errors.len(), 1);
+    assert!(
+        results
+            .iter()
+            .all(|r| r.session_id == "1bf9d451-7114-4fa4-9584-1abf98fb1539")
+    );
+}
+
+#[test]
+fn an_interrupt_shows_in_the_conversation() {
+    let interrupted = events(SESSION)
+        .into_iter()
+        .filter(|e| {
+            matches!(e, Event::User(user) if user.message.content
+                == [ContentBlock::Text { text: "[Request interrupted by user]".to_owned() }])
+        })
+        .count();
+
+    assert_eq!(interrupted, 2);
+}
+
+#[test]
+fn a_refused_tool_call_comes_back_as_an_error_tool_result() {
+    let refused = events(SESSION).into_iter().find_map(|e| match e {
+        Event::User(user) => match &user.message.content[..] {
+            [
+                ContentBlock::ToolResult {
+                    content,
+                    is_error: true,
+                    ..
+                },
+            ] if content == "The user declined this." => Some(user),
+            _ => None,
+        },
+        _ => None,
+    });
+
+    assert!(refused.is_some());
+}
+
+#[test]
+fn a_tool_calls_streamed_pieces_add_up_to_its_input() {
+    let events = events(SESSION);
+    let mut streamed = String::new();
+    for event in &events {
+        if let Event::Partial(partial) = event {
+            match &partial.event {
+                StreamEvent::ContentBlockDelta {
+                    delta: Delta::InputJson(piece),
+                    ..
+                } => streamed.push_str(piece),
+                StreamEvent::ContentBlockStop { .. } if !streamed.is_empty() => break,
+                _ => {}
+            }
+        }
+    }
+    let called = events
+        .iter()
+        .find_map(|e| match e {
+            Event::Assistant(assistant) => match &assistant.message.content[..] {
+                [ContentBlock::ToolUse { input, .. }] => Some(input),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap();
+
+    assert_eq!(&serde_json::from_str::<Value>(&streamed).unwrap(), called);
+}
+
+#[test]
+fn control_responses_answer_requests_by_id() {
+    let responses: Vec<_> = incoming(SESSION)
+        .into_iter()
+        .filter_map(|incoming| match incoming {
+            Incoming::ControlResponse(response) => Some(response),
+            _ => None,
+        })
+        .collect();
+
+    let ids: Vec<_> = responses.iter().map(|r| r.request_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "concierge-1",
+            "concierge-2",
+            "concierge-3",
+            "concierge-4",
+            "concierge-5"
+        ]
+    );
+    assert!(
+        responses[0]
+            .outcome
+            .as_ref()
+            .unwrap()
+            .get("account")
+            .is_some()
+    );
+    assert_eq!(responses[1].outcome, Ok(json!({"mode": "acceptEdits"})));
+    assert_eq!(responses[2].outcome, Ok(json!({"still_queued": []})));
+}
+
+#[test]
+fn a_resumed_session_continues_the_same_conversation() {
+    let events = events(RESUME);
+    let Some(Event::Init(init)) = events.iter().find(|e| matches!(e, Event::Init(_))) else {
+        panic!("no init");
+    };
+    let Some(Event::Result(result)) = events.iter().find(|e| matches!(e, Event::Result(_))) else {
+        panic!("no result");
+    };
+
+    assert_eq!(init.session_id, "1bf9d451-7114-4fa4-9584-1abf98fb1539");
+    assert_eq!(result.result.as_deref(), Some("note.txt"));
+}
+
+#[test]
+fn a_user_who_is_not_logged_in_gets_a_typed_error_not_a_parse_failure() {
+    let events = events(NOT_LOGGED_IN);
+
+    let Some(Event::Assistant(assistant)) = events.iter().find(|e| e.is_not_logged_in()) else {
+        panic!("nothing says the user isn't logged in");
+    };
+    assert_eq!(assistant.error, Some(AssistantError::AuthenticationFailed));
+    let Some(Event::Result(result)) = events.iter().find(|e| matches!(e, Event::Result(_))) else {
+        panic!("no result");
+    };
+    assert!(result.is_error);
+}
+
+#[test]
+fn a_message_type_this_crate_does_not_know_is_kept_whole() {
+    let raw = json!({"type": "brand_new", "anything": [1, 2]});
+
+    assert_eq!(parse_event(&raw), Event::Unknown(raw));
+}
+
+#[test]
+fn a_known_type_in_an_unexpected_shape_is_kept_whole() {
+    for raw in [
+        json!({"type": "result", "is_error": "maybe"}),
+        json!({"type": "system", "subtype": "init", "cwd": "/"}),
+        json!({"type": "assistant", "message": "not an object"}),
+        json!({"type": "control_request", "request": {"subtype": "can_use_tool"}}),
+        json!({"type": "control_response", "response": {"subtype": "success"}}),
+        json!({"type": "control_cancel_request"}),
+    ] {
+        assert_eq!(parse_event(&raw), Event::Unknown(raw.clone()), "{raw}");
+    }
+}
+
+#[test]
+fn new_fields_on_a_known_message_are_kept() {
+    let raw = json!({
+        "type": "assistant",
+        "message": {"id": "m", "model": "x", "content": [], "brand_new": true},
+        "session_id": "s",
+        "added_later": 7,
+    });
+
+    let Event::Assistant(assistant) = parse_event(&raw) else {
+        panic!("not an assistant message");
+    };
+    assert_eq!(assistant.extra["added_later"], 7);
+    assert_eq!(assistant.message.extra["brand_new"], true);
+    assert!(!assistant.extra.contains_key("type"));
+}
+
+#[test]
+fn unknown_blocks_deltas_and_stream_events_are_kept_whole() {
+    let image = json!({"type": "image", "source": {"data": "..."}});
+    let Event::Assistant(assistant) = parse_event(&json!({
+        "type": "assistant",
+        "message": {"content": [image.clone(), {"type": "text", "text": "hi"}]},
+    })) else {
+        panic!("not an assistant message");
+    };
+    assert_eq!(
+        assistant.message.content,
+        [
+            ContentBlock::Other(image),
+            ContentBlock::Text {
+                text: "hi".to_owned()
+            }
+        ]
+    );
+
+    let citation = json!({"type": "citations_delta", "citation": {}});
+    let Event::Partial(partial) = parse_event(&json!({
+        "type": "stream_event",
+        "event": {"type": "content_block_delta", "index": 0, "delta": citation.clone()},
+    })) else {
+        panic!("not a partial message");
+    };
+    assert_eq!(
+        partial.event,
+        StreamEvent::ContentBlockDelta {
+            index: 0,
+            delta: Delta::Other(citation)
+        }
+    );
+
+    let ping = json!({"type": "ping"});
+    let Event::Partial(partial) =
+        parse_event(&json!({"type": "stream_event", "event": ping.clone()}))
+    else {
+        panic!("not a partial message");
+    };
+    assert_eq!(partial.event, StreamEvent::Other(ping));
+}
+
+#[test]
+fn a_user_message_written_as_a_string_reads_as_one_text_block() {
+    let Event::User(user) = parse_event(&json!({
+        "type": "user",
+        "message": {"role": "user", "content": "hello"},
+    })) else {
+        panic!("not a user message");
+    };
+
+    assert_eq!(
+        user.message.content,
+        [ContentBlock::Text {
+            text: "hello".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn an_unsupported_control_request_goes_to_the_session_to_turn_down() {
+    let line = json!({
+        "type": "control_request",
+        "request_id": "r-1",
+        "request": {"subtype": "elicitation", "message": "?"},
+    });
+
+    let Incoming::ControlRequest(request) = parse_line(&line.to_string()).unwrap() else {
+        panic!("not sorted as a control request");
+    };
+    assert_eq!(request.request_id, "r-1");
+    assert_eq!(request.subtype, "elicitation");
+}
+
+#[test]
+fn a_refused_control_request_carries_the_clis_message() {
+    let line = json!({
+        "type": "control_response",
+        "response": {"subtype": "error", "request_id": "concierge-9", "error": "bad mode"},
+    });
+
+    let Incoming::ControlResponse(response) = parse_line(&line.to_string()).unwrap() else {
+        panic!("not a control response");
+    };
+    assert_eq!(response.request_id, "concierge-9");
+    assert_eq!(response.outcome, Err("bad mode".to_owned()));
+}
+
+#[test]
+fn a_line_that_is_not_a_json_object_is_an_error() {
+    for line in ["not json", "[1, 2]", "42", ""] {
+        assert!(parse_line(line).is_err(), "{line:?}");
+    }
+}

@@ -1,0 +1,127 @@
+//! The control protocol: requests and answers that travel beside the
+//! conversation on the same two pipes.
+//!
+//! Either side can send a `control_request` with a `request_id` it picks;
+//! the other answers with a `control_response` that echoes the id. Claude
+//! Code can also withdraw a request of its own with a
+//! `control_cancel_request`. Shapes read from the TypeScript Agent SDK
+//! 0.3.293 and `claude-agent-sdk-rs` 0.6.4, and checked against Claude Code
+//! 2.1.292 in the recordings under `tests/fixtures/`.
+
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use crate::event::{Event, Incoming};
+use crate::permission::{CanUseTool, PermissionRequestId};
+
+/// The answer to a control request the session sent.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ControlResponse {
+    /// The id of the request it answers.
+    pub(crate) request_id: String,
+    /// The payload on success, the CLI's message on error.
+    pub(crate) outcome: Result<Value, String>,
+}
+
+/// A control request from Claude Code that the session doesn't support.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ControlRequest {
+    /// What to answer it under.
+    pub(crate) request_id: String,
+    /// What it asks for.
+    pub(crate) subtype: String,
+}
+
+#[derive(Deserialize)]
+struct RawRequest {
+    request_id: String,
+    request: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct RawResponse {
+    response: ResponseBody,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "subtype", rename_all = "snake_case")]
+enum ResponseBody {
+    Success {
+        request_id: String,
+        #[serde(default)]
+        response: Value,
+    },
+    Error {
+        request_id: String,
+        #[serde(default)]
+        error: String,
+    },
+}
+
+#[derive(Deserialize)]
+struct RawCancel {
+    request_id: String,
+}
+
+/// Sorts a `control_request` from Claude Code. A permission request goes
+/// to whoever drives the session; anything else the session answers itself.
+pub(crate) fn parse_request(value: Value) -> Incoming {
+    let Ok(RawRequest {
+        request_id,
+        mut request,
+    }) = RawRequest::deserialize(&value)
+    else {
+        return unexpected(value);
+    };
+    let subtype = request
+        .remove("subtype")
+        .and_then(|subtype| subtype.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    if subtype != "can_use_tool" {
+        return Incoming::ControlRequest(ControlRequest {
+            request_id,
+            subtype,
+        });
+    }
+    match CanUseTool::deserialize(Value::Object(request)) {
+        Ok(fields) => Incoming::Event(Event::PermissionRequest(
+            fields.into_request(PermissionRequestId::new(request_id)),
+        )),
+        Err(_) => unexpected(value),
+    }
+}
+
+/// Reads the answer to one of the session's own control requests.
+pub(crate) fn parse_response(value: Value) -> Incoming {
+    match RawResponse::deserialize(&value) {
+        Ok(RawResponse { response }) => Incoming::ControlResponse(match response {
+            ResponseBody::Success {
+                request_id,
+                response,
+            } => ControlResponse {
+                request_id,
+                outcome: Ok(response),
+            },
+            ResponseBody::Error { request_id, error } => ControlResponse {
+                request_id,
+                outcome: Err(error),
+            },
+        }),
+        Err(_) => unexpected(value),
+    }
+}
+
+/// Reads Claude Code withdrawing a request of its own.
+pub(crate) fn parse_cancel(value: Value) -> Incoming {
+    match RawCancel::deserialize(&value) {
+        Ok(RawCancel { request_id }) => Incoming::Event(Event::PermissionCancelled(
+            PermissionRequestId::new(request_id),
+        )),
+        Err(_) => unexpected(value),
+    }
+}
+
+fn unexpected(value: Value) -> Incoming {
+    tracing::warn!("claude sent a control message in an unexpected shape; keeping it raw");
+    Incoming::Event(Event::Unknown(value))
+}

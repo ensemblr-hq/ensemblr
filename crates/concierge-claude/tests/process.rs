@@ -1,0 +1,458 @@
+//! The CLI backend against a fake `claude` (`tests/support/fake-claude`)
+//! that plays a scenario: real processes and pipes, scripted answers.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use concierge_claude::{
+    Backend, Cli, CliBackend, CliSession, CliVersion, Event, LoginStatus, PermissionDecision,
+    PermissionMode, Session, SessionError, SessionStart, SpawnSettings, StartError,
+};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::time::timeout;
+
+const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-claude");
+
+/// Every session starts with the `initialize` handshake.
+const HANDSHAKE: &str = r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#;
+
+/// Long enough for a slow machine, short enough that a hang fails the test.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// A fake `claude` with its own scenario, and the files it reports into.
+struct Fake {
+    directory: TempDir,
+}
+
+impl Fake {
+    fn new(scenario: &str) -> Self {
+        Self::with_environment(scenario, &[])
+    }
+
+    fn with_environment(scenario: &str, environment: &[(&str, &str)]) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name).display().to_string();
+        fs::write(path("scenario"), scenario).unwrap();
+        fs::create_dir(path("work")).unwrap();
+
+        let files = [
+            ("FAKE_CLAUDE_SCENARIO", path("scenario")),
+            ("FAKE_CLAUDE_ARGS", path("arguments")),
+            ("FAKE_CLAUDE_STDIN", path("stdin")),
+        ];
+        let extra = environment
+            .iter()
+            .map(|&(name, value)| (name, value.to_owned()));
+        let mut wrapper = String::from("#!/bin/sh\n");
+        for (name, value) in files.into_iter().chain(extra) {
+            writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+        }
+        writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
+        fs::write(path("claude"), wrapper).unwrap();
+        fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+        Self { directory }
+    }
+
+    fn cli(&self) -> Cli {
+        Cli::at(self.directory.path().join("claude"))
+    }
+
+    fn backend(&self) -> CliBackend {
+        CliBackend::new(self.cli())
+    }
+
+    fn settings(&self) -> SpawnSettings {
+        SpawnSettings::new(self.directory.path().join("work"))
+    }
+
+    async fn start(&self) -> CliSession {
+        self.backend()
+            .start(&self.settings(), SessionStart::new_session())
+            .await
+            .unwrap()
+    }
+
+    /// The arguments the session's process got.
+    fn arguments(&self) -> Vec<String> {
+        let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
+        arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// Every line the session wrote to the process, as JSON.
+    fn stdin(&self) -> Vec<Value> {
+        let stdin = fs::read_to_string(self.directory.path().join("stdin")).unwrap_or_default();
+        stdin
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+}
+
+async fn next(session: &mut CliSession) -> Option<Event> {
+    timeout(PATIENCE, session.next_event())
+        .await
+        .expect("an event in time")
+}
+
+fn result_line() -> &'static str {
+    r#"> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}"#
+}
+
+#[tokio::test]
+async fn a_session_starts_with_the_handshake_and_the_full_command_line() {
+    let fake = Fake::new(HANDSHAKE);
+    let start = SessionStart::new_session();
+
+    let session = fake.backend().start(&fake.settings(), start).await.unwrap();
+    assert_eq!(session.session_id(), start.session_id());
+    let exit = session.stop().await.unwrap();
+
+    assert_eq!(exit.code, Some(0));
+    assert_eq!(
+        fake.stdin(),
+        [
+            json!({"type": "control_request", "request_id": "concierge-1", "request": {"subtype": "initialize"}})
+        ]
+    );
+    let arguments = fake.arguments();
+    assert!(arguments.contains(&format!("--session-id={}", start.session_id())));
+    for flag in [
+        "-p",
+        "--include-partial-messages",
+        "--permission-prompts",
+        "--permission-prompt-tool",
+    ] {
+        assert!(
+            arguments.iter().any(|a| a == flag),
+            "{flag} missing from {arguments:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_session_resumes_by_id() {
+    let fake = Fake::new(HANDSHAKE);
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let session = fake.backend().start(&fake.settings(), start).await.unwrap();
+    session.stop().await.unwrap();
+
+    let arguments = fake.arguments();
+    assert!(arguments.contains(&format!("--resume={}", start.session_id())));
+    assert!(!arguments.iter().any(|a| a.starts_with("--session-id")));
+}
+
+#[tokio::test]
+async fn a_user_who_is_not_logged_in_gets_not_logged_in() {
+    let fake = Fake::with_environment(HANDSHAKE, &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
+
+    let started = fake
+        .backend()
+        .start(&fake.settings(), SessionStart::new_session())
+        .await;
+
+    assert!(
+        matches!(started, Err(StartError::NotLoggedIn)),
+        "{started:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_message_comes_back_as_typed_events_in_order() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"system","subtype":"init","session_id":"{{{{session_id}}}}","model":"m"}}
+> {{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"do"}}}}}}
+> {{"type":"assistant","message":{{"content":[{{"type":"text","text":"done"}}]}}}}
+{}
+"#,
+        result_line()
+    ));
+    let mut session = fake.start().await;
+
+    session.send_user_message("hello").await.unwrap();
+    let mut kinds = Vec::new();
+    while let Some(event) = next(&mut session).await {
+        let done = matches!(event, Event::Result(_));
+        kinds.push(match event {
+            Event::Init(init) => {
+                assert_eq!(init.session_id, session.session_id().to_string());
+                "init"
+            }
+            Event::Partial(_) => "partial",
+            Event::Assistant(_) => "assistant",
+            Event::Result(_) => "result",
+            other => panic!("unexpected {other:?}"),
+        });
+        if done {
+            break;
+        }
+    }
+
+    assert_eq!(kinds, ["init", "partial", "assistant", "result"]);
+    assert_eq!(fake.stdin()[1]["message"]["content"][0]["text"], "hello");
+}
+
+#[tokio::test]
+async fn a_permission_request_is_answered_with_the_input_claude_asked_for() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"control_request","request_id":"perm-1","request":{{"subtype":"can_use_tool","tool_name":"Write","input":{{"file_path":"/tmp/x","content":"hi"}},"tool_use_id":"toolu_1"}}}}
+<
+{}
+"#,
+        result_line()
+    ));
+    let mut session = fake.start().await;
+    session.send_user_message("write it").await.unwrap();
+
+    let Some(Event::PermissionRequest(request)) = next(&mut session).await else {
+        panic!("no permission request");
+    };
+    assert_eq!(request.tool_name, "Write");
+    session
+        .answer_permission(&request.id, PermissionDecision::allow())
+        .await
+        .unwrap();
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
+    session.stop().await.unwrap();
+
+    assert_eq!(
+        fake.stdin()[2],
+        json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": "perm-1",
+                "response": {
+                    "behavior": "allow",
+                    "updatedInput": {"file_path": "/tmp/x", "content": "hi"},
+                    "toolUseID": "toolu_1",
+                },
+            },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_withdrawn_permission_request_can_no_longer_be_answered() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"control_request","request_id":"perm-2","request":{{"subtype":"can_use_tool","tool_name":"Write","input":{{}}}}}}
+> {{"type":"control_cancel_request","request_id":"perm-2"}}
+"#
+    ));
+    let mut session = fake.start().await;
+    session.send_user_message("write it").await.unwrap();
+
+    let Some(Event::PermissionRequest(request)) = next(&mut session).await else {
+        panic!("no permission request");
+    };
+    let Some(Event::PermissionCancelled(cancelled)) = next(&mut session).await else {
+        panic!("not withdrawn");
+    };
+    assert_eq!(cancelled, request.id);
+    let answered = session
+        .answer_permission(&request.id, PermissionDecision::deny("no"))
+        .await;
+
+    assert!(
+        matches!(answered, Err(SessionError::UnknownPermissionRequest(ref id)) if *id == request.id),
+        "{answered:?}"
+    );
+}
+
+#[tokio::test]
+async fn interrupts_and_mode_switches_wait_for_the_clis_answer() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"still_queued":[]}}}}}}
+<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"mode":"plan"}}}}}}
+<
+> {{"type":"control_response","response":{{"subtype":"error","request_id":"{{{{request_id}}}}","error":"bypassPermissions needs a flag"}}}}
+"#
+    ));
+    let mut session = fake.start().await;
+
+    session.interrupt().await.unwrap();
+    session
+        .set_permission_mode(PermissionMode::Plan)
+        .await
+        .unwrap();
+    let refused = session
+        .set_permission_mode(PermissionMode::BypassPermissions)
+        .await;
+    session.stop().await.unwrap();
+
+    assert!(
+        matches!(refused, Err(SessionError::Refused(ref message)) if message == "bypassPermissions needs a flag"),
+        "{refused:?}"
+    );
+    let requests: Vec<_> = fake.stdin()[1..]
+        .iter()
+        .map(|line| line["request"].clone())
+        .collect();
+    assert_eq!(
+        requests,
+        [
+            json!({"subtype": "interrupt"}),
+            json!({"subtype": "set_permission_mode", "mode": "plan"}),
+            json!({"subtype": "set_permission_mode", "mode": "bypassPermissions"}),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn events_keep_arriving_while_an_interrupt_waits_for_its_answer() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"user","message":{{"role":"user","content":"[Request interrupted by user]"}}}}
+> {{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s"}}
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+"#
+    ));
+    let mut session = fake.start().await;
+
+    timeout(PATIENCE, session.interrupt())
+        .await
+        .expect("the interrupt is answered")
+        .unwrap();
+
+    assert!(matches!(next(&mut session).await, Some(Event::User(_))));
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
+}
+
+#[tokio::test]
+async fn a_control_request_the_session_does_not_support_is_turned_down() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}> {{"type":"control_request","request_id":"ask-1","request":{{"subtype":"elicitation","message":"?"}}}}
+<
+{}
+"#,
+        result_line()
+    ));
+    let mut session = fake.start().await;
+
+    // The request isn't an event; the result after it is.
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
+    session.stop().await.unwrap();
+
+    let answer = &fake.stdin()[1];
+    assert_eq!(answer["response"]["subtype"], "error");
+    assert_eq!(answer["response"]["request_id"], "ask-1");
+}
+
+#[tokio::test]
+async fn a_process_that_exits_while_starting_reports_its_code_and_stderr() {
+    let fake = Fake::new("stderr error: unknown option '--frobnicate'\nexit 3\n");
+
+    let started = fake
+        .backend()
+        .start(&fake.settings(), SessionStart::new_session())
+        .await;
+
+    let Err(StartError::Exited { code, stderr }) = started else {
+        panic!("{started:?}");
+    };
+    assert_eq!(code, Some(3));
+    assert!(stderr.contains("--frobnicate"), "{stderr:?}");
+}
+
+#[tokio::test]
+async fn a_missing_working_directory_is_reported_before_anything_runs() {
+    let fake = Fake::new(HANDSHAKE);
+    let settings = SpawnSettings::new(fake.directory.path().join("missing"));
+
+    let started = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await;
+
+    assert!(
+        matches!(started, Err(StartError::WorkingDirectory { .. })),
+        "{started:?}"
+    );
+    assert!(!fake.directory.path().join("arguments").exists());
+}
+
+#[tokio::test]
+async fn a_program_that_does_not_exist_is_a_spawn_error() {
+    let fake = Fake::new(HANDSHAKE);
+    let backend = CliBackend::new(Cli::at(PathBuf::from("/nonexistent/claude")));
+
+    let started = backend
+        .start(&fake.settings(), SessionStart::new_session())
+        .await;
+
+    assert!(
+        matches!(started, Err(StartError::Spawn { .. })),
+        "{started:?}"
+    );
+}
+
+#[tokio::test]
+async fn once_the_process_is_gone_events_end_and_requests_fail() {
+    let fake = Fake::new(&format!("{HANDSHAKE}exit 4\n"));
+    let mut session = fake.start().await;
+
+    assert!(next(&mut session).await.is_none());
+    // stdout closes a moment before the process can be reaped.
+    timeout(PATIENCE, async {
+        while !session.has_exited() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the process exited");
+    assert!(matches!(
+        session.interrupt().await,
+        Err(SessionError::Exited)
+    ));
+    assert!(matches!(
+        session.send_user_message("anyone?").await,
+        Err(SessionError::Exited)
+    ));
+    assert_eq!(session.stop().await.unwrap().code, Some(4));
+}
+
+#[tokio::test]
+async fn a_process_that_ignores_the_end_of_its_input_is_killed() {
+    let fake = Fake::new(&format!("{HANDSHAKE}sleep 60\n"));
+    let session = fake.start().await;
+
+    let exit = timeout(PATIENCE, session.stop())
+        .await
+        .expect("stopped in time")
+        .unwrap();
+
+    assert_eq!(exit.code, None);
+}
+
+#[tokio::test]
+async fn the_cli_reports_its_version_and_login() {
+    let fake = Fake::with_environment("", &[("FAKE_CLAUDE_VERSION", "2.0.1")]);
+    let cli = fake.cli();
+
+    let version = cli.check_version().await.unwrap();
+
+    assert_eq!(version, CliVersion::new(2, 0, 1));
+    assert!(!version.is_tested());
+    assert_eq!(cli.login_status().await.unwrap(), LoginStatus::LoggedIn);
+    let logged_out = Fake::with_environment("", &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
+    assert_eq!(
+        logged_out.cli().login_status().await.unwrap(),
+        LoginStatus::LoggedOut
+    );
+}
