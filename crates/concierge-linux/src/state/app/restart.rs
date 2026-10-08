@@ -137,10 +137,11 @@ impl AppState {
         }));
     }
 
-    /// How many Tasks are working or waiting for an answer.
+    /// How many Tasks are working or waiting for an answer, archived ones
+    /// included: the daemon waits for those too.
     pub(crate) fn busy_tasks(&self) -> usize {
         self.tasks
-            .unarchived()
+            .all()
             .filter(|task| {
                 matches!(
                     task.status,
@@ -284,6 +285,24 @@ mod tests {
             );
         });
         assert!(skew_titles(&app, cx).contains(&"Restarting once 1 Task finishes…".to_owned()));
+    }
+
+    #[gpui::test]
+    fn a_restart_that_waits_counts_archived_tasks_as_the_daemon_does(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        connected(&app, cx, "0.0.1");
+
+        app.update(cx, |app, cx| {
+            let archived = TaskInfo {
+                archived: true,
+                ..task(4, TaskStatus::Working)
+            };
+            app.receive(ListFeed::Event(TaskListEvent::Changed(archived)), cx);
+            app.restart_answered(Ok(3), false, cx);
+        });
+
+        app.read_with(cx, |app, _| assert_eq!(app.busy_tasks(), 3));
+        assert!(skew_titles(&app, cx).contains(&"Restarting once 3 Tasks finish…".to_owned()));
     }
 
     #[gpui::test]

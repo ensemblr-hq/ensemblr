@@ -34,6 +34,11 @@ impl TaskList {
         self.tasks.iter().filter(|task| !task.archived)
     }
 
+    /// Every Task, archived ones included.
+    pub(crate) fn all(&self) -> impl Iterator<Item = &TaskInfo> {
+        self.tasks.iter()
+    }
+
     /// The Task with `id`, archived or not.
     pub(crate) fn get(&self, id: TaskId) -> Option<&TaskInfo> {
         self.tasks.iter().find(|task| task.id == id)

@@ -71,6 +71,7 @@ let
     "a switch leaves a running daemon alone" = (daemonOf plain).Unit.X-SwitchMethod == "keep-old";
     "the app starts hidden" = ui.Service.ExecStart == "${package}/bin/concierge-linux --hidden";
     "the app starts with the graphical session" = ui.Install.WantedBy == [ "graphical-session.target" ];
+    "a switch leaves a running app alone" = ui.Unit.X-SwitchMethod == "keep-old";
     "the app can be left out" = !(custom.systemd.user.services ? concierge-ui);
     "the environment is quoted and complete" =
       lib.sort lib.lessThan (daemonOf custom).Service.Environment == [

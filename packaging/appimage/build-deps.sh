@@ -50,8 +50,21 @@ if ! command -v rustup >/dev/null; then
     fi
 fi
 if ! command -v rustup >/dev/null; then
-    curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs |
-        sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+    # rustup-init itself, pinned like the tools build.sh downloads. To bump it,
+    # take the version from https://static.rust-lang.org/rustup/release-stable.toml
+    # and the checksum from the `.sha256` file next to the binary.
+    rustup_version=1.29.1
+    rustup_sha256=dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71
+    rustup_init=$(mktemp)
+    curl --proto '=https' --tlsv1.2 --fail --silent --show-error --output "$rustup_init" \
+        "https://static.rust-lang.org/rustup/archive/$rustup_version/x86_64-unknown-linux-gnu/rustup-init"
+    if ! echo "$rustup_sha256  $rustup_init" | sha256sum --check --quiet; then
+        echo "build-deps: rustup-init $rustup_version doesn't have the pinned checksum" >&2
+        exit 1
+    fi
+    chmod +x "$rustup_init"
+    "$rustup_init" -y --no-modify-path --profile minimal --default-toolchain none
+    rm -f "$rustup_init"
     # shellcheck source=/dev/null
     . "$HOME/.cargo/env"
 fi

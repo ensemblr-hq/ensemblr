@@ -37,6 +37,17 @@ const DAEMON_PLACEHOLDER: &str = "@daemon@";
 /// starts it the same way.
 pub(super) const EXTRACT_AND_RUN: &str = "APPIMAGE_EXTRACT_AND_RUN";
 
+/// Keeps an extracted AppImage after the program it ran exits. The app, the
+/// daemon and the CLI share one extraction, and without this the first to
+/// exit deletes it from under the others.
+const NO_CLEANUP: &str = "NO_CLEANUP";
+
+/// The unit's `KillMode` for an AppImage that runs extracted, in place of
+/// the template's `mixed`.
+const EXTRACTED_KILL_MODE: &str = "\n# Extracted, the AppImage runtime stays the main process and doesn't pass\n\
+     # SIGTERM on, so the whole group gets it and the daemon still stops cleanly.\n\
+     KillMode=control-group\n";
+
 /// The AppImage the installed files start.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Target<'a> {
@@ -91,8 +102,9 @@ pub(super) fn unit(target: Target<'_>) -> String {
     if target.extract_and_run {
         body = body.replace(
             "[Service]\n",
-            &format!("[Service]\nEnvironment={EXTRACT_AND_RUN}=1\n"),
+            &format!("[Service]\nEnvironment={EXTRACT_AND_RUN}=1 {NO_CLEANUP}=1\n"),
         );
+        body = body.replace("\nKillMode=mixed\n", EXTRACTED_KILL_MODE);
     }
     format!("{}{body}", header("#", target))
 }
@@ -219,7 +231,7 @@ fn exec_line(line: &str, target: Target<'_>) -> Result<String, UnknownProgram> {
         }
     };
     let prefix = if target.extract_and_run {
-        format!("env {EXTRACT_AND_RUN}=1 ")
+        format!("env {EXTRACT_AND_RUN}=1 {NO_CLEANUP}=1 ")
     } else {
         String::new()
     };
@@ -321,7 +333,18 @@ mod tests {
             ..PLAIN
         });
 
-        assert!(unit.contains("[Service]\nEnvironment=APPIMAGE_EXTRACT_AND_RUN=1\n"));
+        assert!(unit.contains("[Service]\nEnvironment=APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1\n"));
+    }
+
+    #[test]
+    fn a_unit_for_an_extracted_appimage_stops_the_whole_group() {
+        let unit = unit(Target {
+            extract_and_run: true,
+            ..PLAIN
+        });
+
+        assert!(unit.contains("\nKillMode=control-group\n"));
+        assert!(!unit.contains("KillMode=mixed"));
     }
 
     #[test]
@@ -383,7 +406,7 @@ mod tests {
         assert_eq!(
             exec_lines(&entry),
             [
-                "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 \"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --hidden"
+                "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1 \"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --hidden"
             ]
         );
     }

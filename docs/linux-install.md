@@ -8,14 +8,22 @@ There are two ways to install it: the Nix flake, with or without home-manager, a
 
 The flake builds Concierge from source at the revision you point it at. It has no release channel: following `master` gets you whatever `master` is, and `nix flake update concierge` moves you forward. The first build compiles the whole workspace and takes a while; later builds only rebuild when the source changed.
 
-The repository is private. Nix fetches `github:psoldunov/concierge` with the GitHub token in its `access-tokens` setting (`access-tokens = github.com=<token>` in `nix.conf`).
+The repository is private, so the flake input has three forms, depending on how Nix reaches it:
+
+| Input | When to use it |
+| --- | --- |
+| `git+file:///path/to/concierge` | A checkout on this machine. Nix reads it as a Git repository, so it needs no token, and `nix flake update concierge` picks up new commits. |
+| `git+ssh://git@github.com/psoldunov/concierge` | Fetches over SSH with your GitHub key, the way `git clone` does. |
+| `github:psoldunov/concierge` | Fetches GitHub's tarball. Nix needs a GitHub token for it in its `access-tokens` setting (`access-tokens = github.com=<token>` in `nix.conf`). |
+
+The examples below use `github:`; any of the three works in their place.
 
 The flake has these packages for `x86_64-linux` and `aarch64-linux`:
 
 | Package | What it holds |
 | --- | --- |
-| `concierge` (also `default`) | Every program below, the daemon's systemd user unit, the desktop entry and the icon. |
-| `concierge-daemon` | `concierge-daemon`, `concierge-sandbox-init` and `lib/systemd/user/concierge-daemon.service`. |
+| `concierge` (also `default`) | Every program below, the daemon's systemd user unit, both desktop entries and the icon. |
+| `concierge-daemon` | `concierge-daemon`, the helpers it starts (`concierge-sandbox-init` and `concierge-computer-use-mcp`), `lib/systemd/user/concierge-daemon.service` and the daemon's hidden desktop entry, which the GlobalShortcuts portal reads for Computer use's kill switch. |
 | `concierge-linux` | The app, its desktop entry and its icon. |
 | `concierge-cli` | `concierge`. |
 
@@ -62,7 +70,7 @@ With `enable = true`, the module installs the package, starts the daemon at logi
 | `programs.concierge.daemon.environment` | `{ }` | More environment variables for the daemon, such as `CONCIERGE_WEBHOOK_PORT`. systemd expands `%` specifiers in them, so write a literal `%` as `%%`. |
 | `programs.concierge.ui.autostart` | `true` | Whether to start the app with the graphical session. |
 
-`home-manager switch` doesn't restart a daemon that is already running, because that would stop every running Task. The new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. The app restarts with the switch.
+`home-manager switch` doesn't restart a daemon that is already running, because that would stop every running Task. The new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. The app isn't restarted either, so a switch doesn't close an open window; the new app starts at your next login, or when you quit it and run `systemctl --user start concierge-ui`.
 
 Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 
@@ -79,7 +87,7 @@ Then start `concierge-linux --hidden` with your session, the way your desktop ru
 
 ### Sway, Hyprland and other compositors
 
-`concierge-ui.service` starts with `graphical-session.target`. KDE Plasma and GNOME start that target. Sway and Hyprland start it only with their systemd integration: home-manager's `wayland.windowManager.sway.systemd.enable` or `wayland.windowManager.hyprland.systemd.enable`, or UWSM. Without it, start the app from the compositor's config, for example `exec systemctl --user start concierge-ui` in Sway or `exec-once = systemctl --user start concierge-ui` in Hyprland.
+`concierge-ui.service` starts with `graphical-session.target`. KDE Plasma and GNOME start that target. Plain Sway and Hyprland don't: a session started without UWSM never reaches `graphical-session.target`, so the app doesn't start at login. Either turn on the compositor's systemd integration (home-manager's `wayland.windowManager.sway.systemd.enable` or `wayland.windowManager.hyprland.systemd.enable`) or start the session with UWSM, or start the app from the compositor's config: `exec systemctl --user start concierge-ui` in Sway, `exec-once = systemctl --user start concierge-ui` in Hyprland.
 
 [Opening the Quick panel on Linux](linux-quick-panel.md) explains how to bind the Quick panel to a key where the desktop has no GlobalShortcuts portal.
 
@@ -110,7 +118,7 @@ The AppImage also runs the daemon and the terminal client: `Concierge-<version>-
 
 ### What the distribution has to provide
 
-- **FUSE.** The AppImage mounts itself with `fusermount3`, from the `fuse3` package, which Ubuntu 24.04 and Fedora install by default. Without FUSE, for example in a container, run it with `APPIMAGE_EXTRACT_AND_RUN=1` in the environment. It then unpacks into `/tmp` on every start, and the unit and autostart entry it installs keep the variable.
+- **FUSE.** The AppImage mounts itself with `fusermount3`, from the `fuse3` package, which Ubuntu 24.04 and Fedora install by default. Without FUSE, for example in a container, run it with `APPIMAGE_EXTRACT_AND_RUN=1` in the environment. It then unpacks into `/tmp` on every start, and the unit and autostart entry it installs keep the variable, together with `NO_CLEANUP=1`: the app, the daemon and the CLI share one unpacked copy, and without it the first to exit would delete it under the others. Set `NO_CLEANUP=1` too when you run the AppImage that way by hand. The unit also stops the daemon with `KillMode=control-group` instead of `mixed`: run that way, the AppImage runtime stays the unit's main process and doesn't pass SIGTERM on to the daemon, so systemd sends it to every process in the unit, Tasks' `claude` included.
 - **Vulkan.** The app draws with Vulkan, so it needs the distribution's Vulkan loader (`libvulkan1` on Ubuntu, `vulkan-loader` on Fedora) and a Vulkan driver for the GPU.
 - **The X11 and Wayland client libraries**: `libxcb`, `libX11` and `libwayland-client`, which every graphical desktop installs. The AppImage doesn't bundle them.
 - **PipeWire.** Computer use takes screenshots through PipeWire and uses the distribution's `libpipewire-0.3`, which the AppImage doesn't bundle. Every desktop with the ScreenCast portal has it; on a machine without it, install `libpipewire-0.3-0t64` (Ubuntu) or `pipewire-libs` (Fedora).

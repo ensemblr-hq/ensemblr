@@ -154,6 +154,9 @@ in
           "concierge-daemon.service"
         ];
         PartOf = [ "graphical-session.target" ];
+        # A switch doesn't restart the app either: that would close an open
+        # Main window or Quick panel. The new build starts at the next login.
+        X-SwitchMethod = "keep-old";
       };
       Service = {
         ExecStart = "${cfg.package}/bin/concierge-linux --hidden";
