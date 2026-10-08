@@ -10,7 +10,7 @@
 //!
 //! The sandbox needs bubblewrap and unprivileged user namespaces. Without
 //! them the tests skip, unless `CONCIERGE_REQUIRE_SANDBOX=1` makes them
-//! fail, as CI does.
+//! fail, as `just signoff` does.
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
 use std::env;

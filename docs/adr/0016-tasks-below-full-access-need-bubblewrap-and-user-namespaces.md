@@ -14,3 +14,4 @@ The daemon checks once, at start. It tries each `bwrap` it can find, on the logi
 - The escape tests in `concierge-sandbox` run a real sandbox. CI lifts Ubuntu's AppArmor restriction for the job and sets `CONCIERGE_REQUIRE_SANDBOX=1`, so a sandbox that can't start fails the tests instead of skipping them. Locally, without user namespaces, they skip and say why.
 - `concierge-sandbox-init` has to be installed next to `concierge-daemon`. Phase 11 packages both. An AppArmor profile for the packaged `bwrap` would let Ubuntu users keep the restriction on.
 - The Nix dev shell provides `bwrap` on Linux.
+- ADR 0019 takes the tests out of CI: `just signoff` sets `CONCIERGE_REQUIRE_SANDBOX=1` now, on the developer's machine.

@@ -30,7 +30,7 @@ once. Don't install tools with Homebrew, rustup or cargo install; add them to
   or dlopens (Wayland, xkbcommon, Vulkan, X11, fontconfig), and bubblewrap,
   which the sandbox's escape tests run. They need unprivileged user
   namespaces; without them they skip, unless `CONCIERGE_REQUIRE_SANDBOX=1`,
-  as in CI.
+  which `just signoff` sets.
 - macOS: Swift, `xcodebuild` and the C linker come from Xcode (26 or later;
   tested with 27), never from Nix. The shell sets `DEVELOPER_DIR` to a full
   Xcode and keeps Nix's clang, SDK and `NIX_LDFLAGS` out, so Rust binaries
@@ -46,6 +46,8 @@ matter:
 | --- | --- |
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates, generates the Xcode project on macOS. |
 | `just check` | Every gate. Must pass before work is done. Runs the Swift half only on macOS. |
+| `just signoff` | Runs `just check` on a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
+| `just ci` | The gates that compile nothing: Nix and Rust formatting, cargo-deny. The only recipe CI runs. |
 | `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
@@ -63,13 +65,17 @@ matter:
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
-`app`, `xcode` and `mac-check`. Each is `nix develop -c just <recipe>`, so the
-same line works on Linux and macOS under any login shell. Keep platform logic
-in the justfile, never in `settings.toml`.
+`signoff`, `app`, `xcode` and `mac-check`. Each is
+`nix develop -c just <recipe>`, so the same line works on Linux and macOS
+under any login shell. Keep platform logic in the justfile, never in
+`settings.toml`.
 
-CI (`.github/workflows/ci.yml`) runs the same `nix develop -c just check` on
-Linux for every pull request and every push to `master`. A gate added to
-`just check` is a gate in CI too; never give CI its own list of steps.
+CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
+`nix develop -c just ci` on Linux for every pull request and every push to
+`master`. The gates that build run on your machine in `just check`;
+`just signoff` runs it and marks the commit on GitHub. A new gate goes in
+`just check`, and in `just ci` too if it compiles nothing; never give CI its
+own list of steps.
 
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.

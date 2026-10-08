@@ -1,6 +1,7 @@
-# Every gate on Linux: the same `just check` that runs locally, inside the
-# same Nix dev shell. The macOS job joins in phase 13
-# (docs/plan/phase-13-macos-daemon.md).
+# The gates that compile nothing, on Linux: `just ci` inside the same Nix dev
+# shell as everywhere else. The gates that build (Clippy, rust-doctor, the
+# tests) run on the developer's machine, and `just signoff` posts the result
+# to the pull request as the `just check (Linux)` status (ADR 0019).
 #
 # Actions are pinned to commit SHAs; the comment after each names its tag.
 
@@ -23,13 +24,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
 
 jobs:
   linux:
-    name: just check (Linux)
+    name: just ci (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,33 +57,10 @@ jobs:
           purge-created: 0
           purge-primary-key: never
 
-      # Cargo's registry and build output.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
-
       # Building the shell into a profile makes it a garbage collection root,
       # so the cache above keeps it.
       - name: Build the dev shell
         run: nix develop --profile "$RUNNER_TEMP/dev-shell" -c true
 
-      # The escape tests run a real bubblewrap sandbox, which needs
-      # unprivileged user namespaces. Ubuntu 24.04 restricts them through
-      # AppArmor for programs without a profile, Nix's bwrap among them.
-      - name: Allow unprivileged user namespaces
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-
-      - name: just check
-        run: nix develop -c just check
-        env:
-          # Fail the escape tests instead of skipping them without a sandbox.
-          CONCIERGE_REQUIRE_SANDBOX: "1"
+      - name: just ci
+        run: nix develop -c just ci
