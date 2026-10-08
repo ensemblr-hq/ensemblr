@@ -214,7 +214,16 @@ async fn scan_off_thread(root: &Path) -> Snapshot {
         })
 }
 
-/// Every regular file under `root`. Symbolic links aren't followed, and a
+/// Whether `path`, at the top of a Scratch, is Claude Code's configuration
+/// for it rather than something a Task made. Below Full access the daemon
+/// puts both there, read-only, so a sandbox can't write its own (ADR 0018).
+fn is_claude_configuration(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == ".claude" || name == ".mcp.json")
+}
+
+/// Every regular file under `root`, leaving out Claude Code's
+/// configuration at its top. Symbolic links aren't followed, and a
 /// directory that can't be read counts as empty. A `root` that doesn't
 /// exist yet is an empty Scratch.
 fn scan(root: &Path) -> Snapshot {
@@ -235,6 +244,9 @@ fn scan(root: &Path) -> Snapshot {
             // A name that isn't UTF-8 can't be stored or sent to a client.
             if path.to_str().is_none() {
                 tracing::debug!(path = %path.display(), "left a file out of the Scratch scan");
+                continue;
+            }
+            if directory == root && is_claude_configuration(&path) {
                 continue;
             }
             if metadata.is_dir() {
@@ -420,6 +432,20 @@ mod tests {
         .unwrap();
 
         assert!(scan(directory.path()).files.is_empty());
+    }
+
+    #[test]
+    fn claude_codes_configuration_at_the_top_of_the_scratch_is_no_output() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::create_dir_all(directory.path().join(".claude")).unwrap();
+        fs::write(directory.path().join(".claude/settings.json"), "{}").unwrap();
+        fs::write(directory.path().join(".mcp.json"), "{}").unwrap();
+        fs::create_dir_all(directory.path().join("site")).unwrap();
+        fs::write(directory.path().join("site/.mcp.json"), "{}").unwrap();
+
+        let files: Vec<PathBuf> = scan(directory.path()).files.into_keys().collect();
+
+        assert_eq!(files, [directory.path().join("site/.mcp.json")]);
     }
 
     #[test]

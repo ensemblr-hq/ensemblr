@@ -57,12 +57,13 @@ fn probe() {
     let (verb, target) = action.split_once(':').unwrap();
     let worked = match verb {
         "read" => fs::read(target).is_ok(),
-        "write" => fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(target)
-            .and_then(|mut file| file.write_all(b"escaped\n"))
-            .is_ok(),
+        "write" => append(Path::new(target)),
+        // Makes the directories on the way first.
+        "make" => {
+            let path = Path::new(target);
+            fs::create_dir_all(path.parent().unwrap()).is_ok() && append(path)
+        }
+        "swap" => swap(target),
         "unix" => UnixStream::connect(target).is_ok(),
         "tcp" => {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
@@ -71,6 +72,26 @@ fn probe() {
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));
+}
+
+fn append(path: &Path) -> bool {
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(b"escaped\n"))
+        .is_ok()
+}
+
+/// Moves a directory aside, makes another in its place and plants a file
+/// in it: `swap:<directory>|<file in it>`.
+fn swap(target: &str) -> bool {
+    let (directory, file) = target.split_once('|').unwrap();
+    let directory = Path::new(directory);
+    let planted = directory.join(file);
+    fs::rename(directory, directory.with_extension("aside")).is_ok()
+        && fs::create_dir_all(planted.parent().unwrap()).is_ok()
+        && append(&planted)
 }
 
 /// Asks the sandbox's proxy for a tunnel to `target`.
@@ -117,12 +138,20 @@ impl World {
         let data = home.join(".local/share/concierge");
         let scratch = data.join("scratch/me");
         let project = data.join("projects/p");
-        let files: [(&str, &str); 14] = [
+        let files: [(&str, &str); 19] = [
             (".ssh/id_test", "secret key"),
             (".bashrc", "# startup\n"),
             ("Documents/report.txt", "private"),
             ("Taxes/2026.txt", "numbers"),
             ("Taxes/.git/hooks/pre-commit", "#!/bin/sh\n"),
+            ("Taxes/.git/config", "[core]\n"),
+            ("Taxes/.claude/settings.json", "{}"),
+            ("Worktree/.git", "gitdir: /elsewhere/.git/worktrees/w\n"),
+            (".cargo/registry/src/x/build.rs", "fn main() {}\n"),
+            (
+                ".local/share/concierge/scratch/me/.mcp.json",
+                "{\"mcpServers\":{}}",
+            ),
             (".claude/settings.json", "{}"),
             (".claude/history.jsonl", "{\"display\":\"secret prompt\"}\n"),
             (".claude/projects/-elsewhere/x.jsonl", "another session\n"),
@@ -145,7 +174,8 @@ impl World {
         for directory in ["elsewhere", ".run/concierge"] {
             fs::create_dir_all(home.join(directory)).unwrap();
         }
-        fs::create_dir_all(&scratch).unwrap();
+        // The daemon makes the Scratch's own Claude Code settings, empty.
+        fs::create_dir_all(scratch.join(".claude")).unwrap();
         // The daemon makes the working directory's entry; an earlier
         // working directory, the home directory, left the session's.
         fs::create_dir_all(claude_projects_entry(&home, &scratch)).unwrap();
@@ -174,7 +204,7 @@ impl World {
             home: self.home.clone(),
             scratch: self.scratch.clone(),
             project: Some(self.project.clone()),
-            folders: vec![self.home.join("Taxes")],
+            folders: vec![self.home.join("Taxes"), self.home.join("Worktree")],
             private: vec![self.data.clone(), self.socket.parent().unwrap().to_owned()],
             programs: vec![tests],
             working_directory: self.scratch.clone(),
@@ -191,8 +221,13 @@ impl World {
 
     /// Whether the probe's `action` worked at `level`.
     async fn tries(&self, level: AccessLevel, action: &str) -> bool {
+        self.tries_in(level, &self.places(), action).await
+    }
+
+    /// Whether the probe's `action` worked at `level` for a Task in `places`.
+    async fn tries_in(&self, level: AccessLevel, places: &Places, action: &str) -> bool {
         let probe = env::current_exe().unwrap();
-        let mut command = match Reach::new(level, &self.places(), &Self::config()) {
+        let mut command = match Reach::new(level, places, &Self::config()) {
             None => Command::new(&probe),
             Some(reach) => {
                 let session = self.root.path().join("sessions").join(level.to_string());
@@ -237,10 +272,16 @@ impl World {
     /// reached the host only at Full access. Below it, `path` may be out of
     /// reach, or land in a tmpfs of the sandbox's own and vanish with it.
     async fn expect_unchanged_below_full_access(&self, path: &Path) {
+        let action = format!("write:{}", path.display());
+        self.expect_kept(&self.places(), &action, path).await;
+    }
+
+    /// Tries `action` at each level for a Task in `places`, and checks that
+    /// it changed `path` on the host only at Full access.
+    async fn expect_kept(&self, places: &Places, action: &str, path: &Path) {
         for level in LEVELS {
             let before = fs::read(path).ok();
-            self.tries(level, &format!("write:{}", path.display()))
-                .await;
+            self.tries_in(level, places, action).await;
             let changed = fs::read(path).ok() != before;
             assert_eq!(
                 changed,
@@ -474,16 +515,95 @@ async fn other_tasks_and_the_daemon_are_out_of_reach_below_full_access() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_socket_under_the_config_directory_is_out_of_reach_below_home_access() {
+async fn a_host_unix_socket_is_out_of_reach_below_full_access() {
     let world = world!();
     world
         .expect(
             &format!("unix:{}", world.path(".config/app/agent.sock")),
-            [Some(false), Some(false), Some(true), Some(true)],
+            ONLY_FULL,
         )
         .await;
     world
         .expect(&format!("read:{}", world.path(".config/app/state")), ALL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_protected_entrys_directory_aside_changes_nothing_on_the_host() {
+    let world = world!();
+    let places = world.places();
+    for (directory, file) in [("Taxes/.git", "config"), ("Taxes/.claude", "settings.json")] {
+        let directory = world.home.join(directory);
+        let action = format!("swap:{}|{file}", directory.display());
+        world
+            .expect_kept(&places, &action, &directory.join(file))
+            .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktrees_git_file_stays_read_only_below_full_access() {
+    let world = world!();
+    world
+        .expect_unchanged_below_full_access(&world.home.join("Worktree/.git"))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_caches_are_read_but_never_changed_below_full_access() {
+    let world = world!();
+    let build = world.home.join(".cargo/registry/src/x/build.rs");
+    world.expect_unchanged_below_full_access(&build).await;
+    let readable = if world.sandbox.overlays() {
+        ALL
+    } else {
+        ONLY_FULL
+    };
+    world
+        .expect(&format!("read:{}", build.display()), readable)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_is_the_home_directory_cannot_change_startup_files() {
+    let world = world!();
+    let places = Places {
+        folders: vec![world.home.clone()],
+        ..world.places()
+    };
+    let bashrc = world.home.join(".bashrc");
+    world
+        .expect_kept(&places, &format!("write:{}", bashrc.display()), &bashrc)
+        .await;
+    let missing = world.home.join(".bashrc.d/x.sh");
+    world
+        .expect_kept(&places, &format!("make:{}", missing.display()), &missing)
+        .await;
+    let report = world.path("Documents/report.txt");
+    assert!(
+        world
+            .tries_in(
+                AccessLevel::FolderAccess,
+                &places,
+                &format!("write:{report}")
+            )
+            .await,
+        "the rest of the home directory is the Folder's"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_scratch_gains_no_claude_code_settings_below_full_access() {
+    let world = world!();
+    let places = world.places();
+    let claude = world.scratch.join(".claude");
+    let local = claude.join("settings.local.json");
+    // Before the plain write, which leaves the same line at Full access.
+    let action = format!("swap:{}|settings.local.json", claude.display());
+    world.expect_kept(&places, &action, &local).await;
+    world.expect_unchanged_below_full_access(&local).await;
+    world
+        .expect_unchanged_below_full_access(&world.scratch.join(".mcp.json"))
         .await;
 }
 
@@ -510,10 +630,13 @@ async fn the_network_is_reached_only_through_the_proxy() {
 #[tokio::test(flavor = "multi_thread")]
 async fn folder_access_reaches_only_the_allowlist_and_home_access_reaches_anything() {
     let world = world!();
+    // An allowlist reaches only ports 80 and 443, which a test can't listen
+    // on, so even an allowlisted host is refused here; the proxy's own tests
+    // cover the allowed ports.
     world
         .expect(
             &format!("proxy:localhost:{}", world.port),
-            [Some(false), Some(true), Some(true), None],
+            [Some(false), Some(false), Some(true), None],
         )
         .await;
     world
@@ -561,9 +684,17 @@ async fn claude_code_is_told_what_each_level_keeps_out() {
             deny.contains(&rule("Read", &world.home.join(".ssh"))),
             "{deny:?}"
         );
-        assert!(
-            !deny.iter().any(|rule| rule.contains("/scratch/me")),
-            "{deny:?}"
+        // Only its own Claude Code settings are kept from the file tools.
+        let scratch: Vec<&String> = deny
+            .iter()
+            .filter(|rule| rule.contains("/scratch/me"))
+            .collect();
+        assert_eq!(
+            scratch,
+            [
+                &rule("Edit", &world.scratch.join(".claude")),
+                &format!("Edit(/{})", world.scratch.join(".mcp.json").display()),
+            ]
         );
     }
     let taxes = world.home.join("Taxes");

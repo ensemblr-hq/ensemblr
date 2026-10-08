@@ -104,6 +104,25 @@ async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_scratch_gets_claude_codes_configuration_and_it_is_no_output() {
+    let harness = sandboxed(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client
+        .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    client.send_message(task.id, "hello").await.unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    let scratch = harness.scratch(task.id);
+    assert!(scratch.join(".claude").is_dir());
+    assert!(scratch.join(".mcp.json").is_file());
+    assert_eq!(client.outputs(task.id).await.unwrap().len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn full_access_runs_claude_without_the_sandbox() {
     let harness = sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;

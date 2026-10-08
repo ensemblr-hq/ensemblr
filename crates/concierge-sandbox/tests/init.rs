@@ -1,12 +1,18 @@
-//! `concierge-sandbox-init` as a real process: its exit codes and the bridge
-//! from a local TCP port to a Unix socket.
+//! `concierge-sandbox-init` as a real process: its exit codes, the bridge
+//! from a local TCP port to a Unix socket, and the filter that keeps Unix
+//! sockets from the program it runs.
+//!
+//! The filter tests run this test binary as the program: with `INIT_PROBE`
+//! set, the `probe` test tries one thing and exits 0 if it worked or 1 if it
+//! was refused.
 #![expect(clippy::unwrap_used, reason = "a broken fixture should fail the test")]
 
+use std::env;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Stdio, exit};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,9 +20,148 @@ use tempfile::TempDir;
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
 const WAIT: Duration = Duration::from_secs(10);
+/// What `socket(AF_UNIX, ...)` fails with under the filter.
+const EPERM: i32 = 1;
 
 fn init() -> Command {
     Command::new(INIT)
+}
+
+/// Run as the program: tries what `INIT_PROBE` says, then exits.
+#[test]
+fn probe() {
+    let Some(action) = env::var_os("INIT_PROBE") else {
+        return;
+    };
+    let action = action.to_str().unwrap().to_owned();
+    let (verb, target) = action.split_once(':').unwrap_or((&action, ""));
+    let worked = match verb {
+        "unix" => refused_by_filter(UnixDatagram::unbound().map(drop)),
+        "connect" => refused_by_filter(UnixStream::connect(target).map(drop)),
+        "pair" => UnixStream::pair().is_ok(),
+        "bridge" => echoes_through_bridge(target.parse().unwrap()),
+        "child" => probe_command(target).status().unwrap().success(),
+        other => panic!("no probe {other}"),
+    };
+    exit(i32::from(!worked));
+}
+
+/// Whether a Unix socket call worked. Only the filter's `EPERM` counts as a
+/// refusal; any other failure breaks the test.
+fn refused_by_filter(result: std::io::Result<()>) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(error) if error.raw_os_error() == Some(EPERM) => false,
+        Err(error) => panic!("the probe failed for another reason: {error}"),
+    }
+}
+
+fn echoes_through_bridge(port: u16) -> bool {
+    let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    stream.write_all(b"filtered").unwrap();
+    let mut echoed = [0_u8; 8];
+    stream.read_exact(&mut echoed).is_ok() && &echoed == b"filtered"
+}
+
+/// This test binary, running only the probe for `action`.
+fn probe_command(action: &str) -> Command {
+    let mut command = Command::new(env::current_exe().unwrap());
+    command
+        .args(["--exact", "probe", "--nocapture", "--test-threads=1"])
+        .env("INIT_PROBE", action)
+        .stdout(Stdio::null());
+    command
+}
+
+/// Init bridging `port` to `socket`, with the probe for `action` as its
+/// program.
+fn init_with_probe(socket: &Path, port: u16, action: &str) -> Command {
+    let probe = probe_command(action);
+    let mut command = init();
+    command
+        .arg(socket)
+        .arg(port.to_string())
+        .arg(probe.get_program())
+        .args(probe.get_args())
+        .envs(
+            probe
+                .get_envs()
+                .filter_map(|(key, value)| Some((key, value?))),
+        )
+        .stdout(Stdio::null());
+    command
+}
+
+/// Whether the probe for `action` worked when init ran it as the program.
+fn worked_under_init(action: &str) -> bool {
+    let status = init_with_probe(Path::new("/nonexistent/proxy.sock"), free_port(), action)
+        .status()
+        .unwrap();
+    match status.code() {
+        Some(0) => true,
+        Some(1) => false,
+        other => panic!("the probe for {action} broke under init: {other:?}"),
+    }
+}
+
+/// Whether the probe for `action` worked run directly, without init.
+fn worked_directly(action: &str) -> bool {
+    match probe_command(action).status().unwrap().code() {
+        Some(0) => true,
+        Some(1) => false,
+        other => panic!("the probe for {action} broke: {other:?}"),
+    }
+}
+
+#[test]
+fn program_cannot_create_a_unix_socket() {
+    assert!(worked_directly("unix"));
+    assert!(!worked_under_init("unix"));
+}
+
+#[test]
+fn program_cannot_connect_to_a_unix_socket_it_can_see() {
+    let dir = TempDir::new().unwrap();
+    let agent = dir.path().join("agent.sock");
+    let _listener = UnixListener::bind(&agent).unwrap();
+    let action = format!("connect:{}", agent.display());
+
+    assert!(worked_directly(&action));
+    assert!(!worked_under_init(&action));
+}
+
+#[test]
+fn programs_the_program_starts_inherit_the_filter() {
+    assert!(worked_directly("child:unix"));
+    assert!(!worked_under_init("child:unix"));
+}
+
+#[test]
+fn program_can_still_make_a_socket_pair() {
+    assert!(worked_under_init("pair"));
+}
+
+#[test]
+fn bridge_works_while_the_program_is_filtered() {
+    let dir = TempDir::new().unwrap();
+    let socket = dir.path().join("proxy.sock");
+    echo_socket(&socket);
+    let port = free_port();
+
+    let status = init_with_probe(&socket, port, &format!("bridge:{port}"))
+        .status()
+        .unwrap();
+
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn hidden_second_stage_without_a_program_is_bad_usage() {
+    let output = init().arg("--exec-filtered").output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
 }
 
 /// A port nothing listens on right now.

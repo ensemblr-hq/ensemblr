@@ -25,10 +25,15 @@ clap = { version = "4.6.7", default-features = false, features = [
   "suggestions",
   "usage",
 ] }
+# System call numbers and errno values for the seccomp filter.
+libc = "0.2.190"
 # Bundled SQLite, so FTS5 is always there whatever the system library has.
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 # Signals a process group and reads the user id without unsafe code.
 rustix = { version = "1.1.5", default-features = false, features = ["process", "std"] }
+# Builds and installs the seccomp filter that keeps Unix sockets out of a
+# sandbox, with a safe API. No `json`: the filter is built in code.
+seccompiler = { version = "0.5.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 tempfile = "3.27.0"

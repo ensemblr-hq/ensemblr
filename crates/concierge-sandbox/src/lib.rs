@@ -16,7 +16,9 @@
 //! Each platform's code lives in its own module behind
 //! `#[cfg(target_os = "...")]`; the public API is the same on both. The
 //! `concierge-sandbox-init` binary runs first inside the sandbox: it
-//! bridges the proxy into the sandbox's network and then runs `claude`.
+//! bridges the proxy into the sandbox's network, then runs `claude` under a
+//! seccomp filter that keeps every Unix socket out of its reach and its
+//! children's (ADR 0017).
 
 mod config;
 mod lists;
@@ -26,7 +28,6 @@ mod proxy;
 mod reach;
 mod rules;
 mod sandbox;
-mod scan;
 mod tree;
 
 #[cfg(target_os = "linux")]

@@ -20,12 +20,11 @@ use concierge_core::AccessLevel;
 
 use crate::config::Config;
 use crate::lists::{
-    CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, PRIVATE_SYSTEM,
-    PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, SOCKET_TREES, STARTUP, SYSTEM, TOOLS,
+    CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, GIT, PRIVATE_SYSTEM,
+    PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, claude_projects_entry, is_session_id};
-use crate::scan;
 use crate::tree::{self, Entry, Rules};
 
 /// Hosts Claude Code itself needs at every level: the API, sign-in, and
@@ -71,6 +70,10 @@ pub(crate) enum Show {
     /// As an empty directory of the sandbox's own; what's under it on disk
     /// stays out.
     Empty,
+    /// As it is, under a layer of the sandbox's own that takes its writes
+    /// and is gone when it stops. Where the sandbox can't make such a
+    /// layer, as [`Show::Empty`].
+    Cache,
 }
 
 impl Show {
@@ -96,9 +99,9 @@ pub struct Reach {
     /// Paths only an MCP server's exception reaches; Claude Code's file
     /// tools stay out of them.
     exceptions: Vec<PathBuf>,
-    /// Entries of writable Folders and of the Project directory that run
-    /// code later, each bound read-only over the rest without changing how
-    /// its parent is shown.
+    /// Entries of writable Folders, of the Project directory and of the
+    /// Scratch that run code later, each bound read-only over the rest
+    /// without changing how its parent is shown.
     protected: Vec<PathBuf>,
     network: NetworkPolicy,
 }
@@ -107,8 +110,8 @@ impl Reach {
     /// What `level` reaches on this machine, or `None` for Full access,
     /// which has no sandbox.
     ///
-    /// It looks at the file system: what exists, what's a link, the
-    /// entries of `~/.claude`, and the sockets in the trees it shows whole.
+    /// It looks at the file system: what exists, what's a link, and the
+    /// entries of `~/.claude`.
     #[must_use]
     pub fn new(level: AccessLevel, places: &Places, config: &Config) -> Option<Self> {
         if level == AccessLevel::FullAccess {
@@ -119,11 +122,7 @@ impl Reach {
         builder.home(level);
         builder.tools(&places.programs);
         builder.claude_state(places);
-        if level == AccessLevel::HomeAccess {
-            builder.cover_relative(STARTUP, Show::Read);
-        } else {
-            builder.sockets();
-        }
+        builder.startup(level, places);
         builder.relative(SECRETS, Show::Omit);
         for private in &places.private {
             builder.show(private, Show::Omit);
@@ -200,6 +199,18 @@ fn network(level: AccessLevel, config: &Config) -> NetworkPolicy {
         ),
         AccessLevel::HomeAccess | AccessLevel::FullAccess => NetworkPolicy::Open,
     }
+}
+
+/// The directories `level` writes whole: the Scratch, the Project directory
+/// and, from Folder access, the Folders.
+fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = &PathBuf> {
+    let folders = places
+        .folders
+        .iter()
+        .filter(move |_| level.reaches_folders());
+    iter::once(&places.scratch)
+        .chain(&places.project)
+        .chain(folders)
 }
 
 /// Builds a [`Reach`] rule by rule. A later rule for the same path wins.
@@ -314,9 +325,11 @@ impl Builder {
         }
     }
 
-    /// The user's tools are read-only, their caches writable. A `PATH`
-    /// entry that holds the home directory itself, such as `/` or `~`,
-    /// would show all of it, so it's left out.
+    /// The user's tools are read-only. Their caches are shown under a layer
+    /// of the sandbox's own, at Home access too, so nothing the sandbox
+    /// writes there reaches a build outside it; a missing one can't be made.
+    /// A `PATH` entry that holds the home directory itself, such as `/` or
+    /// `~`, would show all of it, so it's left out.
     fn tools(&mut self, programs: &[PathBuf]) {
         self.relative(TOOLS, Show::Read);
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
@@ -327,24 +340,25 @@ impl Builder {
                 self.show(program, Show::Read);
             }
         }
-        self.relative(CACHES, Show::Write);
+        self.cover_relative(CACHES, Show::Cache);
     }
 
-    /// Leaves out every Unix socket a bounded scan finds in the trees of
-    /// the home directory that are shown whole below Home access. The
-    /// system's own trees aren't scanned.
-    fn sockets(&mut self) {
-        for relative in SOCKET_TREES.iter().chain(TOOLS) {
-            let Ok(root) = fs::canonicalize(self.home.join(relative)) else {
-                continue;
-            };
-            let system = root.starts_with("/nix") || root.starts_with("/usr");
-            if system || self.shown.get(&root) == Show::Omit {
-                continue;
-            }
-            for socket in scan::sockets(&root) {
-                self.editable.set(&socket, false);
-                self.shown.set(socket, Show::Omit);
+    /// Covers each entry of [`STARTUP`] read-only wherever the home
+    /// directory around it is writable: at Home access, or in a workspace
+    /// directory that is the home directory or holds it. One that is itself
+    /// a workspace directory stays writable; the user granted it.
+    fn startup(&mut self, level: AccessLevel, places: &Places) {
+        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        let roots: Vec<PathBuf> = workspace_roots(level, places)
+            .filter_map(|root| fs::canonicalize(root).ok())
+            .collect();
+        for relative in STARTUP {
+            let path = home.join(relative);
+            let in_root = roots
+                .iter()
+                .any(|root| path != *root && path.starts_with(root));
+            if level == AccessLevel::HomeAccess || in_root {
+                self.cover(&self.home.join(relative), Show::Read);
             }
         }
     }
@@ -398,15 +412,7 @@ impl Builder {
     }
 
     fn workspace(&mut self, level: AccessLevel, places: &Places) {
-        let folders = if level.reaches_folders() {
-            places.folders.as_slice()
-        } else {
-            &[]
-        };
-        let writable = iter::once(&places.scratch)
-            .chain(&places.project)
-            .chain(folders);
-        for path in writable {
+        for path in workspace_roots(level, places) {
             self.show(path, Show::Write);
             if let Some(real) = self.real(path) {
                 self.editable.set(real, true);
@@ -438,9 +444,9 @@ impl Builder {
     }
 
     /// Protects the entries of [`PROTECTED`] at the top of each writable
-    /// Folder and of the Project directory. Only an entry that's there,
-    /// with no link on the way from the root, can be bound over; and only
-    /// one that's otherwise writable needs it.
+    /// Folder and of the Project directory, a [`GIT`] there that's a file,
+    /// and the Scratch's own Claude Code settings, which the daemon makes
+    /// before the sandbox starts.
     fn protect(&mut self, level: AccessLevel, places: &Places) {
         let folders = places.folders.iter().filter(|_| level.reaches_folders());
         for root in places.project.iter().chain(folders) {
@@ -448,14 +454,29 @@ impl Builder {
                 continue;
             };
             for relative in PROTECTED {
-                let path = root.join(relative);
-                let unlinked = fs::canonicalize(&path).is_ok_and(|real| real == path);
-                let writable = self.shown.get(&path) == Show::Write;
-                if unlinked && writable && !self.protected.contains(&path) {
-                    self.editable.set(&path, false);
-                    self.protected.push(path);
-                }
+                self.protect_entry(root.join(relative));
             }
+            let git = root.join(GIT);
+            if fs::symlink_metadata(&git).is_ok_and(|metadata| metadata.is_file()) {
+                self.protect_entry(git);
+            }
+        }
+        if let Ok(scratch) = fs::canonicalize(&places.scratch) {
+            for name in PROJECT_CONFIGURATION {
+                self.protect_entry(scratch.join(name));
+            }
+        }
+    }
+
+    /// Binds `path` read-only over the rest. Only an entry that's there,
+    /// with no link on the way from its root, can be bound over; and only
+    /// one that's otherwise writable needs it.
+    fn protect_entry(&mut self, path: PathBuf) {
+        let unlinked = fs::canonicalize(&path).is_ok_and(|real| real == path);
+        let writable = self.shown.get(&path) == Show::Write;
+        if unlinked && writable && !self.protected.contains(&path) {
+            self.editable.set(&path, false);
+            self.protected.push(path);
         }
     }
 }
@@ -464,7 +485,6 @@ impl Builder {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
-    use std::os::unix::net::UnixListener;
     use std::path::{Path, PathBuf};
 
     use concierge_core::AccessLevel;
@@ -502,11 +522,19 @@ mod tests {
         }
 
         fn reach(&self, level: AccessLevel, session: Option<&str>) -> Reach {
+            self.build(level, session, vec![self.folder.clone()])
+        }
+
+        fn reach_with(&self, level: AccessLevel, folders: Vec<PathBuf>) -> Reach {
+            self.build(level, None, folders)
+        }
+
+        fn build(&self, level: AccessLevel, session: Option<&str>, folders: Vec<PathBuf>) -> Reach {
             let places = Places {
                 home: self.home.clone(),
                 scratch: self.home.join("scratch"),
                 project: Some(self.project.clone()),
-                folders: vec![self.folder.clone()],
+                folders,
                 private: Vec::new(),
                 programs: Vec::new(),
                 working_directory: self.project.clone(),
@@ -638,16 +666,57 @@ mod tests {
     }
 
     #[test]
-    fn sockets_in_shown_trees_are_left_out_below_home_access() {
-        let home = Fixture::new(&[".config/app/state"]);
-        let socket = home.home.join(".config/app/agent.sock");
-        let _listener = UnixListener::bind(&socket).unwrap();
+    fn caches_take_the_sandboxs_writes_in_a_layer_of_its_own_at_every_level() {
+        let home = Fixture::new(&[".cargo/registry/src/x/build.rs", ".cache/nix/x"]);
+        for level in [AccessLevel::Sandboxed, AccessLevel::HomeAccess] {
+            let reach = home.reach(level, None);
+            let build = home.home.join(".cargo/registry/src/x/build.rs");
 
-        let folder = home.reach(AccessLevel::FolderAccess, None);
-        assert_eq!(folder.shown().get(&socket), Show::Omit);
-        assert_eq!(home.shown(&folder, ".config/app/state"), Show::Read);
-
+            assert_eq!(reach.shown().get(&build), Show::Cache, "at {level}");
+            assert_eq!(home.shown(&reach, ".cache/nix/x"), Show::Cache);
+            assert_eq!(home.shown(&reach, ".cargo/bin"), Show::Read);
+            assert!(!reach.editable().get(&build), "at {level}");
+        }
         let whole = home.reach(AccessLevel::HomeAccess, None);
-        assert_eq!(whole.shown().get(&socket), Show::Write);
+        assert_eq!(home.shown(&whole, "go"), Show::Omit, "a missing cache");
+    }
+
+    #[test]
+    fn a_folder_that_is_the_home_directory_keeps_startup_files_read_only() {
+        let home = Fixture::new(&[".bashrc", "Documents/report.txt"]);
+        let reach = home.reach_with(AccessLevel::FolderAccess, vec![home.home.clone()]);
+
+        assert_eq!(home.shown(&reach, ".bashrc"), Show::Read);
+        assert_eq!(home.shown(&reach, ".config/systemd"), Show::Omit);
+        assert_eq!(home.shown(&reach, "Documents/report.txt"), Show::Write);
+        assert!(!reach.editable().get(&home.home.join(".bashrc")));
+
+        let elsewhere = home.reach(AccessLevel::FolderAccess, None);
+        assert_eq!(home.shown(&elsewhere, ".bashrc"), Show::Omit);
+    }
+
+    #[test]
+    fn a_git_file_is_protected_and_a_git_directory_stays_writable() {
+        let home = Fixture::new(&["folder/.git", "project/.git/HEAD"]);
+        let reach = home.reach(AccessLevel::FolderAccess, None);
+
+        assert_eq!(reach.protected(), [home.folder.join(".git")]);
+        assert!(reach.editable().get(&home.project.join(".git/HEAD")));
+    }
+
+    #[test]
+    fn the_scratchs_claude_code_settings_are_protected_without_splitting_it() {
+        let home = Fixture::new(&["scratch/.mcp.json"]);
+        let scratch = home.home.join("scratch");
+        fs::create_dir(scratch.join(".claude")).unwrap();
+        let reach = home.reach(AccessLevel::Sandboxed, None);
+
+        assert_eq!(
+            reach.protected(),
+            [scratch.join(".claude"), scratch.join(".mcp.json")]
+        );
+        assert!(!reach.shown().has(&scratch.join(".claude")));
+        assert!(!reach.editable().get(&scratch.join(".claude/settings.json")));
+        assert!(reach.editable().get(&scratch.join("out.txt")));
     }
 }

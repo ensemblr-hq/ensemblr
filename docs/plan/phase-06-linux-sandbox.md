@@ -67,6 +67,7 @@ lower levels hold even when Claude Code's configuration is loosened.
 - What each level shows, and what stays read-only so nothing in a sandbox can
   change what runs outside it later: shell startup files, Claude Code's own
   settings, hooks and plugins, `~/.claude.json` (ADR 0018).
-- The daemon reports the MCP servers that `init` lists as `failed`, once per
-  server, with the exception to add. A server that is still pending at `init`
+- The daemon reports the MCP servers that `init` lists as `failed` in one
+  notice each time it starts `claude`, naming each server and the exception
+  to add. A server that is still pending at `init`
   and fails later, and a hook that fails, get no notice yet.

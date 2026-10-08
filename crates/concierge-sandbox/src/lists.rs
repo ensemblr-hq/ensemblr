@@ -62,7 +62,9 @@ pub(crate) const TOOLS: &[&str] = &[
     ".volta",
 ];
 
-/// Caches tools write to.
+/// Caches tools write to. A sandbox reads them and writes into a layer of
+/// its own over them, which is gone when it stops: what it wrote there
+/// would otherwise run in the user's next build outside the sandbox.
 pub(crate) const CACHES: &[&str] = &[
     ".cache",
     ".npm",
@@ -75,10 +77,6 @@ pub(crate) const CACHES: &[&str] = &[
     ".yarn/berry/cache",
     "go/pkg/mod",
 ];
-
-/// Where a scan looks for sockets below Home access, on top of [`TOOLS`]:
-/// the trees that are shown whole there.
-pub(crate) const SOCKET_TREES: &[&str] = &[".config", ".cache"];
 
 /// Entries of `~/.claude` that configure Claude Code rather than record its
 /// state. A sandbox that could write them could plant a hook, a plugin or
@@ -130,12 +128,15 @@ pub(crate) const CLAUDE_FRESH: &[&str] = &[
 pub(crate) const CLAUDE_HISTORY: &str = "history.jsonl";
 
 /// Entries at the top of the Project directory that configure the
-/// `claude` of every Task in it, Full access included.
+/// `claude` of every Task in it, Full access included, and at the top of a
+/// Scratch, those of the Task's later sessions.
 pub(crate) const PROJECT_CONFIGURATION: &[&str] = &[".claude", ".mcp.json"];
 
 /// Entries at the top of a Folder, or of the Project directory, that run
 /// code later outside the sandbox: Git's hooks and configuration, editor
-/// tasks, direnv, and Claude Code's project settings and MCP servers.
+/// tasks, direnv, and Claude Code's project settings and MCP servers. A
+/// `.git` that's a file, as in a worktree or a submodule, is protected
+/// too: its `gitdir:` line says which repository's hooks run.
 pub(crate) const PROTECTED: &[&str] = &[
     ".git/hooks",
     ".git/config",
@@ -150,6 +151,10 @@ pub(crate) const PROTECTED: &[&str] = &[
     ".claude/agents",
     ".claude/hooks",
 ];
+
+/// Git's entry at the top of a working tree. Protected only when it's a
+/// file; a `.git` directory stays writable for Git's own work.
+pub(crate) const GIT: &str = ".git";
 
 /// Secrets, out of reach at every level below Full access: keys, tokens,
 /// credential stores, and the profiles and session stores of browsers,
@@ -186,6 +191,11 @@ pub(crate) const SECRETS: &[&str] = &[
     ".fly",
     ".terraform.d/credentials.tfrc.json",
     ".vault-token",
+    ".codex",
+    ".gemini",
+    ".electrum",
+    ".1password",
+    ".keychain",
     ".config/sops",
     ".config/age",
     ".config/rclone",
@@ -226,8 +236,9 @@ pub(crate) const SECRETS: &[&str] = &[
 /// What starts programs outside the sandbox, or widens the next sandbox:
 /// shell startup files and frameworks, direnv, autostart entries, user
 /// services, window managers' startup lines, Git's configuration and
-/// Concierge's own. Read-only at Home access, and a missing one can't be
-/// made there either.
+/// Concierge's own. Read-only wherever the home directory is writable: at
+/// Home access, and in a Folder that is the home directory or holds it. A
+/// missing one can't be made there either.
 pub(crate) const STARTUP: &[&str] = &[
     ".bashrc",
     ".bashrc.d",

@@ -51,6 +51,9 @@ const ENVIRONMENT: [(&str, &str); 10] = [
 pub struct Sandbox {
     program: PathBuf,
     init: PathBuf,
+    /// Whether it can show a cache under a layer of its own that takes the
+    /// sandbox's writes. Without it, caches are shown empty.
+    overlays: bool,
 }
 
 /// Why no sandbox can run on this machine. Its message says what to change.
@@ -83,14 +86,20 @@ pub enum SandboxError {
 
 impl Sandbox {
     /// A sandbox run by `program`, with `init` as the first program inside
-    /// it. Nothing checks that it works; [`Sandbox::probe`] does.
+    /// it, that shows caches empty. Nothing checks that it works;
+    /// [`Sandbox::probe`] does, and finds out whether it can do better.
     #[must_use]
     pub const fn new(program: PathBuf, init: PathBuf) -> Self {
-        Self { program, init }
+        Self {
+            program,
+            init,
+            overlays: false,
+        }
     }
 
     /// The first of `candidates` that can start a sandbox here, with `init`
-    /// as the first program inside it.
+    /// as the first program inside it. A second try finds out whether it
+    /// can show caches under a layer of its own; see [`Sandbox::overlays`].
     ///
     /// # Errors
     ///
@@ -104,7 +113,20 @@ impl Sandbox {
             }
             found = true;
             match platform::try_sandbox(&program, &init).await {
-                Ok(()) => return Ok(Self::new(program, init)),
+                Ok(()) => {
+                    let overlays = match platform::try_overlay(&program, &init).await {
+                        Ok(()) => true,
+                        Err(reason) => {
+                            tracing::info!(program = %program.display(), %reason, "this sandbox shows caches empty");
+                            false
+                        }
+                    };
+                    return Ok(Self {
+                        program,
+                        init,
+                        overlays,
+                    });
+                }
                 Err(reason) => {
                     tracing::info!(program = %program.display(), %reason, "this sandbox doesn't work here");
                     failure.get_or_insert_with(|| format!("{}: {reason}", program.display()));
@@ -112,8 +134,8 @@ impl Sandbox {
             }
         }
         Err(Unavailable {
+            fix: platform::fix(found, failure.as_deref()),
             reason: failure.unwrap_or_else(|| platform::MISSING.to_owned()),
-            fix: platform::fix(found),
         })
     }
 
@@ -121,6 +143,14 @@ impl Sandbox {
     #[must_use]
     pub fn program(&self) -> &Path {
         &self.program
+    }
+
+    /// Whether the sandbox shows the user's caches under a layer of its own,
+    /// which takes its writes and is gone when it stops. Where it can't, it
+    /// shows them empty, so tools fetch again and nothing lasts.
+    #[must_use]
+    pub const fn overlays(&self) -> bool {
+        self.overlays
     }
 
     /// Prepares a sandbox for one `claude` that reaches `reach` and runs in
@@ -152,12 +182,13 @@ impl Sandbox {
         }
         let owned = reach.clone();
         let init = self.init.clone();
+        let overlays = self.overlays;
         let host_session = session.clone();
         let directory = working_directory.to_owned();
         // Both walk the file system.
         let (settings, arguments) = tokio::task::spawn_blocking(move || {
             let settings = rules::claude_settings(&owned).to_string();
-            let arguments = platform::arguments(&owned, &init, &host_session, &directory);
+            let arguments = platform::arguments(&owned, overlays, &init, &host_session, &directory);
             (settings, arguments)
         })
         .await

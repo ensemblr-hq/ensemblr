@@ -8,14 +8,16 @@
 //! is shown to `claude` where it lies; the daemon never opens it.
 
 use std::env;
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use concierge_claude::{SpawnSettings, Wrapper};
 use concierge_core::AccessLevel;
 use concierge_sandbox::{
     Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
 };
-use tokio::fs::DirBuilder;
+use tokio::fs::{DirBuilder, OpenOptions};
+use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 use crate::registry::Shared;
@@ -74,6 +76,9 @@ pub(crate) async fn enter(
                 transcripts.display()
             )
         })?;
+    claim_scratch_configuration(&places.scratch)
+        .await
+        .map_err(|error| format!("Couldn't prepare the Task's Scratch: {error}."))?;
     let reach =
         Reach::new(level, &places, &config).ok_or_else(|| format!("{level} has no sandbox."))?;
     let session = sandboxing
@@ -91,6 +96,30 @@ pub(crate) async fn enter(
         environment: prepared.environment().to_vec(),
     });
     Ok(prepared)
+}
+
+/// Makes Claude Code's configuration in `scratch` before a sandbox shows it
+/// read-only: an empty `.claude` and an `.mcp.json` with no servers. A
+/// Chat below Home access runs in its Scratch, and settings a sandbox
+/// wrote there would let a later `claude` skip the Approval mode
+/// (ADR 0018). What's already there stays.
+async fn claim_scratch_configuration(scratch: &Path) -> std::io::Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(scratch.join(".claude"))
+        .await?;
+    let created = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(scratch.join(".mcp.json"))
+        .await;
+    match created {
+        Ok(mut file) => file.write_all(b"{\"mcpServers\":{}}\n").await,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Where the user's programs are, for the sandbox to show: every directory

@@ -14,15 +14,23 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 
+# Only `concierge-sandbox-init` uses these: the seccomp filter, and keeping
+# the bridge from being traced by the program it runs.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+rustix.workspace = true
+seccompiler.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 # Runs inside the sandbox: bridges 127.0.0.1:<port> in the sandbox's empty
-# network namespace to the daemon's proxy, then runs claude.
+# network namespace to the daemon's proxy, then runs claude with Unix
+# sockets blocked.
 [[bin]]
 name = "concierge-sandbox-init"
-path = "src/bin/concierge-sandbox-init.rs"
+path = "src/bin/concierge-sandbox-init/main.rs"
 
 [lints]
 workspace = true

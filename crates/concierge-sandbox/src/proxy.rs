@@ -2,9 +2,9 @@
 //!
 //! A sandbox has no network of its own. Its bridge (`concierge-sandbox-init`)
 //! forwards every connection to this proxy's Unix socket, and the proxy
-//! decides per host whether to open the real connection. It speaks only what
-//! `HTTPS_PROXY` and `HTTP_PROXY` clients send: `CONNECT host:port` tunnels
-//! and absolute-form `http://` requests.
+//! decides per host and port whether to open the real connection. It speaks
+//! only what `HTTPS_PROXY` and `HTTP_PROXY` clients send: `CONNECT host:port`
+//! tunnels and absolute-form `http://` requests.
 
 use std::future::Future;
 use std::io;
@@ -20,7 +20,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
-use crate::network::NetworkPolicy;
+use crate::network::{ALLOWLIST_PORTS, NetworkPolicy};
 
 /// The largest request head the proxy reads.
 const MAX_HEAD: usize = 64 * 1024;
@@ -88,7 +88,8 @@ impl Proxy {
     /// Binds `socket` and starts serving on the current Tokio runtime.
     ///
     /// Requests for hosts `policy` doesn't allow get a 403 whose body ends
-    /// with `refusal`. A connection beyond the proxy's cap gets a 503. A file
+    /// with `refusal`; requests for a port it doesn't allow get a 403 that
+    /// names the port. A connection beyond the proxy's cap gets a 503. A file
     /// already at `socket` is an error and is left alone.
     ///
     /// # Errors
@@ -278,11 +279,20 @@ async fn relay(
 ) -> io::Result<()> {
     let (host, port) = target.destination();
     let allowed = config.policy.allows(host);
-    tracing::debug!(host, port, allowed, "proxy request");
+    let port_allowed = config.policy.allows_port(port);
+    tracing::debug!(host, port, allowed, port_allowed, "proxy request");
     if !allowed {
         let body = format!(
             "Concierge's sandbox didn't let this Task reach {host}. {}\n",
             config.refusal
+        );
+        return respond(client, 403, "Forbidden", &body).await;
+    }
+    if !port_allowed {
+        let [http, https] = ALLOWLIST_PORTS;
+        let body = format!(
+            "Concierge's sandbox didn't let this Task reach port {port} on {host}. \
+             At this Task's Access level only ports {http} and {https} are open.\n"
         );
         return respond(client, 403, "Forbidden", &body).await;
     }

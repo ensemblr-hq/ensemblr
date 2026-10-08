@@ -99,11 +99,78 @@ async fn assert_echo_through_tunnel(proxy: &Proxy, host: &str) {
     assert_eq!(&echoed, b"ping");
 }
 
+/// The first line and the headers of the proxy's answer, without waiting for
+/// the end: a tunnel that opens stays open.
+async fn answer_head(proxy: &Proxy, request: &[u8]) -> String {
+    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    client.write_all(request).await.unwrap();
+    String::from_utf8(read_head(&mut client).await).unwrap()
+}
+
 #[tokio::test]
-async fn connect_to_an_allowed_host_tunnels_bytes() {
+async fn connect_to_an_allowed_host_on_another_port_gets_a_403_naming_the_port() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, allow(&["127.0.0.1"])).await;
-    assert_echo_through_tunnel(&proxy, "127.0.0.1").await;
+    let (listener, port) = local_listener().await;
+
+    let response = exchange(&proxy, &connect_request("127.0.0.1", port)).await;
+
+    assert!(
+        response.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+        "{response}"
+    );
+    let body = response.split_once("\r\n\r\n").unwrap().1;
+    assert_eq!(
+        body,
+        format!(
+            "Concierge's sandbox didn't let this Task reach port {port} on 127.0.0.1. \
+             At this Task's Access level only ports 80 and 443 are open.\n"
+        )
+    );
+    let reached = timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(reached.is_err(), "the server saw a connection");
+}
+
+#[tokio::test]
+async fn allowlist_refuses_every_port_but_80_and_443() {
+    let dir = TempDir::new().unwrap();
+    let proxy = start(&dir, allow(&["*.invalid"])).await;
+
+    for port in [22, 25, 3128, 8080, 8443] {
+        let response = exchange(&proxy, &connect_request("nothing.invalid", port)).await;
+        assert!(response.starts_with("HTTP/1.1 403"), "{port}: {response}");
+        assert!(
+            response.contains(&format!("reach port {port} on nothing.invalid")),
+            "{response}"
+        );
+    }
+    for port in [80, 443] {
+        // Past the policy, the name doesn't resolve.
+        let response = exchange(&proxy, &connect_request("nothing.invalid", port)).await;
+        assert!(response.starts_with("HTTP/1.1 502"), "{port}: {response}");
+    }
+}
+
+#[tokio::test]
+async fn host_off_the_allowlist_is_refused_for_its_host_before_its_port() {
+    let dir = TempDir::new().unwrap();
+    let proxy = start(&dir, allow(&["example.com"])).await;
+
+    let response = exchange(&proxy, &connect_request("example.org", 22)).await;
+
+    assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+    assert!(
+        response.contains(&format!("reach example.org. {REFUSAL}")),
+        "{response}"
+    );
+}
+
+#[tokio::test]
+async fn open_policy_allows_any_port() {
+    let dir = TempDir::new().unwrap();
+    let proxy = start(&dir, NetworkPolicy::Open).await;
+    // `echo_server` listens on a port the kernel picks, never 80 or 443.
+    assert_echo_through_tunnel(&proxy, "localhost").await;
 }
 
 #[tokio::test]
@@ -182,7 +249,7 @@ async fn fake_origin(body_len: usize) -> (u16, tokio::task::JoinHandle<Vec<u8>>)
 #[tokio::test]
 async fn absolute_form_request_reaches_the_origin_in_origin_form() {
     let dir = TempDir::new().unwrap();
-    let proxy = start(&dir, allow(&["127.0.0.1"])).await;
+    let proxy = start(&dir, NetworkPolicy::Open).await;
     let (port, seen) = fake_origin(5).await;
     let request = format!(
         "POST http://127.0.0.1:{port}/a/b?x=1 HTTP/1.1\r\n\
@@ -249,6 +316,41 @@ async fn absolute_form_request_to_a_host_off_the_allowlist_gets_a_403() {
     assert!(response.starts_with("HTTP/1.1 403"), "{response}");
     let reached = timeout(Duration::from_millis(200), listener.accept()).await;
     assert!(reached.is_err(), "the server saw a connection");
+}
+
+#[tokio::test]
+async fn absolute_form_request_to_an_allowed_host_on_another_port_gets_a_403() {
+    let dir = TempDir::new().unwrap();
+    let proxy = start(&dir, allow(&["127.0.0.1"])).await;
+    let (listener, port) = local_listener().await;
+
+    let response = exchange(
+        &proxy,
+        format!("GET http://127.0.0.1:{port}/ HTTP/1.1\r\n\r\n").as_bytes(),
+    )
+    .await;
+
+    assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+    assert!(
+        response.contains(&format!("reach port {port} on 127.0.0.1")),
+        "{response}"
+    );
+    let reached = timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(reached.is_err(), "the server saw a connection");
+}
+
+#[tokio::test]
+async fn absolute_form_request_without_a_port_uses_80_and_passes_the_allowlist() {
+    let dir = TempDir::new().unwrap();
+    let proxy = start(&dir, allow(&["*.invalid"])).await;
+
+    let response = exchange(&proxy, b"GET http://nothing.invalid/ HTTP/1.1\r\n\r\n").await;
+
+    assert!(response.starts_with("HTTP/1.1 502"), "{response}");
+    assert!(
+        response.contains("couldn't reach nothing.invalid:80"),
+        "{response}"
+    );
 }
 
 #[tokio::test]
@@ -397,29 +499,28 @@ async fn existing_file_at_the_socket_path_is_an_error_and_is_kept() {
     assert_eq!(std::fs::read(&path).unwrap(), b"not mine to delete");
 }
 
-/// Echo server that answers on 127.0.0.1 only, so `localhost` resolving to
-/// `::1` first has to fall through to the next address.
+/// Loopback listed by name or by address passes the policy. Nothing need
+/// listen on port 443 here: whether the connection opens or is refused, the
+/// answer isn't a 403. The unit tests in `proxy.rs` cover the connection
+/// itself, which an unprivileged test can't serve on port 443.
 #[tokio::test]
-async fn localhost_allowlisted_by_name_still_connects() {
-    let dir = TempDir::new().unwrap();
-    let proxy = start(&dir, allow(&["localhost"])).await;
-    assert_echo_through_tunnel(&proxy, "localhost").await;
-}
+async fn loopback_allowlisted_by_name_or_address_passes_the_policy() {
+    for host in ["localhost", "127.0.0.1"] {
+        let dir = TempDir::new().unwrap();
+        let proxy = start(&dir, allow(&[host])).await;
 
-#[tokio::test]
-async fn ip_literal_allowlisted_connects_to_loopback() {
-    let dir = TempDir::new().unwrap();
-    let proxy = start(&dir, allow(&["127.0.0.1"])).await;
-    assert_echo_through_tunnel(&proxy, "127.0.0.1").await;
+        let head = answer_head(&proxy, &connect_request(host, 443)).await;
+
+        assert!(!head.starts_with("HTTP/1.1 403"), "{host}: {head}");
+    }
 }
 
 #[tokio::test]
 async fn allowlisted_name_resolving_only_to_loopback_is_refused() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, allow(&["*.localhost"])).await;
-    let (listener, port) = local_listener().await;
 
-    let response = exchange(&proxy, &connect_request("rebind.localhost", port)).await;
+    let response = exchange(&proxy, &connect_request("rebind.localhost", 443)).await;
 
     assert!(
         response.starts_with("HTTP/1.1 403 Forbidden\r\n"),
@@ -431,26 +532,17 @@ async fn allowlisted_name_resolving_only_to_loopback_is_refused() {
         "Concierge's sandbox didn't let this Task reach rebind.localhost: \
          it resolves only to this machine's own addresses.\n"
     );
-    let reached = timeout(Duration::from_millis(200), listener.accept()).await;
-    assert!(reached.is_err(), "the server saw a connection");
 }
 
 #[tokio::test]
 async fn absolute_form_request_to_a_name_resolving_only_to_loopback_is_refused() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, allow(&["*.localhost"])).await;
-    let (listener, port) = local_listener().await;
 
-    let response = exchange(
-        &proxy,
-        format!("GET http://rebind.localhost:{port}/ HTTP/1.1\r\n\r\n").as_bytes(),
-    )
-    .await;
+    let response = exchange(&proxy, b"GET http://rebind.localhost/ HTTP/1.1\r\n\r\n").await;
 
     assert!(response.starts_with("HTTP/1.1 403"), "{response}");
     assert!(response.contains("resolves only to this machine's own addresses"));
-    let reached = timeout(Duration::from_millis(200), listener.accept()).await;
-    assert!(reached.is_err(), "the server saw a connection");
 }
 
 #[tokio::test]
