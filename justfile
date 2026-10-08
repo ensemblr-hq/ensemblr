@@ -110,6 +110,34 @@ mac-app: mac-build
 periphery: xcodeproj
     cd {{ macos }} && periphery scan --quiet
 
+# --- Daemon and CLI ---------------------------------------------------------
+
+# Talk to the running daemon: `just concierge chat "hello"`.
+concierge *args:
+    cargo run --quiet -p concierge-cli -- {{ args }}
+
+# Runs this checkout's debug build; `just daemon-logs` follows it.
+# Build the daemon and (re)start it as a systemd user unit.
+[linux]
+daemon-start:
+    cargo build -p concierge-daemon
+    mkdir -p "{{ config_directory() }}/systemd/user"
+    sed "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
+        crates/concierge-daemon/systemd/concierge-daemon.service \
+        > "{{ config_directory() }}/systemd/user/concierge-daemon.service"
+    systemctl --user daemon-reload
+    systemctl --user restart concierge-daemon.service
+
+# Stop the daemon's systemd user unit.
+[linux]
+daemon-stop:
+    systemctl --user stop concierge-daemon.service
+
+# Follow the daemon's log in the journal.
+[linux]
+daemon-logs:
+    journalctl --user --unit concierge-daemon.service --follow
+
 # --- Remote Mac (from Linux) ------------------------------------------------
 
 # CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode.

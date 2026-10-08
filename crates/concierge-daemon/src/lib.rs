@@ -1,0 +1,33 @@
+//! The headless daemon (ADR 0003).
+//!
+//! Owns every Task, every `claude` child process and storage. Runs as a
+//! systemd user unit on Linux (a launchd agent on macOS from phase 13); the
+//! UIs and the `concierge` CLI connect to it over a local socket and only
+//! present what it tells them.
+//!
+//! - [`Daemon::start`] makes the socket's directory private, binds the
+//!   socket and serves clients until [`Daemon::shutdown`]. Only processes
+//!   of the same user get past the door: each connection's peer is checked
+//!   with `SO_PEERCRED`.
+//! - Each Task has one actor that owns its `claude` session. It records
+//!   what Claude says in the store (ADR 0007), streams it to the clients
+//!   subscribed to the Task, and decides permission requests by the Task's
+//!   Approval mode, passing the ones that need the user to the clients.
+//! - A permission request nobody is watching waits, and the [`Notifier`]
+//!   raises a desktop notification for it.
+//!
+//! Until phase 6 brings the sandbox, every Task runs at Full access.
+
+mod config;
+mod connection;
+mod daemon;
+mod notify;
+mod registry;
+mod socket;
+mod store;
+mod task;
+
+pub use config::Config;
+pub use daemon::{Daemon, StartError};
+pub use notify::{DesktopNotifier, Notice, Notifier, SilentNotifier};
+pub use socket::SocketError;

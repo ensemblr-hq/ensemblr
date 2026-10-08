@@ -1,0 +1,449 @@
+//! What goes over a connection once the handshake is done.
+
+use std::fmt;
+
+use concierge_core::{ApprovalMode, TaskId};
+use serde::{Deserialize, Serialize};
+
+use crate::task::{
+    Entry, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
+    TaskState, TaskStatus, TurnOutcome,
+};
+use crate::wire;
+
+/// Identifies a request on its connection. The client picks it, and must
+/// not reuse one on the same connection. A subscription is identified by
+/// the id of the request that opened it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RequestId(pub u64);
+
+impl fmt::Display for RequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+/// A request from a client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientFrame {
+    /// The id its response comes back under.
+    pub id: RequestId,
+    /// What the client asks for.
+    pub request: Request,
+}
+
+/// What a client can ask the daemon for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    /// Every Task, the most recently active first. Answered with
+    /// [`Response::Tasks`].
+    ListTasks {
+        /// Whether to include archived Tasks.
+        #[serde(default)]
+        archived: bool,
+    },
+    /// Starts a new Task. Answered with [`Response::Task`]. Its `claude`
+    /// starts with the first message.
+    CreateTask {
+        /// The Task's Approval mode.
+        #[serde(with = "wire::approval_mode")]
+        approval_mode: ApprovalMode,
+    },
+    /// Sends the user's next message to a Task. Answered with
+    /// [`Response::Done`] once the message is in the Task's history.
+    SendMessage {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The message.
+        text: String,
+    },
+    /// Stops the turn a Task is working on.
+    Interrupt {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Answers one of a Task's permission requests.
+    AnswerPermission {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The request, from [`PermissionPrompt::request`].
+        request: String,
+        /// The answer.
+        answer: PermissionAnswer,
+    },
+    /// Changes a Task's Approval mode.
+    SetApprovalMode {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Its Approval mode from now on.
+        #[serde(with = "wire::approval_mode")]
+        approval_mode: ApprovalMode,
+    },
+    /// Archives a Task, stopping its `claude` if it runs.
+    Archive {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Brings a Task back from the archive.
+    Unarchive {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// A page of a Task's history. Answered with [`Response::History`].
+    History {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Where the page ends: the `older` cursor of the page after it, or
+        /// `None` for the newest page.
+        before: Option<HistoryCursor>,
+        /// The most entries the page may hold. The daemon caps it.
+        limit: u32,
+    },
+    /// Subscribes to one Task. Answered with [`Response::TaskSubscribed`],
+    /// then every change arrives as an [`Update`] under this request's id.
+    SubscribeTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Subscribes to the list of Tasks. Answered with
+    /// [`Response::TaskListSubscribed`], then every Task that changes
+    /// arrives as an [`Update::TaskChanged`] under this request's id.
+    SubscribeTaskList,
+    /// Ends a subscription.
+    Unsubscribe {
+        /// The id of the request that opened it.
+        subscription: RequestId,
+    },
+}
+
+/// What the daemon sends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "frame", rename_all = "snake_case")]
+pub enum ServerFrame {
+    /// The answer to a request.
+    Response {
+        /// The request's id.
+        id: RequestId,
+        /// The answer.
+        outcome: Outcome,
+    },
+    /// Something changed that a subscription covers.
+    Update {
+        /// The id of the request that opened the subscription.
+        subscription: RequestId,
+        /// What changed.
+        update: Update,
+    },
+}
+
+/// Whether a request succeeded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// It did.
+    Ok(Response),
+    /// It didn't.
+    Err(Failure),
+}
+
+/// A successful answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    /// The request did what it asked.
+    Done,
+    /// Tasks, the most recently active first.
+    Tasks {
+        /// The Tasks.
+        tasks: Vec<TaskInfo>,
+    },
+    /// One Task.
+    Task {
+        /// The Task.
+        task: TaskInfo,
+    },
+    /// A page of history.
+    History {
+        /// The page.
+        page: HistoryPage,
+    },
+    /// A Task subscription is open.
+    TaskSubscribed {
+        /// The Task's state as the subscription starts.
+        state: TaskState,
+    },
+    /// A Task list subscription is open.
+    TaskListSubscribed {
+        /// The Tasks as the subscription starts, the most recently active
+        /// first, archived ones included.
+        tasks: Vec<TaskInfo>,
+    },
+}
+
+/// Why a request failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{message}")]
+pub struct Failure {
+    /// What kind of failure it is, for a client that reacts to it.
+    pub kind: FailureKind,
+    /// What went wrong, in words a person can act on.
+    pub message: String,
+}
+
+impl Failure {
+    /// A failure of `kind`.
+    #[must_use]
+    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+/// The kinds of [`Failure`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    /// No Task has that id.
+    UnknownTask,
+    /// The Task has no permission request with that id waiting.
+    UnknownPermissionRequest,
+    /// This connection has no subscription with that id.
+    UnknownSubscription,
+    /// The Task is archived; unarchive it first.
+    Archived,
+    /// The request is malformed or makes no sense, such as an empty
+    /// message.
+    InvalidRequest,
+    /// The daemon can't do that yet.
+    Unsupported,
+    /// Something went wrong inside the daemon.
+    Internal,
+}
+
+/// A change a subscription covers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Update {
+    /// A new entry in the Task's history.
+    Entry {
+        /// The entry.
+        entry: Entry,
+    },
+    /// More of the answer Claude is writing.
+    Text {
+        /// The text it adds.
+        delta: String,
+    },
+    /// The Task's status changed.
+    Status {
+        /// The new status.
+        status: TaskStatus,
+    },
+    /// Claude asks before using a tool.
+    PermissionRequested {
+        /// The request.
+        prompt: PermissionPrompt,
+    },
+    /// A permission request no longer waits.
+    PermissionResolved {
+        /// The request, from [`PermissionPrompt::request`].
+        request: String,
+        /// How it ended.
+        resolution: Resolution,
+    },
+    /// Claude finished a turn.
+    TurnFinished {
+        /// How it ended.
+        outcome: TurnOutcome,
+    },
+    /// A Task's title, Approval mode, archive state or status changed. A
+    /// Task list subscription gets this for every Task, a Task subscription
+    /// for its own.
+    TaskChanged {
+        /// The Task as it is now.
+        task: TaskInfo,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+    use serde_json::{Value, json};
+
+    use super::{
+        ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame,
+        Update,
+    };
+    use crate::task::{
+        Author, Entry, EntryId, EntryKind, PermissionAnswer, TaskInfo, TaskStatus, TurnOutcome,
+    };
+
+    const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+    const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+
+    fn round_trip<T>(value: &T) -> Value
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_value(value).unwrap();
+        let back: T = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(&back, value);
+        json
+    }
+
+    fn task() -> TaskId {
+        TASK.parse().unwrap()
+    }
+
+    #[test]
+    fn a_request_names_its_type_and_writes_domain_values_as_words() {
+        let frame = ClientFrame {
+            id: RequestId(3),
+            request: Request::SetApprovalMode {
+                task: task(),
+                approval_mode: ApprovalMode::Auto,
+            },
+        };
+
+        assert_eq!(
+            round_trip(&frame),
+            json!({
+                "id": 3,
+                "request": {"type": "set_approval_mode", "task": TASK, "approval_mode": "auto"},
+            })
+        );
+    }
+
+    #[test]
+    fn every_request_survives_the_wire() {
+        let requests = [
+            Request::ListTasks { archived: true },
+            Request::CreateTask {
+                approval_mode: ApprovalMode::Ask,
+            },
+            Request::SendMessage {
+                task: task(),
+                text: "hello".to_owned(),
+            },
+            Request::Interrupt { task: task() },
+            Request::AnswerPermission {
+                task: task(),
+                request: "r1".to_owned(),
+                answer: PermissionAnswer::Deny { message: None },
+            },
+            Request::Archive { task: task() },
+            Request::Unarchive { task: task() },
+            Request::History {
+                task: task(),
+                before: None,
+                limit: 50,
+            },
+            Request::SubscribeTask { task: task() },
+            Request::SubscribeTaskList,
+            Request::Unsubscribe {
+                subscription: RequestId(1),
+            },
+        ];
+        for request in requests {
+            round_trip(&ClientFrame {
+                id: RequestId(1),
+                request,
+            });
+        }
+    }
+
+    #[test]
+    fn listing_tasks_leaves_the_archive_out_unless_asked() {
+        let request: Request = serde_json::from_value(json!({"type": "list_tasks"})).unwrap();
+
+        assert_eq!(request, Request::ListTasks { archived: false });
+    }
+
+    #[test]
+    fn a_response_carries_its_request_id_and_an_ok_or_an_err() {
+        let ok = ServerFrame::Response {
+            id: RequestId(4),
+            outcome: Outcome::Ok(Response::Done),
+        };
+        let err = ServerFrame::Response {
+            id: RequestId(5),
+            outcome: Outcome::Err(Failure::new(FailureKind::UnknownTask, "no such task")),
+        };
+
+        assert_eq!(
+            round_trip(&ok),
+            json!({"frame": "response", "id": 4, "outcome": {"ok": {"type": "done"}}})
+        );
+        assert_eq!(
+            round_trip(&err),
+            json!({
+                "frame": "response",
+                "id": 5,
+                "outcome": {"err": {"kind": "unknown_task", "message": "no such task"}},
+            })
+        );
+    }
+
+    #[test]
+    fn updates_survive_the_wire() {
+        let info = TaskInfo {
+            id: task(),
+            title: Some("Hello".to_owned()),
+            archived: false,
+            access: AccessLevel::FullAccess,
+            approval_mode: ApprovalMode::Ask,
+            status: TaskStatus::Failed {
+                message: "claude exited".to_owned(),
+            },
+            created: 1,
+            last_activity: 2,
+        };
+        let entry = Entry {
+            id: EntryId {
+                machine: MACHINE.parse::<MachineId>().unwrap(),
+                sequence: 9,
+            },
+            at: 3,
+            kind: EntryKind::Message {
+                author: Author::Claude,
+                text: "Hi".to_owned(),
+            },
+        };
+        let updates = [
+            Update::Entry { entry },
+            Update::Text {
+                delta: "Hi".to_owned(),
+            },
+            Update::TurnFinished {
+                outcome: TurnOutcome::Interrupted,
+            },
+            Update::TaskChanged { task: info },
+        ];
+        for update in updates {
+            round_trip(&ServerFrame::Update {
+                subscription: RequestId(2),
+                update,
+            });
+        }
+    }
+
+    #[test]
+    fn a_task_id_that_isnt_a_uuid_is_refused() {
+        let result: Result<Request, _> =
+            serde_json::from_value(json!({"type": "interrupt", "task": "not-a-uuid"}));
+
+        assert!(result.is_err());
+    }
+}

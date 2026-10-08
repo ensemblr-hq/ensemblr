@@ -4,7 +4,7 @@
 - Milestone: M1 Daemon core
 - Depends on: [phase 2](phase-02-claude-driver.md),
   [phase 3](phase-03-task-history-store.md)
-- ADRs: 0001, 0003
+- ADRs: 0001, 0003, 0012, 0013
 - Crates: `concierge-protocol`, `concierge-daemon`, `concierge-client`, new
   `concierge-cli`
 
@@ -33,6 +33,10 @@ disconnect. Tasks run at Full access only until
 - A permission request with no client attached waits and raises a desktop
   notification over D-Bus instead of failing. The daemon takes no toolkit
   dependency for this.
+- `claude` runs with the login shell's whole environment, not just its
+  `PATH`, so an API key, cloud-provider credentials or a proxy exported in
+  the user's startup files reach it under systemd too
+  ([THE-254](https://linear.app/theswisscheese/issue/THE-254), ADR 0013).
 - `tokio` runtime and `tracing` output to the journal.
 - A development systemd user unit for the daemon. The packaged unit comes in
   [phase 11](phase-11-linux-packaging.md).

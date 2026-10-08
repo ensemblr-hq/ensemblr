@@ -54,6 +54,8 @@ matter:
 | `just xcodeproj` | Regenerates `macos/Concierge.xcodeproj` from `macos/project.yml`. |
 | `just xcode` | Regenerates the project and opens it in Xcode. |
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
+| `just daemon-start` | Linux: builds the daemon and (re)starts it as a systemd user unit running this checkout's debug build. `daemon-stop` and `daemon-logs` go with it. |
+| `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
@@ -81,10 +83,11 @@ crates/
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
   concierge-sandbox/       OS sandbox per Access level (ADR 0004)
   concierge-store/         SQLite history + full-text search (ADR 0007)
-  concierge-protocol/      daemon <-> client wire types, internal (ADR 0003)
+  concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)
   concierge-ffi/           UniFFI bindings over the client for Swift (ADR 0003)
-  concierge-daemon/        the headless daemon binary (ADR 0003)
+  concierge-daemon/        the headless daemon, its dev systemd unit (ADR 0003)
+  concierge-cli/           `concierge`, the terminal client (ADR 0003)
   concierge-linux/         the GPUI Linux UI binary (ADR 0005)
 macos/
   project.yml              XcodeGen spec; the .xcodeproj is generated, not committed

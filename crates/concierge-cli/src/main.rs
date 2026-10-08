@@ -1,0 +1,251 @@
+//! `concierge`: a terminal client of the Concierge daemon.
+//!
+//! It talks to the daemon through `concierge-client` like the UIs do, and
+//! is the test harness until the Linux UI exists. Phase 9 uses it for the
+//! terminal Trigger.
+//!
+//! The answer goes to stdout and everything else to stderr, so
+//! `concierge chat "…" > answer.md` keeps just the answer. Interrupting the
+//! CLI with Ctrl-C only detaches it: the Task keeps going in the daemon,
+//! and `concierge attach` picks it up again.
+
+mod follow;
+mod render;
+mod task_ref;
+
+use std::io::{self, IsTerminal, Read};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use concierge_client::{Client, ClientError, TaskStatus};
+use concierge_core::ApprovalMode;
+
+use crate::follow::{Follow, Until};
+use crate::task_ref::TaskRef;
+
+/// The name the CLI gives itself in the daemon's log.
+const CLIENT_NAME: &str = concat!("concierge-cli ", env!("CARGO_PKG_VERSION"));
+
+/// Talk to Claude through the Concierge daemon.
+#[derive(Debug, Parser)]
+#[command(name = "concierge", version)]
+struct Arguments {
+    /// The daemon's socket. Defaults to `$CONCIERGE_SOCKET`, then
+    /// `$XDG_RUNTIME_DIR/concierge/daemon.sock`.
+    #[arg(long, global = true, value_name = "PATH")]
+    socket: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Send Claude a message and stream the answer. Starts a new Task
+    /// unless `--task` names one.
+    Chat {
+        /// Continue this Task instead of starting a new one: its id, or the
+        /// start of it.
+        #[arg(long, value_name = "TASK")]
+        task: Option<TaskRef>,
+        /// Let a new Task act without asking first (Approval mode Auto).
+        #[arg(long)]
+        auto: bool,
+        /// The message. Read from stdin when it's left out and stdin isn't
+        /// a terminal.
+        message: Vec<String>,
+    },
+    /// List Tasks, the most recently active first.
+    Tasks {
+        /// Include archived Tasks.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Show a Task's history, then follow it until it's idle.
+    Attach {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+        /// Keep following after the Task goes idle, until Ctrl-C.
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Stop the turn a Task is working on.
+    Interrupt {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+    },
+    /// Change a Task's Approval mode.
+    Mode {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+        /// Ask before each write, shell command and outbound action, or go
+        /// ahead without asking.
+        mode: Mode,
+    },
+    /// Archive a Task, stopping its `claude` if it runs.
+    Archive {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+    },
+    /// Bring a Task back from the archive.
+    Unarchive {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Mode {
+    Ask,
+    Auto,
+}
+
+impl From<Mode> for ApprovalMode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Ask => Self::Ask,
+            Mode::Auto => Self::Auto,
+        }
+    }
+}
+
+/// Why a command failed.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CliError {
+    #[error(transparent)]
+    Client(#[from] ClientError),
+    #[error("{0}")]
+    Usage(String),
+    #[error("couldn't read the message from stdin")]
+    Stdin(#[source] io::Error),
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("concierge: couldn't start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = runtime.block_on(async {
+        match run(arguments).await {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("concierge: {}", render::error_chain(&error));
+                ExitCode::FAILURE
+            }
+        }
+    });
+    // A read of the terminal still waiting for a line would otherwise hold
+    // the exit until the user pressed Enter.
+    runtime.shutdown_background();
+    code
+}
+
+async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
+    let client = match arguments.socket {
+        Some(socket) => Client::connect(socket, CLIENT_NAME).await?,
+        None => Client::connect_default(CLIENT_NAME).await?,
+    };
+    match arguments.command {
+        Command::Chat {
+            task,
+            auto,
+            message,
+        } => chat(&client, task, auto, message).await,
+        Command::Tasks { all } => {
+            let tasks = client.list_tasks(all).await?;
+            print!("{}", render::task_table(&tasks, render::now_millis()));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Attach { task, follow } => attach(&client, &task, follow).await,
+        command => {
+            act(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// Carries out a command that tells one Task to do something.
+async fn act(client: &Client, command: Command) -> Result<(), CliError> {
+    match command {
+        Command::Interrupt { task } => client.interrupt(task.resolve(client).await?).await?,
+        Command::Mode { task, mode } => {
+            let task = task.resolve(client).await?;
+            client.set_approval_mode(task, mode.into()).await?;
+        }
+        Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
+        Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
+        Command::Chat { .. } | Command::Tasks { .. } | Command::Attach { .. } => {}
+    }
+    Ok(())
+}
+
+/// Shows a Task's history, then follows it until it's idle, or until
+/// Ctrl-C with `follow`.
+async fn attach(client: &Client, task: &TaskRef, follow: bool) -> Result<ExitCode, CliError> {
+    let task = task.resolve(client).await?;
+    let (history, subscription) = client.attach(task).await?;
+    let state = subscription.state().clone();
+    let mut following = Follow::new(client, subscription);
+    following.show_history(&history);
+    let busy = !matches!(
+        state.task.status,
+        TaskStatus::Idle | TaskStatus::Failed { .. }
+    );
+    if !follow && !busy {
+        return Ok(ExitCode::SUCCESS);
+    }
+    following.show_state(&state);
+    let until = if follow { Until::Detached } else { Until::Idle };
+    following.run(until).await
+}
+
+async fn chat(
+    client: &Client,
+    task: Option<TaskRef>,
+    auto: bool,
+    message: Vec<String>,
+) -> Result<ExitCode, CliError> {
+    let message = message_text(&message)?;
+    let task = if let Some(task) = task {
+        task.resolve(client).await?
+    } else {
+        let mode = if auto {
+            ApprovalMode::Auto
+        } else {
+            ApprovalMode::Ask
+        };
+        let task = client.create_task(mode).await?;
+        eprintln!("Task {}", task.id);
+        task.id
+    };
+    let subscription = client.subscribe_task(task).await?;
+    client.send_message(task, message).await?;
+    Follow::new(client, subscription).run(Until::TurnEnds).await
+}
+
+/// The message from the arguments, or from stdin when there are none and
+/// stdin isn't a terminal.
+fn message_text(words: &[String]) -> Result<String, CliError> {
+    let message = if words.is_empty() && !io::stdin().is_terminal() {
+        let mut text = String::new();
+        io::stdin()
+            .read_to_string(&mut text)
+            .map_err(CliError::Stdin)?;
+        text
+    } else {
+        words.join(" ")
+    };
+    if message.trim().is_empty() {
+        return Err(CliError::Usage(
+            "say something: concierge chat \"your message\"".to_owned(),
+        ));
+    }
+    Ok(message)
+}

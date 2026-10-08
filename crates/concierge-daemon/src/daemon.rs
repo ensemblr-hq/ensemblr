@@ -1,0 +1,165 @@
+//! Starting and stopping the daemon.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use concierge_claude::CliBackend;
+use concierge_store::StoreError;
+use tokio::net::UnixListener;
+use tokio::sync::watch;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::{sleep, timeout};
+
+use crate::config::Config;
+use crate::connection::{self, ConnectionId};
+use crate::registry::{Registry, Shared};
+use crate::socket::{self, SocketError};
+use crate::store::StoreHandle;
+
+/// How long the store's thread gets to finish its last writes on shutdown.
+const STORE_GRACE: Duration = Duration::from_secs(10);
+
+/// Why the daemon couldn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The socket couldn't be set up.
+    #[error(transparent)]
+    Socket(#[from] SocketError),
+    /// The history database couldn't be opened.
+    #[error("couldn't open the history database at {}", path.display())]
+    Store {
+        /// The database.
+        path: PathBuf,
+        /// What went wrong.
+        #[source]
+        source: StoreError,
+    },
+}
+
+/// A running daemon: listening on its socket, serving clients and running
+/// Tasks.
+#[derive(Debug)]
+pub struct Daemon {
+    socket: PathBuf,
+    registry: Arc<Registry>,
+    shutdown: watch::Sender<bool>,
+    acceptor: JoinHandle<()>,
+    store: thread::JoinHandle<()>,
+}
+
+impl Daemon {
+    /// Opens the history store, makes the socket's directory private, and
+    /// starts serving clients on `config.socket`. Call it inside a tokio
+    /// runtime: the daemon's work runs on it.
+    ///
+    /// # Errors
+    ///
+    /// [`StartError::Store`] when the database can't be opened, and
+    /// [`StartError::Socket`] when the socket can't be set up, for example
+    /// because another daemon already runs on it.
+    pub fn start(config: Config) -> Result<Self, StartError> {
+        let (store, store_thread) =
+            StoreHandle::open(&config.database).map_err(|source| StartError::Store {
+                path: config.database.clone(),
+                source,
+            })?;
+        let listener = socket::listen(&config.socket)?;
+        let shared = Shared::new(
+            store,
+            config.cli.map(CliBackend::new),
+            config.home,
+            config.notifier,
+        );
+        let registry = Arc::new(Registry::new(shared));
+        let (shutdown, stopping) = watch::channel(false);
+        let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
+        tracing::info!(socket = %config.socket.display(), "listening");
+        Ok(Self {
+            socket: config.socket,
+            registry,
+            shutdown,
+            acceptor,
+            store: store_thread,
+        })
+    }
+
+    /// The socket clients connect to.
+    #[must_use]
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// Stops serving clients, stops every Task's `claude`, finishes writing
+    /// history and removes the socket.
+    pub async fn shutdown(self) {
+        tracing::info!("shutting down");
+        // Nobody receiving means the acceptor already ended.
+        let _ended = self.shutdown.send(true);
+        if let Err(error) = self.acceptor.await {
+            tracing::warn!(%error, "the connection acceptor failed");
+        }
+        self.registry.stop().await;
+        // The actors and connections held the last handles on the store, so
+        // its thread finishes once they're gone.
+        drop(self.registry);
+        let store = self.store;
+        match timeout(
+            STORE_GRACE,
+            tokio::task::spawn_blocking(move || store.join()),
+        )
+        .await
+        {
+            Ok(Ok(Ok(()))) => {}
+            Ok(_) => tracing::error!("the history store's thread failed"),
+            Err(_) => tracing::error!("the history store didn't finish in time"),
+        }
+        match fs::remove_file(&self.socket) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!(%error, "couldn't remove the socket"),
+        }
+    }
+}
+
+/// Accepts clients until shutdown, then waits for their connections to
+/// close.
+async fn accept(
+    listener: UnixListener,
+    registry: Arc<Registry>,
+    mut stopping: watch::Receiver<bool>,
+) {
+    let mut connections = JoinSet::new();
+    let mut next = 0;
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    if !socket::is_same_user(&stream) {
+                        tracing::warn!("refused a connection from another user");
+                        continue;
+                    }
+                    next += 1;
+                    connections.spawn(connection::serve(
+                        stream,
+                        Arc::clone(&registry),
+                        ConnectionId(next),
+                        stopping.clone(),
+                    ));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't accept a connection");
+                    // Out of file descriptors, say: don't spin.
+                    sleep(Duration::from_millis(100)).await;
+                }
+            },
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+            _ = stopping.changed() => break,
+        }
+    }
+    drop(listener);
+    while connections.join_next().await.is_some() {}
+}
