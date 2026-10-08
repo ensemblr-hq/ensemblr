@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[workspace.dependencies]
+concierge-claude = { path = "crates/concierge-claude" }
+concierge-client = { path = "crates/concierge-client" }
+concierge-core = { path = "crates/concierge-core" }
+concierge-protocol = { path = "crates/concierge-protocol" }
+concierge-sandbox = { path = "crates/concierge-sandbox" }
+concierge-store = { path = "crates/concierge-store" }
+
+[profile.release]
+# Integer overflow panics in shipped binaries instead of wrapping silently.
+overflow-checks = true
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unsafe_code = "deny"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+expect_used = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"

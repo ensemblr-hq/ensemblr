@@ -1,0 +1,7 @@
+# The one Rust toolchain for this repository. The Nix dev shell reads this
+# file too, so bumping `channel` here moves both rustup and Nix users. Keep
+# `rust-version` in Cargo.toml in step with it.
+[toolchain]
+channel = "1.99.0"
+components = ["clippy", "rustfmt", "rust-analyzer", "rust-src"]
+profile = "minimal"
