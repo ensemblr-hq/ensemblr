@@ -15,6 +15,7 @@ use std::error::Error;
 use std::future::pending;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
 use concierge_core::{ActionKind, RunId, Task};
@@ -22,6 +23,7 @@ use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
 use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until};
 
 use super::outputs::Outputs;
 use super::{Command, TaskHandle};
@@ -44,12 +46,36 @@ pub(crate) struct Initial {
     pub(crate) resume: bool,
     /// The Run the Task is, until its first turn ends.
     pub(crate) run: Option<RunId>,
+    /// A `claude` that was already running when the Task was created, in
+    /// place of the one its first message would start (ADR 0023).
+    pub(crate) warm: Option<Warm>,
+}
+
+/// A `claude` started ahead of its Task: the Task's session and where it
+/// runs, and nothing else, because only a Chat at Full access without
+/// Grants gets one.
+#[derive(Debug)]
+pub(crate) struct Warm {
+    pub(crate) session: CliSession,
+    pub(crate) working_directory: PathBuf,
+    /// How long the Task keeps the `claude` without a message. A Chat
+    /// opened and abandoned would otherwise hold a process until the
+    /// daemon stops.
+    pub(crate) unused_after: Duration,
 }
 
 /// Starts the actor for a Task.
 pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let (commands, received) = mpsc::unbounded_channel();
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
+    let (session, working_directory, unused_until) = match initial.warm {
+        Some(warm) => (
+            Slot::Running(Box::new(warm.session)),
+            Some(warm.working_directory),
+            Some(Instant::now() + warm.unused_after),
+        ),
+        None => (Slot::Stopped, None, None),
+    };
     let actor = Actor {
         shared,
         task: initial.task,
@@ -61,8 +87,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         resume: initial.resume,
         run: initial.run,
         status: TaskStatus::Idle,
-        session: Slot::Stopped,
-        working_directory: None,
+        session,
+        working_directory,
+        unused_until,
         sandbox: None,
         computer_use: None,
         failed_servers: Vec::new(),
@@ -174,6 +201,9 @@ struct Actor {
     session: Slot,
     /// Where the running `claude` runs, for a file tool's relative path.
     working_directory: Option<PathBuf>,
+    /// When a `claude` taken from the warm spare is let go if the Task has
+    /// had no message by then.
+    unused_until: Option<Instant>,
     /// The sandbox the running `claude` is in, and the proxy it reaches
     /// the network through. Dropped once that `claude` has stopped.
     sandbox: Option<Prepared>,
@@ -209,6 +239,7 @@ impl Actor {
                     Some(command) => self.handle(command).await,
                     None => break,
                 },
+                () = unused(self.unused_until) => self.release_unused().await,
                 signal = next_signal(&mut self.session) => match signal {
                     Signal::Started(started) => self.started(started).await,
                     Signal::Event(Some(event)) => self.on_event(event).await,
@@ -277,6 +308,14 @@ impl Actor {
                 let _gone = reply.send(());
             }
         }
+    }
+}
+
+/// Resolves at `deadline`, never without one. Cancel safe.
+async fn unused(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => sleep_until(deadline).await,
+        None => pending().await,
     }
 }
 

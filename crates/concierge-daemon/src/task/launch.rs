@@ -192,6 +192,35 @@ fn settings(
     })
 }
 
+/// Whether `task` is a plain new Chat: no Project, no Folders, no Grants,
+/// at Full access. Its `claude` starts the same way for every such Chat
+/// but for the Task's own Scratch, which is what a warm spare relies on
+/// (ADR 0023).
+pub(crate) fn is_plain_chat(task: &Task) -> bool {
+    task.project().is_none()
+        && task.own_folders().is_empty()
+        && task.access().level() == AccessLevel::FullAccess
+        && task.access().grants().is_empty()
+}
+
+/// What a plain Chat's `claude` starts with when its Scratch is `scratch`,
+/// as [`launch`] would build it, or `None` when `task` isn't a plain Chat.
+pub(crate) fn plain_chat_settings(
+    task: &Task,
+    home: &Path,
+    scratch: &Path,
+) -> Option<SpawnSettings> {
+    if !is_plain_chat(task) {
+        return None;
+    }
+    let places = Places {
+        home,
+        scratch,
+        project: None,
+    };
+    settings(task, None, &places).ok()
+}
+
 /// What Claude is told about its Scratch.
 fn scratch_prompt(scratch: &Path) -> String {
     format!(
@@ -211,7 +240,7 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{Places, settings};
+    use super::{Places, is_plain_chat, plain_chat_settings, settings};
 
     fn places() -> Places<'static> {
         Places {
@@ -262,6 +291,61 @@ mod tests {
             let prompt = built.append_system_prompt.unwrap_or_default();
             assert!(prompt.contains("/data/scratch/t"), "{level}: {prompt}");
         }
+    }
+
+    #[test]
+    fn only_a_chat_at_full_access_without_grants_is_plain() {
+        let plain = task_at(AccessLevel::FullAccess);
+        let cowork = plain
+            .clone()
+            .with_folder(Folder::new("/home/ada/Bank").unwrap());
+        let in_project = plain.clone().in_project(project().id());
+        let browsing = plain.with_grant(Grant::BrowserControl).unwrap();
+
+        assert!(is_plain_chat(&task_at(AccessLevel::FullAccess)));
+        assert!(!is_plain_chat(&task_at(AccessLevel::HomeAccess)));
+        assert!(!is_plain_chat(&cowork));
+        assert!(!is_plain_chat(&in_project));
+        assert!(!is_plain_chat(&browsing));
+    }
+
+    #[test]
+    fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
+        let task = task_at(AccessLevel::FullAccess);
+
+        let planned = plain_chat_settings(&task, Path::new("/home/ada"), places().scratch);
+
+        assert_eq!(planned, settings(&task, None, &places()).ok());
+        assert!(planned.is_some());
+        assert_eq!(
+            plain_chat_settings(
+                &task_at(AccessLevel::Sandboxed),
+                places().home,
+                places().scratch
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn two_plain_chats_differ_only_in_their_scratch() {
+        let other = Places {
+            scratch: Path::new("/data/scratch/u"),
+            ..places()
+        };
+        let task = task_at(AccessLevel::FullAccess);
+
+        let first = settings(&task, None, &places()).unwrap();
+        let second = settings(&task, None, &other).unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(
+            first
+                .append_system_prompt
+                .map(|p| p.replace("/data/scratch/t", "/data/scratch/u")),
+            second.append_system_prompt
+        );
+        assert_eq!(first.working_directory, second.working_directory);
     }
 
     #[test]

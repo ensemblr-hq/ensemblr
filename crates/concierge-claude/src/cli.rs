@@ -207,6 +207,14 @@ impl Cli {
         Ok(supported)
     }
 
+    /// Which build of the binary this is now, or `None` when it can't be
+    /// read. Two builds are equal when nothing about the file changed, so a
+    /// process started from the first is out of date once this is no
+    /// longer equal to what it was when the process started.
+    pub async fn build(&self) -> Option<Build> {
+        BinaryIdentity::of(&self.program).await.map(Build)
+    }
+
     async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
         let mut command = self.command();
         command
@@ -237,6 +245,12 @@ impl Cli {
         }
     }
 }
+
+/// Which build of the `claude` binary a [`Cli`] runs, as [`Cli::build`]
+/// reads it: where it really is, and its size and modification time, which
+/// an update changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build(BinaryIdentity);
 
 /// Which build of a `claude` binary this is: where it really is, and its
 /// size and modification time, which an update changes.
@@ -374,6 +388,26 @@ mod tests {
 
         assert!(!updated);
         assert_eq!(helps(directory.path()), 2);
+    }
+
+    #[tokio::test]
+    async fn the_build_changes_when_the_binary_is_replaced_and_is_unknown_when_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = counting_claude(directory.path(), "  --chrome   Claude in Chrome");
+        let cli = Cli::at(&program);
+
+        let before = cli.build().await;
+        let unchanged = cli.build().await;
+        counting_claude(
+            directory.path(),
+            "  --bare   a longer help text, a new build",
+        );
+        let after = cli.build().await;
+
+        assert!(before.is_some());
+        assert_eq!(before, unchanged);
+        assert_ne!(before, after);
+        assert_eq!(Cli::at(directory.path().join("nope")).build().await, None);
     }
 
     #[test]

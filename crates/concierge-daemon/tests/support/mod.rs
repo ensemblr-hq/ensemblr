@@ -21,7 +21,7 @@ use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_daemon::{
     Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
-    PowerSource, Triggers,
+    PowerSource, Triggers, WarmSpareSetup,
 };
 use concierge_sandbox::Sandbox;
 use serde_json::Value;
@@ -122,6 +122,8 @@ pub(crate) struct Fake<'a> {
     pub(crate) tick: Option<Duration>,
     /// What Computer use runs with, when not the platform's.
     pub(crate) computer_use: Option<ComputerUseSetup>,
+    /// The daemon keeps a warm spare as this says, when not off.
+    pub(crate) warm_spare: Option<WarmSpareSetup>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -150,6 +152,7 @@ pub(crate) struct Harness {
     webhook: bool,
     tick: Duration,
     computer_use: Option<ComputerUseSetup>,
+    warm_spare: Option<WarmSpareSetup>,
     daemon: Option<Daemon>,
 }
 
@@ -192,8 +195,9 @@ impl Harness {
         // probe for the version isn't one.
         writeln!(
             wrapper,
-            "case \"$*\" in *--session-id=*|*--resume=*) echo $$ >> '{}' ;; esac",
-            path("starts")
+            "case \"$*\" in *--session-id=*|*--resume=*) echo $$ >> '{}'; echo \"$*\" >> '{}' ;; esac",
+            path("starts"),
+            path("invocations")
         )
         .unwrap();
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
@@ -215,6 +219,7 @@ impl Harness {
             webhook: fake.webhook,
             tick: fake.tick.unwrap_or(TICK),
             computer_use: fake.computer_use.clone(),
+            warm_spare: fake.warm_spare,
             daemon: None,
         };
         harness.restart();
@@ -247,6 +252,10 @@ impl Harness {
             Some(setup) => config.with_computer_use(setup.clone()),
             None => config,
         };
+        let config = match self.warm_spare {
+            Some(setup) => config.with_warm_spare(setup),
+            None => config,
+        };
         let config = if self.sandbox {
             let bwrap = self.directory.path().join("bwrap");
             config
@@ -264,6 +273,11 @@ impl Harness {
         timeout(PATIENCE, daemon.shutdown())
             .await
             .expect("the daemon to stop in time");
+    }
+
+    /// The running daemon.
+    pub(crate) fn daemon(&self) -> &Daemon {
+        self.daemon.as_ref().expect("a running daemon")
     }
 
     /// Where the webhook server listens.
@@ -311,6 +325,27 @@ impl Harness {
             .lines()
             .map(|line| line.parse().unwrap())
             .collect()
+    }
+
+    /// The command line of every `claude` that has started, in order.
+    pub(crate) fn invocations(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("invocations"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The name of every directory in the daemon's Scratch directory.
+    pub(crate) fn scratches(&self) -> Vec<String> {
+        fs::read_dir(self.data().join("scratch")).map_or_else(
+            |_| Vec::new(),
+            |entries| {
+                entries
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            },
+        )
     }
 
     /// The arguments the stand-in for bubblewrap last got, or `None` if it

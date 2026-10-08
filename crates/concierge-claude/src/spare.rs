@@ -114,13 +114,38 @@ where
             .await
     }
 
-    /// Whether a spare for `settings` is ready.
+    /// Hands over the spare if it fits `settings` and is still running,
+    /// and starts nothing in its place. For a caller that decides itself
+    /// what the next spare is for, because the settings it keys by change
+    /// with every Task.
+    ///
+    /// A spare that fits but has exited is dropped, and `None` says there
+    /// is none to take.
+    #[must_use]
+    pub fn take(&self, settings: &SpawnSettings) -> Option<B::Session> {
+        let mut spare = {
+            let mut slot = lock(&self.slot);
+            if slot.spare.as_ref()?.settings != *settings {
+                return None;
+            }
+            slot.generation += 1;
+            slot.spare.take()?
+        };
+        if spare.session.has_exited() {
+            tracing::warn!("the warm spare had exited; there is none to take");
+            return None;
+        }
+        Some(spare.session)
+    }
+
+    /// Whether a spare for `settings` is ready: started with them and
+    /// still running.
     #[must_use]
     pub fn is_ready_for(&self, settings: &SpawnSettings) -> bool {
         lock(&self.slot)
             .spare
-            .as_ref()
-            .is_some_and(|spare| spare.settings == *settings)
+            .as_mut()
+            .is_some_and(|spare| spare.settings == *settings && !spare.session.has_exited())
     }
 
     /// Stops the spare, if there is one, and says how it exited. A
@@ -407,6 +432,45 @@ mod tests {
 
         assert!(!spare.is_ready_for(&chat()));
         assert!(spare.is_ready_for(&cowork()));
+    }
+
+    #[tokio::test]
+    async fn taking_a_spare_hands_it_over_and_starts_no_replacement() {
+        let backend = Arc::new(FakeBackend::default());
+        let spare = WarmSpare::new(Arc::clone(&backend));
+        spare.prepare(chat()).await.unwrap();
+        let spare_id = backend.started()[0];
+
+        let session = spare.take(&chat()).unwrap();
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+
+        assert_eq!(session.session_id(), spare_id);
+        assert_eq!(backend.started().len(), 1);
+        assert!(!spare.is_ready_for(&chat()));
+    }
+
+    #[tokio::test]
+    async fn taking_for_other_settings_leaves_the_spare_alone() {
+        let spare = WarmSpare::new(Arc::new(FakeBackend::default()));
+        spare.prepare(chat()).await.unwrap();
+
+        assert!(spare.take(&cowork()).is_none());
+
+        assert!(spare.is_ready_for(&chat()));
+    }
+
+    #[tokio::test]
+    async fn a_spare_that_exited_is_neither_ready_nor_taken() {
+        let backend = Arc::new(FakeBackend::default());
+        backend.sessions_exit.store(true, Ordering::SeqCst);
+        let spare = WarmSpare::new(Arc::clone(&backend));
+        spare.prepare(chat()).await.unwrap();
+
+        assert!(!spare.is_ready_for(&chat()));
+        assert!(spare.take(&chat()).is_none());
+        assert!(!spare.is_ready_for(&chat()));
     }
 
     #[tokio::test]

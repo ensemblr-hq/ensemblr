@@ -50,6 +50,63 @@ pub struct Config {
     pub triggers: Triggers,
     /// What Computer use runs with.
     pub computer_use: ComputerUseSetup,
+    /// Whether the daemon keeps a `claude` started for the next Chat.
+    pub warm_spare: WarmSpareSetup,
+}
+
+/// How long a warm spare lives before it is replaced, so an idle `claude`
+/// isn't kept for days.
+const DEFAULT_SPARE_MAX_AGE: Duration = Duration::from_mins(30);
+
+/// How often the daemon checks that the warm spare still runs.
+const DEFAULT_SPARE_CHECK: Duration = Duration::from_secs(10);
+
+/// How long a Chat that took the warm spare keeps its `claude` without a
+/// first message, so a Chat opened and abandoned doesn't hold a process.
+const DEFAULT_SPARE_UNUSED: Duration = Duration::from_mins(5);
+
+/// Whether the daemon keeps one `claude` started ahead of the next Chat
+/// (ADR 0023). [`WarmSpareSetup::default`] is off, so a daemon that
+/// nothing asked to keep one starts a `claude` only when a Task needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WarmSpareSetup {
+    /// Whether a spare is kept.
+    pub enabled: bool,
+    /// How long it lives before a fresh one replaces it.
+    pub max_age: Duration,
+    /// How often it is checked: still running, same `claude`, not too old.
+    pub check_every: Duration,
+    /// How long a Chat that took the spare keeps it while it has had no
+    /// message. Its `claude` then stops; the first message starts another.
+    pub unused_after: Duration,
+}
+
+impl WarmSpareSetup {
+    /// Keeps a spare, with the usual lifetime and check.
+    #[must_use]
+    pub const fn on() -> Self {
+        Self {
+            enabled: true,
+            max_age: DEFAULT_SPARE_MAX_AGE,
+            check_every: DEFAULT_SPARE_CHECK,
+            unused_after: DEFAULT_SPARE_UNUSED,
+        }
+    }
+
+    /// Keeps none.
+    #[must_use]
+    pub const fn off() -> Self {
+        Self {
+            enabled: false,
+            ..Self::on()
+        }
+    }
+}
+
+impl Default for WarmSpareSetup {
+    fn default() -> Self {
+        Self::off()
+    }
 }
 
 /// How long the user has to answer a Computer use consent prompt before
@@ -171,6 +228,16 @@ impl Config {
             webhook_port: DEFAULT_WEBHOOK_PORT,
             triggers: Triggers::default(),
             computer_use: ComputerUseSetup::default(),
+            warm_spare: WarmSpareSetup::default(),
+        }
+    }
+
+    /// This configuration keeping a warm spare as `setup` says.
+    #[must_use]
+    pub fn with_warm_spare(self, setup: WarmSpareSetup) -> Self {
+        Self {
+            warm_spare: setup,
+            ..self
         }
     }
 
@@ -232,6 +299,7 @@ impl fmt::Debug for Config {
             .field("webhook_port", &self.webhook_port)
             .field("triggers", &self.triggers)
             .field("computer_use", &self.computer_use)
+            .field("warm_spare", &self.warm_spare)
             .finish_non_exhaustive()
     }
 }

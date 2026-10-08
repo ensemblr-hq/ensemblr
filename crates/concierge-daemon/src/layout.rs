@@ -149,6 +149,11 @@ impl Layout {
         self.data.join(SCRATCH).join(task.to_string())
     }
 
+    /// The directory every Task's Scratch is in.
+    pub(crate) fn scratches(&self) -> PathBuf {
+        self.data.join(SCRATCH)
+    }
+
     /// Makes `project`'s directory if it isn't there, and returns it.
     pub(crate) async fn prepare_project(&self, project: &Project) -> io::Result<PathBuf> {
         let directory = self.project_directory(project);

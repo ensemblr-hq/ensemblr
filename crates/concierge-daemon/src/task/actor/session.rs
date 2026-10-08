@@ -72,6 +72,16 @@ impl Actor {
         self.session = Slot::Starting(Starting { receiver, task });
     }
 
+    /// Lets go of a `claude` taken from the warm spare that no message
+    /// came for. The first message starts another.
+    pub(super) async fn release_unused(&mut self) {
+        self.unused_until = None;
+        if matches!(self.session, Slot::Running(_)) && !self.turn.is_running() {
+            tracing::info!(task = %self.task.id(), "stopping a warm claude nobody wrote to");
+            self.stop_session().await;
+        }
+    }
+
     pub(super) async fn started(&mut self, started: Result<Started, String>) {
         match started {
             Ok(Started {
@@ -123,6 +133,7 @@ impl Actor {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
+        self.unused_until = None;
         self.turn.waiting = self.turn.waiting.saturating_add(1);
         match session.send_user_message(text).await {
             Ok(()) => self.resume = true,
@@ -208,6 +219,7 @@ impl Actor {
             self.finish_turn(TurnOutcome::Interrupted).await;
         }
         self.working_directory = None;
+        self.unused_until = None;
         self.sandbox = None;
         self.computer_use = None;
         self.settle_status();

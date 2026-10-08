@@ -131,7 +131,7 @@ impl Daemon {
             Arc::clone(&config.triggers.clock),
         )
         .with_computer_use(broker);
-        let registry = Arc::new(Registry::new(shared));
+        let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),
@@ -169,6 +169,15 @@ impl Daemon {
     #[must_use]
     pub const fn webhook_address(&self) -> Option<SocketAddr> {
         self.webhook
+    }
+
+    /// Completes when a client has asked the daemon to restart and the Tasks
+    /// allow it: at once for a restart now, otherwise once none is working or
+    /// waiting for an answer. The caller then calls [`Daemon::shutdown`] and
+    /// exits with [`crate::RESTART_EXIT_STATUS`].
+    pub async fn restart_due(&self) {
+        let shared = &self.registry.shared;
+        shared.restart.due(|| shared.busy_tasks()).await;
     }
 
     /// Stops serving clients and firing Triggers, stops every Task's

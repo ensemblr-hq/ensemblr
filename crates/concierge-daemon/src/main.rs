@@ -18,6 +18,14 @@
 //! `CONCIERGE_WEBHOOK_PORT`; a port that is taken turns webhooks off and the
 //! daemon runs on. Login and wake come from logind on the system bus.
 //!
+//! The daemon keeps one `claude` started ahead of the next Chat so its first
+//! token comes sooner (ADR 0023). `CONCIERGE_WARM_SPARE=0` turns that off.
+//!
+//! A client can ask it to restart (`concierge daemon restart`, or the UI's
+//! notice that an update is waiting). It waits for the Tasks that work, or
+//! stops them at once if told to, then exits with status 75 so the service
+//! manager starts the upgraded binary (ADR 0025).
+//!
 //! It logs to the journal when systemd started it, and to stderr otherwise.
 //! `CONCIERGE_LOG` picks what gets logged, in `tracing`'s target syntax:
 //! `info` (the default), `debug`, or `info,concierge_daemon=debug`.
@@ -32,7 +40,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use concierge_claude::Cli;
-use concierge_daemon::{ComputerUseSetup, Config, Daemon, DesktopNotifier, StartError};
+use concierge_daemon::{
+    ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS, StartError,
+    WarmSpareSetup,
+};
 use concierge_protocol::{SocketPathError, default_socket_path};
 use concierge_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
@@ -74,7 +85,7 @@ async fn main() -> ExitCode {
     }
     init_logging();
     match run().await {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
             ExitCode::FAILURE
@@ -82,7 +93,7 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run() -> Result<(), MainError> {
+async fn run() -> Result<ExitCode, MainError> {
     let socket = default_socket_path()?;
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
@@ -113,6 +124,7 @@ async fn run() -> Result<(), MainError> {
         Some(port) => config.with_webhook_port(port),
         None => config,
     };
+    let config = config.with_warm_spare(warm_spare());
     // Signals are set up before the socket, so nothing can start a Task
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
@@ -123,12 +135,18 @@ async fn run() -> Result<(), MainError> {
     if let Some(cli) = cli {
         tokio::spawn(async move { check_claude(&cli).await });
     }
-    tokio::select! {
-        _ = terminate.recv() => {}
-        _ = interrupt.recv() => {}
-    }
+    let status = tokio::select! {
+        _ = terminate.recv() => ExitCode::SUCCESS,
+        _ = interrupt.recv() => ExitCode::SUCCESS,
+        // A client asked for a restart and the Tasks allow it. The distinct
+        // status makes the service manager start the upgraded binary.
+        () = daemon.restart_due() => {
+            tracing::info!("restarting at a client's request");
+            ExitCode::from(RESTART_EXIT_STATUS)
+        }
+    };
     daemon.shutdown().await;
-    Ok(())
+    Ok(status)
 }
 
 /// `concierge-daemon --version`, the one argument it takes. Packaging runs
@@ -223,6 +241,32 @@ fn webhook_port() -> Option<u16> {
     })
 }
 
+/// The warm spare is on unless `CONCIERGE_WARM_SPARE` turns it off with
+/// `0`, `off`, `false` or `no`.
+fn warm_spare() -> WarmSpareSetup {
+    match env::var("CONCIERGE_WARM_SPARE") {
+        Ok(value) if parse_switch(&value) == Some(false) => {
+            tracing::info!("CONCIERGE_WARM_SPARE turns the warm spare off");
+            WarmSpareSetup::off()
+        }
+        Ok(value) if parse_switch(&value).is_none() && !value.trim().is_empty() => {
+            tracing::warn!(%value, "CONCIERGE_WARM_SPARE isn't on or off; keeping a warm spare");
+            WarmSpareSetup::on()
+        }
+        _ => WarmSpareSetup::on(),
+    }
+}
+
+/// `Some(true)` for `1`, `on`, `true` and `yes`, `Some(false)` for `0`,
+/// `off`, `false` and `no`, whatever the case; `None` for anything else.
+fn parse_switch(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" | "yes" => Some(true),
+        "0" | "off" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
 fn parse_port(value: &str) -> Option<u16> {
     value.trim().parse().ok().filter(|port| *port != 0)
 }
@@ -287,7 +331,7 @@ fn describe(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{data_directory, parse_port};
+    use super::{data_directory, parse_port, parse_switch};
 
     #[test]
     fn history_lives_under_the_users_data_directory() {
@@ -295,6 +339,19 @@ mod tests {
 
         assert!(data.ends_with("concierge"));
         assert!(data.is_absolute());
+    }
+
+    #[test]
+    fn the_warm_spare_switch_reads_the_usual_words() {
+        for on in ["1", "on", "TRUE", " yes\n"] {
+            assert_eq!(parse_switch(on), Some(true), "{on:?}");
+        }
+        for off in ["0", "off", "False", "no"] {
+            assert_eq!(parse_switch(off), Some(false), "{off:?}");
+        }
+        for other in ["", "maybe", "2"] {
+            assert_eq!(parse_switch(other), None, "{other:?}");
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@
 
 mod actor;
 mod approval;
-mod launch;
+pub(crate) mod launch;
 mod outputs;
 pub(crate) mod record;
 mod sandbox;
@@ -22,7 +22,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
 
-pub(crate) use actor::{Initial, spawn};
+pub(crate) use actor::{Initial, Warm, spawn};
 pub(crate) use sandbox::Sandboxing;
 
 /// Where a command's answer goes.
