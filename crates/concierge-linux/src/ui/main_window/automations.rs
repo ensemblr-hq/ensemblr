@@ -62,8 +62,10 @@ impl MainWindow {
                         .small()
                         .danger()
                         .label("Discard")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.app.update(cx, AppState::discard_edits);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.app.update(cx, AppState::discard_edits) {
+                                window.remove_window();
+                            }
                         })),
                 )
                 .into_any_element(),

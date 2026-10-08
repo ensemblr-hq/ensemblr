@@ -72,6 +72,7 @@ pub(crate) fn access_menu(
         |menu, item| {
             let choose = choose.clone();
             let (level, current) = (item.level, item.current);
+            let disabled = disabled || item.held_back;
             menu.item(
                 choice(level.to_string(), item.detail(), current, disabled).on_click(
                     move |_, _, cx| {

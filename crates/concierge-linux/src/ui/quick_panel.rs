@@ -19,7 +19,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
-use crate::ui::overlay::{self, Overlay};
+use crate::ui::overlay::{self, Fallback, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
 
 /// The panel's width.
@@ -76,6 +76,7 @@ impl QuickPanel {
             size: size(px(WIDTH), px(COMPACT_HEIGHT)),
             keyboard: KeyboardInteractivity::Exclusive,
             background: WindowBackgroundAppearance::Blurred,
+            fallback: Fallback::Window,
         }
     }
 

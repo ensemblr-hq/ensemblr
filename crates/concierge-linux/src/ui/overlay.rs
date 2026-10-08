@@ -4,8 +4,11 @@
 //! On a Wayland compositor with wlr-layer-shell (KDE Plasma, Hyprland, Sway,
 //! COSMIC and the other wlroots compositors) the window is a layer surface,
 //! anchored where asked and above everything. GNOME has no layer shell and
-//! X11 has no such thing, so there it is a borderless normal window placed
-//! as close to the same spot as the desktop allows (ADR 0020).
+//! X11 has no such thing, so there it is a borderless window placed as close
+//! to the same spot as the desktop allows (ADR 0020). What that window may
+//! do is the overlay's [`Fallback`]: the Quick panel takes the keyboard, while
+//! Computer use's windows must not take it from the app Claude drives, and
+//! ask to stay above it (ADR 0022).
 
 use gpui::layer_shell::{
     Anchor, KeyboardInteractivity, Layer, LayerShellNotSupportedError, LayerShellOptions,
@@ -38,6 +41,21 @@ pub(crate) struct Overlay {
     pub(crate) keyboard: KeyboardInteractivity,
     /// What shows through its transparent parts.
     pub(crate) background: WindowBackgroundAppearance,
+    /// What it is where there is no layer shell.
+    pub(crate) fallback: Fallback,
+}
+
+/// The window an overlay becomes where there is no layer shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fallback {
+    /// A normal window that takes focus, for something the user types in.
+    Window,
+    /// A window that doesn't take focus and asks to stay above the others.
+    /// On X11 it is override-redirect, so it stays on top and the window
+    /// manager leaves it alone. A Wayland compositor without layer shell,
+    /// such as GNOME's, has no way to ask for that: there it is an unfocused
+    /// window other windows can cover.
+    AboveUnfocused,
 }
 
 /// What an overlay turned out to be.
@@ -69,7 +87,8 @@ pub(crate) fn open<V: Render + 'static>(
             Err(error) => return Err(error),
         }
     }
-    let options = window_options(overlay, cx);
+    let display = cx.primary_display().map(|display| display.bounds());
+    let options = window_options(overlay, display);
     gpui::open_window(options, cx, &build).map(|(window, view)| (window, view, Surface::Window))
 }
 
@@ -94,11 +113,14 @@ fn layer_shell_options(overlay: &Overlay) -> WindowOptions {
     }
 }
 
-/// A borderless window centred across the primary display, `top` down from
-/// its top edge. Wayland compositors without layer shell place it where they
-/// like.
-fn window_options(overlay: &Overlay, cx: &App) -> WindowOptions {
-    let display = cx.primary_display().map(|display| display.bounds());
+/// A borderless window centred across `display`, the primary one, `top`
+/// down from its top edge, as `overlay.fallback` says. Wayland compositors
+/// without layer shell place it where they like.
+fn window_options(overlay: &Overlay, display: Option<Bounds<Pixels>>) -> WindowOptions {
+    let (kind, focus) = match overlay.fallback {
+        Fallback::Window => (WindowKind::Normal, true),
+        Fallback::AboveUnfocused => (WindowKind::PopUp, false),
+    };
     let origin = display.map_or_else(
         || point(px(0.), overlay.top),
         |display| {
@@ -114,7 +136,8 @@ fn window_options(overlay: &Overlay, cx: &App) -> WindowOptions {
             size: overlay.size,
         })),
         titlebar: None,
-        kind: WindowKind::Normal,
+        kind,
+        focus,
         is_resizable: false,
         is_minimizable: false,
         window_decorations: Some(WindowDecorations::Client),
@@ -130,4 +153,53 @@ fn window_options(overlay: &Overlay, cx: &App) -> WindowOptions {
 pub(crate) fn below_top(cx: &App, fraction: f32, fallback: Pixels) -> Pixels {
     cx.primary_display()
         .map_or(fallback, |display| display.bounds().size.height * fraction)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer};
+    use gpui::{Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, point, px, size};
+
+    use super::{Fallback, Overlay, window_options};
+
+    fn overlay(fallback: Fallback) -> Overlay {
+        Overlay {
+            namespace: "test",
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP,
+            top: px(12.),
+            size: size(px(600.), px(50.)),
+            keyboard: KeyboardInteractivity::None,
+            background: WindowBackgroundAppearance::Transparent,
+            fallback,
+        }
+    }
+
+    #[test]
+    fn computer_uses_fallback_window_takes_no_focus_and_asks_to_stay_on_top() {
+        let display = Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(1920.), px(1080.)),
+        };
+
+        let options = window_options(&overlay(Fallback::AboveUnfocused), Some(display));
+
+        assert_eq!(options.kind, WindowKind::PopUp);
+        assert!(!options.focus);
+        assert_eq!(
+            options.window_bounds,
+            Some(WindowBounds::Windowed(Bounds {
+                origin: point(px(660.), px(12.)),
+                size: size(px(600.), px(50.)),
+            }))
+        );
+    }
+
+    #[test]
+    fn the_quick_panels_fallback_window_takes_the_keyboard() {
+        let options = window_options(&overlay(Fallback::Window), None);
+
+        assert_eq!(options.kind, WindowKind::Normal);
+        assert!(options.focus);
+    }
 }

@@ -103,6 +103,11 @@ impl ComputerUseHost {
                 self.stopped = true;
             }
         }
+        // Every view greys out what Claude's pointer could widen while a
+        // session runs, so the app state carries which Task holds it.
+        let session = self.model.session();
+        self.app
+            .update(cx, |app, cx| app.set_computer_use_session(session, cx));
         cx.notify();
     }
 
@@ -383,7 +388,7 @@ mod tests {
             &json!({"type": "computer_use_overlay", "task": TASK, "visible": true}),
         );
         wait_until(cx, |cx| {
-            host.read_with(cx, |host, _| host.model().overlays() == [task()])
+            host.read_with(cx, |host, _| host.model().session() == Some(task()))
         });
         assert_eq!(fake.requests("overlay_shown"), Vec::<Value>::new());
 
@@ -411,14 +416,14 @@ mod tests {
             &json!({"type": "computer_use_overlay", "task": TASK, "visible": true}),
         );
         wait_until(cx, |cx| {
-            host.read_with(cx, |host, _| !host.model().overlays().is_empty())
+            host.read_with(cx, |host, _| host.model().session().is_some())
         });
 
         host.update(cx, |host, cx| host.stop(task(), cx));
         wait_until(cx, |_| !fake.requests("stop_computer_use").is_empty());
         host.read_with(cx, |host, _| {
             assert!(host.model().is_stopping(task()));
-            assert_eq!(host.model().overlays(), [task()]);
+            assert_eq!(host.model().session(), Some(task()));
         });
 
         push(
@@ -426,7 +431,7 @@ mod tests {
             &json!({"type": "computer_use_overlay", "task": TASK, "visible": false}),
         );
         wait_until(cx, |cx| {
-            host.read_with(cx, |host, _| host.model().overlays().is_empty())
+            host.read_with(cx, |host, _| host.model().session().is_none())
         });
         assert_eq!(
             fake.requests("stop_computer_use"),

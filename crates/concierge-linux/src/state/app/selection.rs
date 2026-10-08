@@ -38,7 +38,7 @@ impl AppState {
             return;
         }
         if self.unsaved_edits {
-            self.pending_switch = Some(Switch { to: selection });
+            self.pending_switch = Some(Switch::Open(selection));
             cx.notify();
             return;
         }
@@ -76,11 +76,32 @@ impl AppState {
         self.pending_switch.is_some()
     }
 
+    /// Whether the Main window may close now. While the editor holds
+    /// unsaved edits it may not: the user is asked first.
+    pub(crate) fn ask_to_close(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        if !self.unsaved_edits {
+            return true;
+        }
+        self.pending_switch = Some(Switch::CloseWindow);
+        cx.notify();
+        false
+    }
+
     /// The user chose to throw the unsaved edits away: opens what they asked
-    /// for.
-    pub(crate) fn discard_edits(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(Switch { to }) = self.pending_switch.take() {
-            self.open(to, cx);
+    /// for. True when what they asked for is closing the Main window, which
+    /// the window then does.
+    pub(crate) fn discard_edits(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        match self.pending_switch.take() {
+            Some(Switch::Open(to)) => {
+                self.open(to, cx);
+                false
+            }
+            Some(Switch::CloseWindow) => {
+                self.unsaved_edits = false;
+                cx.notify();
+                true
+            }
+            None => false,
         }
     }
 
@@ -211,5 +232,25 @@ mod tests {
         });
         app.update(cx, |app, cx| app.select(Some(task_id()), cx));
         app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
+    }
+
+    #[gpui::test]
+    fn closing_the_main_window_over_unsaved_edits_asks_first(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        assert!(app.update(cx, AppState::ask_to_close));
+        editing(&app, cx);
+
+        assert!(!app.update(cx, AppState::ask_to_close));
+        app.read_with(cx, |app, _| assert!(app.is_asking_to_discard()));
+        app.update(cx, AppState::keep_editing);
+        app.read_with(cx, |app, _| assert!(!app.is_asking_to_discard()));
+
+        assert!(!app.update(cx, AppState::ask_to_close));
+        assert!(app.update(cx, AppState::discard_edits));
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_asking_to_discard());
+            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+        });
+        assert!(app.update(cx, AppState::ask_to_close));
     }
 }

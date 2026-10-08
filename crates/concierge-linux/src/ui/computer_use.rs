@@ -19,10 +19,9 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::computer_use::KILL_SWITCH;
 use crate::state::app::AppState;
 use crate::state::computer_use::ComputerUseHost;
-use crate::ui::overlay::{self, Overlay};
+use crate::ui::overlay::{self, Fallback, Overlay};
 use crate::ui::parts::{brand, muted};
 
 /// The consent prompt's size.
@@ -33,10 +32,8 @@ pub(crate) const PROMPT_HEIGHT: f32 = 232.;
 pub(crate) const OVERLAY_WIDTH: f32 = 640.;
 pub(crate) const OVERLAY_HEIGHT: f32 = 56.;
 
-/// How far below the top of the screen the first overlay sits, and the gap
-/// between two when two Tasks use the computer at once.
+/// How far below the top of the screen the overlay sits.
 const OVERLAY_TOP: f32 = 12.;
-const OVERLAY_GAP: f32 = 8.;
 
 /// Where the consent prompt sits, as a share of the display's height, and
 /// where when the display isn't known.
@@ -52,8 +49,9 @@ struct Windows {
     host: Entity<ComputerUseHost>,
     /// One consent prompt per question, by its request id.
     prompts: Vec<(String, AnyWindowHandle)>,
-    /// One overlay per Task using the computer.
-    overlays: Vec<(TaskId, AnyWindowHandle)>,
+    /// The overlay for the Task using the computer. The daemon runs one
+    /// session at a time.
+    overlay: Option<(TaskId, AnyWindowHandle)>,
 }
 
 impl Global for Windows {}
@@ -65,33 +63,32 @@ pub(crate) fn start(app: &Entity<AppState>, cx: &mut App) {
     cx.set_global(Windows {
         host: host.clone(),
         prompts: Vec::new(),
-        overlays: Vec::new(),
+        overlay: None,
     });
     cx.observe(&host, |_, cx| show(cx)).detach();
 }
 
-/// Opens a window for every question and overlay the host holds, and closes
-/// the ones it no longer does.
+/// Opens a window for every question and for the session the host holds,
+/// and closes the ones it no longer does.
 fn show(cx: &mut App) {
     let host = cx.global::<Windows>().host.clone();
     let model = host.read(cx).model();
     let consents = model.consents().to_vec();
-    let overlays = model.overlays().to_vec();
+    let session = model.session();
     let windows = cx.global_mut::<Windows>();
-    let (prompts, closed_prompts): (Vec<_>, Vec<_>) = windows
+    let (prompts, closed): (Vec<_>, Vec<_>) = windows
         .prompts
         .drain(..)
         .partition(|(request, _)| consents.iter().any(|asked| &asked.request == request));
-    let (shown, closed_overlays): (Vec<_>, Vec<_>) = windows
-        .overlays
-        .drain(..)
-        .partition(|(task, _)| overlays.contains(task));
     windows.prompts = prompts;
-    windows.overlays = shown;
-    let closed = closed_prompts
-        .into_iter()
-        .map(|(_, window)| window)
-        .chain(closed_overlays.into_iter().map(|(_, window)| window));
+    let mut closed: Vec<AnyWindowHandle> = closed.into_iter().map(|(_, window)| window).collect();
+    if let Some((task, window)) = windows.overlay.take() {
+        if session == Some(task) {
+            windows.overlay = Some((task, window));
+        } else {
+            closed.push(window);
+        }
+    }
     for window in closed {
         // A window already gone needs no closing.
         let _gone = window.update(cx, |_, window, _| window.remove_window());
@@ -108,15 +105,11 @@ fn show(cx: &mut App) {
                 .push((asked.request, window));
         }
     }
-    for (index, task) in overlays.into_iter().enumerate() {
-        let open = cx
-            .global::<Windows>()
-            .overlays
-            .iter()
-            .any(|(shown, _)| *shown == task);
-        if !open && let Some(window) = open_overlay(&host, task, index, cx) {
-            cx.global_mut::<Windows>().overlays.push((task, window));
-        }
+    if let Some(task) = session
+        && cx.global::<Windows>().overlay.is_none()
+        && let Some(window) = open_overlay(&host, task, cx)
+    {
+        cx.global_mut::<Windows>().overlay = Some((task, window));
     }
 }
 
@@ -134,6 +127,7 @@ fn open_prompt(
         size: size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT)),
         keyboard: KeyboardInteractivity::OnDemand,
         background: WindowBackgroundAppearance::Transparent,
+        fallback: Fallback::AboveUnfocused,
     };
     let opened = overlay::open(&options, cx, |window, cx| {
         // Closing the prompt, where the desktop gives it a close button,
@@ -156,18 +150,17 @@ fn open_prompt(
 fn open_overlay(
     host: &Entity<ComputerUseHost>,
     task: TaskId,
-    index: usize,
     cx: &mut App,
 ) -> Option<AnyWindowHandle> {
-    let below = f32::from(u16::try_from(index).unwrap_or(u16::MAX));
     let options = Overlay {
         namespace: OVERLAY_NAMESPACE,
         layer: Layer::Overlay,
         anchor: Anchor::TOP,
-        top: px(OVERLAY_TOP + below * (OVERLAY_HEIGHT + OVERLAY_GAP)),
+        top: px(OVERLAY_TOP),
         size: size(px(OVERLAY_WIDTH), px(OVERLAY_HEIGHT)),
         keyboard: KeyboardInteractivity::None,
         background: WindowBackgroundAppearance::Transparent,
+        fallback: Fallback::AboveUnfocused,
     };
     let opened = overlay::open(&options, cx, |window, cx| {
         // The daemon starts the session only once it hears the overlay is
@@ -225,6 +218,7 @@ impl Render for ConsentPrompt {
         let host = self.host.read(cx);
         let title = host.task_title(self.task, cx);
         let answering = host.model().is_answering(&self.request);
+        let kill_switch = host.model().kill_switch().to_owned();
         let error = host.model().error(self.task).map(str::to_owned);
         v_flex()
             .id("computer-use-consent")
@@ -259,8 +253,8 @@ impl Render for ConsentPrompt {
             )))
             .child(muted(
                 format!(
-                    "A bar stays at the top of the screen the whole time. Its Stop button, or \
-                     {KILL_SWITCH}, ends it."
+                    "A bar stays at the top of the screen the whole time. Its Stop button ends \
+                     it, and so does {kill_switch}."
                 ),
                 cx,
             ))
@@ -324,12 +318,13 @@ impl Render for ComputerUseOverlay {
         let host = self.host.read(cx);
         let title = host.task_title(self.task, cx);
         let stopping = host.model().is_stopping(self.task);
+        let kill_switch = host.model().kill_switch().to_owned();
         let error = host.model().error(self.task).map(str::to_owned);
         let hint = match &error {
             Some(error) => div().text_color(cx.theme().danger).child(error.clone()),
-            None => div().text_color(cx.theme().muted_foreground).child(format!(
-                "Stop ends it. So does {KILL_SWITCH}, from anywhere."
-            )),
+            None => div()
+                .text_color(cx.theme().muted_foreground)
+                .child(format!("Stop ends it, and so does {kill_switch}.")),
         };
         h_flex()
             .id("computer-use-overlay")

@@ -3,6 +3,7 @@
 
 mod automations;
 mod projects;
+mod title_bar;
 
 use std::time::Duration;
 
@@ -21,8 +22,7 @@ use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, TitleBar, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
 
 use crate::model::projects::sidebar;
@@ -111,6 +111,10 @@ impl MainWindow {
             }),
         ];
         Theme::sync_system_appearance(Some(window), cx);
+        // Closing the window from the desktop asks first while the editor
+        // holds unsaved edits; the title bar's own button does the same.
+        let closing = app.clone();
+        window.on_window_should_close(cx, move |_, cx| closing.update(cx, AppState::ask_to_close));
         let mut this = Self {
             app,
             task: None,
@@ -239,62 +243,6 @@ impl MainWindow {
             });
         }));
         cx.notify();
-    }
-
-    fn title_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let title = self
-            .task
-            .as_ref()
-            .and_then(|view| view.read(cx).model().read(cx).info().cloned());
-        let project = title
-            .as_ref()
-            .and_then(|task| task.project)
-            .and_then(|id| self.app.read(cx).projects().get(id))
-            .map(|project| project.name.clone());
-        let automation = self.automation.as_ref().map(|(_, view)| {
-            let draft = view
-                .read(cx)
-                .model()
-                .read(cx)
-                .draft()
-                .name
-                .trim()
-                .to_owned();
-            if draft.is_empty() {
-                "New Automation".to_owned()
-            } else {
-                draft
-            }
-        });
-        TitleBar::new().child(
-            h_flex()
-                .gap_2()
-                .px_1()
-                .child(brand_mark(px(14.)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Concierge"),
-                )
-                .children(automation.map(|name| {
-                    h_flex()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("/")
-                        .child(name)
-                }))
-                .children(title.map(|task| {
-                    h_flex()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .children(project.map(|project| h_flex().gap_2().child("/").child(project)))
-                        .child("/")
-                        .child(tasks::title(&task).to_owned())
-                })),
-        )
     }
 
     fn sidebar(&self, cx: &Context<'_, Self>) -> impl IntoElement {

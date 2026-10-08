@@ -7,9 +7,12 @@
 //! rewrites them when they are missing or start another AppImage or
 //! version. `--install` writes them whatever is there, and `--uninstall`
 //! removes what the AppImage wrote. A file the AppImage didn't write, such
-//! as home-manager's unit or `just daemon-start`'s, means Concierge is
-//! installed another way: a start leaves everything alone, and only
-//! `--install` replaces it.
+//! as home-manager's unit or `just daemon-start`'s, or a directory that is a
+//! symlink, such as a dotfiles-linked `~/.config/autostart`, means Concierge
+//! is installed another way: a start leaves everything alone, and only
+//! `--install` replaces it. A start doesn't take the installation back from
+//! a newer version whose AppImage is still on disk either, so two versions
+//! of the AppImage don't rewrite it back and forth; `--install` does.
 //!
 //! Installing enables and starts the daemon but never restarts one that is
 //! already running: that would stop its Tasks. A newer AppImage's daemon
@@ -20,12 +23,14 @@ mod render;
 use std::env;
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use render::{ENTRIES, EXTRACT_AND_RUN, ICON_NAME, MARKER, Target, UNIT_NAME, UnknownProgram};
+#[cfg(test)]
+use render::MARKER;
+use render::{ENTRIES, EXTRACT_AND_RUN, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
 
 /// The version the installed files name.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -141,6 +146,20 @@ impl Dirs {
             .join(ICON_NAME)
     }
 
+    /// The first directory between `path` and its XDG base directory that is
+    /// a symlink, such as an autostart directory linked from a dotfiles
+    /// repository: writing there would write into whatever manages it.
+    fn linked_ancestor(&self, path: &Path) -> Option<PathBuf> {
+        let base = [&self.config, &self.data]
+            .into_iter()
+            .find(|base| path.starts_with(base))?;
+        path.ancestors()
+            .skip(1)
+            .take_while(|ancestor| *ancestor != base.as_path())
+            .find(|ancestor| fs::symlink_metadata(ancestor).is_ok_and(|meta| meta.is_symlink()))
+            .map(Path::to_path_buf)
+    }
+
     /// Every file the installation writes, the unit first.
     fn paths(&self) -> Vec<PathBuf> {
         let mut paths = vec![self.unit()];
@@ -211,9 +230,12 @@ enum Installed {
     /// Wrote the files and enabled the daemon. `replaced` lists files the
     /// AppImage hadn't written.
     Written { replaced: Vec<PathBuf> },
-    /// The AppImage didn't write `path`, so Concierge is installed another
-    /// way; a start leaves it alone.
+    /// The AppImage didn't write `path`, or `path` is a linked directory,
+    /// so Concierge is installed another way; a start leaves it alone.
     LeftAlone { path: PathBuf },
+    /// A newer version installed itself from `appimage`, which is still
+    /// there; a start of this older one leaves its installation alone.
+    Newer { version: String, appimage: PathBuf },
 }
 
 /// What an uninstall did.
@@ -280,6 +302,14 @@ pub(crate) fn on_start() -> Option<String> {
         }
         Ok(Some(Installed::Written { .. })) => {
             tracing::info!("installed the daemon's unit and the autostart entry for this AppImage");
+            None
+        }
+        Ok(Some(Installed::Newer { version, appimage })) => {
+            tracing::info!(
+                %version,
+                appimage = %appimage.display(),
+                "a newer Concierge AppImage is installed; this one leaves it alone"
+            );
             None
         }
         Ok(Some(Installed::LeftAlone { path })) => {
@@ -359,12 +389,24 @@ fn install(
         {
             return Ok(Installed::LeftAlone { path: path.clone() });
         }
+        if let Some(path) = files
+            .iter()
+            .find_map(|(path, _)| dirs.linked_ancestor(path))
+        {
+            return Ok(Installed::LeftAlone { path });
+        }
         let current = files
             .iter()
             .zip(&existing)
             .all(|((_, contents), state)| matches!(state, Existing::Ours(on_disk) if on_disk == contents));
         if current {
             return Ok(Installed::UpToDate);
+        }
+        if let Some(newer) = existing
+            .first()
+            .and_then(|unit| newer_installation(unit, appimage))
+        {
+            return Ok(newer);
         }
     }
     let mut replaced = Vec::new();
@@ -377,6 +419,36 @@ fn install(
     run_systemctl(systemctl, &["daemon-reload"])?;
     run_systemctl(systemctl, &["enable", "--now", UNIT_NAME])?;
     Ok(Installed::Written { replaced })
+}
+
+/// The installation a newer version made from an AppImage that is still on
+/// disk, as the unit's marker names it, or `None`.
+fn newer_installation(unit: &Existing, appimage: &AppImage) -> Option<Installed> {
+    let Existing::Ours(contents) = unit else {
+        return None;
+    };
+    let marker = render::marker(contents)?;
+    let other = Path::new(marker.appimage?);
+    (is_newer(marker.version, VERSION) && other != Path::new(&appimage.path) && other.is_file())
+        .then(|| Installed::Newer {
+            version: marker.version.to_owned(),
+            appimage: other.to_owned(),
+        })
+}
+
+/// Whether version `a` is newer than `b`, comparing their dotted numbers. A
+/// version that isn't dotted numbers is never newer, so an odd one doesn't
+/// hold an installation back.
+fn is_newer(a: &str, b: &str) -> bool {
+    let numbers = |version: &str| -> Option<Vec<u64>> {
+        version
+            .split(['-', '+'])
+            .next()?
+            .split('.')
+            .map(|part| part.parse().ok())
+            .collect()
+    };
+    matches!((numbers(a), numbers(b)), (Some(a), Some(b)) if a > b)
 }
 
 /// Stops and disables the daemon if the AppImage installed it, then removes
@@ -446,15 +518,16 @@ fn read(path: &Path) -> Result<Existing, InstallError> {
     match fs::read(path) {
         Ok(bytes) => Ok(String::from_utf8(bytes)
             .ok()
-            .filter(|text| text.contains(MARKER))
+            .filter(|text| render::marker(text).is_some())
             .map_or(Existing::Foreign, Existing::Ours)),
         Err(source) => Err(error(source)),
     }
 }
 
 /// Writes `path` through a temporary file beside it, so nothing reads it
-/// half written. The rename replaces a symlink rather than writing through
-/// it.
+/// half written. The temporary file is created fresh, never opened through
+/// a symlink someone left in its place, and the rename replaces a symlink
+/// at `path` rather than writing through it.
 fn write(path: &Path, contents: &str) -> Result<(), InstallError> {
     let error = |source| InstallError::File {
         path: path.to_owned(),
@@ -468,7 +541,13 @@ fn write(path: &Path, contents: &str) -> Result<(), InstallError> {
     temporary.push(name);
     temporary.push(".concierge-new");
     let temporary = parent.join(temporary);
-    fs::write(&temporary, contents)
+    // One left by a write that didn't finish, or anything in its place.
+    let _stale = fs::remove_file(&temporary);
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .and_then(|mut file| file.write_all(contents.as_bytes()))
         .and_then(|()| fs::rename(&temporary, path))
         .map_err(|source| {
             let _ = fs::remove_file(&temporary);

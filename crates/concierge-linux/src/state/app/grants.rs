@@ -1,6 +1,8 @@
-//! What [`AppState`] knows about Grants: whether each works on this machine.
+//! What [`AppState`] knows about Grants: whether each works on this machine,
+//! and whether a Computer use session holds back anything that widens.
 
 use concierge_client::GrantStatus;
+use concierge_core::TaskId;
 use gpui::Context;
 
 use super::AppState;
@@ -37,5 +39,24 @@ impl AppState {
     /// Whether each Grant works here, as the daemon last said.
     pub(crate) const fn grant_statuses(&self) -> &GrantStatuses {
         &self.grant_statuses
+    }
+
+    /// Records which Task uses the computer, or that none does.
+    pub(crate) fn set_computer_use_session(
+        &mut self,
+        session: Option<TaskId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.computer_use_session != session {
+            self.computer_use_session = session;
+            cx.notify();
+        }
+    }
+
+    /// The Task using the computer. While one does, nothing that widens a
+    /// Task's reach can be chosen, and only that Task's own permission
+    /// requests can be answered (the daemon refuses the rest too).
+    pub(crate) const fn computer_use_session(&self) -> Option<TaskId> {
+        self.computer_use_session
     }
 }

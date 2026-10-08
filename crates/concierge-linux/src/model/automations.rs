@@ -237,6 +237,13 @@ impl AutomationDraft {
         self.folders.retain(|known| known != folder);
     }
 
+    /// Changes the Access level, dropping the Grants it doesn't permit, as
+    /// the picker warned.
+    pub(crate) fn set_access(&mut self, access: AccessLevel) {
+        self.access = access;
+        self.grants.retain(|grant| access.permits(*grant));
+    }
+
     /// Switches `grant` on or off, keeping the Grants in their usual order.
     pub(crate) fn set_grant(&mut self, grant: Grant, on: bool) {
         self.grants = Grant::ALL
@@ -675,6 +682,22 @@ mod tests {
 
         assert_eq!(spec.access, AccessLevel::Sandboxed);
         assert_eq!(spec.grants, [Grant::BrowserControl]);
+    }
+
+    #[test]
+    fn a_lower_access_level_drops_the_grants_it_doesnt_permit() {
+        let mut draft = AutomationDraft {
+            access: AccessLevel::FullAccess,
+            grants: vec![Grant::BrowserControl, Grant::ComputerUse],
+            ..filled()
+        };
+
+        draft.set_access(AccessLevel::HomeAccess);
+        assert_eq!(draft.grants, [Grant::BrowserControl]);
+
+        draft.set_access(AccessLevel::Sandboxed);
+        assert_eq!(draft.access, AccessLevel::Sandboxed);
+        assert_eq!(draft.grants, Vec::<Grant>::new());
     }
 
     #[test]

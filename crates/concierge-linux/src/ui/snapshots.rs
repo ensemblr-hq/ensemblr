@@ -27,6 +27,7 @@ use gpui_component::{Theme, ThemeMode};
 
 use crate::model::grants::{
     ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, GrantStatuses, access_items, grant_items,
+    hold_back_grants, hold_back_levels,
 };
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
@@ -676,7 +677,8 @@ impl Render for Pickers {
     }
 }
 
-fn render_pickers(mode: ThemeMode, path: &Path) {
+/// `during_session`: as they show while Claude uses the computer.
+fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
     let (mut cx, _app, _runtime) = headless_app();
     let held = [Grant::BrowserControl];
     let statuses = GrantStatuses::new(
@@ -694,7 +696,11 @@ fn render_pickers(mode: ThemeMode, path: &Path) {
             let access = PopupMenu::build(window, cx, |menu, _, _| {
                 access_menu(
                     menu,
-                    access_items(AccessLevel::HomeAccess, &held),
+                    if during_session {
+                        hold_back_levels(access_items(AccessLevel::HomeAccess, &held))
+                    } else {
+                        access_items(AccessLevel::HomeAccess, &held)
+                    },
                     Some(ACCESS_CHANGE_NOTE),
                     false,
                     |_, _| {},
@@ -703,7 +709,11 @@ fn render_pickers(mode: ThemeMode, path: &Path) {
             let grants = PopupMenu::build(window, cx, |menu, _, _| {
                 grant_menu(
                     menu,
-                    grant_items(AccessLevel::HomeAccess, &held, &statuses),
+                    if during_session {
+                        hold_back_grants(grant_items(AccessLevel::HomeAccess, &held, &statuses))
+                    } else {
+                        grant_items(AccessLevel::HomeAccess, &held, &statuses)
+                    },
                     Some(GRANT_CHANGE_NOTE),
                     |_| false,
                     |_, _, _| {},
@@ -724,7 +734,16 @@ fn render_grants_and_computer_use() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
     fs::create_dir_all(&directory).unwrap();
     for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_pickers(mode, &directory.join(format!("grant-pickers-{suffix}.png")));
+        render_pickers(
+            mode,
+            false,
+            &directory.join(format!("grant-pickers-{suffix}.png")),
+        );
+        render_pickers(
+            mode,
+            true,
+            &directory.join(format!("grant-pickers-session-{suffix}.png")),
+        );
         for (scene, name) in [
             (ComputerUse::Consent, "computer-use-consent"),
             (ComputerUse::Overlay, "computer-use-overlay"),

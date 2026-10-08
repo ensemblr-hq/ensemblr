@@ -94,13 +94,13 @@ pub(super) fn unit(target: Target<'_>) -> String {
             &format!("[Service]\nEnvironment={EXTRACT_AND_RUN}=1\n"),
         );
     }
-    format!("{}{body}", header("#", target.version))
+    format!("{}{body}", header("#", target))
 }
 
 /// A desktop entry for the applications menu, every `Exec` pointed at the
 /// AppImage.
 pub(super) fn application(entry: Entry, target: Target<'_>) -> Result<String, UnknownProgram> {
-    let mut out = header("#", target.version);
+    let mut out = header("#", target);
     for line in entry.template.lines() {
         out.push_str(&exec_line(line, target)?);
         out.push('\n');
@@ -111,7 +111,7 @@ pub(super) fn application(entry: Entry, target: Target<'_>) -> Result<String, Un
 /// The login autostart entry: the app's main entry without its actions,
 /// starting the app with `--hidden`.
 pub(super) fn autostart(entry: Entry, target: Target<'_>) -> Result<String, UnknownProgram> {
-    let mut out = header("#", target.version);
+    let mut out = header("#", target);
     for line in entry
         .template
         .lines()
@@ -137,12 +137,59 @@ pub(super) fn icon(version: &str) -> String {
     }
 }
 
-/// The comment the AppImage puts at the top of a file it writes.
-fn header(comment: &str, version: &str) -> String {
+/// The comment the AppImage puts at the top of a file it writes. The first
+/// line is the marker [`marker`] reads; the third names the AppImage, so
+/// another AppImage's start can tell whether that one is still there.
+fn header(comment: &str, target: Target<'_>) -> String {
     format!(
         "{comment} {MARKER} {version}. Starting the AppImage keeps this file\n\
-         {comment} current; running it with --uninstall removes it.\n"
+         {comment} current; running it with --uninstall removes it.\n\
+         {comment} {APPIMAGE_LABEL} {path}\n",
+        version = target.version,
+        path = target.path,
     )
+}
+
+/// What starts the header line that names the AppImage.
+const APPIMAGE_LABEL: &str = "AppImage:";
+
+/// What a file the AppImage wrote says about who wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Marker<'a> {
+    /// The version that wrote it.
+    pub(super) version: &'a str,
+    /// The AppImage that wrote it, where the file names one: the icon
+    /// doesn't, nor do files from before it was named.
+    pub(super) appimage: Option<&'a str>,
+}
+
+/// The marker of a file the AppImage wrote, or `None` for any other file.
+/// Only the exact header counts: on the first line, or on the second after
+/// an XML declaration. The words anywhere else, such as in a user's own
+/// file that quotes them, don't make the file the AppImage's.
+pub(super) fn marker(text: &str) -> Option<Marker<'_>> {
+    let mut lines = text.lines();
+    let first = lines.next()?;
+    let line = if first.starts_with("<?xml") {
+        lines.next()?
+    } else {
+        first
+    };
+    let rest = line
+        .strip_prefix("# ")
+        .or_else(|| line.strip_prefix("<!-- "))?
+        .strip_prefix(MARKER)?
+        .strip_prefix(' ')?;
+    let (version, _) = rest.split_once(". ")?;
+    if version.is_empty() || version.contains(char::is_whitespace) {
+        return None;
+    }
+    let appimage = text.lines().take(3).find_map(|line| {
+        line.strip_prefix("# ")?
+            .strip_prefix(APPIMAGE_LABEL)?
+            .strip_prefix(' ')
+    });
+    Some(Marker { version, appimage })
 }
 
 /// The template without the comment block that explains it to developers.
@@ -222,7 +269,9 @@ fn desktop_quoted(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ENTRIES, MARKER, Target, UnknownProgram, application, autostart, icon, unit};
+    use super::{
+        ENTRIES, MARKER, Marker, Target, UnknownProgram, application, autostart, icon, marker, unit,
+    };
 
     const PLAIN: Target<'static> = Target {
         path: "/home/me/Apps/Concierge-1.2.3-x86_64.AppImage",
@@ -372,5 +421,35 @@ mod tests {
         assert!(icon.starts_with("<?xml"));
         assert!(icon.lines().nth(1).unwrap().contains(MARKER));
         assert!(icon.contains("<svg"));
+    }
+
+    #[test]
+    fn every_file_the_appimage_writes_carries_a_marker_naming_its_version() {
+        assert_eq!(
+            marker(&unit(PLAIN)),
+            Some(Marker {
+                version: "1.2.3",
+                appimage: Some(PLAIN.path),
+            })
+        );
+        assert_eq!(
+            marker(&icon("1.2.3")),
+            Some(Marker {
+                version: "1.2.3",
+                appimage: None,
+            })
+        );
+        let entry = application(ENTRIES[0], PLAIN).unwrap();
+        assert_eq!(marker(&entry).map(|found| found.version), Some("1.2.3"));
+    }
+
+    #[test]
+    fn the_marker_words_anywhere_but_the_header_dont_count() {
+        let quoted = format!("[Service]\n# {MARKER} 1.2.3. Copied from elsewhere\n");
+        let prose = format!("Description=Not {MARKER} 1.2.3. at all\n");
+        let unversioned = format!("# {MARKER}. Starting the AppImage\n");
+        for text in [quoted, prose, unversioned] {
+            assert_eq!(marker(&text), None, "{text}");
+        }
     }
 }

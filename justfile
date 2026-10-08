@@ -101,7 +101,8 @@ appimage-docker:
 
 # Needs a GPU, so `check` and CI never run it.
 # Render the Main window's states (Automation list, editor and Run history
-# included) and the Quick panel, light and dark, to target/ui-snapshots/.
+# included), the Quick panel, the Access level and Grant menus, and Computer
+# use's consent prompt and overlay, light and dark, to target/ui-snapshots/.
 [linux]
 ui-snapshots:
     cargo nextest run -p concierge-linux --locked --run-ignored ignored-only
@@ -188,7 +189,7 @@ concierge *args:
 # Build the daemon and (re)start it as a systemd user unit.
 [linux]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox --bins
+    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
         -e "s|^Description=.*|& (development build)|" \

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
+use super::render::{self, Target};
 use super::{AppImage, Dirs, InstallError, Installed, MARKER, Mode, install, uninstall};
 
 /// A home directory in a temporary directory, and every `systemctl` call
@@ -235,4 +236,117 @@ fn uninstall_leaves_an_installation_made_another_way_running() {
 
     assert_eq!(uninstalled.removed, Vec::<PathBuf>::new());
     assert_eq!(uninstalled.kept, [unit]);
+}
+
+/// Writes the unit `version` of the AppImage at `path` would install.
+fn install_unit_from(home: &Home, path: &Path, version: &str) {
+    let unit = home.dirs.unit();
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    let target = Target {
+        path: path.to_str().unwrap(),
+        version,
+        extract_and_run: false,
+    };
+    fs::write(&unit, render::unit(target)).unwrap();
+}
+
+#[test]
+fn an_older_appimage_leaves_a_newer_ones_installation_alone_while_that_one_exists() {
+    let mut home = Home::new();
+    let apps = TempDir::new().unwrap();
+    let newer = apps.path().join("Concierge-99.0.0.AppImage");
+    fs::write(&newer, "AppImage").unwrap();
+    install_unit_from(&home, &newer, "99.0.0");
+
+    let installed = home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+
+    assert_eq!(
+        installed,
+        Installed::Newer {
+            version: "99.0.0".to_owned(),
+            appimage: newer.clone(),
+        }
+    );
+    assert!(home.unit().contains("99.0.0"));
+    assert_eq!(home.calls, Vec::<String>::new());
+
+    // --install takes it back.
+    let forced = home.install(&appimage("/opt/Concierge.AppImage"), Mode::Forced);
+    assert_eq!(forced, Installed::Written { replaced: vec![] });
+}
+
+#[test]
+fn a_newer_installation_whose_appimage_is_gone_is_taken_over() {
+    let mut home = Home::new();
+    install_unit_from(
+        &home,
+        Path::new("/gone/Concierge-99.0.0.AppImage"),
+        "99.0.0",
+    );
+
+    let installed = home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+
+    assert_eq!(installed, Installed::Written { replaced: vec![] });
+    assert!(home.unit().contains("/opt/Concierge.AppImage"));
+}
+
+#[test]
+fn a_start_leaves_a_linked_autostart_directory_alone_and_install_writes_through_it() {
+    let mut home = Home::new();
+    let dotfiles = TempDir::new().unwrap();
+    let autostart = home
+        .dirs
+        .autostart("com.theswisscheese.concierge.desktop")
+        .parent()
+        .unwrap()
+        .to_owned();
+    fs::create_dir_all(autostart.parent().unwrap()).unwrap();
+    symlink(dotfiles.path(), &autostart).unwrap();
+
+    let installed = home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+
+    assert_eq!(installed, Installed::LeftAlone { path: autostart });
+    assert_eq!(installed_paths(&home.dirs), Vec::<PathBuf>::new());
+    assert_eq!(fs::read_dir(dotfiles.path()).unwrap().count(), 0);
+
+    home.install(&appimage("/opt/Concierge.AppImage"), Mode::Forced);
+    assert_eq!(fs::read_dir(dotfiles.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_file_that_only_quotes_the_marker_is_someone_elses() {
+    let mut home = Home::new();
+    let unit = home.dirs.unit();
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    fs::write(
+        &unit,
+        format!("[Service]\n# {MARKER} 1.0.0. Copied from the AppImage's unit\nExecStart=/mine\n"),
+    )
+    .unwrap();
+
+    let installed = home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+    assert_eq!(installed, Installed::LeftAlone { path: unit.clone() });
+
+    let uninstalled = uninstall(&home.dirs, &mut |_| panic!("systemctl ran"));
+    assert_eq!(uninstalled.kept, [unit]);
+}
+
+#[test]
+fn a_symlink_left_where_the_temporary_file_goes_isnt_written_through() {
+    let mut home = Home::new();
+    let elsewhere = TempDir::new().unwrap();
+    let victim = elsewhere.path().join("victim");
+    fs::write(&victim, "untouched").unwrap();
+    let unit = home.dirs.unit();
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    symlink(
+        &victim,
+        unit.with_file_name(".concierge-daemon.service.concierge-new"),
+    )
+    .unwrap();
+
+    home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
+    assert!(home.unit().contains(MARKER));
 }

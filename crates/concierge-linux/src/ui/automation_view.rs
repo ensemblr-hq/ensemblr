@@ -409,17 +409,13 @@ impl AutomationView {
             .outline()
             .label(current.to_string())
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
+                // The draft's Grants, so a lower level says which it drops.
+                let items = access_items(current, &model.read(cx).draft().grants);
                 let model = model.clone();
-                access_menu(
-                    menu,
-                    access_items(current, &[]),
-                    None,
-                    false,
-                    move |level, cx| {
-                        model.update(cx, |model, cx| model.edit(|d| d.access = level, cx));
-                    },
-                )
+                access_menu(menu, items, None, false, move |level, cx| {
+                    model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
+                })
             })
     }
 

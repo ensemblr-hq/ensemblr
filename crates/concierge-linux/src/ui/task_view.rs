@@ -25,7 +25,8 @@ use gpui_component::{
 };
 
 use crate::model::grants::{
-    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, access_items, grant_items, grants_label,
+    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, grant_items, grants_label,
+    hold_back_grants, hold_back_levels, widens_approval,
 };
 use crate::model::tasks;
 use crate::model::timeline::{Item, ToolCall};
@@ -73,7 +74,11 @@ impl TaskView {
         });
         let rows = cx.new(|cx| MessageScrollerState::new(row_count(model.read(cx)), cx));
         let rebuilds = model.read(cx).rebuilds();
+        let app = model.read(cx).app().clone();
         let subscriptions = vec![
+            // A Computer use session starting or ending greys out or brings
+            // back what widens this Task.
+            cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&model, |this, model, cx| {
                 this.lay_out(&model, cx);
                 cx.notify();
@@ -205,19 +210,29 @@ impl TaskView {
                  Auto doesn't ask inside the Access level.",
             )
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                [ApprovalMode::Ask, ApprovalMode::Auto]
-                    .into_iter()
-                    .fold(menu, |menu, mode| {
-                        let model = model.clone();
-                        menu.item(
-                            PopupMenuItem::new(mode.to_string())
-                                .checked(mode == current)
-                                .on_click(move |_, _, cx| {
-                                    model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
-                                }),
-                        )
-                    })
+            .dropdown_menu(move |menu, _, cx| {
+                let held_back = model.read(cx).held_back(cx);
+                let menu =
+                    [ApprovalMode::Ask, ApprovalMode::Auto]
+                        .into_iter()
+                        .fold(menu, |menu, mode| {
+                            let model = model.clone();
+                            menu.item(
+                                PopupMenuItem::new(mode.to_string())
+                                    .checked(mode == current)
+                                    .disabled(held_back && widens_approval(current, mode))
+                                    .on_click(move |_, _, cx| {
+                                        model.update(cx, |model, cx| {
+                                            model.set_approval_mode(mode, cx);
+                                        });
+                                    }),
+                            )
+                        });
+                if held_back {
+                    menu.separator().item(PopupMenuItem::label(HELD_BACK))
+                } else {
+                    menu
+                }
             })
     }
 
@@ -262,6 +277,7 @@ impl TaskView {
                     &self.model,
                     prompt,
                     model.is_answering(&prompt.request),
+                    model.answers_held_back(cx),
                     cx,
                 ))
             }))
@@ -578,6 +594,7 @@ fn permission_card(
     model: &Entity<TaskModel>,
     prompt: &PermissionPrompt,
     answering: bool,
+    held_back: bool,
     cx: &App,
 ) -> impl IntoElement {
     let tool = prompt
@@ -608,7 +625,7 @@ fn permission_card(
                         .small()
                         .outline()
                         .label("Deny")
-                        .disabled(answering)
+                        .disabled(answering || held_back)
                         .on_click(move |_, _, cx| {
                             let (model, request) = deny.clone();
                             model.update(cx, |model, cx| model.answer(request, false, cx));
@@ -620,6 +637,7 @@ fn permission_card(
                         .primary()
                         .label("Allow")
                         .loading(answering)
+                        .disabled(held_back)
                         .on_click(move |_, _, cx| {
                             let (model, request) = allow.clone();
                             model.update(cx, |model, cx| model.answer(request, true, cx));
@@ -637,6 +655,17 @@ fn permission_card(
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
                 .child(reason)
+        }))
+        .children(held_back.then(|| {
+            h_flex()
+                .gap_2()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(Icon::new(IconName::Eye).small())
+                .child(format!(
+                    "{} Answer it once the session ends.",
+                    HELD_BACK.trim_end_matches('.')
+                ))
         }))
         .child(
             div()
@@ -684,7 +713,10 @@ fn access_picker(model: &Entity<TaskModel>, info: &TaskInfo, changing: bool) -> 
             let Some(info) = task.info() else {
                 return menu;
             };
-            let items = access_items(info.access, &info.grants);
+            let mut items = access_items(info.access, &info.grants);
+            if task.held_back(cx) {
+                items = hold_back_levels(items);
+            }
             let busy = task.is_changing_access();
             let model = model.clone();
             access_menu(
@@ -715,11 +747,14 @@ fn grants_picker(model: &Entity<TaskModel>, info: &TaskInfo) -> impl IntoElement
             let Some(info) = task.info() else {
                 return menu;
             };
-            let items = grant_items(
+            let mut items = grant_items(
                 info.access,
                 &info.grants,
                 task.app().read(cx).grant_statuses(),
             );
+            if task.held_back(cx) {
+                items = hold_back_grants(items);
+            }
             let switching: Vec<Grant> = Grant::ALL
                 .into_iter()
                 .filter(|grant| task.is_switching(*grant))

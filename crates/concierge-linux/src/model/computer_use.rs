@@ -2,19 +2,19 @@
 //! waiting for the user and the overlays that must be on screen (ADR 0008,
 //! ADR 0022).
 //!
-//! The daemon runs every session. This folds what it says into what the
-//! consent prompts and overlays show, and remembers what the user already
-//! answered so nothing is sent twice.
+//! The daemon runs every session, one at a time. This folds what it says
+//! into what the consent prompts and the overlay show, and remembers what
+//! the user already answered so nothing is sent twice.
 
 use std::collections::{HashMap, HashSet};
 
 use concierge_client::{ComputerUseState, ConsentRequest, Update};
 use concierge_core::TaskId;
 
-/// The default kill-switch shortcut the daemon binds. The user can rebind it
-/// in the desktop's shortcut settings, and the daemon doesn't say what it is
-/// now, so the overlay names the default.
-pub(crate) const KILL_SWITCH: &str = "Ctrl+Alt+Shift+Esc";
+/// What the overlay and the prompt say stops a session before the daemon
+/// has named the shortcut the desktop bound: the default it asks for, which
+/// the user may have changed in the desktop's shortcut settings.
+pub(crate) const KILL_SWITCH_DEFAULT: &str = "Ctrl+Alt+Shift+Esc unless you changed it";
 
 /// Something the host asks of the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,10 +36,13 @@ pub(crate) enum HostRequest {
 pub(crate) struct ComputerUse {
     /// The questions waiting, oldest first.
     consents: Vec<ConsentRequest>,
-    /// The Tasks whose overlay must be visible, in the order they started.
-    overlays: Vec<TaskId>,
-    /// Overlays the daemon asked for and hasn't been told are shown.
-    unacknowledged: HashSet<TaskId>,
+    /// The Task whose overlay must be visible: the one using the computer.
+    session: Option<TaskId>,
+    /// The overlay the daemon asked for and hasn't been told is shown.
+    unacknowledged: Option<TaskId>,
+    /// The kill-switch shortcut as the daemon last named it. It outlives
+    /// the session, so the next consent prompt can name it too.
+    kill_switch: Option<String>,
     /// Questions answered and not yet closed.
     answering: HashSet<String>,
     /// Sessions the user stopped whose overlay is still up.
@@ -52,13 +55,15 @@ impl ComputerUse {
     /// Starts over from what the daemon has when this UI registers. The
     /// overlays it lists were already acknowledged by whoever hosted them.
     pub(crate) fn registered(&mut self, state: ComputerUseState) {
+        let overlay = state.overlays.into_iter().next();
+        let kill_switch = overlay
+            .as_ref()
+            .and_then(|overlay| overlay.kill_switch.clone())
+            .or_else(|| self.kill_switch.take());
         *self = Self {
             consents: state.consents,
-            overlays: state
-                .overlays
-                .into_iter()
-                .map(|overlay| overlay.task)
-                .collect(),
+            session: overlay.map(|overlay| overlay.task),
+            kill_switch,
             ..Self::default()
         };
     }
@@ -66,7 +71,10 @@ impl ComputerUse {
     /// The registration is gone, and with it every question and session: the
     /// daemon stops them all when no host is left.
     pub(crate) fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            kill_switch: self.kill_switch.take(),
+            ..Self::default()
+        };
     }
 
     /// Takes in one update. Others than Computer use's are ignored.
@@ -81,20 +89,25 @@ impl ComputerUse {
             Update::ComputerUseOverlay {
                 task,
                 visible: true,
-                ..
+                kill_switch,
             } => {
-                if !self.overlays.contains(&task) {
-                    self.overlays.push(task);
+                self.session = Some(task);
+                self.unacknowledged = Some(task);
+                if kill_switch.is_some() {
+                    self.kill_switch = kill_switch;
                 }
-                self.unacknowledged.insert(task);
             }
             Update::ComputerUseOverlay {
                 task,
                 visible: false,
                 ..
             } => {
-                self.overlays.retain(|shown| *shown != task);
-                self.unacknowledged.remove(&task);
+                if self.session == Some(task) {
+                    self.session = None;
+                }
+                if self.unacknowledged == Some(task) {
+                    self.unacknowledged = None;
+                }
                 self.stopping.remove(&task);
                 self.errors.remove(&task);
             }
@@ -139,16 +152,17 @@ impl ComputerUse {
     /// The acknowledgement owed for `task`'s overlay, now that it is drawn,
     /// or `None` when none is owed.
     pub(crate) fn shown(&mut self, task: TaskId) -> Option<HostRequest> {
-        self.unacknowledged
-            .remove(&task)
-            .then_some(HostRequest::OverlayShown { task })
+        (self.unacknowledged == Some(task)).then(|| {
+            self.unacknowledged = None;
+            HostRequest::OverlayShown { task }
+        })
     }
 
     /// The request that stops `task`'s session, or `None` when there is no
     /// overlay for it or Stop is already on its way. The overlay stays up
     /// until the daemon says the session ended.
     pub(crate) fn stop(&mut self, task: TaskId) -> Option<HostRequest> {
-        (self.overlays.contains(&task) && self.stopping.insert(task)).then(|| {
+        (self.session == Some(task) && self.stopping.insert(task)).then(|| {
             self.errors.remove(&task);
             HostRequest::Stop { task }
         })
@@ -174,8 +188,14 @@ impl ComputerUse {
         &self.consents
     }
 
-    pub(crate) fn overlays(&self) -> &[TaskId] {
-        &self.overlays
+    /// The Task using the computer, whose overlay must be on screen.
+    pub(crate) const fn session(&self) -> Option<TaskId> {
+        self.session
+    }
+
+    /// The keys that stop a session, for the overlay and the prompt.
+    pub(crate) fn kill_switch(&self) -> &str {
+        self.kill_switch.as_deref().unwrap_or(KILL_SWITCH_DEFAULT)
     }
 
     pub(crate) fn is_answering(&self, request: &str) -> bool {
@@ -280,7 +300,7 @@ mod tests {
             visible: false,
             kill_switch: None,
         });
-        assert_eq!(host.overlays(), []);
+        assert_eq!(host.session(), None);
     }
 
     #[test]
@@ -298,7 +318,7 @@ mod tests {
             Some(HostRequest::Stop { task: task(1) })
         );
         assert_eq!(host.stop(task(1)), None);
-        assert_eq!(host.overlays(), [task(1)]);
+        assert_eq!(host.session(), Some(task(1)));
 
         host.stop_failed(task(1), "lost the connection".to_owned());
         assert!(host.stop(task(1)).is_some());
@@ -321,7 +341,7 @@ mod tests {
         });
 
         assert_eq!(host.consents().len(), 1);
-        assert_eq!(host.overlays(), [task(2)]);
+        assert_eq!(host.session(), Some(task(2)));
         assert_eq!(host.shown(task(2)), None);
     }
 
@@ -338,6 +358,50 @@ mod tests {
         host.clear();
 
         assert_eq!(host.consents(), []);
-        assert_eq!(host.overlays(), []);
+        assert_eq!(host.session(), None);
+    }
+
+    #[test]
+    fn the_kill_switch_the_daemon_names_is_kept_for_the_next_prompt() {
+        let mut host = ComputerUse::default();
+        assert_eq!(
+            host.kill_switch(),
+            "Ctrl+Alt+Shift+Esc unless you changed it"
+        );
+
+        host.apply(Update::ComputerUseOverlay {
+            task: task(1),
+            visible: true,
+            kill_switch: Some("Super+Escape".to_owned()),
+        });
+        host.apply(Update::ComputerUseOverlay {
+            task: task(1),
+            visible: false,
+            kill_switch: None,
+        });
+        host.clear();
+
+        assert_eq!(host.kill_switch(), "Super+Escape");
+    }
+
+    #[test]
+    fn a_new_session_takes_the_one_overlay_slot() {
+        let mut host = ComputerUse::default();
+        for n in [1, 2] {
+            host.apply(Update::ComputerUseOverlay {
+                task: task(n),
+                visible: true,
+                kill_switch: None,
+            });
+        }
+
+        assert_eq!(host.session(), Some(task(2)));
+        assert_eq!(host.shown(task(1)), None);
+        host.apply(Update::ComputerUseOverlay {
+            task: task(1),
+            visible: false,
+            kill_switch: None,
+        });
+        assert_eq!(host.session(), Some(task(2)));
     }
 }
