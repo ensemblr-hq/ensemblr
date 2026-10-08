@@ -181,6 +181,17 @@ impl Cli {
         parse_auth_status(&output.stdout).ok_or_else(|| self.unexpected(&output))
     }
 
+    /// Whether this `claude` can drive the user's browser (`--chrome`),
+    /// from its `--help`. Browser control needs it (ADR 0022).
+    ///
+    /// # Errors
+    ///
+    /// A [`CliError`] when the binary can't be run or takes too long.
+    pub async fn supports_chrome(&self) -> Result<bool, CliError> {
+        let output = self.probe(&["--help"]).await?;
+        Ok(help_lists_chrome(&String::from_utf8_lossy(&output.stdout)))
+    }
+
     async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
         let mut command = self.command();
         command
@@ -212,6 +223,12 @@ impl Cli {
     }
 }
 
+/// Whether `claude --help` lists the `--chrome` flag.
+fn help_lists_chrome(help: &str) -> bool {
+    help.lines()
+        .any(|line| line.trim_start().starts_with("--chrome"))
+}
+
 /// Reads `claude auth status --json`. It exits non-zero when logged out, so
 /// only its output counts.
 fn parse_auth_status(stdout: &[u8]) -> Option<LoginStatus> {
@@ -234,7 +251,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::{Cli, LoginStatus, parse_auth_status};
+    use super::{Cli, LoginStatus, help_lists_chrome, parse_auth_status};
     use crate::settings::Wrapper;
 
     fn cli_with(variables: &[(&str, &str)]) -> Cli {
@@ -243,6 +260,15 @@ mod tests {
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect();
         Cli::with_environment(PathBuf::from("/usr/bin/claude"), environment)
+    }
+
+    #[test]
+    fn the_help_text_says_whether_chrome_is_supported() {
+        let with = "  --bare   Minimal mode\n  --chrome                 Enable Claude in Chrome\n";
+        let without = "  --bare   Minimal mode\n  --no-chrome-ish   not it\n";
+
+        assert!(help_lists_chrome(with));
+        assert!(!help_lists_chrome(without));
     }
 
     #[test]

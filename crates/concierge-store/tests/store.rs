@@ -5,6 +5,10 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of this module"
+)]
 mod common;
 
 use std::ffi::OsStr;

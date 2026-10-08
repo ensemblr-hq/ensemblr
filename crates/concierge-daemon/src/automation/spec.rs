@@ -4,8 +4,7 @@
 use std::fmt::Write as _;
 
 use concierge_core::{
-    Access, Automation, AutomationId, MachineId, Name, Schedule, TaskDefinition, Trigger,
-    WebhookSecret,
+    Automation, AutomationId, MachineId, Name, Schedule, TaskDefinition, Trigger, WebhookSecret,
 };
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, Failure, FailureKind, TriggerSpec, WebhookInfo,
@@ -14,6 +13,7 @@ use concierge_protocol::{
 use super::schedule::parse_cron;
 use super::state::trigger_state;
 use crate::folder;
+use crate::grants;
 use crate::registry::Registry;
 use crate::task::record::folder_paths;
 
@@ -34,13 +34,7 @@ impl Registry {
     ) -> Result<Automation, Failure> {
         let name =
             Name::new(spec.name).map_err(|_| invalid("An Automation needs a name.".to_owned()))?;
-        let access = spec
-            .grants
-            .iter()
-            .try_fold(Access::new(spec.access), |access, grant| {
-                access.with_grant(*grant)
-            })
-            .map_err(|error| invalid(error.to_string()))?;
+        let access = grants::access_with(spec.access, &spec.grants)?;
         let mut definition = TaskDefinition::new(spec.prompt, access, spec.approval_mode)
             .map_err(|error| invalid(error.to_string()))?;
         if let Some(project) = spec.project {

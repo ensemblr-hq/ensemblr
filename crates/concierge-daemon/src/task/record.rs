@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::str::Chars;
 
 use concierge_claude::{AssistantMessage, ContentBlock, PermissionRequest, UserMessage};
-use concierge_core::{Folder, Name, TaskId};
+use concierge_core::{Folder, Grant, Grants, Name, TaskId};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionPrompt, TaskInfo,
     TaskStatus,
@@ -302,6 +302,7 @@ fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
         },
         TaskEvent::AccessChanged { access, .. } => EntryKind::AccessChanged {
             access: access.level(),
+            grants: grant_list(access.grants()),
         },
         TaskEvent::ApprovalModeChanged { approval_mode, .. } => EntryKind::ApprovalModeChanged {
             approval_mode: *approval_mode,
@@ -310,6 +311,11 @@ fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
         TaskEvent::Unarchived { .. } => EntryKind::Unarchived,
         _ => return None,
     })
+}
+
+/// The Grants of a Task, as clients see them.
+pub(crate) fn grant_list(grants: Grants) -> Vec<Grant> {
+    grants.iter().collect()
 }
 
 /// The paths of `folders`, as clients see them.
@@ -329,6 +335,7 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         project: summary.task.project(),
         folders: folder_paths(summary.task.own_folders()),
         access: summary.task.access().level(),
+        grants: grant_list(summary.task.access().grants()),
         approval_mode: summary.task.approval_mode(),
         status,
         created: summary.created.wall_millis(),

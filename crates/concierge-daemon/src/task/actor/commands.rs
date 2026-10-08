@@ -1,7 +1,7 @@
 //! What clients ask a Task to do.
 
 use concierge_claude::{PermissionDecision, Session, SessionError};
-use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode};
+use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, Grant, Grants, Task};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome,
 };
@@ -10,10 +10,22 @@ use tokio::time::timeout;
 
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
+use crate::grants;
 use crate::task::{approval, record};
 
 /// What Claude is told when a client refuses a tool without saying why.
 const DEFAULT_REFUSAL: &str = "The user refused to let Claude use this tool.";
+
+/// What the Task's history says when lowering its Access level switched
+/// `grants` off.
+fn switched_off_notice(grants: Grants, level: AccessLevel) -> String {
+    let names: Vec<String> = grants.iter().map(|grant| grant.to_string()).collect();
+    format!(
+        "{} switched off: {level} doesn't permit {}.",
+        names.join(" and "),
+        if names.len() == 1 { "it" } else { "them" },
+    )
+}
 
 impl Actor {
     pub(super) async fn send(&mut self, text: String) -> Result<(), Failure> {
@@ -164,7 +176,41 @@ impl Actor {
         if !matches!(self.session, Slot::Stopped) {
             self.stop_session().await;
         }
+        let switched_off = restart.switched_off();
         let task = restart.into_task();
+        self.record_access(&task).await?;
+        self.task = task;
+        self.changed();
+        if !switched_off.is_empty() {
+            self.notice(switched_off_notice(switched_off, level)).await;
+        }
+        Ok(())
+    }
+
+    /// Switches `grant` on or off for the Task. Like an Access level change
+    /// it stops a running `claude`, which gets its flags and MCP servers
+    /// when it starts, and the next message starts it again with the new
+    /// Grants.
+    pub(super) async fn set_grant(&mut self, grant: Grant, enabled: bool) -> Result<(), Failure> {
+        if self.task.access().grants().contains(grant) == enabled {
+            return Ok(());
+        }
+        let task = if enabled {
+            self.task.with_grant(grant).map_err(grants::refused)?
+        } else {
+            self.task.without_grant(grant)
+        };
+        if !matches!(self.session, Slot::Stopped) {
+            self.stop_session().await;
+        }
+        self.record_access(&task).await?;
+        self.task = task;
+        self.changed();
+        Ok(())
+    }
+
+    /// Records the Access level and Grants of `task` as they now are.
+    async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
         self.record(vec![
             TaskEvent::AccessChanged {
                 task: task.id(),
@@ -172,10 +218,7 @@ impl Actor {
             }
             .into(),
         ])
-        .await?;
-        self.task = task;
-        self.changed();
-        Ok(())
+        .await
     }
 
     pub(super) async fn set_approval_mode(&mut self, mode: ApprovalMode) -> Result<(), Failure> {

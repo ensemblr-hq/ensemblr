@@ -303,6 +303,7 @@ mod tests {
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FullAccess,
+            grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             status,
             created: 0,

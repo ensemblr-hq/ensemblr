@@ -51,6 +51,7 @@ mod config;
 mod connection;
 mod daemon;
 mod folder;
+mod grants;
 mod layout;
 mod notify;
 mod projects;

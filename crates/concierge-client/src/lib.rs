@@ -24,10 +24,10 @@ mod subscription;
 pub use client::Client;
 pub use concierge_protocol::{
     Author, AutomationInfo, AutomationSpec, ClaudeStatus, Entry, EntryId, EntryKind, Failure,
-    FailureKind, HistoryCursor, HistoryPage, OutputInfo, PROTOCOL_VERSION, PermissionAnswer,
-    PermissionPrompt, ProjectInfo, Resolution, RunCause, RunInfo, RunOutcome, SearchHit,
-    SnippetPart, SocketPathError, TaskInfo, TaskState, TaskStatus, TriggerSpec, TurnOutcome,
-    Update, WebhookInfo, default_socket_path,
+    FailureKind, GrantAvailability, GrantStatus, HistoryCursor, HistoryPage, OutputInfo,
+    PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, ProjectInfo, Resolution, RunCause,
+    RunInfo, RunOutcome, SearchHit, SnippetPart, SocketPathError, TaskInfo, TaskState, TaskStatus,
+    TriggerSpec, TurnOutcome, Update, WebhookInfo, default_socket_path,
 };
 pub use error::ClientError;
 pub use subscription::{TaskEvent, TaskListEvent, TaskListSubscription, TaskSubscription};

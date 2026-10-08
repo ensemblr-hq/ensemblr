@@ -23,6 +23,7 @@
 mod automation;
 mod claude;
 pub mod frame;
+mod grant;
 pub mod handshake;
 mod message;
 mod project;
@@ -35,6 +36,7 @@ pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, TriggerSpec, WebhookInfo,
 };
 pub use claude::ClaudeStatus;
+pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{
     ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame, Update,

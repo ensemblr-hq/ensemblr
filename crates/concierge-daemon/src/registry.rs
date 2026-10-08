@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_claude::{CliBackend, LoginStatus};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, ProjectId, RunId, Task, TaskId,
+    AccessLevel, ApprovalMode, ClaudeSessionId, Grant, ProjectId, RunId, Task, TaskId,
 };
 use concierge_protocol::{
-    ClaudeStatus, EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, OutputInfo, RequestId,
-    SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
+    ClaudeStatus, EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage,
+    OutputInfo, RequestId, SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
 };
 use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
 use tokio::task::JoinSet;
@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::automation::{Clock, TriggerBoard};
 use crate::connection::{ConnectionId, Subscriber};
 use crate::folder;
+use crate::grants;
 use crate::layout::Layout;
 use crate::notify::Notifier;
 use crate::store::{StoreFailure, StoreHandle};
@@ -184,12 +185,14 @@ impl Registry {
         approval_mode: ApprovalMode,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
+        grants: &[Grant],
     ) -> Result<TaskInfo, Failure> {
-        self.shared.require_sandbox(access)?;
+        let access = grants::access_with(access, grants)?;
+        self.shared.require_sandbox(access.level())?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
-            Access::new(access),
+            access,
             approval_mode,
         );
         if let Some(project) = project {
@@ -232,6 +235,7 @@ impl Registry {
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
             access: task.access().level(),
+            grants: record::grant_list(task.access().grants()),
             approval_mode: task.approval_mode(),
             status: TaskStatus::Idle,
             created: at,
@@ -355,6 +359,12 @@ impl Registry {
             .await
             .map_err(|error| internal(&error))?;
         Ok(hits.into_iter().map(search_hit).collect())
+    }
+
+    /// Whether each Grant can work on this machine. It never fails: what
+    /// can't be found out is reported as unavailable.
+    pub(crate) async fn check_grants(&self) -> Vec<GrantStatus> {
+        grants::check(self.shared.backend.as_ref().map(CliBackend::cli)).await
     }
 
     /// Whether the user's `claude` can run Tasks. It never fails: a `claude`

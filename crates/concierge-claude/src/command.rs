@@ -69,6 +69,17 @@ pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<Os
     for directory in &settings.additional_directories {
         arguments.push(flag("--add-dir", directory.as_os_str()));
     }
+    // Always one of the two, so the user's own Chrome default never decides
+    // for a Task. This turns a capability on or off; it doesn't narrow where
+    // Claude Code reads its settings (ADR 0001, ADR 0022).
+    arguments.push(
+        if settings.chrome {
+            "--chrome"
+        } else {
+            "--no-chrome"
+        }
+        .into(),
+    );
     arguments
 }
 
@@ -114,6 +125,7 @@ mod tests {
             permission_mode: Some(PermissionMode::AcceptEdits),
             model: Some("opus".to_owned()),
             wrapper: None,
+            chrome: true,
         }
     }
 
@@ -177,6 +189,7 @@ mod tests {
                 "--permission-prompt-tool",
                 "stdio",
                 "--session-id=00000000-0000-0000-0000-000000000001",
+                "--no-chrome",
             ]
         );
     }
@@ -206,7 +219,28 @@ mod tests {
                 r#"--settings={"permissions":{"deny":["Bash"]}}"#,
                 "--add-dir=/home/user/a",
                 "--add-dir=/home/user/b",
+                "--chrome",
             ]
         );
+    }
+
+    #[test]
+    fn chrome_is_on_only_with_the_grant_and_explicitly_off_without_it() {
+        let without = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::New(session()),
+        );
+        let with = arguments(
+            &SpawnSettings {
+                chrome: true,
+                ..SpawnSettings::new("/home/user")
+            },
+            SessionStart::Resume(session()),
+        );
+
+        assert!(strings(&without).contains(&"--no-chrome"));
+        assert!(!strings(&without).contains(&"--chrome"));
+        assert!(strings(&with).contains(&"--chrome"));
+        assert!(!strings(&with).contains(&"--no-chrome"));
     }
 }

@@ -34,6 +34,11 @@ pub struct SpawnSettings {
     /// What starts `claude`: the OS sandbox of a Task below Full access
     /// (ADR 0004). `None` starts it directly.
     pub wrapper: Option<Wrapper>,
+    /// Whether Claude in Chrome is on: Browser control (ADR 0008, ADR 0022).
+    /// `claude` gets `--chrome` when it is and `--no-chrome` when it isn't,
+    /// so a Chrome integration the user turned on by default never reaches
+    /// a Task without the Grant.
+    pub chrome: bool,
 }
 
 impl SpawnSettings {
@@ -49,6 +54,7 @@ impl SpawnSettings {
             permission_mode: None,
             model: None,
             wrapper: None,
+            chrome: false,
         }
     }
 }

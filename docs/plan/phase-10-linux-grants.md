@@ -4,9 +4,8 @@
 - Milestone: M2 Linux app
 - Depends on: [phase 6](phase-06-linux-sandbox.md),
   [phase 7](phase-07-linux-main-window.md)
-- ADRs: 0004, 0008
-- Crates: `concierge-daemon` (or a new crate for the Computer use MCP
-  server), `concierge-linux`
+- ADRs: 0004, 0008, [0022](../adr/0022-computer-use-has-its-own-crate-and-the-daemon-holds-its-sessions.md)
+- Crates: `concierge-daemon`, `concierge-computer-use` (new), `concierge-linux`
 
 ## Goal
 
@@ -17,12 +16,16 @@ it, with the consent prompt, overlay and kill switch that ADR 0008 requires.
 
 - Enforce the floors from `concierge-core`: Browser control needs Folder
   access, Computer use needs Full access.
-- Browser control starts `claude` with `--chrome` while the Grant is on.
-  Chrome's per-site permissions stay in force.
-- Computer use is the daemon's own MCP server, with tools for screenshots,
-  pointer movement, clicks and typing. It is attached with `--mcp-config` only
-  to Tasks that hold the Grant. Decide whether it lives inside the daemon
-  crate or in a new crate; ADR 0008 only says the daemon provides it.
+- Browser control starts `claude` with `--chrome` while the Grant is on, and
+  with `--no-chrome` otherwise so a user's default can't grant it.
+  Chrome's per-site permissions stay in force. The Folder access network
+  allowlist gains `bridge.claudeusercontent.com` while the Grant is on.
+- Computer use is an MCP server with tools for screenshots, pointer movement,
+  clicks and typing. It is attached with `--mcp-config` only to Tasks that
+  hold the Grant. ADR 0022 puts it in its own crate, `concierge-computer-use`:
+  a library the daemon links, and a small binary, `concierge-computer-use-mcp`,
+  that `claude` starts over stdio and that forwards every call to the daemon
+  over a private Unix socket.
 - Linux backend: the xdg-desktop-portal ScreenCast and RemoteDesktop portals
   through `ashpd`, with input over libei (for example the `reis` crate). The
   compositor shows its own consent dialog.
@@ -33,6 +36,24 @@ it, with the consent prompt, overlay and kill switch that ADR 0008 requires.
   and stops the MCP server, whatever Claude is doing.
 - On a desktop without these portals, the Grant shows as unavailable and says
   why.
+
+## Hand-offs
+
+1. Grant plumbing below the UI, Browser control and ADR 0022. Done:
+   `Task::with_grant` / `without_grant`; `grants` on `TaskInfo`, `CreateTask`
+   and `AccessChanged`; `SetGrant`, `CheckGrants` and
+   `FailureKind::GrantNeedsHigherAccess`; the daemon's one place that builds an
+   `Access` from wire data (`crates/concierge-daemon/src/grants.rs`);
+   `SpawnSettings::chrome`; `Reach::with_grants`; the client and CLI
+   (`--grant`, `concierge grant`, `concierge grants`).
+2. The `concierge-computer-use` crate: tools, MCP server, `Backend` trait, the
+   daemon's broker and the Unix socket.
+3. The portal backend, consent, the overlay protocol and the kill switch.
+   Replaces the placeholder in `computer_use()` in
+   `crates/concierge-daemon/src/grants.rs`, which reports Computer use as
+   unavailable.
+4. The Linux UI: Access level and Grant pickers, the consent prompt and the
+   overlay.
 
 ## Done when
 

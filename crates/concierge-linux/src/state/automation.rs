@@ -327,6 +327,7 @@ mod tests {
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             status: TaskStatus::Idle,
             created: 0,

@@ -16,7 +16,7 @@ mod sandbox;
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, Folder, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, ProjectId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -49,6 +49,11 @@ enum Command {
     },
     SetAccessLevel {
         level: AccessLevel,
+        reply: Reply<()>,
+    },
+    SetGrant {
+        grant: Grant,
+        enabled: bool,
         reply: Reply<()>,
     },
     Archive {
@@ -123,6 +128,16 @@ impl TaskHandle {
     /// at the new level with the next message.
     pub(crate) fn set_access_level(&self, level: AccessLevel) -> Pending<()> {
         self.enqueue(|reply| Command::SetAccessLevel { level, reply })
+    }
+
+    /// Switches `grant` on or off. The Task's `claude` stops and starts
+    /// again with the new Grants with the next message.
+    pub(crate) fn set_grant(&self, grant: Grant, enabled: bool) -> Pending<()> {
+        self.enqueue(|reply| Command::SetGrant {
+            grant,
+            enabled,
+            reply,
+        })
     }
 
     /// Archives the Task.

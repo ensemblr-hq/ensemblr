@@ -9,6 +9,10 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of this module"
+)]
 mod common;
 
 use common::{Rng, TestClock, folder, name, project_id, task_id};

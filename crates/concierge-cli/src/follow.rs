@@ -225,9 +225,13 @@ impl<'a> Follow<'a> {
                 };
                 eprintln!("(Approval mode is now {mode})");
             }
-            EntryKind::AccessChanged { access } => {
+            EntryKind::AccessChanged { access, grants } => {
                 self.end_line();
-                eprintln!("(Access level is now {})", render::access_level(*access));
+                eprintln!(
+                    "(Access level is now {}{})",
+                    render::access_level(*access),
+                    render::grants_held(grants)
+                );
             }
             EntryKind::Notice { text } => {
                 self.end_line();

@@ -4,8 +4,8 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode};
+use concierge_client::{GrantAvailability, GrantStatus, PermissionPrompt, TaskInfo, TaskStatus};
+use concierge_core::{AccessLevel, ApprovalMode, Grant};
 use serde_json::Value;
 
 /// The most characters of a tool's input or output shown on one line.
@@ -112,6 +112,32 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
             "{}  {status:<16}  {access:<13}  {mode:<4}  {when:>8}  {title}",
             task.id
         );
+    }
+    table
+}
+
+/// `, holding Browser control and Computer use`, or nothing when `grants` is
+/// empty.
+pub(crate) fn grants_held(grants: &[Grant]) -> String {
+    if grants.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> = grants.iter().map(ToString::to_string).collect();
+    format!(", holding {}", names.join(" and "))
+}
+
+/// One line per Grant: whether this machine can provide it, and why not.
+pub(crate) fn grant_table(statuses: &[GrantStatus]) -> String {
+    let mut table = String::new();
+    for status in statuses {
+        let (word, reason) = match &status.availability {
+            GrantAvailability::Available => ("available", String::new()),
+            GrantAvailability::Unavailable { reason } => {
+                ("unavailable", format!("  {}", one_line(reason)))
+            }
+        };
+        // Writing to a String can't fail.
+        let _infallible = writeln!(table, "{:<16}  {word}{reason}", status.grant.to_string());
     }
     table
 }
@@ -226,10 +252,45 @@ pub(crate) fn one_line(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode};
+    use concierge_client::{
+        GrantAvailability, GrantStatus, PermissionPrompt, TaskInfo, TaskStatus,
+    };
+    use concierge_core::{AccessLevel, ApprovalMode, Grant};
 
-    use super::{ago, prompt, task_table, tool_call, tool_result, user_message, visible};
+    use super::{
+        ago, grant_table, grants_held, prompt, task_table, tool_call, tool_result, user_message,
+        visible,
+    };
+
+    #[test]
+    fn the_grant_table_says_why_a_grant_is_unavailable() {
+        let statuses = [
+            GrantStatus {
+                grant: Grant::BrowserControl,
+                availability: GrantAvailability::Available,
+            },
+            GrantStatus {
+                grant: Grant::ComputerUse,
+                availability: GrantAvailability::Unavailable {
+                    reason: "Not available yet.".to_owned(),
+                },
+            },
+        ];
+
+        assert_eq!(
+            grant_table(&statuses),
+            "Browser control   available\nComputer use      unavailable  Not available yet.\n"
+        );
+    }
+
+    #[test]
+    fn held_grants_are_named_after_the_access_level() {
+        assert_eq!(grants_held(&[]), "");
+        assert_eq!(
+            grants_held(&[Grant::BrowserControl, Grant::ComputerUse]),
+            ", holding Browser control and Computer use"
+        );
+    }
 
     #[test]
     fn bidi_overrides_and_eight_bit_controls_are_shown_not_obeyed() {
@@ -343,6 +404,7 @@ mod tests {
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FullAccess,
+            grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             status: TaskStatus::AwaitingApproval,
             created: 0,

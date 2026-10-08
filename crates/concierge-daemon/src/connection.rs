@@ -300,6 +300,7 @@ impl Client {
             | Request::AnswerPermission { .. }
             | Request::SetApprovalMode { .. }
             | Request::SetAccessLevel { .. }
+            | Request::SetGrant { .. }
             | Request::Archive { .. }
             | Request::Unarchive { .. }
             | Request::AttachFolder { .. }
@@ -418,9 +419,10 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
             approval_mode,
             project,
             folders,
+            grants,
         } => Response::Task {
             task: registry
-                .create(access, approval_mode, project, folders)
+                .create(access, approval_mode, project, folders, &grants)
                 .await?,
         },
         Request::History {
@@ -438,6 +440,9 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         },
         Request::CheckClaude => Response::Claude {
             status: registry.check_claude().await,
+        },
+        Request::CheckGrants => Response::Grants {
+            statuses: registry.check_grants().await,
         },
         automation => return answer_automation(&registry, automation).await,
     })
@@ -509,6 +514,7 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         | Request::AnswerPermission { task, .. }
         | Request::SetApprovalMode { task, .. }
         | Request::SetAccessLevel { task, .. }
+        | Request::SetGrant { task, .. }
         | Request::Archive { task }
         | Request::Unarchive { task }
         | Request::AttachFolder { task, .. }
@@ -524,6 +530,7 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         } => handle.answer(request, answer),
         Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
         Request::SetAccessLevel { access, .. } => handle.set_access_level(access),
+        Request::SetGrant { grant, enabled, .. } => handle.set_grant(grant, enabled),
         Request::Archive { .. } => handle.archive(),
         Request::Unarchive { .. } => handle.unarchive(),
         Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),

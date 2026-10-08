@@ -211,7 +211,6 @@ pub(crate) mod grant {
         clippy::trivially_copy_pass_by_ref,
         reason = "serde's `with` hands the value over by reference"
     )]
-    #[expect(dead_code, reason = "phase 10 puts a single Grant on the wire with it")]
     pub(crate) fn serialize<S: Serializer>(
         grant: &Grant,
         serializer: S,
@@ -219,7 +218,6 @@ pub(crate) mod grant {
         Wire::from(*grant).serialize(serializer)
     }
 
-    #[expect(dead_code, reason = "phase 10 puts a single Grant on the wire with it")]
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Grant, D::Error> {

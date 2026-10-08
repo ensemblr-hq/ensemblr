@@ -21,9 +21,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
-use crate::automation::{AutomationCommand, AutomationRef};
+use crate::automation::{AutomationCommand, AutomationRef, GrantName};
 use crate::follow::{Follow, Until};
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
@@ -62,6 +62,11 @@ enum Command {
         /// The new Task's Access level.
         #[arg(long, value_enum, default_value_t = Level::Full, conflicts_with = "task")]
         access: Level,
+        /// Switch a Grant on for the new Task. Repeat it for more. The
+        /// Access level must permit it: Browser control needs Folder access
+        /// or higher, Computer use needs Full access.
+        #[arg(long = "grant", value_enum, conflicts_with = "task")]
+        grants: Vec<GrantName>,
         /// Let a new Task act without asking first (Approval mode Auto).
         #[arg(long)]
         auto: bool,
@@ -104,6 +109,20 @@ enum Command {
         /// The Access level the Task gets.
         level: Level,
     },
+    /// Switch a Grant on or off for a Task. Its claude starts again with the
+    /// next message, resuming where it left off.
+    Grant {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+        /// The Grant.
+        #[arg(value_enum)]
+        grant: GrantName,
+        /// Whether the Task holds it from now on.
+        #[arg(value_enum)]
+        state: Switch,
+    },
+    /// Show whether each Grant can work on this machine.
+    Grants,
     /// Archive a Task, stopping its `claude` if it runs.
     Archive {
         /// The Task: its id, or the start of it.
@@ -161,6 +180,12 @@ impl From<Mode> for ApprovalMode {
             Mode::Auto => Self::Auto,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Switch {
+    On,
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -231,6 +256,7 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             project,
             folders,
             access,
+            grants,
             auto,
             message,
         } => {
@@ -238,6 +264,7 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
                 project,
                 folders,
                 access: access.into(),
+                grants: grants.into_iter().map(Grant::from).collect(),
                 auto,
             };
             chat(&client, task, new, message).await
@@ -251,11 +278,18 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             project::folder(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Grant { task, grant, state } => {
+            switch_grant(&client, &task, grant.into(), matches!(state, Switch::On)).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Automation { command } => automation::automation(&client, command).await,
         Command::Run { automation, follow } => {
             automation::run_from_terminal(&client, &automation, follow).await
         }
-        command @ (Command::Tasks { .. } | Command::Outputs { .. } | Command::Projects) => {
+        command @ (Command::Tasks { .. }
+        | Command::Outputs { .. }
+        | Command::Projects
+        | Command::Grants) => {
             show(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
@@ -276,6 +310,7 @@ async fn show(client: &Client, command: Command) -> Result<(), CliError> {
             project::output_list(&client.outputs(task.resolve(client).await?).await?)
         }
         Command::Projects => project::project_table(&client.list_projects().await?),
+        Command::Grants => render::grant_table(&client.check_grants().await?),
         _ => return Ok(()),
     };
     out(&shown);
@@ -305,6 +340,24 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
         _ => {}
     }
+    Ok(())
+}
+
+/// Switches a Grant on or off for a Task and says when it takes effect.
+async fn switch_grant(
+    client: &Client,
+    task: &TaskRef,
+    grant: Grant,
+    enabled: bool,
+) -> Result<(), CliError> {
+    let task = task.resolve(client).await?;
+    client.set_grant(task, grant, enabled).await?;
+    let id = task.to_string();
+    eprintln!(
+        "Task {} {} {grant} from its next message.",
+        id.get(..13).unwrap_or(&id),
+        if enabled { "holds" } else { "no longer holds" },
+    );
     Ok(())
 }
 
@@ -341,6 +394,7 @@ struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
     access: AccessLevel,
+    grants: Vec<Grant>,
     auto: bool,
 }
 
@@ -364,7 +418,7 @@ async fn chat(
             None => None,
         };
         let task = client
-            .create_task_at(new.access, mode, project, new.folders)
+            .create_task_holding(new.access, mode, project, new.folders, new.grants)
             .await?;
         eprintln!("Task {}", task.id);
         task.id

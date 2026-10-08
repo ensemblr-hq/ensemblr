@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::access::{Access, AccessLevel, Grants};
+use crate::access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 use crate::approval::ApprovalMode;
 use crate::folder::Folder;
 use crate::id::{ClaudeSessionId, ProjectId, TaskId};
@@ -118,6 +118,30 @@ impl Task {
         Self {
             approval_mode,
             ..self
+        }
+    }
+
+    /// This Task with `grant` switched on. Like an Access level change, a
+    /// Grant takes a restart, which the caller owns: it is fixed when
+    /// `claude` starts.
+    ///
+    /// # Errors
+    ///
+    /// [`GrantNeedsHigherAccess`] when the Task's Access level doesn't permit
+    /// `grant`.
+    pub fn with_grant(&self, grant: Grant) -> Result<Self, GrantNeedsHigherAccess> {
+        Ok(Self {
+            access: self.access.with_grant(grant)?,
+            ..self.clone()
+        })
+    }
+
+    /// This Task with `grant` switched off.
+    #[must_use]
+    pub fn without_grant(&self, grant: Grant) -> Self {
+        Self {
+            access: self.access.without_grant(grant),
+            ..self.clone()
         }
     }
 
@@ -576,6 +600,34 @@ mod tests {
         let restart = restart(task.change_access_level(AccessLevel::FullAccess));
 
         assert_eq!(restart.moved_from(), None);
+    }
+
+    #[test]
+    fn a_grant_switches_on_and_off_on_a_task_that_permits_it() {
+        let task = task_at(AccessLevel::FolderAccess);
+
+        let with = task.with_grant(Grant::BrowserControl).unwrap();
+        assert!(with.access().grants().contains(Grant::BrowserControl));
+        assert_eq!(with.id(), task.id());
+        assert_eq!(with.access().level(), AccessLevel::FolderAccess);
+
+        let without = with.without_grant(Grant::BrowserControl);
+        assert!(without.access().grants().is_empty());
+        assert!(
+            task.access().grants().is_empty(),
+            "the original is untouched"
+        );
+    }
+
+    #[test]
+    fn a_grant_below_its_floor_is_refused_and_names_the_floor() {
+        let task = task_at(AccessLevel::HomeAccess);
+
+        let refused = task.with_grant(Grant::ComputerUse).unwrap_err();
+
+        assert_eq!(refused.grant, Grant::ComputerUse);
+        assert_eq!(refused.level, AccessLevel::HomeAccess);
+        assert!(refused.to_string().contains("Full access"));
     }
 
     #[test]

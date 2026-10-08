@@ -74,6 +74,6 @@ flowchart LR
 
 These phases need a new ADR before their code lands:
 
-- Phase 10: whether the Computer use MCP server gets its own crate.
+- Phase 10: decided in [ADR 0022](../adr/0022-computer-use-has-its-own-crate-and-the-daemon-holds-its-sessions.md). Computer use gets its own crate, `concierge-computer-use`.
 - Phase 16: how updates reach Mac users.
 - Phase 18: the sync transport and its encryption.

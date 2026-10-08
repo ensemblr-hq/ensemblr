@@ -63,7 +63,10 @@ enum MainError {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    if env::args_os().nth(1).is_some_and(|argument| argument == "--version") {
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--version")
+    {
         return print_version();
     }
     init_logging();

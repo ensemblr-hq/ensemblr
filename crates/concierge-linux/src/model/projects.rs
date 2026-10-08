@@ -109,6 +109,7 @@ mod tests {
             project: project.map(project_id),
             folders: Vec::new(),
             access: AccessLevel::FullAccess,
+            grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             status: TaskStatus::Idle,
             created: 0,

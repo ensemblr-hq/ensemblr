@@ -38,8 +38,8 @@ fn harness(scenario: &str) -> Harness {
 fn access_changes(history: &[Entry]) -> Vec<AccessLevel> {
     history
         .iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::AccessChanged { access } => Some(access),
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::AccessChanged { access, .. } => Some(*access),
             _ => None,
         })
         .collect()
@@ -117,7 +117,10 @@ async fn changing_the_level_is_recorded_and_subscribers_see_it() {
         updates.iter().any(|update| matches!(
             update,
             Update::Entry { entry }
-                if entry.kind == EntryKind::AccessChanged { access: AccessLevel::HomeAccess }
+                if matches!(
+                    entry.kind,
+                    EntryKind::AccessChanged { access: AccessLevel::HomeAccess, .. }
+                )
         )),
         "{updates:?}"
     );

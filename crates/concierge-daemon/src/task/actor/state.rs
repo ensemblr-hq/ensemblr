@@ -213,6 +213,7 @@ impl Actor {
             project: self.task.project(),
             folders: record::folder_paths(self.task.own_folders()),
             access: self.task.access().level(),
+            grants: record::grant_list(self.task.access().grants()),
             approval_mode: self.task.approval_mode(),
             status: self.status.clone(),
             created: self.created,

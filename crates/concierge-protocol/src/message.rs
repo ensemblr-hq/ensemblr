@@ -3,11 +3,12 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::automation::{AutomationInfo, AutomationSpec, RunInfo};
 use crate::claude::ClaudeStatus;
+use crate::grant::GrantStatus;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::search::SearchHit;
 use crate::task::{
@@ -71,6 +72,11 @@ pub enum Request {
         /// Folders to attach to the Task itself, as absolute paths.
         #[serde(default)]
         folders: Vec<PathBuf>,
+        /// Grants to switch on from the start. Each needs the Access level
+        /// to permit it, or the request fails with
+        /// [`FailureKind::GrantNeedsHigherAccess`].
+        #[serde(default, with = "wire::grants")]
+        grants: Vec<Grant>,
     },
     /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
     /// the next message on.
@@ -243,6 +249,21 @@ pub enum Request {
         #[serde(with = "wire::access_level")]
         access: AccessLevel,
     },
+    /// Switches a Grant on or off for a Task. Like an Access level change,
+    /// its `claude` stops, winding down a turn in progress, and the next
+    /// message starts it again with the new Grants. Switching on a Grant the
+    /// Task's Access level doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`].
+    SetGrant {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Grant.
+        #[serde(with = "wire::grant")]
+        grant: Grant,
+        /// Whether it is on from now on.
+        enabled: bool,
+    },
     /// Archives a Task, stopping its `claude` if it runs.
     Archive {
         /// The Task.
@@ -288,6 +309,9 @@ pub enum Request {
     /// Asks whether the user's `claude` can run Tasks. Answered with
     /// [`Response::Claude`].
     CheckClaude,
+    /// Asks whether each Grant can work on this machine. Answered with
+    /// [`Response::Grants`].
+    CheckGrants,
     /// Ends a subscription.
     Unsubscribe {
         /// The id of the request that opened it.
@@ -366,6 +390,11 @@ pub enum Response {
     Claude {
         /// Whether it can run Tasks.
         status: ClaudeStatus,
+    },
+    /// Whether each Grant can work on this machine.
+    Grants {
+        /// One status per Grant.
+        statuses: Vec<GrantStatus>,
     },
     /// The files a Task created or changed.
     Outputs {
@@ -449,6 +478,9 @@ pub enum FailureKind {
     /// The request is malformed or makes no sense, such as an empty
     /// message.
     InvalidRequest,
+    /// The Task's Access level is too low for the Grant. The message names
+    /// the level the Grant needs.
+    GrantNeedsHigherAccess,
     /// The level needs a sandbox this machine can't make. Full access
     /// still works.
     SandboxUnavailable,
@@ -506,7 +538,7 @@ pub enum Update {
 #[cfg(test)]
 mod tests {
     use concierge_core::{
-        AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
+        AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, OutputChange, ProjectId, TaskId,
     };
     use serde_json::{Value, json};
 
@@ -573,6 +605,7 @@ mod tests {
                 approval_mode: ApprovalMode::Ask,
                 project: None,
                 folders: Vec::new(),
+                grants: Vec::new(),
             }
         );
     }
@@ -584,6 +617,7 @@ mod tests {
             approval_mode: ApprovalMode::Ask,
             project: None,
             folders: Vec::new(),
+            grants: Vec::new(),
         };
 
         let json = round_trip(&request);
@@ -598,12 +632,14 @@ mod tests {
             approval_mode: ApprovalMode::Auto,
             project: Some(project()),
             folders: Vec::new(),
+            grants: Vec::new(),
         });
         let alone = round_trip(&Request::CreateTask {
             access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Auto,
             project: None,
             folders: Vec::new(),
+            grants: Vec::new(),
         });
 
         assert_eq!(in_project["project"], json!(PROJECT));
@@ -664,6 +700,7 @@ mod tests {
                 approval_mode: ApprovalMode::Ask,
                 project: Some(project()),
                 folders: vec!["/home/ada/Taxes".into()],
+                grants: Vec::new(),
             },
             Request::AttachFolder {
                 task: task(),
@@ -795,6 +832,7 @@ mod tests {
             project: Some(project()),
             folders: vec!["/home/ada/Bank".into()],
             access: AccessLevel::FullAccess,
+            grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Ask,
             status: TaskStatus::Failed {
                 message: "claude exited".to_owned(),

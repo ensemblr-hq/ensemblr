@@ -231,6 +231,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,
+        grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         status,
         created: 0,

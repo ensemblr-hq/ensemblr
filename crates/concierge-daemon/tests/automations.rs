@@ -395,7 +395,10 @@ async fn a_grant_below_its_access_level_is_refused_with_the_reason() {
 
     let error = client.create_automation(low).await.unwrap_err();
 
-    assert!(refused_as(&error, FailureKind::InvalidRequest), "{error:?}");
+    assert!(
+        refused_as(&error, FailureKind::GrantNeedsHigherAccess),
+        "{error:?}"
+    );
     assert!(message_of(&error).contains("Folder access"), "{error:?}");
     let mut high = spec("Browse", TriggerSpec::LoginOrWake);
     high.grants = vec![Grant::BrowserControl];

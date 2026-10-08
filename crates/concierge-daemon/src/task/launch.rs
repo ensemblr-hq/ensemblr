@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use concierge_claude::{PermissionMode, SpawnSettings};
-use concierge_core::{AccessLevel, Project, Task, WorkingDirectory};
+use concierge_core::{AccessLevel, Grant, Project, Task, WorkingDirectory};
 use concierge_sandbox::Prepared;
 
 use crate::registry::Shared;
@@ -90,7 +90,14 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
         session: Some(task.claude_session().to_string()),
         scratch,
     };
-    let prepared = sandbox::enter(shared, level, reachable, &mut settings).await?;
+    let prepared = sandbox::enter(
+        shared,
+        level,
+        task.access().grants(),
+        reachable,
+        &mut settings,
+    )
+    .await?;
     Ok(Launch {
         settings,
         sandbox: Some(prepared),
@@ -162,6 +169,7 @@ fn settings(
         // mode, so `claude` asks about everything the user's own rules
         // don't settle, whatever mode their settings pick.
         permission_mode: Some(PermissionMode::Default),
+        chrome: task.access().grants().contains(Grant::BrowserControl),
         ..SpawnSettings::new(working_directory)
     })
 }
@@ -180,8 +188,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Project, ProjectId, Task,
-        TaskId,
+        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Name, Project,
+        ProjectId, Task, TaskId,
     };
     use uuid::Uuid;
 
@@ -278,6 +286,17 @@ mod tests {
             built.additional_directories,
             paths(&["/home/ada/Taxes", "/home/ada/Bank", "/data/scratch/t"])
         );
+    }
+
+    #[test]
+    fn chrome_starts_with_the_task_only_while_it_holds_browser_control() {
+        let plain = task_at(AccessLevel::FolderAccess);
+        let granted = plain.with_grant(Grant::BrowserControl).unwrap();
+
+        assert!(!settings(&plain, None, &places()).unwrap().chrome);
+        assert!(settings(&granted, None, &places()).unwrap().chrome);
+        let revoked = granted.without_grant(Grant::BrowserControl);
+        assert!(!settings(&revoked, None, &places()).unwrap().chrome);
     }
 
     #[test]

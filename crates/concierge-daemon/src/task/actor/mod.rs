@@ -233,6 +233,13 @@ impl Actor {
             Command::SetAccessLevel { level, reply } => {
                 let _gone = reply.send(self.set_access_level(level).await);
             }
+            Command::SetGrant {
+                grant,
+                enabled,
+                reply,
+            } => {
+                let _gone = reply.send(self.set_grant(grant, enabled).await);
+            }
             Command::Archive { reply } => {
                 let _gone = reply.send(self.archive().await);
             }

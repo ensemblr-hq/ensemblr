@@ -207,7 +207,7 @@ impl Timeline {
             EntryKind::ApprovalModeChanged { approval_mode } => {
                 self.notice(format!("Approval mode changed to {approval_mode}."));
             }
-            EntryKind::AccessChanged { access } => {
+            EntryKind::AccessChanged { access, .. } => {
                 self.notice(format!("Access level changed to {access}."));
             }
             EntryKind::FolderAttached { path } => {
@@ -288,6 +288,7 @@ mod tests {
                 project: None,
                 folders: Vec::new(),
                 access: AccessLevel::FullAccess,
+                grants: Vec::new(),
                 approval_mode: ApprovalMode::Ask,
                 status: TaskStatus::Idle,
                 created: 0,

@@ -4,11 +4,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId};
 use concierge_protocol::{
-    AutomationInfo, AutomationSpec, ClaudeStatus, Entry, EntryId, HistoryCursor, HistoryPage,
-    OutputInfo, PermissionAnswer, ProjectInfo, Request, Response, RunInfo, SearchHit, TaskInfo,
-    TaskState, default_socket_path,
+    AutomationInfo, AutomationSpec, ClaudeStatus, Entry, EntryId, GrantStatus, HistoryCursor,
+    HistoryPage, OutputInfo, PermissionAnswer, ProjectInfo, Request, Response, RunInfo, SearchHit,
+    TaskInfo, TaskState, default_socket_path,
 };
 
 use crate::connection::Connection;
@@ -56,16 +56,73 @@ impl Client {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, ClientError> {
+        self.create_task_holding(access, approval_mode, project, folders, Vec::new())
+            .await
+    }
+
+    /// Starts a new Task like [`Client::create_task_at`], with `grants`
+    /// switched on from the start.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_task_at`], and a Grant that `access`
+    /// doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess).
+    pub async fn create_task_holding(
+        &self,
+        access: AccessLevel,
+        approval_mode: ApprovalMode,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+        grants: Vec<Grant>,
+    ) -> Result<TaskInfo, ClientError> {
         match self
             .request(Request::CreateTask {
                 access,
                 approval_mode,
                 project,
                 folders,
+                grants,
             })
             .await?
         {
             Response::Task { task } => Ok(task),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Switches `grant` on or off for `task`. Its `claude` stops, and the
+    /// next message starts it again with the new Grants, resuming the same
+    /// Claude Code session.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses. A
+    /// Grant the Task's Access level doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess).
+    pub async fn set_grant(
+        &self,
+        task: TaskId,
+        grant: Grant,
+        enabled: bool,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetGrant {
+            task,
+            grant,
+            enabled,
+        })
+        .await
+    }
+
+    /// Whether each Grant can work on this machine.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses. A
+    /// Grant that can't work here is an `Ok` answer.
+    pub async fn check_grants(&self) -> Result<Vec<GrantStatus>, ClientError> {
+        match self.request(Request::CheckGrants).await? {
+            Response::Grants { statuses } => Ok(statuses),
             _ => Err(ClientError::Unexpected),
         }
     }
