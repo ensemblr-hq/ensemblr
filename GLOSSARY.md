@@ -1,0 +1,127 @@
+# Concierge
+
+A desktop app for macOS and Linux that gives Claude work outside of code repositories. Some of it is a quick question, some of it happens in a folder of files, and some of it runs by itself on a schedule or after an event.
+
+## Language
+
+### Work
+
+**Task**:
+One piece of work given to Claude: a conversation and whatever it produces. Chat, Cowork and Automation are all built from Tasks.
+_Avoid_: Session, Thread, Conversation, Job
+
+**Chat**:
+A Task with no Folder attached.
+_Avoid_: Quick ask, Question
+
+**Cowork task**:
+A Task with a Folder attached, so Claude can read and write the files in it.
+_Avoid_: Project, Workspace
+
+**Folder**:
+A directory on disk that the user has given a Task access to.
+_Avoid_: Workspace, Project, Directory, Root
+
+**Project**:
+A named group of Tasks that share Folders, Instructions and Memory. A Task in a Project gets all three and can still attach more Folders of its own. Projects are optional; a Task can stand alone.
+_Avoid_: Workspace, Space, Collection
+
+**Instructions**:
+Standing guidance Claude follows in every Task of a Project.
+_Avoid_: System prompt, Rules, Context
+
+**Memory**:
+What Claude has learned and keeps across the Tasks of a Project.
+_Avoid_: Knowledge, Notes, History
+
+**Scratch**:
+The private directory every Task gets for the files it makes. It isn't a Folder, because the user never granted it.
+_Avoid_: Temp dir, Sandbox, Outputs folder
+
+**Output**:
+A file that a Task created or changed. It shows up in the Task's file list.
+_Avoid_: Artifact, Deliverable, Attachment, Result
+
+### Access
+
+**Access level**:
+How far a Task can reach on the user's machine. A Task has exactly one Access level, picked from the four below.
+_Avoid_: Trust level, Permission mode, Profile
+
+**Sandboxed**:
+The lowest Access level. No shell, files only in the Task's Scratch, and the web only through search and fetch.
+_Avoid_: Safe mode, Restricted
+
+**Folder access**:
+The Access level that allows a contained shell and reading and writing in the Task's attached Folders. Network goes through an allowlist.
+_Avoid_: Project access
+
+**Home access**:
+The Access level that allows reading and writing anywhere in the user's home directory except secrets, plus a contained shell with open network.
+_Avoid_: User access
+
+**Full access**:
+The highest Access level. The Task acts as the user, with no containment.
+_Avoid_: Root, Unrestricted, YOLO
+
+**Grant**:
+A capability, separate from the Access level, that the user switches on for one Task because it reaches outside every sandbox. There are two Grants, Browser control and Computer use. Both start off.
+_Avoid_: Permission, Capability, Entitlement
+
+**Browser control**:
+The Grant that lets Claude use the user's real, logged-in browser. It needs Folder access or higher.
+_Avoid_: Web automation, Browser use
+
+**Computer use**:
+The Grant that lets Claude see the screen and drive the mouse and keyboard. It needs Full access, the user's consent each time a Task starts using it, and an overlay that stays visible the whole time.
+_Avoid_: Desktop control, Screen control, Remote desktop
+
+**Approval mode**:
+Whether a Task asks the user before acting inside its Access level. It's either Ask or Auto. Permanent deletes and anything outside the Access level always ask, whatever the mode.
+_Avoid_: Permission mode, Autopilot
+
+**Ask**:
+The Approval mode where the user approves each write, shell command and outbound action.
+_Avoid_: Manual, Supervised
+
+**Auto**:
+The Approval mode where anything inside the Access level goes ahead without asking.
+_Avoid_: Autonomous, Bypass, YOLO
+
+### Automation
+
+**Automation**:
+A saved Task definition. Each time its Trigger fires, it starts a Run.
+_Avoid_: Routine, Workflow, Scheduled task, Job
+
+**Trigger**:
+What starts a Run of an Automation. It can be a schedule, a change in a watched Folder, a local webhook call, the user logging in or the machine waking, or a command from the terminal. Starting a Run by hand with "Run now" isn't a Trigger.
+_Avoid_: Cron, Hook, Event
+
+**Run**:
+A Task that an Automation's Trigger started, not the user.
+_Avoid_: Execution, Job, Instance
+
+**Home machine**:
+The one Machine where an Automation's Runs happen. Other Machines show the Automation and can ask its Home machine to run it now.
+_Avoid_: Owner, Host, Leader
+
+### Machines
+
+**Machine**:
+One computer running Concierge. A user's Machines are paired with each other and keep Projects, Automations and Task history in sync.
+_Avoid_: Device, Node, Peer, Host
+
+**Pairing**:
+The one-time step that makes two Machines trust each other and start syncing.
+_Avoid_: Linking, Registration, Login
+
+### Surfaces
+
+**Quick panel**:
+The prompt bar that drops in near the top of the screen when the user clicks the tray or menu-bar icon or presses the global hotkey. It grows to show the answer.
+_Avoid_: Popover, Launcher, Spotlight, HUD
+
+**Main window**:
+The full window with the Task sidebar. A Task popped out of the Quick panel moves here.
+_Avoid_: Full window, App window, Task window
