@@ -61,6 +61,11 @@ test:
     cargo nextest run --workspace --locked --no-tests=pass
     cargo test --workspace --locked --doc
 
+# Uses the real API on your account, so `check` and CI never run it.
+# Smoke-test concierge-claude against the installed, logged-in claude.
+test-live-claude:
+    CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p concierge-claude --locked --test live --no-capture
+
 # --- Swift (macOS only) -----------------------------------------------------
 
 # Swift formatting, SwiftLint, a build of the app and Periphery.

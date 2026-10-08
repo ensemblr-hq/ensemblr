@@ -1,0 +1,157 @@
+//! What a `claude` process is started with.
+
+use std::fmt;
+use std::path::PathBuf;
+
+use concierge_core::ClaudeSessionId;
+use uuid::Uuid;
+
+/// How a `claude` process starts, apart from which Claude Code session it
+/// holds.
+///
+/// All of it is fixed once the process runs, so a warm spare only fits a
+/// Task whose settings are equal to the ones it was started with
+/// ([`WarmSpare`](crate::WarmSpare) keys by them).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SpawnSettings {
+    /// The working directory: a Project's directory, a Scratch or the home
+    /// directory (ADR 0004, ADR 0006).
+    pub working_directory: PathBuf,
+    /// Text added after Claude Code's own system prompt, never in place of
+    /// it.
+    pub append_system_prompt: Option<String>,
+    /// A JSON object of extra Claude Code settings layered over the user's
+    /// own. Phase 6 fills it with the deny rules a Task's Access level needs.
+    pub settings: Option<String>,
+    /// Folders attached with `--add-dir`.
+    pub additional_directories: Vec<PathBuf>,
+    /// The permission mode to start in. `None` keeps the one the user's own
+    /// settings pick.
+    pub permission_mode: Option<PermissionMode>,
+    /// The model to use. `None` keeps the user's default.
+    pub model: Option<String>,
+}
+
+impl SpawnSettings {
+    /// Settings that run `claude` in `working_directory` and change nothing
+    /// else about the user's setup.
+    #[must_use]
+    pub fn new(working_directory: impl Into<PathBuf>) -> Self {
+        Self {
+            working_directory: working_directory.into(),
+            append_system_prompt: None,
+            settings: None,
+            additional_directories: Vec::new(),
+            permission_mode: None,
+            model: None,
+        }
+    }
+}
+
+/// Which Claude Code session a process holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SessionStart {
+    /// A new session under this id (`--session-id`), so the daemon knows the
+    /// id before Claude Code writes anything.
+    New(ClaudeSessionId),
+    /// An existing session to continue (`--resume`).
+    Resume(ClaudeSessionId),
+}
+
+impl SessionStart {
+    /// A new session under a freshly generated id.
+    #[must_use]
+    pub fn new_session() -> Self {
+        Self::New(ClaudeSessionId::from_uuid(Uuid::new_v4()))
+    }
+
+    /// The id of the session, new or resumed.
+    #[must_use]
+    pub const fn session_id(self) -> ClaudeSessionId {
+        match self {
+            Self::New(id) | Self::Resume(id) => id,
+        }
+    }
+}
+
+/// Claude Code's permission modes, which decide what a tool call may do
+/// without asking.
+///
+/// This is the CLI's own setting, not the Glossary's Approval mode; the
+/// daemon picks a permission mode for each Approval mode and Access level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PermissionMode {
+    /// Ask before anything the user's rules don't already allow.
+    Default,
+    /// Accept file edits without asking.
+    AcceptEdits,
+    /// Plan only; run no tools that change anything.
+    Plan,
+    /// Deny anything that isn't allowed up front instead of asking.
+    DontAsk,
+    /// Let Claude Code's classifier approve or deny instead of asking.
+    Auto,
+    /// Skip every permission check.
+    BypassPermissions,
+}
+
+impl PermissionMode {
+    /// The name the CLI uses on the command line and in the control
+    /// protocol. Checked against Claude Code 2.1.292, whose `--help` calls
+    /// `default` "manual" but whose stream still says `default`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::AcceptEdits => "acceptEdits",
+            Self::Plan => "plan",
+            Self::DontAsk => "dontAsk",
+            Self::Auto => "auto",
+            Self::BypassPermissions => "bypassPermissions",
+        }
+    }
+}
+
+impl fmt::Display for PermissionMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use concierge_core::ClaudeSessionId;
+    use uuid::Uuid;
+
+    use super::{SessionStart, SpawnSettings};
+
+    #[test]
+    fn new_settings_change_nothing_but_the_working_directory() {
+        let settings = SpawnSettings::new("/home/user");
+
+        assert_eq!(settings.working_directory.to_str(), Some("/home/user"));
+        assert_eq!(settings.append_system_prompt, None);
+        assert_eq!(settings.settings, None);
+        assert_eq!(settings.additional_directories, Vec::<PathBuf>::new());
+        assert_eq!(settings.permission_mode, None);
+        assert_eq!(settings.model, None);
+    }
+
+    #[test]
+    fn a_session_start_knows_its_session_id() {
+        let id = ClaudeSessionId::from_uuid(Uuid::from_u128(9));
+
+        assert_eq!(SessionStart::New(id).session_id(), id);
+        assert_eq!(SessionStart::Resume(id).session_id(), id);
+    }
+
+    #[test]
+    fn every_new_session_gets_its_own_id() {
+        assert_ne!(
+            SessionStart::new_session().session_id(),
+            SessionStart::new_session().session_id()
+        );
+    }
+}

@@ -18,12 +18,15 @@ All of it runs against the CLI the user already has installed and logged in.
   mode, answer a permission request, stop) with one implementation over the
   CLI. Nothing outside this crate sees stream-json.
 - Spawn `claude -p --input-format stream-json --output-format stream-json
-  --verbose --include-partial-messages --permission-prompts host`. Give each
-  new Task a UUID with `--session-id` so the daemon knows the Claude Code
-  session from the start, and continue one with `--resume <id>`. Add
-  `--append-system-prompt`, `--settings` for the Access level's rules
-  ([phase 6](phase-06-linux-sandbox.md)) and `--add-dir` for Folders
-  ([phase 5](phase-05-projects-folders-scratch.md)).
+  --verbose --include-partial-messages --permission-prompts host
+  --permission-prompt-tool stdio`. Without `--permission-prompt-tool stdio`,
+  Claude Code 2.1.292 denies a permission prompt itself instead of sending
+  it to the host. Give each new Task a UUID with `--session-id` so the
+  daemon knows the Claude Code session from the start, and continue one
+  with `--resume <id>`. Add `--append-system-prompt`, `--settings` for the
+  Access level's rules ([phase 6](phase-06-linux-sandbox.md)), `--add-dir`
+  for Folders ([phase 5](phase-05-projects-folders-scratch.md)), and
+  `--permission-mode` and `--model` when the daemon picks them.
 - Never pass `--bare`, `--safe-mode`, `--setting-sources` or
   `--strict-mcp-config`. Each one narrows what the user's own setup
   contributes. Add a test that fails if any of them shows up in a built

@@ -1,0 +1,153 @@
+//! What can go wrong driving `claude`.
+
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::permission::PermissionRequestId;
+
+/// Why a `claude` process couldn't be started.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The user isn't logged in to Claude Code. The UIs tell them to run
+    /// `claude /login`; Concierge never signs anyone in (ADR 0001).
+    #[error("Claude Code isn't logged in; run `claude /login`")]
+    NotLoggedIn,
+    /// The working directory is missing or isn't a directory.
+    #[error("can't run claude in {}", path.display())]
+    WorkingDirectory {
+        /// The directory.
+        path: PathBuf,
+        /// What was wrong with it.
+        #[source]
+        source: io::Error,
+    },
+    /// The program couldn't be run at all.
+    #[error("couldn't run {}", program.display())]
+    Spawn {
+        /// The program.
+        program: PathBuf,
+        /// Why it couldn't be run.
+        #[source]
+        source: io::Error,
+    },
+    /// The process exited before it finished starting, for example because
+    /// it didn't accept its command line.
+    #[error("claude exited while starting{}", exit_summary(*code, stderr))]
+    Exited {
+        /// Its exit code, or `None` if a signal ended it.
+        code: Option<i32>,
+        /// The end of what it wrote to stderr.
+        stderr: String,
+    },
+    /// The process started but didn't answer the protocol handshake.
+    #[error("claude didn't finish starting")]
+    Handshake(#[source] SessionError),
+}
+
+fn exit_summary(code: Option<i32>, stderr: &str) -> String {
+    let code = code.map_or_else(
+        || " after a signal".to_owned(),
+        |code| format!(" with code {code}"),
+    );
+    match stderr.trim().lines().last() {
+        Some(line) => format!("{code}: {line}"),
+        None => code,
+    }
+}
+
+/// Why a running session couldn't do what was asked.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionError {
+    /// The process has exited or closed its pipes.
+    #[error("the claude process has exited")]
+    Exited,
+    /// Claude Code turned a control request down.
+    #[error("claude turned the request down: {0}")]
+    Refused(String),
+    /// Claude Code didn't answer a control request in time.
+    #[error("claude didn't answer within {} seconds", .0.as_secs())]
+    Timeout(Duration),
+    /// No permission request with this id is waiting: it was answered
+    /// already, or Claude Code withdrew it.
+    #[error("no permission request {0} is waiting for an answer")]
+    UnknownPermissionRequest(PermissionRequestId),
+    /// Writing to the process failed.
+    #[error("couldn't write to claude")]
+    Write(#[source] io::Error),
+    /// Waiting for the process to exit failed.
+    #[error("couldn't wait for claude to exit")]
+    Wait(#[source] io::Error),
+}
+
+/// Why [`Cli::locate`](crate::Cli::locate) found no `claude`.
+#[derive(Debug, thiserror::Error)]
+pub enum LocateError {
+    /// No executable `claude` in any directory searched.
+    #[error("couldn't find claude in {} directories", searched.len())]
+    NotFound {
+        /// Every directory searched, in order.
+        searched: Vec<PathBuf>,
+    },
+}
+
+/// Why asking the CLI about itself (its version, its login) failed.
+#[derive(Debug, thiserror::Error)]
+pub enum CliError {
+    /// The program couldn't be run.
+    #[error("couldn't run {}", program.display())]
+    Run {
+        /// The program.
+        program: PathBuf,
+        /// Why it couldn't be run.
+        #[source]
+        source: io::Error,
+    },
+    /// The program didn't finish in time.
+    #[error("{} didn't answer within {} seconds", program.display(), after.as_secs())]
+    Timeout {
+        /// The program.
+        program: PathBuf,
+        /// How long it was given.
+        after: Duration,
+    },
+    /// The program printed something this crate can't read.
+    #[error("{} printed something unexpected: {output}", program.display())]
+    Unexpected {
+        /// The program.
+        program: PathBuf,
+        /// What it printed.
+        output: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StartError;
+
+    #[test]
+    fn an_early_exit_names_its_code_and_the_last_line_of_stderr() {
+        let error = StartError::Exited {
+            code: Some(1),
+            stderr: "warming up\nerror: unknown option '--frobnicate'\n".to_owned(),
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "claude exited while starting with code 1: error: unknown option '--frobnicate'"
+        );
+    }
+
+    #[test]
+    fn an_early_exit_by_signal_with_no_stderr_says_so() {
+        let error = StartError::Exited {
+            code: None,
+            stderr: String::new(),
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "claude exited while starting after a signal"
+        );
+    }
+}
