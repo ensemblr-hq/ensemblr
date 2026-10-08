@@ -112,6 +112,8 @@ pub(crate) struct AppState {
     following: Option<Task<()>>,
     checking: Option<Task<()>>,
     checking_version: Option<Task<()>>,
+    /// Asking the daemon whether a restart is already pending.
+    checking_restart: Option<Task<()>>,
     /// A request to restart the daemon, or its unit, is under way.
     restarting: Option<Task<()>>,
     checking_grants: Option<Task<()>>,
@@ -154,6 +156,7 @@ impl AppState {
             following: None,
             checking: None,
             checking_version: None,
+            checking_restart: None,
             restarting: None,
             checking_grants: None,
             loading_projects: None,

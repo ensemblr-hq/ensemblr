@@ -40,6 +40,41 @@ impl AppState {
         cx.notify();
     }
 
+    /// Asks the daemon whether a restart is already pending, so a UI that
+    /// connects while one waits shows it. It runs on every connect.
+    fn check_restart_status(&mut self, cx: &mut Context<'_, Self>) {
+        self.checking_restart = self.read(
+            "pending restart",
+            |client| async move { client.daemon_restart_status().await },
+            |this| this.checking_restart = None,
+            |this, status, cx| {
+                if let Some(status) = status {
+                    this.restart_status_checked(status, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Takes in whether the daemon has a restart pending: `Some` with how
+    /// many Tasks it waits for, zero when it is about to restart, or `None`.
+    /// A request this UI is still making wins over the answer.
+    pub(crate) fn restart_status_checked(
+        &mut self,
+        status: Option<u32>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.restart == Restart::Asking {
+            return;
+        }
+        self.restart = match status {
+            Some(0) => Restart::Restarting,
+            Some(_) => Restart::Waiting,
+            None => Restart::None,
+        };
+        cx.notify();
+    }
+
     /// Asks the daemon to restart: once no Task is working, or `now`, which
     /// stops them (they continue with the next message).
     pub(crate) fn restart_daemon(&mut self, now: bool, cx: &mut Context<'_, Self>) {
@@ -163,10 +198,11 @@ impl AppState {
     }
 
     /// Forgets a restart and the daemon's version, as a daemon that came
-    /// back may be another build.
+    /// back may be another build, then asks it about both.
     pub(super) fn daemon_changed(&mut self, cx: &mut Context<'_, Self>) {
         self.restart = Restart::None;
         self.check_daemon_version(cx);
+        self.check_restart_status(cx);
     }
 }
 
@@ -195,10 +231,13 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext};
     use tokio::runtime::Runtime;
 
+    use serde_json::json;
+
     use crate::model::skew::Restart;
     use crate::model::status::Remedy;
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed};
+    use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
     fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
         let runtime = runtime::start().unwrap();
@@ -344,6 +383,61 @@ mod tests {
         app.read_with(cx, |app, _| {
             assert_eq!(app.restart, Restart::None);
         });
+    }
+
+    #[gpui::test]
+    fn a_ui_that_connects_while_a_restart_waits_shows_it(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("restart_status") => json!({"ok": {"type": "restarting", "waiting": 2}}),
+            _ => refused("unsupported", "not in this test"),
+        });
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: vec![task(1, TaskStatus::Working), task(2, TaskStatus::Working)],
+                },
+                cx,
+            );
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| app.restart == Restart::Waiting)
+        });
+
+        assert_eq!(fake.requests("restart_status").len(), 1);
+        app.update(cx, |app, cx| {
+            app.daemon_version_checked("0.0.1".to_owned(), cx);
+        });
+        assert!(skew_titles(&app, cx).contains(&"Restarting once 2 Tasks finish…".to_owned()));
+    }
+
+    #[gpui::test]
+    fn the_daemons_restart_status_sets_what_the_ui_shows(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        for (status, shown) in [
+            (Some(3), Restart::Waiting),
+            (Some(0), Restart::Restarting),
+            (None, Restart::None),
+        ] {
+            app.update(cx, |app, cx| app.restart_status_checked(status, cx));
+            app.read_with(cx, |app, _| assert_eq!(app.restart, shown));
+        }
+    }
+
+    #[gpui::test]
+    fn a_restart_the_ui_is_asking_for_outranks_an_older_status(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| {
+            app.restart = Restart::Asking;
+            app.restart_status_checked(None, cx);
+        });
+
+        app.read_with(cx, |app, _| assert_eq!(app.restart, Restart::Asking));
     }
 
     #[gpui::test]
