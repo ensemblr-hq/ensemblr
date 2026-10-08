@@ -1,0 +1,376 @@
+//! What the AppImage installs, rendered from the files every other install
+//! uses: the daemon's unit template, the app's desktop entry and its icon.
+//! Nothing here touches the disk.
+
+/// In everything the AppImage writes. Uninstalling removes only files that
+/// carry it, and a start rewrites only those on its own.
+pub(super) const MARKER: &str = "Installed by the Concierge AppImage";
+
+/// The daemon's unit, the same template the Nix package and
+/// `just daemon-start` fill in.
+const UNIT_TEMPLATE: &str =
+    include_str!("../../../concierge-daemon/systemd/concierge-daemon.service");
+
+/// The app's desktop entry, shared with the Nix package. Its `Exec` lines
+/// name the program bare, so they can be pointed at the AppImage.
+const APP_ENTRY: &str =
+    include_str!("../../../../packaging/linux/com.theswisscheese.concierge.desktop");
+
+/// The daemon's hidden desktop entry, which the `GlobalShortcuts` portal looks
+/// its app id up in for the Computer use kill switch.
+const DAEMON_ENTRY: &str =
+    include_str!("../../../../packaging/linux/com.theswisscheese.concierge.daemon.desktop");
+
+/// The app's icon.
+const ICON: &str = include_str!("../../../../packaging/linux/com.theswisscheese.concierge.svg");
+
+/// The program the AppImage starts when it is run with no subcommand.
+const UI_PROGRAM: &str = "concierge-linux";
+
+/// The program the AppImage starts as `<AppImage> daemon`.
+const DAEMON_PROGRAM: &str = "concierge-daemon";
+
+/// What the template's `ExecStart` holds until it is filled in.
+const DAEMON_PLACEHOLDER: &str = "@daemon@";
+
+/// What the AppImage sets when it runs without FUSE. Whatever it installs
+/// starts it the same way.
+pub(super) const EXTRACT_AND_RUN: &str = "APPIMAGE_EXTRACT_AND_RUN";
+
+/// The AppImage the installed files start.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Target<'a> {
+    /// Its absolute path, with no control characters in it.
+    pub(super) path: &'a str,
+    /// The version it holds.
+    pub(super) version: &'a str,
+    /// It ran extracted, because the machine has no FUSE.
+    pub(super) extract_and_run: bool,
+}
+
+/// A desktop entry the AppImage installs and the file name it goes under.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Entry {
+    /// The file name in the applications directory.
+    pub(super) name: &'static str,
+    /// The entry as the Nix package ships it.
+    template: &'static str,
+}
+
+/// The desktop entries for `~/.local/share/applications`. Only the first,
+/// the app's, is also written to the autostart directory.
+pub(super) const ENTRIES: &[Entry] = &[
+    Entry {
+        name: "com.theswisscheese.concierge.desktop",
+        template: APP_ENTRY,
+    },
+    Entry {
+        name: "com.theswisscheese.concierge.daemon.desktop",
+        template: DAEMON_ENTRY,
+    },
+];
+
+/// The icon's file name in the hicolor theme's `scalable/apps`.
+pub(super) const ICON_NAME: &str = "com.theswisscheese.concierge.svg";
+
+/// The unit's file name in the systemd user directory.
+pub(super) const UNIT_NAME: &str = "concierge-daemon.service";
+
+/// A desktop entry's `Exec` names a program the AppImage doesn't start.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the desktop entry starts `{program}`, which the AppImage doesn't hold")]
+pub(crate) struct UnknownProgram {
+    /// The program.
+    program: String,
+}
+
+/// The daemon's unit, starting `<AppImage> daemon`.
+pub(super) fn unit(target: Target<'_>) -> String {
+    let exec = format!("{} daemon", systemd_quoted(target.path));
+    let mut body = without_leading_comments(UNIT_TEMPLATE).replace(DAEMON_PLACEHOLDER, &exec);
+    if target.extract_and_run {
+        body = body.replace(
+            "[Service]\n",
+            &format!("[Service]\nEnvironment={EXTRACT_AND_RUN}=1\n"),
+        );
+    }
+    format!("{}{body}", header("#", target.version))
+}
+
+/// A desktop entry for the applications menu, every `Exec` pointed at the
+/// AppImage.
+pub(super) fn application(entry: Entry, target: Target<'_>) -> Result<String, UnknownProgram> {
+    let mut out = header("#", target.version);
+    for line in entry.template.lines() {
+        out.push_str(&exec_line(line, target)?);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// The login autostart entry: the app's main entry without its actions,
+/// starting the app with `--hidden`.
+pub(super) fn autostart(entry: Entry, target: Target<'_>) -> Result<String, UnknownProgram> {
+    let mut out = header("#", target.version);
+    for line in entry
+        .template
+        .lines()
+        .take_while(|line| !line.starts_with("[Desktop Action "))
+        .filter(|line| !line.starts_with("Actions="))
+    {
+        let line = exec_line(line, target)?;
+        out.push_str(&line);
+        if line.starts_with("Exec=") {
+            out.push_str(" --hidden");
+        }
+        out.push('\n');
+    }
+    Ok(format!("{}\n", out.trim_end()))
+}
+
+/// The icon, with the marker in an XML comment after the declaration.
+pub(super) fn icon(version: &str) -> String {
+    let comment = format!("<!-- {MARKER} {version}. -->\n");
+    match ICON.split_once('\n') {
+        Some((first, rest)) if first.starts_with("<?xml") => format!("{first}\n{comment}{rest}"),
+        _ => format!("{comment}{ICON}"),
+    }
+}
+
+/// The comment the AppImage puts at the top of a file it writes.
+fn header(comment: &str, version: &str) -> String {
+    format!(
+        "{comment} {MARKER} {version}. Starting the AppImage keeps this file\n\
+         {comment} current; running it with --uninstall removes it.\n"
+    )
+}
+
+/// The template without the comment block that explains it to developers.
+fn without_leading_comments(template: &str) -> String {
+    let body: Vec<&str> = template
+        .lines()
+        .skip_while(|line| line.starts_with('#') || line.trim().is_empty())
+        .collect();
+    format!("{}\n", body.join("\n"))
+}
+
+/// `line` with its `Exec` pointed at the AppImage; any other line as it is.
+fn exec_line(line: &str, target: Target<'_>) -> Result<String, UnknownProgram> {
+    let Some(command) = line.strip_prefix("Exec=") else {
+        return Ok(line.to_owned());
+    };
+    let (program, arguments) = command
+        .split_once(' ')
+        .map_or((command, None), |(program, rest)| (program, Some(rest)));
+    let subcommand = match program {
+        UI_PROGRAM => "",
+        DAEMON_PROGRAM => " daemon",
+        other => {
+            return Err(UnknownProgram {
+                program: other.to_owned(),
+            });
+        }
+    };
+    let prefix = if target.extract_and_run {
+        format!("env {EXTRACT_AND_RUN}=1 ")
+    } else {
+        String::new()
+    };
+    let arguments = arguments.map_or_else(String::new, |rest| format!(" {rest}"));
+    Ok(format!(
+        "Exec={prefix}{}{subcommand}{arguments}",
+        desktop_quoted(target.path)
+    ))
+}
+
+/// `path` as one word of a unit's `ExecStart`: quoted, with systemd's
+/// specifiers and variable references escaped.
+fn systemd_quoted(path: &str) -> String {
+    let mut out = String::from('"');
+    for character in path.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '%' => out.push_str("%%"),
+            '$' => out.push_str("$$"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// `path` as one argument of a desktop entry's `Exec`. The specification
+/// quotes first, then escapes the result as a string value, so a backslash
+/// in the path ends up as four.
+fn desktop_quoted(path: &str) -> String {
+    let mut out = String::from('"');
+    for character in path.chars() {
+        match character {
+            '"' | '`' | '$' => {
+                out.push_str("\\\\");
+                out.push(character);
+            }
+            '\\' => out.push_str("\\\\\\\\"),
+            '%' => out.push_str("%%"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ENTRIES, MARKER, Target, UnknownProgram, application, autostart, icon, unit};
+
+    const PLAIN: Target<'static> = Target {
+        path: "/home/me/Apps/Concierge-1.2.3-x86_64.AppImage",
+        version: "1.2.3",
+        extract_and_run: false,
+    };
+
+    fn exec_lines(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter(|line| line.starts_with("Exec"))
+            .collect()
+    }
+
+    #[test]
+    fn the_unit_starts_the_appimage_as_the_daemon() {
+        let unit = unit(PLAIN);
+
+        assert!(unit.starts_with(&format!("# {MARKER} 1.2.3.")));
+        assert!(
+            unit.contains("\nExecStart=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" daemon\n")
+        );
+        assert!(unit.contains("\nKillMode=mixed\n"));
+        assert!(unit.contains("\nWantedBy=default.target\n"));
+        assert!(!unit.contains("@daemon@"));
+        assert!(!unit.contains("just daemon-start"));
+    }
+
+    #[test]
+    fn the_unit_escapes_what_systemd_would_expand() {
+        let unit = unit(Target {
+            path: "/home/me/My Apps/100% \"$HOME\"\\x.AppImage",
+            ..PLAIN
+        });
+
+        assert!(
+            unit.contains(
+                "ExecStart=\"/home/me/My Apps/100%% \\\"$$HOME\\\"\\\\x.AppImage\" daemon\n"
+            ),
+            "{unit}"
+        );
+    }
+
+    #[test]
+    fn a_unit_for_an_appimage_without_fuse_runs_it_extracted() {
+        let unit = unit(Target {
+            extract_and_run: true,
+            ..PLAIN
+        });
+
+        assert!(unit.contains("[Service]\nEnvironment=APPIMAGE_EXTRACT_AND_RUN=1\n"));
+    }
+
+    #[test]
+    fn the_application_entry_points_every_exec_at_the_appimage() {
+        let entry = application(ENTRIES[0], PLAIN).unwrap();
+
+        assert_eq!(
+            exec_lines(&entry),
+            [
+                "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\"",
+                "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --quick-panel",
+            ]
+        );
+        assert!(entry.contains("\nActions=quick-panel;\n"));
+        assert!(entry.contains(MARKER));
+    }
+
+    #[test]
+    fn the_autostart_entry_starts_the_app_hidden_and_has_no_actions() {
+        let entry = autostart(ENTRIES[0], PLAIN).unwrap();
+
+        assert_eq!(
+            exec_lines(&entry),
+            ["Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --hidden"]
+        );
+        assert!(!entry.contains("Actions="));
+        assert!(!entry.contains("[Desktop Action"));
+        assert!(entry.ends_with("StartupWMClass=com.theswisscheese.concierge\n"));
+    }
+
+    #[test]
+    fn desktop_entries_quote_and_escape_the_path_as_the_specification_says() {
+        let entry = autostart(
+            ENTRIES[0],
+            Target {
+                path: "/a b/50% `$x`\\y.AppImage",
+                ..PLAIN
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            exec_lines(&entry),
+            ["Exec=\"/a b/50%% \\\\`\\\\$x\\\\`\\\\\\\\y.AppImage\" --hidden"]
+        );
+    }
+
+    #[test]
+    fn desktop_entries_for_an_appimage_without_fuse_run_it_extracted() {
+        let entry = autostart(
+            ENTRIES[0],
+            Target {
+                extract_and_run: true,
+                ..PLAIN
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            exec_lines(&entry),
+            [
+                "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 \"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --hidden"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_daemons_entry_starts_the_appimage_as_the_daemon() {
+        let entry = application(ENTRIES[1], PLAIN).unwrap();
+
+        assert_eq!(
+            exec_lines(&entry),
+            ["Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" daemon"]
+        );
+        assert!(entry.contains("\nNoDisplay=true\n"));
+    }
+
+    #[test]
+    fn an_entry_starting_a_program_the_appimage_lacks_is_refused() {
+        let entry = super::Entry {
+            name: "x.desktop",
+            template: "[Desktop Entry]\nExec=firefox %u\n",
+        };
+
+        assert_eq!(
+            application(entry, PLAIN),
+            Err(UnknownProgram {
+                program: "firefox".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn the_icon_carries_the_marker_and_stays_an_xml_document() {
+        let icon = icon("1.2.3");
+
+        assert!(icon.starts_with("<?xml"));
+        assert!(icon.lines().nth(1).unwrap().contains(MARKER));
+        assert!(icon.contains("<svg"));
+    }
+}

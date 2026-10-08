@@ -80,6 +80,25 @@ package:
 app:
     {{ if os() == "macos" { "just mac-app" } else { "cargo run -p concierge-linux" } }}
 
+# Runs outside the dev shell, on Ubuntu 24.04 only: the release workflow runs
+# it (ADR 0024). Anywhere else, use `just appimage-docker`.
+# Build the AppImage into target/appimage/.
+[linux]
+appimage:
+    packaging/appimage/build.sh
+
+# Crates and the Rust toolchain stay in two Docker volumes between runs, and
+# what the build writes is handed back to you.
+# Build the AppImage in an ubuntu:24.04 container, as the release does.
+[linux]
+appimage-docker:
+    docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
+        --volume concierge-appimage-cargo:/root/.cargo \
+        --volume concierge-appimage-rustup:/root/.rustup \
+        --env OWNER="$(id -u):$(id -g)" ubuntu:24.04 \
+        bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
+
 # Needs a GPU, so `check` and CI never run it.
 # Render the Main window's states (Automation list, editor and Run history
 # included) and the Quick panel, light and dark, to target/ui-snapshots/.

@@ -1,0 +1,76 @@
+# Builds the AppImage and publishes it to GitHub Releases when a version tag
+# is pushed. The one workflow that compiles: CI never does (ADR 0019), and a
+# release builds outside Nix, on Ubuntu 24.04 with rustup (ADR 0024).
+#
+# To release: bump `version` in Cargo.toml, merge, run `just signoff` on that
+# commit, then tag it `v<version>` and push the tag.
+#
+# Actions are pinned to commit SHAs; the comment after each names its tag.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  appimage:
+    name: AppImage (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      # gh release create.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag names the workspace version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(packaging/appimage/version.sh)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG, but Cargo.toml's version is $version."
+            exit 1
+          fi
+
+      # A release build of GPUI doesn't fit next to the runner's preinstalled
+      # toolchains (ADR 0019 has the history).
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - name: Install build dependencies
+        run: packaging/appimage/build-deps.sh
+
+      # Ubuntu's own just (1.21) can't read the justfile; this is the dev
+      # shell's version.
+      - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just@1.58.0
+
+      - name: Build the AppImage
+        run: just appimage
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        working-directory: target/appimage
+        run: |
+          sha256sum Concierge-*.AppImage > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Concierge ${TAG#v}" --generate-notes \
+            Concierge-*.AppImage SHA256SUMS

@@ -15,6 +15,8 @@
 //! - `command`, `control`, `hotkey` and `launch`: what the tray, the global
 //!   hotkey and a second launch ask the running UI to do, and how they
 //!   reach it.
+//! - `install`: the AppImage installing itself: the daemon's unit and the
+//!   login autostart entry.
 //! - `latency`: the log the Quick panel's latency budget is measured from.
 //! - `test_bus` (tests only): a private session bus for the D-Bus tests.
 //!
@@ -29,6 +31,8 @@ mod command;
 mod control;
 #[cfg(target_os = "linux")]
 mod hotkey;
+#[cfg(target_os = "linux")]
+mod install;
 #[cfg(target_os = "linux")]
 mod latency;
 #[cfg(target_os = "linux")]

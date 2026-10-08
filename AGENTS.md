@@ -20,7 +20,9 @@ Read before designing anything:
 
 Everything runs inside the Nix dev shell: `nix develop`, or `direnv allow`
 once. Don't install tools with Homebrew, rustup or cargo install; add them to
-`nix/devshell.nix` so every machine gets the same version.
+`nix/devshell.nix` so every machine gets the same version. The AppImage is the
+one exception: it builds on Ubuntu 24.04 with rustup (ADR 0024), so a new
+native dependency also goes in `packaging/appimage/build-deps.sh`.
 
 - The Rust toolchain is pinned in `rust-toolchain.toml`; the shell reads it.
   Bump `rust-version` in `Cargo.toml` with it.
@@ -50,6 +52,8 @@ matter:
 | `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, cargo-deny. The only recipe CI runs. |
 | `just flake-check` | `nix flake check --no-build`: evaluates every flake output and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
+| `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. The release workflow runs it. |
+| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container, as the release does. |
 | `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
@@ -79,6 +83,12 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `just check`, and in `just ci` too if it compiles nothing; never give CI its
 own list of steps.
 
+Releases are the one exception (ADR 0024). Pushing a `v<version>` tag runs
+`.github/workflows/release.yml`, which builds the AppImage with
+`just appimage` on Ubuntu 24.04 and publishes it to GitHub Releases with
+`SHA256SUMS`. Run `just signoff` on the commit before tagging it. Nothing
+else compiles on GitHub.
+
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
 
@@ -94,6 +104,7 @@ crates/
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
   concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018)
+  concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)
@@ -106,7 +117,8 @@ macos/
   Concierge/               app target: the App and its scenes, nothing else
   Packages/ConciergeKit/   local Swift package; all other Swift code lives here
 nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
-packaging/linux/           desktop entry and icon the Linux packages install
+packaging/linux/           desktop entries and icon the Linux packages install
+packaging/appimage/        the AppImage's AppRun and build scripts (ADR 0024)
 docs/adr/                  architecture decision records
 docs/plan/                 implementation phases, mirrored in Linear
 ```

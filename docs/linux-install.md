@@ -89,4 +89,32 @@ The daemon and `concierge` run as they are. The app draws with Vulkan, and a Nix
 
 ## AppImage
 
-The AppImage isn't released yet. It will come with phase 11's release workflow, and this section will say how to install it.
+The AppImage is for x86_64 distributions with glibc 2.39 or newer: Ubuntu 24.04, Fedora 40 and later, and their peers. It holds the app, the daemon, the terminal client and the helpers the daemon starts. It leaves the Vulkan loader and the GPU drivers to the distribution.
+
+### Install
+
+1. Download `Concierge-<version>-x86_64.AppImage` and `SHA256SUMS` from the repository's GitHub Releases, and check the download with `sha256sum --check --ignore-missing SHA256SUMS`.
+2. Move it where it will stay, for example `~/Applications`, and make it executable with `chmod +x`. The installation points at this path, so moving the file later breaks the daemon until you start the new path once.
+3. Start it. The first start installs:
+   - the daemon's systemd user unit, `~/.config/systemd/user/concierge-daemon.service`, then enables and starts it;
+   - a login autostart entry, `~/.config/autostart/com.theswisscheese.concierge.desktop`, which starts the app with its window hidden;
+   - desktop entries in `~/.local/share/applications` and the icon in `~/.local/share/icons`.
+
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` move those directories when they are set.
+
+Every start checks those files and rewrites them when the AppImage has moved or is a different version. It doesn't restart a daemon that is already running, because that would stop its Tasks; the new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. If something else already installed Concierge's unit or desktop entries, such as home-manager or `just daemon-start`, the AppImage leaves them alone.
+
+To install from a terminal, or to replace an installation made another way, run `./Concierge-<version>-x86_64.AppImage --install`. To undo it, run the AppImage with `--uninstall`. That stops and disables the daemon and removes only the files the AppImage wrote. Your Tasks and settings stay in `~/.local/share/concierge` and `~/.config/concierge`.
+
+The AppImage also runs the daemon and the terminal client: `Concierge-<version>-x86_64.AppImage daemon` is what the unit starts, and `Concierge-<version>-x86_64.AppImage cli chat "hello"` is `concierge chat "hello"`.
+
+### What the distribution has to provide
+
+- **FUSE.** The AppImage mounts itself with `fusermount3`, from the `fuse3` package, which Ubuntu 24.04 and Fedora install by default. Without FUSE, for example in a container, run it with `APPIMAGE_EXTRACT_AND_RUN=1` in the environment. It then unpacks into `/tmp` on every start, and the unit and autostart entry it installs keep the variable.
+- **Vulkan.** The app draws with Vulkan, so it needs the distribution's Vulkan loader (`libvulkan1` on Ubuntu, `vulkan-loader` on Fedora) and a Vulkan driver for the GPU.
+- **The X11 and Wayland client libraries**: `libxcb`, `libX11` and `libwayland-client`, which every graphical desktop installs. The AppImage doesn't bundle them.
+- **PipeWire.** Computer use takes screenshots through PipeWire and uses the distribution's `libpipewire-0.3`, which the AppImage doesn't bundle. Every desktop with the ScreenCast portal has it; on a machine without it, install `libpipewire-0.3-0t64` (Ubuntu) or `pipewire-libs` (Fedora).
+- **bubblewrap**, for Tasks below Full access: `bwrap` on the login shell's `PATH` or in `/usr/bin` (`bubblewrap` on Ubuntu and Fedora). Ubuntu 24.04 also needs unprivileged user namespaces allowed for it; see ADR 0016.
+- **Claude Code.** `claude` on your login shell's `PATH`, logged in with `claude /login`.
+
+Follow the daemon with `journalctl --user -u concierge-daemon -f`.

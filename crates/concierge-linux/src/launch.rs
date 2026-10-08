@@ -2,6 +2,7 @@
 //! has to exit fast.
 
 use crate::control::Action;
+use crate::install::Request;
 
 /// The flag the login autostart passes: start with no window open.
 const HIDDEN: &str = "--hidden";
@@ -9,15 +10,26 @@ const HIDDEN: &str = "--hidden";
 /// The flag a compositor key binding runs: open or close the Quick panel.
 const QUICK_PANEL: &str = "--quick-panel";
 
+/// The flag that installs the AppImage: the daemon's unit and the login
+/// autostart entry.
+const INSTALL: &str = "--install";
+
+/// The flag that removes what `--install` wrote.
+const UNINSTALL: &str = "--uninstall";
+
 /// What `--help` prints.
 const USAGE: &str = "\
-Usage: concierge-linux [--hidden] [--quick-panel] [--version]
+Usage: concierge-linux [--hidden] [--quick-panel] [--install | --uninstall] [--version]
 
 Starts Concierge, or brings the one already running forward.
 
   --hidden       Start with no window open, as at login.
   --quick-panel  Open the Quick panel, or close it if it is open. Bind this
                  to a key on desktops without the GlobalShortcuts portal.
+  --install      From the AppImage: start the daemon at login and the app
+                 with the session, then exit. A start does this by itself
+                 unless Concierge is installed another way.
+  --uninstall    Stop the daemon and remove what --install wrote, then exit.
   --help         Print this and exit.
   --version      Print the version and exit.";
 
@@ -53,6 +65,9 @@ pub(crate) struct Launch {
     /// `--help` or `--version`: print and exit. `--help` wins when both
     /// are given.
     pub(crate) print: Option<Print>,
+    /// `--install` or `--uninstall`: change the installation and exit. The
+    /// last one given wins; `--help` and `--version` win over both.
+    pub(crate) request: Option<Request>,
     /// Arguments nobody asked for, logged and otherwise ignored, so a
     /// desktop file passing `%U` doesn't stop the app from starting.
     pub(crate) unknown: Vec<String>,
@@ -66,6 +81,8 @@ impl Launch {
             match argument.as_str() {
                 HIDDEN => launch.hidden = true,
                 QUICK_PANEL => launch.quick_panel = true,
+                INSTALL => launch.request = Some(Request::Install),
+                UNINSTALL => launch.request = Some(Request::Uninstall),
                 "--help" | "-h" => launch.print = Some(Print::Usage),
                 "--version" | "-V" => {
                     launch.print.get_or_insert(Print::Version);
@@ -99,6 +116,7 @@ impl Launch {
 mod tests {
     use super::{Launch, Print};
     use crate::control::Action;
+    use crate::install::Request;
 
     fn parse(arguments: &[&str]) -> Launch {
         Launch::parse(arguments.iter().map(|argument| (*argument).to_owned()))
@@ -157,5 +175,16 @@ mod tests {
     fn help_wins_over_version_in_either_order() {
         assert_eq!(parse(&["--version", "--help"]).print, Some(Print::Usage));
         assert_eq!(parse(&["--help", "--version"]).print, Some(Print::Usage));
+    }
+
+    #[test]
+    fn install_and_uninstall_are_asked_for_and_the_last_one_wins() {
+        assert_eq!(parse(&[]).request, None);
+        assert_eq!(parse(&["--install"]).request, Some(Request::Install));
+        assert_eq!(parse(&["--uninstall"]).request, Some(Request::Uninstall));
+        assert_eq!(
+            parse(&["--uninstall", "--install"]).request,
+            Some(Request::Install)
+        );
     }
 }
