@@ -7,7 +7,13 @@ use serde_json::Value;
 const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];
 
 /// Words in an MCP tool's name that say it deletes something.
-const DELETING_WORDS: [&str; 5] = ["delete", "destroy", "purge", "erase", "wipe"];
+const DELETING_WORDS: [&str; 9] = [
+    "delete", "destroy", "purge", "erase", "wipe", "remove", "drop", "unlink", "truncate",
+];
+
+/// Characters that end a word of a shell command, besides whitespace.
+/// Braces and commas split a brace list such as `{rm,ls}` into its words.
+const WORD_BREAKS: &str = ";|&()<>`{},";
 
 /// The action a call of `kind` is, for a Task at `level`.
 ///
@@ -30,6 +36,10 @@ pub(crate) fn action(kind: ActionKind, level: AccessLevel) -> Action {
 /// action, so Ask mode asks about it. A shell command or an MCP tool that
 /// looks like it deletes something counts as a permanent delete, which
 /// every Approval mode asks about; a false alarm only costs a question.
+///
+/// Reading a command this way is a guess, not a limit. A command that
+/// deletes through an interpreter, such as `python -c` or `perl -e`, isn't
+/// caught; phase 6's sandbox is what really bounds a Task.
 pub(crate) fn kind_of(tool: &str, input: &Value) -> ActionKind {
     match tool {
         // Reading files and the web, planning and delegating change nothing
@@ -53,23 +63,37 @@ pub(crate) fn kind_of(tool: &str, input: &Value) -> ActionKind {
 }
 
 /// Whether a shell command looks like it deletes files: it runs a deleting
-/// program anywhere, `find` with `-delete`, or `git clean`.
+/// program anywhere, `find` with `-delete`, `git clean`, or `rsync` with a
+/// `--delete` option.
 fn deletes(command: &str) -> bool {
-    let words: Vec<&str> = command
-        .split(|character: char| character.is_whitespace() || ";|&()<>`".contains(character))
-        .map(|word| word.trim_matches(|character| character == '"' || character == '\''))
+    let words: Vec<String> = command
+        .split(|character: char| character.is_whitespace() || WORD_BREAKS.contains(character))
+        .map(unquote)
         .filter(|word| !word.is_empty())
         .collect();
+    let runs = |name: &str| words.iter().any(|word| program(word) == name);
     if words.iter().any(|word| DELETERS.contains(&program(word))) {
         return true;
     }
-    if words.iter().any(|word| program(word) == "find") && words.contains(&"-delete") {
+    if runs("find") && words.iter().any(|word| word == "-delete") {
+        return true;
+    }
+    if runs("rsync") && words.iter().any(|word| word.starts_with("--delete")) {
         return true;
     }
     words
         .iter()
         .skip_while(|word| program(word) != "git")
-        .any(|word| *word == "clean")
+        .any(|word| word == "clean")
+}
+
+/// A word as the shell reads it, roughly: without the backslashes and
+/// quotes that hide a program's name, so `\rm`, `r''m` and `"r"m` read as
+/// `rm`.
+fn unquote(word: &str) -> String {
+    word.chars()
+        .filter(|character| !matches!(character, '\\' | '\'' | '"'))
+        .collect()
 }
 
 /// The program a word names, without its directory.
@@ -128,6 +152,12 @@ mod tests {
             "git clean -fdx",
             "git -C repo clean -n",
             "ls\nwipe disk",
+            "\\rm file",
+            "r''m file",
+            "\"r\"m file",
+            "{rm,-rf,/tmp/x}",
+            "rsync -a --delete src/ dst/",
+            "rsync -a --delete-after src/ dst/",
         ] {
             assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
         }
@@ -141,6 +171,9 @@ mod tests {
             "find . -name '*.rs'",
             "git status",
             "./cleanup.sh",
+            "rsync -a src/ dst/",
+            "echo --delete",
+            "echo {a,b}",
         ] {
             assert_eq!(bash(command), ActionKind::ShellCommand, "{command}");
         }
@@ -154,6 +187,10 @@ mod tests {
             "mcp__mail__purge",
             "mcp__disk__erase",
             "mcp__notes__wipe_all",
+            "mcp__github__remove_label",
+            "mcp__db__drop_table",
+            "mcp__fs__unlink",
+            "mcp__db__TruncateTable",
         ] {
             assert_eq!(
                 kind_of(tool, &Value::Null),

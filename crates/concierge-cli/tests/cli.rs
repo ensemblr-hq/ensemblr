@@ -69,6 +69,9 @@ impl Harness {
             ("FAKE_CLAUDE_SCENARIO", path("scenario")),
             ("FAKE_CLAUDE_ARGS", path("arguments")),
             ("FAKE_CLAUDE_STDIN", path("stdin")),
+            // The daemon passes --replay-user-messages and counts turns by
+            // the replays, as the real claude sends them.
+            ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
         ] {
             writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
         }

@@ -6,7 +6,9 @@ use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome,
 };
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
+use tokio::time::timeout;
 
+use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::task::{approval, record};
 
@@ -28,6 +30,14 @@ impl Actor {
                 "A message can't be empty.",
             ));
         }
+        // A `claude` that ended and nothing noticed yet fails the turn it
+        // was on now, before this message starts the next one. What it
+        // said before it ended reaches history first.
+        if let Slot::Running(session) = &mut self.session
+            && session.has_exited()
+        {
+            self.drain_exited().await;
+        }
         let task = self.task.id();
         let mut events: Vec<Event> = vec![
             TaskActivity::Message {
@@ -44,13 +54,6 @@ impl Actor {
         }
         self.record(events).await?;
 
-        // A `claude` that ended and nothing noticed yet fails the turn it
-        // was on now, before this message starts the next one.
-        if let Slot::Running(session) = &mut self.session
-            && session.has_exited()
-        {
-            self.exited().await;
-        }
         if matches!(self.session, Slot::Running(_)) {
             self.write_message(&text).await;
         } else {
@@ -70,7 +73,18 @@ impl Actor {
         match &mut self.session {
             Slot::Running(session) => {
                 self.turn.interrupting = true;
-                if let Err(error) = session.interrupt().await {
+                // The interrupt stays on its way to Claude, so the turn
+                // that ends next still counts as interrupted.
+                let Ok(interrupted) = timeout(WIND_DOWN, session.interrupt()).await else {
+                    return Err(Failure::new(
+                        FailureKind::Internal,
+                        format!(
+                            "Claude didn't acknowledge the interrupt within {} seconds.",
+                            WIND_DOWN.as_secs()
+                        ),
+                    ));
+                };
+                if let Err(error) = interrupted {
                     self.turn.interrupting = false;
                     return Err(Failure::new(
                         FailureKind::Internal,

@@ -30,6 +30,15 @@ impl Actor {
                     self.partial.clear();
                 }
             }
+            // The send recorded the user's message already; its replay
+            // only says Claude took it, with everything written before it.
+            ClaudeEvent::User(message)
+                if message.is_replay() && message.parent_tool_use_id.is_none() =>
+            {
+                self.turn.waiting = 0;
+                self.turn.started = true;
+                self.settle_status();
+            }
             ClaudeEvent::User(message) if message.parent_tool_use_id.is_none() => {
                 let activities = record::user_activities(task, &message);
                 self.record_activities(activities).await;
@@ -73,8 +82,9 @@ impl Actor {
         }
     }
 
-    /// A turn ended. Claude answers each message with one result, except
-    /// that an interrupted turn ends whatever it had queued too.
+    /// A turn ended. The Task stays at work if messages wait for Claude to
+    /// take them, except that an interrupted turn ends whatever it had
+    /// queued too.
     pub(super) fn on_result(&mut self, result: &TurnResult) {
         let interrupted = self.turn.interrupting;
         let outcome = if interrupted {
@@ -88,11 +98,9 @@ impl Actor {
         };
         self.turn.started = false;
         self.turn.interrupting = false;
-        self.turn.unanswered = if interrupted && result.is_error {
-            0
-        } else {
-            self.turn.unanswered.saturating_sub(1)
-        };
+        if interrupted && result.is_error {
+            self.turn.waiting = 0;
+        }
         // A request still waiting belongs to the turn that just ended.
         self.withdraw_prompts();
         self.finish_turn(outcome);

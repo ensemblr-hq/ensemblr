@@ -12,11 +12,16 @@ CLI accepted.
 | `resume.jsonl` | stdout of the same session resumed with `--resume` and asked which file it wrote. |
 | `not-logged-in.jsonl` | stdout of a session run with an empty `HOME`, so with no login. |
 
-The sessions ran with the flags `src/command.rs` builds: `-p --input-format
-stream-json --output-format stream-json --verbose --include-partial-messages
---permission-prompts host --permission-prompt-tool stdio`, plus
-`--session-id` or `--resume`, and `--permission-mode default` so that every
-Write asked first.
+The sessions ran with the flags `src/command.rs` built at the time: `-p
+--input-format stream-json --output-format stream-json --verbose
+--include-partial-messages --permission-prompts host
+--permission-prompt-tool stdio`, plus `--session-id` or `--resume`, and
+`--permission-mode default` so that every Write asked first.
+
+The recordings predate `--replay-user-messages`, so they hold no replayed
+user messages. With that flag, Claude Code echoes each message it takes from
+stdin as a `user` line with `"isReplay": true`, right after the turn's
+`init`. Messages merged into one turn come back as one replay.
 
 ## Edits made after recording
 

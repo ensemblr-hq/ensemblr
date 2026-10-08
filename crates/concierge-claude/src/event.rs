@@ -203,6 +203,17 @@ pub struct UserMessage {
     pub extra: Map<String, Value>,
 }
 
+impl UserMessage {
+    /// Whether this echoes a message Claude took from stdin, which
+    /// `--replay-user-messages` asks for, rather than one Claude Code added
+    /// itself, such as a tool result. Messages merged into one turn come
+    /// back as one replay.
+    #[must_use]
+    pub fn is_replay(&self) -> bool {
+        self.extra.get("isReplay") == Some(&Value::Bool(true))
+    }
+}
+
 /// A piece of an assistant message still being written.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct PartialMessage {

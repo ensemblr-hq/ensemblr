@@ -17,7 +17,7 @@ use crate::task::record;
 
 /// How long a turn gets to take an interrupt, and then to end, before its
 /// `claude` is stopped anyway.
-const WIND_DOWN: Duration = Duration::from_secs(5);
+pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
 
 impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
@@ -102,13 +102,14 @@ impl Actor {
         self.set_status(TaskStatus::Failed { message });
     }
 
-    /// Writes a message to the running `claude`. It counts as owed an
-    /// answer even if the write fails: the exit that follows fails it.
+    /// Writes a message to the running `claude`. It counts as waiting for
+    /// Claude to take it even if the write fails: the exit that follows
+    /// fails it.
     pub(super) async fn write_message(&mut self, text: &str) {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
-        self.turn.unanswered = self.turn.unanswered.saturating_add(1);
+        self.turn.waiting = self.turn.waiting.saturating_add(1);
         match session.send_user_message(text).await {
             Ok(()) => self.resume = true,
             // The process is gone; its exit arrives as the end of its
@@ -141,6 +142,26 @@ impl Actor {
         }
         self.turn = Turn::default();
         self.set_status(TaskStatus::Failed { message });
+    }
+
+    /// `claude` ended and its events haven't all been read: they're read
+    /// now, for at most [`WIND_DOWN`], then the exit fails the Task.
+    pub(super) async fn drain_exited(&mut self) {
+        let deadline = Instant::now() + WIND_DOWN;
+        loop {
+            let Slot::Running(session) = &mut self.session else {
+                return;
+            };
+            match timeout_at(deadline, session.next_event()).await {
+                Ok(Some(event)) => self.on_event(event).await,
+                Ok(None) => break,
+                Err(_) => {
+                    tracing::info!(task = %self.task.id(), "claude's last events didn't end in time");
+                    break;
+                }
+            }
+        }
+        self.exited().await;
     }
 
     /// Stops `claude` because the Task was archived or the daemon stops.

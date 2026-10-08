@@ -464,6 +464,41 @@ fn a_user_message_written_as_a_string_reads_as_one_text_block() {
 }
 
 #[test]
+fn only_a_user_message_marked_is_replay_reads_as_a_replay() {
+    let user = |extra: Value| {
+        let mut line = json!({
+            "type": "user",
+            "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]},
+            "parent_tool_use_id": null,
+            "session_id": "s-1",
+        });
+        if let (Some(line), Value::Object(extra)) = (line.as_object_mut(), extra) {
+            line.extend(extra);
+        }
+        let Event::User(user) = parse_event(&line) else {
+            panic!("not a user message");
+        };
+        user
+    };
+
+    assert!(user(json!({"isReplay": true, "uuid": "u-1"})).is_replay());
+    assert!(!user(json!({"isReplay": false})).is_replay());
+    assert!(!user(json!({"isReplay": "true"})).is_replay());
+    assert!(!user(json!({})).is_replay());
+}
+
+#[test]
+fn no_recorded_tool_result_reads_as_a_replay() {
+    for fixture in [SESSION, RESUME] {
+        for event in events(fixture) {
+            if let Event::User(user) = event {
+                assert!(!user.is_replay(), "{user:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn an_unsupported_control_request_goes_to_the_session_to_turn_down() {
     let line = json!({
         "type": "control_request",

@@ -101,10 +101,16 @@ pub(crate) fn prompt(request: &PermissionRequest) -> PermissionPrompt {
         tool: request.tool_name.clone(),
         display_name: request.display_name.clone(),
         description: request.description.as_deref().map(sanitize),
-        input: request.input.to_string(),
+        input: prompt_input(&request.input),
         reason: request.decision_reason.as_deref().map(sanitize),
         blocked_path: request.blocked_path.clone(),
     }
+}
+
+/// A permission request's input as clients see it: its JSON, cut at
+/// [`FIELD_LIMIT`] bytes like an entry's text.
+fn prompt_input(input: &Value) -> String {
+    capped(&input.to_string())
 }
 
 /// One line on what a permission request wants, for a notification.
@@ -356,7 +362,7 @@ mod tests {
 
     use super::{
         FIELD_LIMIT, assistant_activities, capped, cursor_token, entry, page, parse_cursor,
-        sanitize, title_from, tool_output, user_activities,
+        prompt_input, sanitize, title_from, tool_output, user_activities,
     };
 
     fn machine() -> MachineId {
@@ -527,6 +533,19 @@ mod tests {
         assert!(long.starts_with(kept));
         assert_eq!(note, format!("[… {} more bytes]", long.len() - kept.len()));
         assert_eq!(capped("short"), "short");
+    }
+
+    #[test]
+    fn a_permission_prompts_input_is_cut_to_the_limit() {
+        let input = json!({"file_path": "/home/user/big.txt", "content": "x".repeat(FIELD_LIMIT)});
+
+        let shown = prompt_input(&input);
+
+        let (kept, note) = shown.rsplit_once('\n').unwrap();
+        assert!(kept.len() <= FIELD_LIMIT);
+        assert!(input.to_string().starts_with(kept));
+        assert!(note.starts_with("[… "), "{note}");
+        assert_eq!(prompt_input(&json!({"a": 1})), r#"{"a":1}"#);
     }
 
     #[test]

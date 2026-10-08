@@ -22,13 +22,30 @@ const TELLING_FIELDS: [&str; 6] = ["command", "file_path", "path", "url", "patte
 pub(crate) fn visible(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     for character in text.chars() {
-        if character.is_control() && character != '\n' && character != '\t' {
+        if is_hidden(character) {
             shown.extend(character.escape_unicode());
         } else {
             shown.push(character);
         }
     }
     shown
+}
+
+/// Whether `character` could move the cursor, repaint the terminal or
+/// change how the text around it reads: a control character other than a
+/// newline or a tab, or an invisible formatting character such as a bidi
+/// override, which can make a command look like something else.
+fn is_hidden(character: char) -> bool {
+    (character.is_control() && character != '\n' && character != '\t')
+        || matches!(
+            character,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
 }
 
 /// An error and its sources, one after the other. The daemon's messages
@@ -163,10 +180,12 @@ pub(crate) fn prompt(prompt: &PermissionPrompt) -> String {
 /// A tool's input as indented JSON. JSON escapes control characters in
 /// strings; input that isn't JSON is made [`visible`] instead.
 fn pretty_input(input: &str) -> String {
-    serde_json::from_str::<Value>(input)
+    // serde_json escapes only C0 controls, so the result is made visible
+    // too.
+    let pretty = serde_json::from_str::<Value>(input)
         .ok()
-        .and_then(|value| serde_json::to_string_pretty(&value).ok())
-        .unwrap_or_else(|| visible(input))
+        .and_then(|value| serde_json::to_string_pretty(&value).ok());
+    visible(pretty.as_deref().unwrap_or(input))
 }
 
 /// `text` with every line after the first indented by `width` spaces.
@@ -200,6 +219,21 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode};
 
     use super::{ago, prompt, task_table, tool_call, tool_result, user_message, visible};
+
+    #[test]
+    fn bidi_overrides_and_eight_bit_controls_are_shown_not_obeyed() {
+        let shown = visible("ls \u{202E}txt.exe\u{9b}2J\u{200B}");
+
+        assert_eq!(shown, "ls \\u{202e}txt.exe\\u{9b}2J\\u{200b}");
+    }
+
+    #[test]
+    fn a_prompts_json_input_is_made_visible_too() {
+        let shown = prompt(&bash_prompt(r#"{"command":"ls \u0080 \u202e"}"#));
+
+        assert!(shown.contains("\\u{80}"), "{shown}");
+        assert!(shown.contains("\\u{202e}"), "{shown}");
+    }
 
     fn bash_prompt(input: &str) -> PermissionPrompt {
         PermissionPrompt {

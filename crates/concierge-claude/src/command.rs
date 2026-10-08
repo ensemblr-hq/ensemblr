@@ -11,12 +11,17 @@ use std::ffi::{OsStr, OsString};
 use crate::settings::{SessionStart, SpawnSettings};
 
 /// Flags every process gets: print mode with stream-json both ways, partial
-/// messages, and permission prompts sent to us over the control protocol.
+/// messages, replayed user messages, and permission prompts sent to us over
+/// the control protocol.
 ///
 /// `--permission-prompts host` alone is not enough: Claude Code 2.1.292
 /// denies the prompt itself unless `--permission-prompt-tool stdio` names
 /// stdio as the host, which is also what the TypeScript Agent SDK passes.
-const FIXED_ARGUMENTS: [&str; 11] = [
+///
+/// `--replay-user-messages` echoes each message Claude takes from stdin, so
+/// a caller learns when it took one: messages written while a turn runs
+/// are merged into one turn, answered by one result.
+const FIXED_ARGUMENTS: [&str; 12] = [
     "-p",
     "--input-format",
     "stream-json",
@@ -24,6 +29,7 @@ const FIXED_ARGUMENTS: [&str; 11] = [
     "stream-json",
     "--verbose",
     "--include-partial-messages",
+    "--replay-user-messages",
     "--permission-prompts",
     "host",
     "--permission-prompt-tool",
@@ -164,6 +170,7 @@ mod tests {
                 "stream-json",
                 "--verbose",
                 "--include-partial-messages",
+                "--replay-user-messages",
                 "--permission-prompts",
                 "host",
                 "--permission-prompt-tool",
@@ -190,7 +197,7 @@ mod tests {
         let built = arguments(&everything_set(), SessionStart::New(session()));
 
         assert_eq!(
-            strings(&built)[12..],
+            strings(&built)[13..],
             [
                 "--permission-mode=acceptEdits",
                 "--model=opus",

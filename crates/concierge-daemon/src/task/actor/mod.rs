@@ -80,21 +80,27 @@ enum Signal {
     Event(Option<ClaudeEvent>),
 }
 
-/// The turns Claude owes answers for.
+/// The turn Claude is on, and the messages it hasn't taken yet.
+///
+/// Claude merges messages written while a turn runs into its next turn and
+/// answers them with one result, so results can't be counted against
+/// messages. Instead `claude` replays what it takes from stdin, and a
+/// replay acknowledges every message written before it.
 #[derive(Debug, Default)]
 struct Turn {
-    /// Messages written to `claude` that no result has answered yet.
-    unanswered: u32,
-    /// A turn's `Init` arrived and its result hasn't yet.
+    /// Messages written to `claude` that no replay has acknowledged yet.
+    waiting: u32,
+    /// Claude took a message, by its turn's `Init` or a replay, and the
+    /// turn's result hasn't arrived yet.
     started: bool,
     /// A client interrupted it, so its end is an interruption.
     interrupting: bool,
 }
 
 impl Turn {
-    /// Whether Claude is working on a turn, or has one to start.
+    /// Whether Claude is working on a turn, or has messages to start one.
     const fn is_running(&self) -> bool {
-        self.unanswered > 0 || self.started
+        self.waiting > 0 || self.started
     }
 }
 

@@ -10,6 +10,7 @@ use concierge_client::{
     PermissionPrompt, TaskEvent, TaskState, TaskStatus, TaskSubscription, TurnOutcome, Update,
 };
 use concierge_core::ApprovalMode;
+use rustix::termios::QueueSelector;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
 use crate::{CliError, out, render};
@@ -258,6 +259,7 @@ impl<'a> Follow<'a> {
             return;
         };
         self.end_line();
+        discard_typed_ahead();
         eprint!("\n{}\n{QUESTION}", render::prompt(&prompt));
         self.asking = Some(prompt.request);
     }
@@ -336,5 +338,14 @@ async fn next_line(terminal: &mut Option<Lines<BufReader<Stdin>>>) -> io::Result
     match terminal {
         Some(lines) => lines.next_line().await,
         None => std::future::pending().await,
+    }
+}
+
+/// Throws away what the user typed before the question appeared, so a `y`
+/// meant for something else can't answer it.
+fn discard_typed_ahead() {
+    if let Err(error) = rustix::termios::tcflush(io::stdin(), QueueSelector::IFlush) {
+        // Not fatal: the explicit y/n answer still guards the prompt.
+        eprintln!("(couldn't clear typed-ahead input: {error})");
     }
 }

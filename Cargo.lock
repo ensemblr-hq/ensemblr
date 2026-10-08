@@ -105,6 +105,7 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "concierge-daemon",
+ "rustix",
  "serde_json",
  "tempfile",
  "thiserror",
