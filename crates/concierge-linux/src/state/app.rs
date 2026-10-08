@@ -1,6 +1,8 @@
 //! [`AppState`]: the connection to the daemon, the Task list, the Projects
-//! and which Task is open, shared by every window.
+//! the Automations and which Task or Automation is open, shared by every
+//! window.
 
+mod automations;
 mod projects;
 
 use std::future::Future;
@@ -10,11 +12,13 @@ use std::time::Duration;
 use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_core::{ApprovalMode, AutomationId, ProjectId, TaskId};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::model::automations::AutomationList;
 use crate::model::projects::ProjectList;
+use crate::model::selection::Selection;
 use crate::model::status::{Connection, Hotkey, Notice, Tray, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
@@ -69,7 +73,8 @@ pub(crate) struct AppState {
     hotkey_notice_hidden: bool,
     tasks: TaskList,
     projects: ProjectList,
-    selected: Option<TaskId>,
+    automations: AutomationList,
+    selection: Option<Selection>,
     /// A request the user made that failed, until the next one.
     error: Option<String>,
     /// A Task is being created.
@@ -85,6 +90,11 @@ pub(crate) struct AppState {
     following: Option<Task<()>>,
     checking: Option<Task<()>>,
     loading_projects: Option<Task<()>>,
+    loading_automations: Option<Task<()>>,
+    loading_runs: Option<Task<()>>,
+    /// The Task list changed while the Runs were being read, so they are
+    /// read again once that read is in.
+    runs_stale: bool,
 }
 
 impl AppState {
@@ -101,7 +111,8 @@ impl AppState {
             hotkey_notice_hidden: false,
             tasks: TaskList::default(),
             projects: ProjectList::default(),
-            selected: None,
+            automations: AutomationList::default(),
+            selection: None,
             error: None,
             creating: false,
             creating_detached: false,
@@ -110,6 +121,9 @@ impl AppState {
             following: None,
             checking: None,
             loading_projects: None,
+            loading_automations: None,
+            loading_runs: None,
+            runs_stale: false,
         }
     }
 
@@ -144,6 +158,7 @@ impl AppState {
                 self.tasks.reset(tasks);
                 self.check_claude(cx);
                 self.load_projects(cx);
+                self.load_automations(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
                 // The Task list reports Tasks only: a Project made somewhere
@@ -153,6 +168,8 @@ impl AppState {
                 if unknown {
                     self.load_projects(cx);
                 }
+                // A Run is a Task, so a Run starting or ending shows up here.
+                self.refresh_open_runs(cx);
             }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
@@ -164,6 +181,7 @@ impl AppState {
                 // The daemon may have restarted with another `claude`.
                 self.check_claude(cx);
                 self.load_projects(cx);
+                self.load_automations(cx);
             }
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
@@ -354,8 +372,27 @@ impl AppState {
 
     /// Opens `task` in the Main window, or nothing.
     pub(crate) fn select(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
-        if self.selected != task {
-            self.selected = task;
+        self.set_selection(task.map(Selection::Task), cx);
+    }
+
+    /// Opens `automation`'s editor and Run history in the Main window.
+    pub(crate) fn select_automation(
+        &mut self,
+        automation: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.set_selection(Some(Selection::Automation(automation)), cx);
+        self.load_runs(automation, cx);
+    }
+
+    /// Opens the editor for an Automation that isn't saved yet.
+    pub(crate) fn start_new_automation(&mut self, cx: &mut Context<'_, Self>) {
+        self.set_selection(Some(Selection::NewAutomation), cx);
+    }
+
+    fn set_selection(&mut self, selection: Option<Selection>, cx: &mut Context<'_, Self>) {
+        if self.selection != selection {
+            self.selection = selection;
             cx.notify();
         }
     }
@@ -410,8 +447,21 @@ impl AppState {
         &self.projects
     }
 
+    /// The open Task, if what's open is a Task.
     pub(crate) const fn selected(&self) -> Option<TaskId> {
-        self.selected
+        match self.selection {
+            Some(Selection::Task(task)) => Some(task),
+            Some(Selection::Automation(_) | Selection::NewAutomation) | None => None,
+        }
+    }
+
+    /// What the content pane shows.
+    pub(crate) const fn selection(&self) -> Option<Selection> {
+        self.selection
+    }
+
+    pub(crate) const fn automations(&self) -> &AutomationList {
+        &self.automations
     }
 
     pub(crate) fn error(&self) -> Option<&str> {

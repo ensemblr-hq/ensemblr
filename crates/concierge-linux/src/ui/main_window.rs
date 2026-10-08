@@ -1,11 +1,13 @@
-//! The Main window: its own title bar, the notices, the Task sidebar with
-//! search, and the open Task.
+//! The Main window: its own title bar, the notices, the sidebar with search,
+//! and the open Task or Automation.
 
+mod automations;
 mod projects;
 
 use std::time::Duration;
 
 use concierge_client::{SearchHit, TaskInfo, TaskStatus};
+use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -25,10 +27,13 @@ use gpui_component::{
 
 use crate::model::projects::sidebar;
 use crate::model::search::snippet;
+use crate::model::selection::Selection;
 use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
 use crate::state::app::AppState;
+use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
+use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, brand_mark, heading, muted};
 use crate::ui::task_view::TaskView;
 use projects::{Naming, start_menu};
@@ -62,6 +67,8 @@ enum Search {
 pub(crate) struct MainWindow {
     app: Entity<AppState>,
     task: Option<Entity<TaskView>>,
+    /// The Automation open in the window, and what opened it.
+    automation: Option<(Selection, Entity<AutomationView>)>,
     search: Entity<InputState>,
     results: Search,
     searching: Option<Task<()>>,
@@ -86,11 +93,14 @@ impl MainWindow {
                     this.search(cx);
                 }
             }),
-            // The daemon doesn't tell the UI about Projects, so another
+            // The daemon doesn't tell the UI about Projects or Automations, so another
             // client's changes show up when the user comes back to this window.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
-                    this.app.update(cx, AppState::load_projects);
+                    this.app.update(cx, |app, cx| {
+                        app.load_projects(cx);
+                        app.load_automations(cx);
+                    });
                 }
             }),
             // Light or dark follows the desktop, and changes with it.
@@ -102,6 +112,7 @@ impl MainWindow {
         let mut this = Self {
             app,
             task: None,
+            automation: None,
             search,
             results: Search::Idle,
             searching: None,
@@ -118,9 +129,64 @@ impl MainWindow {
         self.task.as_ref()
     }
 
-    /// Opens the Task the app has selected, unless it is already open.
+    /// The Automation view open in the window, if any.
+    #[cfg(test)]
+    pub(crate) fn automation_view(&self) -> Option<&Entity<AutomationView>> {
+        self.automation.as_ref().map(|(_, view)| view)
+    }
+
+    /// Opens the Task or Automation the app has selected, unless it is
+    /// already open.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let selected = self.app.read(cx).selected();
+        let selection = self.app.read(cx).selection();
+        match selection {
+            Some(Selection::Automation(_) | Selection::NewAutomation) => {
+                self.task = None;
+                self.open_automation(selection, window, cx);
+            }
+            Some(Selection::Task(_)) | None => {
+                self.automation = None;
+                self.open_task(self.app.read(cx).selected(), window, cx);
+            }
+        }
+    }
+
+    /// Opens the editor for `selection`, a saved Automation or a new one.
+    fn open_automation(
+        &mut self,
+        selection: Option<Selection>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(selection) = selection else {
+            return;
+        };
+        if self
+            .automation
+            .as_ref()
+            .is_some_and(|(open, _)| *open == selection)
+        {
+            cx.notify();
+            return;
+        }
+        let id = match selection {
+            Selection::Automation(id) => Some(id),
+            Selection::NewAutomation | Selection::Task(_) => None,
+        };
+        let app = self.app.clone();
+        let model = cx.new(|cx| AutomationModel::new(app.clone(), id, cx));
+        let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
+        self.automation = Some((selection, view));
+        cx.notify();
+    }
+
+    /// Opens the Task `selected`, unless it is already open.
+    fn open_task(
+        &mut self,
+        selected: Option<TaskId>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let open = self
             .task
             .as_ref()
@@ -181,6 +247,21 @@ impl MainWindow {
             .and_then(|task| task.project)
             .and_then(|id| self.app.read(cx).projects().get(id))
             .map(|project| project.name.clone());
+        let automation = self.automation.as_ref().map(|(_, view)| {
+            let draft = view
+                .read(cx)
+                .model()
+                .read(cx)
+                .draft()
+                .name
+                .trim()
+                .to_owned();
+            if draft.is_empty() {
+                "New Automation".to_owned()
+            } else {
+                draft
+            }
+        });
         TitleBar::new().child(
             h_flex()
                 .gap_2()
@@ -192,6 +273,14 @@ impl MainWindow {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Concierge"),
                 )
+                .children(automation.map(|name| {
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("/")
+                        .child(name)
+                }))
                 .children(title.map(|task| {
                     h_flex()
                         .gap_2()
@@ -296,12 +385,7 @@ impl MainWindow {
                 },
                 cx,
             ))
-            .child(section(
-                "Automations",
-                None,
-                vec![placeholder(IconName::Calendar, "No Automations yet", cx)],
-                cx,
-            ))
+            .child(self.automations_section(cx))
     }
 
     /// A Task's row; `nested` when it sits under a Project.
@@ -491,12 +575,19 @@ impl Render for MainWindow {
             .text_color(cx.theme().foreground)
             .child(self.title_bar(cx))
             .child(self.notices(cx))
-            .child(h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
-                div().flex_1().h_full().min_w_0().child(match &self.task {
-                    Some(task) => task.clone().into_any_element(),
-                    None => self.welcome(cx).into_any_element(),
-                }),
-            ))
+            .child(
+                h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .min_w_0()
+                        .child(match (&self.automation, &self.task) {
+                            (Some((_, automation)), _) => automation.clone().into_any_element(),
+                            (None, Some(task)) => task.clone().into_any_element(),
+                            (None, None) => self.welcome(cx).into_any_element(),
+                        }),
+                ),
+            )
     }
 }
 

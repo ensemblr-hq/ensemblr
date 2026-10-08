@@ -1,13 +1,16 @@
 //! Small pieces the views share: the brand mark, headings, muted text, the
-//! icon for each tool and a path's file name.
+//! icon for each tool and Trigger, a path's file name and the time now.
 
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
     App, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, div,
     hsla,
 };
 use gpui_component::{ActiveTheme as _, IconName, h_flex};
+
+use crate::model::automations::TriggerKind;
 
 /// Concierge's accent: the warm orange of the tray icon.
 pub(crate) fn brand() -> Hsla {
@@ -66,4 +69,25 @@ pub(crate) fn file_name(path: &Path) -> String {
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+/// The icon an Automation shows for what starts its Runs.
+pub(crate) const fn trigger_icon(kind: TriggerKind) -> IconName {
+    match kind {
+        TriggerKind::Schedule => IconName::Calendar,
+        TriggerKind::WatchedFolder => IconName::FolderOpen,
+        TriggerKind::LocalWebhook => IconName::Globe,
+        TriggerKind::LoginOrWake => IconName::Sun,
+        TriggerKind::TerminalCommand => IconName::SquareTerminal,
+    }
+}
+
+/// The time now, in milliseconds since the Unix epoch, as the daemon counts
+/// it.
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }

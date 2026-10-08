@@ -1,6 +1,6 @@
-//! Renders the Main window and the Quick panel in their main states to PNG
-//! files, offscreen on
-//! the GPU, for a person to look at. Ignored by default because it needs a
+//! Renders the Main window (with its Automation list, editor and Run
+//! history) and the Quick panel in their main states to PNG files, offscreen
+//! on the GPU, for a person to look at. Ignored by default because it needs a
 //! GPU; `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
 
 use std::fs;
@@ -9,10 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, ClientError, Entry, EntryId, EntryKind, PermissionPrompt, ProjectInfo, TaskInfo,
-    TaskListEvent, TaskState, TaskStatus, Update,
+    Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
+    PermissionPrompt, ProjectInfo, RunCause, RunInfo, RunOutcome, TaskInfo, TaskListEvent,
+    TaskState, TaskStatus, TriggerSpec, Update, WebhookInfo,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
+};
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -20,6 +23,7 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
+use crate::ui::parts::now_ms;
 use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -33,6 +37,163 @@ enum Scene {
     Task,
     /// The daemon isn't running.
     NoDaemon,
+    /// A schedule Automation open in the editor, with its Run history.
+    AutomationSchedule,
+    /// A webhook Automation open in the editor, with its URL and secret.
+    AutomationWebhook,
+}
+
+impl Scene {
+    /// How tall the window is. The editor scenes are taller so the Run
+    /// history shows under the form.
+    const fn height(self) -> f32 {
+        match self {
+            Self::AutomationSchedule | Self::AutomationWebhook => 1240.,
+            Self::Welcome | Self::Task | Self::NoDaemon => 820.,
+        }
+    }
+}
+
+fn automation_id(n: u8) -> AutomationId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
+        .parse()
+        .unwrap()
+}
+
+fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
+    AutomationInfo {
+        id: automation_id(n),
+        spec: AutomationSpec {
+            name: name.to_owned(),
+            prompt: "Go through the new files and write a one-page summary of what changed. \
+                     Flag anything that looks unusual."
+                .to_owned(),
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger,
+        },
+        home_machine: MACHINE.parse::<MachineId>().unwrap(),
+        armed: true,
+        problem: None,
+        next_run: None,
+        last_run: None,
+        webhook: None,
+    }
+}
+
+const HOUR: u64 = 60 * 60 * 1000;
+
+fn automations() -> Vec<AutomationInfo> {
+    let now = now_ms();
+    let mut receipts = automation(
+        1,
+        "Weekly receipts",
+        TriggerSpec::Schedule {
+            cron: "0 9 * * MON".to_owned(),
+        },
+    );
+    receipts.spec.project = Some(project_id(1));
+    receipts.spec.folders = vec!["/home/me/Documents/Receipts".into()];
+    receipts.spec.prompt =
+        "Sort the new receipts into one summary I can send to my accountant.".to_owned();
+    receipts.next_run = Some(now + 51 * HOUR);
+    receipts.last_run = Some(now - 5 * 60 * 1000);
+    let mut inbox = automation(
+        2,
+        "Inbox watcher",
+        TriggerSpec::WatchedFolder {
+            path: "/home/me/Downloads/Inbox".into(),
+        },
+    );
+    inbox.last_run = Some(now - 26 * HOUR);
+    let mut digest = automation(3, "Standup digest", TriggerSpec::LocalWebhook);
+    digest.webhook = Some(WebhookInfo {
+        url: "http://127.0.0.1:47831/hooks/0190f0e2-6c1e-7b1a-9f00-000000000203".to_owned(),
+        secret: "k3Rm0vQ9c2YtXb7LwHnE5sZaPdFuJ8gA".to_owned(),
+    });
+    digest.last_run = Some(now - 3 * HOUR);
+    let mut brief = automation(4, "Morning brief", TriggerSpec::LoginOrWake);
+    brief.armed = false;
+    brief.problem = Some("Concierge can't see wake-ups: logind isn't answering.".to_owned());
+    let backup = automation(5, "Backup check", TriggerSpec::TerminalCommand);
+    vec![receipts, inbox, digest, brief, backup]
+}
+
+fn run(
+    n: u8,
+    automation: u8,
+    task: u8,
+    ago: u64,
+    cause: RunCause,
+    outcome: Option<RunOutcome>,
+) -> RunInfo {
+    RunInfo {
+        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000003{n:02}")
+            .parse()
+            .unwrap(),
+        automation: automation_id(automation),
+        task: task_id(task),
+        cause,
+        started: now_ms() - ago,
+        title: None,
+        status: TaskStatus::Idle,
+        outcome,
+    }
+}
+
+fn runs(automation: u8) -> Vec<RunInfo> {
+    match automation {
+        1 => vec![
+            run(1, 1, 2, 5 * 60 * 1000, RunCause::Schedule, None),
+            run(
+                2,
+                1,
+                3,
+                7 * 24 * HOUR,
+                RunCause::Schedule,
+                Some(RunOutcome::Completed),
+            ),
+            run(
+                3,
+                1,
+                4,
+                8 * 24 * HOUR,
+                RunCause::RunNow,
+                Some(RunOutcome::Failed),
+            ),
+            run(
+                4,
+                1,
+                6,
+                14 * 24 * HOUR,
+                RunCause::Schedule,
+                Some(RunOutcome::Interrupted),
+            ),
+            run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
+        ],
+        3 => vec![
+            run(
+                6,
+                3,
+                3,
+                3 * HOUR,
+                RunCause::LocalWebhook,
+                Some(RunOutcome::Completed),
+            ),
+            run(
+                7,
+                3,
+                4,
+                27 * HOUR,
+                RunCause::LocalWebhook,
+                Some(RunOutcome::Completed),
+            ),
+        ],
+        _ => Vec::new(),
+    }
 }
 
 fn task_id(n: u8) -> TaskId {
@@ -211,18 +372,29 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 }),
                 cx,
             ),
-            Scene::Welcome | Scene::Task => {
+            Scene::Welcome | Scene::Task | Scene::AutomationSchedule | Scene::AutomationWebhook => {
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
                 app.projects_loaded(projects(), cx);
-                if matches!(scene, Scene::Task) {
-                    app.select(Some(task_id(1)), cx);
+                app.automations_loaded(automations(), cx);
+                match scene {
+                    Scene::Task => app.select(Some(task_id(1)), cx),
+                    Scene::AutomationSchedule | Scene::AutomationWebhook => {
+                        let open = if matches!(scene, Scene::AutomationSchedule) {
+                            1
+                        } else {
+                            3
+                        };
+                        app.runs_loaded(automation_id(open), runs(open), cx);
+                        app.select_automation(automation_id(open), cx);
+                    }
+                    Scene::Welcome | Scene::NoDaemon => {}
                 }
             }
         });
     });
     let mut main = None;
     let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
+        .open_window(size(px(1280.), px(scene.height())), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -390,6 +562,8 @@ fn render_the_main_window() {
         (Scene::Welcome, "welcome"),
         (Scene::Task, "task"),
         (Scene::NoDaemon, "no-daemon"),
+        (Scene::AutomationSchedule, "automation-schedule"),
+        (Scene::AutomationWebhook, "automation-webhook"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
