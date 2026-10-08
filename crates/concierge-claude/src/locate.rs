@@ -462,8 +462,19 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()));
-        assert!(value_of(&environment, "HOME").is_some());
+        // Names only: values can be secrets, even in CI.
+        let names: Vec<_> = environment
+            .iter()
+            .map(|(name, _)| name.to_string_lossy())
+            .collect();
+        assert!(
+            value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()),
+            "no PATH among {names:?}"
+        );
+        assert!(
+            value_of(&environment, "HOME").is_some(),
+            "no HOME among {names:?}"
+        );
     }
 
     #[tokio::test]
