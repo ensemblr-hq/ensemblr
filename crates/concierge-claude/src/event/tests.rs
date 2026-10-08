@@ -29,7 +29,7 @@ fn events(fixture: &str) -> Vec<Event> {
     incoming(fixture)
         .into_iter()
         .filter_map(|incoming| match incoming {
-            Incoming::Event(event) => Some(event),
+            Incoming::Event(event) => Some(*event),
             _ => None,
         })
         .collect()
@@ -37,7 +37,7 @@ fn events(fixture: &str) -> Vec<Event> {
 
 fn parse_event(value: &Value) -> Event {
     match parse_line(&value.to_string()).unwrap() {
-        Incoming::Event(event) => event,
+        Incoming::Event(event) => *event,
         other => panic!("not an event: {other:?}"),
     }
 }
@@ -48,7 +48,7 @@ fn kind(incoming: &Incoming) -> String {
     let event = match incoming {
         Incoming::ControlResponse(_) => return "control_response".to_owned(),
         Incoming::ControlRequest(request) => return format!("control_request:{}", request.subtype),
-        Incoming::Event(event) => event,
+        Incoming::Event(event) => &**event,
     };
     match event {
         Event::Init(_) => "init".to_owned(),
@@ -565,8 +565,7 @@ fn a_permission_request_whose_optional_text_changed_type_still_reads() {
         },
     });
 
-    let Incoming::Event(Event::PermissionRequest(request)) = parse_line(&line.to_string()).unwrap()
-    else {
+    let Event::PermissionRequest(request) = parse_event(&line) else {
         panic!("not a permission request");
     };
     assert_eq!(request.display_name, None);

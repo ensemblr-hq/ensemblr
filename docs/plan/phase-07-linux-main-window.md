@@ -4,7 +4,7 @@
 - Milestone: M2 Linux app
 - Depends on: [phase 4](phase-04-daemon-protocol-client.md). Can run
   alongside phases 5 and 6.
-- ADRs: 0002, 0003, 0005
+- ADRs: 0002, 0003, 0005, 0015
 - Crate: `concierge-linux`
 
 ## Goal
@@ -15,9 +15,12 @@ through `concierge-client`.
 
 ## Work
 
-- Pin `gpui` and `gpui-component` to one Zed commit and add the Zed repository
-  to `allow-git` in `deny.toml`. `concierge-linux` keeps a stub `main` on
-  macOS so the workspace builds there.
+- Pin `gpui` and `gpui-component` to one Zed commit. They come from GPUI
+  Kit's `gpui-pre` snapshots on crates.io, not Zed git (ADR 0015), so
+  `allow-git` stays empty. `concierge-linux` keeps a stub `main` on macOS so
+  the workspace builds there.
+- The Main window draws its own title bar and follows the desktop's light or
+  dark appearance.
 - A tray icon over StatusNotifierItem, for example with the `ksni` crate.
   GNOME needs the AppIndicator extension, so say that in the UI when the tray
   can't register.
@@ -33,6 +36,24 @@ through `concierge-client`.
 - No behaviour in the UI. If the SwiftUI app would need the same logic, it
   belongs in the daemon.
 - View-model tests with GPUI's test context.
+
+## Waiting on other phases
+
+Phase 7 started before phases 5 and 6. Phase 5 landed while it was being
+built, so Projects, New Project, New Cowork task, Folders (chosen through the
+file chooser portal) and Instructions are wired to its requests. What the
+daemon can't do yet stays visible but disabled:
+
+- Changing the Access level needs the sandbox from
+  [phase 6](phase-06-linux-sandbox.md). Until then the picker shows Full
+  access, the only level the daemon runs.
+- Automations in the sidebar come with [phase 9](phase-09-automations.md).
+- The daemon has no Project list subscription, so a Project created
+  elsewhere, by the CLI say, shows up in the Main window only once one of
+  its Tasks changes or the UI reconnects.
+
+The daemon gained two requests for this phase: `Search` over the store, and
+`CheckClaude`, which says whether `claude` is installed and logged in.
 
 ## Done when
 

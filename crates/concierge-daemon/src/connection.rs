@@ -429,6 +429,12 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::Outputs { task } => Response::Outputs {
             outputs: registry.outputs(task).await?,
         },
+        Request::Search { query, limit } => Response::SearchResults {
+            hits: registry.search(query, limit).await?,
+        },
+        Request::CheckClaude => Response::Claude {
+            status: registry.check_claude().await,
+        },
         project => return answer_project(&registry, project).await,
     })
 }
