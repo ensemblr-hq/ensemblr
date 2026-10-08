@@ -3,4 +3,5 @@
 //! `concierge-client`. They decide nothing the daemon should (ADR 0002).
 
 pub(crate) mod app;
+pub(crate) mod folder_chooser;
 pub(crate) mod task;

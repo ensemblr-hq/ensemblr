@@ -39,18 +39,18 @@ through `concierge-client`.
 
 ## Waiting on other phases
 
-Phase 7 started before phases 5 and 6, so the daemon could not yet do
-everything the Main window offers. The first pull request ships the parts the
-daemon supports and leaves the rest visible but disabled:
+Phase 7 started before phases 5 and 6. Phase 5 landed while it was being
+built, so Projects, New Project, New Cowork task, Folders (chosen through the
+file chooser portal) and Instructions are wired to its requests. What the
+daemon can't do yet stays visible but disabled:
 
-- Projects in the sidebar, New Project, New Cowork task, attaching a Folder
-  through the file chooser portal, and opening Instructions in the editor
-  need the Project and Folder requests from
-  [phase 5](phase-05-projects-folders-scratch.md).
 - Changing the Access level needs the sandbox from
   [phase 6](phase-06-linux-sandbox.md). Until then the picker shows Full
   access, the only level the daemon runs.
 - Automations in the sidebar come with [phase 9](phase-09-automations.md).
+- The daemon has no Project list subscription, so a Project created
+  elsewhere, by the CLI say, shows up in the Main window only once one of
+  its Tasks changes or the UI reconnects.
 
 The daemon gained two requests for this phase: `Search` over the store, and
 `CheckClaude`, which says whether `claude` is installed and logged in.

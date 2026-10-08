@@ -1,18 +1,24 @@
-//! [`AppState`]: the connection to the daemon, the Task list and which Task
-//! is open, shared by every window.
+//! [`AppState`]: the connection to the daemon, the Task list, the Projects
+//! and which Task is open, shared by every window.
 
+mod projects;
+
+use std::future::Future;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::model::projects::ProjectList;
 use crate::model::status::{Connection, Notice, Tray, notices};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
+use crate::state::folder_chooser::choose_folder;
 
 /// How the UI introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"));
@@ -20,9 +26,15 @@ const CLIENT_NAME: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"))
 /// How long the UI waits before trying an unreachable daemon again.
 const RETRY: Duration = Duration::from_secs(2);
 
-/// What a new Chat starts with. Ask, so nothing is written without the
+/// What a new Task starts with. Ask, so nothing is written without the
 /// user seeing it first.
-const NEW_CHAT_APPROVAL_MODE: ApprovalMode = ApprovalMode::Ask;
+const NEW_TASK_APPROVAL_MODE: ApprovalMode = ApprovalMode::Ask;
+
+/// What a request says when there is no daemon to send it to.
+pub(crate) const NOT_CONNECTED: &str = "Concierge isn't connected to its daemon.";
+
+/// What starting a Task says when another is already being started.
+const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
 
 /// What following the Task list reports.
 #[derive(Debug)]
@@ -49,15 +61,20 @@ pub(crate) struct AppState {
     claude: Option<ClaudeStatus>,
     tray: Tray,
     tasks: TaskList,
+    projects: ProjectList,
     selected: Option<TaskId>,
     /// A request the user made that failed, until the next one.
     error: Option<String>,
+    /// A Task is being created.
     creating: bool,
+    /// The Folder chooser is open for a new Cowork task.
+    choosing: bool,
     /// How many times the daemon has answered, counting every reconnect. A
     /// Task view that gave up follows its Task again when this moves.
     generation: u64,
     following: Option<Task<()>>,
     checking: Option<Task<()>>,
+    loading_projects: Option<Task<()>>,
 }
 
 impl AppState {
@@ -71,12 +88,15 @@ impl AppState {
             claude: None,
             tray: Tray::Starting,
             tasks: TaskList::default(),
+            projects: ProjectList::default(),
             selected: None,
             error: None,
             creating: false,
+            choosing: false,
             generation: 0,
             following: None,
             checking: None,
+            loading_projects: None,
         }
     }
 
@@ -110,8 +130,17 @@ impl AppState {
                 self.generation += 1;
                 self.tasks.reset(tasks);
                 self.check_claude(cx);
+                self.load_projects(cx);
             }
-            ListFeed::Event(TaskListEvent::Changed(task)) => self.tasks.changed(task),
+            ListFeed::Event(TaskListEvent::Changed(task)) => {
+                // The Task list reports Tasks only: a Project made somewhere
+                // else shows up with its first Task.
+                let unknown = self.needs_project_load(&task);
+                self.tasks.changed(task);
+                if unknown {
+                    self.load_projects(cx);
+                }
+            }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
             }
@@ -121,6 +150,7 @@ impl AppState {
                 self.tasks.reset(tasks);
                 // The daemon may have restarted with another `claude`.
                 self.check_claude(cx);
+                self.load_projects(cx);
             }
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
@@ -154,36 +184,120 @@ impl AppState {
 
     /// Starts a new Chat and opens it.
     pub(crate) fn new_chat(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(client) = self.client.clone() else {
+        if self.is_busy() {
             return;
-        };
+        }
+        self.start_task("Couldn't start a Chat", None, Vec::new(), cx);
+    }
+
+    /// Asks for a Folder, then starts a Cowork task in it and opens it.
+    pub(crate) fn new_cowork_task(&mut self, cx: &mut Context<'_, Self>) {
+        if self.client.is_none() || self.is_busy() {
+            return;
+        }
+        self.choosing = true;
+        let chosen = choose_folder(cx);
+        cx.spawn(async move |this, cx| {
+            let chosen = chosen.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.choosing = false;
+                match chosen {
+                    Ok(Some(folder)) => {
+                        this.start_task("Couldn't start a Cowork task", None, vec![folder], cx);
+                    }
+                    Ok(None) => {}
+                    Err(error) => this.report(error, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Starts a Task in `project` and opens it.
+    pub(crate) fn new_project_task(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        if self.is_busy() {
+            return;
+        }
+        self.start_task("Couldn't start a Task", Some(project), Vec::new(), cx);
+    }
+
+    /// Creates a Task and opens it. Reports it when one is already being
+    /// created.
+    fn start_task(
+        &mut self,
+        failure: &'static str,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.creating {
+            self.report(ALREADY_STARTING.to_owned(), cx);
             return;
         }
         self.creating = true;
+        self.request(
+            failure,
+            move |client| async move {
+                client
+                    .create_task_with(NEW_TASK_APPROVAL_MODE, project, folders)
+                    .await
+            },
+            |this, task, cx| {
+                let id = task.id;
+                this.tasks.changed(task);
+                this.select(Some(id), cx);
+            },
+            |this| this.creating = false,
+            cx,
+        );
+    }
+
+    /// Runs `call` with the client on the runtime, then `done` here with
+    /// what it answered. A failure lands in the error notice after
+    /// `failure`. `settled` runs either way.
+    fn request<T, F>(
+        &mut self,
+        failure: &'static str,
+        call: impl FnOnce(Client) -> F,
+        done: impl FnOnce(&mut Self, T, &mut Context<'_, Self>) + 'static,
+        settled: impl FnOnce(&mut Self) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let Some(client) = self.client.clone() else {
+            settled(self);
+            self.report(NOT_CONNECTED.to_owned(), cx);
+            return;
+        };
         self.error = None;
-        let created = self
-            .io
-            .run(async move { client.create_task(NEW_CHAT_APPROVAL_MODE).await });
+        let finished = self.io.run(call(client));
         cx.spawn(async move |this, cx| {
-            let created = created.await;
+            let finished = finished.await;
             let _gone = this.update(cx, |this, cx| {
-                this.creating = false;
-                match created {
-                    Some(Ok(task)) => {
-                        let id = task.id;
-                        this.tasks.changed(task);
-                        this.select(Some(id), cx);
-                    }
-                    Some(Err(error)) => {
-                        this.error = Some(format!("Couldn't start a Chat: {error}"));
-                    }
+                settled(this);
+                match finished {
+                    Some(Ok(answer)) => done(this, answer, cx),
+                    Some(Err(error)) => this.report(format!("{failure}: {error}"), cx),
+                    // The runtime is shutting down with the app.
                     None => {}
                 }
                 cx.notify();
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Shows `message` in the Main window's error notice until the user
+    /// dismisses it or makes another request.
+    pub(crate) fn report(&mut self, message: String, cx: &mut Context<'_, Self>) {
+        tracing::warn!(%message, "a request failed");
+        self.error = Some(message);
+        cx.notify();
     }
 
     /// Opens `task` in the Main window, or nothing.
@@ -228,6 +342,10 @@ impl AppState {
         &self.tasks
     }
 
+    pub(crate) const fn projects(&self) -> &ProjectList {
+        &self.projects
+    }
+
     pub(crate) const fn selected(&self) -> Option<TaskId> {
         self.selected
     }
@@ -238,6 +356,12 @@ impl AppState {
 
     pub(crate) const fn is_creating(&self) -> bool {
         self.creating
+    }
+
+    /// Whether a new Task is being set up: its Folder chosen, or the Task
+    /// created. Starting another waits for it.
+    pub(crate) const fn is_busy(&self) -> bool {
+        self.creating || self.choosing
     }
 
     /// How many times the daemon has answered, reconnects included.
@@ -309,12 +433,12 @@ mod tests {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use concierge_client::{ClientError, TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-    use gpui::{AppContext as _, Entity, TestAppContext};
+    use concierge_client::{ClientError, ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
+    use concierge_core::{AccessLevel, ApprovalMode, Name, ProjectId, TaskId};
+    use gpui::{AppContext as _, Entity, Task, TestAppContext};
     use tokio::runtime::Runtime;
 
-    use super::{AppState, ListFeed};
+    use super::{AppState, ListFeed, NOT_CONNECTED};
     use crate::model::status::{Connection, Remedy};
     use crate::runtime::{self, Io};
 
@@ -338,6 +462,16 @@ mod tests {
             status: TaskStatus::Idle,
             created: 0,
             last_activity,
+        }
+    }
+
+    fn project(n: u8, name: &str) -> ProjectInfo {
+        ProjectInfo {
+            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
+                .parse::<ProjectId>()
+                .unwrap(),
+            name: name.to_owned(),
+            folders: Vec::new(),
         }
     }
 
@@ -438,6 +572,106 @@ mod tests {
         app.read_with(cx, |app, _| {
             assert!(!app.is_creating());
             assert_eq!(app.selected(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn creating_a_project_without_the_daemon_says_so(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        app.update(cx, |app, cx| {
+            app.create_project(Name::new("Taxes").unwrap(), cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.error(), Some(NOT_CONNECTED));
+            assert_eq!(app.projects().iter().count(), 0);
+        });
+    }
+
+    #[gpui::test]
+    fn a_new_cowork_task_needs_the_daemon_before_asking_for_a_folder(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        app.update(cx, AppState::new_cowork_task);
+        cx.run_until_parked();
+
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_creating());
+            assert_eq!(app.selected(), None);
+        });
+        assert!(!cx.did_prompt_for_paths());
+    }
+
+    #[gpui::test]
+    fn a_new_task_in_a_project_needs_the_daemon(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        let taxes = project(1, "Taxes");
+
+        app.update(cx, |app, cx| app.new_project_task(taxes.id, cx));
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.error(), Some(NOT_CONNECTED));
+            assert!(!app.is_creating());
+            assert_eq!(app.selected(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_task_in_an_unknown_project_asks_for_one_project_read_not_one_per_update(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = app(cx);
+        let in_taxes = TaskInfo {
+            project: Some(project(1, "Taxes").id),
+            ..task(1, 10)
+        };
+
+        // No daemon answers here, so a read can't really start: this checks
+        // the decision to start one.
+        app.update(cx, |app, _| {
+            assert!(app.needs_project_load(&in_taxes));
+            assert!(!app.needs_project_load(&task(2, 20)));
+
+            app.loading_projects = Some(Task::ready(()));
+            assert!(!app.needs_project_load(&in_taxes));
+
+            app.loading_projects = None;
+            app.projects.reset(vec![project(1, "Taxes")]);
+            assert!(!app.needs_project_load(&in_taxes));
+        });
+    }
+
+    #[gpui::test]
+    fn a_new_chat_waits_for_the_folder_chooser_and_the_task_being_created(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        app.update(cx, |app, cx| {
+            app.choosing = true;
+            app.new_chat(cx);
+            app.new_project_task(project(1, "Taxes").id, cx);
+            app.creating = true;
+            app.choosing = false;
+            app.new_chat(cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            assert!(app.is_busy());
+            assert_eq!(app.error(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        app.update(cx, |app, cx| {
+            app.creating = true;
+            app.start_task("Couldn't start a Chat", None, Vec::new(), cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.error(), Some("Concierge is already starting a Task."));
         });
     }
 }

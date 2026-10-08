@@ -1,5 +1,7 @@
-//! Small pieces the views share: the brand mark, headings, muted text and
-//! the icon for each tool.
+//! Small pieces the views share: the brand mark, headings, muted text, the
+//! icon for each tool and a path's file name.
+
+use std::path::Path;
 
 use gpui::{
     App, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, div,
@@ -56,4 +58,12 @@ pub(crate) fn tool_icon(tool: &str) -> IconName {
         tool if tool.starts_with("mcp__") => IconName::Cpu,
         _ => IconName::Asterisk,
     }
+}
+
+/// The last part of `path`, or all of it when it has none, as `/` has.
+pub(crate) fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }

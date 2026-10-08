@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{
@@ -13,7 +14,8 @@ use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::timeline::Timeline;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::folder_chooser::choose_folder;
 
 /// The first pause before asking the daemon again after a transient
 /// failure. It doubles up to [`RETRY_MAX`].
@@ -59,6 +61,8 @@ pub(crate) struct TaskModel {
     sending: bool,
     /// Permission requests answered and not yet resolved by the daemon.
     answering: HashSet<String>,
+    /// Folders asked to be detached and not yet answered by the daemon.
+    detaching: HashSet<PathBuf>,
     /// Following gave up; it starts again when the daemon next answers.
     stopped: bool,
     /// The app's connection generation when following last started.
@@ -88,6 +92,7 @@ impl TaskModel {
             error: None,
             sending: false,
             answering: HashSet::new(),
+            detaching: HashSet::new(),
             stopped: false,
             generation: 0,
             following: None,
@@ -226,6 +231,61 @@ impl TaskModel {
         );
     }
 
+    /// Asks for a Folder, then attaches it to the Task.
+    pub(crate) fn attach_folder(&mut self, cx: &mut Context<'_, Self>) {
+        if self.app.read(cx).client().is_none() {
+            self.error = Some(NOT_CONNECTED.to_owned());
+            cx.notify();
+            return;
+        }
+        self.choose_and_attach(cx);
+    }
+
+    /// Opens the Folder chooser and sends the Folder it returns.
+    fn choose_and_attach(&mut self, cx: &mut Context<'_, Self>) {
+        self.error = None;
+        let chosen = choose_folder(cx);
+        cx.spawn(async move |this, cx| {
+            let chosen = chosen.await;
+            let _gone = this.update(cx, |this, cx| match chosen {
+                Ok(Some(folder)) => {
+                    let task = this.id;
+                    this.request_failing_with(
+                        cx,
+                        "Couldn't attach the Folder",
+                        move |client| async move { client.attach_folder(task, folder).await },
+                        |_, _, _| {},
+                    );
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    this.error = Some(error);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Takes `folder` away from the Task. The Task view follows the daemon,
+    /// which reports the Task again without it. A Folder already being
+    /// detached is left alone.
+    pub(crate) fn detach_folder(&mut self, folder: PathBuf, cx: &mut Context<'_, Self>) {
+        if !self.detaching.insert(folder.clone()) {
+            return;
+        }
+        let task = self.id;
+        let detached = folder.clone();
+        self.request_failing_with(
+            cx,
+            "Couldn't detach the Folder",
+            move |client| async move { client.detach_folder(task, folder).await },
+            move |this, _, _| {
+                this.detaching.remove(&detached);
+            },
+        );
+    }
+
     /// Runs `call` with the client on the runtime, then `done` here with
     /// whether it succeeded, and keeps the error when it failed.
     fn request<F>(
@@ -236,8 +296,33 @@ impl TaskModel {
     ) where
         F: Future<Output = Result<(), ClientError>> + Send + 'static,
     {
+        self.request_with(cx, None, call, done);
+    }
+
+    /// [`TaskModel::request`], whose error reads "`failure`: why".
+    fn request_failing_with<F>(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        failure: &'static str,
+        call: impl FnOnce(Client) -> F,
+        done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
+    ) where
+        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+    {
+        self.request_with(cx, Some(failure), call, done);
+    }
+
+    fn request_with<F>(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        failure: Option<&'static str>,
+        call: impl FnOnce(Client) -> F,
+        done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
+    ) where
+        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+    {
         let Some(client) = self.app.read(cx).client().cloned() else {
-            self.error = Some("Concierge isn't connected to its daemon.".to_owned());
+            self.error = Some(NOT_CONNECTED.to_owned());
             done(self, false, cx);
             cx.notify();
             return;
@@ -250,7 +335,10 @@ impl TaskModel {
                 match finished {
                     Some(Ok(())) => done(this, true, cx),
                     Some(Err(error)) => {
-                        this.error = Some(error.to_string());
+                        this.error = Some(match failure {
+                            Some(failure) => format!("{failure}: {error}"),
+                            None => error.to_string(),
+                        });
                         done(this, false, cx);
                     }
                     // The runtime is shutting down with the app.
@@ -265,6 +353,11 @@ impl TaskModel {
 
     pub(crate) const fn id(&self) -> TaskId {
         self.id
+    }
+
+    /// The app state the Task belongs to.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
     }
 
     pub(crate) const fn info(&self) -> Option<&TaskInfo> {
@@ -296,6 +389,11 @@ impl TaskModel {
     /// Whether the answer to `request` is on its way.
     pub(crate) fn is_answering(&self, request: &str) -> bool {
         self.answering.contains(request)
+    }
+
+    /// Whether the daemon is still detaching `folder`.
+    pub(crate) fn is_detaching(&self, folder: &Path) -> bool {
+        self.detaching.contains(folder)
     }
 }
 
@@ -366,6 +464,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use concierge_client::{
         Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
         TaskStatus, Update,
@@ -377,7 +477,7 @@ mod tests {
     use super::{TaskFeed, TaskModel};
     use crate::model::timeline::Item;
     use crate::runtime::{self, Io};
-    use crate::state::app::AppState;
+    use crate::state::app::{AppState, NOT_CONNECTED};
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -612,10 +712,7 @@ mod tests {
 
         model.read_with(cx, |model, _| {
             assert!(!model.is_sending());
-            assert_eq!(
-                model.error(),
-                Some("Concierge isn't connected to its daemon.")
-            );
+            assert_eq!(model.error(), Some(NOT_CONNECTED));
         });
     }
 
@@ -630,6 +727,79 @@ mod tests {
         model.read_with(cx, |model, _| {
             assert_eq!(model.error(), Some("No Task has that id."));
             assert_eq!(model.timeline().items().len(), 1);
+        });
+    }
+
+    #[gpui::test]
+    fn a_cancelled_folder_chooser_attaches_nothing_and_says_nothing(cx: &mut TestAppContext) {
+        let (model, _runtime) = attached(cx);
+
+        model.update(cx, TaskModel::choose_and_attach);
+        cx.run_until_parked();
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files && !options.multiple);
+            None
+        });
+        cx.run_until_parked();
+
+        model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+    }
+
+    #[gpui::test]
+    fn attaching_a_folder_without_the_daemon_opens_no_chooser_and_says_so(cx: &mut TestAppContext) {
+        let (model, _runtime) = attached(cx);
+
+        model.update(cx, TaskModel::attach_folder);
+        cx.run_until_parked();
+
+        assert!(!cx.did_prompt_for_paths());
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.error(), Some(NOT_CONNECTED));
+        });
+    }
+
+    #[gpui::test]
+    fn a_folder_chosen_after_the_daemon_went_away_says_so(cx: &mut TestAppContext) {
+        let (model, _runtime) = attached(cx);
+
+        model.update(cx, TaskModel::choose_and_attach);
+        cx.run_until_parked();
+        cx.simulate_path_prompt_response(|_| Some(vec!["/home/me/Invoices".into()]));
+        cx.run_until_parked();
+
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.error(), Some(NOT_CONNECTED));
+        });
+    }
+
+    #[gpui::test]
+    fn a_folder_already_being_detached_is_not_detached_again(cx: &mut TestAppContext) {
+        let (model, _runtime) = attached(cx);
+        let folder = PathBuf::from("/home/me/Invoices");
+        model.update(cx, |model, _| {
+            model.detaching.insert(folder.clone());
+        });
+
+        model.update(cx, |model, cx| model.detach_folder(folder.clone(), cx));
+
+        // A second request would have reached for the missing daemon.
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.error(), None);
+            assert!(model.is_detaching(&folder));
+        });
+    }
+
+    #[gpui::test]
+    fn a_detach_that_didnt_reach_the_daemon_can_be_asked_again(cx: &mut TestAppContext) {
+        let (model, _runtime) = attached(cx);
+        let folder = PathBuf::from("/home/me/Invoices");
+
+        model.update(cx, |model, cx| model.detach_folder(folder.clone(), cx));
+
+        model.read_with(cx, |model, _| {
+            assert!(!model.is_detaching(&folder));
+            assert_eq!(model.error(), Some(NOT_CONNECTED));
         });
     }
 }

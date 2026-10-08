@@ -1,6 +1,8 @@
 //! The Main window: its own title bar, the notices, the Task sidebar with
 //! search, and the open Task.
 
+mod projects;
+
 use std::time::Duration;
 
 use concierge_client::{SearchHit, TaskInfo, TaskStatus};
@@ -8,11 +10,12 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task, WeakEntity,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::{
@@ -20,6 +23,7 @@ use gpui_component::{
     v_flex,
 };
 
+use crate::model::projects::sidebar;
 use crate::model::search::snippet;
 use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
@@ -27,6 +31,7 @@ use crate::state::app::AppState;
 use crate::state::task::TaskModel;
 use crate::ui::parts::{brand, brand_mark, heading, muted};
 use crate::ui::task_view::TaskView;
+use projects::{Naming, start_menu};
 
 /// How long typing must pause before the search runs.
 const SEARCH_PAUSE: Duration = Duration::from_millis(200);
@@ -36,6 +41,10 @@ const SEARCH_LIMIT: u32 = 50;
 
 /// The sidebar's width.
 const SIDEBAR_WIDTH: f32 = 280.;
+
+/// How far a Task row under a Project is indented, so its title lines up
+/// with the Project's name.
+const NESTED_INDENT: f32 = 32.;
 
 /// What the search box has found.
 enum Search {
@@ -56,6 +65,8 @@ pub(crate) struct MainWindow {
     search: Entity<InputState>,
     results: Search,
     searching: Option<Task<()>>,
+    /// The box a new Project is being named in.
+    naming: Option<Naming>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -75,6 +86,13 @@ impl MainWindow {
                     this.search(cx);
                 }
             }),
+            // The daemon doesn't tell the UI about Projects, so another
+            // client's changes show up when the user comes back to this window.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.app.update(cx, AppState::load_projects);
+                }
+            }),
             // Light or dark follows the desktop, and changes with it.
             window.observe_window_appearance(|window, cx| {
                 Theme::sync_system_appearance(Some(window), cx);
@@ -87,6 +105,7 @@ impl MainWindow {
             search,
             results: Search::Idle,
             searching: None,
+            naming: None,
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
@@ -157,6 +176,11 @@ impl MainWindow {
             .task
             .as_ref()
             .and_then(|view| view.read(cx).model().read(cx).info().cloned());
+        let project = title
+            .as_ref()
+            .and_then(|task| task.project)
+            .and_then(|id| self.app.read(cx).projects().get(id))
+            .map(|project| project.name.clone());
         TitleBar::new().child(
             h_flex()
                 .gap_2()
@@ -173,6 +197,7 @@ impl MainWindow {
                         .gap_2()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
+                        .children(project.map(|project| h_flex().gap_2().child("/").child(project)))
                         .child("/")
                         .child(tasks::title(&task).to_owned())
                 })),
@@ -182,6 +207,7 @@ impl MainWindow {
     fn sidebar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let connected = *app.connection() == Connection::Ready;
+        let busy = app.is_busy();
         v_flex()
             .w(px(SIDEBAR_WIDTH))
             .h_full()
@@ -202,13 +228,13 @@ impl MainWindow {
                                     .flex_1()
                                     .icon(IconName::Plus)
                                     .label("New Chat")
-                                    .disabled(!connected)
+                                    .disabled(!connected || busy)
                                     .loading(app.is_creating())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.app.update(cx, AppState::new_chat);
                                     })),
                             )
-                            .child(new_menu()),
+                            .child(new_menu(cx.entity().downgrade(), &self.app, connected)),
                     )
                     .child(
                         Input::new(&self.search)
@@ -246,23 +272,25 @@ impl MainWindow {
     fn sections(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let selected = app.selected();
-        let rows: Vec<AnyElement> = app
-            .tasks()
-            .unarchived()
-            .enumerate()
-            .map(|(index, task)| Self::task_row(index, task, selected == Some(task.id), cx))
+        let sidebar = sidebar(app.tasks(), app.projects());
+        let mut next_row = 0;
+        let projects = self.projects_section(&sidebar.projects, selected, &mut next_row, cx);
+        let rows: Vec<AnyElement> = sidebar
+            .standalone
+            .iter()
+            .map(|task| {
+                next_row += 1;
+                Self::task_row(next_row, task, selected == Some(task.id), false, cx)
+            })
             .collect();
         v_flex()
             .gap_4()
-            .child(section(
-                "Projects",
-                vec![placeholder(IconName::Folder, "No Projects yet", cx)],
-                cx,
-            ))
+            .child(projects)
             .child(section(
                 "Tasks",
+                None,
                 if rows.is_empty() {
-                    vec![placeholder(IconName::Inbox, "Your Chats show up here", cx)]
+                    vec![placeholder(IconName::Inbox, "Your Tasks show up here", cx)]
                 } else {
                     rows
                 },
@@ -270,15 +298,18 @@ impl MainWindow {
             ))
             .child(section(
                 "Automations",
+                None,
                 vec![placeholder(IconName::Calendar, "No Automations yet", cx)],
                 cx,
             ))
     }
 
+    /// A Task's row; `nested` when it sits under a Project.
     fn task_row(
         index: usize,
         task: &TaskInfo,
         selected: bool,
+        nested: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let id = task.id;
@@ -287,6 +318,7 @@ impl MainWindow {
             .h(px(32.))
             .gap_2()
             .px_2()
+            .when(nested, |row| row.pl(px(NESTED_INDENT)))
             .rounded_md()
             .cursor_pointer()
             .text_sm()
@@ -365,6 +397,7 @@ impl MainWindow {
         let empty = rows.is_empty();
         section(
             "Search results",
+            None,
             if empty {
                 vec![placeholder(IconName::Search, "Nothing matches", cx)]
             } else {
@@ -394,7 +427,9 @@ impl MainWindow {
     }
 
     fn welcome(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let connected = *self.app.read(cx).connection() == Connection::Ready;
+        let app = self.app.read(cx);
+        let connected = *app.connection() == Connection::Ready;
+        let busy = app.is_busy();
         v_flex()
             .size_full()
             .justify_center()
@@ -413,21 +448,37 @@ impl MainWindow {
                             .child("What should Claude work on?"),
                     )
                     .child(muted(
-                        "Start a Chat, or pick up a Task from the sidebar.",
+                        "Start a Chat, work in one of your Folders, or pick up a Task \
+                         from the sidebar.",
                         cx,
                     )),
             )
             .child(
-                Button::new("welcome-new-chat")
-                    .primary()
-                    .large()
-                    .icon(IconName::Plus)
-                    .label("New Chat")
-                    .disabled(!connected)
-                    .loading(self.app.read(cx).is_creating())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.app.update(cx, AppState::new_chat);
-                    })),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("welcome-new-chat")
+                            .primary()
+                            .large()
+                            .icon(IconName::Plus)
+                            .label("New Chat")
+                            .disabled(!connected || busy)
+                            .loading(app.is_creating())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.app.update(cx, AppState::new_chat);
+                            })),
+                    )
+                    .child(
+                        Button::new("welcome-new-cowork-task")
+                            .outline()
+                            .large()
+                            .icon(IconName::FolderOpen)
+                            .label("New Cowork task")
+                            .disabled(!connected || busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.app.update(cx, AppState::new_cowork_task);
+                            })),
+                    ),
             )
     }
 }
@@ -449,35 +500,41 @@ impl Render for MainWindow {
     }
 }
 
-/// New Cowork task and New Project, which need Folders and Projects in the
-/// daemon first.
-fn new_menu() -> impl IntoElement {
+/// The menu beside New Chat: New Cowork task and New Project.
+fn new_menu(
+    view: WeakEntity<MainWindow>,
+    app: &Entity<AppState>,
+    connected: bool,
+) -> impl IntoElement {
+    let app = app.clone();
     Button::new("new-menu")
         .icon(IconName::ChevronDown)
         .outline()
         .tooltip("More ways to start")
-        .dropdown_menu(|menu, _, _| {
-            menu.item(
-                PopupMenuItem::new("New Cowork task")
-                    .icon(IconName::FolderOpen)
-                    .disabled(true),
-            )
-            .item(
-                PopupMenuItem::new("New Project")
-                    .icon(IconName::Folder)
-                    .disabled(true),
-            )
-            .separator()
-            .item(PopupMenuItem::label(
-                "The daemon can't attach Folders or keep Projects yet.",
-            ))
-        })
+        .disabled(!connected)
+        .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
 }
 
-fn section(title: &'static str, rows: Vec<AnyElement>, cx: &App) -> impl IntoElement {
+/// A group of sidebar rows under a heading, with an optional `action` at
+/// the heading's end.
+fn section(
+    title: &'static str,
+    action: Option<AnyElement>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> impl IntoElement {
     v_flex()
         .gap_0p5()
-        .child(div().px_2().pt_2().pb_1().child(heading(title, cx)))
+        .child(
+            h_flex()
+                .h(px(26.))
+                .pl_2()
+                .pr_1()
+                .pt_1()
+                .justify_between()
+                .child(heading(title, cx))
+                .children(action),
+        )
         .children(rows)
 }
 

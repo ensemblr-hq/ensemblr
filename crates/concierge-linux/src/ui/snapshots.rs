@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, ClientError, Entry, EntryId, EntryKind, PermissionPrompt, TaskInfo, TaskListEvent,
-    TaskState, TaskStatus, Update,
+    Author, ClientError, Entry, EntryId, EntryKind, PermissionPrompt, ProjectInfo, TaskInfo,
+    TaskListEvent, TaskState, TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -39,6 +39,27 @@ fn task_id(n: u8) -> TaskId {
         .unwrap()
 }
 
+fn project_id(n: u8) -> ProjectId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
+        .parse()
+        .unwrap()
+}
+
+fn projects() -> Vec<ProjectInfo> {
+    vec![
+        ProjectInfo {
+            id: project_id(1),
+            name: "Taxes 2026".to_owned(),
+            folders: vec!["/home/me/Documents/Invoices".into()],
+        },
+        ProjectInfo {
+            id: project_id(2),
+            name: "Home".to_owned(),
+            folders: vec!["/home/me/Documents/Home".into()],
+        },
+    ]
+}
+
 fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo {
     TaskInfo {
         id: task_id(n),
@@ -56,23 +77,34 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
 
 fn tasks() -> Vec<TaskInfo> {
     vec![
-        task(
-            1,
-            "Sort the March invoices",
-            TaskStatus::AwaitingApproval,
-            50,
-        ),
+        TaskInfo {
+            project: Some(project_id(1)),
+            folders: vec!["/home/me/Downloads/Bank statements".into()],
+            ..task(
+                1,
+                "Sort the March invoices",
+                TaskStatus::AwaitingApproval,
+                50,
+            )
+        },
         task(2, "Plan the Lisbon trip", TaskStatus::Working, 40),
         task(3, "Summarise the board deck", TaskStatus::Idle, 30),
+        TaskInfo {
+            project: Some(project_id(1)),
+            ..task(6, "Compare the Q1 receipts", TaskStatus::Idle, 25)
+        },
         task(4, "Draft the newsletter", TaskStatus::Idle, 20),
-        task(
-            5,
-            "Rename the photo archive",
-            TaskStatus::Failed {
-                message: "claude exited".to_owned(),
-            },
-            10,
-        ),
+        TaskInfo {
+            project: Some(project_id(2)),
+            ..task(
+                5,
+                "Rename the photo archive",
+                TaskStatus::Failed {
+                    message: "claude exited".to_owned(),
+                },
+                10,
+            )
+        },
     ]
 }
 
@@ -179,6 +211,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             ),
             Scene::Welcome | Scene::Task => {
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
+                app.projects_loaded(projects(), cx);
                 if matches!(scene, Scene::Task) {
                     app.select(Some(task_id(1)), cx);
                 }

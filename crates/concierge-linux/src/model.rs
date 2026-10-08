@@ -1,6 +1,7 @@
 //! What the UI shows, as plain data: no GPUI, no I/O. The GPUI entities in
 //! `state` hold these and the views render them.
 
+pub(crate) mod projects;
 pub(crate) mod search;
 pub(crate) mod status;
 pub(crate) mod tasks;
