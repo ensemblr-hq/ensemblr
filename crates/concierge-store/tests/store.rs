@@ -252,6 +252,27 @@ fn a_project_shows_its_name_and_folders() {
 }
 
 #[test]
+fn a_project_is_read_back_by_its_id() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([
+            Event::Project(ProjectEvent::Created(project(1, "Taxes"))),
+            Event::Project(ProjectEvent::FolderAttached {
+                project: project_id(1),
+                folder: folder("/home/me/taxes"),
+            }),
+        ])
+        .unwrap();
+    let reader = store.reader().unwrap();
+
+    assert_eq!(
+        reader.project(project_id(1)).unwrap(),
+        Some(project(1, "Taxes").with_folder(folder("/home/me/taxes")))
+    );
+    assert_eq!(reader.project(project_id(2)).unwrap(), None);
+}
+
+#[test]
 fn an_event_about_something_unknown_changes_nothing() {
     let (_directory, mut store, _) = store();
 

@@ -7,16 +7,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_claude::CliBackend;
-use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, ProjectId, Task, TaskId};
 use concierge_protocol::{
-    EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, RequestId, TaskInfo, TaskStatus,
-    Update,
+    EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, OutputInfo, RequestId, TaskInfo,
+    TaskStatus, Update,
 };
 use concierge_store::{Event, MAX_PAGE, Reader, StoreError, TaskEvent};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::connection::{ConnectionId, Subscriber};
+use crate::folder;
+use crate::layout::Layout;
 use crate::notify::Notifier;
 use crate::store::{StoreFailure, StoreHandle};
 use crate::task::{self, Initial, TaskHandle, record};
@@ -26,7 +28,7 @@ pub(crate) struct Shared {
     pub(crate) store: StoreHandle,
     /// Runs `claude`, or `None` when it couldn't be found.
     pub(crate) backend: Option<CliBackend>,
-    pub(crate) home: PathBuf,
+    pub(crate) layout: Layout,
     pub(crate) notifier: Arc<dyn Notifier>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
@@ -40,13 +42,13 @@ impl Shared {
     pub(crate) fn new(
         store: StoreHandle,
         backend: Option<CliBackend>,
-        home: PathBuf,
+        layout: Layout,
         notifier: Arc<dyn Notifier>,
     ) -> Self {
         Self {
             store,
             backend,
-            home,
+            layout,
             notifier,
             list: Mutex::default(),
             statuses: Mutex::default(),
@@ -79,7 +81,7 @@ impl fmt::Debug for Shared {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Shared")
             .field("backend", &self.backend)
-            .field("home", &self.home)
+            .field("layout", &self.layout)
             .finish_non_exhaustive()
     }
 }
@@ -88,10 +90,13 @@ impl fmt::Debug for Shared {
 /// client asks for it and runs until the daemon stops.
 #[derive(Debug)]
 pub(crate) struct Registry {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     /// Locked across the store read that loads a Task, so two requests for
     /// the same Task never start two actors.
     tasks: tokio::sync::Mutex<HashMap<TaskId, TaskHandle>>,
+    /// Held while a Project changes, so a change is read and written as
+    /// one step.
+    pub(crate) projects: tokio::sync::Mutex<()>,
 }
 
 impl Registry {
@@ -99,6 +104,7 @@ impl Registry {
         Self {
             shared: Arc::new(shared),
             tasks: tokio::sync::Mutex::default(),
+            projects: tokio::sync::Mutex::default(),
         }
     }
 
@@ -118,14 +124,27 @@ impl Registry {
     }
 
     /// Starts a new Task at Full access, the only level there is until
-    /// phase 6 brings the sandbox.
-    pub(crate) async fn create(&self, approval_mode: ApprovalMode) -> Result<TaskInfo, Failure> {
-        let task = Task::new(
+    /// phase 6 brings the sandbox, in `project` if it's given and with
+    /// `folders` attached.
+    pub(crate) async fn create(
+        &self,
+        approval_mode: ApprovalMode,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+    ) -> Result<TaskInfo, Failure> {
+        let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
             Access::new(AccessLevel::FullAccess),
             approval_mode,
         );
+        if let Some(project) = project {
+            self.project(project).await?;
+            task = task.in_project(project);
+        }
+        for path in folders {
+            task = task.with_folder(folder::resolve(&path).await?);
+        }
         let id = task.id();
         let mut tasks = self.tasks.lock().await;
         let recorded = self
@@ -138,6 +157,18 @@ impl Registry {
             .first()
             .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Task wasn't saved."))?;
         let at = created.at.wall_millis();
+        let info = TaskInfo {
+            id,
+            title: None,
+            archived: false,
+            project: task.project(),
+            folders: record::folder_paths(task.own_folders()),
+            access: task.access().level(),
+            approval_mode,
+            status: TaskStatus::Idle,
+            created: at,
+            last_activity: at,
+        };
         let initial = Initial {
             task,
             title: None,
@@ -148,16 +179,6 @@ impl Registry {
             resume: false,
         };
         tasks.insert(id, task::spawn(Arc::clone(&self.shared), initial));
-        let info = TaskInfo {
-            id,
-            title: None,
-            archived: false,
-            access: AccessLevel::FullAccess,
-            approval_mode,
-            status: TaskStatus::Idle,
-            created: at,
-            last_activity: at,
-        };
         self.shared.publish(&info);
         tracing::info!(task = %id, "created a task");
         Ok(info)
@@ -179,6 +200,38 @@ impl Registry {
         let handle = task::spawn(Arc::clone(&self.shared), initial);
         tasks.insert(task, handle.clone());
         Ok(handle)
+    }
+
+    /// The files `task` created or changed, by path.
+    pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
+        let outputs = self
+            .shared
+            .store
+            .read(move |reader| {
+                if reader.task(task)?.is_none() {
+                    return Ok(None);
+                }
+                reader.outputs(task).map(Some)
+            })
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_task(task))?;
+        Ok(outputs
+            .iter()
+            .map(|output| OutputInfo {
+                path: output.path().to_owned(),
+                change: output.change(),
+            })
+            .collect())
+    }
+
+    /// Tells every running Task that `project`'s Folders changed. Those in
+    /// it start `claude` again before their next message, to pick the
+    /// Folders up.
+    pub(crate) async fn project_changed(&self, project: ProjectId) {
+        for handle in self.tasks.lock().await.values() {
+            handle.project_changed(project);
+        }
     }
 
     /// A page of `task`'s history, newest first.
@@ -291,7 +344,7 @@ fn unknown_task(task: TaskId) -> Failure {
     Failure::new(FailureKind::UnknownTask, format!("There's no Task {task}."))
 }
 
-fn internal(error: &StoreFailure) -> Failure {
+pub(crate) fn internal(error: &StoreFailure) -> Failure {
     tracing::error!(%error, "the history store failed");
     Failure::new(
         FailureKind::Internal,

@@ -1,10 +1,12 @@
 //! What goes over a connection once the handshake is done.
 
 use std::fmt;
+use std::path::PathBuf;
 
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
+use crate::project::{OutputInfo, ProjectInfo};
 use crate::task::{
     Entry, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
     TaskState, TaskStatus, TurnOutcome,
@@ -50,6 +52,84 @@ pub enum Request {
         /// The Task's Approval mode.
         #[serde(with = "wire::approval_mode")]
         approval_mode: ApprovalMode,
+        /// The Project the Task belongs to, if any. It runs in the
+        /// Project's directory and gets its Folders, Instructions and
+        /// Memory.
+        #[serde(default, with = "wire::optional_id")]
+        project: Option<ProjectId>,
+        /// Folders to attach to the Task itself, as absolute paths.
+        #[serde(default)]
+        folders: Vec<PathBuf>,
+    },
+    /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
+    /// the next message on.
+    AttachFolder {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Folder, as an absolute path to a directory.
+        path: PathBuf,
+    },
+    /// Detaches a Folder from a Task. A Folder its Project shares stays in
+    /// reach.
+    DetachFolder {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Folder, as it was attached.
+        path: PathBuf,
+    },
+    /// The files a Task created or changed, by path. Answered with
+    /// [`Response::Outputs`].
+    Outputs {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Every Project, by name. Answered with [`Response::Projects`].
+    ListProjects,
+    /// Makes a Project. Answered with [`Response::Project`].
+    CreateProject {
+        /// Its name.
+        name: String,
+        /// The Folders it starts with, as absolute paths.
+        #[serde(default)]
+        folders: Vec<PathBuf>,
+    },
+    /// Renames a Project. Its directory, and so its Memory, stays where it
+    /// is. Answered with [`Response::Project`].
+    RenameProject {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// Its new name.
+        name: String,
+    },
+    /// Attaches a Folder to a Project, so every Task in it gets the Folder.
+    /// Answered with [`Response::Project`].
+    AttachProjectFolder {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The Folder, as an absolute path to a directory.
+        path: PathBuf,
+    },
+    /// Detaches a Folder from a Project. Answered with
+    /// [`Response::Project`].
+    DetachProjectFolder {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The Folder, as it was attached.
+        path: PathBuf,
+    },
+    /// Makes sure a Project's Instructions file exists and says where it
+    /// is, so the client can open it in the user's editor. Answered with
+    /// [`Response::Instructions`].
+    OpenInstructions {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
     },
     /// Sends the user's next message to a Task. Answered with
     /// [`Response::Done`] once the message is in the Task's history.
@@ -188,6 +268,26 @@ pub enum Response {
         /// first, archived ones included.
         tasks: Vec<TaskInfo>,
     },
+    /// The files a Task created or changed.
+    Outputs {
+        /// The files, by path.
+        outputs: Vec<OutputInfo>,
+    },
+    /// Projects, by name.
+    Projects {
+        /// The Projects.
+        projects: Vec<ProjectInfo>,
+    },
+    /// One Project.
+    Project {
+        /// The Project.
+        project: ProjectInfo,
+    },
+    /// Where a Project's Instructions are.
+    Instructions {
+        /// The file. It exists, possibly empty.
+        path: PathBuf,
+    },
 }
 
 /// Why a request failed.
@@ -217,6 +317,8 @@ impl Failure {
 pub enum FailureKind {
     /// No Task has that id.
     UnknownTask,
+    /// No Project has that id.
+    UnknownProject,
     /// The Task has no permission request with that id waiting.
     UnknownPermissionRequest,
     /// This connection has no subscription with that id.
@@ -268,9 +370,9 @@ pub enum Update {
         /// How it ended.
         outcome: TurnOutcome,
     },
-    /// A Task's title, Approval mode, archive state or status changed. A
-    /// Task list subscription gets this for every Task, a Task subscription
-    /// for its own.
+    /// A Task's title, Folders, Approval mode, archive state or status
+    /// changed. A Task list subscription gets this for every Task, a Task
+    /// subscription for its own.
     TaskChanged {
         /// The Task as it is now.
         task: TaskInfo,
@@ -279,19 +381,21 @@ pub enum Update {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+    use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
     use serde_json::{Value, json};
 
     use super::{
         ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame,
         Update,
     };
+    use crate::project::{OutputInfo, ProjectInfo};
     use crate::task::{
         Author, Entry, EntryId, EntryKind, PermissionAnswer, TaskInfo, TaskStatus, TurnOutcome,
     };
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+    const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
 
     fn round_trip<T>(value: &T) -> Value
     where
@@ -305,6 +409,68 @@ mod tests {
 
     fn task() -> TaskId {
         TASK.parse().unwrap()
+    }
+
+    fn project() -> ProjectId {
+        PROJECT.parse().unwrap()
+    }
+
+    #[test]
+    fn a_task_created_without_a_project_or_folders_gets_neither() {
+        let request: Request =
+            serde_json::from_value(json!({"type": "create_task", "approval_mode": "ask"})).unwrap();
+
+        assert_eq!(
+            request,
+            Request::CreateTask {
+                approval_mode: ApprovalMode::Ask,
+                project: None,
+                folders: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_tasks_project_is_its_id_or_null() {
+        let in_project = round_trip(&Request::CreateTask {
+            approval_mode: ApprovalMode::Auto,
+            project: Some(project()),
+            folders: Vec::new(),
+        });
+        let alone = round_trip(&Request::CreateTask {
+            approval_mode: ApprovalMode::Auto,
+            project: None,
+            folders: Vec::new(),
+        });
+
+        assert_eq!(in_project["project"], json!(PROJECT));
+        assert_eq!(alone["project"], Value::Null);
+    }
+
+    #[test]
+    fn project_and_output_responses_survive_the_wire() {
+        let responses = [
+            Response::Projects {
+                projects: vec![ProjectInfo {
+                    id: project(),
+                    name: "Taxes".to_owned(),
+                    folders: vec!["/home/ada/Taxes".into()],
+                }],
+            },
+            Response::Instructions {
+                path: "/home/ada/.local/share/concierge/projects/p/CLAUDE.md".into(),
+            },
+        ];
+        for response in responses {
+            round_trip(&response);
+        }
+        let outputs = round_trip(&Response::Outputs {
+            outputs: vec![OutputInfo {
+                path: "/home/ada/report.md".into(),
+                change: OutputChange::Created,
+            }],
+        });
+        assert_eq!(outputs["outputs"][0]["change"], json!("created"));
     }
 
     #[test]
@@ -332,7 +498,36 @@ mod tests {
             Request::ListTasks { archived: true },
             Request::CreateTask {
                 approval_mode: ApprovalMode::Ask,
+                project: Some(project()),
+                folders: vec!["/home/ada/Taxes".into()],
             },
+            Request::AttachFolder {
+                task: task(),
+                path: "/home/ada/Taxes".into(),
+            },
+            Request::DetachFolder {
+                task: task(),
+                path: "/home/ada/Taxes".into(),
+            },
+            Request::Outputs { task: task() },
+            Request::ListProjects,
+            Request::CreateProject {
+                name: "Taxes".to_owned(),
+                folders: vec!["/home/ada/Taxes".into()],
+            },
+            Request::RenameProject {
+                project: project(),
+                name: "Taxes 2026".to_owned(),
+            },
+            Request::AttachProjectFolder {
+                project: project(),
+                path: "/home/ada/Receipts".into(),
+            },
+            Request::DetachProjectFolder {
+                project: project(),
+                path: "/home/ada/Receipts".into(),
+            },
+            Request::OpenInstructions { project: project() },
             Request::SendMessage {
                 task: task(),
                 text: "hello".to_owned(),
@@ -402,6 +597,8 @@ mod tests {
             id: task(),
             title: Some("Hello".to_owned()),
             archived: false,
+            project: Some(project()),
+            folders: vec!["/home/ada/Bank".into()],
             access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Ask,
             status: TaskStatus::Failed {
@@ -410,19 +607,33 @@ mod tests {
             created: 1,
             last_activity: 2,
         };
-        let entry = Entry {
+        let entry = |sequence, kind| Entry {
             id: EntryId {
                 machine: MACHINE.parse::<MachineId>().unwrap(),
-                sequence: 9,
+                sequence,
             },
             at: 3,
-            kind: EntryKind::Message {
-                author: Author::Claude,
-                text: "Hi".to_owned(),
-            },
+            kind,
         };
         let updates = [
-            Update::Entry { entry },
+            Update::Entry {
+                entry: entry(
+                    9,
+                    EntryKind::Message {
+                        author: Author::Claude,
+                        text: "Hi".to_owned(),
+                    },
+                ),
+            },
+            Update::Entry {
+                entry: entry(
+                    10,
+                    EntryKind::Output {
+                        path: "/home/ada/report.md".into(),
+                        change: OutputChange::Changed,
+                    },
+                ),
+            },
             Update::Text {
                 delta: "Hi".to_owned(),
             },

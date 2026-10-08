@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use concierge_core::{Automation, AutomationId, Output, Project, Run, TaskId};
+use concierge_core::{Automation, AutomationId, Output, Project, ProjectId, Run, TaskId};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::error::StoreError;
@@ -38,6 +38,15 @@ impl Reader {
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn projects(&self) -> Result<Vec<Project>, StoreError> {
         query::projects(&self.connection)
+    }
+
+    /// The Project `project`, or `None` if the store doesn't know it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn project(&self, project: ProjectId) -> Result<Option<Project>, StoreError> {
+        query::project(&self.connection, project)
     }
 
     /// Every Task, the most recently active first.

@@ -1,7 +1,8 @@
 //! `concierge-daemon`: the headless daemon (ADR 0003).
 //!
-//! Run by a systemd user unit on Linux. It finds the user's `claude`, opens
-//! the history at `$XDG_DATA_HOME/concierge/concierge.db`, serves clients
+//! Run by a systemd user unit on Linux. It finds the user's `claude`, keeps
+//! its history, Project directories and every Task's Scratch under
+//! `$XDG_DATA_HOME/concierge`, serves clients
 //! on `$XDG_RUNTIME_DIR/concierge/daemon.sock` (or `CONCIERGE_SOCKET`) and
 //! stops cleanly on SIGTERM or SIGINT.
 //!
@@ -75,7 +76,7 @@ async fn run() -> Result<(), MainError> {
         })?;
 
     let cli = find_claude().await;
-    let config = Config::new(socket, data.join("concierge.db"), home, cli.clone())
+    let config = Config::new(socket, data, home, cli.clone())
         .with_notifier(Arc::new(DesktopNotifier::new()));
     // Signals are set up before the socket, so nothing can start a Task
     // that a signal would then leave running.

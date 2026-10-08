@@ -54,6 +54,20 @@ impl Actor {
         }
     }
 
+    /// Records the files that appeared or changed in the Scratch since the
+    /// last look.
+    pub(super) async fn settle_outputs(&mut self) {
+        let task = self.task.id();
+        let activities = self
+            .outputs
+            .settle()
+            .await
+            .into_iter()
+            .map(|output| TaskActivity::OutputRecorded { task, output })
+            .collect();
+        self.record_activities(activities).await;
+    }
+
     /// Tells subscribers a turn ended. The caller settles the status.
     pub(super) fn finish_turn(&mut self, outcome: TurnOutcome) {
         self.partial.clear();
@@ -167,6 +181,8 @@ impl Actor {
             id: self.task.id(),
             title: self.title.clone(),
             archived: self.archived,
+            project: self.task.project(),
+            folders: record::folder_paths(self.task.own_folders()),
             access: self.task.access().level(),
             approval_mode: self.task.approval_mode(),
             status: self.status.clone(),

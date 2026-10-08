@@ -1,17 +1,19 @@
 //! The actor behind one Task.
 //!
 //! [`Actor::run`] takes commands and what `claude` says, one at a time. The
-//! methods live by what they handle: `commands` answers clients, `session`
-//! starts and stops `claude`, `events` reads what it says, and `state`
-//! records it and tells subscribers.
+//! methods live by what they handle: `commands` answers clients, `folders`
+//! changes the Folders, `session` starts and stops `claude`, `events` reads
+//! what it says, and `state` records it and tells subscribers.
 
 mod commands;
 mod events;
+mod folders;
 mod session;
 mod state;
 
 use std::error::Error;
 use std::future::pending;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
@@ -19,6 +21,7 @@ use concierge_core::{ActionKind, Task};
 use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
 use tokio::sync::{mpsc, oneshot};
 
+use super::outputs::Outputs;
 use super::{Command, TaskHandle};
 use crate::connection::Subscriber;
 use crate::registry::Shared;
@@ -41,6 +44,7 @@ pub(crate) struct Initial {
 /// Starts the actor for a Task.
 pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let (commands, received) = mpsc::unbounded_channel();
+    let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
     let actor = Actor {
         shared,
         task: initial.task,
@@ -52,6 +56,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         resume: initial.resume,
         status: TaskStatus::Idle,
         session: Slot::Stopped,
+        working_directory: None,
+        stale: false,
+        outputs,
         queued: Vec::new(),
         turn: Turn::default(),
         partial: String::new(),
@@ -68,7 +75,7 @@ enum Slot {
     /// None runs.
     Stopped,
     /// One is starting; its session, or why it couldn't start, arrives here.
-    Starting(oneshot::Receiver<Result<CliSession, String>>),
+    Starting(oneshot::Receiver<Result<Started, String>>),
     /// One runs. Boxed: a session is large and a Task spends most of its
     /// life without one.
     Running(Box<CliSession>),
@@ -76,8 +83,15 @@ enum Slot {
 
 /// What the session has to say next.
 enum Signal {
-    Started(Result<CliSession, String>),
+    Started(Result<Started, String>),
     Event(Option<ClaudeEvent>),
+}
+
+/// A `claude` that started, and where it runs.
+#[derive(Debug)]
+struct Started {
+    session: CliSession,
+    working_directory: PathBuf,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -125,6 +139,12 @@ struct Actor {
     resume: bool,
     status: TaskStatus,
     session: Slot,
+    /// Where the running `claude` runs, for a file tool's relative path.
+    working_directory: Option<PathBuf>,
+    /// The Folders changed since `claude` started, so it starts again
+    /// before the next message.
+    stale: bool,
+    outputs: Outputs,
     /// Messages for a `claude` that is still starting.
     queued: Vec<String>,
     turn: Turn,
@@ -182,6 +202,13 @@ impl Actor {
             Command::Unarchive { reply } => {
                 let _gone = reply.send(self.unarchive().await);
             }
+            Command::AttachFolder { folder, reply } => {
+                let _gone = reply.send(self.attach_folder(folder).await);
+            }
+            Command::DetachFolder { candidates, reply } => {
+                let _gone = reply.send(self.detach_folder(&candidates).await);
+            }
+            Command::ProjectChanged { project } => self.project_changed(project),
             Command::Subscribe { subscriber, reply } => {
                 self.subscribers.push(subscriber);
                 let _gone = reply.send(Ok(self.state()));

@@ -3,7 +3,7 @@
 - Linear: [THE-240](https://linear.app/theswisscheese/issue/THE-240)
 - Milestone: M1 Daemon core
 - Depends on: [phase 4](phase-04-daemon-protocol-client.md)
-- ADRs: 0004, 0006
+- ADRs: 0004, 0006, 0014
 - Crates: `concierge-core`, `concierge-daemon`, `concierge-store`,
   `concierge-client`, `concierge-cli`
 
@@ -40,3 +40,11 @@ Folders, write into their own Scratch, and report the Outputs they made.
 - Renaming a Project keeps its Memory.
 - The Outputs list matches the files on disk after a Task that writes through
   both file tools and the shell.
+
+## Open questions
+
+- Claude Code keeps auto-memory per git repository when the working
+  directory is inside one, not per directory. If the data directory sits
+  inside a git work tree, such as a home directory kept under git, every
+  Project shares one Memory. Make each Project's directory a repository
+  root, move the data directory, or document it?

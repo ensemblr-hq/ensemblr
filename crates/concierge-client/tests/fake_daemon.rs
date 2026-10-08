@@ -97,6 +97,8 @@ fn task_info(title: &str) -> TaskInfo {
         id: task_id(),
         title: Some(title.to_owned()),
         archived: false,
+        project: None,
+        folders: Vec::new(),
         access: AccessLevel::FullAccess,
         approval_mode: ApprovalMode::Ask,
         status: TaskStatus::Idle,

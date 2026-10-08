@@ -25,6 +25,76 @@ pub(crate) mod id {
     }
 }
 
+/// An optional id as its hyphenated UUID string, or `null`.
+pub(crate) mod optional_id {
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<T: Display, S: Serializer>(
+        id: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match id {
+            Some(id) => serializer.collect_str(id),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(crate) fn deserialize<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
+    where
+        T: FromStr<Err: Display>,
+        D: Deserializer<'de>,
+    {
+        Option::<String>::deserialize(deserializer)?
+            .map(|text| text.parse().map_err(de::Error::custom))
+            .transpose()
+    }
+}
+
+/// An [`OutputChange`](concierge_core::OutputChange) as `created` or
+/// `changed`.
+pub(crate) mod output_change {
+    use concierge_core::OutputChange;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Wire {
+        Created,
+        Changed,
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        change: &OutputChange,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match change {
+            OutputChange::Created => Wire::Created,
+            OutputChange::Changed => Wire::Changed,
+        }
+        .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<OutputChange, D::Error> {
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Created => OutputChange::Created,
+            Wire::Changed => OutputChange::Changed,
+        })
+    }
+}
+
 /// An [`ApprovalMode`](concierge_core::ApprovalMode) as `ask` or `auto`.
 pub(crate) mod approval_mode {
     use concierge_core::ApprovalMode;

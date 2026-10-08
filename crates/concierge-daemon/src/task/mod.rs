@@ -9,9 +9,13 @@
 
 mod actor;
 mod approval;
+mod launch;
+mod outputs;
 pub(crate) mod record;
 
-use concierge_core::ApprovalMode;
+use std::path::PathBuf;
+
+use concierge_core::{ApprovalMode, Folder, ProjectId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -46,6 +50,19 @@ enum Command {
     },
     Unarchive {
         reply: Reply<()>,
+    },
+    AttachFolder {
+        folder: Folder,
+        reply: Reply<()>,
+    },
+    DetachFolder {
+        /// The paths the Folder may be attached under.
+        candidates: Vec<PathBuf>,
+        reply: Reply<()>,
+    },
+    /// The Folders of `project` changed.
+    ProjectChanged {
+        project: ProjectId,
     },
     Subscribe {
         subscriber: Subscriber,
@@ -104,6 +121,23 @@ impl TaskHandle {
     /// Brings the Task back from the archive.
     pub(crate) fn unarchive(&self) -> Pending<()> {
         self.enqueue(|reply| Command::Unarchive { reply })
+    }
+
+    /// Attaches `folder` to the Task.
+    pub(crate) fn attach_folder(&self, folder: Folder) -> Pending<()> {
+        self.enqueue(|reply| Command::AttachFolder { folder, reply })
+    }
+
+    /// Detaches the Task's own Folder attached under one of `candidates`.
+    pub(crate) fn detach_folder(&self, candidates: Vec<PathBuf>) -> Pending<()> {
+        self.enqueue(|reply| Command::DetachFolder { candidates, reply })
+    }
+
+    /// Tells the Task that `project`'s Folders changed. A Task in that
+    /// Project starts `claude` again before its next message.
+    pub(crate) fn project_changed(&self, project: ProjectId) {
+        // An actor that has ended starts afresh next time anyway.
+        let _ended = self.commands.send(Command::ProjectChanged { project });
     }
 
     /// Adds a subscriber; the answer is the state it starts from.

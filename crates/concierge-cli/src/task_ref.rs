@@ -67,6 +67,8 @@ mod tests {
             id: id.parse().unwrap(),
             title: None,
             archived: false,
+            project: None,
+            folders: Vec::new(),
             access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Ask,
             status: TaskStatus::Idle,

@@ -10,6 +10,7 @@
 //! and `concierge attach` picks it up again.
 
 mod follow;
+mod project;
 mod render;
 mod task_ref;
 
@@ -22,6 +23,7 @@ use concierge_client::{Client, ClientError, TaskState, TaskStatus};
 use concierge_core::ApprovalMode;
 
 use crate::follow::{Follow, Until};
+use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
 
 /// The name the CLI gives itself in the daemon's log.
@@ -46,8 +48,15 @@ enum Command {
     Chat {
         /// Continue this Task instead of starting a new one: its id, or the
         /// start of it.
-        #[arg(long, value_name = "TASK")]
+        #[arg(long, value_name = "TASK", conflicts_with_all = ["project", "folders"])]
         task: Option<TaskRef>,
+        /// Start the new Task in this Project: its name, its id, or the
+        /// start of its id.
+        #[arg(long, value_name = "PROJECT")]
+        project: Option<ProjectRef>,
+        /// Attach a Folder to the new Task. Repeat it for more.
+        #[arg(long = "folder", value_name = "DIR", value_parser = project::absolute)]
+        folders: Vec<PathBuf>,
         /// Let a new Task act without asking first (Approval mode Auto).
         #[arg(long)]
         auto: bool,
@@ -91,6 +100,23 @@ enum Command {
     Unarchive {
         /// The Task: its id, or the start of it.
         task: TaskRef,
+    },
+    /// List the files a Task created or changed.
+    Outputs {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+    },
+    /// List Projects and their Folders.
+    Projects,
+    /// Make, rename or change a Project, or open its Instructions.
+    Project {
+        #[command(subcommand)]
+        command: ProjectCommand,
+    },
+    /// Attach or detach a Task's own Folders.
+    Folder {
+        #[command(subcommand)]
+        command: FolderCommand,
     },
 }
 
@@ -155,20 +181,52 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
     match arguments.command {
         Command::Chat {
             task,
+            project,
+            folders,
             auto,
             message,
-        } => chat(&client, task, auto, message).await,
-        Command::Tasks { all } => {
-            let tasks = client.list_tasks(all).await?;
-            out(&render::task_table(&tasks, render::now_millis()));
-            Ok(ExitCode::SUCCESS)
+        } => {
+            let new = NewTask {
+                project,
+                folders,
+                auto,
+            };
+            chat(&client, task, new, message).await
         }
         Command::Attach { task, follow } => attach(&client, &task, follow).await,
+        Command::Project { command } => {
+            project::project(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Folder { command } => {
+            project::folder(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        command @ (Command::Tasks { .. } | Command::Outputs { .. } | Command::Projects) => {
+            show(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         command => {
             act(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Prints a list: Tasks, a Task's Outputs or Projects.
+async fn show(client: &Client, command: Command) -> Result<(), CliError> {
+    let shown = match command {
+        Command::Tasks { all } => {
+            render::task_table(&client.list_tasks(all).await?, render::now_millis())
+        }
+        Command::Outputs { task } => {
+            project::output_list(&client.outputs(task.resolve(client).await?).await?)
+        }
+        Command::Projects => project::project_table(&client.list_projects().await?),
+        _ => return Ok(()),
+    };
+    out(&shown);
+    Ok(())
 }
 
 /// Carries out a command that tells one Task to do something.
@@ -181,7 +239,7 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
         }
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
-        Command::Chat { .. } | Command::Tasks { .. } | Command::Attach { .. } => {}
+        _ => {}
     }
     Ok(())
 }
@@ -206,22 +264,33 @@ async fn attach(client: &Client, task: &TaskRef, follow: bool) -> Result<ExitCod
     following.run(until).await
 }
 
+/// What a new Task from `concierge chat` starts with.
+struct NewTask {
+    project: Option<ProjectRef>,
+    folders: Vec<PathBuf>,
+    auto: bool,
+}
+
 async fn chat(
     client: &Client,
     task: Option<TaskRef>,
-    auto: bool,
+    new: NewTask,
     message: Vec<String>,
 ) -> Result<ExitCode, CliError> {
     let message = message_text(&message)?;
     let task = if let Some(task) = task {
         task.resolve(client).await?
     } else {
-        let mode = if auto {
+        let mode = if new.auto {
             ApprovalMode::Auto
         } else {
             ApprovalMode::Ask
         };
-        let task = client.create_task(mode).await?;
+        let project = match &new.project {
+            Some(project) => Some(project.resolve(client).await?),
+            None => None,
+        };
+        let task = client.create_task_with(mode, project, new.folders).await?;
         eprintln!("Task {}", task.id);
         task.id
     };

@@ -24,8 +24,8 @@ mod subscription;
 pub use client::Client;
 pub use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
-    PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, Resolution, SocketPathError, TaskInfo,
-    TaskState, TaskStatus, TurnOutcome, Update, default_socket_path,
+    OutputInfo, PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, ProjectInfo, Resolution,
+    SocketPathError, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, default_socket_path,
 };
 pub use error::ClientError;
 pub use subscription::{TaskEvent, TaskListEvent, TaskListSubscription, TaskSubscription};

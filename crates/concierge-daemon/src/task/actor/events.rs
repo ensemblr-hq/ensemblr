@@ -1,10 +1,11 @@
 //! What the Task's `claude` says.
 
 use concierge_claude::{
-    ContentBlock, Delta, Event as ClaudeEvent, PartialMessage, PermissionDecision,
-    PermissionRequest, Session, StreamEvent, TurnResult,
+    AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
+    PermissionDecision, PermissionRequest, Session, StreamEvent, TurnResult, UserMessage,
 };
 use concierge_protocol::{Resolution, TaskStatus, TurnOutcome, Update};
+use concierge_store::TaskActivity;
 
 use super::{Actor, Slot, Waiting, describe};
 use crate::task::{approval, record};
@@ -24,12 +25,16 @@ impl Actor {
                     .content
                     .iter()
                     .any(|block| matches!(block, ContentBlock::Text { .. }));
+                self.track_file_tools(&message).await;
                 let activities = record::assistant_activities(task, &message);
                 self.record_activities(activities).await;
                 if wrote_text {
                     self.partial.clear();
                 }
             }
+            // A subagent's calls stay out of history, but the files it
+            // writes are the Task's Outputs all the same.
+            ClaudeEvent::Assistant(message) => self.track_file_tools(&message).await,
             // The send recorded the user's message already; its replay
             // only says Claude took it, with everything written before it.
             ClaudeEvent::User(message)
@@ -40,10 +45,15 @@ impl Actor {
                 self.settle_status();
             }
             ClaudeEvent::User(message) if message.parent_tool_use_id.is_none() => {
-                let activities = record::user_activities(task, &message);
+                let mut activities = record::user_activities(task, &message);
+                activities.extend(self.file_tool_outputs(&message).await);
                 self.record_activities(activities).await;
             }
-            ClaudeEvent::Result(result) => self.on_result(&result),
+            ClaudeEvent::User(message) if !message.is_replay() => {
+                let outputs = self.file_tool_outputs(&message).await;
+                self.record_activities(outputs).await;
+            }
+            ClaudeEvent::Result(result) => self.on_result(&result).await,
             ClaudeEvent::PermissionRequest(request) => self.on_permission(request).await,
             ClaudeEvent::PermissionCancelled(id) => {
                 if let Some(index) = self.prompts.iter().position(|waiting| waiting.id == id) {
@@ -82,10 +92,49 @@ impl Actor {
         }
     }
 
+    /// Notes the file tool calls in `message`, so their results can say
+    /// which files they wrote.
+    async fn track_file_tools(&mut self, message: &AssistantMessage) {
+        let working_directory = self
+            .working_directory
+            .clone()
+            .unwrap_or_else(|| self.shared.layout.home().to_owned());
+        for block in &message.message.content {
+            if let ContentBlock::ToolUse {
+                id, name, input, ..
+            } = block
+            {
+                self.outputs
+                    .call_started(id, name, input, &working_directory)
+                    .await;
+            }
+        }
+    }
+
+    /// The Outputs of the file tool calls whose results are in `message`.
+    async fn file_tool_outputs(&mut self, message: &UserMessage) -> Vec<TaskActivity> {
+        let task = self.task.id();
+        let mut outputs = Vec::new();
+        for block in &message.message.content {
+            if let ContentBlock::ToolResult {
+                tool_use_id,
+                is_error,
+                ..
+            } = block
+                && let Some(output) = self.outputs.call_finished(tool_use_id, *is_error).await
+            {
+                outputs.push(TaskActivity::OutputRecorded { task, output });
+            }
+        }
+        outputs
+    }
+
     /// A turn ended. The Task stays at work if messages wait for Claude to
     /// take them, except that an interrupted turn ends whatever it had
-    /// queued too.
-    pub(super) fn on_result(&mut self, result: &TurnResult) {
+    /// queued too. The files the turn made in the Scratch are recorded
+    /// before clients hear it ended.
+    pub(super) async fn on_result(&mut self, result: &TurnResult) {
+        self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
         let outcome = if interrupted {
             TurnOutcome::Interrupted

@@ -23,6 +23,7 @@
 pub mod frame;
 pub mod handshake;
 mod message;
+mod project;
 mod socket;
 mod task;
 mod wire;
@@ -31,6 +32,7 @@ pub use handshake::PROTOCOL_VERSION;
 pub use message::{
     ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame, Update,
 };
+pub use project::{OutputInfo, ProjectInfo};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
 pub use task::{
     Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionAnswer,

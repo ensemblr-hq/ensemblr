@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -18,6 +18,11 @@ pub struct TaskInfo {
     pub title: Option<String>,
     /// Whether the user archived it.
     pub archived: bool,
+    /// The Project it belongs to, if any.
+    #[serde(with = "wire::optional_id")]
+    pub project: Option<ProjectId>,
+    /// The Folders attached to the Task itself, without its Project's.
+    pub folders: Vec<PathBuf>,
     /// Its Access level.
     #[serde(with = "wire::access_level")]
     pub access: AccessLevel,
@@ -123,6 +128,9 @@ pub enum EntryKind {
     Output {
         /// The file.
         path: PathBuf,
+        /// Whether the Task made the file or changed one that was there.
+        #[serde(with = "wire::output_change")]
+        change: OutputChange,
     },
     /// The Task started.
     Created,

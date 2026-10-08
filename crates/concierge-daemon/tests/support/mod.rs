@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
-use concierge_core::ApprovalMode;
+use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_daemon::{Config, Daemon, Notice, Notifier};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -106,6 +106,7 @@ impl Harness {
             ("FAKE_CLAUDE_SCENARIO", path("scenario")),
             ("FAKE_CLAUDE_ARGS", path("arguments")),
             ("FAKE_CLAUDE_STDIN", path("stdin")),
+            ("FAKE_CLAUDE_CWD", path("cwd")),
             // The daemon passes `--replay-user-messages` and counts on it.
             ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
         ] {
@@ -138,7 +139,7 @@ impl Harness {
         assert!(self.daemon.is_none(), "the daemon is already running");
         let config = Config::new(
             self.socket(),
-            self.directory.path().join("concierge.db"),
+            self.directory.path(),
             self.directory.path().join("home"),
             Some(Cli::at(self.directory.path().join("claude"))),
         )
@@ -177,6 +178,40 @@ impl Harness {
     pub(crate) fn arguments(&self) -> Vec<String> {
         let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
         arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// The working directory the last `claude` started in.
+    pub(crate) fn working_directory(&self) -> PathBuf {
+        let cwd = fs::read_to_string(self.directory.path().join("cwd")).unwrap();
+        PathBuf::from(cwd.trim_end())
+    }
+
+    /// The daemon's data directory, as the daemon resolves it.
+    pub(crate) fn data(&self) -> PathBuf {
+        fs::canonicalize(self.directory.path()).unwrap()
+    }
+
+    /// The user's home directory, as `claude` sees it.
+    pub(crate) fn home(&self) -> PathBuf {
+        fs::canonicalize(self.directory.path().join("home")).unwrap()
+    }
+
+    /// Where `task`'s Scratch is.
+    pub(crate) fn scratch(&self, task: TaskId) -> PathBuf {
+        self.data().join("scratch").join(task.to_string())
+    }
+
+    /// Where `project`'s directory is.
+    pub(crate) fn project_directory(&self, project: ProjectId) -> PathBuf {
+        self.data().join("projects").join(project.to_string())
+    }
+
+    /// A new directory for a Folder, resolved the way the daemon resolves
+    /// one.
+    pub(crate) fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.directory.path().join("folders").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::canonicalize(folder).unwrap()
     }
 
     /// Every line the daemon wrote to every `claude`, as JSON.
