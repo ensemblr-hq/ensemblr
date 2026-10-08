@@ -15,6 +15,16 @@ concierge-core = { path = "crates/concierge-core" }
 concierge-protocol = { path = "crates/concierge-protocol" }
 concierge-sandbox = { path = "crates/concierge-sandbox" }
 concierge-store = { path = "crates/concierge-store" }
+# Signals a process group without unsafe code.
+rustix = { version = "1.1.5", default-features = false, features = ["process", "std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+# No default features: each crate turns on the parts of tokio it uses.
+tokio = { version = "1.53.2", default-features = false }
+# No `attributes`: `#[instrument]` would pull in a second major of syn.
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 # Core only parses and formats ids, so no default features and no randomness.
 # A crate that generates ids turns on `v4` or `v7` itself.
 uuid = { version = "1.27.0", default-features = false, features = ["std"] }

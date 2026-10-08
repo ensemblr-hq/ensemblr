@@ -46,6 +46,7 @@ matter:
 | `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just test` | `cargo nextest` plus doctests. |
+| `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |

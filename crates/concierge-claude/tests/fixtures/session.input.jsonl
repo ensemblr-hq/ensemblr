@@ -1,0 +1,11 @@
+{"type":"control_request","request_id":"concierge-1","request":{"subtype":"initialize"}}
+{"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"Use the Write tool to create a file named note.txt containing the single line: hello from concierge. Use no other tool. After writing it, reply with exactly: done"}]},"parent_tool_use_id":null}
+{"type":"control_response","response":{"subtype":"success","request_id":"65a50729-d9cd-4260-91f9-842d52dc4acb","response":{"behavior":"allow","updatedInput":{"file_path":"/home/user/tasks/fixture/note.txt","content":"hello from concierge"},"toolUseID":"toolu_01HSAjV7VQDaNB7KB5KCS87y"}}}
+{"type":"control_request","request_id":"concierge-2","request":{"subtype":"set_permission_mode","mode":"acceptEdits"}}
+{"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"Write a numbered list of 150 short facts about the ocean, one per line, no preamble."}]},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"concierge-3","request":{"subtype":"interrupt"}}
+{"type":"control_request","request_id":"concierge-4","request":{"subtype":"set_permission_mode","mode":"default"}}
+{"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"Use the Write tool to create a file named denied.txt containing: no. If it is refused, reply with exactly: refused"}]},"parent_tool_use_id":null}
+{"type":"control_response","response":{"subtype":"success","request_id":"1953e4a8-21da-4810-ac68-3bca5543d860","response":{"behavior":"deny","message":"The user declined this.","toolUseID":"toolu_012E3a65EHECBuKDyiQumj3d"}}}
+{"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"Use the Write tool to create a file named held.txt containing: wait."}]},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"concierge-5","request":{"subtype":"interrupt"}}

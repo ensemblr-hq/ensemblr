@@ -4,3 +4,48 @@
 //! stream-json` child per Task. The control protocol is reverse-read from the
 //! TypeScript SDK and drifts between CLI releases, so it stays behind a small
 //! backend trait and nothing outside this crate parses its messages.
+//!
+//! - [`Cli`] finds the user's `claude` the way their login shell would, and
+//!   reads its version and whether they're logged in.
+//! - [`Backend`] starts a [`Session`]; [`CliBackend`] is the one
+//!   implementation, over the CLI. A session reads [`Event`]s, answers
+//!   [`PermissionRequest`]s, switches [`PermissionMode`]s, interrupts and
+//!   stops.
+//! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with;
+//!   nothing in them can narrow the user's own Claude Code setup.
+//! - [`WarmSpare`] keeps one process started ahead of time for the next
+//!   Chat.
+//!
+//! Message shapes were checked against Claude Code 2.1.292 in live
+//! recordings (`tests/fixtures/`), the TypeScript Agent SDK 0.3.293 (built
+//! against 2.1.293) and `claude-agent-sdk-rs` 0.6.4. [`TESTED_VERSIONS`]
+//! is the range the daemon warns outside of. A live smoke test runs against
+//! the installed CLI with `CONCIERGE_LIVE_CLAUDE=1`; see `tests/live.rs`.
+
+mod backend;
+mod cli;
+mod command;
+mod control;
+mod error;
+mod event;
+mod locate;
+mod outgoing;
+mod permission;
+mod session;
+mod settings;
+mod spare;
+mod version;
+
+pub use backend::{Backend, Exit, Session};
+pub use cli::{Cli, LoginStatus};
+pub use error::{CliError, LocateError, SessionError, StartError};
+pub use event::{
+    AssistantError, AssistantMessage, ContentBlock, Delta, Event, Init, McpServer, Message,
+    MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
+    UserContent, UserMessage,
+};
+pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
+pub use session::{CliBackend, CliSession};
+pub use settings::{PermissionMode, SessionStart, SpawnSettings};
+pub use spare::WarmSpare;
+pub use version::{CliVersion, ParseVersionError, TESTED_VERSIONS};

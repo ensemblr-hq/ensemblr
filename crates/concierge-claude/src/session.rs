@@ -1,0 +1,347 @@
+//! [`CliBackend`]: the [`Backend`] over the user's `claude` CLI.
+
+mod pipes;
+
+use std::future::{Future, ready};
+use std::io::{self, ErrorKind};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use concierge_core::ClaudeSessionId;
+use rustix::process::{Pid, Signal, kill_process_group};
+use serde_json::Value;
+use tokio::process::Child;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tokio::time;
+
+use crate::backend::{Backend, Exit, Session};
+use crate::cli::{Cli, LoginStatus};
+use crate::command;
+use crate::error::{SessionError, StartError};
+use crate::event::Event;
+use crate::outgoing::{self, Request};
+use crate::permission::{PermissionDecision, PermissionRequestId};
+use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+use pipes::{Pending, lock};
+
+/// How long a new process gets to answer the `initialize` handshake. Its
+/// `SessionStart` hooks run first, and a user can have slow ones.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long Claude Code gets to answer any other control request.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a stopping process gets to exit by itself before it's killed.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// The [`Backend`] over the user's `claude` CLI: one long-lived process per
+/// session, spoken to in stream-json.
+#[derive(Debug, Clone)]
+pub struct CliBackend {
+    cli: Cli,
+}
+
+impl CliBackend {
+    /// A backend that runs `cli`.
+    #[must_use]
+    pub const fn new(cli: Cli) -> Self {
+        Self { cli }
+    }
+
+    /// The CLI it runs.
+    #[must_use]
+    pub const fn cli(&self) -> &Cli {
+        &self.cli
+    }
+}
+
+impl Backend for CliBackend {
+    type Session = CliSession;
+
+    /// Spawns `claude`, then runs the `initialize` handshake and the login
+    /// check side by side.
+    fn start(
+        &self,
+        settings: &SpawnSettings,
+        start: SessionStart,
+    ) -> impl Future<Output = Result<CliSession, StartError>> + Send {
+        start_session(&self.cli, settings, start)
+    }
+}
+
+async fn start_session(
+    cli: &Cli,
+    settings: &SpawnSettings,
+    start: SessionStart,
+) -> Result<CliSession, StartError> {
+    let directory = &settings.working_directory;
+    let usable = match tokio::fs::metadata(directory).await {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
+        Err(error) => Err(error),
+    };
+    usable.map_err(|source| StartError::WorkingDirectory {
+        path: directory.clone(),
+        source,
+    })?;
+
+    let mut command = cli.command();
+    command
+        .args(command::arguments(settings, start))
+        .envs(command::ENVIRONMENT)
+        .current_dir(directory)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // A group of its own, so stopping a session also stops the MCP
+        // servers, hooks and commands Claude Code started. Run from a
+        // terminal, as in development, that makes it a background group: a
+        // tool that reads /dev/tty stops until its own timeout. A daemon
+        // under systemd or launchd has no terminal.
+        .process_group(0)
+        .kill_on_drop(true);
+    let spawn_error = |source| StartError::Spawn {
+        program: cli.program().to_owned(),
+        source,
+    };
+    let child = command.spawn().map_err(spawn_error)?;
+    let mut session = CliSession::attach(child, start.session_id())
+        .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
+
+    let (login, handshake) = tokio::join!(
+        cli.login_status(),
+        session.control(Request::Initialize, HANDSHAKE_TIMEOUT),
+    );
+    match login {
+        Ok(LoginStatus::LoggedIn) => {}
+        // Dropping the session kills the process.
+        Ok(LoginStatus::LoggedOut) => return Err(StartError::NotLoggedIn),
+        // The in-stream error still reaches the user if the login is bad.
+        Err(error) => tracing::warn!(%error, "couldn't check the Claude Code login; going ahead"),
+    }
+    match handshake {
+        Ok(_) => Ok(session),
+        Err(SessionError::Exited) => match session.stop().await {
+            Ok(Exit { code, stderr }) => Err(StartError::Exited { code, stderr }),
+            Err(error) => Err(StartError::Handshake(error)),
+        },
+        Err(error) => Err(StartError::Handshake(error)),
+    }
+}
+
+/// A running `claude` process and the Claude Code session it holds.
+///
+/// Dropping it kills the process and everything it started;
+/// [`Session::stop`] lets it exit cleanly first.
+#[derive(Debug)]
+pub struct CliSession {
+    session_id: ClaudeSessionId,
+    child: Child,
+    /// Lines for the stdin writer. `None` once the session closed stdin.
+    stdin: Option<mpsc::UnboundedSender<String>>,
+    events: mpsc::UnboundedReceiver<Event>,
+    pending: Arc<Mutex<Pending>>,
+    stderr: Arc<Mutex<String>>,
+    stdin_writer: JoinHandle<()>,
+    stdout_reader: JoinHandle<()>,
+    stderr_reader: JoinHandle<()>,
+    requests_sent: u64,
+}
+
+impl CliSession {
+    /// Takes over a freshly spawned child, or gives `None` if its pipes
+    /// weren't set up.
+    fn attach(mut child: Child, session_id: ClaudeSessionId) -> Option<Self> {
+        let stdin = child.stdin.take()?;
+        let stdout = child.stdout.take()?;
+        let stderr = child.stderr.take()?;
+        let pending = Arc::default();
+        let tail = Arc::default();
+        let (lines, unwritten) = mpsc::unbounded_channel();
+        let (events, received) = mpsc::unbounded_channel();
+        Some(Self {
+            session_id,
+            stdin_writer: tokio::spawn(pipes::write_stdin(stdin, unwritten)),
+            // The reader only holds on weakly, so stdin closes when the
+            // session lets go of it.
+            stdout_reader: tokio::spawn(pipes::read_stdout(
+                stdout,
+                events,
+                Arc::clone(&pending),
+                lines.downgrade(),
+            )),
+            stderr_reader: tokio::spawn(pipes::read_stderr(stderr, Arc::clone(&tail))),
+            child,
+            stdin: Some(lines),
+            events: received,
+            pending,
+            stderr: tail,
+            requests_sent: 0,
+        })
+    }
+
+    /// Queues a line for stdin.
+    fn send(&self, line: String) -> Result<(), SessionError> {
+        if lock(&self.pending).closed {
+            return Err(SessionError::Exited);
+        }
+        let stdin = self.stdin.as_ref().ok_or(SessionError::Exited)?;
+        stdin.send(line).map_err(|_| SessionError::Exited)
+    }
+
+    /// Sends a control request and waits up to `timeout` for its answer.
+    async fn control(
+        &mut self,
+        request: Request,
+        timeout: Duration,
+    ) -> Result<Value, SessionError> {
+        self.requests_sent += 1;
+        let id = format!("concierge-{}", self.requests_sent);
+        let (sender, answer) = oneshot::channel();
+        {
+            let mut pending = lock(&self.pending);
+            if pending.closed {
+                return Err(SessionError::Exited);
+            }
+            pending.controls.insert(id.clone(), sender);
+        }
+        if let Err(error) = self.send(outgoing::control_request(&id, request)) {
+            lock(&self.pending).controls.remove(&id);
+            return Err(error);
+        }
+        match time::timeout(timeout, answer).await {
+            Ok(Ok(Ok(payload))) => Ok(payload),
+            Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
+            // The stdout reader dropped the sender: the process is gone.
+            Ok(Err(_)) => Err(SessionError::Exited),
+            Err(_) => {
+                lock(&self.pending).controls.remove(&id);
+                Err(SessionError::Timeout(timeout))
+            }
+        }
+    }
+
+    fn answer(
+        &self,
+        request: &PermissionRequestId,
+        decision: PermissionDecision,
+    ) -> Result<(), SessionError> {
+        let asked = {
+            let mut pending = lock(&self.pending);
+            if pending.closed {
+                return Err(SessionError::Exited);
+            }
+            pending.permissions.remove(request)
+        };
+        let Some(asked) = asked else {
+            return Err(SessionError::UnknownPermissionRequest(request.clone()));
+        };
+        self.send(outgoing::permission_answer(
+            request.as_str(),
+            decision,
+            &asked,
+        ))
+    }
+
+    /// Kills the process group, or the process alone if that fails.
+    ///
+    /// Only while the child isn't reaped: until then its pid, and with it
+    /// the group's id, can't belong to anything else. That holds as long as
+    /// nothing else in the daemon reaps children behind tokio's back. Once
+    /// Claude Code has exited by itself, what it left running is its own
+    /// business.
+    fn kill(&mut self) {
+        let Some(pid) = self.child.id() else {
+            return;
+        };
+        let group = i32::try_from(pid)
+            .ok()
+            .filter(|&pid| pid > 1)
+            .and_then(Pid::from_raw);
+        let killed = group.is_some_and(|group| kill_process_group(group, Signal::KILL).is_ok());
+        if !killed && let Err(error) = self.child.start_kill() {
+            tracing::debug!(%error, "couldn't kill claude");
+        }
+    }
+}
+
+impl Session for CliSession {
+    fn session_id(&self) -> ClaudeSessionId {
+        self.session_id
+    }
+
+    async fn next_event(&mut self) -> Option<Event> {
+        self.events.recv().await
+    }
+
+    /// Queues the message; the stdin writer sends it.
+    fn send_user_message(
+        &mut self,
+        text: &str,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(self.send(outgoing::user_message(text)))
+    }
+
+    async fn interrupt(&mut self) -> Result<(), SessionError> {
+        self.control(Request::Interrupt, CONTROL_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError> {
+        self.control(Request::SetPermissionMode(mode), CONTROL_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    /// Queues the answer; the stdin writer sends it.
+    fn answer_permission(
+        &mut self,
+        request: &PermissionRequestId,
+        decision: PermissionDecision,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(self.answer(request, decision))
+    }
+
+    fn has_exited(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+
+    async fn stop(mut self) -> Result<Exit, SessionError> {
+        // A print-mode session ends when its stdin does: the writer sends
+        // what's queued, closes stdin, and Claude Code finishes and exits.
+        self.stdin = None;
+        let status = if let Ok(status) = time::timeout(STOP_GRACE, self.child.wait()).await {
+            status.map_err(SessionError::Wait)?
+        } else {
+            self.kill();
+            self.child.wait().await.map_err(SessionError::Wait)?
+        };
+        // stderr ends with the process; let its reader drain it. Something
+        // claude left running that still holds the pipe doesn't get to
+        // block the stop.
+        if time::timeout(STOP_GRACE, &mut self.stderr_reader)
+            .await
+            .is_err()
+        {
+            self.stderr_reader.abort();
+        }
+        let stderr = std::mem::take(&mut *lock(&self.stderr));
+        Ok(Exit {
+            code: status.code(),
+            stderr,
+        })
+    }
+}
+
+impl Drop for CliSession {
+    fn drop(&mut self) {
+        // Does nothing after `stop`, which reaped the child.
+        self.kill();
+        self.stdin_writer.abort();
+        self.stdout_reader.abort();
+        self.stderr_reader.abort();
+    }
+}

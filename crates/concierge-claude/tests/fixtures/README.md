@@ -1,0 +1,48 @@
+# stream-json fixtures
+
+Recordings of real sessions with Claude Code 2.1.292, made on 2026-10-08
+with `--model haiku`. `src/event/tests.rs` parses every line of them, and
+`src/outgoing.rs` checks that the lines Concierge writes match the ones the
+CLI accepted.
+
+| File | What it holds |
+| --- | --- |
+| `session.jsonl` | stdout of one session: a Write the user approved, a long answer interrupted partway, a Write the user refused, and a Write still waiting for permission when the turn was interrupted. Claude Code withdrew that last request with a `control_cancel_request`. |
+| `session.input.jsonl` | Every line that session read on stdin, in order. |
+| `resume.jsonl` | stdout of the same session resumed with `--resume` and asked which file it wrote. |
+| `not-logged-in.jsonl` | stdout of a session run with an empty `HOME`, so with no login. |
+
+The sessions ran with the flags `src/command.rs` builds: `-p --input-format
+stream-json --output-format stream-json --verbose --include-partial-messages
+--permission-prompts host --permission-prompt-tool stdio`, plus
+`--session-id` or `--resume`, and `--permission-mode default` so that every
+Write asked first.
+
+## Edits made after recording
+
+The raw output describes the machine it was recorded on, so it was edited
+before it was committed:
+
+- Home directory paths became `/home/user`, and the working directory
+  `/home/user/tasks/fixture`. Streamed tool input was joined, rewritten and
+  split again, because a path can be cut across two deltas.
+- The lists of tools, MCP servers, skills, plugins, agents and commands in
+  `init`, `commands_changed` and the `initialize` answer were cut down to
+  generic examples.
+- The account's email and organization became `user@example.com` and
+  `Example Org`.
+- Of the user's `SessionStart` hooks, only the first `hook_started` and the
+  first `hook_response` are left, and the hook's output was replaced.
+
+Everything else is as the CLI wrote it: the order of events, ids, message
+shapes and every field the tests read.
+
+## Recording again
+
+Record again when the protocol moves, and move `TESTED_VERSIONS` in
+`src/version.rs` with it. Send a session the lines in `session.input.jsonl`:
+allow the first permission request, deny the second, and leave the third
+unanswered until the second interrupt. Capture stdout, make the edits above,
+and update the tests that check specific values. `just test-live-claude`
+runs the same kind of session against the installed CLI without recording
+anything.
