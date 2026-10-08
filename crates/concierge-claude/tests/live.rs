@@ -130,9 +130,16 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     assert_eq!(result.subtype, ResultSubtype::ErrorDuringExecution);
     session.stop().await.unwrap();
 
-    // The same session, resumed by id in a new process.
+    // The same session, resumed by id in a new process and another working
+    // directory, as when a change of Access level moves a Task between its
+    // Scratch and the home directory.
+    let moved = tempfile::tempdir().unwrap();
+    let moved_settings = SpawnSettings {
+        working_directory: moved.path().to_owned(),
+        ..settings.clone()
+    };
     let mut resumed = backend
-        .start(&settings, SessionStart::Resume(start.session_id()))
+        .start(&moved_settings, SessionStart::Resume(start.session_id()))
         .await
         .unwrap();
     resumed
