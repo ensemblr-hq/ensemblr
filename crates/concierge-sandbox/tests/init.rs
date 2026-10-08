@@ -39,6 +39,8 @@ fn probe() {
         "unix" => refused_by_filter(UnixDatagram::unbound().map(drop)),
         "connect" => refused_by_filter(UnixStream::connect(target).map(drop)),
         "pair" => UnixStream::pair().is_ok(),
+        "datagram-pair" => refused_by_filter(UnixDatagram::pair().map(drop)),
+        "datagram-pair-flags" => refused_by_filter(datagram_pair_with_flags()),
         "bridge" => echoes_through_bridge(target.parse().unwrap()),
         "child" => probe_command(target).status().unwrap().success(),
         other => panic!("no probe {other}"),
@@ -54,6 +56,27 @@ fn refused_by_filter(result: std::io::Result<()>) -> bool {
         Err(error) if error.raw_os_error() == Some(EPERM) => false,
         Err(error) => panic!("the probe failed for another reason: {error}"),
     }
+}
+
+/// `socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK)`: the
+/// flags must not hide a datagram from the filter.
+#[cfg(target_os = "linux")]
+fn datagram_pair_with_flags() -> std::io::Result<()> {
+    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+
+    socketpair(
+        AddressFamily::UNIX,
+        SocketType::DGRAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .map(drop)
+    .map_err(std::io::Error::from)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn datagram_pair_with_flags() -> std::io::Result<()> {
+    UnixDatagram::pair().map(drop)
 }
 
 fn echoes_through_bridge(port: u16) -> bool {
@@ -145,6 +168,14 @@ fn program_can_still_make_a_socket_pair() {
 }
 
 #[test]
+fn program_cannot_make_a_datagram_socket_pair() {
+    assert!(worked_directly("datagram-pair"));
+    assert!(!worked_under_init("datagram-pair"));
+    assert!(worked_directly("datagram-pair-flags"));
+    assert!(!worked_under_init("datagram-pair-flags"));
+}
+
+#[test]
 fn bridge_works_while_the_program_is_filtered() {
     let dir = TempDir::new().unwrap();
     let socket = dir.path().join("proxy.sock");
@@ -156,6 +187,23 @@ fn bridge_works_while_the_program_is_filtered() {
         .unwrap();
 
     assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+fn a_zombie_the_program_leaves_does_not_hold_up_the_exit() {
+    // The shell starts a child that ends at once, never waits for it, and
+    // exits with a code of its own.
+    let status = init()
+        .args([
+            "/nonexistent/proxy.sock",
+            &free_port().to_string(),
+            "sh",
+            "-c",
+            "(sleep 0 &); sleep 0.2; exit 4",
+        ])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(4));
 }
 
 #[test]

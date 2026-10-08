@@ -21,6 +21,10 @@ libc.workspace = true
 rustix.workspace = true
 seccompiler.workspace = true
 
+# The datagram socket pair test makes one with flags `std` doesn't take.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["net"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

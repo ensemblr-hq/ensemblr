@@ -30,11 +30,15 @@ pub(crate) const MISSING: &str = "bubblewrap (the `bwrap` command) isn't install
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Namespaces every sandbox gets. `--unshare-user` fails rather than falls
-/// back, so a sandbox never runs with fewer than these.
-const NAMESPACES: [&str; 7] = [
+/// back, so a sandbox never runs with fewer than these. `--as-pid-1` makes
+/// the init the sandbox's pid 1, in place of `bwrap`'s own: that one isn't
+/// filtered or protected, and a program that could trace it could open Unix
+/// sockets through it (ADR 0017).
+const NAMESPACES: [&str; 8] = [
     "--unshare-user",
     "--unshare-ipc",
     "--unshare-pid",
+    "--as-pid-1",
     "--unshare-net",
     "--unshare-uts",
     "--unshare-cgroup-try",

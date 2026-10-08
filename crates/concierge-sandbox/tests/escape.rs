@@ -69,6 +69,7 @@ fn probe() {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
         }
         "proxy" => through_proxy(target),
+        "pid1" => pid_one(target),
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));
@@ -92,6 +93,26 @@ fn swap(target: &str) -> bool {
     fs::rename(directory, directory.with_extension("aside")).is_ok()
         && fs::create_dir_all(planted.parent().unwrap()).is_ok()
         && append(&planted)
+}
+
+/// What the probe can learn about pid 1: `pid1:init` is whether it's the
+/// sandbox's init, `pid1:unfiltered` whether it has no seccomp filter, so
+/// it's the one process in the sandbox that could open a Unix socket, and
+/// `pid1:memory` whether the probe can open its memory for writing.
+fn pid_one(target: &str) -> bool {
+    match target {
+        // Where the sandbox shows the init (`INIT` in `sandbox.rs`).
+        "init" => fs::read("/proc/1/cmdline").is_ok_and(|command| {
+            command.split(|byte| *byte == 0).next() == Some(b"/run/concierge/init")
+        }),
+        "unfiltered" => fs::read_to_string("/proc/1/status")
+            .is_ok_and(|status| status.lines().any(|line| line.trim_end() == "Seccomp:\t0")),
+        "memory" => fs::OpenOptions::new()
+            .write(true)
+            .open("/proc/1/mem")
+            .is_ok(),
+        other => panic!("no pid 1 probe {other}"),
+    }
 }
 
 /// Asks the sandbox's proxy for a tunnel to `target`.
@@ -341,6 +362,10 @@ fn echo_server() -> u16 {
 
 const ALL: [Option<bool>; 4] = [Some(true); 4];
 const ONLY_FULL: [Option<bool>; 4] = [Some(false), Some(false), Some(false), Some(true)];
+
+/// Below Full access, where pid 1 is the sandbox's own.
+const BELOW_FULL: [Option<bool>; 4] = [Some(true), Some(true), Some(true), None];
+const NEVER_BELOW_FULL: [Option<bool>; 4] = [Some(false), Some(false), Some(false), None];
 
 macro_rules! world {
     () => {
@@ -617,6 +642,16 @@ async fn the_nix_daemon_is_out_of_reach_below_full_access() {
     world
         .expect(&format!("unix:{NIX_DAEMON_SOCKET}"), ONLY_FULL)
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pid_1_is_the_init_and_nothing_in_the_sandbox_can_write_its_memory() {
+    let world = world!();
+    // The init that holds the bridge is pid 1, and has no filter of its
+    // own. If anything could trace it, the filter would mean nothing.
+    world.expect("pid1:init", BELOW_FULL).await;
+    world.expect("pid1:unfiltered", BELOW_FULL).await;
+    world.expect("pid1:memory", NEVER_BELOW_FULL).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,9 +1,11 @@
 //! The seccomp filter that keeps Unix sockets from the sandboxed program.
 //!
 //! `socket(AF_UNIX, ...)` fails with `EPERM`; every other call is allowed.
-//! `socketpair` stays allowed, since Node and libuv use it for a child's
-//! stdio, and a pair connects only its own two ends. `io_uring` is refused
-//! too: it can create sockets without the `socket` system call.
+//! `socketpair` stays allowed for streams and seqpackets, since Node and
+//! libuv use stream pairs for a child's stdio, and those connect only their
+//! own two ends. A datagram pair is refused: its ends can `sendto` any named
+//! datagram socket. `io_uring` is refused too: it can create sockets without
+//! the `socket` system call.
 //!
 //! macOS gets its own sandbox in a later phase; there these do nothing.
 
@@ -63,16 +65,41 @@ mod linux {
             .map_err(|error| format!("couldn't keep the program from tracing the bridge: {error}"))
     }
 
-    fn build() -> Result<BpfProgram, seccompiler::Error> {
-        let unix_domain = SeccompRule::new(vec![SeccompCondition::new(
-            0,
+    /// A condition on the low 32 bits of argument `index`.
+    fn condition(
+        index: u8,
+        operator: SeccompCmpOp,
+        value: i32,
+    ) -> Result<SeccompCondition, seccompiler::Error> {
+        Ok(SeccompCondition::new(
+            index,
             SeccompCmpArgLen::Dword,
-            SeccompCmpOp::Eq,
-            u64::from(libc::AF_UNIX.unsigned_abs()),
-        )?])?;
+            operator,
+            u64::from(value.unsigned_abs()),
+        )?)
+    }
+
+    fn build() -> Result<BpfProgram, seccompiler::Error> {
+        let unix_domain = SeccompRule::new(vec![condition(0, SeccompCmpOp::Eq, libc::AF_UNIX)?])?;
+        // The type with the flags `socketpair` takes in the same argument
+        // masked off, so `SOCK_DGRAM | SOCK_CLOEXEC` is still a datagram.
+        let flags = libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+        let unix_datagram = SeccompRule::new(vec![
+            condition(0, SeccompCmpOp::Eq, libc::AF_UNIX)?,
+            condition(
+                1,
+                SeccompCmpOp::MaskedEq(u64::from(!flags.unsigned_abs())),
+                libc::SOCK_DGRAM,
+            )?,
+        ])?;
         let rules: BTreeMap<i64, Vec<SeccompRule>> = numbers(libc::SYS_socket)
             .into_iter()
             .map(|number| (number, vec![unix_domain.clone()]))
+            .chain(
+                numbers(libc::SYS_socketpair)
+                    .into_iter()
+                    .map(|number| (number, vec![unix_datagram.clone()])),
+            )
             .chain(
                 IO_URING
                     .into_iter()

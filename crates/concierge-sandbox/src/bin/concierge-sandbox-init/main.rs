@@ -12,7 +12,8 @@
 //! starts itself again as `--exec-filtered`. That child installs a seccomp
 //! filter refusing `socket(AF_UNIX, ...)` and then becomes the program,
 //! which passes the filter on to everything it starts. The bridge stays
-//! unfiltered, waits for the program and exits with its code.
+//! unfiltered, waits for the program and exits with its code. In the
+//! sandbox it is pid 1 (`bwrap --as-pid-1`), so it also reaps every orphan.
 //!
 //! ```text
 //! concierge-sandbox-init --check
@@ -25,13 +26,14 @@
 
 mod bridge;
 mod filter;
+mod reap;
 
 use std::env;
 use std::ffi::OsString;
 use std::net::{Ipv4Addr, TcpListener};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, ExitCode, ExitStatus};
+use std::process::{Command, ExitCode};
 use std::thread;
 
 const USAGE: &str = "usage: concierge-sandbox-init --check\n       \
@@ -155,7 +157,7 @@ fn run_program(run: Run) -> ExitCode {
         .arg(&run.program.name)
         .args(&run.program.arguments)
         .spawn();
-    let mut child = match spawned {
+    let child = match spawned {
         Ok(child) => child,
         Err(error) => {
             eprintln!(
@@ -167,11 +169,11 @@ fn run_program(run: Run) -> ExitCode {
     };
     let socket = run.socket;
     thread::spawn(move || bridge::accept_loop(&listener, &socket));
-    match child.wait() {
-        Ok(status) => exit_code(status),
+    match reap::wait_for(child) {
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("concierge-sandbox-init: couldn't wait for the program: {error}");
-            ExitCode::FAILURE
+            ExitCode::from(EXIT_SETUP)
         }
     }
 }
@@ -189,13 +191,4 @@ fn exec_filtered(program: &Program) -> ExitCode {
         program.name.to_string_lossy()
     );
     ExitCode::from(EXIT_SPAWN)
-}
-
-/// The program's exit code, or 128 plus the signal that killed it.
-fn exit_code(status: ExitStatus) -> ExitCode {
-    let code = status
-        .code()
-        .or_else(|| status.signal().map(|signal| 128 + signal))
-        .unwrap_or(1);
-    ExitCode::from(u8::try_from(code).unwrap_or(u8::MAX))
 }

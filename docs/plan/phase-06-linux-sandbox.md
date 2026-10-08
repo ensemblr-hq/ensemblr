@@ -63,7 +63,11 @@ lower levels hold even when Claude Code's configuration is loosened.
   WebFetch can't reach other sites until the daemon offers a fetch of its
   own, outside the sandbox (ADR 0017).
 - Folder access's default allowlist is package registries and GitHub, plus
-  the hosts the user adds in `sandbox.json` (ADR 0017).
+  the hosts the user adds in `sandbox.json`. Below Home access only ports 80
+  and 443 leave the sandbox (ADR 0017).
+- No program in a sandbox can open a Unix socket: a seccomp filter on
+  `claude` and everything it starts refuses them, so host agents and
+  daemons stay out of reach (ADR 0017).
 - What each level shows, and what stays read-only so nothing in a sandbox can
   change what runs outside it later: shell startup files, Claude Code's own
   settings, hooks and plugins, `~/.claude.json` (ADR 0018).
