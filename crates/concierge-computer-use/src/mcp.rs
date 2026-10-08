@@ -300,7 +300,7 @@ mod tests {
                 json!({"x": 1, "y": 2}),
                 "Clicked the left button at (1, 2).",
             ),
-            (4, "type_text", json!({"text": "hé"}), "Typed 2 characters."),
+            (4, "type_text", json!({"text": "hé"}), "Sent 2 characters."),
             (5, "key", json!({"chord": "Return"}), "Pressed Return."),
         ] {
             let answer = ask(&mut server, &call(id, name, &arguments)).await;

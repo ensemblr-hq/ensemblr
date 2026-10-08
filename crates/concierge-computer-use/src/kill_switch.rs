@@ -23,6 +23,8 @@ pub trait KillSwitch: Send + Sync + fmt::Debug {
 /// A bound kill switch. Dropping it unbinds the hotkey.
 pub struct Armed {
     fired: oneshot::Receiver<()>,
+    /// The keys, as the desktop describes the shortcut it bound.
+    trigger: Option<String>,
     /// Whatever keeps the hotkey bound, such as a portal session.
     _binding: Box<dyn Any + Send>,
 }
@@ -34,8 +36,24 @@ impl Armed {
     pub fn new(fired: oneshot::Receiver<()>, binding: impl Any + Send) -> Self {
         Self {
             fired,
+            trigger: None,
             _binding: Box::new(binding),
         }
+    }
+
+    /// This, saying the hotkey is `trigger`, as the desktop describes it.
+    #[must_use]
+    pub fn with_trigger(self, trigger: impl Into<String>) -> Self {
+        Self {
+            trigger: Some(trigger.into()),
+            ..self
+        }
+    }
+
+    /// The keys that fire it, as the desktop describes them, if known.
+    #[must_use]
+    pub fn trigger(&self) -> Option<&str> {
+        self.trigger.as_deref()
     }
 
     /// Waits until the hotkey fires, and returns `true`. Returns `false`

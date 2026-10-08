@@ -23,9 +23,17 @@ pub const TASK_VARIABLE: &str = "CONCIERGE_CU_TASK";
 /// The variable that holds the per-launch token.
 pub const TOKEN_VARIABLE: &str = "CONCIERGE_CU_TOKEN";
 
-/// The longest line either side reads: a screenshot of a large screen, in
+/// The longest reply the binary reads: a screenshot of a large screen, in
 /// base64.
 pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
+
+/// The longest [`Hello`] the daemon reads. A task id and a token fit many
+/// times over.
+pub const MAX_HELLO: usize = 4 * 1024;
+
+/// The longest [`CallRequest`] the daemon reads. The longest text
+/// `type_text` takes, every character escaped, fits.
+pub const MAX_REQUEST: usize = 1024 * 1024;
 
 /// The binary's first message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,18 +146,19 @@ where
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error).into())
 }
 
-/// Reads one message. `None` when the input ended first.
+/// Reads one message of at most `limit` bytes. `None` when the input ended
+/// first.
 ///
 /// # Errors
 ///
 /// The errors of [`read_line`], and [`WireError::Malformed`] for a line
 /// that isn't a `T`.
-pub async fn read_message<R, T>(reader: &mut R) -> Result<Option<T>, WireError>
+pub async fn read_message<R, T>(reader: &mut R, limit: usize) -> Result<Option<T>, WireError>
 where
     R: AsyncBufRead + Unpin,
     T: DeserializeOwned,
 {
-    match read_line(reader, MAX_MESSAGE).await? {
+    match read_line(reader, limit).await? {
         Some(line) => Ok(Some(serde_json::from_str(&line)?)),
         None => Ok(None),
     }
@@ -177,8 +186,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        CallOutcome, CallReply, CallRequest, Hello, HelloReply, WireError, read_line, read_message,
-        write_message,
+        CallOutcome, CallReply, CallRequest, Hello, HelloReply, MAX_HELLO, MAX_REQUEST, WireError,
+        read_line, read_message, write_message,
     };
     use crate::tool::{ToolCall, ToolFailure, ToolOutput};
 
@@ -212,8 +221,44 @@ mod tests {
             json!({"id": 3, "outcome": {"err": {"message": "no"}}})
         );
         let mut reader = &buffer[..];
-        let hello: Hello = read_message(&mut reader).await.unwrap().unwrap();
+        let hello: Hello = read_message(&mut reader, MAX_HELLO).await.unwrap().unwrap();
         assert_eq!(hello.token, "k");
+    }
+
+    #[tokio::test]
+    async fn a_hello_or_request_past_its_limit_is_refused() {
+        let token = "k".repeat(MAX_HELLO);
+        let mut buffer = Vec::new();
+        write_message(
+            &mut buffer,
+            &Hello {
+                task: "t".to_owned(),
+                token,
+            },
+        )
+        .await
+        .unwrap();
+
+        let mut reader = &buffer[..];
+        let read = read_message::<_, Hello>(&mut reader, MAX_HELLO).await;
+        assert!(
+            matches!(read, Err(WireError::TooLong(MAX_HELLO))),
+            "{read:?}"
+        );
+
+        let text = "x".repeat(MAX_REQUEST);
+        let mut buffer = Vec::new();
+        let request = CallRequest {
+            id: 1,
+            call: ToolCall::TypeText { text },
+        };
+        write_message(&mut buffer, &request).await.unwrap();
+        let mut reader = &buffer[..];
+        let read = read_message::<_, CallRequest>(&mut reader, MAX_REQUEST).await;
+        assert!(
+            matches!(read, Err(WireError::TooLong(MAX_REQUEST))),
+            "{read:?}"
+        );
     }
 
     #[test]

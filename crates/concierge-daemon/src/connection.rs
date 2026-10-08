@@ -22,6 +22,7 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::folder;
+use crate::peer;
 use crate::registry::Registry;
 use crate::task::{Pending, TaskHandle};
 
@@ -106,6 +107,11 @@ impl Subscriber {
         self.outbox.frames.is_closed()
     }
 
+    /// The connection it goes to.
+    pub(crate) const fn connection(&self) -> ConnectionId {
+        self.outbox.connection
+    }
+
     /// Whether this is `subscription` on `connection`.
     pub(crate) fn is(&self, connection: ConnectionId, subscription: RequestId) -> bool {
         self.outbox.connection == connection && self.subscription == subscription
@@ -124,6 +130,11 @@ pub(crate) async fn serve(
     connection: ConnectionId,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    // Who is on the other end, for the requests only a UI may make.
+    let peer = stream
+        .peer_cred()
+        .ok()
+        .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
     match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
         Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
@@ -150,6 +161,7 @@ pub(crate) async fn serve(
         outbox,
         subscriptions: Arc::default(),
         requests: JoinSet::new(),
+        peer,
     };
     // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
@@ -267,6 +279,8 @@ struct Client {
     /// can take itself out.
     subscriptions: Arc<Mutex<HashMap<RequestId, Watched>>>,
     requests: JoinSet<()>,
+    /// The client's process id, when the kernel says it.
+    peer: Option<i32>,
 }
 
 impl Client {
@@ -293,13 +307,18 @@ impl Client {
         match request {
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),
-            Request::SubscribeComputerUse => self.subscribe_computer_use(id),
+            Request::SubscribeComputerUse => {
+                peer::may_host(self.peer)?;
+                self.subscribe_computer_use(id)
+            }
             // Answered in arrival order, so an overlay acknowledged before a
             // later request counts before it.
             computer_use @ (Request::AnswerComputerUseConsent { .. }
             | Request::OverlayShown { .. }
             | Request::StopComputerUse { .. }) => Ok(Box::pin(ready(answer_computer_use(
                 &self.registry,
+                self.outbox.connection,
+                self.peer,
                 computer_use,
             )))),
             Request::Unsubscribe { subscription } => {
@@ -475,20 +494,47 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
         },
+        Request::RestartWhenIdle { now } => {
+            let shared = &registry.shared;
+            let waiting = if now { 0 } else { shared.busy_tasks() };
+            tracing::info!(now, waiting, "a client asked the daemon to restart");
+            shared.restart.request(now);
+            Response::Restarting {
+                waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
+            }
+        }
+        Request::CancelRestart => {
+            registry.shared.restart.cancel();
+            Response::Done
+        }
         automation => return answer_automation(&registry, automation).await,
     })
 }
 
 /// Answers an overlay host about Computer use.
-fn answer_computer_use(registry: &Registry, request: Request) -> Result<Response, Failure> {
+///
+/// Consent and the overlay's acknowledgement count only from a host on a
+/// process outside every Task (ADR 0022); stopping counts from anyone.
+fn answer_computer_use(
+    registry: &Registry,
+    from: ConnectionId,
+    peer: Option<i32>,
+    request: Request,
+) -> Result<Response, Failure> {
     let broker = &registry.shared.computer_use;
     match request {
         Request::AnswerComputerUseConsent {
             task,
             request,
             allow,
-        } => broker.answer(task, &request, allow)?,
-        Request::OverlayShown { task } => broker.overlay_shown(task),
+        } => {
+            peer::may_host(peer)?;
+            broker.answer(from, task, &request, allow)?;
+        }
+        Request::OverlayShown { task } => {
+            peer::may_host(peer)?;
+            broker.overlay_shown(from, task)?;
+        }
         Request::StopComputerUse { task } => broker.stop(task),
         other => return Err(misrouted(&other)),
     }

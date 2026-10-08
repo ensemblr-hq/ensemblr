@@ -145,13 +145,16 @@ impl Reach {
     }
 
     /// This reach for a Task that holds `grants`. Browser control adds
-    /// [`BROWSER_CONTROL_HOSTS`] to an allowlist; the levels with open
-    /// network need nothing, and Computer use, which needs Full access, has
-    /// no sandbox to widen.
+    /// [`BROWSER_CONTROL_HOSTS`] to Folder access's allowlist, and only
+    /// there: Sandboxed is below its floor, the levels with open network
+    /// need nothing, and Computer use, which needs Full access, has no
+    /// sandbox to widen.
     #[must_use]
     pub fn with_grants(self, grants: Grants) -> Self {
+        let browser =
+            self.level == AccessLevel::FolderAccess && grants.contains(Grant::BrowserControl);
         let network = match self.network {
-            NetworkPolicy::Allowlist(mut hosts) if grants.contains(Grant::BrowserControl) => {
+            NetworkPolicy::Allowlist(mut hosts) if browser => {
                 hosts.extend(
                     BROWSER_CONTROL_HOSTS
                         .iter()
@@ -764,6 +767,18 @@ mod tests {
         assert!(with.network().allows("github.com"));
         assert!(!with.network().allows("example.com"));
         assert_eq!(off.network(), without.network());
+    }
+
+    #[test]
+    fn a_sandboxed_reach_never_gains_the_bridge() {
+        let home = Fixture::new(&[]);
+        let held: Grants = [Grant::BrowserControl].into_iter().collect();
+
+        let without = home.reach(AccessLevel::Sandboxed, None);
+        let with = home.reach(AccessLevel::Sandboxed, None).with_grants(held);
+
+        assert!(!with.network().allows(BROWSER_CONTROL_HOSTS[0]));
+        assert_eq!(with.network(), without.network());
     }
 
     #[test]

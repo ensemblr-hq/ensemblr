@@ -44,11 +44,17 @@ const FIXED_ARGUMENTS: [&str; 12] = [
 pub(crate) const ENVIRONMENT: [(&str, &str); 1] =
     [("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1")];
 
-/// The arguments after the program name.
+/// The arguments after the program name. `knows_chrome` says whether this
+/// `claude` has `--chrome` and `--no-chrome`; one that doesn't would refuse
+/// to start with either.
 ///
 /// Values go in `--flag=value` form, so a value that starts with `-` stays
 /// a value instead of turning into a flag.
-pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<OsString> {
+pub(crate) fn arguments(
+    settings: &SpawnSettings,
+    start: SessionStart,
+    knows_chrome: bool,
+) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = FIXED_ARGUMENTS.iter().map(OsString::from).collect();
     arguments.push(match start {
         SessionStart::New(id) => format!("--session-id={id}").into(),
@@ -74,17 +80,21 @@ pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<Os
     for config in &settings.mcp_configs {
         arguments.push(flag("--mcp-config", config.as_ref()));
     }
-    // Always one of the two, so the user's own Chrome default never decides
-    // for a Task. This turns a capability on or off; it doesn't narrow where
-    // Claude Code reads its settings (ADR 0001, ADR 0022).
-    arguments.push(
-        if settings.chrome {
-            "--chrome"
-        } else {
-            "--no-chrome"
-        }
-        .into(),
-    );
+    // One of the two whenever `claude` has them, so the user's own Chrome
+    // default never decides for a Task. This turns a capability on or off;
+    // it doesn't narrow where Claude Code reads its settings (ADR 0001,
+    // ADR 0022). A `claude` without them has no Claude in Chrome to turn
+    // on, and `CheckGrants` reports Browser control unavailable.
+    if knows_chrome {
+        arguments.push(
+            if settings.chrome {
+                "--chrome"
+            } else {
+                "--no-chrome"
+            }
+            .into(),
+        );
+    }
     arguments
 }
 
@@ -159,7 +169,7 @@ mod tests {
                 SessionStart::New(session()),
                 SessionStart::Resume(session()),
             ] {
-                let built = arguments(settings, start);
+                let built = arguments(settings, start, true);
                 for argument in strings(&built) {
                     for narrowing in NARROWING_FLAGS {
                         assert!(
@@ -178,6 +188,7 @@ mod tests {
         let built = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::New(session()),
+            true,
         );
 
         assert_eq!(
@@ -206,6 +217,7 @@ mod tests {
         let built = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::Resume(session()),
+            true,
         );
         let built = strings(&built);
 
@@ -215,7 +227,7 @@ mod tests {
 
     #[test]
     fn optional_settings_become_flags_with_attached_values() {
-        let built = arguments(&everything_set(), SessionStart::New(session()));
+        let built = arguments(&everything_set(), SessionStart::New(session()), true);
 
         assert_eq!(
             strings(&built)[13..],
@@ -240,6 +252,7 @@ mod tests {
                 ..SpawnSettings::new("/home/user")
             },
             SessionStart::New(session()),
+            true,
         );
         let built = strings(&built);
 
@@ -261,6 +274,7 @@ mod tests {
         let without = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::New(session()),
+            true,
         );
         let with = arguments(
             &SpawnSettings {
@@ -268,11 +282,31 @@ mod tests {
                 ..SpawnSettings::new("/home/user")
             },
             SessionStart::Resume(session()),
+            true,
         );
 
         assert!(strings(&without).contains(&"--no-chrome"));
         assert!(!strings(&without).contains(&"--chrome"));
         assert!(strings(&with).contains(&"--chrome"));
         assert!(!strings(&with).contains(&"--no-chrome"));
+    }
+
+    #[test]
+    fn a_claude_without_chrome_gets_neither_chrome_flag() {
+        for chrome in [false, true] {
+            let built = arguments(
+                &SpawnSettings {
+                    chrome,
+                    ..SpawnSettings::new("/home/user")
+                },
+                SessionStart::New(session()),
+                false,
+            );
+            let built = strings(&built);
+            assert!(
+                !built.iter().any(|argument| argument.contains("chrome")),
+                "{built:?}"
+            );
+        }
     }
 }

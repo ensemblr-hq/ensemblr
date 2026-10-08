@@ -314,6 +314,23 @@ pub enum Request {
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`].
     CheckGrants,
+    /// Asks the daemon to restart, so an upgraded binary replaces the one
+    /// that runs. Answered with [`Response::Restarting`] at once; the daemon
+    /// then stops, ending every Task's `claude` as on any shutdown, and
+    /// exits with a status that makes its service manager start it again.
+    /// Without `now` it first waits until no Task is working or waiting for
+    /// an answer; with `now` it stops at once, and a turn in progress ends
+    /// as interrupted. Either way a Task resumes its Claude Code session on
+    /// its next message. Asking again while a restart waits changes
+    /// nothing, except that `now` stops the wait.
+    RestartWhenIdle {
+        /// Whether to stop even though Tasks are working.
+        #[serde(default)]
+        now: bool,
+    },
+    /// Withdraws a restart that is still waiting for Tasks to finish.
+    /// Answered with [`Response::Done`], whether or not one waited.
+    CancelRestart,
     /// Registers an overlay host for Computer use. Answered with
     /// [`Response::ComputerUseSubscribed`]; see [`ComputerUseState`] for
     /// the updates that follow.
@@ -423,6 +440,12 @@ pub enum Response {
     Grants {
         /// One status per Grant.
         statuses: Vec<GrantStatus>,
+    },
+    /// The daemon will restart.
+    Restarting {
+        /// How many Tasks it waits for: those working or waiting for an
+        /// answer when it was asked. Zero when it stops at once.
+        waiting: u32,
     },
     /// This client is an overlay host for Computer use.
     ComputerUseSubscribed {
@@ -537,6 +560,11 @@ pub enum Update {
         task: TaskId,
         /// Whether it shows from now on.
         visible: bool,
+        /// The keys that stop the session, as the desktop describes the
+        /// shortcut it bound, for the overlay to show. `None` when the
+        /// overlay goes, or from a daemon that doesn't say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kill_switch: Option<String>,
     },
 }
 
@@ -649,6 +677,23 @@ mod tests {
 
         assert_eq!(in_project["project"], json!(PROJECT));
         assert_eq!(alone["project"], Value::Null);
+    }
+
+    #[test]
+    fn a_restart_request_waits_unless_it_says_now() {
+        let waits: Request = serde_json::from_value(json!({"type": "restart_when_idle"})).unwrap();
+        let now = round_trip(&Request::RestartWhenIdle { now: true });
+
+        assert_eq!(waits, Request::RestartWhenIdle { now: false });
+        assert_eq!(now, json!({"type": "restart_when_idle", "now": true}));
+        assert_eq!(
+            round_trip(&Request::CancelRestart),
+            json!({"type": "cancel_restart"})
+        );
+        assert_eq!(
+            round_trip(&Response::Restarting { waiting: 2 }),
+            json!({"type": "restarting", "waiting": 2})
+        );
     }
 
     #[test]

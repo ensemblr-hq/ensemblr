@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 pub use backend::{Backend, BackendError, BackendSession, BoxFuture, Screenshot};
 pub use driver::Driver;
-pub use fake::{FakeBackend, FakeCall, FakeKillSwitch};
+pub use fake::{FAKE_TRIGGER, FakeBackend, FakeCall, FakeKillSwitch};
 pub use kill_switch::{Armed, KillSwitch, KillSwitchError};
 pub use mcp::{McpServer, ToolHandler};
 pub use shim::{Forwarder, ShimError};

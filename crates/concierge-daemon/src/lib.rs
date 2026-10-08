@@ -33,6 +33,13 @@
 //!   Project's directory, whose `CLAUDE.md` is the Instructions and whose
 //!   Claude Code auto-memory is the Memory (ADR 0006). Every Folder comes
 //!   in with `--add-dir`.
+//! - The daemon keeps one `claude` running for the next plain Chat (Full
+//!   access, no Project, Folders or Grants), with the Task id and Scratch
+//!   it will have. `Registry::create` hands it over, so that Chat's first
+//!   message skips the CLI's startup. Nothing reaches the history until a
+//!   Chat takes it, and it is replaced when it exits, ages or its `claude`
+//!   changes (ADR 0023). [`WarmSpareSetup`] turns it on; it is off by
+//!   default in the library.
 //! - Every Task has a Scratch for the files it makes. Its Outputs come from
 //!   Claude Code's file tools and a scan of the Scratch around each turn
 //!   (ADR 0014).
@@ -63,14 +70,18 @@ mod folder;
 mod grants;
 mod layout;
 mod notify;
+mod peer;
 mod projects;
 mod registry;
+mod restart;
 mod socket;
+mod spare;
 mod store;
 mod task;
 
 pub use automation::{Clock, PowerEvent, SystemClock};
-pub use config::{ComputerUseSetup, Config, LoginSource, PowerSource, Triggers};
+pub use config::{ComputerUseSetup, Config, LoginSource, PowerSource, Triggers, WarmSpareSetup};
 pub use daemon::{Daemon, StartError};
 pub use notify::{DesktopNotifier, Notice, Notifier, SilentNotifier};
+pub use restart::EXIT_STATUS as RESTART_EXIT_STATUS;
 pub use socket::SocketError;

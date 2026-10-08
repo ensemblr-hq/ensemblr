@@ -1,13 +1,17 @@
 //! The screen capture: a thread of its own that runs a `PipeWire` loop on the
-//! fd the `ScreenCast` portal opened, and keeps a copy of the latest frame
-//! for whoever asks.
+//! fd the `ScreenCast` portal opened, and copies a frame when a screenshot
+//! asks for one.
 //!
-//! The compositor sends a frame when the screen changes, so the latest one
-//! is the screen as it is now. The stream asks for at most
-//! [`MAX_FRAMERATE`] frames a second, which bounds what copying each one
-//! costs, and falls back to whatever rate the compositor offers if it
-//! can't limit it. Shared memory only: the stream never offers DMA-BUF
-//! modifiers, so the compositor sends frames the CPU can read.
+//! The compositor sends a frame when the screen changes. A frame nobody
+//! waits for isn't copied; it only marks the copy kept as behind. A
+//! screenshot gets the copy at once when no frame came since, and
+//! otherwise the next frame, after nudging the compositor for it by
+//! pausing and resuming the stream. A compositor that sends nothing on the
+//! nudge leaves it the copy kept after [`FRESH_FRAME`]. The stream asks
+//! for at most [`MAX_FRAMERATE`] frames a second, and falls back to
+//! whatever rate the compositor offers if it can't limit it. Shared memory
+//! only: the stream never offers DMA-BUF modifiers, so the compositor sends
+//! frames the CPU can read.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -38,6 +42,10 @@ const MAX_FRAMERATE: u32 = 10;
 /// How long a capture waits for the stream's first frame.
 const FIRST_FRAME: Duration = Duration::from_secs(5);
 
+/// How long a capture waits for a fresh frame before it settles for the
+/// copy kept.
+const FRESH_FRAME: Duration = Duration::from_millis(500);
+
 /// What a capture is told once the stream is gone.
 const STOPPED: &str = "The screen capture stopped.";
 
@@ -46,8 +54,11 @@ type Reply = oneshot::Sender<Result<RawFrame, String>>;
 
 /// What the capture thread is asked.
 enum Command {
-    /// Send the latest frame, or the next one if none came yet.
+    /// Send the screen as it is: the copy kept, if no frame came since, or
+    /// else the next frame.
     Take(Reply),
+    /// Answer every waiting request with the copy kept, if there is one.
+    Latest,
     /// Stop the loop and disconnect.
     Stop,
 }
@@ -80,11 +91,14 @@ impl Capture {
             .map_err(|error| {
                 BackendError::Failed(format!("Couldn't start the screen capture: {error}"))
             })?;
+        // From here on dropping it stops the thread, whether this returns an
+        // error or is dropped while it waits.
+        let capture = Self {
+            commands,
+            thread: Some(thread),
+        };
         match started.await {
-            Ok(Ok(())) => Ok(Self {
-                commands,
-                thread: Some(thread),
-            }),
+            Ok(Ok(())) => Ok(capture),
             Ok(Err(reason)) => Err(BackendError::Failed(format!(
                 "Couldn't start the screen capture: {reason}"
             ))),
@@ -99,19 +113,37 @@ impl Capture {
     /// [`BackendError::Failed`] when the stream stopped or sent nothing in
     /// [`FIRST_FRAME`].
     pub(crate) async fn take(&self) -> Result<RawFrame, BackendError> {
-        let (reply, frame) = oneshot::channel();
+        let (reply, mut frame) = oneshot::channel();
         if self.commands.send(Command::Take(reply)).is_err() {
             return Err(BackendError::Failed(STOPPED.to_owned()));
         }
+        // A frame the thread didn't copy came since the last copy. If no
+        // new one follows the nudge, the screen settled after a change the
+        // copy may not show; the copy is still the best there is.
+        if let Ok(answered) = timeout(FRESH_FRAME, &mut frame).await {
+            return answer(answered);
+        }
+        if self.commands.send(Command::Latest).is_err() {
+            return Err(BackendError::Failed(STOPPED.to_owned()));
+        }
         match timeout(FIRST_FRAME, frame).await {
-            Ok(Ok(Ok(frame))) => Ok(frame),
-            Ok(Ok(Err(reason))) => Err(BackendError::Failed(reason)),
-            Ok(Err(_)) => Err(BackendError::Failed(STOPPED.to_owned())),
+            Ok(answered) => answer(answered),
             Err(_) => Err(BackendError::Failed(format!(
                 "The screen cast sent no picture in {} seconds.",
                 FIRST_FRAME.as_secs()
             ))),
         }
+    }
+}
+
+/// What the thread's answer to a request comes to.
+fn answer(
+    answered: Result<Result<RawFrame, String>, oneshot::error::RecvError>,
+) -> Result<RawFrame, BackendError> {
+    match answered {
+        Ok(Ok(frame)) => Ok(frame),
+        Ok(Err(reason)) => Err(BackendError::Failed(reason)),
+        Err(_) => Err(BackendError::Failed(STOPPED.to_owned())),
     }
 }
 
@@ -129,24 +161,55 @@ impl Drop for Capture {
 struct State {
     /// The negotiated format and size, once there is one.
     format: Option<(PixelFormat, u32, u32)>,
-    /// The latest frame.
+    /// The last frame copied.
     latest: Option<RawFrame>,
-    /// Requests waiting for a first frame.
+    /// Whether a frame came that wasn't copied, so `latest` may be behind
+    /// the screen.
+    dirty: bool,
+    /// Requests waiting for the next frame.
     waiting: Vec<Reply>,
     /// Why the stream stopped, once it has.
     failed: Option<String>,
 }
 
 impl State {
-    /// Answers `reply` with the latest frame, or keeps it for the next.
-    fn take(&mut self, reply: Reply) {
+    /// Answers `reply` with the copy kept when it is the screen as it is,
+    /// or keeps `reply` for the next frame. Returns whether it waits, so
+    /// the loop can nudge the compositor for a frame.
+    fn take(&mut self, reply: Reply) -> bool {
         if let Some(reason) = &self.failed {
             let _gone = reply.send(Err(reason.clone()));
-        } else if let Some(frame) = &self.latest {
-            let _gone = reply.send(Ok(frame.clone()));
-        } else {
-            self.waiting.push(reply);
+            return false;
         }
+        match &self.latest {
+            Some(frame) if !self.dirty => {
+                let _gone = reply.send(Ok(frame.clone()));
+                false
+            }
+            _ => {
+                self.waiting.push(reply);
+                true
+            }
+        }
+    }
+
+    /// Answers every waiting request with the copy kept, if there is one.
+    fn latest(&mut self) {
+        if let Some(frame) = &self.latest {
+            for reply in self.waiting.drain(..) {
+                let _gone = reply.send(Ok(frame.clone()));
+            }
+        }
+    }
+
+    /// Whether the frame that just came has to be copied: only when a
+    /// request waits for it. Otherwise it only marks the copy as behind.
+    fn wants_frame(&mut self) -> bool {
+        if self.waiting.is_empty() {
+            self.dirty = true;
+            return false;
+        }
+        true
     }
 
     /// Keeps a copy of a frame of the negotiated format, reusing the last
@@ -155,6 +218,7 @@ impl State {
         let Some((format, width, height)) = self.format else {
             return;
         };
+        self.dirty = false;
         let mut frame = self.latest.take().unwrap_or_else(|| RawFrame {
             format,
             width,
@@ -209,8 +273,15 @@ fn run(
     };
     let quit = main_loop.downgrade();
     let requests = Rc::clone(&state);
+    let nudged = stream.stream.clone();
     let _commands = receiver.attach(main_loop.loop_(), move |command| match command {
-        Command::Take(reply) => requests.borrow_mut().take(reply),
+        Command::Take(reply) => {
+            let waits = requests.borrow_mut().take(reply);
+            if waits {
+                nudge(&nudged);
+            }
+        }
+        Command::Latest => requests.borrow_mut().latest(),
         Command::Stop => {
             if let Some(main_loop) = quit.upgrade() {
                 main_loop.quit();
@@ -221,6 +292,18 @@ fn run(
     main_loop.run();
     let _disconnected = stream.stream.disconnect();
     state.borrow_mut().fail(STOPPED.to_owned());
+}
+
+/// Pauses and resumes the stream, which makes compositors that send frames
+/// only when the screen changes send the current one. A compositor that
+/// doesn't leaves the request to [`Command::Latest`].
+fn nudge(stream: &StreamRc) {
+    let resumed = stream
+        .set_active(false)
+        .and_then(|()| stream.set_active(true));
+    if let Err(error) = resumed {
+        tracing::debug!(%error, "couldn't nudge the screen cast for a frame");
+    }
 }
 
 /// A loop, its context and the core connected over `fd`.
@@ -292,6 +375,9 @@ fn connect(
             let Some(mut buffer) = stream.dequeue_buffer() else {
                 return;
             };
+            if !on_frame.borrow_mut().wants_frame() {
+                return;
+            }
             let Some(data) = buffer.datas_mut().first_mut() else {
                 return;
             };
@@ -506,6 +592,57 @@ mod tests {
         state.take(reply);
 
         assert_eq!(frame.try_recv().unwrap().unwrap().bytes, [2, 2, 2, 2]);
+    }
+
+    #[test]
+    fn a_frame_nobody_waits_for_is_not_copied_and_the_next_request_waits() {
+        let mut state = State {
+            format: Some((PixelFormat::Rgbx, 1, 1)),
+            ..State::default()
+        };
+        let (first, mut answered) = oneshot::channel();
+        assert!(state.take(first));
+        assert!(state.wants_frame());
+        state.store(4, &[1, 1, 1, 1]);
+        assert_eq!(answered.try_recv().unwrap().unwrap().bytes, [1, 1, 1, 1]);
+
+        // A frame arrives with nobody waiting: not copied.
+        assert!(!state.wants_frame());
+
+        let (second, mut waiting) = oneshot::channel();
+        assert!(state.take(second), "the copy is behind, so it waits");
+        assert!(waiting.try_recv().is_err());
+
+        // Nothing came after the nudge: it settles for the copy kept.
+        state.latest();
+        assert_eq!(waiting.try_recv().unwrap().unwrap().bytes, [1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn with_no_frame_since_the_copy_a_request_gets_it_at_once() {
+        let mut state = State {
+            format: Some((PixelFormat::Rgbx, 1, 1)),
+            ..State::default()
+        };
+        let (first, _answered) = oneshot::channel();
+        state.take(first);
+        state.store(4, &[7, 7, 7, 7]);
+
+        let (second, mut answered) = oneshot::channel();
+        assert!(!state.take(second));
+        assert_eq!(answered.try_recv().unwrap().unwrap().bytes, [7, 7, 7, 7]);
+    }
+
+    #[test]
+    fn asking_for_the_latest_with_no_copy_keeps_waiting() {
+        let mut state = State::default();
+        let (reply, mut answered) = oneshot::channel();
+        state.take(reply);
+
+        state.latest();
+
+        assert!(answered.try_recv().is_err());
+        assert_eq!(state.waiting.len(), 1);
     }
 
     #[test]

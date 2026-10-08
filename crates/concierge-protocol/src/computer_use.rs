@@ -42,6 +42,11 @@ pub struct OverlayInfo {
     /// The Task whose session it covers.
     #[serde(with = "wire::id")]
     pub task: TaskId,
+    /// The keys that stop the session, as the desktop describes the
+    /// shortcut it bound. `None` before the kill switch is bound, or from a
+    /// daemon that doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kill_switch: Option<String>,
 }
 
 /// What an overlay host starts from when it registers.
@@ -107,6 +112,12 @@ mod tests {
             Update::ComputerUseOverlay {
                 task: task(),
                 visible: true,
+                kill_switch: Some("Ctrl+Alt+Shift+Esc".to_owned()),
+            },
+            Update::ComputerUseOverlay {
+                task: task(),
+                visible: false,
+                kill_switch: None,
             },
         ];
         for update in updates {
@@ -123,7 +134,10 @@ mod tests {
                     task: task(),
                     request: "c1".to_owned(),
                 }],
-                overlays: vec![OverlayInfo { task: task() }],
+                overlays: vec![OverlayInfo {
+                    task: task(),
+                    kill_switch: Some("Ctrl+Alt+Shift+Esc".to_owned()),
+                }],
             },
         };
         let json = serde_json::to_value(&subscribed).unwrap();
@@ -133,13 +147,32 @@ mod tests {
                 "type": "computer_use_subscribed",
                 "state": {
                     "consents": [{"task": TASK, "request": "c1"}],
-                    "overlays": [{"task": TASK}],
+                    "overlays": [{"task": TASK, "kill_switch": "Ctrl+Alt+Shift+Esc"}],
                 },
             })
         );
         assert_eq!(
             serde_json::from_value::<Response>(json).unwrap(),
             subscribed
+        );
+    }
+
+    #[test]
+    fn an_overlay_from_a_daemon_that_names_no_kill_switch_still_parses() {
+        let overlay: OverlayInfo = serde_json::from_value(json!({"task": TASK})).unwrap();
+        assert_eq!(overlay.kill_switch, None);
+
+        let update: Update = serde_json::from_value(
+            json!({"type": "computer_use_overlay", "task": TASK, "visible": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            update,
+            Update::ComputerUseOverlay {
+                task: task(),
+                visible: true,
+                kill_switch: None,
+            }
         );
     }
 }

@@ -110,7 +110,7 @@ fn config(command: &str, socket: &str, task: TaskId, token: &str) -> String {
 }
 
 /// A token of [`TOKEN_BYTES`] random bytes, in hex.
-fn new_token() -> Result<String, String> {
+pub(super) fn new_token() -> Result<String, String> {
     let mut bytes = [0_u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes)
         .map_err(|error| format!("Couldn't get random bytes for Computer use: {error}"))?;

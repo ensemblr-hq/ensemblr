@@ -22,11 +22,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    Client, ComputerUseEvent, ComputerUseSubscription, EntryKind, TaskInfo, TurnOutcome, Update,
+    Client, ClientError, ComputerUseEvent, ComputerUseSubscription, EntryKind, FailureKind,
+    PermissionAnswer, TaskInfo, TurnOutcome, Update,
 };
 use concierge_computer_use::wire::{self, CallReply, CallRequest, Hello, HelloReply};
 use concierge_computer_use::{
-    Backend, FakeBackend, FakeCall, FakeKillSwitch, KillSwitch, ToolCall, ToolFailure, ToolOutput,
+    Backend, FAKE_TRIGGER, FakeBackend, FakeCall, FakeKillSwitch, KillSwitch, ToolCall,
+    ToolFailure, ToolOutput,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 use concierge_daemon::ComputerUseSetup;
@@ -92,6 +94,8 @@ async fn rig(options: Options<'_>) -> Rig {
             consent_patience: options.consent_patience,
             overlay_patience: Duration::from_secs(1),
         }),
+        // The stand-in, for the tests that change a lower level.
+        sandbox: true,
         ..Fake::default()
     });
     let client = harness.client().await;
@@ -177,7 +181,10 @@ impl Shim {
         wire::write_message(&mut writer, &Hello { task, token })
             .await
             .unwrap();
-        match wire::read_message(&mut reader).await.unwrap() {
+        match wire::read_message(&mut reader, wire::MAX_HELLO)
+            .await
+            .unwrap()
+        {
             Some(HelloReply::Welcome) => Ok(Self {
                 reader,
                 writer,
@@ -194,11 +201,14 @@ impl Shim {
         wire::write_message(&mut self.writer, &CallRequest { id, call })
             .await
             .unwrap();
-        let reply: CallReply = timeout(PATIENCE, wire::read_message(&mut self.reader))
-            .await
-            .expect("a reply in time")
-            .unwrap()
-            .unwrap();
+        let reply: CallReply = timeout(
+            PATIENCE,
+            wire::read_message(&mut self.reader, wire::MAX_MESSAGE),
+        )
+        .await
+        .expect("a reply in time")
+        .unwrap()
+        .unwrap();
         assert_eq!(reply.id, id);
         reply.outcome.into()
     }
@@ -252,10 +262,12 @@ async fn start_session(rig: &Rig, host: &mut ComputerUseSubscription, shim: Shim
     let Update::ComputerUseOverlay {
         task,
         visible: true,
+        kill_switch,
     } = next_update(host).await
     else {
         panic!("expected the overlay");
     };
+    assert_eq!(kill_switch.as_deref(), Some(FAKE_TRIGGER));
     rig.client.overlay_shown(task).await.unwrap();
     let (shim, result) = call.await.unwrap();
     assert!(
@@ -276,6 +288,23 @@ fn hidden(task: TaskId) -> Update {
     Update::ComputerUseOverlay {
         task,
         visible: false,
+        kill_switch: None,
+    }
+}
+
+fn shown(task: TaskId) -> Update {
+    Update::ComputerUseOverlay {
+        task,
+        visible: true,
+        kill_switch: Some(FAKE_TRIGGER.to_owned()),
+    }
+}
+
+/// The message of a request the daemon refused.
+fn refusal(error: ClientError) -> String {
+    match error {
+        ClientError::Daemon(failure) => failure.message,
+        other => panic!("expected the daemon to refuse, got {other}"),
     }
 }
 
@@ -414,13 +443,7 @@ async fn an_overlay_no_app_shows_fails_closed() {
 
     let call = shim.spawn(ToolCall::Screenshot);
     consent(&rig.client, &mut host, true).await;
-    assert_eq!(
-        next_update(&mut host).await,
-        Update::ComputerUseOverlay {
-            task,
-            visible: true
-        }
-    );
+    assert_eq!(next_update(&mut host).await, shown(task));
     let (_shim, result) = call.await.unwrap();
 
     let failure = result.unwrap_err();
@@ -540,4 +563,266 @@ async fn the_kill_switch_fails_the_call_in_flight_closes_the_session_and_interru
         "{updates:?}"
     );
     eventually(|| rig.backend.open_sessions() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_waiting_for_one_task_keeps_another_out() {
+    let rig = rig(Options::default()).await;
+    let (first, shim) = rig.granted().await;
+    let (_second, mut other) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+
+    let asking = shim.spawn(ToolCall::Screenshot);
+    let Update::ComputerUseConsent { task, request } = next_update(&mut host).await else {
+        panic!("expected a consent question");
+    };
+    assert_eq!(task, first);
+    let busy = other.call(ToolCall::Screenshot).await.unwrap_err();
+
+    assert!(busy.message.contains("Only one can at a time"), "{busy}");
+    rig.client
+        .answer_computer_use_consent(task, request, false)
+        .await
+        .unwrap();
+    let (_shim, denied) = asking.await.unwrap();
+    assert!(denied.is_err());
+    assert_eq!(rig.backend.calls(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_connection_that_hosts_the_prompt_may_answer_it() {
+    let rig = rig(Options::default()).await;
+    let (task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let stranger = rig.harness.client().await;
+
+    let call = shim.spawn(ToolCall::Screenshot);
+    let Update::ComputerUseConsent { request, .. } = next_update(&mut host).await else {
+        panic!("expected a consent question");
+    };
+    let refused = stranger
+        .answer_computer_use_consent(task, request.clone(), true)
+        .await
+        .unwrap_err();
+    let unacknowledged = stranger.overlay_shown(task).await.unwrap_err();
+
+    for message in [refusal(refused), refusal(unacknowledged)] {
+        assert!(message.contains("Only the Concierge app"), "{message}");
+    }
+    assert!(
+        request.starts_with("cu-") && request.len() > 40,
+        "{request}"
+    );
+    rig.client
+        .answer_computer_use_consent(task, request, false)
+        .await
+        .unwrap();
+    let (_shim, denied) = call.await.unwrap();
+    assert!(denied.unwrap_err().message.contains("didn't allow"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_switch_that_cant_be_bound_fails_closed() {
+    let rig = rig(Options::default()).await;
+    let (_task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    rig.switch
+        .refuse("the desktop has no Global Shortcuts portal");
+
+    let call = shim.spawn(ToolCall::Screenshot);
+    consent(&rig.client, &mut host, true).await;
+    let (_shim, result) = call.await.unwrap();
+
+    let failure = result.unwrap_err();
+    assert!(failure.message.contains("kill switch"), "{failure}");
+    assert!(failure.message.contains("Global Shortcuts"), "{failure}");
+    assert_eq!(rig.backend.calls(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_fails_to_start_after_the_overlay_hides_it_and_unbinds() {
+    let rig = rig(Options::default()).await;
+    let (task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    rig.backend
+        .refuse_sessions("You declined the desktop's screen sharing dialog.");
+
+    let call = shim.spawn(ToolCall::Screenshot);
+    consent(&rig.client, &mut host, true).await;
+    assert_eq!(next_update(&mut host).await, shown(task));
+    rig.client.overlay_shown(task).await.unwrap();
+    let (_shim, result) = call.await.unwrap();
+
+    assert!(
+        result.unwrap_err().message.contains("declined"),
+        "the backend's reason reaches Claude"
+    );
+    assert_eq!(next_update(&mut host).await, hidden(task));
+    eventually(|| rig.switch.armed() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupting_while_consent_waits_withdraws_the_question() {
+    let rig = rig(Options {
+        scenario: &format!("{REPLY}{ANSWERS_UNTIL_STOPPED}"),
+        ..Options::default()
+    })
+    .await;
+    let (task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let mut subscription = rig.client.subscribe_task(task).await.unwrap();
+    rig.client
+        .send_message(task, "use the screen")
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Status { .. })
+    })
+    .await;
+
+    let call = shim.spawn(ToolCall::Screenshot);
+    let Update::ComputerUseConsent { request, .. } = next_update(&mut host).await else {
+        panic!("expected a consent question");
+    };
+    rig.client.interrupt(task).await.unwrap();
+
+    assert_eq!(
+        next_update(&mut host).await,
+        Update::ComputerUseConsentResolved { task, request }
+    );
+    let (_shim, result) = timeout(PATIENCE, call).await.unwrap().unwrap();
+    assert!(result.unwrap_err().message.contains("interrupted"));
+    assert_eq!(rig.backend.calls(), []);
+    assert_eq!(rig.switch.armed(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_kill_switch_stops_the_session_and_the_turn() {
+    let rig = rig(Options {
+        scenario: &format!("{REPLY}{ANSWERS_UNTIL_STOPPED}"),
+        ..Options::default()
+    })
+    .await;
+    let (task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let mut subscription = rig.client.subscribe_task(task).await.unwrap();
+    rig.client
+        .send_message(task, "use the screen")
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Status { .. })
+    })
+    .await;
+    let shim = start_session(&rig, &mut host, shim).await;
+    rig.backend.hang_captures();
+    let stuck = shim.spawn(ToolCall::Screenshot);
+    eventually(|| rig.switch.armed() == 1).await;
+
+    assert_eq!(rig.switch.lose(), 1);
+
+    let (_shim, result) = timeout(PATIENCE, stuck).await.unwrap().unwrap();
+    let failure = result.unwrap_err();
+    assert!(
+        failure.message.contains("kill switch stopped working"),
+        "{failure}"
+    );
+    assert_eq!(next_update(&mut host).await, hidden(task));
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert!(
+        updates.contains(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        }),
+        "{updates:?}"
+    );
+    eventually(|| rig.backend.open_sessions() == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_the_mcp_server_should_have_refused_never_reaches_the_screen() {
+    let rig = rig(Options::default()).await;
+    let (_task, mut shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+
+    let control = shim
+        .call(ToolCall::TypeText {
+            text: "a\u{7}".to_owned(),
+        })
+        .await
+        .unwrap_err();
+    let chord = shim
+        .call(ToolCall::Key {
+            chord: "hyper+x".to_owned(),
+        })
+        .await
+        .unwrap_err();
+
+    assert!(control.message.contains("control character"), "{control}");
+    assert!(chord.message.contains("isn't a key"), "{chord}");
+    assert!(
+        timeout(Duration::from_millis(100), host.next())
+            .await
+            .is_err(),
+        "no consent was asked"
+    );
+    assert_eq!(rig.backend.calls(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
+    let rig = rig(Options::default()).await;
+    let (task, shim) = rig.granted().await;
+    let other = rig
+        .client
+        .create_task_at(AccessLevel::HomeAccess, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+
+    let refused = [
+        rig.client
+            .set_access_level(other.id, AccessLevel::FullAccess)
+            .await,
+        rig.client
+            .set_approval_mode(other.id, ApprovalMode::Auto)
+            .await,
+        rig.client.set_approval_mode(task, ApprovalMode::Auto).await,
+        rig.client
+            .set_grant(other.id, Grant::BrowserControl, true)
+            .await,
+    ];
+    for result in refused {
+        let message = refusal(result.unwrap_err());
+        assert!(message.contains("can be widened"), "{message}");
+    }
+    let answered = rig
+        .client
+        .answer_permission(other.id, "p1", PermissionAnswer::Allow)
+        .await
+        .unwrap_err();
+    assert!(
+        refusal(answered).contains("only that Task's permission prompts"),
+        "another Task's prompt is refused"
+    );
+    // The session's own Task may answer: there is just nothing waiting.
+    let own = rig
+        .client
+        .answer_permission(task, "p1", PermissionAnswer::Allow)
+        .await
+        .unwrap_err();
+    assert!(matches!(own, ClientError::Daemon(failure)
+        if failure.kind == FailureKind::UnknownPermissionRequest));
+    // Lowering always works.
+    rig.client
+        .set_access_level(other.id, AccessLevel::FolderAccess)
+        .await
+        .unwrap();
+
+    rig.client.stop_computer_use(task).await.unwrap();
+    assert_eq!(next_update(&mut host).await, hidden(task));
+    rig.client
+        .set_approval_mode(other.id, ApprovalMode::Auto)
+        .await
+        .unwrap();
 }

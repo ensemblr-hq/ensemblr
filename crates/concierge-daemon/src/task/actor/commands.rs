@@ -129,6 +129,11 @@ impl Actor {
         request: &str,
         answer: PermissionAnswer,
     ) -> Result<(), Failure> {
+        // While another Task's Computer use session runs, Claude's pointer
+        // could answer this Task's prompt in the app (ADR 0022).
+        self.shared
+            .computer_use
+            .refuse_permission_answer(self.task.id())?;
         let unknown = || {
             Failure::new(
                 FailureKind::UnknownPermissionRequest,
@@ -177,6 +182,9 @@ impl Actor {
     /// Switches the Task to `level`. A running `claude` stops, and the next
     /// message starts it again inside the new level, resuming the session.
     pub(super) async fn set_access_level(&mut self, level: AccessLevel) -> Result<(), Failure> {
+        if level > self.task.access().level() {
+            self.shared.computer_use.refuse_widening()?;
+        }
         let AccessLevelChange::Restart(restart) = self.task.change_access_level(level) else {
             return Ok(());
         };
@@ -204,6 +212,9 @@ impl Actor {
     pub(super) async fn set_grant(&mut self, grant: Grant, enabled: bool) -> Result<(), Failure> {
         if self.task.access().grants().contains(grant) == enabled {
             return Ok(());
+        }
+        if enabled {
+            self.shared.computer_use.refuse_widening()?;
         }
         let task = if enabled {
             self.task.with_grant(grant).map_err(grants::refused)?
@@ -234,6 +245,9 @@ impl Actor {
     pub(super) async fn set_approval_mode(&mut self, mode: ApprovalMode) -> Result<(), Failure> {
         if mode == self.task.approval_mode() {
             return Ok(());
+        }
+        if mode == ApprovalMode::Auto {
+            self.shared.computer_use.refuse_widening()?;
         }
         let task = self.task.id();
         self.record(vec![

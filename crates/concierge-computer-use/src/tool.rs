@@ -126,6 +126,30 @@ impl ToolCall {
             }
             "type_text" => {
                 let TextArguments { text } = serde_json::from_value(arguments).map_err(invalid)?;
+                let call = Self::TypeText { text };
+                call.validate()?;
+                Ok(call)
+            }
+            "key" => {
+                let KeyArguments { chord } = serde_json::from_value(arguments).map_err(invalid)?;
+                let call = Self::Key { chord };
+                call.validate()?;
+                Ok(call)
+            }
+            other => Err(CallError::UnknownTool(other.to_owned())),
+        }
+    }
+
+    /// Checks what the schema can't say: the text's length and characters,
+    /// and that a chord names keys. The daemon checks every call it gets,
+    /// whoever built it.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::InvalidArguments`] saying what is wrong.
+    pub fn validate(&self) -> Result<(), CallError> {
+        match self {
+            Self::TypeText { text } => {
                 if text.chars().count() > MAX_TEXT {
                     return Err(CallError::InvalidArguments(format!(
                         "type_text types at most {MAX_TEXT} characters at a time."
@@ -137,15 +161,12 @@ impl ToolCall {
                         u32::from(character)
                     )));
                 }
-                Ok(Self::TypeText { text })
+                Ok(())
             }
-            "key" => {
-                let KeyArguments { chord } = serde_json::from_value(arguments).map_err(invalid)?;
-                keys::parse_chord(&chord)
-                    .map_err(|error| CallError::InvalidArguments(error.to_string()))?;
-                Ok(Self::Key { chord })
-            }
-            other => Err(CallError::UnknownTool(other.to_owned())),
+            Self::Key { chord } => keys::parse_chord(chord)
+                .map(drop)
+                .map_err(|error| CallError::InvalidArguments(error.to_string())),
+            Self::Screenshot | Self::PointerMove { .. } | Self::Click { .. } => Ok(()),
         }
     }
 }
@@ -409,5 +430,32 @@ mod tests {
 
         assert_eq!(json, json!({"tool": "key", "chord": "ctrl+c"}));
         assert_eq!(serde_json::from_value::<ToolCall>(json).unwrap(), call);
+    }
+
+    #[test]
+    fn a_call_built_without_parse_is_still_checked() {
+        let long = ToolCall::TypeText {
+            text: "x".repeat(super::MAX_TEXT + 1),
+        };
+        let control = ToolCall::TypeText {
+            text: "a\u{7}".to_owned(),
+        };
+        let chord = ToolCall::Key {
+            chord: "hyper+x".to_owned(),
+        };
+        for call in [long, control, chord] {
+            assert!(
+                matches!(call.validate(), Err(CallError::InvalidArguments(_))),
+                "{call:?}"
+            );
+        }
+        assert_eq!(ToolCall::Screenshot.validate(), Ok(()));
+        assert_eq!(
+            ToolCall::Key {
+                chord: "ctrl+c".to_owned()
+            }
+            .validate(),
+            Ok(())
+        );
     }
 }

@@ -87,9 +87,14 @@ async fn start_session(
         source,
     })?;
 
+    // Asked once per `claude` binary, then remembered.
+    let knows_chrome = cli.supports_chrome().await.unwrap_or_else(|error| {
+        tracing::debug!(%error, "couldn't tell whether claude has --chrome");
+        false
+    });
     let mut command = cli.command_through(settings.wrapper.as_ref());
     command
-        .args(command::arguments(settings, start))
+        .args(command::arguments(settings, start, knows_chrome))
         .envs(command::ENVIRONMENT)
         .current_dir(directory)
         .stdin(Stdio::piped())

@@ -79,7 +79,8 @@ impl Broker {
                 return Err(self.fail_start(task, &request, &reason));
             }
         };
-        let shown = self.show_overlay(task, &request)?;
+        let kill_switch = armed.trigger().map(str::to_owned);
+        let shown = self.show_overlay(task, &request, kill_switch.clone())?;
         if !matches!(
             timeout(self.setup.overlay_patience, shown).await,
             Ok(Ok(()))
@@ -97,6 +98,7 @@ impl Broker {
         };
         let active = Arc::new(Active {
             driver: tokio::sync::Mutex::new(Driver::new(session)),
+            kill_switch,
             ended: watch::channel(None).0,
         });
         if !self.activate(task, &request, &active) {
@@ -120,10 +122,15 @@ impl Broker {
             }
             None => {}
         }
+        // A question waiting for another Task counts: one session at a
+        // time, and the user is asked about one at a time.
         let busy = inner.tasks.values().any(|phase| {
             matches!(
                 phase,
-                Phase::Active(_) | Phase::Starting { .. } | Phase::Showing { .. }
+                Phase::Active(_)
+                    | Phase::Asking { .. }
+                    | Phase::Starting { .. }
+                    | Phase::Showing { .. }
             )
         });
         if busy {
@@ -133,7 +140,7 @@ impl Broker {
         if inner.hosts.is_empty() {
             return Err(ToolFailure::new(NO_HOST));
         }
-        let request = self.next_request();
+        let request = Self::next_request().map_err(ToolFailure::new)?;
         let (answer, answered) = oneshot::channel();
         inner.tasks.insert(
             task,
@@ -158,6 +165,7 @@ impl Broker {
         &self,
         task: TaskId,
         request: &str,
+        kill_switch: Option<String>,
     ) -> Result<oneshot::Receiver<()>, ToolFailure> {
         let mut inner = self.lock();
         if !is_starting(&inner, task, request) {
@@ -169,6 +177,7 @@ impl Broker {
             Phase::Showing {
                 request: request.to_owned(),
                 shown,
+                kill_switch: kill_switch.clone(),
             },
         );
         broadcast(
@@ -176,6 +185,7 @@ impl Broker {
             &Update::ComputerUseOverlay {
                 task,
                 visible: true,
+                kill_switch,
             },
         );
         Ok(acknowledged)
@@ -187,7 +197,7 @@ impl Broker {
         let mut inner = self.lock();
         let ready = matches!(
             inner.tasks.get(&task),
-            Some(Phase::Starting { request: allowed, overlay: true }) if allowed == request
+            Some(Phase::Starting { request: allowed, overlay: true, .. }) if allowed == request
         );
         if !ready {
             return false;

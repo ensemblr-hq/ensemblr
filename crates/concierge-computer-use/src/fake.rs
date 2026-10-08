@@ -21,6 +21,9 @@ const PIXEL: [u8; 67] = [
     0x42, 0x60, 0x82,
 ];
 
+/// The keys a [`FakeKillSwitch`] says it bound.
+pub const FAKE_TRIGGER: &str = "Ctrl+Alt+Shift+Escape";
+
 /// Something a [`FakeBackend`] was asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FakeCall {
@@ -62,6 +65,8 @@ struct State {
     fail: Mutex<Option<String>>,
     /// Captures never finish while this is set.
     hang: AtomicBool,
+    /// How many input calls go through before one never finishes.
+    hang_input: Mutex<Option<usize>>,
     width: u32,
     height: u32,
 }
@@ -95,6 +100,7 @@ impl FakeBackend {
                 refuse: Mutex::default(),
                 fail: Mutex::default(),
                 hang: AtomicBool::new(false),
+                hang_input: Mutex::default(),
                 width,
                 height,
             }),
@@ -115,6 +121,13 @@ impl FakeBackend {
     /// Makes every call from now on fail with `message`.
     pub fn fail_calls(&self, message: impl Into<String>) {
         *lock(&self.state.fail) = Some(message.into());
+    }
+
+    /// Lets `after` more input calls through, then makes the next one
+    /// never finish, like a portal that stops answering mid-chord. Only
+    /// that one hangs; it isn't recorded.
+    pub fn hang_input(&self, after: usize) {
+        *lock(&self.state.hang_input) = Some(after);
     }
 
     /// Makes captures from now on never finish, like a stuck portal.
@@ -169,6 +182,29 @@ struct FakeSession {
 }
 
 impl FakeSession {
+    /// Records an input call, unless it is the one [`FakeBackend::hang_input`]
+    /// picked, which never finishes.
+    async fn input(&self, call: FakeCall) -> Result<(), BackendError> {
+        let hang = {
+            let mut countdown = lock(&self.state.hang_input);
+            match *countdown {
+                Some(0) => {
+                    *countdown = None;
+                    true
+                }
+                Some(left) => {
+                    *countdown = Some(left - 1);
+                    false
+                }
+                None => false,
+            }
+        };
+        if hang {
+            pending::<()>().await;
+        }
+        self.record(call)
+    }
+
     fn record(&self, call: FakeCall) -> Result<(), BackendError> {
         if let Some(message) = lock(&self.state.fail).clone() {
             return Err(BackendError::Failed(message));
@@ -194,15 +230,15 @@ impl BackendSession for FakeSession {
     }
 
     fn pointer_move(&mut self, x: u32, y: u32) -> BoxFuture<'_, Result<(), BackendError>> {
-        Box::pin(async move { self.record(FakeCall::PointerMove { x, y }) })
+        Box::pin(async move { self.input(FakeCall::PointerMove { x, y }).await })
     }
 
     fn button(&mut self, button: Button, pressed: bool) -> BoxFuture<'_, Result<(), BackendError>> {
-        Box::pin(async move { self.record(FakeCall::Button { button, pressed }) })
+        Box::pin(async move { self.input(FakeCall::Button { button, pressed }).await })
     }
 
     fn key(&mut self, keysym: u32, pressed: bool) -> BoxFuture<'_, Result<(), BackendError>> {
-        Box::pin(async move { self.record(FakeCall::Key { keysym, pressed }) })
+        Box::pin(async move { self.input(FakeCall::Key { keysym, pressed }).await })
     }
 
     fn close(self: Box<Self>) -> BoxFuture<'static, ()> {
@@ -248,6 +284,17 @@ impl FakeKillSwitch {
             .count()
     }
 
+    /// Loses every armed binding without firing, like a portal that went
+    /// away. Returns how many it lost.
+    #[must_use = "a test checks that a session lost its kill switch"]
+    pub fn lose(&self) -> usize {
+        let armed = std::mem::take(&mut lock(&self.state).armed);
+        armed
+            .into_iter()
+            .filter(|sender| !sender.is_closed())
+            .count()
+    }
+
     /// How many bindings are armed and still held.
     #[must_use]
     pub fn armed(&self) -> usize {
@@ -266,7 +313,7 @@ impl KillSwitch for FakeKillSwitch {
             }
             let (sender, fired) = oneshot::channel();
             state.armed.push(sender);
-            Ok(Armed::new(fired, ()))
+            Ok(Armed::new(fired, ()).with_trigger(FAKE_TRIGGER))
         })
     }
 }

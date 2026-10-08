@@ -98,7 +98,7 @@ impl Forwarder {
         wire::write_message(&mut writer, &self.hello)
             .await
             .map_err(|error| unreachable(&error))?;
-        match wire::read_message(&mut reader).await {
+        match wire::read_message(&mut reader, wire::MAX_HELLO).await {
             Ok(Some(HelloReply::Welcome)) => Ok(Connection { reader, writer }),
             Ok(Some(HelloReply::Refused { reason })) => Err(ToolFailure::new(reason)),
             Ok(None) => Err(unreachable(&"it hung up")),
@@ -134,7 +134,7 @@ async fn exchange(
     request: CallRequest,
 ) -> Result<CallReply, WireError> {
     wire::write_message(&mut connection.writer, &request).await?;
-    wire::read_message(&mut connection.reader)
+    wire::read_message(&mut connection.reader, wire::MAX_MESSAGE)
         .await?
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
 }
@@ -164,7 +164,10 @@ mod tests {
             };
             let (reader, mut writer) = stream.into_split();
             let mut reader = BufReader::new(reader);
-            let hello: Hello = wire::read_message(&mut reader).await.unwrap().unwrap();
+            let hello: Hello = wire::read_message(&mut reader, wire::MAX_HELLO)
+                .await
+                .unwrap()
+                .unwrap();
             if hello.token != token {
                 let reason = "That token isn't one this daemon gave out.".to_owned();
                 wire::write_message(&mut writer, &HelloReply::Refused { reason })
@@ -175,7 +178,9 @@ mod tests {
             wire::write_message(&mut writer, &HelloReply::Welcome)
                 .await
                 .unwrap();
-            while let Ok(Some(request)) = wire::read_message::<_, CallRequest>(&mut reader).await {
+            while let Ok(Some(request)) =
+                wire::read_message::<_, CallRequest>(&mut reader, wire::MAX_REQUEST).await
+            {
                 let text = format!("{} for {}", request.call.name(), hello.task);
                 let reply = CallReply {
                     id: request.id,

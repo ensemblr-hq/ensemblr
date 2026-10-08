@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use concierge_computer_use::ToolFailure;
 use concierge_computer_use::wire::{
     self, CallOutcome, CallReply, CallRequest, Hello, HelloReply, WireError,
 };
@@ -71,7 +72,12 @@ pub(crate) async fn accept(
 async fn serve(stream: UnixStream, registry: Arc<Registry>, mut stopping: watch::Receiver<bool>) {
     let (reader, mut writer) = stream.into_split();
     let mut reader = BufReader::new(reader);
-    let hello: Hello = match timeout(HELLO_PATIENCE, wire::read_message(&mut reader)).await {
+    let hello: Hello = match timeout(
+        HELLO_PATIENCE,
+        wire::read_message(&mut reader, wire::MAX_HELLO),
+    )
+    .await
+    {
         Ok(Ok(Some(hello))) => hello,
         Ok(Ok(None)) | Err(_) => return,
         Ok(Err(error)) => {
@@ -120,15 +126,20 @@ async fn serve_call(
     reader: &mut BufReader<OwnedReadHalf>,
     writer: &mut OwnedWriteHalf,
 ) -> Result<bool, WireError> {
-    let Some(CallRequest { id, call }) = wire::read_message(reader).await? else {
+    let Some(CallRequest { id, call }) = wire::read_message(reader, wire::MAX_REQUEST).await?
+    else {
         return Ok(false);
     };
     let broker = &registry.shared.computer_use;
     // The launch may have ended since the hello; its token goes with it.
-    let outcome = if broker.launch_of(&hello.task, &hello.token).is_some() {
-        broker.call(registry, task, &call).await.into()
+    // A call the MCP server should have refused never reaches the session:
+    // the daemon checks it whoever sent it.
+    let outcome = if broker.launch_of(&hello.task, &hello.token).is_none() {
+        CallOutcome::Err(ToolFailure::new(REFUSED))
+    } else if let Err(error) = call.validate() {
+        CallOutcome::Err(ToolFailure::new(error.to_string()))
     } else {
-        CallOutcome::Err(concierge_computer_use::ToolFailure::new(REFUSED))
+        broker.call(registry, task, &call).await.into()
     };
     wire::write_message(writer, &CallReply { id, outcome }).await?;
     Ok(true)

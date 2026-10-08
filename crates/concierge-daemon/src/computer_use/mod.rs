@@ -25,7 +25,6 @@ mod session;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_computer_use::{
@@ -49,13 +48,22 @@ const STOPPED_BY_USER: &str = "The user stopped Computer use for this turn.";
 const INTERRUPTED: &str = "The Task was interrupted, so Computer use stopped for this turn.";
 /// Why a session stops when the last host leaves.
 const HOST_GONE: &str = "The Concierge app closed, so Computer use stopped for this turn.";
+/// What a connection that doesn't host the prompt is told when it answers.
+const NOT_A_HOST: &str = "Only the Concierge app that shows the Computer use prompt and overlay \
+    can answer them.";
+/// Why a widening change is refused while a session runs.
+pub(crate) const NO_WIDENING: &str = "Computer use is running, so no Task's Access level, \
+    Approval mode or Grants can be widened until it stops. Stop Computer use first.";
+/// Why an answer to another Task's permission prompt is refused while a
+/// session runs.
+pub(crate) const NO_OTHER_ANSWERS: &str = "Computer use is running for another Task, so only \
+    that Task's permission prompts can be answered until it stops. Stop Computer use first.";
 
 /// Holds every Task's Computer use for the daemon.
 pub(crate) struct Broker {
     setup: ComputerUseSetup,
     /// The socket `concierge-computer-use-mcp` connects to.
     socket: PathBuf,
-    next_request: AtomicU64,
     inner: Mutex<Inner>,
 }
 
@@ -89,12 +97,17 @@ enum Phase {
     },
     /// Allowed under `request`; the kill switch, the overlay or the
     /// backend is being set up. `overlay` says whether the hosts were told
-    /// to show it.
-    Starting { request: String, overlay: bool },
+    /// to show it, and `kill_switch` names the keys once it is bound.
+    Starting {
+        request: String,
+        overlay: bool,
+        kill_switch: Option<String>,
+    },
     /// Waiting for a host to say the overlay is on screen.
     Showing {
         request: String,
         shown: oneshot::Sender<()>,
+        kill_switch: Option<String>,
     },
     /// A session runs.
     Active(Arc<Active>),
@@ -105,6 +118,8 @@ enum Phase {
 /// A running session.
 pub(crate) struct Active {
     driver: tokio::sync::Mutex<Driver>,
+    /// The kill switch's keys, as the desktop describes them.
+    kill_switch: Option<String>,
     /// Gets why the session ended, which fails the call in flight.
     ended: watch::Sender<Option<String>>,
 }
@@ -116,7 +131,6 @@ impl Broker {
         Self {
             setup,
             socket,
-            next_request: AtomicU64::new(0),
             inner: Mutex::default(),
         }
     }
@@ -161,9 +175,19 @@ impl Broker {
                     task: *task,
                     request: request.clone(),
                 }),
-                Phase::Showing { .. }
-                | Phase::Starting { overlay: true, .. }
-                | Phase::Active(_) => state.overlays.push(OverlayInfo { task: *task }),
+                Phase::Showing { kill_switch, .. }
+                | Phase::Starting {
+                    overlay: true,
+                    kill_switch,
+                    ..
+                } => state.overlays.push(OverlayInfo {
+                    task: *task,
+                    kill_switch: kill_switch.clone(),
+                }),
+                Phase::Active(active) => state.overlays.push(OverlayInfo {
+                    task: *task,
+                    kill_switch: active.kill_switch.clone(),
+                }),
                 Phase::Starting { .. } | Phase::Over(_) => {}
             }
         }
@@ -185,9 +209,17 @@ impl Broker {
         }
     }
 
-    /// Answers the consent question `request` of `task`.
-    pub(crate) fn answer(&self, task: TaskId, request: &str, allow: bool) -> Result<(), Failure> {
+    /// Answers the consent question `request` of `task`, for the host on
+    /// `from`. Only a connection that hosts the prompt may answer it.
+    pub(crate) fn answer(
+        &self,
+        from: ConnectionId,
+        task: TaskId,
+        request: &str,
+        allow: bool,
+    ) -> Result<(), Failure> {
         let mut inner = self.lock();
+        require_host(&inner, from)?;
         let asked = matches!(
             inner.tasks.get(&task),
             Some(Phase::Asking { request: asked, .. }) if asked == request
@@ -205,6 +237,7 @@ impl Broker {
             Phase::Starting {
                 request: request.to_owned(),
                 overlay: false,
+                kill_switch: None,
             }
         } else {
             Phase::Over("The user didn't allow Computer use for this turn.".to_owned())
@@ -224,23 +257,60 @@ impl Broker {
         Ok(())
     }
 
-    /// A host says `task`'s overlay is on screen. Saying it again, or with
-    /// nothing waiting, changes nothing.
-    pub(crate) fn overlay_shown(&self, task: TaskId) {
+    /// The host on `from` says `task`'s overlay is on screen. Saying it
+    /// again, or with nothing waiting, changes nothing. Only a connection
+    /// that hosts the overlay may say it.
+    pub(crate) fn overlay_shown(&self, from: ConnectionId, task: TaskId) -> Result<(), Failure> {
         let mut inner = self.lock();
-        let Some(Phase::Showing { request, .. }) = inner.tasks.get(&task) else {
-            return;
+        require_host(&inner, from)?;
+        let Some(Phase::Showing {
+            request,
+            kill_switch,
+            ..
+        }) = inner.tasks.get(&task)
+        else {
+            return Ok(());
         };
-        let request = request.clone();
-        if let Some(Phase::Showing { shown, .. }) = inner.tasks.insert(
-            task,
-            Phase::Starting {
-                request,
-                overlay: true,
-            },
-        ) {
+        let next = Phase::Starting {
+            request: request.clone(),
+            overlay: true,
+            kill_switch: kill_switch.clone(),
+        };
+        if let Some(Phase::Showing { shown, .. }) = inner.tasks.insert(task, next) {
             let _gone = shown.send(());
         }
+        Ok(())
+    }
+
+    /// Refuses a change that would widen what any Task may do while a
+    /// Computer use session runs: Claude's pointer could make it in the
+    /// Concierge app itself. Lowering and stopping are always allowed.
+    pub(crate) fn refuse_widening(&self) -> Result<(), Failure> {
+        if self.running().is_some() {
+            return Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING));
+        }
+        Ok(())
+    }
+
+    /// Refuses an answer to a permission prompt of `task` while another
+    /// Task's Computer use session runs. The session's own Task may still
+    /// answer: its pending tool call can't act until it is answered.
+    pub(crate) fn refuse_permission_answer(&self, task: TaskId) -> Result<(), Failure> {
+        match self.running() {
+            Some(running) if running != task => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_OTHER_ANSWERS))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The Task whose session runs, if one does.
+    fn running(&self) -> Option<TaskId> {
+        self.lock()
+            .tasks
+            .iter()
+            .find(|(_, phase)| matches!(phase, Phase::Active(_)))
+            .map(|(task, _)| *task)
     }
 
     /// Stops `task`'s Computer use for the rest of its turn, if it uses it.
@@ -299,10 +369,22 @@ impl Broker {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn next_request(&self) -> String {
-        let number = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
-        format!("computer-use-{number}")
+    /// A consent request id nobody can guess.
+    fn next_request() -> Result<String, String> {
+        launch::new_token().map(|token| format!("cu-{token}"))
     }
+}
+
+/// Refuses `from` unless it hosts the consent prompt and the overlay.
+fn require_host(inner: &Inner, from: ConnectionId) -> Result<(), Failure> {
+    if inner
+        .hosts
+        .iter()
+        .any(|host| host.connection() == from && !host.is_closed())
+    {
+        return Ok(());
+    }
+    Err(Failure::new(FailureKind::InvalidRequest, NOT_A_HOST))
 }
 
 /// Sends `update` to every host, and drops the ones that have gone.
@@ -324,38 +406,52 @@ fn end(inner: &mut Inner, task: TaskId, reason: Option<&str>) {
             broadcast(inner, &Update::ComputerUseConsentResolved { task, request });
         }
         Some(Phase::Showing { .. } | Phase::Starting { overlay: true, .. }) => {
-            broadcast(
-                inner,
-                &Update::ComputerUseOverlay {
-                    task,
-                    visible: false,
-                },
-            );
+            broadcast(inner, &hidden(task));
         }
         Some(Phase::Active(active)) => {
             active.close(why.to_owned());
-            broadcast(
-                inner,
-                &Update::ComputerUseOverlay {
-                    task,
-                    visible: false,
-                },
-            );
+            broadcast(inner, &hidden(task));
         }
         Some(Phase::Starting { .. } | Phase::Over(_)) | None => {}
     }
 }
 
+/// The update that takes `task`'s overlay away.
+const fn hidden(task: TaskId) -> Update {
+    Update::ComputerUseOverlay {
+        task,
+        visible: false,
+        kill_switch: None,
+    }
+}
+
 impl Active {
-    /// Fails the call in flight with `reason` and closes the backend's
-    /// session once it has let go of it.
+    /// Fails the call in flight with `reason`, then lets go of held keys
+    /// and closes the backend's session once the call has let go of it.
+    /// Without a current runtime, as while the daemon winds down, a thread
+    /// of its own does that.
     fn close(self: Arc<Self>, reason: String) {
         self.ended.send_replace(Some(reason.clone()));
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        runtime.spawn(async move {
+        let stop = async move {
             self.driver.lock().await.stop(reason).await;
-        });
+        };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(stop);
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("computer-use-close".to_owned())
+            .spawn(move || {
+                match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(runtime) => runtime.block_on(stop),
+                    Err(error) => tracing::warn!(%error, "couldn't close a Computer use session"),
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "couldn't close a Computer use session");
+        }
     }
 }

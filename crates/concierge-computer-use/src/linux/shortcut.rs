@@ -67,14 +67,18 @@ pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
             ));
         }
     };
-    let Some(trigger) = bound
-        .shortcuts()
-        .iter()
-        .find(|shortcut| shortcut.id() == SHORTCUT_ID)
-        .map(|shortcut| shortcut.trigger_description().to_owned())
-    else {
-        let _closed = session.close().await;
-        return Err(refuse("the desktop bound no shortcut.".to_owned()));
+    let trigger = bound_trigger(
+        bound
+            .shortcuts()
+            .iter()
+            .map(|shortcut| (shortcut.id(), shortcut.trigger_description())),
+    );
+    let trigger = match trigger {
+        Ok(trigger) => trigger,
+        Err(why) => {
+            let _closed = session.close().await;
+            return Err(refuse(why.to_owned()));
+        }
     };
     tracing::info!(%trigger, "bound the Computer use kill switch");
 
@@ -99,7 +103,24 @@ pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
         let _closed = session.close().await;
         drop(portal);
     });
-    Ok(Armed::new(fired_rx, Binding { _cancel: cancel }))
+    Ok(Armed::new(fired_rx, Binding { _cancel: cancel }).with_trigger(trigger))
+}
+
+/// The keys the desktop bound [`SHORTCUT_ID`] to, from what it reported
+/// as `(id, trigger description)` pairs. A shortcut with no keys can't
+/// stop anything, so it counts as not bound.
+pub(crate) fn bound_trigger<'a>(
+    shortcuts: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<String, &'static str> {
+    let (_, trigger) = shortcuts
+        .into_iter()
+        .find(|(id, _)| *id == SHORTCUT_ID)
+        .ok_or("the desktop bound no shortcut.")?;
+    let trigger = trigger.trim();
+    if trigger.is_empty() {
+        return Err("the desktop bound the shortcut to no keys.");
+    }
+    Ok(trigger.to_owned())
 }
 
 /// What keeps the shortcut bound. Dropping it closes the portal session.
@@ -167,7 +188,7 @@ mod tests {
     use futures_util::{StreamExt as _, stream};
     use tokio::sync::{mpsc, oneshot};
 
-    use super::{Ended, SHORTCUT_ID, watch};
+    use super::{Ended, SHORTCUT_ID, bound_trigger, watch};
     use crate::kill_switch::Armed;
 
     fn presses(ids: &[&str]) -> stream::Iter<std::vec::IntoIter<String>> {
@@ -233,5 +254,20 @@ mod tests {
 
         assert_eq!(ended, Ended::Lost);
         assert!(!armed.fired().await);
+    }
+
+    #[test]
+    fn a_kill_switch_bound_to_no_keys_is_not_bound() {
+        assert_eq!(
+            bound_trigger([
+                ("quick-panel", "Ctrl+Space"),
+                (SHORTCUT_ID, "Ctrl+Alt+Shift+Esc")
+            ]),
+            Ok("Ctrl+Alt+Shift+Esc".to_owned())
+        );
+        assert!(bound_trigger([(SHORTCUT_ID, "")]).is_err());
+        assert!(bound_trigger([(SHORTCUT_ID, "  ")]).is_err());
+        assert!(bound_trigger([("quick-panel", "Ctrl+Space")]).is_err());
+        assert!(bound_trigger([]).is_err());
     }
 }
