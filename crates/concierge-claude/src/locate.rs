@@ -33,8 +33,8 @@ const PATH: &str = "PATH";
 /// greeting or terminal escapes from the user's startup files.
 const MARKER: &str = "__CONCIERGE_LOGIN_PATH__";
 
-/// Starts the marker that brackets the environment dump. A random part
-/// follows, so nothing in the dump can pass for it.
+/// Starts the markers before and after the environment dump. A random part
+/// follows, so nothing in the dump can pass for them.
 const ENVIRONMENT_MARKER: &str = "__CONCIERGE_ENV_";
 
 /// Variables that describe the shell's own state, not the user's setup.
@@ -168,10 +168,14 @@ async fn login_shell_environment(
     shell: &Path,
     limit: Duration,
 ) -> Option<Vec<(OsString, OsString)>> {
-    let marker = format!("{ENVIRONMENT_MARKER}{}__", Uuid::new_v4().simple());
-    let script = format!("echo {marker}; env -0; echo {marker}");
+    // Two markers, not one: dash sets `_` to the last argument of the
+    // command before, so the dump itself holds `_=<start marker>`.
+    let id = Uuid::new_v4().simple();
+    let start = format!("{ENVIRONMENT_MARKER}{id}_START__");
+    let end = format!("{ENVIRONMENT_MARKER}{id}_END__");
+    let script = format!("echo {start}; env -0; echo {end}");
     let stdout = run_login_shell(shell, &script, limit).await?;
-    let environment = between_markers(&stdout, &marker)
+    let environment = between_markers(&stdout, &start, &end)
         .map(parse_environment)
         .unwrap_or_default();
     if environment.is_empty() {
@@ -186,7 +190,7 @@ async fn login_shell_environment(
 async fn login_shell_path(shell: &Path, limit: Duration) -> Option<OsString> {
     let script = format!("echo {MARKER}; printenv PATH; echo {MARKER}");
     let stdout = run_login_shell(shell, &script, limit).await?;
-    let path = between_markers(&stdout, MARKER)
+    let path = between_markers(&stdout, MARKER, MARKER)
         .map(<[u8]>::trim_ascii)
         .filter(|path| !path.is_empty())
         .map(|path| OsStr::from_bytes(path).to_os_string());
@@ -196,13 +200,14 @@ async fn login_shell_path(shell: &Path, limit: Duration) -> Option<OsString> {
     path
 }
 
-/// What `stdout` has between the first two occurrences of `marker`.
-fn between_markers<'a>(stdout: &'a [u8], marker: &str) -> Option<&'a [u8]> {
-    let marker = marker.as_bytes();
-    let start = find(stdout, marker)? + marker.len();
-    let rest = stdout.get(start..)?;
-    let end = find(rest, marker)?;
-    rest.get(..end)
+/// What `stdout` has between the first `start` and the first `end` after
+/// it.
+fn between_markers<'a>(stdout: &'a [u8], start: &str, end: &str) -> Option<&'a [u8]> {
+    let start = start.as_bytes();
+    let from = find(stdout, start)? + start.len();
+    let rest = stdout.get(from..)?;
+    let to = find(rest, end.as_bytes())?;
+    rest.get(..to)
 }
 
 /// Reads the NUL-separated `NAME=value` entries of an `env -0` dump,
@@ -295,7 +300,8 @@ mod tests {
         with_directory_of, with_path,
     };
 
-    const TEST_MARKER: &str = "__CONCIERGE_ENV_test__";
+    const START_MARKER: &str = "__CONCIERGE_ENV_test_START__";
+    const END_MARKER: &str = "__CONCIERGE_ENV_test_END__";
 
     fn write_file(path: &Path, mode: u32) {
         fs::write(path, "#!/bin/sh\n").unwrap();
@@ -323,7 +329,7 @@ mod tests {
         let stdout = b"Welcome back!\n\x1b]0;title\x07__CONCIERGE_LOGIN_PATH__\n/a/bin:/b/bin\n__CONCIERGE_LOGIN_PATH__\n";
 
         assert_eq!(
-            between_markers(stdout, MARKER).map(<[u8]>::trim_ascii),
+            between_markers(stdout, MARKER, MARKER).map(<[u8]>::trim_ascii),
             Some(b"/a/bin:/b/bin".as_slice())
         );
     }
@@ -335,15 +341,15 @@ mod tests {
             b"/a/bin\n",
             b"__CONCIERGE_LOGIN_PATH__\n/a/bin\n",
         ] {
-            assert_eq!(between_markers(stdout, MARKER), None);
+            assert_eq!(between_markers(stdout, MARKER, MARKER), None);
         }
     }
 
     #[test]
     fn the_environment_is_read_from_between_the_markers() {
-        let stdout = b"Welcome back!\n\x1b]0;title\x07__CONCIERGE_ENV_test__\nPATH=/a/bin:/b/bin\0OPTIONS=a=b\0NOTE=first\nsecond\0EMPTY=\0__CONCIERGE_ENV_test__\n";
+        let stdout = b"Welcome back!\n\x1b]0;title\x07__CONCIERGE_ENV_test_START__\nPATH=/a/bin:/b/bin\0OPTIONS=a=b\0NOTE=first\nsecond\0EMPTY=\0__CONCIERGE_ENV_test_END__\n";
 
-        let dump = between_markers(stdout, TEST_MARKER).unwrap();
+        let dump = between_markers(stdout, START_MARKER, END_MARKER).unwrap();
 
         assert_eq!(
             parse_environment(dump),
@@ -353,6 +359,20 @@ mod tests {
                 entry("NOTE", "first\nsecond"),
                 entry("EMPTY", ""),
             ]
+        );
+    }
+
+    #[test]
+    fn a_dump_that_holds_the_start_marker_is_read_to_the_end() {
+        // What dash writes: `_` is the last argument of the `echo` before.
+        let stdout =
+            b"__CONCIERGE_ENV_test_START__\nA=1\0_=__CONCIERGE_ENV_test_START__\0PATH=/bin\0__CONCIERGE_ENV_test_END__\n";
+
+        let dump = between_markers(stdout, START_MARKER, END_MARKER).unwrap();
+
+        assert_eq!(
+            parse_environment(dump),
+            [entry("A", "1"), entry("PATH", "/bin")]
         );
     }
 
@@ -462,24 +482,11 @@ mod tests {
             .await
             .unwrap();
 
-        // Names and counts only: values can be secrets, even in CI.
+        // Names only: values can be secrets, even in CI.
         let names: Vec<_> = environment
             .iter()
             .map(|(name, _)| name.to_string_lossy())
             .collect();
-        let raw = super::run_login_shell(Path::new("/bin/sh"), "env -0", SHELL_TIMEOUT)
-            .await
-            .unwrap_or_default();
-        let has_path =
-            raw.windows(6).any(|window| window == b"\0PATH=") || raw.starts_with(b"PATH=");
-        eprintln!(
-            "captured {} of {} variables; raw dump {} bytes, {} NULs, PATH in it: {has_path}; PATH here: {}",
-            environment.len(),
-            std::env::vars_os().count(),
-            raw.len(),
-            raw.split(|byte| *byte == 0).count().saturating_sub(1),
-            std::env::var_os("PATH").is_some(),
-        );
         assert!(
             value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()),
             "no PATH among {names:?}"
