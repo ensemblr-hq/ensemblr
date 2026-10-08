@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -18,9 +18,36 @@ use crate::codec::{
 };
 use crate::error::StoreError;
 use crate::hlc::Hlc;
+use crate::query::{MATCH_END, MATCH_START};
+
+/// Which way of folding events built the projections. Bump it whenever
+/// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
+/// rebuilds databases folded the old way, and a Machine that upgrades picks
+/// up the events it couldn't read before (ADR 0011).
+const FOLD_VERSION: i64 = 1;
+
+/// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
+/// or when nothing has recorded one yet.
+pub(crate) fn rebuild_if_stale(connection: &mut Connection) -> Result<(), StoreError> {
+    let built: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'projections'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if built.as_deref() == Some(FOLD_VERSION.to_string().as_str()) {
+        return Ok(());
+    }
+    let transaction = connection.transaction()?;
+    rebuild(&transaction)?;
+    transaction.commit()?;
+    Ok(())
+}
 
 /// Empties every projection and folds the whole log back into them, in
-/// log order.
+/// log order. An event this version can't read, whether its group or kind
+/// is new or one of its values is, changes nothing (ADR 0011).
 pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
     transaction.execute_batch(
         "DELETE FROM projects;
@@ -36,9 +63,13 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
     while let Some(row) = rows.next()? {
         let position: i64 = row.get(0)?;
         let at = hlc(row.get(1)?)?;
-        let event: StoredEvent = from_json(&row.get::<_, String>(2)?)?;
+        let event = from_json(&row.get::<_, String>(2)?).unwrap_or(StoredEvent::Unknown);
         apply(transaction, position, at, &event)?;
     }
+    transaction.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('projections', ?1)",
+        params![FOLD_VERSION.to_string()],
+    )?;
     Ok(())
 }
 
@@ -318,6 +349,10 @@ fn set_archived(
 }
 
 fn index(transaction: &Transaction<'_>, position: i64, text: &str) -> Result<(), StoreError> {
+    // The snippet marks matches with these two characters, so text that
+    // already holds them, such as a binary file a tool printed, would split
+    // wrongly. The log keeps the original.
+    let text = text.replace([MATCH_START, MATCH_END], " ");
     transaction.execute(
         "INSERT INTO search (rowid, text) VALUES (?1, ?2)",
         params![position, text],

@@ -10,7 +10,8 @@
 //! per-Machine sequence number, and stamped with a hybrid logical clock
 //! ([`Hlc`]); ADR 0011 explains why. Tasks, Projects, Automations, Runs and
 //! Outputs are projections of the log, and
-//! [`Store::rebuild_projections`] recreates them from it.
+//! [`Store::rebuild_projections`] recreates them from it. A [`Reader`] reads
+//! them, and history and search, on a connection of its own.
 //!
 //! Nothing in the API is SQL or Claude Code's own format, and nothing here
 //! reads Claude Code's transcripts.
@@ -21,6 +22,7 @@ mod event;
 mod hlc;
 mod projection;
 mod query;
+mod reader;
 mod schema;
 mod store;
 
@@ -30,4 +32,5 @@ pub use event::{
 };
 pub use hlc::{Clock, Hlc, SystemClock};
 pub use query::{Cursor, HistoryPage, MAX_PAGE, SearchHit, SnippetPart, TaskSummary};
+pub use reader::Reader;
 pub use store::Store;

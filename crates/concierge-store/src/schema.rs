@@ -95,10 +95,12 @@ pub(crate) fn latest_version() -> i64 {
 
 /// Sets the connection up and brings the schema to the latest version.
 pub(crate) fn prepare(connection: &mut Connection) -> Result<(), StoreError> {
+    connection.busy_timeout(std::time::Duration::from_secs(5))?;
     // WAL lets readers carry on while the one writer commits.
     connection.pragma_update(None, "journal_mode", "WAL")?;
-    connection.pragma_update(None, "synchronous", "NORMAL")?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
+    // FULL syncs every commit. NORMAL could lose a committed event in a power
+    // cut, and the next one would reuse its sequence number (ADR 0011).
+    connection.pragma_update(None, "synchronous", "FULL")?;
     migrate(connection)
 }
 

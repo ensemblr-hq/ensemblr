@@ -78,10 +78,11 @@ pub enum SnippetPart {
 /// this is ranked over the whole history.
 const RANKED_MATCHES: i64 = 2_000;
 
-/// Marks where a match starts and ends in SQLite's snippet. Neither
-/// character turns up in text a person or a tool writes.
-const MATCH_START: char = '\u{2}';
-const MATCH_END: char = '\u{3}';
+/// Marks where a match starts and ends in SQLite's snippet. The search
+/// index blanks both out of the text it holds, so only SQLite puts them
+/// there.
+pub(crate) const MATCH_START: char = '\u{2}';
+pub(crate) const MATCH_END: char = '\u{3}';
 
 /// Every row `sql` selects, read back through `decode`.
 fn collect<T>(
@@ -236,10 +237,11 @@ pub(crate) fn history(
         let id = event_id(&row.get::<_, Vec<u8>>(0)?, row.get(1)?)?;
         let at = hlc(row.get(2)?)?;
         last = Some(Cursor { at, id });
-        let stored: StoredEvent = from_json(&row.get::<_, String>(3)?)?;
-        // A kind from a newer Concierge still takes its place in the paging,
-        // but there is nothing to show for it.
-        if let Some(event) = stored.to_event()? {
+        // An event this version can't read, such as one from a newer
+        // Concierge, still takes its place in the paging, but there is
+        // nothing to show for it (ADR 0011).
+        let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
+        if let Ok(Some(event)) = stored.to_event() {
             entries.push(Recorded { id, at, event });
         }
     }
@@ -271,7 +273,7 @@ pub(crate) fn search(
                (SELECT rowid FROM search WHERE search MATCH ?1
                 ORDER BY rowid DESC LIMIT 1 OFFSET ?3),
                0)
-         ORDER BY rank LIMIT ?2",
+         ORDER BY rank, search.rowid DESC LIMIT ?2",
     )?;
     let mut rows = statement.query(params![expression, limit, RANKED_MATCHES - 1])?;
     let mut hits = Vec::new();

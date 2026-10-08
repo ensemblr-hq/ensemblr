@@ -109,8 +109,9 @@ fn a_search_over_100_000_events_returns_in_under_100_ms() {
         format!("{} {}", spell(1), spell(25)),
         spell(41)[..3].to_owned(),
     ];
+    let reader = store.reader().unwrap();
     for query in queries {
-        let (took, hits) = fastest(|| store.search(&query, 20).unwrap().len());
+        let (took, hits) = fastest(|| reader.search(&query, 20).unwrap().len());
         eprintln!("search {query:?}: {hits} hits in {took:?}");
 
         assert!(hits > 0, "{query:?} should match something");

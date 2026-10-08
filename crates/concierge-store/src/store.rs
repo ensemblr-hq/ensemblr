@@ -1,8 +1,8 @@
 //! The store: one SQLite database, one writer.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use concierge_core::{Automation, AutomationId, MachineId, Output, Project, Run, TaskId};
+use concierge_core::MachineId;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
@@ -11,17 +11,19 @@ use crate::error::StoreError;
 use crate::event::{Event, EventId, Recorded};
 use crate::hlc::{Clock, Hlc, SystemClock};
 use crate::projection::{self, hlc, key};
-use crate::query::{self, Cursor, HistoryPage, SearchHit, TaskSummary};
+use crate::reader::Reader;
 use crate::schema;
 
 /// The daemon's history database.
 ///
 /// It owns the only connection that writes, so every change goes through
-/// `&mut self` and one daemon task should own the `Store`. Reads take
-/// `&self`.
+/// `&mut self` and one daemon task should own the `Store`. Reads go through
+/// a [`Reader`], which has a connection of its own and can live on another
+/// thread.
 #[derive(Debug)]
 pub struct Store {
     connection: Connection,
+    path: PathBuf,
     machine: MachineId,
     clock: Box<dyn Clock + Send>,
     /// The latest reading in the log, from any Machine.
@@ -54,8 +56,10 @@ impl Store {
         path: impl AsRef<Path>,
         clock: impl Clock + Send + 'static,
     ) -> Result<Self, StoreError> {
-        let mut connection = Connection::open(path)?;
+        let path = path.as_ref().to_owned();
+        let mut connection = Connection::open(&path)?;
         schema::prepare(&mut connection)?;
+        projection::rebuild_if_stale(&mut connection)?;
         let machine = machine(&connection)?;
         let last = connection
             .query_row("SELECT max(hlc) FROM events", [], |row| {
@@ -78,6 +82,7 @@ impl Store {
         };
         Ok(Self {
             connection,
+            path,
             machine,
             clock: Box::new(clock),
             last,
@@ -161,13 +166,16 @@ impl Store {
     }
 
     /// Empties every projection and replays the whole log into them. The
-    /// result is the same as applying each event as it arrived.
+    /// result is the same as applying each event as it arrived. An event
+    /// this version can't read stays in the log and is skipped.
+    ///
+    /// [`Store::open`] does this by itself when the projections were built
+    /// by a version of the store that folds events differently.
     ///
     /// # Errors
     ///
-    /// [`StoreError::Corrupt`] for an event that doesn't read back, and
-    /// [`StoreError::Database`] when SQLite fails. Either way the
-    /// projections stay as they were.
+    /// [`StoreError::Database`] when SQLite fails, and the projections stay
+    /// as they were.
     pub fn rebuild_projections(&mut self) -> Result<(), StoreError> {
         let transaction = self.connection.transaction()?;
         projection::rebuild(&transaction)?;
@@ -175,90 +183,14 @@ impl Store {
         Ok(())
     }
 
-    /// Every Project, by name.
+    /// A [`Reader`] on a connection of its own, for reading from another
+    /// thread while this store writes.
     ///
     /// # Errors
     ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn projects(&self) -> Result<Vec<Project>, StoreError> {
-        query::projects(&self.connection)
-    }
-
-    /// Every Task, the most recently active first.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn tasks(&self) -> Result<Vec<TaskSummary>, StoreError> {
-        query::tasks(&self.connection)
-    }
-
-    /// The Task `task`, or `None` if the store doesn't know it.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn task(&self, task: TaskId) -> Result<Option<TaskSummary>, StoreError> {
-        query::task(&self.connection, task)
-    }
-
-    /// Every Automation, by name.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn automations(&self) -> Result<Vec<Automation>, StoreError> {
-        query::automations(&self.connection)
-    }
-
-    /// The Runs of `automation`, newest first. They stay after the
-    /// Automation is deleted.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn runs(&self, automation: AutomationId) -> Result<Vec<Run>, StoreError> {
-        query::runs(&self.connection, automation)
-    }
-
-    /// The Outputs of `task`, by path.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn outputs(&self, task: TaskId) -> Result<Vec<Output>, StoreError> {
-        query::outputs(&self.connection, task)
-    }
-
-    /// A page of `task`'s history, newest first: up to `limit` events
-    /// (at most [`MAX_PAGE`](crate::MAX_PAGE)) from just before `before`,
-    /// or from the newest when `before` is `None`.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn history(
-        &self,
-        task: TaskId,
-        before: Option<Cursor>,
-        limit: usize,
-    ) -> Result<HistoryPage, StoreError> {
-        query::history(&self.connection, task, before, limit)
-    }
-
-    /// The messages and tool output that contain every word of `query`,
-    /// best match first, up to `limit` of them (at most
-    /// [`MAX_PAGE`](crate::MAX_PAGE)). The last word also matches longer
-    /// words it starts, so results come while the user types.
-    ///
-    /// Only the 2,000 most recent matches are ranked, which keeps a search
-    /// for a common word fast. A rarer query is ranked over all of history.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
-        query::search(&self.connection, query, limit)
+    /// [`StoreError::Database`] when SQLite can't open the file again.
+    pub fn reader(&self) -> Result<Reader, StoreError> {
+        Reader::open(&self.path)
     }
 }
 

@@ -18,7 +18,7 @@ use concierge_core::{
     TriggerKind,
 };
 use concierge_store::{
-    Author, AutomationEvent, Event, ProjectEvent, Recorded, SearchHit, Store, TaskActivity,
+    Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, SearchHit, Store, TaskActivity,
     TaskEvent, TaskSummary,
 };
 use uuid::Uuid;
@@ -239,11 +239,11 @@ struct Snapshot {
     searches: Vec<Vec<SearchHit>>,
 }
 
-fn history(store: &Store, n: u128) -> Vec<Recorded> {
+fn history(reader: &Reader, n: u128) -> Vec<Recorded> {
     let mut all = Vec::new();
     let mut before = None;
     loop {
-        let page = store.history(task_id(n), before, 7).unwrap();
+        let page = reader.history(task_id(n), before, 7).unwrap();
         all.extend(page.entries);
         before = page.older;
         if before.is_none() {
@@ -252,25 +252,25 @@ fn history(store: &Store, n: u128) -> Vec<Recorded> {
     }
 }
 
-fn snapshot(store: &Store) -> Snapshot {
+fn snapshot(reader: &Reader) -> Snapshot {
     let ids = 0..u128::try_from(IDS).unwrap();
     Snapshot {
-        projects: store.projects().unwrap(),
-        tasks: store.tasks().unwrap(),
-        automations: store.automations().unwrap(),
+        projects: reader.projects().unwrap(),
+        tasks: reader.tasks().unwrap(),
+        automations: reader.automations().unwrap(),
         runs: ids
             .clone()
-            .map(|n| store.runs(automation_id(n)).unwrap())
+            .map(|n| reader.runs(automation_id(n)).unwrap())
             .collect(),
         outputs: ids
             .clone()
-            .map(|n| store.outputs(task_id(n)).unwrap())
+            .map(|n| reader.outputs(task_id(n)).unwrap())
             .collect(),
-        histories: ids.map(|n| history(store, n)).collect(),
+        histories: ids.map(|n| history(reader, n)).collect(),
         searches: WORDS
             .iter()
             .map(|word| {
-                let mut hits = store.search(word, 500).unwrap();
+                let mut hits = reader.search(word, 500).unwrap();
                 // Equal scores may come back in any order.
                 hits.sort_by_key(|hit| hit.event);
                 hits
@@ -300,13 +300,18 @@ fn random_store(seed: u64) -> (tempfile::TempDir, Store, TestClock) {
 fn replaying_the_log_reproduces_every_projection() {
     for seed in 0..CASES {
         let (directory, mut store, clock) = random_store(seed);
-        let as_appended = snapshot(&store);
+        let as_appended = snapshot(&store.reader().unwrap());
 
         store.rebuild_projections().unwrap();
-        let replayed = snapshot(&store);
+        let replayed = snapshot(&store.reader().unwrap());
         drop(store);
         let path = directory.path().join("concierge.db");
-        let reopened = snapshot(&Store::open_with_clock(path, clock).unwrap());
+        let reopened = snapshot(
+            &Store::open_with_clock(path, clock)
+                .unwrap()
+                .reader()
+                .unwrap(),
+        );
 
         assert_eq!(
             replayed, as_appended,
@@ -325,7 +330,7 @@ fn the_generated_logs_reach_every_projection() {
     let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
     store.append_all((0..400).map(|_| event(&mut rng))).unwrap();
 
-    let seen = snapshot(&store);
+    let seen = snapshot(&store.reader().unwrap());
 
     assert_ne!(seen.projects, Vec::new());
     assert!(seen.tasks.iter().any(|summary| summary.title.is_some()));

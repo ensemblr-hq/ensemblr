@@ -156,7 +156,7 @@ fn a_task_shows_its_changes() {
         ])
         .unwrap();
 
-    let summary = store.task(task_id(1)).unwrap().unwrap();
+    let summary = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
     assert_eq!(summary.title, Some(name("Tax return")));
     assert!(summary.archived);
     assert_eq!(summary.task.project(), Some(project_id(1)));
@@ -177,6 +177,8 @@ fn tasks_list_the_most_recently_active_first() {
         .unwrap();
 
     let order: Vec<_> = store
+        .reader()
+        .unwrap()
         .tasks()
         .unwrap()
         .into_iter()
@@ -192,7 +194,13 @@ fn archiving_does_not_count_as_activity() {
     store
         .append(Event::Task(TaskEvent::Created(task(1))))
         .unwrap();
-    let before = store.task(task_id(1)).unwrap().unwrap().last_activity;
+    let before = store
+        .reader()
+        .unwrap()
+        .task(task_id(1))
+        .unwrap()
+        .unwrap()
+        .last_activity;
 
     store
         .append(Event::Task(TaskEvent::Archived { task: task_id(1) }))
@@ -201,7 +209,7 @@ fn archiving_does_not_count_as_activity() {
         .append(Event::Task(TaskEvent::Unarchived { task: task_id(1) }))
         .unwrap();
 
-    let summary = store.task(task_id(1)).unwrap().unwrap();
+    let summary = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
     assert!(!summary.archived);
     assert_eq!(summary.last_activity, before);
 }
@@ -230,7 +238,7 @@ fn a_project_shows_its_name_and_folders() {
         ])
         .unwrap();
 
-    let projects = store.projects().unwrap();
+    let projects = store.reader().unwrap().projects().unwrap();
 
     assert_eq!(
         projects,
@@ -257,8 +265,8 @@ fn an_event_about_something_unknown_changes_nothing() {
         ])
         .unwrap();
 
-    assert_eq!(store.projects().unwrap(), Vec::new());
-    assert_eq!(store.tasks().unwrap(), Vec::new());
+    assert_eq!(store.reader().unwrap().projects().unwrap(), Vec::new());
+    assert_eq!(store.reader().unwrap().tasks().unwrap(), Vec::new());
 }
 
 #[test]
@@ -281,7 +289,7 @@ fn a_file_the_task_created_stays_created_after_it_changes() {
         .unwrap();
 
     assert_eq!(
-        store.outputs(task_id(1)).unwrap(),
+        store.reader().unwrap().outputs(task_id(1)).unwrap(),
         [
             Output::new("/home/me/a.md", OutputChange::Changed).unwrap(),
             Output::new("/home/me/b.md", OutputChange::Created).unwrap(),
@@ -308,7 +316,7 @@ fn a_deleted_automation_goes_but_its_runs_stay() {
         ])
         .unwrap();
     assert_eq!(
-        store.automations().unwrap(),
+        store.reader().unwrap().automations().unwrap(),
         std::slice::from_ref(&automation)
     );
 
@@ -318,8 +326,11 @@ fn a_deleted_automation_goes_but_its_runs_stay() {
         }))
         .unwrap();
 
-    assert_eq!(store.automations().unwrap(), Vec::new());
-    assert_eq!(store.runs(automation.id()).unwrap(), [run]);
+    assert_eq!(store.reader().unwrap().automations().unwrap(), Vec::new());
+    assert_eq!(
+        store.reader().unwrap().runs(automation.id()).unwrap(),
+        [run]
+    );
 }
 
 #[test]
@@ -341,7 +352,11 @@ fn history_pages_go_from_newest_to_oldest_without_gaps_or_repeats() {
     let mut all = Vec::new();
     let mut before = None;
     loop {
-        let page = store.history(task_id(1), before, 10).unwrap();
+        let page = store
+            .reader()
+            .unwrap()
+            .history(task_id(1), before, 10)
+            .unwrap();
         pages.push(page.entries.len());
         all.extend(page.entries);
         before = page.older;
@@ -371,7 +386,11 @@ fn a_page_that_ends_exactly_at_the_oldest_event_says_there_is_no_older_page() {
         ])
         .unwrap();
 
-    let page = store.history(task_id(1), None, 2).unwrap();
+    let page = store
+        .reader()
+        .unwrap()
+        .history(task_id(1), None, 2)
+        .unwrap();
 
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.older, None);
@@ -400,7 +419,7 @@ fn search_finds_messages_and_tool_output_with_the_match_picked_out() {
         ])
         .unwrap();
 
-    let hits = store.search("quarterly", 10).unwrap();
+    let hits = store.reader().unwrap().search("quarterly", 10).unwrap();
 
     assert_eq!(hits.len(), 2);
     assert!(hits.iter().all(|hit| hit.task == task_id(1)));
@@ -420,9 +439,27 @@ fn search_matches_the_start_of_the_last_word_and_needs_every_word() {
         ])
         .unwrap();
 
-    assert_eq!(store.search("quarterly rep", 10).unwrap().len(), 1);
-    assert_eq!(store.search("quart", 10).unwrap().len(), 2);
-    assert_eq!(store.search("report forecast", 10).unwrap(), Vec::new());
+    assert_eq!(
+        store
+            .reader()
+            .unwrap()
+            .search("quarterly rep", 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        store.reader().unwrap().search("quart", 10).unwrap().len(),
+        2
+    );
+    assert_eq!(
+        store
+            .reader()
+            .unwrap()
+            .search("report forecast", 10)
+            .unwrap(),
+        Vec::new()
+    );
 }
 
 #[test]
@@ -432,8 +469,8 @@ fn a_very_common_word_is_ranked_among_its_most_recent_matches() {
         .chain((0..2_100).map(|n| message(1, &format!("alpha number {n}"))));
     let oldest = store.append_all(events).unwrap()[0].id;
 
-    let common = store.search("alpha", 20).unwrap();
-    let rare = store.search("alpha unusual", 20).unwrap();
+    let common = store.reader().unwrap().search("alpha", 20).unwrap();
+    let rare = store.reader().unwrap().search("alpha unusual", 20).unwrap();
 
     // The oldest message is the best match for "alpha", but it is too old
     // to be ranked for a word this common.
@@ -450,9 +487,17 @@ fn search_reads_fts_syntax_as_plain_words() {
         .append(message(1, "this is NOT a drill OR is it"))
         .unwrap();
 
-    assert_eq!(store.search(r#"NOT "drill OR"#, 10).unwrap().len(), 1);
-    assert_eq!(store.search("*", 10).unwrap(), Vec::new());
-    assert_eq!(store.search("", 10).unwrap(), Vec::new());
+    assert_eq!(
+        store
+            .reader()
+            .unwrap()
+            .search(r#"NOT "drill OR"#, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(store.reader().unwrap().search("*", 10).unwrap(), Vec::new());
+    assert_eq!(store.reader().unwrap().search("", 10).unwrap(), Vec::new());
 }
 
 #[test]
@@ -460,7 +505,7 @@ fn search_ignores_diacritics_and_case() {
     let (_directory, mut store, _) = store();
     store.append(message(1, "Meeting at the Café")).unwrap();
 
-    assert_eq!(store.search("cafe", 10).unwrap().len(), 1);
+    assert_eq!(store.reader().unwrap().search("cafe", 10).unwrap().len(), 1);
 }
 
 #[test]
@@ -482,7 +527,7 @@ fn a_batch_with_an_unwritable_event_writes_nothing() {
         .unwrap();
 
     assert!(matches!(error, StoreError::Unwritable { .. }));
-    assert_eq!(store.task(task_id(1)).unwrap(), None);
+    assert_eq!(store.reader().unwrap().task(task_id(1)).unwrap(), None);
     assert_eq!(next.id.sequence, 1);
 }
 
@@ -527,7 +572,11 @@ fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
     let mut reopened =
         Store::open_with_clock(directory.path().join("concierge.db"), clock).unwrap();
     reopened.rebuild_projections().unwrap();
-    let page = reopened.history(task_id(1), None, 10).unwrap();
+    let page = reopened
+        .reader()
+        .unwrap()
+        .history(task_id(1), None, 10)
+        .unwrap();
     let next = reopened.append(message(1, "after")).unwrap();
 
     assert_eq!(page.entries.len(), 1);
@@ -536,4 +585,112 @@ fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
         Event::Task(TaskEvent::Created(task(1)))
     );
     assert_eq!(next.id.sequence, 3);
+}
+
+#[test]
+fn an_event_with_a_value_from_a_newer_version_is_kept_but_skipped() {
+    let (directory, mut store, clock) = store();
+    store
+        .append(Event::Task(TaskEvent::Created(task(1))))
+        .unwrap();
+    let machine = store.machine();
+    drop(store);
+    let connection = rusqlite::Connection::open(directory.path().join("concierge.db")).unwrap();
+    connection
+        .execute(
+            "INSERT INTO events (machine, sequence, hlc, task, payload) VALUES (?1, 2, ?2, ?3, ?4)",
+            rusqlite::params![
+                machine.uuid().into_bytes(),
+                i64::MAX >> 1,
+                task_id(1).uuid().into_bytes(),
+                r#"{"group":"activity","kind":"message","task":"00000000-0000-0000-0000-000000000001","author":"system","text":"hello"}"#,
+            ],
+        )
+        .unwrap();
+    drop(connection);
+
+    let mut reopened =
+        Store::open_with_clock(directory.path().join("concierge.db"), clock).unwrap();
+    reopened.rebuild_projections().unwrap();
+    let reader = reopened.reader().unwrap();
+
+    assert_eq!(
+        reader.history(task_id(1), None, 10).unwrap().entries.len(),
+        1
+    );
+    assert_eq!(reader.search("hello", 10).unwrap(), Vec::new());
+}
+
+#[test]
+fn projections_folded_by_an_older_version_are_rebuilt_on_open() {
+    let (directory, mut store, clock) = store();
+    store
+        .append(Event::Task(TaskEvent::Created(task(1))))
+        .unwrap();
+    drop(store);
+    let connection = rusqlite::Connection::open(directory.path().join("concierge.db")).unwrap();
+    connection
+        .execute_batch("DELETE FROM tasks; UPDATE meta SET value = '0' WHERE key = 'projections';")
+        .unwrap();
+    drop(connection);
+
+    let reopened = Store::open_with_clock(directory.path().join("concierge.db"), clock).unwrap();
+
+    assert!(
+        reopened
+            .reader()
+            .unwrap()
+            .task(task_id(1))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_reader_sees_what_the_store_commits_after_it_opened() {
+    let (_directory, mut store, _) = store();
+    let reader = store.reader().unwrap();
+
+    store
+        .append(Event::Task(TaskEvent::Created(task(1))))
+        .unwrap();
+
+    assert!(reader.task(task_id(1)).unwrap().is_some());
+}
+
+#[test]
+fn a_reader_reads_from_another_thread() {
+    let (_directory, mut store, _) = store();
+    store
+        .append(Event::Task(TaskEvent::Created(task(1))))
+        .unwrap();
+    let reader = store.reader().unwrap();
+
+    let tasks = std::thread::spawn(move || reader.tasks().unwrap().len())
+        .join()
+        .unwrap();
+
+    assert_eq!(tasks, 1);
+}
+
+#[test]
+fn tool_output_holding_the_snippet_markers_still_splits_cleanly() {
+    let (_directory, mut store, _) = store();
+    store
+        .append(Event::Activity(TaskActivity::ToolFinished {
+            task: task_id(1),
+            call: "call-1".to_owned(),
+            output: "binary \u{2}junk\u{3} then budget".to_owned(),
+            failed: false,
+        }))
+        .unwrap();
+
+    let hits = store.reader().unwrap().search("budget", 10).unwrap();
+
+    let matches: Vec<_> = hits[0]
+        .snippet
+        .iter()
+        .filter(|part| matches!(part, SnippetPart::Match(_)))
+        .collect();
+    assert_eq!(matches, [&SnippetPart::Match("budget".to_owned())]);
 }
