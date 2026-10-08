@@ -1,9 +1,12 @@
 //! Finding `claude` the way the user's login shell would.
 //!
 //! A daemon started by a systemd user unit or a launchd agent gets a
-//! minimal `PATH`, so a plain lookup misses Nix profiles, `~/.local/bin`
-//! and npm prefixes. The login shell knows the user's real `PATH`; ask it,
-//! and fall back to where the installers put `claude` when it won't say.
+//! minimal environment, so a plain lookup misses Nix profiles,
+//! `~/.local/bin` and npm prefixes, and `claude` itself misses what the
+//! user exports in their startup files: an API key, a cloud provider's
+//! credentials, a proxy. The login shell knows all of it; ask it for its
+//! whole environment, and fall back to its `PATH` alone, then to where the
+//! installers put `claude`, when it won't say.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -15,6 +18,7 @@ use std::time::Duration;
 
 use tokio::process::Command;
 use tokio::time;
+use uuid::Uuid;
 
 use crate::cli::Cli;
 use crate::error::LocateError;
@@ -22,9 +26,19 @@ use crate::error::LocateError;
 /// The binary's name.
 const PROGRAM: &str = "claude";
 
+/// The variable the binary is looked up on.
+const PATH: &str = "PATH";
+
 /// Brackets the `PATH` in the login shell's output, which can also carry a
 /// greeting or terminal escapes from the user's startup files.
 const MARKER: &str = "__CONCIERGE_LOGIN_PATH__";
+
+/// Starts the marker that brackets the environment dump. A random part
+/// follows, so nothing in the dump can pass for it.
+const ENVIRONMENT_MARKER: &str = "__CONCIERGE_ENV_";
+
+/// Variables that describe the shell's own state, not the user's setup.
+const SHELL_ONLY: [&[u8]; 4] = [b"PWD", b"OLDPWD", b"SHLVL", b"_"];
 
 /// How long the login shell gets. Interactive startup files can be slow.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -39,7 +53,21 @@ pub(crate) async fn locate() -> Result<Cli, LocateError> {
     let shell = env::var_os("SHELL")
         .filter(|shell| !shell.is_empty())
         .map_or_else(|| PathBuf::from(DEFAULT_SHELL), PathBuf::from);
-    let login_path = login_shell_path(&shell).await;
+    let mut environment = login_shell_environment(&shell).await;
+    if environment.is_empty() {
+        // `env -0` may be missing; the `PATH` alone is still worth having.
+        environment = login_shell_path(&shell)
+            .await
+            .map(|path| vec![(OsString::from(PATH), path)])
+            .unwrap_or_default();
+    }
+    tracing::debug!(
+        variables = environment.len(),
+        "read the login shell's environment"
+    );
+    let login_path = environment
+        .iter()
+        .find_map(|(name, value)| (name == PATH).then(|| value.clone()));
     let process_path = env::var_os("PATH");
     let fallbacks = fallback_directories(
         env::var_os("HOME").as_deref().map(Path::new),
@@ -67,7 +95,20 @@ pub(crate) async fn locate() -> Result<Cli, LocateError> {
     let path = login_path
         .or_else(|| env::join_paths(&searched).ok())
         .map(|path| with_directory_of(&program, path));
-    Ok(Cli::with_path(program, path))
+    Ok(Cli::with_environment(program, with_path(environment, path)))
+}
+
+/// `environment` with its `PATH` replaced by `path`, if there is one.
+fn with_path(
+    environment: Vec<(OsString, OsString)>,
+    path: Option<OsString>,
+) -> Vec<(OsString, OsString)> {
+    let replaced = path.is_some();
+    environment
+        .into_iter()
+        .filter(|(name, _)| !replaced || name != PATH)
+        .chain(path.map(|path| (OsString::from(PATH), path)))
+        .collect()
 }
 
 /// `path` with the directory `program` is in at the front, unless it's on
@@ -84,26 +125,20 @@ fn with_directory_of(program: &Path, path: OsString) -> OsString {
     env::join_paths(entries).unwrap_or(path)
 }
 
-/// The `PATH` the user's login shell sets up, or `None` if it won't say in
-/// time. Runs it interactive as well, because zsh and bash users often set
-/// `PATH` in `.zshrc` or `.bashrc`.
-pub(crate) async fn login_shell_path(shell: &Path) -> Option<OsString> {
-    let script = format!("echo {MARKER}; printenv PATH; echo {MARKER}");
+/// Runs `script` in the user's login shell and returns what it printed, or
+/// `None` if the shell can't run or doesn't finish in time. Runs it
+/// interactive as well, because zsh and bash users often set `PATH`, and
+/// more, in `.zshrc` or `.bashrc`.
+async fn run_login_shell(shell: &Path, script: &str) -> Option<Vec<u8>> {
     let mut command = Command::new(shell);
     command
-        .args(["-l", "-i", "-c", &script])
+        .args(["-l", "-i", "-c", script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
     match time::timeout(SHELL_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) => {
-            let path = between_markers(&output.stdout);
-            if path.is_none() {
-                tracing::warn!(shell = %shell.display(), "the login shell didn't print its PATH");
-            }
-            path
-        }
+        Ok(Ok(output)) => Some(output.stdout),
         Ok(Err(error)) => {
             tracing::warn!(%error, shell = %shell.display(), "couldn't run the login shell");
             None
@@ -115,13 +150,68 @@ pub(crate) async fn login_shell_path(shell: &Path) -> Option<OsString> {
     }
 }
 
-fn between_markers(stdout: &[u8]) -> Option<OsString> {
-    let marker = MARKER.as_bytes();
+/// The whole environment the user's login shell sets up, without the
+/// variables that only describe the shell itself. Empty if it won't say.
+///
+/// The values can be secrets. Nothing here logs them.
+pub(crate) async fn login_shell_environment(shell: &Path) -> Vec<(OsString, OsString)> {
+    let marker = format!("{ENVIRONMENT_MARKER}{}__", Uuid::new_v4().simple());
+    let script = format!("echo {marker}; env -0; echo {marker}");
+    let Some(stdout) = run_login_shell(shell, &script).await else {
+        return Vec::new();
+    };
+    let environment = between_markers(&stdout, &marker)
+        .map(parse_environment)
+        .unwrap_or_default();
+    if environment.is_empty() {
+        tracing::warn!(shell = %shell.display(), "the login shell didn't print its environment");
+    }
+    environment
+}
+
+/// The `PATH` the user's login shell sets up, or `None` if it won't say in
+/// time. The fallback for when [`login_shell_environment`] gets nothing.
+pub(crate) async fn login_shell_path(shell: &Path) -> Option<OsString> {
+    let script = format!("echo {MARKER}; printenv PATH; echo {MARKER}");
+    let stdout = run_login_shell(shell, &script).await?;
+    let path = between_markers(&stdout, MARKER)
+        .map(<[u8]>::trim_ascii)
+        .filter(|path| !path.is_empty())
+        .map(|path| OsStr::from_bytes(path).to_os_string());
+    if path.is_none() {
+        tracing::warn!(shell = %shell.display(), "the login shell didn't print its PATH");
+    }
+    path
+}
+
+/// What `stdout` has between the first two occurrences of `marker`.
+fn between_markers<'a>(stdout: &'a [u8], marker: &str) -> Option<&'a [u8]> {
+    let marker = marker.as_bytes();
     let start = find(stdout, marker)? + marker.len();
     let rest = stdout.get(start..)?;
     let end = find(rest, marker)?;
-    let path = rest.get(..end)?.trim_ascii();
-    (!path.is_empty()).then(|| OsStr::from_bytes(path).to_os_string())
+    rest.get(..end)
+}
+
+/// Reads the NUL-separated `NAME=value` entries of an `env -0` dump,
+/// skipping the shell-only variables and anything that isn't an entry.
+/// Bytes, not text: nothing says the environment is UTF-8.
+fn parse_environment(dump: &[u8]) -> Vec<(OsString, OsString)> {
+    let dump = dump.strip_prefix(b"\n").unwrap_or(dump);
+    dump.split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let equals = entry.iter().position(|byte| *byte == b'=')?;
+            let name = entry.get(..equals)?;
+            let value = entry.get(equals + 1..)?;
+            if name.is_empty() || SHELL_ONLY.contains(&name) {
+                return None;
+            }
+            Some((
+                OsStr::from_bytes(name).to_os_string(),
+                OsStr::from_bytes(value).to_os_string(),
+            ))
+        })
+        .collect()
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -180,18 +270,32 @@ pub(crate) async fn find_executable(name: &str, directories: &[PathBuf]) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
     use std::fs;
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     use super::{
-        between_markers, fallback_directories, find_executable, login_shell_path, with_directory_of,
+        MARKER, between_markers, fallback_directories, find_executable, login_shell_environment,
+        login_shell_path, parse_environment, with_directory_of, with_path,
     };
+
+    const TEST_MARKER: &str = "__CONCIERGE_ENV_test__";
 
     fn write_file(path: &Path, mode: u32) {
         fs::write(path, "#!/bin/sh\n").unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn entry(name: &str, value: &str) -> (OsString, OsString) {
+        (name.into(), value.into())
+    }
+
+    fn value_of<'a>(environment: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsString> {
+        environment
+            .iter()
+            .find_map(|(entry, value)| (entry == name).then_some(value))
     }
 
     #[test]
@@ -199,21 +303,62 @@ mod tests {
         let stdout = b"Welcome back!\n\x1b]0;title\x07__CONCIERGE_LOGIN_PATH__\n/a/bin:/b/bin\n__CONCIERGE_LOGIN_PATH__\n";
 
         assert_eq!(
-            between_markers(stdout).as_deref(),
-            Some(OsStr::new("/a/bin:/b/bin"))
+            between_markers(stdout, MARKER).map(<[u8]>::trim_ascii),
+            Some(b"/a/bin:/b/bin".as_slice())
         );
     }
 
     #[test]
-    fn output_without_both_markers_or_with_an_empty_path_gives_nothing() {
+    fn output_without_both_markers_gives_nothing() {
         for stdout in [
             b"".as_slice(),
             b"/a/bin\n",
             b"__CONCIERGE_LOGIN_PATH__\n/a/bin\n",
-            b"__CONCIERGE_LOGIN_PATH__\n\n__CONCIERGE_LOGIN_PATH__\n",
         ] {
-            assert_eq!(between_markers(stdout), None);
+            assert_eq!(between_markers(stdout, MARKER), None);
         }
+    }
+
+    #[test]
+    fn the_environment_is_read_from_between_the_markers() {
+        let stdout = b"Welcome back!\n\x1b]0;title\x07__CONCIERGE_ENV_test__\nPATH=/a/bin:/b/bin\0OPTIONS=a=b\0NOTE=first\nsecond\0EMPTY=\0__CONCIERGE_ENV_test__\n";
+
+        let dump = between_markers(stdout, TEST_MARKER).unwrap();
+
+        assert_eq!(
+            parse_environment(dump),
+            [
+                entry("PATH", "/a/bin:/b/bin"),
+                entry("OPTIONS", "a=b"),
+                entry("NOTE", "first\nsecond"),
+                entry("EMPTY", ""),
+            ]
+        );
+    }
+
+    #[test]
+    fn values_that_are_not_utf8_survive() {
+        let environment = parse_environment(b"\nODD=\xff\xfe\0");
+
+        assert_eq!(
+            environment,
+            [("ODD".into(), OsStr::from_bytes(b"\xff\xfe").to_os_string())]
+        );
+    }
+
+    #[test]
+    fn variables_that_only_describe_the_shell_are_dropped() {
+        let environment =
+            parse_environment(b"\nPWD=/x\0OLDPWD=/y\0SHLVL=2\0_=/usr/bin/env\0HOME=/home/user\0");
+
+        assert_eq!(environment, [entry("HOME", "/home/user")]);
+    }
+
+    #[test]
+    fn malformed_entries_are_skipped() {
+        let environment = parse_environment(b"\nNOEQUALS\0=orphan\0\0\0KEPT=yes\0");
+
+        assert_eq!(environment, [entry("KEPT", "yes")]);
     }
 
     #[test]
@@ -228,6 +373,18 @@ mod tests {
             with_directory_of(program, "/usr/bin:/home/user/.npm-global/bin".into()),
             "/usr/bin:/home/user/.npm-global/bin"
         );
+    }
+
+    #[test]
+    fn the_path_the_processes_get_replaces_the_one_captured() {
+        let environment = vec![entry("PATH", "/old"), entry("HOME", "/home/user")];
+
+        let replaced = with_path(environment.clone(), Some("/new".into()));
+
+        assert_eq!(value_of(&replaced, "PATH").unwrap(), "/new");
+        assert_eq!(value_of(&replaced, "HOME").unwrap(), "/home/user");
+        assert_eq!(replaced.len(), 2);
+        assert_eq!(with_path(environment.clone(), None), environment);
     }
 
     #[test]
@@ -278,10 +435,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_shell_that_cannot_run_reports_nothing() {
+    async fn a_login_shell_reports_its_environment() {
+        let environment = login_shell_environment(Path::new("/bin/sh")).await;
+
+        assert!(value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()));
+        assert!(value_of(&environment, "HOME").is_some());
+    }
+
+    #[tokio::test]
+    async fn what_the_startup_files_export_is_in_the_environment() {
+        let root = tempfile::tempdir().unwrap();
+        let shell = root.path().join("shell");
+        fs::write(
+            &shell,
+            "#!/bin/sh\nexport CONCIERGE_TEST_SECRET=from-startup-files\nexec /bin/sh \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let environment = login_shell_environment(&shell).await;
+
         assert_eq!(
-            login_shell_path(Path::new("/nonexistent/shell")).await,
-            None
+            value_of(&environment, "CONCIERGE_TEST_SECRET").unwrap(),
+            "from-startup-files"
         );
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_cannot_run_reports_nothing() {
+        let shell = Path::new("/nonexistent/shell");
+
+        assert_eq!(login_shell_path(shell).await, None);
+        assert_eq!(login_shell_environment(shell).await, []);
     }
 }

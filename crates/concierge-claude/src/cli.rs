@@ -1,6 +1,7 @@
 //! The user's `claude` binary and what it says about itself.
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
@@ -16,16 +17,31 @@ use crate::version::{CliVersion, TESTED_VERSIONS};
 /// How long `claude --version` and `claude auth status` get.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The user's own `claude` CLI and the `PATH` its processes run with.
+/// The user's own `claude` CLI and the environment its processes run with.
 ///
-/// The `PATH` matters as much as the binary: the MCP servers and hooks
-/// Claude Code starts look up `node`, `uvx` and the rest on it, and a
-/// daemon started by systemd or launchd has a far shorter one than the
-/// user's terminal.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The environment matters as much as the binary. The MCP servers and hooks
+/// Claude Code starts look up `node`, `uvx` and the rest on the `PATH`; an
+/// API key, a cloud provider's credentials or a proxy often live only in the
+/// user's shell startup files; and a daemon started by systemd or launchd
+/// has none of it. So the processes get the login shell's whole environment
+/// on top of the daemon's own.
+///
+/// The variables can be secrets, so `Debug` prints only their names.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Cli {
     program: PathBuf,
-    path: Option<OsString>,
+    environment: Vec<(OsString, OsString)>,
+}
+
+impl fmt::Debug for Cli {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&OsString> = self.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("Cli")
+            .field("program", &self.program)
+            .field("environment", &names)
+            .finish()
+    }
 }
 
 /// Whether the user is logged in to Claude Code, by any method it supports:
@@ -41,9 +57,11 @@ pub enum LoginStatus {
 impl Cli {
     /// Finds `claude` the way the user's login shell would.
     ///
-    /// Asks the login shell for its `PATH` and searches it, then this
-    /// process's own `PATH`, then the places Claude Code's installers and
-    /// Nix put it. Its processes get the login shell's `PATH`.
+    /// Asks the login shell for its environment and searches its `PATH`,
+    /// then this process's own `PATH`, then the places Claude Code's
+    /// installers and Nix put it. Its processes get the login shell's whole
+    /// environment, layered over this process's own. When the shell won't
+    /// give the environment, they get its `PATH` alone.
     ///
     /// # Errors
     ///
@@ -53,17 +71,24 @@ impl Cli {
         locate::locate().await
     }
 
-    /// A `claude` at a known path, run with this process's `PATH`.
+    /// A `claude` at a known path, run with this process's own environment.
     #[must_use]
     pub fn at(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
-            path: None,
+            environment: Vec::new(),
         }
     }
 
-    pub(crate) const fn with_path(program: PathBuf, path: Option<OsString>) -> Self {
-        Self { program, path }
+    /// A `claude` run with `environment` on top of this process's own.
+    pub(crate) const fn with_environment(
+        program: PathBuf,
+        environment: Vec<(OsString, OsString)>,
+    ) -> Self {
+        Self {
+            program,
+            environment,
+        }
     }
 
     /// The binary.
@@ -72,18 +97,20 @@ impl Cli {
         &self.program
     }
 
-    /// The `PATH` its processes get, or `None` for this process's own.
+    /// The `PATH` its processes get, or `None` for this process's own. The
+    /// rest of the login shell's environment isn't exposed: it can hold
+    /// secrets.
     #[must_use]
     pub fn path(&self) -> Option<&OsString> {
-        self.path.as_ref()
+        self.environment
+            .iter()
+            .find_map(|(name, value)| (name == "PATH").then_some(value))
     }
 
-    /// A command that runs the binary with the right `PATH`.
+    /// A command that runs the binary with the right environment.
     pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
-        if let Some(path) = &self.path {
-            command.env("PATH", path);
-        }
+        command.envs(self.environment.iter().map(|(name, value)| (name, value)));
         command
     }
 
@@ -182,7 +209,49 @@ fn parse_auth_status(stdout: &[u8]) -> Option<LoginStatus> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LoginStatus, parse_auth_status};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use super::{Cli, LoginStatus, parse_auth_status};
+
+    fn cli_with(variables: &[(&str, &str)]) -> Cli {
+        let environment = variables
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect();
+        Cli::with_environment(PathBuf::from("/usr/bin/claude"), environment)
+    }
+
+    #[test]
+    fn the_command_carries_the_environment_over_this_processs_own() {
+        let cli = cli_with(&[("ANTHROPIC_API_KEY", "sk-secret"), ("PATH", "/a/bin")]);
+
+        let command = cli.command();
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+
+        assert_eq!(envs.len(), 2);
+        assert!(envs.contains(&("ANTHROPIC_API_KEY".as_ref(), Some("sk-secret".as_ref()))));
+        assert!(envs.contains(&("PATH".as_ref(), Some("/a/bin".as_ref()))));
+        assert_eq!(cli.path().map(OsString::as_os_str), Some("/a/bin".as_ref()));
+    }
+
+    #[test]
+    fn a_cli_at_a_known_path_adds_nothing_to_the_environment() {
+        let cli = Cli::at("/usr/bin/claude");
+
+        assert_eq!(cli.command().as_std().get_envs().count(), 0);
+        assert_eq!(cli.path(), None);
+    }
+
+    #[test]
+    fn debug_output_names_the_variables_and_never_their_values() {
+        let cli = cli_with(&[("ANTHROPIC_API_KEY", "sk-secret")]);
+
+        let printed = format!("{cli:?}");
+
+        assert!(printed.contains("ANTHROPIC_API_KEY"));
+        assert!(!printed.contains("sk-secret"));
+    }
 
     #[test]
     fn a_logged_out_cli_reads_as_logged_out() {
