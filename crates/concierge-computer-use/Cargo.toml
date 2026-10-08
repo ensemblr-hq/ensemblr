@@ -22,7 +22,17 @@ tokio = { workspace = true, features = [
   "net",
   "rt",
   "sync",
+  "time",
 ] }
+
+# The portal backend and the kill switch (ADR 0022).
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+futures-util.workspace = true
+pipewire.workspace = true
+png.workspace = true
+tracing.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

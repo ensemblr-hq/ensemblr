@@ -61,6 +61,11 @@ impl fmt::Debug for Screenshot {
 /// Starts Computer use sessions. The daemon holds one and starts a session
 /// only once the user has consented and a UI shows the overlay.
 pub trait Backend: Send + Sync + fmt::Debug {
+    /// Whether this desktop can run a session, or why not, for the user.
+    /// `CheckGrants` asks it every time, so a backend that has to probe
+    /// keeps its answer for a while. It never shows the user anything.
+    fn availability(&self) -> BoxFuture<'_, Result<(), String>>;
+
     /// Starts a session: on Linux the portal session, whose own consent
     /// dialog the compositor shows.
     fn start_session(&self) -> BoxFuture<'_, Result<Box<dyn BackendSession>, BackendError>>;

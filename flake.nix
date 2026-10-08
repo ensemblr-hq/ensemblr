@@ -65,7 +65,9 @@
               paths = [
                 "bin/concierge-daemon"
                 "bin/concierge-sandbox-init"
+                "bin/concierge-computer-use-mcp"
                 "lib/systemd/user/concierge-daemon.service"
+                "share/applications/${appId}.daemon.desktop"
               ];
             };
             concierge-cli = slice "concierge-cli" {

@@ -53,7 +53,21 @@ ksni = "0.3.6"
 # The global hotkey, over the XDG GlobalShortcuts portal. `async-io`, not
 # `tokio`: GPUI's own copy turns on `async-io`, ashpd refuses both at once, and
 # zbus runs on tokio anyway when a tokio runtime is current (ADR 0020).
-ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts"] }
+#
+# Computer use (ADR 0022) also takes `screencast` and `remote_desktop`, for the
+# screen and the input, and the daemon binds its kill switch with
+# `global_shortcuts` too.
+ashpd = { version = "0.13.13", default-features = false, features = [
+  "async-io",
+  "global_shortcuts",
+  "remote_desktop",
+  "screencast",
+] }
+# Computer use's screenshots: one frame from the ScreenCast portal's PipeWire
+# stream. Links libpipewire-0.3; its bindings need libclang at build time.
+pipewire = "0.10.1"
+# Encodes those screenshots.
+png = "0.18.1"
 # `StreamExt`, for the portal's signal streams. ashpd already depends on it.
 futures-util = { version = "0.3.34", default-features = false }
 # The Linux UI's single-instance D-Bus name. tokio only; ksni already turns it on.

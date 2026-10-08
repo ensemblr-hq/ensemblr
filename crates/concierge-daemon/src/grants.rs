@@ -6,6 +6,8 @@ use concierge_claude::Cli;
 use concierge_core::{Access, AccessLevel, Grant, GrantNeedsHigherAccess};
 use concierge_protocol::{Failure, FailureKind, GrantAvailability, GrantStatus};
 
+use crate::computer_use::Broker;
+
 /// What a Task below the floor of a Grant is told.
 pub(crate) fn refused(error: GrantNeedsHigherAccess) -> Failure {
     Failure::new(FailureKind::GrantNeedsHigherAccess, error.to_string())
@@ -30,8 +32,8 @@ pub(crate) fn access_with(level: AccessLevel, grants: &[Grant]) -> Result<Access
 }
 
 /// Whether each Grant can work on this machine. `cli` is the located
-/// `claude`, or `None` when there is none.
-pub(crate) async fn check(cli: Option<&Cli>) -> Vec<GrantStatus> {
+/// `claude`, or `None` when there is none; `broker` holds Computer use.
+pub(crate) async fn check(cli: Option<&Cli>, broker: &Broker) -> Vec<GrantStatus> {
     vec![
         GrantStatus {
             grant: Grant::BrowserControl,
@@ -39,7 +41,7 @@ pub(crate) async fn check(cli: Option<&Cli>) -> Vec<GrantStatus> {
         },
         GrantStatus {
             grant: Grant::ComputerUse,
-            availability: computer_use(),
+            availability: computer_use_on(broker).await,
         },
     ]
 }
@@ -67,13 +69,35 @@ async fn browser_control(cli: Option<&Cli>) -> GrantAvailability {
     }
 }
 
-/// Computer use needs the desktop portals and its own MCP server, which
-/// come with the `concierge-computer-use` crate (ADR 0022). Until that
-/// lands this says so; the next step replaces this function with the real
-/// probe.
-fn computer_use() -> GrantAvailability {
-    GrantAvailability::Unavailable {
-        reason: "Not available yet.".to_owned(),
+/// What a Task is told when `concierge-computer-use-mcp` isn't next to
+/// the daemon.
+const NOT_INSTALLED: &str = "Computer use isn't installed.";
+
+/// Whether `broker` can run Computer use here. The desktop is asked only
+/// when the MCP server is installed; the backend keeps its answer for a
+/// while, so this stays cheap.
+async fn computer_use_on(broker: &Broker) -> GrantAvailability {
+    let installed = broker.mcp().is_some();
+    let desktop = if installed {
+        broker.availability().await
+    } else {
+        Ok(())
+    };
+    computer_use(installed, desktop)
+}
+
+/// Computer use needs its MCP server installed and a desktop whose portals
+/// offer the screen, the input and the kill switch (ADR 0022). `desktop` is
+/// the backend's answer, which says what is missing.
+fn computer_use(installed: bool, desktop: Result<(), String>) -> GrantAvailability {
+    if !installed {
+        return GrantAvailability::Unavailable {
+            reason: NOT_INSTALLED.to_owned(),
+        };
+    }
+    match desktop {
+        Ok(()) => GrantAvailability::Available,
+        Err(reason) => GrantAvailability::Unavailable { reason },
     }
 }
 
@@ -82,7 +106,7 @@ mod tests {
     use concierge_core::{AccessLevel, Grant};
     use concierge_protocol::{FailureKind, GrantAvailability};
 
-    use super::{access_with, computer_use};
+    use super::{NOT_INSTALLED, access_with, computer_use};
 
     #[test]
     fn a_grant_the_level_permits_is_held() {
@@ -105,10 +129,31 @@ mod tests {
     }
 
     #[test]
-    fn computer_use_is_unavailable_until_its_backend_exists() {
-        assert!(matches!(
-            computer_use(),
-            GrantAvailability::Unavailable { .. }
-        ));
+    fn computer_use_is_available_with_its_server_on_a_desktop_that_can_run_it() {
+        assert_eq!(computer_use(true, Ok(())), GrantAvailability::Available);
+    }
+
+    #[test]
+    fn computer_use_says_what_the_desktop_lacks() {
+        let reason = "Your desktop's portal doesn't offer Remote Desktop.";
+
+        assert_eq!(
+            computer_use(true, Err(reason.to_owned())),
+            GrantAvailability::Unavailable {
+                reason: reason.to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn computer_use_without_its_server_is_not_installed_whatever_the_desktop() {
+        for desktop in [Ok(()), Err("No desktop portal is running.".to_owned())] {
+            assert_eq!(
+                computer_use(false, desktop),
+                GrantAvailability::Unavailable {
+                    reason: NOT_INSTALLED.to_owned()
+                }
+            );
+        }
     }
 }

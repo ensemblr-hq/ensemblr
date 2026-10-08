@@ -144,6 +144,11 @@ impl Broker {
         self.setup.mcp.as_deref()
     }
 
+    /// Whether the backend can run a session on this desktop, or why not.
+    pub(crate) async fn availability(&self) -> Result<(), String> {
+        self.setup.backend.availability().await
+    }
+
     /// Registers `subscriber` as an overlay host, and returns what waits
     /// and shows now.
     pub(crate) fn subscribe_host(&self, subscriber: Subscriber) -> ComputerUseState {

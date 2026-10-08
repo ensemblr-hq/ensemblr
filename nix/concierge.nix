@@ -1,6 +1,6 @@
 # Concierge for Linux, built from this checkout: the daemon with its sandbox
-# init, the `concierge` CLI and the GPUI app, plus the daemon's systemd user
-# unit, the desktop entry and the icon. The flake slices it into one package
+# init and its Computer use MCP server, the `concierge` CLI and the GPUI app,
+# plus the daemon's systemd user unit, the desktop entries and the icon. The flake slices it into one package
 # per program.
 #
 # It builds the revision the flake is at; there is no release channel here
@@ -18,17 +18,19 @@
   libx11,
   libxcb,
   libxkbcommon,
+  pipewire,
   vulkan-loader,
   wayland,
 }:
 
 let
-  # The Cargo packages whose binaries ship. Phase 10's computer-use MCP
-  # server (`concierge-computer-use`) goes here too: its binary has to sit
-  # next to the daemon's, like `concierge-sandbox-init`.
+  # The Cargo packages whose binaries ship. `concierge-computer-use-mcp` and
+  # `concierge-sandbox-init` have to sit next to the daemon's binary, which
+  # finds them there.
   cargoPackages = [
     "concierge-daemon"
     "concierge-sandbox"
+    "concierge-computer-use"
     "concierge-cli"
     "concierge-linux"
   ];
@@ -41,8 +43,7 @@ let
   ];
 
   # GPUI opens these with dlopen at runtime, so linking alone does not put
-  # them on the app's rpath. Phase 10 adds pipewire here for the daemon's
-  # screen capture.
+  # them on the app's rpath.
   gpuiRuntimeLibraries = [
     libglvnd
     libx11
@@ -53,6 +54,10 @@ let
   ];
 
   appId = "com.theswisscheese.concierge";
+  # The id the daemon gives the desktop portal when it binds the Computer use
+  # kill switch (ADR 0022). Its desktop entry names the daemon in the
+  # desktop's shortcut settings and is hidden from menus.
+  daemonAppId = "${appId}.daemon";
 in
 rustPlatform.buildRustPackage {
   pname = "concierge";
@@ -89,11 +94,15 @@ rustPlatform.buildRustPackage {
     pkg-config
     makeBinaryWrapper
     desktop-file-utils
+    # The PipeWire bindings behind Computer use's screen capture.
+    rustPlatform.bindgenHook
   ];
 
   buildInputs = [
     fontconfig
     freetype
+    # The daemon links libpipewire-0.3 for Computer use's screen capture.
+    pipewire
   ]
   ++ gpuiRuntimeLibraries;
 
@@ -105,6 +114,10 @@ rustPlatform.buildRustPackage {
 
     install -Dm644 packaging/linux/${appId}.desktop \
       $out/share/applications/${appId}.desktop
+    install -Dm644 packaging/linux/${daemonAppId}.desktop \
+      $out/share/applications/${daemonAppId}.desktop
+    substituteInPlace $out/share/applications/${daemonAppId}.desktop \
+      --replace-fail Exec=concierge-daemon Exec=$out/bin/concierge-daemon
     install -Dm644 packaging/linux/${appId}.svg \
       $out/share/icons/hicolor/scalable/apps/${appId}.svg
 
@@ -134,8 +147,10 @@ rustPlatform.buildRustPackage {
     daemon=$out/bin/.concierge-daemon-wrapped
     test -x "$daemon"
     test -x "$(dirname "$daemon")/concierge-sandbox-init"
+    test -x "$(dirname "$daemon")/concierge-computer-use-mcp"
 
     desktop-file-validate $out/share/applications/${appId}.desktop
+    desktop-file-validate $out/share/applications/${daemonAppId}.desktop
     grep -qx "ExecStart=$out/bin/concierge-daemon" \
       $out/lib/systemd/user/concierge-daemon.service
 

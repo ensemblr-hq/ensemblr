@@ -21,6 +21,10 @@ impl UnavailableBackend {
 }
 
 impl Backend for UnavailableBackend {
+    fn availability(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move { Err(self.reason.clone()) })
+    }
+
     fn start_session(&self) -> BoxFuture<'_, Result<Box<dyn BackendSession>, BackendError>> {
         Box::pin(async move { Err(BackendError::Unavailable(self.reason.clone())) })
     }

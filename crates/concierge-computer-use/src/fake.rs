@@ -139,6 +139,16 @@ impl FakeBackend {
 }
 
 impl Backend for FakeBackend {
+    /// Available unless sessions are refused, with the refusal's message.
+    fn availability(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            match lock(&self.state.refuse).clone() {
+                Some(message) => Err(message),
+                None => Ok(()),
+            }
+        })
+    }
+
     fn start_session(&self) -> BoxFuture<'_, Result<Box<dyn BackendSession>, BackendError>> {
         Box::pin(async move {
             if let Some(message) = lock(&self.state.refuse).clone() {

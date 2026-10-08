@@ -9,6 +9,7 @@
   stdenv,
   mkShell,
   mkShellNoCC,
+  rustPlatform,
   rustToolchain,
   rust-doctor,
   cargo-nextest,
@@ -26,6 +27,7 @@
   libx11,
   libxcb,
   libxkbcommon,
+  pipewire,
   vulkan-loader,
   wayland,
   # macOS
@@ -64,10 +66,15 @@ let
       bubblewrap
       # `concierge-linux`'s D-Bus tests run a private `dbus-daemon`.
       dbus
+      # Sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS for the PipeWire
+      # bindings that Computer use's screen capture builds (ADR 0022).
+      rustPlatform.bindgenHook
     ];
     buildInputs = [
       fontconfig
       freetype
+      # Computer use's screen capture links libpipewire-0.3.
+      pipewire
     ]
     ++ gpuiRuntimeLibraries;
     LD_LIBRARY_PATH = lib.makeLibraryPath gpuiRuntimeLibraries;
