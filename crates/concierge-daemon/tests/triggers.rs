@@ -217,6 +217,75 @@ async fn a_wake_and_a_tick_together_start_one_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_that_fired_does_not_fire_again_after_a_restart_in_the_same_minute() {
+    let mut harness = replying();
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(spec("Receipts", every_minute()))
+        .await
+        .unwrap();
+    harness.clock.advance(TimeDelta::seconds(31));
+    let first = exactly(&client, automation.id, 1).await;
+    ended(&client, automation.id, &first[0]).await;
+    drop(client);
+
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    sleep(SETTLE).await;
+
+    // Still 08:01:01: the match at 08:01:00 fired already.
+    exactly(&client, automation.id, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_that_fired_then_a_wake_and_a_tick_leave_it_at_one_run() {
+    let harness = replying();
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(spec("Receipts", every_minute()))
+        .await
+        .unwrap();
+    harness.clock.advance(TimeDelta::seconds(31));
+    let first = exactly(&client, automation.id, 1).await;
+    ended(&client, automation.id, &first[0]).await;
+
+    harness.wake();
+    sleep(SETTLE).await;
+    harness.wake();
+    sleep(SETTLE).await;
+
+    exactly(&client, automation.id, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clock_far_behind_fires_nothing_and_moves_no_checkpoint() {
+    let harness = replying();
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(spec("Receipts", every_minute()))
+        .await
+        .unwrap();
+    // Let the engine see the clock before it goes wrong.
+    sleep(SETTLE).await;
+
+    // A reset RTC: ten days behind, then right again at 08:00:40, before
+    // the 08:01 match. Had the checkpoint followed the bad clock, the
+    // schedule would now count the matches since then and fire.
+    harness.clock.advance(TimeDelta::days(-10));
+    sleep(SETTLE).await;
+    assert_eq!(runs(&client, automation.id).await, []);
+    harness
+        .clock
+        .advance(TimeDelta::days(10) + TimeDelta::seconds(10));
+    sleep(SETTLE).await;
+    assert_eq!(runs(&client, automation.id).await, []);
+    harness.clock.advance(TimeDelta::seconds(30));
+
+    exactly(&client, automation.id, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_clock_that_goes_back_fires_nothing_until_the_schedule_comes_round_again() {
     let harness = replying();
     let client = harness.client().await;
@@ -320,6 +389,86 @@ async fn changes_to_a_watched_folder_while_its_run_works_start_nothing() {
     sleep(QUIET).await;
 
     exactly(&client, automation.id, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_codes_own_writes_under_a_watched_home_start_nothing() {
+    let harness = replying();
+    let client = harness.client().await;
+    let home = harness.home();
+    let automation = client
+        .create_automation(spec(
+            "Home",
+            TriggerSpec::WatchedFolder { path: home.clone() },
+        ))
+        .await
+        .unwrap();
+
+    fs::create_dir_all(home.join(".claude/projects/-home")).unwrap();
+    fs::write(home.join(".claude/projects/-home/session.jsonl"), "{}").unwrap();
+    fs::write(home.join(".claude.json"), "{}").unwrap();
+    fs::write(home.join(".claude.json.backup.1"), "{}").unwrap();
+    sleep(QUIET).await;
+    assert_eq!(runs(&client, automation.id).await, []);
+
+    fs::write(home.join("receipt.pdf"), "%PDF").unwrap();
+    sleep(QUIET).await;
+
+    let started = exactly(&client, automation.id, 1).await;
+    assert_eq!(started[0].cause, RunCause::WatchedFolder);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
+    let harness = replying();
+    let client = harness.client().await;
+    let inbox = harness.folder("Inbox");
+    let automation = client
+        .create_automation(spec(
+            "Inbox",
+            TriggerSpec::WatchedFolder {
+                path: inbox.clone(),
+            },
+        ))
+        .await
+        .unwrap();
+
+    let by_hand = client.run_automation_now(automation.id).await.unwrap();
+    // The Run writes its results into the Folder it watches.
+    fs::write(inbox.join("summary.md"), "# Receipts").unwrap();
+    sleep(QUIET).await;
+
+    let found = exactly(&client, automation.id, 1).await;
+    assert_eq!(found[0].id, by_hand.id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_with_too_many_calls_open_is_refused_at_once() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        webhook: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let info = client
+        .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
+        .await
+        .unwrap();
+    let address = harness.webhook_address();
+    // Eight calls that never finish their request.
+    let mut idle = Vec::new();
+    for _ in 0..8 {
+        idle.push(TcpStream::connect(address).await.unwrap());
+    }
+    sleep(SETTLE).await;
+
+    let refused = call(address, &post(address, info.id, &[&bearer(&info)], "")).await;
+
+    assert_eq!(refused, 429);
+    drop(idle);
+    sleep(SETTLE).await;
+    let served = call(address, &post(address, info.id, &[&bearer(&info)], "")).await;
+    assert_eq!(served, 202);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -550,15 +699,24 @@ async fn the_list_shows_what_the_engine_knows_about_each_trigger() {
     harness.stop().await;
     harness.restart();
     let client = harness.client().await;
-    let missing = listed(&client, watching.id).await;
-    assert!(!missing.armed);
-    assert!(
-        missing
-            .problem
-            .as_deref()
-            .is_some_and(|problem| problem.contains("isn't there")),
-        "{missing:?}"
-    );
+    // The Folder is set up on a blocking thread, so right after the start
+    // it may still say so.
+    let missing = timeout(PATIENCE, async {
+        loop {
+            let found = listed(&client, watching.id).await;
+            if found
+                .problem
+                .as_deref()
+                .is_some_and(|problem| problem.contains("isn't there"))
+            {
+                return found;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!missing.armed, "{missing:?}");
     fs::create_dir(&inbox).unwrap();
     timeout(PATIENCE, async {
         while !listed(&client, watching.id).await.armed {

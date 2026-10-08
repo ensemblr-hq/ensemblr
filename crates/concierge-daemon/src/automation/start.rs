@@ -13,6 +13,7 @@ use concierge_protocol::{Failure, FailureKind, RunInfo, TaskStatus};
 use concierge_store::{AutomationEvent, RunSummary};
 use uuid::Uuid;
 
+use super::engine::is_newer_checkpoint;
 use super::spec::invalid;
 use crate::registry::{Beginning, Registry, internal};
 
@@ -31,7 +32,8 @@ impl Registry {
     /// the Automation as it is now. `meta` is written in the same
     /// transaction that records the Run, so the trigger engine's
     /// checkpoint can never say a Trigger fired without a Run to show for
-    /// it.
+    /// it. A schedule checkpoint older than the stored one, such as a save
+    /// made while the Run was starting, isn't written.
     ///
     /// A Trigger of the engine (a schedule, a watched Folder, the webhook,
     /// login or wake) that fires while the previous Run of the Automation
@@ -75,9 +77,57 @@ impl Registry {
                 return Ok(RunStart::Skipped);
             }
         }
+        let meta = self.newer_than_stored(meta).await?;
         self.begin_run(&automation, cause, meta)
             .await
             .map(RunStart::Started)
+    }
+
+    /// Sets `meta` in the store on its own, for a checkpoint with no Run.
+    /// With `only_newer`, a schedule checkpoint older than the stored one is
+    /// dropped. It waits for a Run being started and a save, which write
+    /// checkpoints too, so none of them lands on top of a newer one.
+    pub(super) async fn record_checkpoints(
+        &self,
+        meta: Vec<(String, String)>,
+        only_newer: bool,
+    ) -> Result<(), Failure> {
+        let _starting = self.starting.lock().await;
+        let meta = if only_newer {
+            self.newer_than_stored(meta).await?
+        } else {
+            meta
+        };
+        self.shared
+            .store
+            .append_with_meta(Vec::new(), meta)
+            .await
+            .map(drop)
+            .map_err(|error| internal(&error))
+    }
+
+    /// `meta` without the schedule checkpoints the store has a newer one
+    /// of. Call it holding `starting`, which every writer of a checkpoint
+    /// holds.
+    async fn newer_than_stored(
+        &self,
+        meta: Vec<(String, String)>,
+    ) -> Result<Vec<(String, String)>, Failure> {
+        let mut kept = Vec::with_capacity(meta.len());
+        for (key, value) in meta {
+            let stored = self
+                .shared
+                .store
+                .meta(&key)
+                .await
+                .map_err(|error| internal(&error))?;
+            if is_newer_checkpoint(&key, &value, stored.as_deref()) {
+                kept.push((key, value));
+            } else {
+                tracing::debug!(%key, "left a schedule checkpoint alone: the stored one is newer");
+            }
+        }
+        Ok(kept)
     }
 
     /// "Run now": starts a Run whatever the Trigger is.
@@ -166,6 +216,9 @@ impl Registry {
             run: Some(run.id()),
         };
         let (_info, handle, recorded) = self.start_task(task, beginning).await?;
+        self.shared
+            .triggers
+            .run_started(automation.id(), run.task());
         let at = recorded
             .iter()
             .find(|recorded| {

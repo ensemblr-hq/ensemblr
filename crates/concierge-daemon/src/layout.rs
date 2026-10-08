@@ -14,6 +14,7 @@
 //! directory and Claude Code's Memory for it stays attached. Every one is
 //! private to the user.
 
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -29,17 +30,74 @@ const PROJECTS: &str = "projects";
 /// The directory that holds every Task's Scratch.
 const SCRATCH: &str = "scratch";
 
+/// Claude Code's state file in the home directory, `.claude.json`, and the
+/// backups and locks it keeps beside it.
+const CLAUDE_STATE: &str = ".claude.json";
+
+/// The directory Claude Code keeps its settings, Memory and transcripts in.
+const CLAUDE_DIRECTORY: &str = ".claude";
+
+/// What Concierge calls its own directories under the user's config and
+/// runtime directories.
+const OWN_NAME: &str = "concierge";
+
 /// The paths the daemon works with.
 #[derive(Debug, Clone)]
 pub(crate) struct Layout {
     data: PathBuf,
     home: PathBuf,
+    /// Directories whose contents are written by `claude` or by Concierge
+    /// itself, never by the user: a watched Folder doesn't see them change.
+    own_directories: Vec<PathBuf>,
 }
 
 impl Layout {
     /// A layout under `data`, for a user whose home directory is `home`.
-    pub(crate) const fn new(data: PathBuf, home: PathBuf) -> Self {
-        Self { data, home }
+    /// Claude Code's directory is `$CLAUDE_CONFIG_DIR` when that is set,
+    /// and Concierge's config and runtime directories follow the XDG
+    /// variables.
+    pub(crate) fn new(data: PathBuf, home: PathBuf) -> Self {
+        Self::with_environment(
+            data,
+            home,
+            std::env::var_os("CLAUDE_CONFIG_DIR"),
+            std::env::var_os("XDG_CONFIG_HOME"),
+            std::env::var_os("XDG_RUNTIME_DIR"),
+        )
+    }
+
+    /// [`Layout::new`], with the three variables given rather than read.
+    fn with_environment(
+        data: PathBuf,
+        home: PathBuf,
+        claude_config: Option<OsString>,
+        xdg_config: Option<OsString>,
+        xdg_runtime: Option<OsString>,
+    ) -> Self {
+        // inotify reports paths under the directory it was asked to watch,
+        // which the daemon resolves; so resolve what is compared with them.
+        let resolved = |path: PathBuf| std::fs::canonicalize(&path).unwrap_or(path);
+        let home = resolved(home);
+        let absolute = |value: Option<OsString>| {
+            value
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(resolved)
+        };
+        let config = absolute(xdg_config).unwrap_or_else(|| home.join(".config"));
+        let mut own_directories = vec![
+            home.join(CLAUDE_DIRECTORY),
+            config.join(OWN_NAME),
+            data.join(PROJECTS),
+            data.join(SCRATCH),
+        ];
+        own_directories.extend(absolute(claude_config));
+        own_directories.extend(absolute(xdg_runtime).map(|runtime| runtime.join(OWN_NAME)));
+        Self {
+            data,
+            home,
+            own_directories,
+        }
     }
 
     /// The data directory, which holds every Task's history and Scratch.
@@ -52,16 +110,26 @@ impl Layout {
         self.data.join(DATABASE)
     }
 
-    /// Whether the daemon itself writes `path`: the history database and
-    /// its journals, a Project's directory or a Task's Scratch.
+    /// Whether the daemon or the `claude` it runs writes `path` itself, so
+    /// a watched Folder must not count it as the user's change: the history
+    /// database and its journals, a Project's directory, a Task's Scratch,
+    /// Claude Code's own directory and state file, `$CLAUDE_CONFIG_DIR`, and
+    /// Concierge's config and runtime directories. A Run that writes its
+    /// transcript under a watched home directory would otherwise start
+    /// itself again.
     pub(crate) fn is_own(&self, path: &Path) -> bool {
-        path.starts_with(self.data.join(PROJECTS))
-            || path.starts_with(self.data.join(SCRATCH))
-            || (path.parent() == Some(self.data.as_path())
+        let file_starts_with = |directory: &Path, prefix: &str| {
+            path.parent() == Some(directory)
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with(DATABASE)))
+                    .is_some_and(|name| name.starts_with(prefix))
+        };
+        self.own_directories
+            .iter()
+            .any(|directory| path.starts_with(directory))
+            || file_starts_with(&self.data, DATABASE)
+            || file_starts_with(&self.home, CLAUDE_STATE)
     }
 
     /// The user's home directory: where a Task outside any Project runs at
@@ -134,6 +202,16 @@ mod tests {
         Layout::new(data.to_owned(), "/home/ada".into())
     }
 
+    fn environment(claude: Option<&str>, config: Option<&str>, runtime: Option<&str>) -> Layout {
+        Layout::with_environment(
+            "/data".into(),
+            "/home/ada".into(),
+            claude.map(Into::into),
+            config.map(Into::into),
+            runtime.map(Into::into),
+        )
+    }
+
     fn project() -> Project {
         Project::new(
             ProjectId::from_uuid(Uuid::from_u128(7)),
@@ -158,6 +236,47 @@ mod tests {
             layout.scratch(task),
             std::path::Path::new("/data/scratch").join(task.to_string())
         );
+    }
+
+    #[test]
+    fn what_the_daemon_and_claude_write_is_its_own() {
+        let layout = environment(Some("/opt/claude-config"), None, Some("/run/user/1000"));
+
+        for own in [
+            "/data/concierge.db",
+            "/data/concierge.db-wal",
+            "/data/projects/p/CLAUDE.md",
+            "/data/scratch/t/out.txt",
+            "/home/ada/.claude/projects/x/session.jsonl",
+            "/home/ada/.claude/settings.json",
+            "/home/ada/.claude.json",
+            "/home/ada/.claude.json.backup.1",
+            "/home/ada/.config/concierge/config.toml",
+            "/opt/claude-config/history.jsonl",
+            "/run/user/1000/concierge/daemon.sock",
+        ] {
+            assert!(layout.is_own(own.as_ref()), "{own}");
+        }
+        for theirs in [
+            "/home/ada/notes.txt",
+            "/home/ada/.claudette/x",
+            "/home/ada/.config/other/x",
+            "/home/ada/sub/.claude.json",
+            "/data/notes.txt",
+            "/run/user/1000/other/x",
+        ] {
+            assert!(!layout.is_own(theirs.as_ref()), "{theirs}");
+        }
+    }
+
+    #[test]
+    fn the_config_directory_follows_xdg_config_home_when_it_is_absolute() {
+        let moved = environment(None, Some("/etc/ada"), None);
+        let relative = environment(None, Some("elsewhere"), None);
+
+        assert!(moved.is_own("/etc/ada/concierge/x".as_ref()));
+        assert!(!moved.is_own("/home/ada/.config/concierge/x".as_ref()));
+        assert!(relative.is_own("/home/ada/.config/concierge/x".as_ref()));
     }
 
     #[test]

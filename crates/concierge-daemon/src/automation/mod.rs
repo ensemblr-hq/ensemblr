@@ -10,6 +10,7 @@
 //! outcome when the Task's first turn ends; [`recover_runs`] closes the
 //! Runs a daemon that stopped left open.
 
+mod busy;
 mod clock;
 mod engine;
 mod power;
@@ -110,11 +111,17 @@ impl Registry {
     pub(crate) async fn delete_automation(&self, automation: AutomationId) -> Result<(), Failure> {
         let _changing = self.automations.lock().await;
         self.automation(automation).await?;
-        self.shared
-            .store
-            .append(vec![AutomationEvent::Deleted { automation }.into()])
-            .await
-            .map_err(|error| internal(&error))?;
+        {
+            let _starting = self.starting.lock().await;
+            self.shared
+                .store
+                .append_with_meta(
+                    vec![AutomationEvent::Deleted { automation }.into()],
+                    vec![engine::forget_checkpoint(automation)],
+                )
+                .await
+                .map_err(|error| internal(&error))?;
+        }
         self.shared.triggers.reload().await;
         tracing::info!(%automation, "deleted an Automation");
         Ok(())
@@ -179,22 +186,29 @@ impl Registry {
     }
 
     /// Saves `automation` and tells the trigger engine. A schedule starts
-    /// counting from the save: the matches before it don't fire.
+    /// counting from the save: the matches before it don't fire. Any other
+    /// Trigger has no checkpoint, so a stale one is removed.
+    ///
+    /// It waits for a Run being started, which writes the checkpoint too,
+    /// so that Run can't put an older one back on top of this one.
     async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
         let meta = match automation.trigger() {
             Trigger::Schedule(_) => {
                 vec![engine::checkpoint(automation.id(), self.shared.clock.now())]
             }
-            _ => Vec::new(),
+            _ => vec![engine::forget_checkpoint(automation.id())],
         };
-        self.shared
-            .store
-            .append_with_meta(
-                vec![AutomationEvent::Saved(automation.clone()).into()],
-                meta,
-            )
-            .await
-            .map_err(|error| internal(&error))?;
+        {
+            let _starting = self.starting.lock().await;
+            self.shared
+                .store
+                .append_with_meta(
+                    vec![AutomationEvent::Saved(automation.clone()).into()],
+                    meta,
+                )
+                .await
+                .map_err(|error| internal(&error))?;
+        }
         self.shared.triggers.reload().await;
         Ok(())
     }

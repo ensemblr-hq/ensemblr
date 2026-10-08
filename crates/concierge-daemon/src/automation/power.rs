@@ -1,14 +1,31 @@
 //! Login and wake, from the operating system (ADR 0021).
 //!
 //! A login token names the user's login session: on Linux the boot id and
-//! the time logind says the user's sessions began. A daemon that restarts
-//! inside the same login reads the same token, so only a new login fires
-//! the login-or-wake Trigger. Wake comes from logind's `PrepareForSleep`
-//! signal on the system bus.
+//! the time logind says the user's sessions began, as `<boot id>/<time>`.
+//! A daemon that restarts inside the same login reads the same token, so
+//! only a new login fires the login-or-wake Trigger. When logind's half is
+//! missing from either token, [`same_login`] compares the boot ids alone.
+//! Wake comes from logind's `PrepareForSleep` signal on the system bus.
 
 use tokio::sync::broadcast;
 
 use super::clock::PowerEvent;
+
+/// Whether two login tokens name the same login.
+///
+/// Tokens are `<boot id>/<logind time>`. A token whose logind half is empty
+/// (logind didn't answer in time, or isn't there) can't say when the login
+/// began, so against it only the boot ids are compared: a restart in the
+/// same boot isn't a new login, and a reboot is. Comparing the whole token
+/// would call every daemon restart a login whenever logind is slow once.
+pub(super) fn same_login(last: &str, now: &str) -> bool {
+    let (last_boot, last_since) = last.split_once('/').unwrap_or((last, ""));
+    let (boot, since) = now.split_once('/').unwrap_or((now, ""));
+    if last_boot != boot {
+        return false;
+    }
+    last_since.is_empty() || since.is_empty() || last_since == since
+}
 
 /// The token of the login this daemon runs in, or `None` when nothing
 /// says which login it is.
@@ -138,5 +155,31 @@ mod platform {
         ready(Err(
             "Concierge can't hear the machine wake on this system yet.".to_owned(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_login;
+
+    #[test]
+    fn the_same_boot_and_login_time_is_the_same_login() {
+        assert!(same_login("boot-1/100", "boot-1/100"));
+        assert!(!same_login("boot-1/100", "boot-1/200"));
+    }
+
+    #[test]
+    fn a_new_boot_is_a_new_login_whatever_logind_says() {
+        assert!(!same_login("boot-1/100", "boot-2/100"));
+        assert!(!same_login("boot-1/", "boot-2/"));
+        assert!(!same_login("boot-1/100", "boot-2/"));
+    }
+
+    #[test]
+    fn without_logind_on_either_side_only_the_boot_counts() {
+        assert!(same_login("boot-1/100", "boot-1/"));
+        assert!(same_login("boot-1/", "boot-1/100"));
+        assert!(same_login("boot-1/", "boot-1/"));
+        assert!(same_login("boot-1", "boot-1/100"));
     }
 }

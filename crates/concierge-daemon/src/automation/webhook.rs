@@ -6,11 +6,16 @@
 //! or a `Host` other than this server's is refused, so a web page in a
 //! browser can't call it, even through DNS rebinding. The body is read and
 //! thrown away; it never reaches the prompt. Every connection answers once
-//! and closes.
+//! and closes. A client gets [`READ_TIME`] to send its request; waiting for
+//! the engine to start the Run has a bound of its own, [`ANSWER_TIME`]. At
+//! most [`MAX_CONNECTIONS`] are served at once and [`MAX_PER_PEER`] per
+//! address; the rest are refused at once rather than left waiting.
 
-use std::fmt::Write as _;
+use std::collections::HashMap;
+use std::fmt::{self, Write as _};
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use concierge_core::{AutomationId, RunId};
@@ -25,21 +30,48 @@ pub(super) const MAX_HEAD: usize = 16 * 1024;
 /// The largest body accepted, in bytes.
 pub(super) const MAX_BODY: usize = 64 * 1024;
 /// How long a client gets to send its whole request.
-const REQUEST_TIME: Duration = Duration::from_secs(10);
-/// How many connections are served at once; more wait in the kernel's
-/// backlog.
+const READ_TIME: Duration = Duration::from_secs(10);
+/// How long the engine gets to answer a request that was read in full: it
+/// may wait its turn to start a Run, and starting one takes time.
+const ANSWER_TIME: Duration = Duration::from_secs(60);
+/// How long a refused client gets to take its answer and hang up.
+const REFUSAL_TIME: Duration = Duration::from_secs(1);
+/// How many refusals are being delivered at once; past it the connection is
+/// just dropped.
+const MAX_REFUSALS: usize = 64;
+/// How many connections are served at once.
 const MAX_CONNECTIONS: usize = 32;
+/// How many of them one peer address may hold.
+const MAX_PER_PEER: usize = 8;
 /// How many headers a request may carry.
 const MAX_HEADERS: usize = 64;
 
 /// A call that got past every check but the secret, for the engine to
 /// decide.
-#[derive(Debug)]
 pub(super) struct Hit {
     pub(super) automation: AutomationId,
     /// The bearer token, if the request had one.
     pub(super) token: Option<String>,
     pub(super) answer: oneshot::Sender<Answer>,
+}
+
+impl fmt::Debug for Hit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Hit")
+            .field("automation", &self.automation)
+            .field("token", &redacted(self.token.as_ref()))
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a debug print says of a bearer token: that there is one, never what
+/// it is.
+fn redacted(token: Option<&String>) -> &'static str {
+    if token.is_some() {
+        "Some(<redacted>)"
+    } else {
+        "None"
+    }
 }
 
 /// What the engine made of a [`Hit`].
@@ -60,12 +92,22 @@ pub(super) enum Answer {
 }
 
 /// A request that passed the checks [`check`] makes.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct Request {
     pub(super) automation: AutomationId,
     pub(super) token: Option<String>,
     /// The body's length, from `Content-Length`.
     pub(super) length: usize,
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("automation", &self.automation)
+            .field("token", &redacted(self.token.as_ref()))
+            .field("length", &self.length)
+            .finish()
+    }
 }
 
 /// What the server answers.
@@ -169,7 +211,10 @@ impl WebhookListener {
                 tracing::warn!(%error, port, "the webhook server couldn't listen; webhooks won't fire");
                 Self::Failed(format!(
                     "The webhook server couldn't listen on 127.0.0.1:{port}: {error}. Set \
-                     CONCIERGE_WEBHOOK_PORT to a free port and restart the daemon."
+                     CONCIERGE_WEBHOOK_PORT to a free port and restart the daemon. Then \
+                     rotate the webhook secret of every Automation that has one: whatever \
+                     holds port {port} now can read the calls, and the secrets, that were \
+                     meant for Concierge."
                 ))
             }
         }
@@ -184,16 +229,66 @@ impl WebhookListener {
     }
 }
 
+/// How many connections each peer address holds.
+type Peers = Arc<Mutex<HashMap<IpAddr, usize>>>;
+
+/// A connection's place among the peer's: given back when dropped, however
+/// the connection ends.
+struct Place {
+    peers: Peers,
+    peer: IpAddr,
+}
+
+impl Place {
+    /// Takes a place for `peer`, or `None` when it holds [`MAX_PER_PEER`].
+    fn take(peers: &Peers, peer: IpAddr) -> Option<Self> {
+        let mut held = peers.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = held.entry(peer).or_insert(0);
+        if *count >= MAX_PER_PEER {
+            return None;
+        }
+        *count += 1;
+        Some(Self {
+            peers: Arc::clone(peers),
+            peer,
+        })
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut held = self.peers.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = held.get_mut(&self.peer) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                held.remove(&self.peer);
+            }
+        }
+    }
+}
+
 /// Serves `listener` until the future is dropped, sending every call that
 /// passes the checks to `hits`. `port` is the port it listens on, which a
 /// request's `Host` must name.
 pub(super) async fn serve(listener: TcpListener, port: u16, hits: mpsc::Sender<Hit>) {
     let mut connections = JoinSet::new();
+    let mut refusals = JoinSet::new();
+    let peers = Peers::default();
     loop {
         tokio::select! {
-            accepted = listener.accept(), if connections.len() < MAX_CONNECTIONS => match accepted {
-                Ok((stream, _)) => {
-                    connections.spawn(answer(stream, port, hits.clone()));
+            accepted = listener.accept() => match accepted {
+                Ok((stream, peer)) => {
+                    let response = if connections.len() >= MAX_CONNECTIONS {
+                        Response::new(503, "Concierge is busy; try again.\n")
+                    } else if let Some(place) = Place::take(&peers, peer.ip()) {
+                        connections.spawn(answer(stream, port, hits.clone(), place));
+                        continue;
+                    } else {
+                        Response::new(429, "Too many calls at once.\n")
+                    };
+                    if refusals.len() < MAX_REFUSALS {
+                        refusals.spawn(refuse(stream, response));
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(%error, "couldn't accept a webhook call");
@@ -201,16 +296,38 @@ pub(super) async fn serve(listener: TcpListener, port: u16, hits: mpsc::Sender<H
                 }
             },
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
+            Some(_) = refusals.join_next(), if !refusals.is_empty() => {}
         }
     }
 }
 
+/// Answers `stream` with `response` without looking at its request, then
+/// waits briefly for the client to hang up, so that what it sent doesn't
+/// turn the close into a reset that eats the answer. A client that doesn't
+/// read or hang up is dropped after [`REFUSAL_TIME`].
+async fn refuse(mut stream: TcpStream, response: Response) {
+    let delivered = timeout(REFUSAL_TIME, async {
+        write(&mut stream, &response).await?;
+        let limit = u64::try_from(MAX_HEAD + MAX_BODY).unwrap_or(u64::MAX);
+        tokio::io::copy(&mut (&mut stream).take(limit), &mut tokio::io::sink()).await
+    })
+    .await;
+    if !matches!(delivered, Ok(Ok(_))) {
+        tracing::debug!("a refused webhook call didn't take its answer");
+    }
+}
+
 /// Reads one request from `stream`, answers it and closes the connection.
-async fn answer(mut stream: TcpStream, port: u16, hits: mpsc::Sender<Hit>) {
-    let response = match timeout(REQUEST_TIME, respond(&mut stream, port, &hits)).await {
-        Ok(Some(response)) => response,
-        // The client went away before sending a whole head.
-        Ok(None) => return,
+/// `_place` is held until then.
+async fn answer(mut stream: TcpStream, port: u16, hits: mpsc::Sender<Hit>, _place: Place) {
+    let response = match timeout(READ_TIME, read_request(&mut stream, port)).await {
+        Ok(Ok(request)) => match timeout(ANSWER_TIME, dispatch(request, &hits)).await {
+            Ok(response) => response,
+            Err(_) => Response::new(503, "Concierge didn't start the Run in time.\n"),
+        },
+        Ok(Err(Some(response))) => response,
+        // The client went away before sending a whole request.
+        Ok(Err(None)) => return,
         Err(_) => Response::new(408, "The request took too long.\n"),
     };
     if let Err(error) = write(&mut stream, &response).await {
@@ -223,24 +340,27 @@ async fn write(stream: &mut TcpStream, response: &Response) -> io::Result<()> {
     stream.shutdown().await
 }
 
-/// What to answer the request on `stream`, or `None` if it ended early.
-async fn respond(stream: &mut TcpStream, port: u16, hits: &mpsc::Sender<Hit>) -> Option<Response> {
+/// Reads the whole request on `stream`, body included. When it can't be
+/// served, the answer to give, or `None` if the client ended early.
+async fn read_request(stream: &mut TcpStream, port: u16) -> Result<Request, Option<Response>> {
     let (head, already) = match read_head(stream).await {
         Ok(Some(read)) => read,
-        Ok(None) => return Some(Response::new(431, "The request head is too large.\n")),
+        Ok(None) => return Err(Some(Response::new(431, "The request head is too large.\n"))),
         Err(error) => {
             tracing::debug!(%error, "a webhook call ended early");
-            return None;
+            return Err(None);
         }
     };
-    let request = match check(&head, port) {
-        Ok(request) => request,
-        Err(response) => return Some(response),
-    };
+    let request = check(&head, port).map_err(Some)?;
     if let Err(error) = discard(stream, request.length.saturating_sub(already)).await {
         tracing::debug!(%error, "a webhook call ended before its body");
-        return None;
+        return Err(None);
     }
+    Ok(request)
+}
+
+/// Hands `request` to the engine and answers what it makes of it.
+async fn dispatch(request: Request, hits: &mpsc::Sender<Hit>) -> Response {
     let (answer, answered) = oneshot::channel();
     let hit = Hit {
         automation: request.automation,
@@ -248,9 +368,9 @@ async fn respond(stream: &mut TcpStream, port: u16, hits: &mpsc::Sender<Hit>) ->
         answer,
     };
     if hits.send(hit).await.is_err() {
-        return Some(Answer::Stopping.into());
+        return Answer::Stopping.into();
     }
-    Some(answered.await.unwrap_or(Answer::Stopping).into())
+    answered.await.unwrap_or(Answer::Stopping).into()
 }
 
 /// Reads up to the end of the request head. Answers the head and how many
@@ -483,5 +603,60 @@ mod tests {
             text.contains(&format!("Content-Length: {}\r\n", response.body.len())),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_peer_holds_at_most_its_share_of_connections_and_gives_them_back() {
+        let peers = Peers::default();
+        let peer = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let other = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+
+        let held: Vec<Place> = (0..MAX_PER_PEER)
+            .map(|_| Place::take(&peers, peer).unwrap())
+            .collect();
+
+        assert!(Place::take(&peers, peer).is_none());
+        assert!(Place::take(&peers, other).is_some());
+        drop(held);
+        assert!(Place::take(&peers, peer).is_some());
+        assert!(peers.lock().unwrap().len() <= 1);
+    }
+
+    #[test]
+    fn a_bearer_token_never_shows_in_a_debug_print() {
+        let automation = id();
+        let request = check(
+            &head(&[
+                &format!("POST /hooks/{automation} HTTP/1.1"),
+                "Host: 127.0.0.1:47831",
+                "Authorization: Bearer s3cret",
+            ]),
+            PORT,
+        )
+        .unwrap();
+        let (answer, _answered) = oneshot::channel();
+        let hit = Hit {
+            automation,
+            token: request.token.clone(),
+            answer,
+        };
+
+        let printed = format!("{request:?} {hit:?}");
+
+        assert!(!printed.contains("s3cret"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
+
+    #[test]
+    fn a_port_that_is_taken_says_to_rotate_the_secrets() {
+        let taken = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+
+        let WebhookListener::Failed(problem) = WebhookListener::bind(port) else {
+            panic!("the port is taken");
+        };
+
+        assert!(problem.contains("CONCIERGE_WEBHOOK_PORT"), "{problem}");
+        assert!(problem.contains("rotate the webhook secret"), "{problem}");
     }
 }

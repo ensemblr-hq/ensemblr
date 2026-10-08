@@ -3,14 +3,15 @@
 use concierge_core::RunOutcome;
 use concierge_store::{AutomationEvent, Store, StoreError};
 
-/// Marks every Run with no outcome as interrupted.
+/// Marks every Run this Machine started and nothing ended as interrupted.
 ///
 /// It runs before any Task's actor does, when the store opens: a Run left
 /// without an outcome belongs to a daemon that stopped while its Task was
 /// at work, and no Task runs now. A Run that ended already keeps its
-/// outcome, because the first end of a Run is its outcome.
+/// outcome, because the first end of a Run is its outcome. A Run another
+/// Machine started stays open: its Task may be at work there (phase 18).
 pub(crate) fn recover_runs(store: &mut Store) -> Result<(), StoreError> {
-    let unfinished = store.reader()?.unfinished_runs()?;
+    let unfinished = store.reader()?.unfinished_runs(store.machine())?;
     if unfinished.is_empty() {
         return Ok(());
     }

@@ -1,10 +1,12 @@
 //! The user's `claude` binary and what it says about itself.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use tokio::process::Command;
@@ -184,12 +186,25 @@ impl Cli {
     /// Whether this `claude` can drive the user's browser (`--chrome`),
     /// from its `--help`. Browser control needs it (ADR 0022).
     ///
+    /// The answer is kept for as long as the binary stays the same, so
+    /// asking again doesn't start `claude` again. An update changes the
+    /// binary the path leads to (its file, or the versioned file a symlink
+    /// points at), which asks again.
+    ///
     /// # Errors
     ///
     /// A [`CliError`] when the binary can't be run or takes too long.
     pub async fn supports_chrome(&self) -> Result<bool, CliError> {
+        let identity = BinaryIdentity::of(&self.program).await;
+        if let Some(known) = identity.as_ref().and_then(BinaryIdentity::known_chrome) {
+            return Ok(known);
+        }
         let output = self.probe(&["--help"]).await?;
-        Ok(help_lists_chrome(&String::from_utf8_lossy(&output.stdout)))
+        let supported = help_lists_chrome(&String::from_utf8_lossy(&output.stdout));
+        if let Some(identity) = identity {
+            identity.remember_chrome(supported);
+        }
+        Ok(supported)
     }
 
     async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
@@ -221,6 +236,54 @@ impl Cli {
             output: printed.trim().to_owned(),
         }
     }
+}
+
+/// Which build of a `claude` binary this is: where it really is, and its
+/// size and modification time, which an update changes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct BinaryIdentity {
+    path: PathBuf,
+    modified: SystemTime,
+    length: u64,
+}
+
+/// What `--help` said of each binary, by [`BinaryIdentity`].
+static CHROME_SUPPORT: OnceLock<Mutex<HashMap<BinaryIdentity, bool>>> = OnceLock::new();
+
+impl BinaryIdentity {
+    /// The identity of the binary at `program`, or `None` when it can't be
+    /// read, in which case nothing about it is kept.
+    async fn of(program: &Path) -> Option<Self> {
+        let path = tokio::fs::canonicalize(program).await.ok()?;
+        let metadata = tokio::fs::metadata(&path).await.ok()?;
+        Some(Self {
+            modified: metadata.modified().ok()?,
+            length: metadata.len(),
+            path,
+        })
+    }
+
+    fn known_chrome(&self) -> Option<bool> {
+        chrome_support()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(self)
+            .copied()
+    }
+
+    fn remember_chrome(self, supported: bool) {
+        let mut known = chrome_support()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // An update leaves the old build's entry behind; one per path is
+        // enough.
+        known.retain(|identity, _| identity.path != self.path);
+        known.insert(self, supported);
+    }
+}
+
+fn chrome_support() -> &'static Mutex<HashMap<BinaryIdentity, bool>> {
+    CHROME_SUPPORT.get_or_init(Mutex::default)
 }
 
 /// Whether `claude --help` lists the `--chrome` flag.
@@ -269,6 +332,48 @@ mod tests {
 
         assert!(help_lists_chrome(with));
         assert!(!help_lists_chrome(without));
+    }
+
+    /// A `claude` that counts how often `--help` runs in `directory/helps`.
+    fn counting_claude(directory: &std::path::Path, help: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let program = directory.join("claude");
+        let script = format!(
+            "#!/bin/sh\necho x >> '{}'\nprintf '%s\\n' '{help}'\n",
+            directory.join("helps").display()
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    fn helps(directory: &std::path::Path) -> usize {
+        std::fs::read_to_string(directory.join("helps")).map_or(0, |helps| helps.lines().count())
+    }
+
+    #[tokio::test]
+    async fn whether_chrome_is_supported_is_asked_once_until_the_binary_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = counting_claude(directory.path(), "  --chrome   Claude in Chrome");
+        let cli = Cli::at(&program);
+
+        let first = cli.supports_chrome().await.unwrap();
+        let second = cli.supports_chrome().await.unwrap();
+        let again = Cli::at(&program).supports_chrome().await.unwrap();
+
+        assert!(first && second && again);
+        assert_eq!(helps(directory.path()), 1);
+
+        // An update replaces the binary: a different build, a new question.
+        counting_claude(
+            directory.path(),
+            "  --bare   Minimal mode, no chrome flag here",
+        );
+        let updated = cli.supports_chrome().await.unwrap();
+
+        assert!(!updated);
+        assert_eq!(helps(directory.path()), 2);
     }
 
     #[test]

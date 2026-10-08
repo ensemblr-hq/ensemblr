@@ -133,7 +133,8 @@ impl Store {
     /// Meta is machine-local state that has to stay in step with the log,
     /// such as the daemon's note of which schedule slot it last fired. It
     /// isn't an event, so it never replicates to another Machine and
-    /// [`Store::rebuild_projections`] leaves it alone.
+    /// [`Store::rebuild_projections`] leaves it alone. An empty value
+    /// removes the key.
     ///
     /// # Errors
     ///
@@ -174,7 +175,7 @@ impl Store {
                     event.task().map(|task| key(task.uuid())),
                     payload,
                 ])?;
-                projection::apply(&transaction, position, at, &stored)?;
+                projection::apply(&transaction, position, at, machine.uuid(), &stored)?;
                 recorded.push(Recorded {
                     id: EventId { machine, sequence },
                     at,
@@ -187,10 +188,14 @@ impl Store {
             }
         }
         for (key, value) in meta {
-            transaction.execute(
-                "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-                params![key, value],
-            )?;
+            if value.is_empty() {
+                transaction.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+            } else {
+                transaction.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    params![key, value],
+                )?;
+            }
         }
         transaction.commit()?;
 

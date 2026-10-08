@@ -5,39 +5,61 @@
 //! time one is saved or deleted. Then it waits on all of its sources at
 //! once: the wall clock for schedules, inotify for watched Folders, the
 //! webhook server, logind for wake, and the daemon's shutdown. Login is
-//! checked once, as it starts. Each fire becomes a task that calls
-//! [`Registry::start_run`], so a slow start never holds the others up.
+//! checked once, concurrently with the rest, as logind may be slow to
+//! answer. Each fire becomes a task that calls [`Registry::start_run`], so
+//! a slow start never holds the others up. The sources are polled in a
+//! fixed order, timers before file changes, so a flood of changes can't
+//! hold a schedule or a settled Folder back.
 //!
 //! What it knows about each Trigger, it publishes on the
 //! [`TriggerBoard`](super::state::TriggerBoard) for the list and the
 //! editor.
 
-use std::collections::HashMap;
+mod folders;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
-use concierge_core::{AutomationId, RunCause, TaskId, Trigger, TriggerKind};
-use concierge_protocol::{FailureKind, TaskStatus};
+use concierge_core::{AutomationId, RunCause, Trigger, TriggerKind};
+use concierge_protocol::FailureKind;
 use concierge_store::Reader;
 use croner::Cron;
 use subtle::ConstantTimeEq as _;
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::{self, JoinError, JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep_until};
 
+use super::busy::Busy;
 use super::clock::{Clock, PowerEvent, from_millis, to_millis};
 use super::power;
 use super::schedule::{self, Step};
 use super::start::RunStart;
 use super::state::{Command, TriggerState, unreadable_schedule};
-use super::watch::{Change, Watching};
+use super::watch::{Change, Setup, Watching};
 use super::webhook::{self, Answer, Hit, WebhookListener};
 use crate::config::{LoginSource, PowerSource, Triggers};
-use crate::registry::{Registry, Shared};
+use crate::registry::Registry;
 
 /// The store meta key that holds the token of the last login that fired.
 const LOGIN_KEY: &str = "login-token";
+/// The store meta key that holds the latest wall-clock time the engine has
+/// seen, to a granularity of [`SEEN_STEP`].
+const CLOCK_KEY: &str = "clock-seen";
+/// The start of the store meta key of a schedule's checkpoint.
+const CHECKPOINT_PREFIX: &str = "schedule-checked:";
+/// How far below the latest time seen the wall clock may be before it is an
+/// unsynced clock (a dead battery's reset, a clock before NTP) rather than a
+/// clock someone corrected. An unsynced clock fires nothing and changes no
+/// checkpoint.
+const UNSYNCED: TimeDelta = TimeDelta::days(1);
+/// How much later than the one stored a time seen has to be to be stored.
+const SEEN_STEP: TimeDelta = TimeDelta::hours(1);
+/// How many file changes are taken in at once before the timers are looked
+/// at again.
+const CHANGE_BATCH: usize = 256;
 /// The shortest gap between two wakes that both fire login-or-wake
 /// Automations. A lid opened and shut again doesn't start twice.
 const WAKE_GAP: TimeDelta = TimeDelta::seconds(30);
@@ -51,7 +73,34 @@ const WAITING_POWER: usize = 8;
 
 /// The store meta key of `automation`'s schedule checkpoint.
 fn checkpoint_key(automation: AutomationId) -> String {
-    format!("schedule-checked:{automation}")
+    format!("{CHECKPOINT_PREFIX}{automation}")
+}
+
+/// The meta that removes `automation`'s schedule checkpoint, for an
+/// Automation that is deleted or whose Trigger isn't a schedule.
+pub(crate) fn forget_checkpoint(automation: AutomationId) -> (String, String) {
+    (checkpoint_key(automation), String::new())
+}
+
+/// Whether writing `value` for `key` moves the key forward, given what is
+/// `stored`. Only a schedule checkpoint can fail to: one older than the
+/// stored one is a slow fire landing after a save, and is not written.
+pub(super) fn is_newer_checkpoint(key: &str, value: &str, stored: Option<&str>) -> bool {
+    if !key.starts_with(CHECKPOINT_PREFIX) {
+        return true;
+    }
+    let Ok(candidate) = value.parse::<u64>() else {
+        return true;
+    };
+    stored
+        .and_then(|stored| stored.parse::<u64>().ok())
+        .is_none_or(|stored| candidate > stored)
+}
+
+/// Whether `now` is so far below the latest time `seen` that the clock
+/// can't be trusted.
+fn is_unsynced(seen: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    seen.is_some_and(|seen| now < seen - UNSYNCED)
 }
 
 /// The meta that sets `automation`'s schedule checkpoint to `at`. Saving a
@@ -72,6 +121,7 @@ struct Scheduled {
 struct Sources {
     commands: mpsc::UnboundedReceiver<Command>,
     changes: mpsc::UnboundedReceiver<Change>,
+    setups: mpsc::UnboundedReceiver<Setup>,
     hits: mpsc::Receiver<Hit>,
     power: Option<broadcast::Receiver<PowerEvent>>,
     login: LoginSource,
@@ -89,7 +139,12 @@ pub(crate) fn spawn(
     let (commands_sender, commands) = mpsc::unbounded_channel();
     registry.shared.triggers.connect(commands_sender);
     let (changes_sender, changes) = mpsc::unbounded_channel();
-    let watching = Watching::new(changes_sender, registry.shared.layout.clone());
+    let (setups_sender, setups) = mpsc::unbounded_channel();
+    let watching = Watching::new(
+        changes_sender,
+        setups_sender,
+        registry.shared.layout.clone(),
+    );
     let (hits_sender, hits) = mpsc::channel(WAITING_HITS);
     let mut background = Vec::new();
     let webhook_problem = match webhook {
@@ -125,7 +180,13 @@ pub(crate) fn spawn(
         watching,
         fires: JoinSet::new(),
         firing: HashMap::new(),
-        last_task: HashMap::new(),
+        busy: Busy::default(),
+        next_sample: Instant::now(),
+        evaluation: Instant::now() + triggers.tick,
+        seen: None,
+        unsynced: false,
+        waiting: Vec::new(),
+        pending_login: None,
         last_wake: None,
         webhook_problem,
         wake_problem: None,
@@ -135,12 +196,29 @@ pub(crate) fn spawn(
     let sources = Sources {
         commands,
         changes,
+        setups,
         hits,
         power,
         login: triggers.login,
         stopping,
     };
     tokio::spawn(engine.run(sources))
+}
+
+/// A save that answers once the Folders it set up are watched or have
+/// failed.
+struct Waiting {
+    answer: oneshot::Sender<()>,
+    folders: HashSet<PathBuf>,
+}
+
+/// What came of waiting on the machine's power events.
+enum Power {
+    Event(PowerEvent),
+    /// Events were missed: the clock may have jumped.
+    Missed,
+    /// There will be no more.
+    Gone,
 }
 
 struct Engine {
@@ -154,12 +232,26 @@ struct Engine {
     schedules: HashMap<AutomationId, Scheduled>,
     login_or_wake: Vec<AutomationId>,
     watching: Watching,
-    /// The Runs being started, each answering the Task it started.
-    fires: JoinSet<Option<TaskId>>,
+    /// The Runs being started.
+    fires: JoinSet<()>,
     /// Which Automation each of `fires` is for.
     firing: HashMap<task::Id, AutomationId>,
-    /// The Task of the last Run the engine started for each Automation.
-    last_task: HashMap<AutomationId, TaskId>,
+    /// Until when each Automation's changes are its own Run's.
+    busy: Busy,
+    /// When the Runs in `busy` are looked at next.
+    next_sample: Instant,
+    /// When the engine next has to look at the clock: the next tick, or the
+    /// next schedule due before it. Worked out when the schedules or their
+    /// checkpoints change, not on every file change.
+    evaluation: Instant,
+    /// The latest time the wall clock has shown, to the hour.
+    seen: Option<DateTime<Utc>>,
+    /// Whether the wall clock is far below `seen`.
+    unsynced: bool,
+    /// Saves waiting for Folders to be set up.
+    waiting: Vec<Waiting>,
+    /// The login token being worked out.
+    pending_login: Option<JoinHandle<Option<String>>>,
     /// When the last wake fired login-or-wake Automations.
     last_wake: Option<DateTime<Utc>>,
     webhook_problem: Option<String>,
@@ -172,11 +264,16 @@ struct Engine {
 
 impl Engine {
     async fn run(mut self, mut sources: Sources) {
+        self.seen = self.read_seen().await;
         self.reload().await;
         let login = std::mem::replace(&mut sources.login, LoginSource::Detect);
-        self.login(login).await;
+        self.pending_login = Some(tokio::spawn(async move {
+            match login {
+                LoginSource::Fixed(token) => Some(token),
+                LoginSource::Detect => power::login_token().await,
+            }
+        }));
         loop {
-            let evaluation = self.next_evaluation();
             let settling = self.watching.debounce.next_deadline();
             tokio::select! {
                 biased;
@@ -191,11 +288,23 @@ impl Engine {
                 }
                 Some(hit) = sources.hits.recv() => self.hit(hit),
                 event = next_power(&mut sources.power) => self.power(event).await,
-                Some(change) = sources.changes.recv() => self.change(change),
-                () = sleep_until(settling.unwrap_or(evaluation)), if settling.is_some() => {
+                Some(setup) = sources.setups.recv() => self.setup(setup),
+                token = next_login(&mut self.pending_login) => self.login(token).await,
+                () = sleep_until(self.next_sample), if !self.busy.is_empty() => self.sample(),
+                () = sleep_until(settling.unwrap_or(self.evaluation)), if settling.is_some() => {
                     self.settle();
                 }
-                () = sleep_until(evaluation) => self.tick().await,
+                () = sleep_until(self.evaluation) => self.tick().await,
+                // Last: a flood of changes can't starve the timers above.
+                Some(change) = sources.changes.recv() => {
+                    self.change(change);
+                    for _ in 0..CHANGE_BATCH {
+                        let Ok(more) = sources.changes.try_recv() else {
+                            break;
+                        };
+                        self.change(more);
+                    }
+                }
             }
         }
         self.stop().await;
@@ -204,6 +313,9 @@ impl Engine {
     /// Stops listening, then waits for the Runs already starting, so none
     /// is left half made when the Tasks stop.
     async fn stop(mut self) {
+        if let Some(login) = self.pending_login.take() {
+            login.abort();
+        }
         for background in self.background.drain(..) {
             background.abort();
             // Aborted is the expected way for these to end.
@@ -218,21 +330,36 @@ impl Engine {
     async fn command(&mut self, command: Command) {
         match command {
             Command::Reload(answer) => {
-                self.reload().await;
-                // The saver may have given up waiting.
-                let _gone = answer.send(());
+                let settling = self.reload().await;
+                if settling.is_empty() {
+                    // The saver may have given up waiting.
+                    let _gone = answer.send(());
+                } else {
+                    // Answered once the Folders are watched, so what the
+                    // editor shows as armed is armed.
+                    self.waiting.push(Waiting {
+                        answer,
+                        folders: settling,
+                    });
+                }
+            }
+            Command::Started(automation) => {
+                if self.kinds.get(&automation) == Some(&TriggerKind::WatchedFolder) {
+                    self.note_at_work(automation, Instant::now());
+                }
             }
         }
     }
 
     /// Reads every Automation this Machine runs and follows its Trigger.
-    async fn reload(&mut self) {
+    /// Answers the Folders that are still being set up.
+    async fn reload(&mut self) -> HashSet<PathBuf> {
         let shared = Arc::clone(&self.registry.shared);
         let automations = match shared.store.read(Reader::automations).await {
             Ok(automations) => automations,
             Err(error) => {
                 tracing::error!(%error, "the trigger engine couldn't read the Automations");
-                return;
+                return HashSet::new();
             }
         };
         let machine = shared.store.machine();
@@ -260,8 +387,10 @@ impl Engine {
         self.kinds = kinds;
         self.schedules = schedules;
         self.login_or_wake = login_or_wake;
-        self.watching.set(folders);
+        let settling = self.watching.set(folders);
+        self.plan();
         self.publish();
+        settling
     }
 
     /// The checkpoint of `automation`'s schedule: the later of the one in
@@ -291,17 +420,14 @@ impl Engine {
     }
 
     /// Fires every login-or-wake Automation if this is a new login.
-    async fn login(&mut self, source: LoginSource) {
-        let token = match source {
-            LoginSource::Fixed(token) => Some(token),
-            LoginSource::Detect => power::login_token().await,
-        };
+    /// `token` is the login's, or `None` when nothing says which it is.
+    async fn login(&mut self, token: Option<String>) {
         let Some(token) = token else {
             tracing::warn!("couldn't tell which login this is, so login won't fire Automations");
             return;
         };
         match self.registry.shared.store.meta(LOGIN_KEY).await {
-            Ok(Some(last)) if last == token => {
+            Ok(Some(last)) if power::same_login(&last, &token) => {
                 tracing::debug!("the same login as before: the daemon restarted");
                 return;
             }
@@ -322,9 +448,9 @@ impl Engine {
         }
     }
 
-    async fn power(&mut self, event: Option<PowerEvent>) {
-        match event {
-            Some(PowerEvent::Woke) => {
+    async fn power(&mut self, power: Power) {
+        match power {
+            Power::Event(PowerEvent::Woke) => {
                 let now = self.clock.now();
                 let recent = self
                     .last_wake
@@ -342,8 +468,12 @@ impl Engine {
                 }
                 self.evaluate(now).await;
             }
-            Some(PowerEvent::Sleeping) => tracing::debug!("the machine is suspending"),
-            None => {
+            Power::Event(PowerEvent::Sleeping) => tracing::debug!("the machine is suspending"),
+            // A wake may be among the events missed, but it may not, and
+            // the schedules are all that checking can safely settle: a
+            // missed wake never fires login-or-wake.
+            Power::Missed => self.evaluate(self.clock.now()).await,
+            Power::Gone => {
                 if self.detecting_power {
                     self.wake_problem = Some(
                         "Concierge can't hear the machine wake, so only login fires this. \
@@ -362,15 +492,23 @@ impl Engine {
         let now = Instant::now();
         if now >= self.next_tick {
             self.next_tick = now + self.tick;
-            if self.watching.retry() {
+            if self.watching.retry(now) {
                 self.publish();
             }
         }
         self.evaluate(self.clock.now()).await;
     }
 
-    /// Fires every schedule that is due at `now`, once.
+    /// Fires every schedule that is due at `now`, once, unless the clock
+    /// can't be trusted.
     async fn evaluate(&mut self, now: DateTime<Utc>) {
+        if self.clock_is_synced(now).await {
+            self.fire_due(now).await;
+        }
+        self.plan();
+    }
+
+    async fn fire_due(&mut self, now: DateTime<Utc>) {
         let mut due = Vec::new();
         let mut rewound = Vec::new();
         for (automation, scheduled) in &mut self.schedules {
@@ -404,9 +542,57 @@ impl Engine {
         self.publish();
     }
 
-    /// When the engine next has to look at the clock: the next tick, or
-    /// the next schedule due before it.
-    fn next_evaluation(&self) -> Instant {
+    /// Whether the wall clock can be trusted. One far below the latest time
+    /// seen is an unsynced clock, such as a dead battery's reset: it fires
+    /// nothing and moves no checkpoint, so that when it is right again the
+    /// schedules go on from where they were instead of from a time that
+    /// never was. Times seen are kept to the hour.
+    async fn clock_is_synced(&mut self, now: DateTime<Utc>) -> bool {
+        let unsynced = is_unsynced(self.seen, now);
+        if unsynced != self.unsynced {
+            self.unsynced = unsynced;
+            if unsynced {
+                tracing::warn!(
+                    %now,
+                    seen = ?self.seen,
+                    "the clock is far behind the latest time seen; schedules wait for it"
+                );
+            } else {
+                tracing::info!("the clock is right again; schedules go on");
+            }
+            self.publish();
+        }
+        if unsynced {
+            return false;
+        }
+        if self.seen.is_none_or(|seen| now - seen >= SEEN_STEP) {
+            self.seen = Some(now);
+            self.write(vec![(CLOCK_KEY.to_owned(), to_millis(now).to_string())])
+                .await;
+        }
+        true
+    }
+
+    /// The latest time seen, as the store has it.
+    async fn read_seen(&self) -> Option<DateTime<Utc>> {
+        match self.registry.shared.store.meta(CLOCK_KEY).await {
+            Ok(value) => value
+                .and_then(|value| value.parse::<u64>().ok())
+                .and_then(from_millis),
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read the latest time seen");
+                None
+            }
+        }
+    }
+
+    /// Works out when the engine next has to look at the clock: the next
+    /// tick, or the next schedule due before it.
+    fn plan(&mut self) {
+        if self.unsynced {
+            self.evaluation = self.next_tick;
+            return;
+        }
         let now = self.clock.now();
         let due = self
             .schedules
@@ -416,33 +602,10 @@ impl Engine {
                 schedule::next_after(cron, scheduled.checked, &Local)
             })
             .min();
-        due.map_or(self.next_tick, |due| {
+        self.evaluation = due.map_or(self.next_tick, |due| {
             let wait = (due - now).to_std().unwrap_or(Duration::ZERO);
             self.next_tick.min(Instant::now() + wait + SLACK)
-        })
-    }
-
-    fn change(&mut self, change: Change) {
-        let (firing, last_task, shared) = (&self.firing, &self.last_task, &self.registry.shared);
-        self.watching.observe(change, Instant::now(), |automation| {
-            is_busy(firing, last_task, shared, automation)
         });
-    }
-
-    /// Fires every watched Folder whose changes have settled.
-    fn settle(&mut self) {
-        for automation in self.watching.debounce.settled(Instant::now()) {
-            if is_busy(
-                &self.firing,
-                &self.last_task,
-                &self.registry.shared,
-                automation,
-            ) {
-                tracing::debug!(%automation, "a watched Folder changed while its Run works");
-                continue;
-            }
-            self.fire(automation, TriggerKind::WatchedFolder, Vec::new());
-        }
     }
 
     /// Starts a Run of `automation` for `kind`, recording `meta` with it.
@@ -453,8 +616,7 @@ impl Engine {
         }
         let registry = Arc::clone(&self.registry);
         let handle = self.fires.spawn(async move {
-            let (task, _answer) = start(&registry, automation, kind, meta).await;
-            task
+            let _answer = start(&registry, automation, kind, meta).await;
         });
         self.firing.insert(handle.id(), automation);
     }
@@ -469,28 +631,22 @@ impl Engine {
         let registry = Arc::clone(&self.registry);
         let automation = hit.automation;
         let handle = self.fires.spawn(async move {
-            let (task, answer) = called(&registry, hit.automation, hit.token).await;
+            let answer = called(&registry, hit.automation, hit.token).await;
             // The caller may have hung up.
             let _gone = hit.answer.send(answer);
-            task
         });
         self.firing.insert(handle.id(), automation);
     }
 
-    fn fired(&mut self, joined: Result<(task::Id, Option<TaskId>), JoinError>) {
-        let (id, task) = match joined {
-            Ok((id, task)) => (id, task),
+    fn fired(&mut self, joined: Result<(task::Id, ()), JoinError>) {
+        let id = match joined {
+            Ok((id, ())) => id,
             Err(error) => {
                 tracing::error!(%error, "starting a Run failed");
-                (error.id(), None)
+                error.id()
             }
         };
-        let Some(automation) = self.firing.remove(&id) else {
-            return;
-        };
-        if let Some(task) = task {
-            self.last_task.insert(automation, task);
-        }
+        self.firing.remove(&id);
     }
 
     /// Tells the board what the engine knows about every Trigger.
@@ -516,7 +672,11 @@ impl Engine {
                     checked,
                 }) => TriggerState {
                     armed: true,
-                    problem: None,
+                    problem: self.unsynced.then(|| {
+                        "The computer's clock is far behind, so schedules wait until it is \
+                         right again."
+                            .to_owned()
+                    }),
                     next_run: schedule::next_after(cron, *checked, &Local).map(to_millis),
                 },
                 Some(Scheduled {
@@ -550,41 +710,35 @@ impl Engine {
     }
 }
 
-/// Whether `automation` has a Run starting or at work, so a change in its
-/// watched Folder is its own doing.
-fn is_busy(
-    firing: &HashMap<task::Id, AutomationId>,
-    last_task: &HashMap<AutomationId, TaskId>,
-    shared: &Shared,
-    automation: AutomationId,
-) -> bool {
-    firing.values().any(|starting| *starting == automation)
-        || last_task.get(&automation).is_some_and(|task| {
-            matches!(
-                shared.status(*task),
-                TaskStatus::Working | TaskStatus::AwaitingApproval
-            )
-        })
-}
-
-/// The next power event, or `None` once there will be no more. Without a
-/// source it never answers.
-async fn next_power(power: &mut Option<broadcast::Receiver<PowerEvent>>) -> Option<PowerEvent> {
+/// The next power event. Without a source it never answers.
+async fn next_power(power: &mut Option<broadcast::Receiver<PowerEvent>>) -> Power {
     let Some(events) = power else {
         return std::future::pending().await;
     };
     match events.recv().await {
-        Ok(event) => Some(event),
+        Ok(event) => Power::Event(event),
         Err(broadcast::error::RecvError::Lagged(missed)) => {
-            // Something was missed; checking as if woken is always safe.
             tracing::warn!(missed, "missed power events");
-            Some(PowerEvent::Woke)
+            Power::Missed
         }
         Err(broadcast::error::RecvError::Closed) => {
             *power = None;
-            None
+            Power::Gone
         }
     }
+}
+
+/// The login token once it is worked out; never, if it already was.
+async fn next_login(pending: &mut Option<JoinHandle<Option<String>>>) -> Option<String> {
+    let Some(handle) = pending else {
+        return std::future::pending().await;
+    };
+    let joined = handle.await;
+    *pending = None;
+    joined.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't work out which login this is");
+        None
+    })
 }
 
 /// Starts a Run of `automation` for `kind` with `meta`. A Run that doesn't
@@ -595,59 +749,96 @@ async fn start(
     automation: AutomationId,
     kind: TriggerKind,
     meta: Vec<(String, String)>,
-) -> (Option<TaskId>, Answer) {
+) -> Answer {
     match registry
         .start_run(automation, RunCause::Trigger(kind), meta.clone())
         .await
     {
-        Ok(RunStart::Started(run)) => (Some(run.task), Answer::Started(run.id)),
+        Ok(RunStart::Started(run)) => Answer::Started(run.id),
         Ok(RunStart::Skipped) => {
             advance(registry, meta).await;
-            (None, Answer::Busy)
+            Answer::Busy
         }
         Err(failure) => {
             tracing::warn!(%automation, %failure, "a Trigger fired but no Run started");
-            advance(registry, meta).await;
-            let answer = match failure.kind {
+            match failure.kind {
+                // The Automation or its Trigger is gone, and so is its
+                // checkpoint: writing it would bring it back.
                 FailureKind::UnknownAutomation | FailureKind::InvalidRequest => Answer::Unknown,
-                _ => Answer::Failed,
-            };
-            (None, answer)
+                _ => {
+                    advance(registry, meta).await;
+                    Answer::Failed
+                }
+            }
         }
     }
 }
 
+/// Moves the checkpoints in `meta` forward without a Run.
 async fn advance(registry: &Registry, meta: Vec<(String, String)>) {
-    if let Err(error) = registry
-        .shared
-        .store
-        .append_with_meta(Vec::new(), meta)
-        .await
-    {
-        tracing::error!(%error, "couldn't save a Trigger's checkpoint");
+    if let Err(failure) = registry.record_checkpoints(meta, true).await {
+        tracing::error!(%failure, "couldn't save a Trigger's checkpoint");
     }
 }
 
 /// Answers a webhook call for `automation` that carried `token`.
-async fn called(
-    registry: &Registry,
-    automation: AutomationId,
-    token: Option<String>,
-) -> (Option<TaskId>, Answer) {
+async fn called(registry: &Registry, automation: AutomationId, token: Option<String>) -> Answer {
     let Ok(found) = registry.automation(automation).await else {
-        return (None, Answer::Unknown);
+        return Answer::Unknown;
     };
     let Trigger::LocalWebhook(secret) = found.trigger() else {
-        return (None, Answer::Unknown);
+        return Answer::Unknown;
     };
     if !found.runs_on(registry.shared.store.machine()) {
-        return (None, Answer::Unknown);
+        return Answer::Unknown;
     }
     let matches =
         token.is_some_and(|token| bool::from(token.as_bytes().ct_eq(secret.as_str().as_bytes())));
     if !matches {
         tracing::warn!(%automation, "refused a webhook call without the right secret");
-        return (None, Answer::Refused);
+        return Answer::Refused;
     }
     start(registry, automation, TriggerKind::LocalWebhook, Vec::new()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(text: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    }
+
+    #[test]
+    fn only_a_newer_schedule_checkpoint_moves_one_forward() {
+        let key = checkpoint_key(AutomationId::from_uuid(uuid::Uuid::now_v7()));
+
+        assert!(is_newer_checkpoint(&key, "200", None));
+        assert!(is_newer_checkpoint(&key, "200", Some("100")));
+        assert!(!is_newer_checkpoint(&key, "100", Some("200")));
+        assert!(!is_newer_checkpoint(&key, "200", Some("200")));
+    }
+
+    #[test]
+    fn meta_that_is_not_a_checkpoint_is_always_written() {
+        assert!(is_newer_checkpoint(
+            "login-token",
+            "boot-1/1",
+            Some("boot-9/9")
+        ));
+        let key = checkpoint_key(AutomationId::from_uuid(uuid::Uuid::now_v7()));
+        // Forgetting a checkpoint writes an empty value.
+        assert!(is_newer_checkpoint(&key, "", Some("200")));
+    }
+
+    #[test]
+    fn a_clock_a_day_below_the_latest_time_seen_is_unsynced() {
+        let seen = Some(at("2026-01-05T08:00:00Z"));
+
+        assert!(!is_unsynced(None, at("1970-01-01T00:00:00Z")));
+        assert!(!is_unsynced(seen, at("2026-01-05T07:00:00Z")));
+        assert!(!is_unsynced(seen, at("2026-01-04T08:00:00Z")));
+        assert!(is_unsynced(seen, at("2026-01-04T07:59:59Z")));
+        assert!(is_unsynced(seen, at("1970-01-01T00:00:10Z")));
+    }
 }

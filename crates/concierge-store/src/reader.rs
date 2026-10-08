@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use concierge_core::{Automation, AutomationId, Output, Project, ProjectId, Run, TaskId};
+use concierge_core::{
+    Automation, AutomationId, MachineId, Output, Project, ProjectId, Run, TaskId,
+};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::error::StoreError;
@@ -101,15 +103,16 @@ impl Reader {
         query::run_history(&self.connection, automation, limit)
     }
 
-    /// Every Run, of any Automation, that nothing has recorded the end of
-    /// yet, oldest first. The daemon marks the ones whose Task isn't running
-    /// as interrupted when it starts.
+    /// Every Run, of any Automation, that `machine` started and nothing has
+    /// recorded the end of yet, oldest first. The daemon marks the ones whose
+    /// Task isn't running as interrupted when it starts. A Run another
+    /// Machine started is that Machine's to close.
     ///
     /// # Errors
     ///
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn unfinished_runs(&self) -> Result<Vec<Run>, StoreError> {
-        query::unfinished_runs(&self.connection)
+    pub fn unfinished_runs(&self, machine: MachineId) -> Result<Vec<Run>, StoreError> {
+        query::unfinished_runs(&self.connection, machine)
     }
 
     /// The Outputs of `task`, by path.

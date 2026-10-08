@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use chrono::{Local, Utc};
-use concierge_core::{AutomationId, Trigger};
+use concierge_core::{AutomationId, TaskId, Trigger};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
@@ -36,6 +36,8 @@ pub(crate) struct TriggerState {
 pub(super) enum Command {
     /// Read every Automation again, then answer.
     Reload(oneshot::Sender<()>),
+    /// A Run of this Automation started, whatever started it.
+    Started(AutomationId),
 }
 
 /// The trigger engine's live view of every Automation, and the way to tell
@@ -43,10 +45,28 @@ pub(super) enum Command {
 #[derive(Debug, Default)]
 pub(crate) struct TriggerBoard {
     states: Mutex<HashMap<AutomationId, TriggerState>>,
+    /// The Task of each Automation's newest Run, however the Run started.
+    newest: Mutex<HashMap<AutomationId, TaskId>>,
     engine: OnceLock<mpsc::UnboundedSender<Command>>,
 }
 
 impl TriggerBoard {
+    /// Notes that a Run of `automation` started, with `task`: by a Trigger,
+    /// by hand or from the terminal. The engine needs it to tell a Run's own
+    /// writes into a watched Folder from the user's.
+    pub(crate) fn run_started(&self, automation: AutomationId, task: TaskId) {
+        lock(&self.newest).insert(automation, task);
+        if let Some(engine) = self.engine.get() {
+            // The engine has stopped with the daemon.
+            let _stopped = engine.send(Command::Started(automation));
+        }
+    }
+
+    /// The Task of `automation`'s newest Run since the daemon started.
+    pub(super) fn newest_task(&self, automation: AutomationId) -> Option<TaskId> {
+        lock(&self.newest).get(&automation).copied()
+    }
+
     /// The engine's state of `automation`, or `None` if it hasn't seen it.
     pub(crate) fn state(&self, automation: AutomationId) -> Option<TriggerState> {
         lock(&self.states).get(&automation).cloned()
@@ -176,6 +196,22 @@ mod tests {
         board.publish(HashMap::from([(id, armed.clone())]));
 
         assert_eq!(board.state(id), Some(armed));
+    }
+
+    #[test]
+    fn the_board_remembers_the_newest_run_whatever_started_it() {
+        let board = TriggerBoard::default();
+        let id = AutomationId::from_uuid(uuid::Uuid::now_v7());
+        let (first, second) = (
+            TaskId::from_uuid(uuid::Uuid::now_v7()),
+            TaskId::from_uuid(uuid::Uuid::now_v7()),
+        );
+
+        assert_eq!(board.newest_task(id), None);
+        board.run_started(id, first);
+        board.run_started(id, second);
+
+        assert_eq!(board.newest_task(id), Some(second));
     }
 
     #[tokio::test]

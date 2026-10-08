@@ -193,7 +193,11 @@ fn unfinished_runs_lists_the_runs_with_no_outcome_of_any_automation() {
     clock.set(clock_after(&clock));
     store.append(started(elsewhere)).unwrap();
 
-    let unfinished = store.reader().unwrap().unfinished_runs().unwrap();
+    let unfinished = store
+        .reader()
+        .unwrap()
+        .unfinished_runs(store.machine())
+        .unwrap();
 
     assert_eq!(unfinished, [open, elsewhere]);
 }
@@ -417,4 +421,57 @@ fn the_keys_the_store_keeps_for_itself_cant_be_set_as_meta() {
         assert!(matches!(error, StoreError::Unwritable { .. }), "{key}");
     }
     assert_eq!(store.machine(), machine);
+}
+
+#[test]
+fn unfinished_runs_are_only_the_ones_this_machine_started() {
+    let (directory, mut store, clock) = store();
+    let inbox = automation(1, store.machine(), Trigger::LoginOrWake);
+    let (mine, theirs) = (run(1, &inbox), run(2, &inbox));
+    store.append(started(mine)).unwrap();
+    let machine = store.machine();
+    drop(store);
+    // Another Machine's RunStarted, as the log would hold it after a sync.
+    let connection = rusqlite::Connection::open(directory.path().join("concierge.db")).unwrap();
+    connection
+        .execute(
+            "INSERT INTO events (machine, sequence, hlc, task, payload)
+             SELECT x'00000000000000000000000000000007', 1, hlc + 1, task,
+                    replace(payload, ?1, ?2)
+             FROM events WHERE payload LIKE '%run_started%' LIMIT 1",
+            [mine.id().to_string(), theirs.id().to_string()],
+        )
+        .unwrap();
+    connection
+        .execute("UPDATE meta SET value = '0' WHERE key = 'projections'", [])
+        .unwrap();
+    drop(connection);
+
+    let reopened = Store::open_with_clock(directory.path().join("concierge.db"), clock).unwrap();
+    let reader = reopened.reader().unwrap();
+
+    let ids = |machine| -> Vec<RunId> {
+        reader
+            .unfinished_runs(machine)
+            .unwrap()
+            .iter()
+            .map(|run| run.id())
+            .collect()
+    };
+    assert_eq!(ids(machine), [mine.id()]);
+    assert_eq!(ids(MachineId::from_uuid(Uuid::from_u128(7))), [theirs.id()]);
+}
+
+#[test]
+fn meta_set_to_an_empty_value_is_removed() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_with_meta([], &[("schedule-checked:x", "5")])
+        .unwrap();
+
+    store
+        .append_with_meta([], &[("schedule-checked:x", "")])
+        .unwrap();
+
+    assert_eq!(store.meta("schedule-checked:x").unwrap(), None);
 }
