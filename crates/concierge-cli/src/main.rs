@@ -13,12 +13,12 @@ mod follow;
 mod render;
 mod task_ref;
 
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use concierge_client::{Client, ClientError, TaskStatus};
+use concierge_client::{Client, ClientError, TaskState, TaskStatus};
 use concierge_core::ApprovalMode;
 
 use crate::follow::{Follow, Until};
@@ -160,7 +160,7 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         } => chat(&client, task, auto, message).await,
         Command::Tasks { all } => {
             let tasks = client.list_tasks(all).await?;
-            print!("{}", render::task_table(&tasks, render::now_millis()));
+            out(&render::task_table(&tasks, render::now_millis()));
             Ok(ExitCode::SUCCESS)
         }
         Command::Attach { task, follow } => attach(&client, &task, follow).await,
@@ -226,8 +226,32 @@ async fn chat(
         task.id
     };
     let subscription = client.subscribe_task(task).await?;
+    refuse_busy(subscription.state())?;
     client.send_message(task, message).await?;
     Follow::new(client, subscription).run(Until::TurnEnds).await
+}
+
+/// Refuses to send to a Task that's still busy with a turn: the new
+/// message would interrupt it, or wait unseen behind a permission request.
+fn refuse_busy(state: &TaskState) -> Result<(), CliError> {
+    match state.task.status {
+        TaskStatus::Idle | TaskStatus::Failed { .. } => Ok(()),
+        TaskStatus::Working | TaskStatus::AwaitingApproval => {
+            let task = state.task.id;
+            Err(CliError::Usage(format!(
+                "Task {task} is still working; `concierge attach {task}` follows it until it's done"
+            )))
+        }
+    }
+}
+
+/// Writes to stdout at once. A closed stdout, as when piped into `head`,
+/// isn't worth a panic.
+pub(crate) fn out(text: &str) {
+    let mut stdout = io::stdout().lock();
+    let _closed = stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush());
 }
 
 /// The message from the arguments, or from stdin when there are none and

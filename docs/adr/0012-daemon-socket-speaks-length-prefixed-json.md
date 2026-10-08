@@ -15,5 +15,5 @@ After the handshake the client sends requests, each with an id it picks, and the
 ## Consequences
 
 - Any change to a message after the handshake bumps `PROTOCOL_VERSION`, and a daemon and a client on different versions refuse each other. A UI update that ships without a daemon update tells the user to restart the daemon.
-- Messages are bigger than a binary encoding would make them. History pages are capped at 500 entries, which keeps them far below the frame limit.
+- Messages are bigger than a binary encoding would make them. A history page holds at most 500 entries, and the daemon ends a page early once its encoded entries reach about 8 MiB. Each entry's message text, tool input and tool output is capped at 1 MiB, with a note saying how much was cut. That keeps every page under the 16 MiB frame limit, even for a Task whose tools read large files.
 - The socket's directory is mode 0700 and every peer's uid is checked with `SO_PEERCRED`, so the format needs no authentication of its own. Machines sync (phase 18) runs over a different transport with its own ADR.

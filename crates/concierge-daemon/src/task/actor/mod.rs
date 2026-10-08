@@ -15,7 +15,7 @@ use std::future::pending;
 use std::sync::Arc;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
-use concierge_core::Task;
+use concierge_core::{ActionKind, Task};
 use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
 use tokio::sync::{mpsc, oneshot};
 
@@ -80,18 +80,30 @@ enum Signal {
     Event(Option<ClaudeEvent>),
 }
 
-/// The turn Claude is on, if any.
+/// The turns Claude owes answers for.
 #[derive(Debug, Default)]
 struct Turn {
-    running: bool,
+    /// Messages written to `claude` that no result has answered yet.
+    unanswered: u32,
+    /// A turn's `Init` arrived and its result hasn't yet.
+    started: bool,
     /// A client interrupted it, so its end is an interruption.
     interrupting: bool,
+}
+
+impl Turn {
+    /// Whether Claude is working on a turn, or has one to start.
+    const fn is_running(&self) -> bool {
+        self.unanswered > 0 || self.started
+    }
 }
 
 /// A permission request waiting for a client.
 #[derive(Debug)]
 struct Waiting {
     id: PermissionRequestId,
+    /// What the call does, for when the Approval mode changes.
+    kind: ActionKind,
     prompt: PermissionPrompt,
 }
 

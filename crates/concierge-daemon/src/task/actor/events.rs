@@ -7,7 +7,6 @@ use concierge_claude::{
 use concierge_protocol::{Resolution, TaskStatus, TurnOutcome, Update};
 
 use super::{Actor, Slot, Waiting, describe};
-use crate::notify::Notice;
 use crate::task::{approval, record};
 
 impl Actor {
@@ -15,10 +14,8 @@ impl Actor {
         let task = self.task.id();
         match event {
             ClaudeEvent::Init(_) => {
-                self.turn.running = true;
-                if self.prompts.is_empty() {
-                    self.set_status(TaskStatus::Working);
-                }
+                self.turn.started = true;
+                self.settle_status();
             }
             ClaudeEvent::Partial(partial) => self.on_partial(partial),
             ClaudeEvent::Assistant(message) if message.parent_tool_use_id.is_none() => {
@@ -76,8 +73,11 @@ impl Actor {
         }
     }
 
+    /// A turn ended. Claude answers each message with one result, except
+    /// that an interrupted turn ends whatever it had queued too.
     pub(super) fn on_result(&mut self, result: &TurnResult) {
-        let outcome = if self.turn.interrupting {
+        let interrupted = self.turn.interrupting;
+        let outcome = if interrupted {
             TurnOutcome::Interrupted
         } else if result.is_error {
             TurnOutcome::Failed {
@@ -86,12 +86,22 @@ impl Actor {
         } else {
             TurnOutcome::Completed
         };
+        self.turn.started = false;
+        self.turn.interrupting = false;
+        self.turn.unanswered = if interrupted && result.is_error {
+            0
+        } else {
+            self.turn.unanswered.saturating_sub(1)
+        };
+        // A request still waiting belongs to the turn that just ended.
+        self.withdraw_prompts();
         self.finish_turn(outcome);
+        self.settle_status();
     }
 
     pub(super) async fn on_permission(&mut self, request: PermissionRequest) {
-        let level = self.task.access().level();
-        let action = approval::action(&request.tool_name, level);
+        let kind = approval::kind_of(&request.tool_name, &request.input);
+        let action = approval::action(kind, self.task.access().level());
         if !self.task.approval_mode().asks_before(action) {
             if let Slot::Running(session) = &mut self.session
                 && let Err(error) = session
@@ -102,21 +112,19 @@ impl Actor {
             }
             return;
         }
+        let watched = self.has_subscribers();
         let prompt = record::prompt(&request);
         self.prompts.push(Waiting {
             id: request.id,
+            kind,
             prompt: prompt.clone(),
         });
         self.broadcast(&Update::PermissionRequested {
             prompt: prompt.clone(),
         });
         self.set_status(TaskStatus::AwaitingApproval);
-        if !self.has_subscribers() {
-            self.shared.notifier.permission_needed(Notice {
-                task: self.task.id(),
-                title: self.title.clone(),
-                action: record::prompt_summary(&prompt),
-            });
+        if !watched {
+            self.notify(&prompt);
         }
     }
 }

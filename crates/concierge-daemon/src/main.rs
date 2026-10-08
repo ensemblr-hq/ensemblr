@@ -75,13 +75,18 @@ async fn run() -> Result<(), MainError> {
         })?;
 
     let cli = find_claude().await;
-    let config = Config::new(socket, data.join("concierge.db"), home, cli)
+    let config = Config::new(socket, data.join("concierge.db"), home, cli.clone())
         .with_notifier(Arc::new(DesktopNotifier::new()));
     // Signals are set up before the socket, so nothing can start a Task
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(MainError::Signals)?;
     let daemon = Daemon::start(config)?;
+    // Clients can connect while `claude` answers; the answer only goes to
+    // the log.
+    if let Some(cli) = cli {
+        tokio::spawn(async move { check_claude(&cli).await });
+    }
     tokio::select! {
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
@@ -90,22 +95,23 @@ async fn run() -> Result<(), MainError> {
     Ok(())
 }
 
-/// The user's `claude`, with its version checked, or `None` when it isn't
-/// installed. The daemon runs either way; a Task that needs `claude` says
-/// what's missing.
+/// Logs the version of the user's `claude`, or why it couldn't be read.
+async fn check_claude(cli: &Cli) {
+    match cli.check_version().await {
+        Ok(version) => {
+            tracing::info!(program = %cli.program().display(), %version, "found claude");
+        }
+        Err(error) => {
+            tracing::warn!(error = %describe(&error), "couldn't read claude's version");
+        }
+    }
+}
+
+/// The user's `claude`, or `None` when it isn't installed. The daemon runs
+/// either way; a Task that needs `claude` says what's missing.
 async fn find_claude() -> Option<Cli> {
     match Cli::locate().await {
-        Ok(cli) => {
-            match cli.check_version().await {
-                Ok(version) => {
-                    tracing::info!(program = %cli.program().display(), %version, "found claude");
-                }
-                Err(error) => {
-                    tracing::warn!(error = %describe(&error), "couldn't read claude's version");
-                }
-            }
-            Some(cli)
-        }
+        Ok(cli) => Some(cli),
         Err(error) => {
             tracing::error!(error = %describe(&error), "couldn't find claude; Tasks can't run until it's installed and the daemon restarts");
             None

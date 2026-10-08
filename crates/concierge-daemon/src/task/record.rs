@@ -7,15 +7,25 @@ use std::str::Chars;
 use concierge_claude::{AssistantMessage, ContentBlock, PermissionRequest, UserMessage};
 use concierge_core::{Name, TaskId};
 use concierge_protocol::{
-    Author, Entry, EntryId, EntryKind, HistoryCursor, PermissionPrompt, TaskInfo, TaskStatus,
+    Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionPrompt, TaskInfo,
+    TaskStatus,
 };
 use concierge_store::{
-    Cursor, Event, EventId, Hlc, Recorded, TaskActivity, TaskEvent, TaskSummary,
+    Cursor, Event, EventId, HistoryPage as StorePage, Hlc, Recorded, TaskActivity, TaskEvent,
+    TaskSummary,
 };
 use serde_json::Value;
 
 /// The most characters of a first message that make a Task's title.
 const TITLE_LENGTH: usize = 60;
+
+/// The most bytes of one text field of an entry a client gets. Escaped
+/// for JSON, an entry stays well under the frame limit.
+const FIELD_LIMIT: usize = 1024 * 1024;
+
+/// The most bytes of encoded entries in a page of history. A page holds
+/// at least one entry, whatever its size.
+pub(crate) const PAGE_BUDGET: usize = 8 * 1024 * 1024;
 
 /// What the store keeps of a complete assistant message: its text and its
 /// tool calls. Thinking stays out of history.
@@ -163,13 +173,62 @@ pub(crate) fn title_from(message: &str) -> Option<Name> {
 }
 
 /// A history entry as clients see it, or `None` for an event clients have
-/// no view of yet.
+/// no view of yet. Long text is cut at [`FIELD_LIMIT`] bytes.
 pub(crate) fn entry(recorded: &Recorded) -> Option<Entry> {
     Some(Entry {
         id: entry_id(recorded.id),
         at: recorded.at.wall_millis(),
         kind: entry_kind(&recorded.event)?,
     })
+}
+
+/// A page of history as clients see it. It stops before the entry that
+/// would take it past `budget` bytes, and then its cursor points at the
+/// last entry it kept, so the next page goes on from there.
+pub(crate) fn page(page: &StorePage, budget: usize) -> HistoryPage {
+    let mut entries = Vec::new();
+    let mut used = 0;
+    let mut kept: Option<&Recorded> = None;
+    for recorded in &page.entries {
+        if let Some(entry) = entry(recorded) {
+            let size = serde_json::to_vec(&entry).map_or(0, |encoded| encoded.len());
+            if let Some(last) = kept
+                && !entries.is_empty()
+                && used + size > budget
+            {
+                return HistoryPage {
+                    entries,
+                    older: Some(cursor_token(Cursor {
+                        at: last.at,
+                        id: last.id,
+                    })),
+                };
+            }
+            used += size;
+            entries.push(entry);
+        }
+        kept = Some(recorded);
+    }
+    HistoryPage {
+        entries,
+        older: page.older.map(cursor_token),
+    }
+}
+
+/// `text`, cut on a character boundary at [`FIELD_LIMIT`] bytes with a
+/// note of how much is missing.
+fn capped(text: &str) -> String {
+    if text.len() <= FIELD_LIMIT {
+        return text.to_owned();
+    }
+    let end = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .take_while(|&index| index <= FIELD_LIMIT)
+        .last()
+        .unwrap_or(0);
+    let kept = text.get(..end).unwrap_or_default();
+    format!("{kept}\n[… {} more bytes]", text.len() - end)
 }
 
 pub(crate) const fn entry_id(id: EventId) -> EntryId {
@@ -194,14 +253,14 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
                 concierge_store::Author::User => Author::User,
                 concierge_store::Author::Claude => Author::Claude,
             },
-            text: text.clone(),
+            text: capped(text),
         },
         TaskActivity::ToolCalled {
             call, tool, input, ..
         } => EntryKind::ToolCall {
             call: call.clone(),
             tool: tool.clone(),
-            input: input.clone(),
+            input: capped(input),
         },
         TaskActivity::ToolFinished {
             call,
@@ -210,7 +269,7 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             ..
         } => EntryKind::ToolResult {
             call: call.clone(),
-            output: output.clone(),
+            output: capped(output),
             failed: *failed,
         },
         TaskActivity::OutputRecorded { output, .. } => EntryKind::Output {
@@ -289,13 +348,36 @@ pub(crate) fn parse_cursor(token: &HistoryCursor) -> Option<Cursor> {
 mod tests {
     use concierge_claude::{AssistantMessage, ContentBlock, Message, UserContent, UserMessage};
     use concierge_core::{MachineId, TaskId};
-    use concierge_store::{Cursor, EventId, Hlc, TaskActivity};
+    use concierge_protocol::EntryKind;
+    use concierge_store::{
+        Author, Cursor, Event, EventId, HistoryPage, Hlc, Recorded, TaskActivity,
+    };
     use serde_json::{Map, json};
 
     use super::{
-        assistant_activities, cursor_token, parse_cursor, sanitize, title_from, tool_output,
-        user_activities,
+        FIELD_LIMIT, assistant_activities, capped, cursor_token, entry, page, parse_cursor,
+        sanitize, title_from, tool_output, user_activities,
     };
+
+    fn machine() -> MachineId {
+        "0190f0e2-6c1e-7b1a-9f00-0000000000aa".parse().unwrap()
+    }
+
+    /// A message from the user, written at `sequence`.
+    fn message(sequence: u64, text: &str) -> Recorded {
+        Recorded {
+            id: EventId {
+                machine: machine(),
+                sequence,
+            },
+            at: Hlc::new(1_700_000_000_000 + sequence, 0),
+            event: Event::Activity(TaskActivity::Message {
+                task: task(),
+                author: Author::User,
+                text: text.to_owned(),
+            }),
+        }
+    }
 
     fn task() -> TaskId {
         "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap()
@@ -432,5 +514,76 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn text_past_the_limit_is_cut_on_a_character_boundary_with_a_note() {
+        let long = format!("a{}", "é".repeat(FIELD_LIMIT));
+
+        let cut = capped(&long);
+
+        let (kept, note) = cut.split_once('\n').unwrap();
+        assert!(kept.len() <= FIELD_LIMIT);
+        assert!(long.starts_with(kept));
+        assert_eq!(note, format!("[… {} more bytes]", long.len() - kept.len()));
+        assert_eq!(capped("short"), "short");
+    }
+
+    #[test]
+    fn an_entry_carries_long_text_cut_to_the_limit() {
+        let recorded = message(1, &"x".repeat(FIELD_LIMIT + 10));
+
+        let entry = entry(&recorded).unwrap();
+
+        let EntryKind::Message { text, .. } = entry.kind else {
+            panic!("expected a message, got {:?}", entry.kind);
+        };
+        assert!(
+            text.ends_with("[… 10 more bytes]"),
+            "{}",
+            &text[FIELD_LIMIT..]
+        );
+    }
+
+    #[test]
+    fn a_page_stops_at_its_budget_and_goes_on_from_the_last_entry_it_kept() {
+        let store_page = HistoryPage {
+            entries: vec![
+                message(3, &"c".repeat(100)),
+                message(2, &"b".repeat(100)),
+                message(1, &"a".repeat(100)),
+            ],
+            older: None,
+        };
+
+        let one = serde_json::to_vec(&entry(&store_page.entries[0]).unwrap())
+            .unwrap()
+            .len();
+
+        let cut = page(&store_page, one * 2 + one / 2);
+
+        assert_eq!(cut.entries.len(), 2);
+        let older = parse_cursor(&cut.older.unwrap()).unwrap();
+        assert_eq!(older.id.sequence, 2);
+        assert_eq!(older.at, store_page.entries[1].at);
+    }
+
+    #[test]
+    fn a_page_keeps_one_entry_however_big_and_its_own_cursor_when_it_fits() {
+        let store_page = HistoryPage {
+            entries: vec![message(2, "big"), message(1, "small")],
+            older: Some(Cursor {
+                at: Hlc::new(1, 0),
+                id: EventId {
+                    machine: machine(),
+                    sequence: 0,
+                },
+            }),
+        };
+
+        assert_eq!(page(&store_page, 1).entries.len(), 1);
+        let whole = page(&store_page, usize::MAX);
+        assert_eq!(whole.entries.len(), 2);
+        assert_eq!(whole.older, store_page.older.map(cursor_token));
     }
 }

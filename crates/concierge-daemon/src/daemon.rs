@@ -97,6 +97,7 @@ impl Daemon {
     /// history and removes the socket.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
+        self.registry.begin_stop();
         // Nobody receiving means the acceptor already ended.
         let _ended = self.shutdown.send(true);
         if let Err(error) = self.acceptor.await {

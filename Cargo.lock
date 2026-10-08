@@ -101,9 +101,12 @@ name = "concierge-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "concierge-claude",
  "concierge-client",
  "concierge-core",
+ "concierge-daemon",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
 ]

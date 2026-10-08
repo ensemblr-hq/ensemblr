@@ -13,7 +13,8 @@
 //! then a [`TaskSubscription`] with everything after, nothing twice and
 //! nothing missed. A subscription outlives a dropped connection: it reports
 //! [`TaskEvent::Disconnected`], then reconnects by itself and starts over
-//! with [`TaskEvent::Resubscribed`].
+//! with [`TaskEvent::Resubscribed`]. One whose reader falls 1024 updates
+//! behind is dropped and opened again the same way.
 
 mod client;
 mod connection;

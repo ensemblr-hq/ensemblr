@@ -3,11 +3,14 @@
 use std::mem;
 
 use concierge_protocol::{
-    Failure, FailureKind, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
+    Failure, FailureKind, PermissionPrompt, RequestId, Resolution, TaskInfo, TaskState, TaskStatus,
+    TurnOutcome, Update,
 };
 use concierge_store::{Event, TaskActivity, TaskEvent};
 
-use super::{Actor, Turn, describe};
+use super::{Actor, describe};
+use crate::connection::ConnectionId;
+use crate::notify::Notice;
 use crate::task::record;
 
 impl Actor {
@@ -51,13 +54,29 @@ impl Actor {
         }
     }
 
+    /// Tells subscribers a turn ended. The caller settles the status.
     pub(super) fn finish_turn(&mut self, outcome: TurnOutcome) {
-        self.turn = Turn::default();
         self.partial.clear();
         self.broadcast(&Update::TurnFinished { outcome });
-        if self.prompts.is_empty() {
-            self.set_status(TaskStatus::Idle);
-        }
+    }
+
+    /// Whether Claude has a turn to work on: one it's on, an answer it
+    /// owes, or a message waiting for it to start.
+    pub(super) fn is_working(&self) -> bool {
+        self.turn.is_running() || !self.queued.is_empty()
+    }
+
+    /// Sets the status from what goes on: a request waiting for a client,
+    /// a turn, or nothing.
+    pub(super) fn settle_status(&mut self) {
+        let status = if !self.prompts.is_empty() {
+            TaskStatus::AwaitingApproval
+        } else if self.is_working() {
+            TaskStatus::Working
+        } else {
+            TaskStatus::Idle
+        };
+        self.set_status(status);
     }
 
     pub(super) fn resolved(&mut self, request: String, resolution: Resolution) {
@@ -66,17 +85,17 @@ impl Actor {
             resolution,
         });
         if self.prompts.is_empty() && matches!(self.status, TaskStatus::AwaitingApproval) {
-            self.set_status(if self.turn.running {
-                TaskStatus::Working
-            } else {
-                TaskStatus::Idle
-            });
+            self.settle_status();
         }
     }
 
+    /// Withdraws every waiting request. The caller settles the status.
     pub(super) fn withdraw_prompts(&mut self) {
         for waiting in mem::take(&mut self.prompts) {
-            self.resolved(waiting.prompt.request, Resolution::Withdrawn);
+            self.broadcast(&Update::PermissionResolved {
+                request: waiting.prompt.request,
+                resolution: Resolution::Withdrawn,
+            });
         }
     }
 
@@ -97,8 +116,44 @@ impl Actor {
     }
 
     pub(super) fn broadcast(&mut self, update: &Update) {
+        let watched = !self.subscribers.is_empty();
         self.subscribers
             .retain(|subscriber| subscriber.send(update.clone()));
+        if watched {
+            self.unwatched();
+        }
+    }
+
+    pub(super) fn unsubscribe(&mut self, connection: ConnectionId, subscription: RequestId) {
+        let watched = !self.subscribers.is_empty();
+        self.subscribers
+            .retain(|subscriber| !subscriber.is(connection, subscription));
+        if watched {
+            self.unwatched();
+        }
+    }
+
+    /// Raises a notification for the oldest waiting request if the last
+    /// subscriber just left: nobody else would see it.
+    fn unwatched(&self) {
+        if self.subscribers.is_empty()
+            && let Some(oldest) = self.prompts.first()
+        {
+            self.notify(&oldest.prompt);
+        }
+    }
+
+    /// Tells the user `prompt` waits, unless the daemon is stopping and
+    /// it's about to be withdrawn.
+    pub(super) fn notify(&self, prompt: &PermissionPrompt) {
+        if self.shared.is_stopping() {
+            return;
+        }
+        self.shared.notifier.permission_needed(Notice {
+            task: self.task.id(),
+            title: self.title.clone(),
+            action: record::prompt_summary(prompt),
+        });
     }
 
     pub(super) fn has_subscribers(&mut self) -> bool {

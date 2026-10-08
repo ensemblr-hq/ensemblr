@@ -2,7 +2,7 @@
 //! user about its permission requests.
 
 use std::collections::{HashSet, VecDeque};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
 use concierge_client::{
@@ -12,10 +12,13 @@ use concierge_client::{
 use concierge_core::ApprovalMode;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
-use crate::{CliError, render};
+use crate::{CliError, out, render};
 
 /// The exit code for a CLI that detached on Ctrl-C, as shells expect.
 const DETACHED: u8 = 130;
+
+/// What the terminal asks about a permission request.
+const QUESTION: &str = "Allow? [y/n] ";
 
 /// When following stops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,10 +134,8 @@ impl<'a> Follow<'a> {
                 self.asking = None;
                 self.show_history(&history);
                 self.show_state(&state);
-                if until == Until::Idle && state.task.status == TaskStatus::Idle {
-                    return Ok(Some(ExitCode::SUCCESS));
-                }
-                Ok(None)
+                self.end_line();
+                Ok(settled(&state, until))
             }
         }
     }
@@ -157,10 +158,10 @@ impl<'a> Follow<'a> {
                     TurnOutcome::Completed => ExitCode::SUCCESS,
                     TurnOutcome::Interrupted => {
                         eprintln!("Interrupted.");
-                        ExitCode::SUCCESS
+                        ExitCode::FAILURE
                     }
                     TurnOutcome::Failed { message } => {
-                        eprintln!("Claude's turn failed: {message}");
+                        eprintln!("Claude's turn failed: {}", render::visible(&message));
                         ExitCode::FAILURE
                     }
                 };
@@ -172,7 +173,7 @@ impl<'a> Follow<'a> {
                 status: TaskStatus::Failed { message },
             } => {
                 self.end_line();
-                eprintln!("{message}");
+                eprintln!("{}", render::visible(&message));
                 if until != Until::Detached {
                     return Some(ExitCode::FAILURE);
                 }
@@ -204,7 +205,7 @@ impl<'a> Follow<'a> {
                     self.streamed = false;
                 } else {
                     self.end_line();
-                    out(text);
+                    out(&render::visible(text));
                     self.mid_line = !text.ends_with('\n');
                 }
                 self.end_line();
@@ -230,7 +231,7 @@ impl<'a> Follow<'a> {
     }
 
     fn text(&mut self, text: &str) {
-        out(text);
+        out(&render::visible(text));
         self.streamed = true;
         self.mid_line = !text.ends_with('\n');
     }
@@ -257,7 +258,7 @@ impl<'a> Follow<'a> {
             return;
         };
         self.end_line();
-        eprint!("\n{}\nAllow? [y/N] ", render::prompt(&prompt));
+        eprint!("\n{}\n{QUESTION}", render::prompt(&prompt));
         self.asking = Some(prompt.request);
     }
 
@@ -273,10 +274,15 @@ impl<'a> Follow<'a> {
             );
             return Ok(());
         };
-        let answer = if matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            PermissionAnswer::Allow
-        } else {
-            PermissionAnswer::Deny { message: None }
+        let answer = match line.trim().to_ascii_lowercase().as_str() {
+            "y" | "yes" => PermissionAnswer::Allow,
+            "n" | "no" => PermissionAnswer::Deny { message: None },
+            // Only an explicit answer counts, not a stray line typed ahead.
+            _ => {
+                eprint!("Please answer y or n. {QUESTION}");
+                self.asking = Some(request);
+                return Ok(());
+            }
         };
         self.prompts.retain(|prompt| prompt.request != request);
         let task = self.subscription.task();
@@ -300,19 +306,35 @@ impl<'a> Follow<'a> {
     }
 }
 
+/// How following ends after the subscription came back from a dropped
+/// connection, given the Task's `state` then. A Task that went idle in
+/// the meantime won't report the end of the turn the CLI waits for.
+fn settled(state: &TaskState, until: Until) -> Option<ExitCode> {
+    if until == Until::Detached {
+        return None;
+    }
+    let task = state.task.id;
+    match (&state.task.status, until) {
+        (TaskStatus::Failed { message }, _) => {
+            eprintln!("{}", render::visible(message));
+            Some(ExitCode::FAILURE)
+        }
+        (TaskStatus::Idle, Until::Idle) => Some(ExitCode::SUCCESS),
+        // Waiting for the end of a turn that already ended unseen.
+        (TaskStatus::Idle, _) => {
+            eprintln!(
+                "The connection to the daemon dropped before Claude finished; `concierge attach {task}` shows what it wrote."
+            );
+            Some(ExitCode::FAILURE)
+        }
+        (TaskStatus::Working | TaskStatus::AwaitingApproval, _) => None,
+    }
+}
+
 /// The next line the user types, or nothing ever without a terminal.
 async fn next_line(terminal: &mut Option<Lines<BufReader<Stdin>>>) -> io::Result<Option<String>> {
     match terminal {
         Some(lines) => lines.next_line().await,
         None => std::future::pending().await,
     }
-}
-
-/// Writes to stdout at once. A closed stdout, as when piped into `head`,
-/// isn't worth a panic.
-fn out(text: &str) {
-    let mut stdout = io::stdout().lock();
-    let _closed = stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush());
 }

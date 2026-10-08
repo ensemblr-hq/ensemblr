@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_claude::CliBackend;
@@ -31,6 +32,8 @@ pub(crate) struct Shared {
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
     statuses: Mutex<HashMap<TaskId, TaskStatus>>,
+    /// Set once the daemon starts stopping.
+    stopping: AtomicBool,
 }
 
 impl Shared {
@@ -47,7 +50,14 @@ impl Shared {
             notifier,
             list: Mutex::default(),
             statuses: Mutex::default(),
+            stopping: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the daemon is stopping, so what waits is about to be
+    /// withdrawn rather than worth a notification.
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::Relaxed)
     }
 
     /// Tells the Task list's subscribers that `task` changed.
@@ -200,26 +210,23 @@ impl Registry {
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        Ok(HistoryPage {
-            entries: page.entries.iter().filter_map(record::entry).collect(),
-            older: page.older.map(record::cursor_token),
-        })
+        Ok(record::page(&page, record::PAGE_BUDGET))
     }
 
-    /// Adds a subscriber to the Task list and returns the list it starts
-    /// from, archived Tasks included.
-    pub(crate) async fn subscribe_list(
-        &self,
-        subscriber: Subscriber,
-    ) -> Result<Vec<TaskInfo>, Failure> {
-        // Subscribed first, so a change made while the list is read arrives
-        // as an update rather than going missing.
+    /// Adds a subscriber to the Task list. Add it before reading the list
+    /// it starts from, so a change made meanwhile arrives as an update
+    /// rather than going missing.
+    pub(crate) fn subscribe_list(&self, subscriber: Subscriber) {
         lock(&self.shared.list).push(subscriber);
-        self.list(true).await
     }
 
     pub(crate) fn unsubscribe_list(&self, connection: ConnectionId, subscription: RequestId) {
         lock(&self.shared.list).retain(|subscriber| !subscriber.is(connection, subscription));
+    }
+
+    /// Marks the daemon as stopping, before its connections close.
+    pub(crate) fn begin_stop(&self) {
+        self.shared.stopping.store(true, Ordering::Relaxed);
     }
 
     /// Stops every Task's `claude`, all at once, and ends their actors.

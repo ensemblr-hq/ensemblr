@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::future::{Future, ready};
+use std::mem;
+use std::pin::{Pin, pin};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_core::TaskId;
 use concierge_protocol::frame::{FrameError, read_message, write_message};
@@ -15,14 +18,23 @@ use concierge_protocol::{
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Notify, mpsc, watch};
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::registry::Registry;
+use crate::task::{Pending, TaskHandle};
 
 /// How many frames may wait for a slow client before the daemon gives up
 /// on it. A client that falls this far behind is disconnected; when it
 /// reconnects it reads the history and picks up from there.
 const OUTBOX_CAPACITY: usize = 4096;
+
+/// How many requests one client may have waiting for an answer. Past it,
+/// the daemon reads nothing more from it until one is answered.
+const MAX_IN_FLIGHT: usize = 256;
+
+/// The rest of a request, after whatever had to happen in arrival order.
+type Answer = Pin<Box<dyn Future<Output = Result<Response, Failure>> + Send>>;
 
 /// Identifies a connection while it lasts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -101,6 +113,10 @@ impl Subscriber {
 
 /// Serves one client until it hangs up, falls too far behind, or the
 /// daemon stops.
+///
+/// The read loop never waits on a Task or on the client: each request is
+/// queued with its Task in the order it arrived, and its answer is waited
+/// for and sent from a task of its own.
 pub(crate) async fn serve(
     stream: UnixStream,
     registry: Arc<Registry>,
@@ -131,18 +147,31 @@ pub(crate) async fn serve(
     let mut client = Client {
         registry,
         outbox,
-        subscriptions: HashMap::new(),
+        subscriptions: Arc::default(),
+        requests: JoinSet::new(),
     };
+    // Kept across turns of the loop: a frame half read stays half read.
+    let mut read = pin!(read_frame(reader));
     loop {
         tokio::select! {
-            frame = read_message::<ClientFrame, _>(&mut reader) => match frame {
-                Ok(Some(frame)) => client.handle(frame).await,
-                Ok(None) => break,
-                Err(error) => {
-                    tracing::info!(%connection, %error, "closing a connection that sent something unreadable");
-                    break;
+            (reader, frame) = &mut read, if client.requests.len() < MAX_IN_FLIGHT => {
+                match frame {
+                    Ok(Some(frame)) => client.handle(frame).await,
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::info!(%connection, %error, "closing a connection that sent something unreadable");
+                        break;
+                    }
                 }
-            },
+                read.set(read_frame(reader));
+            }
+            Some(finished) = client.requests.join_next(), if !client.requests.is_empty() => {
+                if let Err(error) = finished
+                    && error.is_panic()
+                {
+                    tracing::error!(%connection, %error, "a request failed");
+                }
+            }
             () = overflow.notified() => {
                 tracing::warn!(%connection, "a client fell too far behind; closing its connection");
                 break;
@@ -150,11 +179,19 @@ pub(crate) async fn serve(
             _ = shutdown.changed() => break,
         }
     }
-    client.unsubscribe_all().await;
+    client.close();
     // Subscriptions still hold the outbox, so the sender won't see it close
     // by itself.
     sender.abort();
     tracing::debug!(%connection, "client disconnected");
+}
+
+/// Reads the next frame, handing the reader back with it.
+async fn read_frame(
+    mut reader: OwnedReadHalf,
+) -> (OwnedReadHalf, Result<Option<ClientFrame>, FrameError>) {
+    let frame = read_message(&mut reader).await;
+    (reader, frame)
 }
 
 /// Reads the client's hello and answers it. Returns who the client says it
@@ -205,142 +242,205 @@ async fn reject(writer: &mut OwnedWriteHalf, reason: String) {
 async fn send_frames(mut writer: OwnedWriteHalf, mut outgoing: mpsc::Receiver<ServerFrame>) {
     while let Some(frame) = outgoing.recv().await {
         if let Err(error) = write_message(&mut writer, &frame).await {
-            tracing::debug!(%error, "couldn't write to a client");
+            tracing::error!(%error, "couldn't write to a client; closing its connection");
             break;
         }
     }
 }
 
-/// A connected client and the subscriptions it holds.
+/// What a subscription watches.
+#[derive(Debug)]
+enum Watched {
+    Task(TaskHandle),
+    List,
+}
+
+/// A connected client, the subscriptions it holds and the requests it
+/// waits on.
 struct Client {
     registry: Arc<Registry>,
     outbox: Outbox,
-    /// Each subscription's Task, or `None` for the Task list.
-    subscriptions: HashMap<RequestId, Option<TaskId>>,
+    /// Shared with the requests that wait, so a subscription that fails
+    /// can take itself out.
+    subscriptions: Arc<Mutex<HashMap<RequestId, Watched>>>,
+    requests: JoinSet<()>,
 }
 
 impl Client {
+    /// Starts `frame`'s request and answers it from a task of its own.
     async fn handle(&mut self, frame: ClientFrame) {
         let ClientFrame { id, request } = frame;
-        let outcome = match self.dispatch(id, request).await {
-            Ok(response) => Outcome::Ok(response),
-            Err(failure) => Outcome::Err(failure),
+        let answer = match self.start(id, request).await {
+            Ok(answer) => answer,
+            Err(failure) => Box::pin(ready(Err(failure))),
         };
-        self.outbox.respond(id, outcome).await;
+        let outbox = self.outbox.clone();
+        self.requests.spawn(async move {
+            let outcome = match answer.await {
+                Ok(response) => Outcome::Ok(response),
+                Err(failure) => Outcome::Err(failure),
+            };
+            outbox.respond(id, outcome).await;
+        });
     }
 
-    async fn dispatch(&mut self, id: RequestId, request: Request) -> Result<Response, Failure> {
+    /// Does what has to happen in arrival order: queues the request with
+    /// its Task, or registers the subscription. Returns the rest.
+    async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
+        let registry = Arc::clone(&self.registry);
         match request {
-            Request::SubscribeTask { task } => {
-                self.check_new(id)?;
-                let subscriber = Subscriber::new(id, self.outbox.clone());
-                let state = self
-                    .registry
-                    .task(task)
-                    .await?
-                    .subscribe(subscriber)
-                    .await?;
-                self.subscriptions.insert(id, Some(task));
-                Ok(Response::TaskSubscribed { state })
-            }
-            Request::SubscribeTaskList => {
-                self.check_new(id)?;
-                let subscriber = Subscriber::new(id, self.outbox.clone());
-                let tasks = self.registry.subscribe_list(subscriber).await?;
-                self.subscriptions.insert(id, None);
-                Ok(Response::TaskListSubscribed { tasks })
-            }
+            Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
+            Request::SubscribeTaskList => self.subscribe_list(id),
             Request::Unsubscribe { subscription } => {
-                let watched = self.subscriptions.remove(&subscription).ok_or_else(|| {
-                    Failure::new(
-                        FailureKind::UnknownSubscription,
-                        format!("This connection has no subscription {subscription}."),
-                    )
-                })?;
-                self.unsubscribe(subscription, watched).await;
-                Ok(Response::Done)
+                self.unsubscribe(subscription)?;
+                Ok(Box::pin(ready(Ok(Response::Done))))
             }
-            other => answer(&self.registry, other).await,
+            Request::ListTasks { archived } => Ok(Box::pin(async move {
+                Ok(Response::Tasks {
+                    tasks: registry.list(archived).await?,
+                })
+            })),
+            Request::CreateTask { approval_mode } => Ok(Box::pin(async move {
+                Ok(Response::Task {
+                    task: registry.create(approval_mode).await?,
+                })
+            })),
+            Request::History {
+                task,
+                before,
+                limit,
+            } => Ok(Box::pin(async move {
+                Ok(Response::History {
+                    page: registry.history(task, before, limit).await?,
+                })
+            })),
+            command => {
+                let pending = act(&registry, command).await?;
+                Ok(Box::pin(async move {
+                    pending.reply().await?;
+                    Ok(Response::Done)
+                }))
+            }
         }
     }
 
-    fn check_new(&self, id: RequestId) -> Result<(), Failure> {
-        if self.subscriptions.contains_key(&id) {
-            return Err(Failure::new(
-                FailureKind::InvalidRequest,
-                format!("Request id {id} is already in use on this connection."),
-            ));
+    async fn subscribe_task(&self, id: RequestId, task: TaskId) -> Result<Answer, Failure> {
+        let handle = self.registry.task(task).await?;
+        let pending = {
+            let mut subscriptions = lock(&self.subscriptions);
+            check_new(&subscriptions, id)?;
+            let pending = handle.subscribe(Subscriber::new(id, self.outbox.clone()));
+            subscriptions.insert(id, Watched::Task(handle));
+            pending
+        };
+        let subscriptions = Arc::clone(&self.subscriptions);
+        Ok(Box::pin(async move {
+            match pending.reply().await {
+                Ok(state) => Ok(Response::TaskSubscribed { state }),
+                Err(failure) => {
+                    lock(&subscriptions).remove(&id);
+                    Err(failure)
+                }
+            }
+        }))
+    }
+
+    fn subscribe_list(&self, id: RequestId) -> Result<Answer, Failure> {
+        {
+            let mut subscriptions = lock(&self.subscriptions);
+            check_new(&subscriptions, id)?;
+            self.registry
+                .subscribe_list(Subscriber::new(id, self.outbox.clone()));
+            subscriptions.insert(id, Watched::List);
         }
+        let registry = Arc::clone(&self.registry);
+        let subscriptions = Arc::clone(&self.subscriptions);
+        let connection = self.outbox.connection;
+        Ok(Box::pin(async move {
+            match registry.list(true).await {
+                Ok(tasks) => Ok(Response::TaskListSubscribed { tasks }),
+                Err(failure) => {
+                    lock(&subscriptions).remove(&id);
+                    registry.unsubscribe_list(connection, id);
+                    Err(failure)
+                }
+            }
+        }))
+    }
+
+    fn unsubscribe(&self, subscription: RequestId) -> Result<(), Failure> {
+        let watched = lock(&self.subscriptions)
+            .remove(&subscription)
+            .ok_or_else(|| {
+                Failure::new(
+                    FailureKind::UnknownSubscription,
+                    format!("This connection has no subscription {subscription}."),
+                )
+            })?;
+        self.end(subscription, watched);
         Ok(())
     }
 
-    async fn unsubscribe(&self, subscription: RequestId, watched: Option<TaskId>) {
+    fn end(&self, subscription: RequestId, watched: Watched) {
         let connection = self.outbox.connection;
         match watched {
-            Some(task) => {
-                if let Ok(handle) = self.registry.task(task).await {
-                    handle.unsubscribe(connection, subscription);
-                }
-            }
-            None => self.registry.unsubscribe_list(connection, subscription),
+            Watched::Task(handle) => handle.unsubscribe(connection, subscription),
+            Watched::List => self.registry.unsubscribe_list(connection, subscription),
         }
     }
 
-    async fn unsubscribe_all(&mut self) {
-        for (subscription, watched) in std::mem::take(&mut self.subscriptions) {
-            self.unsubscribe(subscription, watched).await;
-        }
-    }
-}
-
-/// Answers a request that doesn't touch the connection's subscriptions.
-async fn answer(registry: &Registry, request: Request) -> Result<Response, Failure> {
-    match request {
-        Request::ListTasks { archived } => Ok(Response::Tasks {
-            tasks: registry.list(archived).await?,
-        }),
-        Request::CreateTask { approval_mode } => Ok(Response::Task {
-            task: registry.create(approval_mode).await?,
-        }),
-        Request::History {
-            task,
-            before,
-            limit,
-        } => Ok(Response::History {
-            page: registry.history(task, before, limit).await?,
-        }),
-        command => {
-            act(registry, command).await?;
-            Ok(Response::Done)
+    /// Drops the requests still waiting and every subscription.
+    fn close(&mut self) {
+        self.requests.abort_all();
+        let subscriptions = mem::take(&mut *lock(&self.subscriptions));
+        for (subscription, watched) in subscriptions {
+            self.end(subscription, watched);
         }
     }
 }
 
-/// Carries out a request that tells one Task to do something.
-async fn act(registry: &Registry, request: Request) -> Result<(), Failure> {
-    match request {
-        Request::SendMessage { task, text } => registry.task(task).await?.send(text).await,
-        Request::Interrupt { task } => registry.task(task).await?.interrupt().await,
+fn check_new(subscriptions: &HashMap<RequestId, Watched>, id: RequestId) -> Result<(), Failure> {
+    if subscriptions.contains_key(&id) {
+        return Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!("Request id {id} is already in use on this connection."),
+        ));
+    }
+    Ok(())
+}
+
+/// Queues a request that tells one Task to do something.
+async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failure> {
+    let task = match &request {
+        Request::SendMessage { task, .. }
+        | Request::Interrupt { task }
+        | Request::AnswerPermission { task, .. }
+        | Request::SetApprovalMode { task, .. }
+        | Request::Archive { task }
+        | Request::Unarchive { task } => *task,
+        other => return Err(misrouted(other)),
+    };
+    let handle = registry.task(task).await?;
+    Ok(match request {
+        Request::SendMessage { text, .. } => handle.send(text),
+        Request::Interrupt { .. } => handle.interrupt(),
         Request::AnswerPermission {
-            task,
-            request,
-            answer,
-        } => registry.task(task).await?.answer(request, answer).await,
-        Request::SetApprovalMode {
-            task,
-            approval_mode,
-        } => {
-            registry
-                .task(task)
-                .await?
-                .set_approval_mode(approval_mode)
-                .await
-        }
-        Request::Archive { task } => registry.task(task).await?.archive().await,
-        Request::Unarchive { task } => registry.task(task).await?.unarchive().await,
-        other => Err(Failure::new(
-            FailureKind::Internal,
-            format!("The daemon routed {other:?} to the wrong place."),
-        )),
-    }
+            request, answer, ..
+        } => handle.answer(request, answer),
+        Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
+        Request::Archive { .. } => handle.archive(),
+        Request::Unarchive { .. } => handle.unarchive(),
+        other => return Err(misrouted(&other)),
+    })
+}
+
+fn misrouted(request: &Request) -> Failure {
+    Failure::new(
+        FailureKind::Internal,
+        format!("The daemon routed {request:?} to the wrong place."),
+    )
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

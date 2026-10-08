@@ -1,17 +1,23 @@
 //! Starting and stopping the Task's `claude`.
 
 use std::mem;
+use std::time::Duration;
 
 use concierge_claude::{
-    Backend, CliBackend, CliSession, Exit, PermissionMode, Session, SessionStart, SpawnSettings,
-    StartError,
+    Backend, CliBackend, CliSession, Event as ClaudeEvent, Exit, PermissionMode, Session,
+    SessionStart, SpawnSettings, StartError,
 };
 use concierge_core::WorkingDirectory;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
+use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Slot, describe};
+use super::{Actor, Slot, Turn, describe};
 use crate::task::record;
+
+/// How long a turn gets to take an interrupt, and then to end, before its
+/// `claude` is stopped anyway.
+const WIND_DOWN: Duration = Duration::from_secs(5);
 
 impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
@@ -74,9 +80,7 @@ impl Actor {
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
                 }
-                if !self.turn.running && self.prompts.is_empty() {
-                    self.set_status(TaskStatus::Idle);
-                }
+                self.settle_status();
             }
             Err(message) => {
                 self.session = Slot::Stopped;
@@ -87,8 +91,10 @@ impl Actor {
 
     pub(super) fn start_failed(&mut self, message: String) {
         tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
+        let working = self.is_working();
         self.queued.clear();
-        if self.turn.running {
+        self.turn = Turn::default();
+        if working {
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
             });
@@ -96,10 +102,13 @@ impl Actor {
         self.set_status(TaskStatus::Failed { message });
     }
 
+    /// Writes a message to the running `claude`. It counts as owed an
+    /// answer even if the write fails: the exit that follows fails it.
     pub(super) async fn write_message(&mut self, text: &str) {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
+        self.turn.unanswered = self.turn.unanswered.saturating_add(1);
         match session.send_user_message(text).await {
             Ok(()) => self.resume = true,
             // The process is gone; its exit arrives as the end of its
@@ -125,16 +134,22 @@ impl Actor {
         };
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts();
-        if self.turn.running {
+        if self.turn.is_running() {
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
             });
         }
+        self.turn = Turn::default();
         self.set_status(TaskStatus::Failed { message });
     }
 
     /// Stops `claude` because the Task was archived or the daemon stops.
+    /// A turn in progress is interrupted first, and what Claude says until
+    /// it ends is recorded like anything else.
     pub(super) async fn stop_session(&mut self) {
+        if self.turn.is_running() {
+            self.wind_down().await;
+        }
         match mem::replace(&mut self.session, Slot::Stopped) {
             Slot::Running(session) => {
                 if let Err(error) = (*session).stop().await {
@@ -144,10 +159,53 @@ impl Actor {
             // Dropping the receiver ends the session once it starts.
             Slot::Starting(_) | Slot::Stopped => {}
         }
+        let working = self.is_working();
         self.queued.clear();
+        self.turn = Turn::default();
         self.withdraw_prompts();
-        if self.turn.running {
+        if working {
             self.finish_turn(TurnOutcome::Interrupted);
+        }
+        self.settle_status();
+    }
+
+    /// Interrupts the running turn and follows `claude` until the turn
+    /// ends, each step for at most [`WIND_DOWN`].
+    async fn wind_down(&mut self) {
+        let Slot::Running(session) = &mut self.session else {
+            return;
+        };
+        self.turn.interrupting = true;
+        // A `claude` that doesn't take the interrupt won't end the turn
+        // either; it's stopped straight away.
+        match timeout(WIND_DOWN, session.interrupt()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't interrupt claude before stopping it");
+                return;
+            }
+            Err(_) => {
+                tracing::info!(task = %self.task.id(), "claude didn't take the interrupt in time");
+                return;
+            }
+        }
+        let deadline = Instant::now() + WIND_DOWN;
+        loop {
+            let Slot::Running(session) = &mut self.session else {
+                return;
+            };
+            let Ok(Some(event)) = timeout_at(deadline, session.next_event()).await else {
+                return;
+            };
+            // Nobody gets asked about a tool on the way out.
+            if matches!(event, ClaudeEvent::PermissionRequest(_)) {
+                continue;
+            }
+            let ends_turn = matches!(event, ClaudeEvent::Result(_));
+            self.on_event(event).await;
+            if ends_turn {
+                return;
+            }
         }
     }
 }
@@ -165,11 +223,14 @@ async fn start_claude(
     match backend.start(settings, start).await {
         Ok(session) => Ok(session),
         Err(error @ StartError::Exited { .. }) => {
-            tracing::info!(error = %describe(&error), ?fallback, "claude exited while starting; trying the other way");
-            backend
-                .start(settings, fallback)
-                .await
-                .map_err(|error| describe(&error))
+            let first = describe(&error);
+            tracing::info!(error = %first, ?fallback, "claude exited while starting; trying the other way");
+            backend.start(settings, fallback).await.map_err(|error| {
+                format!(
+                    "{first}. Starting it the other way failed too: {}",
+                    describe(&error)
+                )
+            })
         }
         Err(error) => Err(describe(&error)),
     }

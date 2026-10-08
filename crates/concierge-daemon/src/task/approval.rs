@@ -1,15 +1,21 @@
 //! Sorting a tool call into the [`Action`] approval decides on.
 
 use concierge_core::{AccessLevel, Action, ActionKind};
+use serde_json::Value;
 
-/// The action a call of `tool` is, for a Task at `level`.
+/// Programs that delete what they're given for good.
+const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];
+
+/// Words in an MCP tool's name that say it deletes something.
+const DELETING_WORDS: [&str; 5] = ["delete", "destroy", "purge", "erase", "wipe"];
+
+/// The action a call of `kind` is, for a Task at `level`.
 ///
 /// Until phase 6 works out which paths and hosts a lower Access level
 /// allows, only a Task at Full access counts anything as inside its level.
 /// A Task below it would be asked about everything, which errs the safe
 /// way; phase 4 creates none.
-pub(crate) fn action(tool: &str, level: AccessLevel) -> Action {
-    let kind = kind_of(tool);
+pub(crate) fn action(kind: ActionKind, level: AccessLevel) -> Action {
     if level == AccessLevel::FullAccess {
         Action::inside(kind)
     } else {
@@ -17,12 +23,14 @@ pub(crate) fn action(tool: &str, level: AccessLevel) -> Action {
     }
 }
 
-/// What a call of `tool` does, by the tool's name.
+/// What a call of `tool` with `input` does.
 ///
 /// Claude Code's own tools are sorted by what they do. Anything else, an
 /// MCP tool or a tool this list doesn't know yet, counts as an outbound
-/// action, so Ask mode asks about it.
-pub(crate) fn kind_of(tool: &str) -> ActionKind {
+/// action, so Ask mode asks about it. A shell command or an MCP tool that
+/// looks like it deletes something counts as a permanent delete, which
+/// every Approval mode asks about; a false alarm only costs a question.
+pub(crate) fn kind_of(tool: &str, input: &Value) -> ActionKind {
     match tool {
         // Reading files and the web, planning and delegating change nothing
         // by themselves; a subagent's own tool calls are asked about
@@ -30,43 +38,150 @@ pub(crate) fn kind_of(tool: &str) -> ActionKind {
         "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" | "WebFetch" | "WebSearch"
         | "TodoWrite" | "Task" | "Agent" | "ExitPlanMode" => ActionKind::Read,
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::Write,
-        "Bash" | "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
+        "Bash" => {
+            let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+            if deletes(command) {
+                ActionKind::PermanentDelete
+            } else {
+                ActionKind::ShellCommand
+            }
+        }
+        "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
+        mcp if mcp.starts_with("mcp__") && sounds_deleting(mcp) => ActionKind::PermanentDelete,
         _ => ActionKind::OutboundAction,
     }
+}
+
+/// Whether a shell command looks like it deletes files: it runs a deleting
+/// program anywhere, `find` with `-delete`, or `git clean`.
+fn deletes(command: &str) -> bool {
+    let words: Vec<&str> = command
+        .split(|character: char| character.is_whitespace() || ";|&()<>`".contains(character))
+        .map(|word| word.trim_matches(|character| character == '"' || character == '\''))
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.iter().any(|word| DELETERS.contains(&program(word))) {
+        return true;
+    }
+    if words.iter().any(|word| program(word) == "find") && words.contains(&"-delete") {
+        return true;
+    }
+    words
+        .iter()
+        .skip_while(|word| program(word) != "git")
+        .any(|word| *word == "clean")
+}
+
+/// The program a word names, without its directory.
+fn program(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+fn sounds_deleting(tool: &str) -> bool {
+    let tool = tool.to_lowercase();
+    DELETING_WORDS.iter().any(|word| tool.contains(word))
 }
 
 #[cfg(test)]
 mod tests {
     use concierge_core::{AccessLevel, ActionKind, ApprovalMode};
+    use serde_json::{Value, json};
 
     use super::{action, kind_of};
 
+    fn bash(command: &str) -> ActionKind {
+        kind_of("Bash", &json!({ "command": command }))
+    }
+
     #[test]
     fn claude_codes_tools_are_sorted_by_what_they_do() {
-        assert_eq!(kind_of("Read"), ActionKind::Read);
-        assert_eq!(kind_of("WebFetch"), ActionKind::Read);
-        assert_eq!(kind_of("Edit"), ActionKind::Write);
-        assert_eq!(kind_of("Bash"), ActionKind::ShellCommand);
+        assert_eq!(kind_of("Read", &Value::Null), ActionKind::Read);
+        assert_eq!(kind_of("WebFetch", &Value::Null), ActionKind::Read);
+        assert_eq!(kind_of("Edit", &Value::Null), ActionKind::Write);
+        assert_eq!(bash("ls -la"), ActionKind::ShellCommand);
     }
 
     #[test]
     fn mcp_and_unknown_tools_count_as_outbound_actions() {
-        assert_eq!(kind_of("mcp__gmail__send"), ActionKind::OutboundAction);
-        assert_eq!(kind_of("SomethingNew"), ActionKind::OutboundAction);
+        assert_eq!(
+            kind_of("mcp__gmail__send", &Value::Null),
+            ActionKind::OutboundAction
+        );
+        assert_eq!(
+            kind_of("SomethingNew", &Value::Null),
+            ActionKind::OutboundAction
+        );
+    }
+
+    #[test]
+    fn a_shell_command_that_deletes_is_a_permanent_delete() {
+        for command in [
+            "rm -rf /tmp/x",
+            "/bin/rm file",
+            "cd /tmp && rm x",
+            "ls; rmdir empty",
+            "echo $(unlink a)",
+            "sudo shred -u secret",
+            "true|xargs srm",
+            "'rm' quoted",
+            "find . -name '*.o' -delete",
+            "git clean -fdx",
+            "git -C repo clean -n",
+            "ls\nwipe disk",
+        ] {
+            assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_shell_command_that_only_mentions_deleting_stays_a_shell_command() {
+        for command in [
+            "echo firm",
+            "grep -r remove src",
+            "find . -name '*.rs'",
+            "git status",
+            "./cleanup.sh",
+        ] {
+            assert_eq!(bash(command), ActionKind::ShellCommand, "{command}");
+        }
+    }
+
+    #[test]
+    fn an_mcp_tool_named_for_deleting_is_a_permanent_delete() {
+        for tool in [
+            "mcp__drive__delete_file",
+            "mcp__db__DestroyTable",
+            "mcp__mail__purge",
+            "mcp__disk__erase",
+            "mcp__notes__wipe_all",
+        ] {
+            assert_eq!(
+                kind_of(tool, &Value::Null),
+                ActionKind::PermanentDelete,
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_mode_still_asks_before_a_permanent_delete() {
+        let delete = action(bash("rm -rf /tmp/x"), AccessLevel::FullAccess);
+
+        assert!(ApprovalMode::Auto.asks_before(delete));
     }
 
     #[test]
     fn at_full_access_ask_asks_before_a_write_and_auto_does_not() {
-        let write = action("Write", AccessLevel::FullAccess);
+        let write = action(ActionKind::Write, AccessLevel::FullAccess);
 
         assert!(ApprovalMode::Ask.asks_before(write));
         assert!(!ApprovalMode::Auto.asks_before(write));
-        assert!(!ApprovalMode::Ask.asks_before(action("Read", AccessLevel::FullAccess)));
+        assert!(!ApprovalMode::Ask.asks_before(action(ActionKind::Read, AccessLevel::FullAccess)));
     }
 
     #[test]
     fn below_full_access_everything_asks_until_the_sandbox_lands() {
-        let read = action("Read", AccessLevel::HomeAccess);
+        let read = action(ActionKind::Read, AccessLevel::HomeAccess);
 
         assert!(ApprovalMode::Auto.asks_before(read));
     }

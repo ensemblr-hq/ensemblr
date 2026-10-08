@@ -5,8 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_core::TaskId;
-use concierge_protocol::{Request, RequestId, TaskInfo, TaskState, Update};
-use tokio::runtime::Handle;
+use concierge_protocol::{RequestId, TaskInfo, TaskState, Update};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -18,18 +17,19 @@ use crate::error::ClientError;
 const RETRY_START: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(2);
 
-/// A subscription on an open connection.
+/// A subscription on an open connection. Dropping it ends the
+/// subscription.
 pub(crate) struct Live {
     connection: Arc<Connection>,
     id: RequestId,
-    updates: mpsc::UnboundedReceiver<Update>,
+    updates: mpsc::Receiver<Update>,
 }
 
 impl Live {
     pub(crate) const fn new(
         connection: Arc<Connection>,
         id: RequestId,
-        updates: mpsc::UnboundedReceiver<Update>,
+        updates: mpsc::Receiver<Update>,
     ) -> Self {
         Self {
             connection,
@@ -37,22 +37,11 @@ impl Live {
             updates,
         }
     }
+}
 
-    /// Tells the daemon to stop sending, without waiting for it.
-    fn end(self) {
-        self.connection.forget(self.id);
-        if self.connection.is_closed() {
-            return;
-        }
-        if let Ok(runtime) = Handle::try_current() {
-            let Self { connection, id, .. } = self;
-            runtime.spawn(async move {
-                // The connection closing ends the subscription anyway.
-                let _ended = connection
-                    .request(Request::Unsubscribe { subscription: id })
-                    .await;
-            });
-        }
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.connection.end(self.id);
     }
 }
 
@@ -61,8 +50,9 @@ impl Live {
 pub enum TaskEvent {
     /// Something changed in the Task.
     Update(Update),
-    /// The connection dropped. The next call to
-    /// [`TaskSubscription::next`] reconnects.
+    /// The connection dropped, or this client fell too far behind the
+    /// updates. The next call to [`TaskSubscription::next`] subscribes
+    /// again.
     Disconnected,
     /// The subscription is back after a dropped connection, starting from
     /// this state. Updates may have been missed, so read the history again
@@ -144,21 +134,14 @@ impl TaskSubscription {
     }
 }
 
-impl Drop for TaskSubscription {
-    fn drop(&mut self) {
-        if let Some(live) = self.live.take() {
-            live.end();
-        }
-    }
-}
-
 /// What a [`TaskListSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskListEvent {
     /// A Task was created or changed.
     Changed(TaskInfo),
-    /// The connection dropped. The next call to
-    /// [`TaskListSubscription::next`] reconnects.
+    /// The connection dropped, or this client fell too far behind the
+    /// updates. The next call to [`TaskListSubscription::next`] subscribes
+    /// again.
     Disconnected,
     /// The subscription is back after a dropped connection, starting from
     /// this list.
@@ -226,14 +209,6 @@ impl TaskListSubscription {
                 }
                 Err(error) => return Err(error),
             }
-        }
-    }
-}
-
-impl Drop for TaskListSubscription {
-    fn drop(&mut self) {
-        if let Some(live) = self.live.take() {
-            live.end();
         }
     }
 }

@@ -3,12 +3,11 @@
 use concierge_claude::{PermissionDecision, Session, SessionError};
 use concierge_core::ApprovalMode;
 use concierge_protocol::{
-    Failure, FailureKind, PermissionAnswer, RequestId, Resolution, TaskStatus, TurnOutcome,
+    Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome,
 };
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
 
-use super::{Actor, Slot, describe};
-use crate::connection::ConnectionId;
+use super::{Actor, Slot, Turn, describe};
 use crate::task::{approval, record};
 
 /// What Claude is told when a client refuses a tool without saying why.
@@ -45,33 +44,27 @@ impl Actor {
         }
         self.record(events).await?;
 
-        self.turn.running = true;
-        if self.prompts.is_empty() {
-            self.set_status(TaskStatus::Working);
+        // A `claude` that ended and nothing noticed yet fails the turn it
+        // was on now, before this message starts the next one.
+        if let Slot::Running(session) = &mut self.session
+            && session.has_exited()
+        {
+            self.exited().await;
         }
-        let running = match &mut self.session {
-            Slot::Running(session) => !session.has_exited(),
-            Slot::Starting(_) | Slot::Stopped => false,
-        };
-        if running {
+        if matches!(self.session, Slot::Running(_)) {
             self.write_message(&text).await;
         } else {
-            if matches!(self.session, Slot::Running(_)) {
-                // It ended and nothing has noticed yet.
-                self.exited().await;
-                self.turn.running = true;
-                self.set_status(TaskStatus::Working);
-            }
             self.queued.push(text);
-            if matches!(self.session, Slot::Stopped) {
-                self.start_session();
-            }
+        }
+        self.settle_status();
+        if matches!(self.session, Slot::Stopped) {
+            self.start_session();
         }
         Ok(())
     }
 
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {
-        if !self.turn.running {
+        if !self.is_working() {
             return Ok(());
         }
         match &mut self.session {
@@ -85,12 +78,13 @@ impl Actor {
                     ));
                 }
             }
-            Slot::Starting(_) => {
+            Slot::Starting(_) | Slot::Stopped => {
                 // Nothing reached Claude yet; drop what was waiting for it.
                 self.queued.clear();
+                self.turn = Turn::default();
                 self.finish_turn(TurnOutcome::Interrupted);
+                self.settle_status();
             }
-            Slot::Stopped => self.finish_turn(TurnOutcome::Interrupted),
         }
         Ok(())
     }
@@ -158,7 +152,7 @@ impl Actor {
         let allowed: Vec<String> = self
             .prompts
             .iter()
-            .filter(|waiting| !mode.asks_before(approval::action(&waiting.prompt.tool, level)))
+            .filter(|waiting| !mode.asks_before(approval::action(waiting.kind, level)))
             .map(|waiting| waiting.prompt.request.clone())
             .collect();
         for request in allowed {
@@ -170,33 +164,33 @@ impl Actor {
     }
 
     pub(super) async fn archive(&mut self) -> Result<(), Failure> {
-        if self.archived {
-            return Ok(());
+        if self.mark_archived(true).await? {
+            // What Claude says while it stops lands after the archive.
+            self.stop_session().await;
+            self.set_status(TaskStatus::Idle);
         }
-        self.stop_session().await;
-        let task = self.task.id();
-        self.record(vec![TaskEvent::Archived { task }.into()])
-            .await?;
-        self.archived = true;
-        self.status = TaskStatus::Idle;
-        self.changed();
         Ok(())
     }
 
     pub(super) async fn unarchive(&mut self) -> Result<(), Failure> {
-        if !self.archived {
-            return Ok(());
-        }
-        let task = self.task.id();
-        self.record(vec![TaskEvent::Unarchived { task }.into()])
-            .await?;
-        self.archived = false;
-        self.changed();
-        Ok(())
+        self.mark_archived(false).await.map(drop)
     }
 
-    pub(super) fn unsubscribe(&mut self, connection: ConnectionId, subscription: RequestId) {
-        self.subscribers
-            .retain(|subscriber| !subscriber.is(connection, subscription));
+    /// Records that the Task is `archived` now. Returns whether that's a
+    /// change.
+    async fn mark_archived(&mut self, archived: bool) -> Result<bool, Failure> {
+        if self.archived == archived {
+            return Ok(false);
+        }
+        let task = self.task.id();
+        let event = if archived {
+            TaskEvent::Archived { task }
+        } else {
+            TaskEvent::Unarchived { task }
+        };
+        self.record(vec![event.into()]).await?;
+        self.archived = archived;
+        self.changed();
+        Ok(true)
     }
 }

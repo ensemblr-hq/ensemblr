@@ -12,7 +12,9 @@ use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// The largest frame either side accepts: 16 MiB. A page of history is the
-/// largest message there is, and it stays far below this.
+/// largest message there is. The daemon ends a page early at about 8 MiB of
+/// encoded entries and caps each entry's text, tool input and tool output
+/// at 1 MiB, so a page stays under this.
 pub const MAX_FRAME: u32 = 16 * 1024 * 1024;
 
 /// Why a frame couldn't be read or written.

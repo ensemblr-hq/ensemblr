@@ -113,8 +113,9 @@ periphery: xcodeproj
 # --- Daemon and CLI ---------------------------------------------------------
 
 # Talk to the running daemon: `just concierge chat "hello"`.
+[positional-arguments]
 concierge *args:
-    cargo run --quiet -p concierge-cli -- {{ args }}
+    cargo run --quiet -p concierge-cli -- "$@"
 
 # Runs this checkout's debug build; `just daemon-logs` follows it.
 # Build the daemon and (re)start it as a systemd user unit.

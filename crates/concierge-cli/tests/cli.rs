@@ -1,0 +1,216 @@
+//! The `concierge` binary against an in-process daemon running the fake
+//! `claude` from phase 2 (`crates/concierge-claude/tests/support/fake-claude`).
+//! Its stdin is never a terminal here, so it never asks anything.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Output, Stdio};
+use std::time::Duration;
+
+use concierge_claude::Cli;
+use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
+use concierge_core::{ApprovalMode, TaskId};
+use concierge_daemon::{Config, Daemon};
+use tempfile::TempDir;
+use tokio::process::Command;
+use tokio::time::timeout;
+
+const FAKE_CLAUDE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../concierge-claude/tests/support/fake-claude"
+);
+
+/// Long enough for a slow machine, short enough that a hang fails the test.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Every session starts with the `initialize` handshake.
+const HANDSHAKE: &str = r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#;
+
+/// Reads the user's message, then streams "Hello" in two pieces and ends
+/// the turn.
+const REPLY: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","content":[]}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Hello"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
+"#;
+
+/// Reads the user's message and starts answering, then never finishes.
+const STALLS: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","content":[]}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Thinking"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+"#;
+
+/// A daemon on a temporary socket whose `claude` plays one scenario.
+struct Harness {
+    directory: TempDir,
+    daemon: Option<Daemon>,
+}
+
+impl Harness {
+    fn start(scenario: &str) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = |name: &str| directory.path().join(name).display().to_string();
+        fs::write(path("scenario"), scenario).unwrap();
+        fs::create_dir(path("home")).unwrap();
+        let mut wrapper = String::from("#!/bin/sh\n");
+        for (name, value) in [
+            ("FAKE_CLAUDE_SCENARIO", path("scenario")),
+            ("FAKE_CLAUDE_ARGS", path("arguments")),
+            ("FAKE_CLAUDE_STDIN", path("stdin")),
+        ] {
+            writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+        }
+        writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
+        fs::write(path("claude"), wrapper).unwrap();
+        fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut harness = Self {
+            directory,
+            daemon: None,
+        };
+        let config = Config::new(
+            harness.socket(),
+            harness.directory.path().join("concierge.db"),
+            harness.directory.path().join("home"),
+            Some(Cli::at(harness.directory.path().join("claude"))),
+        );
+        harness.daemon = Some(Daemon::start(config).unwrap());
+        harness
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.directory
+            .path()
+            .join("run")
+            .join("concierge")
+            .join("daemon.sock")
+    }
+
+    async fn client(&self) -> Client {
+        Client::connect(self.socket(), "concierge-cli tests")
+            .await
+            .unwrap()
+    }
+
+    /// Runs `concierge` with `arguments` against this daemon, stdin closed.
+    async fn concierge(&self, arguments: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_concierge"));
+        command
+            .arg("--socket")
+            .arg(self.socket())
+            .args(arguments)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+    }
+
+    /// The user messages every `claude` has read.
+    fn user_messages_sent(&self) -> usize {
+        fs::read_to_string(self.directory.path().join("stdin"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.contains(r#""type":"user""#))
+            .count()
+    }
+
+    async fn stop(mut self) {
+        let daemon = self.daemon.take().unwrap();
+        timeout(PATIENCE, daemon.shutdown()).await.unwrap();
+    }
+}
+
+/// Starts a Task, sends it `text`, and waits for `stop` to pick out an
+/// update.
+async fn task_with_message(
+    client: &Client,
+    text: &str,
+    stop: impl Fn(&Update) -> bool,
+) -> (TaskId, TaskSubscription) {
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client.send_message(task.id, text).await.unwrap();
+    loop {
+        let event = timeout(PATIENCE, subscription.next())
+            .await
+            .unwrap()
+            .unwrap();
+        if let TaskEvent::Update(update) = event
+            && stop(&update)
+        {
+            return (task.id, subscription);
+        }
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_prints_only_the_answer_on_stdout_and_the_task_on_stderr() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let output = harness.concierge(&["chat", "hello"]).await;
+
+    let stderr = text(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(text(&output.stdout), "Hello\n");
+    let task = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Task "))
+        .unwrap_or_else(|| panic!("no Task line in {stderr:?}"));
+    assert!(task.parse::<TaskId>().is_ok(), "{stderr:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_refuses_a_task_that_is_still_working_and_sends_nothing() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{STALLS}"));
+    let client = harness.client().await;
+    let (task, _subscription) = task_with_message(&client, "first", |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+
+    let output = harness
+        .concierge(&["chat", "--task", &task.to_string(), "second"])
+        .await;
+
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr.contains(&format!("concierge attach {task}")),
+        "{stderr:?}"
+    );
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(harness.user_messages_sent(), 1);
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_to_an_idle_task_prints_its_history_and_exits() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let (task, _subscription) = task_with_message(&client, "hello", |update| {
+        matches!(update, Update::TurnFinished { .. })
+    })
+    .await;
+
+    let output = harness.concierge(&["attach", &task.to_string()]).await;
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(text(&output.stdout), "> hello\n\nHello\n");
+    harness.stop().await;
+}

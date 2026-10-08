@@ -62,6 +62,10 @@ enum Command {
 }
 
 /// Talks to one Task's actor. Cheap to clone.
+///
+/// Each command is queued for the actor the moment it's called, so
+/// commands reach it in the order they were made; the [`Pending`] it
+/// returns waits for the answer.
 #[derive(Debug, Clone)]
 pub(crate) struct TaskHandle {
     commands: mpsc::UnboundedSender<Command>,
@@ -69,49 +73,42 @@ pub(crate) struct TaskHandle {
 
 impl TaskHandle {
     /// Sends the user's next message.
-    pub(crate) async fn send(&self, text: String) -> Result<(), Failure> {
-        self.call(|reply| Command::Send { text, reply }).await
+    pub(crate) fn send(&self, text: String) -> Pending<()> {
+        self.enqueue(|reply| Command::Send { text, reply })
     }
 
     /// Stops the turn in progress.
-    pub(crate) async fn interrupt(&self) -> Result<(), Failure> {
-        self.call(|reply| Command::Interrupt { reply }).await
+    pub(crate) fn interrupt(&self) -> Pending<()> {
+        self.enqueue(|reply| Command::Interrupt { reply })
     }
 
     /// Answers a permission request.
-    pub(crate) async fn answer(
-        &self,
-        request: String,
-        answer: PermissionAnswer,
-    ) -> Result<(), Failure> {
-        self.call(|reply| Command::Answer {
+    pub(crate) fn answer(&self, request: String, answer: PermissionAnswer) -> Pending<()> {
+        self.enqueue(|reply| Command::Answer {
             request,
             answer,
             reply,
         })
-        .await
     }
 
     /// Changes the Approval mode.
-    pub(crate) async fn set_approval_mode(&self, mode: ApprovalMode) -> Result<(), Failure> {
-        self.call(|reply| Command::SetApprovalMode { mode, reply })
-            .await
+    pub(crate) fn set_approval_mode(&self, mode: ApprovalMode) -> Pending<()> {
+        self.enqueue(|reply| Command::SetApprovalMode { mode, reply })
     }
 
     /// Archives the Task.
-    pub(crate) async fn archive(&self) -> Result<(), Failure> {
-        self.call(|reply| Command::Archive { reply }).await
+    pub(crate) fn archive(&self) -> Pending<()> {
+        self.enqueue(|reply| Command::Archive { reply })
     }
 
     /// Brings the Task back from the archive.
-    pub(crate) async fn unarchive(&self) -> Result<(), Failure> {
-        self.call(|reply| Command::Unarchive { reply }).await
+    pub(crate) fn unarchive(&self) -> Pending<()> {
+        self.enqueue(|reply| Command::Unarchive { reply })
     }
 
-    /// Adds a subscriber and returns the state it starts from.
-    pub(crate) async fn subscribe(&self, subscriber: Subscriber) -> Result<TaskState, Failure> {
-        self.call(|reply| Command::Subscribe { subscriber, reply })
-            .await
+    /// Adds a subscriber; the answer is the state it starts from.
+    pub(crate) fn subscribe(&self, subscriber: Subscriber) -> Pending<TaskState> {
+        self.enqueue(|reply| Command::Subscribe { subscriber, reply })
     }
 
     /// Removes a subscriber. Removing one that isn't there does nothing.
@@ -133,9 +130,24 @@ impl TaskHandle {
         }
     }
 
-    async fn call<T>(&self, command: impl FnOnce(Reply<T>) -> Command) -> Result<T, Failure> {
+    fn enqueue<T>(&self, command: impl FnOnce(Reply<T>) -> Command) -> Pending<T> {
         let (reply, answer) = oneshot::channel();
-        self.commands.send(command(reply)).map_err(|_| stopped())?;
+        let answer = self.commands.send(command(reply)).is_ok().then_some(answer);
+        Pending { answer }
+    }
+}
+
+/// A command's answer, still to come.
+#[derive(Debug)]
+pub(crate) struct Pending<T> {
+    /// `None` when the actor had already ended.
+    answer: Option<oneshot::Receiver<Result<T, Failure>>>,
+}
+
+impl<T> Pending<T> {
+    /// Waits for the actor's answer.
+    pub(crate) async fn reply(self) -> Result<T, Failure> {
+        let answer = self.answer.ok_or_else(stopped)?;
         answer.await.map_err(|_| stopped())?
     }
 }

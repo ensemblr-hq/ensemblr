@@ -219,7 +219,8 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    /// A [`ClientError`] when the daemon can't be reached or refuses, and
+    /// [`ClientError::Unexpected`] when `last` isn't in the history.
     pub async fn history_until(
         &self,
         task: TaskId,
@@ -244,6 +245,9 @@ impl Client {
                 Some(older) => before = Some(older),
                 None => break,
             }
+        }
+        if !reached {
+            return Err(ClientError::Unexpected);
         }
         entries.reverse();
         Ok(entries)
