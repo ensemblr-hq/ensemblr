@@ -84,8 +84,8 @@ pub(crate) fn now_millis() -> u64 {
         })
 }
 
-/// The Task list as a table: id, status, mode, when it was last active and
-/// its title.
+/// The Task list as a table: id, status, Access level, mode, when it was
+/// last active and its title.
 pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
     if tasks.is_empty() {
         return "No Tasks yet. Start one with `concierge chat \"…\"`.\n".to_owned();
@@ -96,6 +96,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         if task.archived {
             status.push_str(", archived");
         }
+        let access = access_level(task.access);
         let mode = match task.approval_mode {
             ApprovalMode::Ask => "ask",
             ApprovalMode::Auto => "auto",
@@ -108,7 +109,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
-            "{}  {status:<16}  {mode:<4}  {when:>8}  {title}",
+            "{}  {status:<16}  {access:<13}  {mode:<4}  {when:>8}  {title}",
             task.id
         );
     }
@@ -352,7 +353,7 @@ mod tests {
 
         assert_eq!(
             table,
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  auto    3m ago  Tidy the invoices\n"
+            "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  Full access    auto    3m ago  Tidy the invoices\n"
         );
     }
 

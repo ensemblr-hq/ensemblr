@@ -1,5 +1,5 @@
 //! Putting a Task's `claude` in the sandbox of its Access level (ADR 0004,
-//! ADR 0015).
+//! ADR 0016).
 //!
 //! Below Full access, `claude` starts inside an OS sandbox that shows only
 //! what the level reaches, with Claude Code settings that deny the rest,
@@ -12,7 +12,10 @@ use std::path::PathBuf;
 
 use concierge_claude::{SpawnSettings, Wrapper};
 use concierge_core::AccessLevel;
-use concierge_sandbox::{Config, Places, Prepared, Reach, Sandbox, Unavailable};
+use concierge_sandbox::{
+    Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
+};
+use tokio::fs::DirBuilder;
 use uuid::Uuid;
 
 use crate::registry::Shared;
@@ -57,6 +60,20 @@ pub(crate) async fn enter(
             .map_err(|error| format!("Couldn't read the sandbox settings: {error}."))?,
         None => Config::default(),
     };
+    // Claude Code would make it on its first write; the sandbox only shows
+    // it writable if it's already there.
+    let transcripts = claude_projects_entry(&places.home, &places.working_directory);
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&transcripts)
+        .await
+        .map_err(|error| {
+            format!(
+                "Couldn't make {} for Claude Code's transcripts: {error}.",
+                transcripts.display()
+            )
+        })?;
     let reach =
         Reach::new(level, &places, &config).ok_or_else(|| format!("{level} has no sandbox."))?;
     let session = sandboxing

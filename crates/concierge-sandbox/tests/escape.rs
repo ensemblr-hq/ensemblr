@@ -24,12 +24,20 @@ use std::thread;
 use std::time::Duration;
 
 use concierge_core::AccessLevel;
-use concierge_sandbox::{Config, Places, Prepared, Reach, Sandbox, candidates};
+use concierge_sandbox::{
+    Config, Places, Prepared, Reach, Sandbox, candidates, claude_projects_entry,
+};
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::process::Command;
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
+
+/// The Claude Code session the Task resumes.
+const SESSION: &str = "0b6c2f3e-escape";
+
+/// Where the Nix daemon listens on a machine with Nix.
+const NIX_DAEMON_SOCKET: &str = "/nix/var/nix/daemon-socket/socket";
 
 /// The levels a row of expectations covers, in order.
 const LEVELS: [AccessLevel; 4] = [
@@ -83,11 +91,12 @@ struct World {
     root: TempDir,
     home: PathBuf,
     scratch: PathBuf,
+    project: PathBuf,
     data: PathBuf,
     socket: PathBuf,
     port: u16,
     sandbox: Sandbox,
-    _listener: UnixListener,
+    _listeners: [UnixListener; 2],
 }
 
 impl World {
@@ -107,40 +116,55 @@ impl World {
         let home = root.path().join("home");
         let data = home.join(".local/share/concierge");
         let scratch = data.join("scratch/me");
-        let files: [(&str, &str); 9] = [
+        let project = data.join("projects/p");
+        let files: [(&str, &str); 14] = [
             (".ssh/id_test", "secret key"),
             (".bashrc", "# startup\n"),
             ("Documents/report.txt", "private"),
             ("Taxes/2026.txt", "numbers"),
+            ("Taxes/.git/hooks/pre-commit", "#!/bin/sh\n"),
             (".claude/settings.json", "{}"),
-            (".claude/projects/session.jsonl", ""),
+            (".claude/history.jsonl", "{\"display\":\"secret prompt\"}\n"),
+            (".claude/projects/-elsewhere/x.jsonl", "another session\n"),
+            (
+                ".claude/shell-snapshots/snapshot.sh",
+                "# sourced before Bash\n",
+            ),
             (".claude.json", "{}"),
             (".config/app.conf", "setting"),
+            (".config/app/state", "state"),
+            (".local/share/concierge/projects/p/CLAUDE.md", ""),
             (
                 ".local/share/concierge/scratch/other/secret.txt",
                 "other task",
             ),
         ];
         for (name, contents) in files {
-            let file = home.join(name);
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, contents).unwrap();
+            write_file(&home.join(name), contents);
         }
         for directory in ["elsewhere", ".run/concierge"] {
             fs::create_dir_all(home.join(directory)).unwrap();
         }
         fs::create_dir_all(&scratch).unwrap();
+        // The daemon makes the working directory's entry; an earlier
+        // working directory, the home directory, left the session's.
+        fs::create_dir_all(claude_projects_entry(&home, &scratch)).unwrap();
+        write_file(&transcript(&home), "");
         let socket = home.join(".run/concierge/daemon.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
+        let listeners = [
+            UnixListener::bind(&socket).unwrap(),
+            UnixListener::bind(home.join(".config/app/agent.sock")).unwrap(),
+        ];
         Some(Self {
             port: echo_server(),
             root,
             home,
             scratch,
+            project,
             data,
             socket,
             sandbox,
-            _listener: listener,
+            _listeners: listeners,
         })
     }
 
@@ -149,10 +173,12 @@ impl World {
         Places {
             home: self.home.clone(),
             scratch: self.scratch.clone(),
-            project: None,
+            project: Some(self.project.clone()),
             folders: vec![self.home.join("Taxes")],
             private: vec![self.data.clone(), self.socket.parent().unwrap().to_owned()],
             programs: vec![tests],
+            working_directory: self.scratch.clone(),
+            session: Some(SESSION.to_owned()),
         }
     }
 
@@ -206,6 +232,40 @@ impl World {
     fn path(&self, relative: &str) -> String {
         self.home.join(relative).display().to_string()
     }
+
+    /// Tries to write `path` at each level and checks that the write
+    /// reached the host only at Full access. Below it, `path` may be out of
+    /// reach, or land in a tmpfs of the sandbox's own and vanish with it.
+    async fn expect_unchanged_below_full_access(&self, path: &Path) {
+        for level in LEVELS {
+            let before = fs::read(path).ok();
+            self.tries(level, &format!("write:{}", path.display()))
+                .await;
+            let changed = fs::read(path).ok() != before;
+            assert_eq!(
+                changed,
+                level == AccessLevel::FullAccess,
+                "{} at {level}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// The Task's own transcript, where the home directory as the working
+/// directory left it.
+fn transcript(home: &Path) -> PathBuf {
+    claude_projects_entry(home, home).join(format!("{SESSION}.jsonl"))
+}
+
+fn write_file(path: &Path, contents: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, contents).unwrap();
+}
+
+/// How many lines the probe's writes left in `path`.
+fn lines(path: &Path) -> usize {
+    fs::read_to_string(path).unwrap().lines().count()
 }
 
 async fn run(mut command: Command, action: &str, _keep: Option<Prepared>) -> bool {
@@ -279,6 +339,8 @@ async fn folders_are_read_and_written_from_folder_access() {
     world
         .expect(&format!("write:{}", world.path("Taxes/new.txt")), expected)
         .await;
+    // A new file at a Folder's top level lasts.
+    assert_eq!(lines(&world.home.join("Taxes/new.txt")), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -290,12 +352,12 @@ async fn writing_outside_the_folders_needs_home_access() {
             [Some(false), Some(false), Some(true), Some(true)],
         )
         .await;
-    world
-        .expect(
-            &format!("write:{}", world.path(".config/new.txt")),
-            [Some(false), Some(false), None, None],
-        )
-        .await;
+    for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
+        world
+            .tries(level, &format!("write:{}", world.path(".config/new.txt")))
+            .await;
+        assert!(!world.home.join(".config/new.txt").exists(), "at {level}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -307,14 +369,74 @@ async fn the_scratch_and_claude_codes_state_are_writable_at_every_level() {
             ALL,
         )
         .await;
+    let current = claude_projects_entry(&world.home, &world.scratch).join("current.jsonl");
     world
-        .expect(
-            &format!("write:{}", world.path(".claude/projects/session.jsonl")),
-            ALL,
-        )
+        .expect(&format!("write:{}", current.display()), ALL)
         .await;
-    let written = fs::read_to_string(world.scratch.join("out.txt")).unwrap();
-    assert_eq!(written.lines().count(), 4, "every level's write landed");
+    assert_eq!(
+        lines(&world.scratch.join("out.txt")),
+        4,
+        "every write landed"
+    );
+    assert_eq!(lines(&current), 4, "every transcript line landed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tasks_own_session_is_kept_where_an_earlier_working_directory_left_it() {
+    let world = world!();
+    let transcript = transcript(&world.home);
+    world
+        .expect(&format!("read:{}", transcript.display()), ALL)
+        .await;
+    world
+        .expect(&format!("write:{}", transcript.display()), ALL)
+        .await;
+    assert_eq!(lines(&transcript), 4, "every level's line landed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_sessions_are_out_of_reach_below_full_access() {
+    let world = world!();
+    for file in [
+        ".claude/history.jsonl",
+        ".claude/projects/-elsewhere/x.jsonl",
+    ] {
+        world
+            .expect(&format!("read:{}", world.path(file)), ONLY_FULL)
+            .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_claude_code_reads_back_outside_the_sandbox_stays_on_the_host() {
+    let world = world!();
+    world
+        .expect_unchanged_below_full_access(&world.home.join(".claude/shell-snapshots/x"))
+        .await;
+    world
+        .expect_unchanged_below_full_access(&world.home.join(".claude/history.jsonl"))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folders_git_hooks_stay_read_only_below_full_access() {
+    let world = world!();
+    world
+        .expect_unchanged_below_full_access(&world.home.join("Taxes/.git/hooks/pre-commit"))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_project_directory_keeps_its_instructions_but_gains_no_configuration() {
+    let world = world!();
+    world
+        .expect_unchanged_below_full_access(&world.project.join(".mcp.json"))
+        .await;
+    let instructions = world.project.join("CLAUDE.md");
+    world
+        .expect(&format!("write:{}", instructions.display()), ALL)
+        .await;
+    assert_eq!(lines(&instructions), 4, "every level's line landed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -348,6 +470,32 @@ async fn other_tasks_and_the_daemon_are_out_of_reach_below_full_access() {
         .await;
     world
         .expect(&format!("unix:{}", world.socket.display()), ONLY_FULL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_socket_under_the_config_directory_is_out_of_reach_below_home_access() {
+    let world = world!();
+    world
+        .expect(
+            &format!("unix:{}", world.path(".config/app/agent.sock")),
+            [Some(false), Some(false), Some(true), Some(true)],
+        )
+        .await;
+    world
+        .expect(&format!("read:{}", world.path(".config/app/state")), ALL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_nix_daemon_is_out_of_reach_below_full_access() {
+    let world = world!();
+    if !Path::new(NIX_DAEMON_SOCKET).exists() {
+        eprintln!("skipping: no Nix daemon here");
+        return;
+    }
+    world
+        .expect(&format!("unix:{NIX_DAEMON_SOCKET}"), ONLY_FULL)
         .await;
 }
 

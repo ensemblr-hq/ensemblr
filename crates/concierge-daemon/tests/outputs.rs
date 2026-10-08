@@ -86,7 +86,7 @@ async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the
     fs::write(&notes, "Groceries\n").unwrap();
     let client = harness.client().await;
     let task = client
-        .create_task_with(
+        .create_task_at(
             AccessLevel::FullAccess,
             ApprovalMode::Auto,
             None,
@@ -209,7 +209,7 @@ async fn a_subagents_file_tools_make_outputs_without_entering_history() {
     let folder = harness.folder("Notes");
     let client = harness.client().await;
     let task = client
-        .create_task_with(
+        .create_task_at(
             AccessLevel::FullAccess,
             ApprovalMode::Auto,
             None,

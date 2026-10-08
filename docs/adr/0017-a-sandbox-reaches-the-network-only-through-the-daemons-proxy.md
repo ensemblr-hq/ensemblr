@@ -10,6 +10,8 @@ The proxy answers `CONNECT` for HTTPS and absolute-form requests for plain HTTP.
 
 An MCP server's exception in `sandbox.json` can add hosts at every level below Full access. On an allowlist, a name that resolves only to the machine's own addresses (loopback, link-local or unspecified) is refused unless the user listed `localhost` or the address itself, so a wildcard entry can't be pointed at a service on the user's machine. A refused host gets a 403 whose body names the host, the Task's Access level and the setting to change.
 
+Each proxy serves at most 256 connections at once, so a sandbox can't run the daemon out of file descriptors. A connection beyond that gets a 503 and is closed.
+
 ## How Sandboxed limits the web to search and fetch
 
 WebSearch runs on Anthropic's servers, so it works at Sandboxed through the API. WebFetch runs inside `claude`, and at the network the proxy can't tell its requests from those of an MCP server or a hook. Opening the web to Sandboxed would open it to all of them, and a fetch alone can carry data out in its URL. So at Sandboxed the proxy allows only Anthropic's hosts, and WebFetch can't reach other sites. Giving Sandboxed its fetch back needs a fetch the daemon makes itself, outside the sandbox, offered to Claude as a tool. That is follow-up work.
@@ -25,6 +27,8 @@ WebSearch runs on Anthropic's servers, so it works at Sandboxed through the API.
 - Only HTTP and HTTPS leave a sandbox. Git over SSH, other TCP protocols and UDP don't, there's no DNS inside, and a program that ignores the proxy variables reaches nothing. There's no SOCKS proxy yet.
 - The proxy connects directly. A user whose network needs an upstream proxy, set as `HTTPS_PROXY` in their shell, runs Tasks at Full access until the proxy can chain to it.
 - Home access reaches HTTP services on the user's own machine through the proxy, as an open network implies.
+- The proxy decides by the name in `CONNECT` and never sees inside the TLS tunnel. A client can name an allowed host there and then ask for another site behind the same CDN in the TLS handshake or the `Host` header, if the CDN serves both from one front (domain fronting). An allowlist that includes a shared CDN, such as `*.githubusercontent.com`, limits where a sandbox connects, not which sites behind that CDN it talks to.
+- Nix's daemon is another way out: it fetches URLs and runs builds for whoever reaches its socket. ADR 0018 keeps the socket out of every sandbox.
 - Claude Code's telemetry to Datadog is refused below Home access. Claude Code carries on without it.
 - A remote MCP server, such as an `http` server at `mcp.linear.app`, needs its host in an exception below Home access. The notice that names a server that didn't start says where to add it.
 - Every variable of the login shell's environment (ADR 0013) still reaches `claude` in the sandbox, API keys and tokens included. The sandbox sets the proxy variables over the user's own, unsets those that point at things it can't reach (the session bus, the display, the SSH and GPG agents, `XDG_RUNTIME_DIR`), and turns off Claude Code's self-update.

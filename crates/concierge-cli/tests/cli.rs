@@ -17,6 +17,7 @@ use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use concierge_daemon::{Config, Daemon};
+use concierge_sandbox::Sandbox;
 use tempfile::TempDir;
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -88,7 +89,12 @@ impl Harness {
             harness.directory.path(),
             harness.directory.path().join("home"),
             Some(Cli::at(harness.directory.path().join("claude"))),
-        );
+        )
+        // Never run: no test here starts a `claude` below Full access.
+        .with_sandbox(Ok(Sandbox::new(
+            "/nowhere/bwrap".into(),
+            "/nowhere/init".into(),
+        )));
         harness.daemon = Some(Daemon::start(config).unwrap());
         harness
     }
@@ -236,6 +242,13 @@ async fn access_changes_a_tasks_level_and_attach_says_so() {
     let attached = harness.concierge(&["attach", &id]).await;
 
     assert!(changed.status.success(), "{changed:?}");
+    assert_eq!(
+        text(&changed.stderr),
+        format!(
+            "Task {} is at Home access from its next message.\n",
+            &id[..13]
+        )
+    );
     let listed = client.list_tasks(false).await.unwrap();
     assert_eq!(listed[0].access, AccessLevel::HomeAccess);
     assert!(

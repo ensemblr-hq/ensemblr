@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpStream, UnixListener, UnixStream, lookup_host};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
@@ -29,6 +30,12 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// The pause after a failed `accept`, so a descriptor shortage can't spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+/// The most connections one proxy serves at once. Each holds a socket and,
+/// once relayed, an upstream connection of the daemon's; past the cap a
+/// sandbox can't run the daemon out of descriptors.
+const MAX_CONNECTIONS: usize = 256;
+/// How long a client turned away at the cap gets to take its answer.
+const TURN_AWAY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Request headers that describe the client's hop to the proxy, not the
 /// request. `Host` is rebuilt from the URL.
 const DROPPED_HEADERS: [&str; 5] = [
@@ -81,8 +88,8 @@ impl Proxy {
     /// Binds `socket` and starts serving on the current Tokio runtime.
     ///
     /// Requests for hosts `policy` doesn't allow get a 403 whose body ends
-    /// with `refusal`. A file already at `socket` is an error and is left
-    /// alone.
+    /// with `refusal`. A connection beyond the proxy's cap gets a 503. A file
+    /// already at `socket` is an error and is left alone.
     ///
     /// # Errors
     ///
@@ -97,7 +104,16 @@ impl Proxy {
         policy: NetworkPolicy,
         refusal: impl Into<String>,
     ) -> Result<Self, ProxyError> {
-        let socket = socket.into();
+        Self::serve_at_most(socket.into(), policy, refusal.into(), MAX_CONNECTIONS)
+    }
+
+    /// [`Proxy::start`] with `limit` connections at once.
+    fn serve_at_most(
+        socket: PathBuf,
+        policy: NetworkPolicy,
+        refusal: String,
+        limit: usize,
+    ) -> Result<Self, ProxyError> {
         let listener = UnixListener::bind(&socket).map_err(|source| ProxyError::Bind {
             path: socket.clone(),
             source,
@@ -111,11 +127,8 @@ impl Proxy {
                 source,
             });
         }
-        let config = Arc::new(Config {
-            policy,
-            refusal: refusal.into(),
-        });
-        let acceptor = tokio::spawn(accept_loop(listener, config));
+        let config = Arc::new(Config { policy, refusal });
+        let acceptor = tokio::spawn(accept_loop(listener, config, limit));
         Ok(Self { socket, acceptor })
     }
 
@@ -141,16 +154,23 @@ fn remove_socket(socket: &Path) {
     }
 }
 
-/// Accepts connections until aborted. The `JoinSet` owns every connection
-/// task, so aborting this loop drops it and aborts them too.
-async fn accept_loop(listener: UnixListener, config: Arc<Config>) {
+/// Accepts connections until aborted, serving at most `limit` at once. The
+/// `JoinSet` owns every connection task, so aborting this loop drops it and
+/// aborts them too.
+async fn accept_loop(listener: UnixListener, config: Arc<Config>, limit: usize) {
+    let permits = Arc::new(Semaphore::new(limit));
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => {
-                    connections.spawn(serve(stream, Arc::clone(&config)));
-                }
+                Ok((stream, _)) => match Arc::clone(&permits).try_acquire_owned() {
+                    Ok(permit) => {
+                        connections.spawn(serve(stream, Arc::clone(&config), permit));
+                    }
+                    Err(_) => {
+                        connections.spawn(turn_away(stream));
+                    }
+                },
                 Err(error) => {
                     tracing::warn!(%error, "proxy couldn't accept a connection");
                     sleep(ACCEPT_BACKOFF).await;
@@ -161,10 +181,31 @@ async fn accept_loop(listener: UnixListener, config: Arc<Config>) {
     }
 }
 
-async fn serve(mut client: UnixStream, config: Arc<Config>) {
+/// Serves one connection, holding its `permit` until it ends.
+async fn serve(mut client: UnixStream, config: Arc<Config>, permit: OwnedSemaphorePermit) {
     if let Err(error) = handle(&mut client, &config).await {
         tracing::debug!(kind = ?error.kind(), "proxy connection ended with an I/O error");
     }
+    close(&mut client).await;
+    drop(permit);
+}
+
+/// Answers a connection beyond the cap with a 503 and closes it.
+async fn turn_away(mut client: UnixStream) {
+    tracing::debug!("proxy is at its connection cap");
+    let answer = respond(
+        &mut client,
+        503,
+        "Service Unavailable",
+        "Concierge's sandbox has too many connections open. Try again shortly.\n",
+    );
+    if let Ok(Err(error)) = timeout(TURN_AWAY_TIMEOUT, answer).await {
+        tracing::debug!(kind = ?error.kind(), "proxy couldn't turn a client away");
+    }
+    close(&mut client).await;
+}
+
+async fn close(client: &mut UnixStream) {
     if let Err(error) = client.shutdown().await {
         tracing::debug!(kind = ?error.kind(), "proxy couldn't close a client connection");
     }
@@ -726,6 +767,29 @@ mod tests {
         let failing = async { Err(io::Error::other("no such host")) };
         let result = connect_allowed("nope.example.com", failing).await;
         assert!(matches!(result, Err(ConnectError::Io(_))));
+    }
+
+    #[tokio::test]
+    async fn a_connection_beyond_the_cap_gets_a_503() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("proxy.sock");
+        let proxy =
+            Proxy::serve_at_most(socket.clone(), NetworkPolicy::Open, String::new(), 2).unwrap();
+        let mut held = Vec::new();
+        for _ in 0..2 {
+            held.push(UnixStream::connect(&socket).await.unwrap());
+        }
+
+        let mut extra = UnixStream::connect(&socket).await.unwrap();
+        let mut answer = String::new();
+        timeout(Duration::from_secs(5), extra.read_to_string(&mut answer))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
+        assert!(answer.ends_with("Try again shortly.\n"), "{answer}");
+        drop((held, proxy));
     }
 
     #[tokio::test]

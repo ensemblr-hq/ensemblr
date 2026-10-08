@@ -5,12 +5,17 @@
 //! The sandbox here is a stand-in for bubblewrap that writes down its
 //! arguments and runs `claude` unconfined; `concierge-sandbox`'s escape
 //! tests run the real one.
+#![cfg(target_os = "linux")]
 
 mod support;
 
-use concierge_client::{Entry, EntryKind, TaskStatus, Update};
+use std::fs;
+use std::time::Duration;
+
+use concierge_client::{ClientError, Entry, EntryKind, FailureKind, TurnOutcome, Update};
 use concierge_core::{AccessLevel, ApprovalMode};
-use support::{Fake, HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
+use support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use tokio::time::timeout;
 
 /// The `claude` settings file a sandboxed `claude` is pointed at.
 const SETTINGS: &str = "--settings=/run/concierge/session/settings.json";
@@ -45,7 +50,7 @@ async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation
     let harness = sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client
-        .create_task_with(
+        .create_task_at(
             AccessLevel::FolderAccess,
             ApprovalMode::Ask,
             None,
@@ -121,28 +126,73 @@ async fn full_access_runs_claude_without_the_sandbox() {
 async fn a_level_below_full_access_without_a_sandbox_fails_with_what_to_change() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
+
+    let error = client
+        .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(&error, ClientError::Daemon(failure)
+            if failure.kind == FailureKind::SandboxUnavailable
+                && failure.message.contains("Full access still run")),
+        "{error:?}"
+    );
+    assert_eq!(harness.sandbox_arguments(), None);
+}
+
+/// Waits before it answers the `initialize` request, so `claude` is still
+/// starting while the test changes the Task's level.
+const SLOW_START: &str = "sleep 4\n";
+
+/// Whether the process is gone. A killed process that nobody has reaped yet
+/// is a zombie, which counts as gone.
+fn ended(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z'))
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_change_while_claude_starts_stops_that_start_and_leaves_one_claude() {
+    let harness = sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
     let task = client
-        .create_task_with(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
+        .create_task_at(
+            AccessLevel::FolderAccess,
+            ApprovalMode::Ask,
+            None,
+            Vec::new(),
+        )
         .await
         .unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
     client.send_message(task.id, "hello").await.unwrap();
-    let updates = updates_until(&mut subscription, |update| {
-        matches!(
-            update,
-            Update::Status {
-                status: TaskStatus::Failed { .. }
-            }
-        )
+    eventually(|| harness.started().len() == 1).await;
+    let first = harness.started()[0];
+    client
+        .set_access_level(task.id, AccessLevel::HomeAccess)
+        .await
+        .unwrap();
+
+    // Well before the slow start would have finished.
+    timeout(Duration::from_secs(2), eventually(|| ended(first)))
+        .await
+        .expect("the first claude to be stopped with its start");
+    client.send_message(task.id, "and again").await.unwrap();
+    // The first message's turn ended as interrupted with the change.
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::TurnFinished { outcome } if *outcome != TurnOutcome::Interrupted)
     })
     .await;
 
-    assert!(matches!(
-        updates.last(),
-        Some(Update::Status { status: TaskStatus::Failed { message } })
-            if message.contains("sandbox") && message.contains("Full access still run")
-    ));
+    let started = harness.started();
+    assert_eq!(started.len(), 2, "{started:?}");
+    let running: Vec<u32> = started.into_iter().filter(|pid| !ended(*pid)).collect();
+    assert_eq!(running.len(), 1, "{running:?}");
+    assert_eq!(harness.working_directory(), harness.home());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -152,7 +202,7 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_naming_the_ex
     ));
     let client = harness.client().await;
     let task = client
-        .create_task_with(
+        .create_task_at(
             AccessLevel::FolderAccess,
             ApprovalMode::Ask,
             None,

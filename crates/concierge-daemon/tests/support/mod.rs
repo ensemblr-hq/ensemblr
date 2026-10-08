@@ -137,6 +137,14 @@ impl Harness {
                  done\n",
             );
         }
+        // One line per session, its process id: `exec` keeps it. The
+        // probe for the version isn't one.
+        writeln!(
+            wrapper,
+            "case \"$*\" in *--session-id=*|*--resume=*) echo $$ >> '{}' ;; esac",
+            path("starts")
+        )
+        .unwrap();
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
         fs::write(path("claude"), wrapper).unwrap();
         fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
@@ -208,6 +216,15 @@ impl Harness {
     pub(crate) fn arguments(&self) -> Vec<String> {
         let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
         arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// The process id of every `claude` that has started, in order.
+    pub(crate) fn started(&self) -> Vec<u32> {
+        fs::read_to_string(self.directory.path().join("starts"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.parse().unwrap())
+            .collect()
     }
 
     /// The arguments the stand-in for bubblewrap last got, or `None` if it

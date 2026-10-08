@@ -347,6 +347,9 @@ pub enum FailureKind {
     /// The request is malformed or makes no sense, such as an empty
     /// message.
     InvalidRequest,
+    /// The level needs a sandbox this machine can't make. Full access
+    /// still works.
+    SandboxUnavailable,
     /// The daemon can't do that yet.
     Unsupported,
     /// Something went wrong inside the daemon.

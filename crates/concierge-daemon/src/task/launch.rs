@@ -44,13 +44,7 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
         .await
         .map_err(|error| format!("Couldn't make the Task's Scratch: {error}"))?;
     let project_directory = match &project {
-        Some(project) => Some(
-            shared
-                .layout
-                .prepare_project(project)
-                .await
-                .map_err(|error| format!("Couldn't make the Project's directory: {error}"))?,
-        ),
+        Some(project) => Some(prepare_project(shared, project).await?),
         None => None,
     };
     let places = Places {
@@ -92,6 +86,8 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
             shared.sandboxing.socket_directory.clone(),
         ],
         programs: sandbox::programs(shared),
+        working_directory: settings.working_directory.clone(),
+        session: Some(task.claude_session().to_string()),
         scratch,
     };
     let prepared = sandbox::enter(shared, level, reachable, &mut settings).await?;
@@ -99,6 +95,25 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
         settings,
         sandbox: Some(prepared),
     })
+}
+
+/// Makes `project`'s directory and its Instructions file if they aren't
+/// there, and returns the directory. The file is made up front because a
+/// sandbox shows only the Project directory's existing entries writable
+/// (ADR 0018), and Claude may need to write the Instructions.
+async fn prepare_project(shared: &Shared, project: &Project) -> Result<PathBuf, String> {
+    let failed = |error: std::io::Error| format!("Couldn't make the Project's directory: {error}");
+    let directory = shared
+        .layout
+        .prepare_project(project)
+        .await
+        .map_err(failed)?;
+    shared
+        .layout
+        .prepare_instructions(project)
+        .await
+        .map_err(failed)?;
+    Ok(directory)
 }
 
 /// The directories a Task's working directory can be.
@@ -232,6 +247,17 @@ mod tests {
 
         assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
         assert_eq!(built.additional_directories, paths(&["/home/ada/Bank"]));
+    }
+
+    #[test]
+    fn a_sandboxed_task_keeps_its_folders_but_gets_no_directory_for_them() {
+        let task =
+            task_at(AccessLevel::Sandboxed).with_folder(Folder::new("/home/ada/Bank").unwrap());
+
+        let built = settings(&task, None, &places()).unwrap();
+
+        assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
+        assert_eq!(built.additional_directories, Vec::<PathBuf>::new());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Slot, Started, Turn, describe};
+use super::{Actor, Slot, Started, Starting, Turn, describe};
 use crate::task::launch::{self, Launch};
 use crate::task::record;
 
@@ -41,7 +41,7 @@ impl Actor {
             (SessionStart::New(session), SessionStart::Resume(session))
         };
         let (sender, receiver) = oneshot::channel();
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let launch = launch::launch(&shared, &task).await;
             // The store's thread ends with its last handle; a slow start
             // shouldn't hold it up.
@@ -63,7 +63,7 @@ impl Actor {
             let _gone = sender.send(started);
         });
         self.stale = false;
-        self.session = Slot::Starting(receiver);
+        self.session = Slot::Starting(Starting { receiver, task });
     }
 
     pub(super) async fn started(&mut self, started: Result<Started, String>) {
@@ -181,7 +181,7 @@ impl Actor {
                     tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
                 }
             }
-            // Dropping the receiver ends the session once it starts.
+            // Dropping the slot aborts the start.
             Slot::Starting(_) | Slot::Stopped => {}
         }
         let working = self.is_working();

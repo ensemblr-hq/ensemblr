@@ -19,12 +19,14 @@
 //! bridges the proxy into the sandbox's network and then runs `claude`.
 
 mod config;
+mod lists;
 mod network;
 mod places;
 mod proxy;
 mod reach;
 mod rules;
 mod sandbox;
+mod scan;
 mod tree;
 
 #[cfg(target_os = "linux")]
@@ -36,7 +38,7 @@ mod platform;
 
 pub use config::{Config, ConfigError, ServerException};
 pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
-pub use places::Places;
+pub use places::{Places, claude_projects_entry};
 pub use proxy::{Proxy, ProxyError};
 pub use reach::{CLAUDE_HOSTS, FOLDER_ACCESS_HOSTS, Reach};
 pub use sandbox::{PROXY_PORT, Prepared, Sandbox, SandboxError, Unavailable, candidates};

@@ -73,6 +73,18 @@ impl Shared {
             .retain(|subscriber| subscriber.send(Update::TaskChanged { task: task.clone() }));
     }
 
+    /// Whether a Task can run at `level`: below Full access it needs a
+    /// sandbox.
+    pub(crate) fn require_sandbox(&self, level: AccessLevel) -> Result<(), Failure> {
+        match &self.sandboxing.sandbox {
+            Err(unavailable) if level != AccessLevel::FullAccess => Err(Failure::new(
+                FailureKind::SandboxUnavailable,
+                unavailable.to_string(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     fn status(&self, task: TaskId) -> TaskStatus {
         lock(&self.statuses)
             .get(&task)
@@ -137,6 +149,7 @@ impl Registry {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, Failure> {
+        self.shared.require_sandbox(access)?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),

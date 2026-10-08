@@ -95,7 +95,7 @@ enum Command {
         mode: Mode,
     },
     /// Change a Task's Access level. Its claude starts again at the new
-    /// level with the next message, keeping the conversation.
+    /// level with the next message, resuming where it left off.
     Access {
         /// The Task: its id, or the start of it.
         task: TaskRef,
@@ -271,7 +271,14 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
         }
         Command::Access { task, level } => {
             let task = task.resolve(client).await?;
-            client.set_access_level(task, level.into()).await?;
+            let level = AccessLevel::from(level);
+            client.set_access_level(task, level).await?;
+            let id = task.to_string();
+            eprintln!(
+                "Task {} is at {} from its next message.",
+                id.get(..13).unwrap_or(&id),
+                render::access_level(level)
+            );
         }
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
@@ -328,7 +335,7 @@ async fn chat(
             None => None,
         };
         let task = client
-            .create_task_with(new.access, mode, project, new.folders)
+            .create_task_at(new.access, mode, project, new.folders)
             .await?;
         eprintln!("Task {}", task.id);
         task.id

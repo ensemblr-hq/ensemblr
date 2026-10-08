@@ -158,6 +158,12 @@ impl Actor {
         let AccessLevelChange::Restart(restart) = self.task.change_access_level(level) else {
             return Ok(());
         };
+        self.shared.require_sandbox(level)?;
+        // The old `claude` winds down at the old level, so what it says
+        // until it ends is recorded before the change.
+        if !matches!(self.session, Slot::Stopped) {
+            self.stop_session().await;
+        }
         let task = restart.into_task();
         self.record(vec![
             TaskEvent::AccessChanged {
@@ -169,9 +175,6 @@ impl Actor {
         .await?;
         self.task = task;
         self.changed();
-        if !matches!(self.session, Slot::Stopped) {
-            self.stop_session().await;
-        }
         Ok(())
     }
 

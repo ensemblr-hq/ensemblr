@@ -21,6 +21,7 @@ use concierge_core::{ActionKind, Task};
 use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
 use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 use super::outputs::Outputs;
 use super::{Command, TaskHandle};
@@ -78,10 +79,26 @@ enum Slot {
     /// None runs.
     Stopped,
     /// One is starting; its session, or why it couldn't start, arrives here.
-    Starting(oneshot::Receiver<Result<Started, String>>),
+    Starting(Starting),
     /// One runs. Boxed: a session is large and a Task spends most of its
     /// life without one.
     Running(Box<CliSession>),
+}
+
+/// A `claude` that is starting in the background.
+#[derive(Debug)]
+struct Starting {
+    receiver: oneshot::Receiver<Result<Started, String>>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Starting {
+    /// A start nobody waits for any more ends here, so it can't leave a
+    /// second `claude` on the same session. Dropping its future drops the
+    /// session and the sandbox it was preparing.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 /// What the session has to say next.
@@ -244,8 +261,8 @@ impl Actor {
 async fn next_signal(slot: &mut Slot) -> Signal {
     match slot {
         Slot::Stopped => pending().await,
-        Slot::Starting(receiver) => Signal::Started(
-            receiver
+        Slot::Starting(starting) => Signal::Started(
+            (&mut starting.receiver)
                 .await
                 .unwrap_or_else(|_| Err("Claude's start was abandoned.".to_owned())),
         ),

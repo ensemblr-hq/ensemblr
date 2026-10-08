@@ -57,16 +57,21 @@ fn denied(tool: &str, rules: &Rules<bool>) -> Vec<String> {
 /// The rule that denies `tool` on `path`, and everything in it when it's a
 /// directory. `//` starts an absolute path in Claude Code's rules, which
 /// match like `.gitignore` patterns. A path that isn't Unicode can't be
-/// written into a rule; the OS sandbox still keeps it out.
+/// written into a rule; the OS sandbox still keeps it out. A trailing space
+/// is escaped too, or the pattern would drop it.
 fn pattern(tool: &str, path: &Path, directory: bool) -> Option<String> {
     let text = path.to_str()?;
-    let escaped: String = text
+    let mut escaped: String = text
         .chars()
         .flat_map(|character| {
             let special = matches!(character, '\\' | '*' | '?' | '[' | ']' | '(' | ')');
             special.then_some('\\').into_iter().chain([character])
         })
         .collect();
+    if !directory && escaped.ends_with(' ') {
+        escaped.pop();
+        escaped.push_str("\\ ");
+    }
     let suffix = if directory { "/**" } else { "" };
     Some(format!("{tool}(/{escaped}{suffix})"))
 }
@@ -94,6 +99,18 @@ mod tests {
         assert_eq!(
             pattern("Read", Path::new("/home/ada/a*b [1] (2)?"), false).as_deref(),
             Some(r"Read(//home/ada/a\*b \[1\] \(2\)\?)")
+        );
+    }
+
+    #[test]
+    fn a_trailing_space_is_kept() {
+        assert_eq!(
+            pattern("Read", Path::new("/home/ada/notes "), false).as_deref(),
+            Some(r"Read(//home/ada/notes\ )")
+        );
+        assert_eq!(
+            pattern("Read", Path::new("/home/ada/notes "), true).as_deref(),
+            Some("Read(//home/ada/notes /**)")
         );
     }
 }

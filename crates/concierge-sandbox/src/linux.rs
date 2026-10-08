@@ -4,7 +4,7 @@
 //! namespaces of its own: a mount namespace built from the level's
 //! [`Reach`], an empty network namespace that reaches out only through the
 //! daemon's proxy, and its own process, IPC and host-name namespaces. It
-//! needs unprivileged user namespaces (ADR 0015).
+//! needs unprivileged user namespaces (ADR 0016).
 
 use std::ffi::OsString;
 use std::fs;
@@ -116,6 +116,10 @@ pub(crate) fn arguments(
                 push_path(&mut arguments, "--symlink", &[&target, &path]);
             }
         }
+    }
+    // Over the writable binds they sit in, so those stay whole.
+    for path in reach.protected() {
+        push_path(&mut arguments, "--ro-bind", &[path, path]);
     }
     push_path(&mut arguments, "--ro-bind", &[init, Path::new(INIT)]);
     // Read-only, so nothing inside can touch the settings. Connecting to a

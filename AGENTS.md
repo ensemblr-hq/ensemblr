@@ -28,7 +28,9 @@ once. Don't install tools with Homebrew, rustup or cargo install; add them to
   crates.io; the file says how to bump it.
 - Linux: the shell provides a C toolchain, the native libraries GPUI links
   or dlopens (Wayland, xkbcommon, Vulkan, X11, fontconfig), and bubblewrap,
-  which the sandbox's escape tests run.
+  which the sandbox's escape tests run. They need unprivileged user
+  namespaces; without them they skip, unless `CONCIERGE_REQUIRE_SANDBOX=1`,
+  as in CI.
 - macOS: Swift, `xcodebuild` and the C linker come from Xcode (26 or later;
   tested with 27), never from Nix. The shell sets `DEVELOPER_DIR` to a full
   Xcode and keeps Nix's clang, SDK and `NIX_LDFLAGS` out, so Rust binaries
@@ -46,7 +48,7 @@ matter:
 | `just check` | Every gate. Must pass before work is done. Runs the Swift half only on macOS. |
 | `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
-| `just test` | `cargo nextest` plus doctests. The sandbox's escape tests need unprivileged user namespaces; without them they skip, unless `CONCIERGE_REQUIRE_SANDBOX=1`, as in CI. |
+| `just test` | `cargo nextest` plus doctests. |
 | `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
@@ -82,7 +84,7 @@ Cargo.toml                 virtual workspace: shared package fields, deps, lints
 crates/
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
-  concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0015-0017)
+  concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)
@@ -120,7 +122,7 @@ These come from the ADRs and are easy to break by accident:
 - `concierge-core` stays pure: no I/O, no async runtime, no platform `cfg`.
 - Below Full access, `claude` starts only inside the Task's sandbox, and the
   MCP servers and hooks it starts share it. Never add a path that runs
-  anything unsandboxed below Full access (ADR 0004, 0015-0017).
+  anything unsandboxed below Full access (ADR 0004, 0016-0018).
 - What a level reaches is described once, in `concierge-sandbox`'s `Reach`.
   Both the OS sandbox and Claude Code's deny rules come from it; don't build
   either from a list of its own.

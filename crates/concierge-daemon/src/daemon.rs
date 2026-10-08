@@ -88,13 +88,15 @@ impl Daemon {
                 source,
             })?;
         let listener = socket::listen(&config.socket)?;
+        let socket_directory = config
+            .socket
+            .parent()
+            .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned);
+        sweep_sandbox_sessions(&socket_directory);
         let sandboxing = Sandboxing {
             sandbox: config.sandbox,
             settings: config.sandbox_settings,
-            socket_directory: config
-                .socket
-                .parent()
-                .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned),
+            socket_directory,
         };
         let shared = Shared::new(
             store,
@@ -155,6 +157,35 @@ impl Daemon {
     }
 }
 
+/// Removes the session directories of sandboxes a crashed daemon left in
+/// `socket_directory`: the proxy socket, the settings and the directories.
+/// Only a daemon holding the socket gets here, so none of them is in use.
+/// What can't be removed is logged and left.
+fn sweep_sandbox_sessions(socket_directory: &Path) {
+    let directory = socket_directory.join("sandbox");
+    let entries = match fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return,
+        Err(error) => {
+            tracing::warn!(%error, directory = %directory.display(), "couldn't look for stale sandbox sessions");
+            return;
+        }
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let removed = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => fs::remove_dir_all(&path),
+            _ => fs::remove_file(&path),
+        };
+        match removed {
+            Ok(()) => tracing::info!(path = %path.display(), "removed a stale sandbox session"),
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "couldn't remove a stale sandbox session");
+            }
+        }
+    }
+}
+
 /// Accepts clients until shutdown, then waits for their connections to
 /// close.
 async fn accept(
@@ -192,4 +223,36 @@ async fn accept(
     }
     drop(listener);
     while connections.join_next().await.is_some() {}
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+
+    use super::*;
+
+    #[test]
+    fn stale_sandbox_sessions_are_removed_and_the_rest_stays() {
+        let run = tempfile::tempdir().unwrap();
+        let session = run.path().join("sandbox").join("0123abcd");
+        fs::create_dir_all(session.join("nested")).unwrap();
+        fs::write(session.join("settings.json"), "{}").unwrap();
+        let _proxy = UnixListener::bind(session.join("proxy.sock")).unwrap();
+        fs::write(run.path().join("sandbox").join("stray"), "x").unwrap();
+        fs::write(run.path().join("daemon.sock.lock"), "").unwrap();
+
+        sweep_sandbox_sessions(run.path());
+
+        assert_eq!(fs::read_dir(run.path().join("sandbox")).unwrap().count(), 0);
+        assert!(run.path().join("daemon.sock.lock").exists());
+    }
+
+    #[test]
+    fn sweeping_without_a_sandbox_directory_does_nothing() {
+        let run = tempfile::tempdir().unwrap();
+
+        sweep_sandbox_sessions(run.path());
+
+        assert_eq!(fs::read_dir(run.path()).unwrap().count(), 0);
+    }
 }
