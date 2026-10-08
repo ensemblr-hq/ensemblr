@@ -15,9 +15,6 @@ use serde::{Deserialize, Serialize};
 /// The version of the protocol this crate implements. Any change to a
 /// message after the handshake changes it. The daemon accepts only a client
 /// on the same version; both ship together (ADR 0003).
-///
-/// Version 3 adds search and the Claude check. Version 2 is phase 5's
-/// Projects and Folders, which this version doesn't know about.
 pub const PROTOCOL_VERSION: u32 = 3;
 
 /// How long either side waits for the other's half of the handshake.

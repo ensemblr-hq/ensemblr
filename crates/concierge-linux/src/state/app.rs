@@ -331,6 +331,8 @@ mod tests {
                 .unwrap(),
             title: Some(format!("Task {n}")),
             archived: false,
+            project: None,
+            folders: Vec::new(),
             access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Ask,
             status: TaskStatus::Idle,

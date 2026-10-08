@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{Author, PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, OutputChange};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -386,7 +386,7 @@ fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App) -> AnyEle
             let expanded = this.expanded.contains(&tool.call);
             tool_row(&view, index, tool, expanded, cx)
         }
-        Some(Item::Output { path }) => output_row(index, path, cx),
+        Some(Item::Output { path, change }) => output_row(index, path, *change, cx),
         Some(Item::Notice(text)) => notice_row(text, cx),
         None => match timeline.partial() {
             Some(partial) => v_flex()
@@ -528,8 +528,12 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
     )
 }
 
-fn output_row(index: usize, path: &Path, cx: &App) -> AnyElement {
+fn output_row(index: usize, path: &Path, change: OutputChange, cx: &App) -> AnyElement {
     let opened = path.to_path_buf();
+    let verb = match change {
+        OutputChange::Created => "Created",
+        OutputChange::Changed => "Changed",
+    };
     h_flex()
         .id(("output-row", index))
         .gap_2()
@@ -539,7 +543,7 @@ fn output_row(index: usize, path: &Path, cx: &App) -> AnyElement {
         .hover(|style| style.text_color(cx.theme().foreground))
         .on_click(move |_, _, cx| cx.open_with_system(&opened))
         .child(Icon::new(IconName::File).small().text_color(brand()))
-        .child(format!("Wrote {}", file_name(path)))
+        .child(format!("{verb} {}", file_name(path)))
         .into_any_element()
 }
 

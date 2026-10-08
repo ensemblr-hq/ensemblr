@@ -387,6 +387,8 @@ mod tests {
             id: TASK.parse::<TaskId>().unwrap(),
             title: Some("Notes".to_owned()),
             archived: false,
+            project: None,
+            folders: Vec::new(),
             access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Ask,
             status,

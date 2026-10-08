@@ -2,10 +2,11 @@
 //! clients see.
 
 use std::iter::Peekable;
+use std::path::PathBuf;
 use std::str::Chars;
 
 use concierge_claude::{AssistantMessage, ContentBlock, PermissionRequest, UserMessage};
-use concierge_core::{Name, TaskId};
+use concierge_core::{Folder, Name, TaskId};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionPrompt, TaskInfo,
     TaskStatus,
@@ -280,6 +281,7 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
         },
         TaskActivity::OutputRecorded { output, .. } => EntryKind::Output {
             path: output.path().to_owned(),
+            change: output.change(),
         },
         _ => return None,
     })
@@ -309,12 +311,22 @@ fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
     })
 }
 
+/// The paths of `folders`, as clients see them.
+pub(crate) fn folder_paths(folders: &[Folder]) -> Vec<PathBuf> {
+    folders
+        .iter()
+        .map(|folder| folder.path().to_owned())
+        .collect()
+}
+
 /// A Task from the store, with its live status, as clients see it.
 pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
     TaskInfo {
         id: summary.task.id(),
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
+        project: summary.task.project(),
+        folders: folder_paths(summary.task.own_folders()),
         access: summary.task.access().level(),
         approval_mode: summary.task.approval_mode(),
         status,

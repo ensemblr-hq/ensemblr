@@ -85,7 +85,7 @@ impl Harness {
         };
         let config = Config::new(
             harness.socket(),
-            harness.directory.path().join("concierge.db"),
+            harness.directory.path(),
             harness.directory.path().join("home"),
             Some(Cli::at(harness.directory.path().join("claude"))),
         );
@@ -109,11 +109,18 @@ impl Harness {
 
     /// Runs `concierge` with `arguments` against this daemon, stdin closed.
     async fn concierge(&self, arguments: &[&str]) -> Output {
+        self.concierge_with(&[], arguments).await
+    }
+
+    /// Runs `concierge` with `arguments` and the environment variables in
+    /// `environment` against this daemon, stdin closed.
+    async fn concierge_with(&self, environment: &[(&str, &str)], arguments: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_concierge"));
         command
             .arg("--socket")
             .arg(self.socket())
             .args(arguments)
+            .envs(environment.iter().copied())
             .stdin(Stdio::null())
             .kill_on_drop(true);
         timeout(PATIENCE, command.output()).await.unwrap().unwrap()
@@ -215,5 +222,56 @@ async fn attach_to_an_idle_task_prints_its_history_and_exits() {
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(text(&output.stdout), "> hello\n\nHello\n");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_made_on_the_command_line_takes_tasks_and_opens_its_instructions() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let folder = harness.directory.path().join("Taxes");
+    fs::create_dir(&folder).unwrap();
+    let folder = fs::canonicalize(folder).unwrap();
+    let folder_text = folder.display().to_string();
+
+    let created = harness
+        .concierge(&["project", "create", "Taxes", "--folder", &folder_text])
+        .await;
+    let listed = harness.concierge(&["projects"]).await;
+    let print = harness
+        .concierge(&["project", "instructions", "taxes", "--print"])
+        .await;
+    // The editor gets the file as its last argument.
+    let edited = harness
+        .concierge_with(
+            &[("VISUAL", "sh -c 'printf \"Answer in German.\" > \"$0\"'")],
+            &["project", "instructions", "Taxes"],
+        )
+        .await;
+    let chat = harness
+        .concierge(&["chat", "--project", "Taxes", "--auto", "hello"])
+        .await;
+    let renamed = harness
+        .concierge(&["project", "rename", "Taxes", "Taxes 2026"])
+        .await;
+
+    for output in [&created, &listed, &print, &edited, &chat, &renamed] {
+        assert!(output.status.success(), "{output:?}");
+    }
+    assert!(text(&created.stdout).contains(&format!("  Taxes\n    {folder_text}\n")));
+    assert!(text(&listed.stdout).contains("  Taxes\n"));
+    let instructions = PathBuf::from(text(&print.stdout).trim_end());
+    assert!(instructions.ends_with("CLAUDE.md"), "{instructions:?}");
+    assert_eq!(
+        fs::read_to_string(&instructions).unwrap(),
+        "Answer in German."
+    );
+    assert_eq!(text(&chat.stdout), "Hello\n");
+    assert!(text(&renamed.stdout).contains("  Taxes 2026\n"));
+    let task = text(&chat.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("Task ").map(str::to_owned))
+        .unwrap();
+    let outputs = harness.concierge(&["outputs", &task]).await;
+    assert_eq!(text(&outputs.stdout), "No Outputs yet.\n");
     harness.stop().await;
 }

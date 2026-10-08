@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use concierge_client::{
     Author, Entry, EntryId, EntryKind, PermissionPrompt, TaskState, TurnOutcome, Update,
 };
+use concierge_core::OutputChange;
 
 /// One row of the Task view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub(crate) enum Item {
     Output {
         /// The file.
         path: PathBuf,
+        /// Whether the Task made it or changed one that was there.
+        change: OutputChange,
     },
     /// Something that happened to the Task itself, in a sentence.
     Notice(String),
@@ -140,7 +143,7 @@ impl Timeline {
         self.items
             .iter()
             .filter_map(|item| match item {
-                Item::Output { path } if seen.insert(path) => Some(path),
+                Item::Output { path, .. } if seen.insert(path) => Some(path),
                 _ => None,
             })
             .collect()
@@ -199,7 +202,7 @@ impl Timeline {
                 output,
                 failed,
             } => self.finish_tool(call, output, failed),
-            EntryKind::Output { path } => self.items.push(Item::Output { path }),
+            EntryKind::Output { path, change } => self.items.push(Item::Output { path, change }),
             EntryKind::Created | EntryKind::Renamed { .. } => {}
             EntryKind::ApprovalModeChanged { approval_mode } => {
                 self.notice(format!("Approval mode changed to {approval_mode}."));
@@ -247,7 +250,7 @@ mod tests {
         Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
         TaskStatus, TurnOutcome, Update,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+    use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 
     use super::{Item, Timeline, ToolCall, ToolResult};
 
@@ -281,6 +284,8 @@ mod tests {
                 id: TASK.parse::<TaskId>().unwrap(),
                 title: None,
                 archived: false,
+                project: None,
+                folders: Vec::new(),
                 access: AccessLevel::FullAccess,
                 approval_mode: ApprovalMode::Ask,
                 status: TaskStatus::Idle,
@@ -421,7 +426,13 @@ mod tests {
         let mut timeline = Timeline::default();
         for (sequence, path) in [(1, "a.md"), (2, "b.md"), (3, "a.md")] {
             timeline.apply(Update::Entry {
-                entry: entry(sequence, EntryKind::Output { path: path.into() }),
+                entry: entry(
+                    sequence,
+                    EntryKind::Output {
+                        path: path.into(),
+                        change: OutputChange::Created,
+                    },
+                ),
             });
         }
 

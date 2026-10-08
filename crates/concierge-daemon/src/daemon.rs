@@ -1,7 +1,7 @@
 //! Starting and stopping the daemon.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -16,6 +16,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::config::Config;
 use crate::connection::{self, ConnectionId};
+use crate::layout::Layout;
 use crate::registry::{Registry, Shared};
 use crate::socket::{self, SocketError};
 use crate::store::StoreHandle;
@@ -26,6 +27,15 @@ const STORE_GRACE: Duration = Duration::from_secs(10);
 /// Why the daemon couldn't start.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
+    /// The data directory can't be used.
+    #[error("couldn't use the data directory {}", path.display())]
+    Data {
+        /// The directory.
+        path: PathBuf,
+        /// What went wrong.
+        #[source]
+        source: io::Error,
+    },
     /// The socket couldn't be set up.
     #[error(transparent)]
     Socket(#[from] SocketError),
@@ -58,20 +68,29 @@ impl Daemon {
     ///
     /// # Errors
     ///
+    /// [`StartError::Data`] when the data directory isn't there,
     /// [`StartError::Store`] when the database can't be opened, and
     /// [`StartError::Socket`] when the socket can't be set up, for example
     /// because another daemon already runs on it.
     pub fn start(config: Config) -> Result<Self, StartError> {
+        // Resolved once, so every path under it is the one `claude` sees as
+        // its working directory and the one the Scratch scan reports.
+        let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
+            path: config.data.clone(),
+            source,
+        })?;
+        let layout = Layout::new(data, config.home);
+        let database = layout.database();
         let (store, store_thread) =
-            StoreHandle::open(&config.database).map_err(|source| StartError::Store {
-                path: config.database.clone(),
+            StoreHandle::open(&database).map_err(|source| StartError::Store {
+                path: database.clone(),
                 source,
             })?;
         let listener = socket::listen(&config.socket)?;
         let shared = Shared::new(
             store,
             config.cli.map(CliBackend::new),
-            config.home,
+            layout,
             config.notifier,
         );
         let registry = Arc::new(Registry::new(shared));

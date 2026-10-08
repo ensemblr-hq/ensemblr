@@ -500,9 +500,11 @@ async fn a_client_on_another_protocol_version_is_told_so_and_let_go() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_daemon_on_the_same_socket_refuses_to_start() {
     let harness = Harness::start(HANDSHAKE);
+    let other = harness.directory.path().join("other");
+    std::fs::create_dir(&other).unwrap();
     let config = Config::new(
         harness.socket(),
-        harness.directory.path().join("other.db"),
+        other,
         harness.directory.path().join("home"),
         None,
     );
@@ -522,7 +524,7 @@ async fn without_claude_a_message_fails_the_task_with_what_is_missing() {
     let socket = directory.path().join("concierge").join("daemon.sock");
     let config = Config::new(
         &socket,
-        directory.path().join("concierge.db"),
+        directory.path(),
         directory.path().join("home"),
         None,
     );
@@ -927,7 +929,7 @@ async fn checking_claude_without_one_reports_it_missing() {
     let socket = directory.path().join("concierge").join("daemon.sock");
     let config = Config::new(
         &socket,
-        directory.path().join("concierge.db"),
+        directory.path(),
         directory.path().join("home"),
         None,
     );

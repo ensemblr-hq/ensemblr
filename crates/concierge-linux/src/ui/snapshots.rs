@@ -11,7 +11,7 @@ use concierge_client::{
     Author, ClientError, Entry, EntryId, EntryKind, PermissionPrompt, TaskInfo, TaskListEvent,
     TaskState, TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -44,6 +44,8 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         id: task_id(n),
         title: Some(title.to_owned()),
         archived: false,
+        project: None,
+        folders: Vec::new(),
         access: AccessLevel::FullAccess,
         approval_mode: ApprovalMode::Ask,
         status,
@@ -131,6 +133,7 @@ fn history() -> Vec<Entry> {
             7,
             EntryKind::Output {
                 path: "/home/me/Documents/Invoices/2026-03/totals.csv".into(),
+                change: OutputChange::Created,
             },
         ),
         tool(

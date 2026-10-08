@@ -21,6 +21,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::folder;
 use crate::registry::Registry;
 use crate::task::{Pending, TaskHandle};
 
@@ -287,7 +288,6 @@ impl Client {
     /// Does what has to happen in arrival order: queues the request with
     /// its Task, or registers the subscription. Returns the rest.
     async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
-        let registry = Arc::clone(&self.registry);
         match request {
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),
@@ -295,42 +295,28 @@ impl Client {
                 self.unsubscribe(subscription)?;
                 Ok(Box::pin(ready(Ok(Response::Done))))
             }
-            Request::ListTasks { archived } => Ok(Box::pin(async move {
-                Ok(Response::Tasks {
-                    tasks: registry.list(archived).await?,
-                })
-            })),
-            Request::CreateTask { approval_mode } => Ok(Box::pin(async move {
-                Ok(Response::Task {
-                    task: registry.create(approval_mode).await?,
-                })
-            })),
-            Request::History {
-                task,
-                before,
-                limit,
-            } => Ok(Box::pin(async move {
-                Ok(Response::History {
-                    page: registry.history(task, before, limit).await?,
-                })
-            })),
-            Request::Search { query, limit } => Ok(Box::pin(async move {
-                Ok(Response::SearchResults {
-                    hits: registry.search(query, limit).await?,
-                })
-            })),
-            Request::CheckClaude => Ok(Box::pin(async move {
-                Ok(Response::Claude {
-                    status: registry.check_claude().await,
-                })
-            })),
-            command => {
-                let pending = act(&registry, command).await?;
+            command @ (Request::SendMessage { .. }
+            | Request::Interrupt { .. }
+            | Request::AnswerPermission { .. }
+            | Request::SetApprovalMode { .. }
+            | Request::Archive { .. }
+            | Request::Unarchive { .. }
+            | Request::AttachFolder { .. }
+            | Request::DetachFolder { .. }) => {
+                let pending = act(&self.registry, command).await?;
                 Ok(Box::pin(async move {
                     pending.reply().await?;
                     Ok(Response::Done)
                 }))
             }
+            // A Project's Tasks hear that its Folders changed before any later
+            // request on this connection reaches them.
+            change
+            @ (Request::AttachProjectFolder { .. } | Request::DetachProjectFolder { .. }) => {
+                let answered = answer_project(&self.registry, change).await;
+                Ok(Box::pin(ready(answered)))
+            }
+            query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
     }
 
@@ -419,6 +405,66 @@ fn check_new(subscriptions: &HashMap<RequestId, Watched>, id: RequestId) -> Resu
     Ok(())
 }
 
+/// Answers a request the registry handles by itself, in no particular
+/// order with the requests around it.
+async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::ListTasks { archived } => Response::Tasks {
+            tasks: registry.list(archived).await?,
+        },
+        Request::CreateTask {
+            approval_mode,
+            project,
+            folders,
+        } => Response::Task {
+            task: registry.create(approval_mode, project, folders).await?,
+        },
+        Request::History {
+            task,
+            before,
+            limit,
+        } => Response::History {
+            page: registry.history(task, before, limit).await?,
+        },
+        Request::Outputs { task } => Response::Outputs {
+            outputs: registry.outputs(task).await?,
+        },
+        Request::Search { query, limit } => Response::SearchResults {
+            hits: registry.search(query, limit).await?,
+        },
+        Request::CheckClaude => Response::Claude {
+            status: registry.check_claude().await,
+        },
+        project => return answer_project(&registry, project).await,
+    })
+}
+
+/// Answers a request about Projects.
+async fn answer_project(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    let project = match request {
+        Request::ListProjects => {
+            return Ok(Response::Projects {
+                projects: registry.projects().await?,
+            });
+        }
+        Request::OpenInstructions { project } => {
+            return Ok(Response::Instructions {
+                path: registry.open_instructions(project).await?,
+            });
+        }
+        Request::CreateProject { name, folders } => registry.create_project(name, folders).await?,
+        Request::RenameProject { project, name } => registry.rename_project(project, name).await?,
+        Request::AttachProjectFolder { project, path } => {
+            registry.attach_project_folder(project, &path).await?
+        }
+        Request::DetachProjectFolder { project, path } => {
+            registry.detach_project_folder(project, &path).await?
+        }
+        other => return Err(misrouted(&other)),
+    };
+    Ok(Response::Project { project })
+}
+
 /// Queues a request that tells one Task to do something.
 async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failure> {
     let task = match &request {
@@ -427,7 +473,9 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         | Request::AnswerPermission { task, .. }
         | Request::SetApprovalMode { task, .. }
         | Request::Archive { task }
-        | Request::Unarchive { task } => *task,
+        | Request::Unarchive { task }
+        | Request::AttachFolder { task, .. }
+        | Request::DetachFolder { task, .. } => *task,
         other => return Err(misrouted(other)),
     };
     let handle = registry.task(task).await?;
@@ -440,6 +488,8 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
         Request::Archive { .. } => handle.archive(),
         Request::Unarchive { .. } => handle.unarchive(),
+        Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),
+        Request::DetachFolder { path, .. } => handle.detach_folder(folder::candidates(&path).await),
         other => return Err(misrouted(&other)),
     })
 }

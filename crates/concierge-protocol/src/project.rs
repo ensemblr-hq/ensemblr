@@ -1,0 +1,30 @@
+//! Projects and the files Tasks made, as clients see them.
+
+use std::path::PathBuf;
+
+use concierge_core::{OutputChange, ProjectId};
+use serde::{Deserialize, Serialize};
+
+use crate::wire;
+
+/// A Project as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    /// The Project.
+    #[serde(with = "wire::id")]
+    pub id: ProjectId,
+    /// Its name.
+    pub name: String,
+    /// The Folders every Task in it gets, in the order they were attached.
+    pub folders: Vec<PathBuf>,
+}
+
+/// A file a Task created or changed: one line of its file list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OutputInfo {
+    /// Where the file is.
+    pub path: PathBuf,
+    /// Whether the Task made the file or changed one that was there.
+    #[serde(with = "wire::output_change")]
+    pub change: OutputChange,
+}

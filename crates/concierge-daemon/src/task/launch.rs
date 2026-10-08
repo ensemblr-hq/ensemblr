@@ -1,0 +1,225 @@
+//! What a Task's `claude` starts with: where it runs, which Folders it gets
+//! and what it's told about its Scratch (ADR 0004, ADR 0006, ADR 0014).
+
+use std::path::{Path, PathBuf};
+
+use concierge_claude::{PermissionMode, SpawnSettings};
+use concierge_core::{Project, Task, WorkingDirectory};
+
+use crate::registry::Shared;
+
+/// Reads what the Task needs from the store, makes its Scratch and its
+/// Project's directory if they aren't there, and returns what its `claude`
+/// starts with. The error is a message for the user.
+pub(crate) async fn spawn_settings(shared: &Shared, task: &Task) -> Result<SpawnSettings, String> {
+    let project = match task.project() {
+        Some(id) => Some(
+            shared
+                .store
+                .read(move |reader| reader.project(id))
+                .await
+                .map_err(|error| format!("Couldn't read the Task's Project: {error}"))?
+                .ok_or_else(|| {
+                    format!("This Task belongs to Project {id}, which this Machine doesn't know.")
+                })?,
+        ),
+        None => None,
+    };
+    let scratch = shared
+        .layout
+        .prepare_scratch(task.id())
+        .await
+        .map_err(|error| format!("Couldn't make the Task's Scratch: {error}"))?;
+    let project_directory = match &project {
+        Some(project) => Some(
+            shared
+                .layout
+                .prepare_project(project)
+                .await
+                .map_err(|error| format!("Couldn't make the Project's directory: {error}"))?,
+        ),
+        None => None,
+    };
+    let places = Places {
+        home: shared.layout.home(),
+        scratch: &scratch,
+        project: project_directory.as_deref(),
+    };
+    let settings = settings(task, project.as_ref(), &places)?;
+    for folder in &settings.additional_directories {
+        let present = tokio::fs::metadata(folder)
+            .await
+            .is_ok_and(|metadata| metadata.is_dir());
+        if !present {
+            return Err(format!(
+                "The Folder {} isn't there any more. Put it back, or detach it, then send the \
+                 message again.",
+                folder.display()
+            ));
+        }
+    }
+    Ok(settings)
+}
+
+/// The directories a Task's working directory can be.
+#[derive(Debug, Clone, Copy)]
+struct Places<'a> {
+    home: &'a Path,
+    scratch: &'a Path,
+    /// The Project's directory, for a Task in a Project.
+    project: Option<&'a Path>,
+}
+
+/// What `task`'s `claude` starts with, once its places are known.
+///
+/// - It runs where [`Task::working_directory`] says.
+/// - Every Folder it reaches, its Project's and its own, comes in with
+///   `--add-dir`, and so does its Scratch when it runs somewhere else.
+/// - An appended system prompt names the Scratch, so the files Claude makes
+///   land where the daemon looks for Outputs.
+fn settings(
+    task: &Task,
+    project: Option<&Project>,
+    places: &Places<'_>,
+) -> Result<SpawnSettings, String> {
+    let working_directory = match task.working_directory() {
+        WorkingDirectory::Home => places.home,
+        WorkingDirectory::Scratch => places.scratch,
+        WorkingDirectory::Project(_) => places
+            .project
+            .ok_or("The Task's Project has no directory.")?,
+    };
+    let folders = task.folders(project).map_err(|error| error.to_string())?;
+    let mut additional_directories: Vec<PathBuf> = folders
+        .iter()
+        .map(|folder| folder.path().to_owned())
+        .collect();
+    if working_directory != places.scratch {
+        additional_directories.push(places.scratch.to_owned());
+    }
+    Ok(SpawnSettings {
+        additional_directories,
+        append_system_prompt: Some(scratch_prompt(places.scratch)),
+        // The daemon decides every permission request by the Approval
+        // mode, so `claude` asks about everything the user's own rules
+        // don't settle, whatever mode their settings pick.
+        permission_mode: Some(PermissionMode::Default),
+        ..SpawnSettings::new(working_directory)
+    })
+}
+
+/// What Claude is told about its Scratch.
+fn scratch_prompt(scratch: &Path) -> String {
+    format!(
+        "This task has a private scratch directory for the files you make: {}. Save new files \
+         there unless the user asks for another place, and tell the user where they are.",
+        scratch.display()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use concierge_core::{
+        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Project, ProjectId, Task,
+        TaskId,
+    };
+    use uuid::Uuid;
+
+    use super::{Places, settings};
+
+    fn places() -> Places<'static> {
+        Places {
+            home: Path::new("/home/ada"),
+            scratch: Path::new("/data/scratch/t"),
+            project: None,
+        }
+    }
+
+    fn task_at(level: AccessLevel) -> Task {
+        Task::new(
+            TaskId::from_uuid(Uuid::from_u128(1)),
+            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            Access::new(level),
+            ApprovalMode::Ask,
+        )
+    }
+
+    fn project() -> Project {
+        Project::new(
+            ProjectId::from_uuid(Uuid::from_u128(3)),
+            Name::new("Taxes").unwrap(),
+        )
+        .with_folder(Folder::new("/home/ada/Taxes").unwrap())
+    }
+
+    fn paths(directories: &[&str]) -> Vec<PathBuf> {
+        directories.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn a_chat_runs_where_its_level_says_and_gets_its_scratch_as_a_directory_elsewhere() {
+        let cases = [
+            (AccessLevel::Sandboxed, "/data/scratch/t", &[][..]),
+            (AccessLevel::FolderAccess, "/data/scratch/t", &[]),
+            (AccessLevel::HomeAccess, "/home/ada", &["/data/scratch/t"]),
+            (AccessLevel::FullAccess, "/home/ada", &["/data/scratch/t"]),
+        ];
+        for (level, working_directory, additional) in cases {
+            let built = settings(&task_at(level), None, &places()).unwrap();
+
+            assert_eq!(
+                built.working_directory,
+                Path::new(working_directory),
+                "{level}"
+            );
+            assert_eq!(built.additional_directories, paths(additional), "{level}");
+            let prompt = built.append_system_prompt.unwrap_or_default();
+            assert!(prompt.contains("/data/scratch/t"), "{level}: {prompt}");
+        }
+    }
+
+    #[test]
+    fn a_cowork_task_gets_its_folders_and_never_runs_in_one() {
+        let task =
+            task_at(AccessLevel::FolderAccess).with_folder(Folder::new("/home/ada/Bank").unwrap());
+
+        let built = settings(&task, None, &places()).unwrap();
+
+        assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
+        assert_eq!(built.additional_directories, paths(&["/home/ada/Bank"]));
+    }
+
+    #[test]
+    fn a_task_in_a_project_runs_in_its_directory_with_every_folder_and_its_scratch() {
+        let project = project();
+        let task = task_at(AccessLevel::FullAccess)
+            .in_project(project.id())
+            .with_folder(Folder::new("/home/ada/Bank").unwrap());
+        let places = Places {
+            project: Some(Path::new("/data/projects/p")),
+            ..places()
+        };
+
+        let built = settings(&task, Some(&project), &places).unwrap();
+
+        assert_eq!(built.working_directory, Path::new("/data/projects/p"));
+        assert_eq!(
+            built.additional_directories,
+            paths(&["/home/ada/Taxes", "/home/ada/Bank", "/data/scratch/t"])
+        );
+    }
+
+    #[test]
+    fn a_task_given_someone_elses_project_doesnt_start() {
+        let task =
+            task_at(AccessLevel::FullAccess).in_project(ProjectId::from_uuid(Uuid::from_u128(9)));
+        let places = Places {
+            project: Some(Path::new("/data/projects/p")),
+            ..places()
+        };
+
+        assert!(settings(&task, Some(&project()), &places).is_err());
+    }
+}
