@@ -37,18 +37,23 @@ pub struct UserContent {
     pub extra: Map<String, Value>,
 }
 
-/// One block of a message.
+/// One block of a message. Each known kind keeps the fields this crate
+/// doesn't read in `extra`, such as a thinking block's signature.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContentBlock {
     /// Text.
     Text {
         /// The text.
         text: String,
+        /// Everything else in the block.
+        extra: Map<String, Value>,
     },
     /// Claude's reasoning before it answers.
     Thinking {
         /// The reasoning, as far as the API shows it.
         thinking: String,
+        /// Everything else in the block.
+        extra: Map<String, Value>,
     },
     /// A tool call.
     ToolUse {
@@ -58,6 +63,8 @@ pub enum ContentBlock {
         name: String,
         /// The arguments, whose shape depends on the tool.
         input: Value,
+        /// Everything else in the block.
+        extra: Map<String, Value>,
     },
     /// What a tool call returned.
     ToolResult {
@@ -67,9 +74,22 @@ pub enum ContentBlock {
         content: Value,
         /// Whether the call failed or was refused.
         is_error: bool,
+        /// Everything else in the block.
+        extra: Map<String, Value>,
     },
     /// A block this crate doesn't know, kept as it arrived.
     Other(Value),
+}
+
+impl ContentBlock {
+    /// A text block with nothing else in it.
+    #[must_use]
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Text {
+            text: text.into(),
+            extra: Map::new(),
+        }
+    }
 }
 
 /// The blocks this crate knows, as they're written.
@@ -78,16 +98,22 @@ pub enum ContentBlock {
 enum KnownBlock {
     Text {
         text: String,
+        #[serde(flatten)]
+        extra: Map<String, Value>,
     },
     Thinking {
         #[serde(default)]
         thinking: String,
+        #[serde(flatten)]
+        extra: Map<String, Value>,
     },
     ToolUse {
         id: String,
         name: String,
         #[serde(default)]
         input: Value,
+        #[serde(flatten)]
+        extra: Map<String, Value>,
     },
     ToolResult {
         tool_use_id: String,
@@ -95,23 +121,37 @@ enum KnownBlock {
         content: Value,
         #[serde(default, deserialize_with = "null_as_default")]
         is_error: bool,
+        #[serde(flatten)]
+        extra: Map<String, Value>,
     },
 }
 
 impl From<KnownBlock> for ContentBlock {
     fn from(block: KnownBlock) -> Self {
         match block {
-            KnownBlock::Text { text } => Self::Text { text },
-            KnownBlock::Thinking { thinking } => Self::Thinking { thinking },
-            KnownBlock::ToolUse { id, name, input } => Self::ToolUse { id, name, input },
+            KnownBlock::Text { text, extra } => Self::Text { text, extra },
+            KnownBlock::Thinking { thinking, extra } => Self::Thinking { thinking, extra },
+            KnownBlock::ToolUse {
+                id,
+                name,
+                input,
+                extra,
+            } => Self::ToolUse {
+                id,
+                name,
+                input,
+                extra,
+            },
             KnownBlock::ToolResult {
                 tool_use_id,
                 content,
                 is_error,
+                extra,
             } => Self::ToolResult {
                 tool_use_id,
                 content,
                 is_error,
+                extra,
             },
         }
     }
@@ -139,7 +179,7 @@ fn text_or_blocks<'de, D: Deserializer<'de>>(
     }
 
     Ok(match TextOrBlocks::deserialize(deserializer)? {
-        TextOrBlocks::Text(text) => vec![ContentBlock::Text { text }],
+        TextOrBlocks::Text(text) => vec![ContentBlock::text(text)],
         TextOrBlocks::Blocks(blocks) => blocks,
     })
 }

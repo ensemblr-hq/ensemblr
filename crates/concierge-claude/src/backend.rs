@@ -34,7 +34,7 @@ pub trait Backend: Send + Sync {
 /// Every method takes `&mut self`, so one owner drives a session. Events
 /// keep arriving while a control request waits for its answer, and
 /// [`Session::next_event`] is cancel safe, so the owner can `select!`
-/// between it and its own commands.
+/// between it and its own commands. Dropping a session ends its process.
 pub trait Session: Send + Sized {
     /// The Claude Code session this process holds.
     fn session_id(&self) -> ClaudeSessionId;

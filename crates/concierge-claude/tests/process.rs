@@ -345,13 +345,57 @@ async fn a_control_request_the_session_does_not_support_is_turned_down() {
     ));
     let mut session = fake.start().await;
 
-    // The request isn't an event; the result after it is.
+    // It arrives raw, for the record, and the turn goes on.
+    let Some(Event::Unknown(raw)) = next(&mut session).await else {
+        panic!("the request wasn't handed on");
+    };
+    assert_eq!(raw["request"]["subtype"], "elicitation");
     assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
     session.stop().await.unwrap();
 
     let answer = &fake.stdin()[1];
     assert_eq!(answer["response"]["subtype"], "error");
     assert_eq!(answer["response"]["request_id"], "ask-1");
+}
+
+#[tokio::test]
+async fn a_permission_request_the_session_cannot_read_is_answered_anyway() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}> {{"type":"control_request","request_id":"perm-7","request":{{"subtype":"can_use_tool","input":{{}}}}}}
+<
+"#
+    ));
+    let mut session = fake.start().await;
+
+    assert!(matches!(next(&mut session).await, Some(Event::Unknown(_))));
+    session.stop().await.unwrap();
+
+    let answer = &fake.stdin()[1];
+    assert_eq!(answer["response"]["subtype"], "error");
+    assert_eq!(answer["response"]["request_id"], "perm-7");
+}
+
+#[tokio::test]
+async fn answering_a_permission_request_after_the_process_exits_says_it_exited() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}> {{"type":"control_request","request_id":"perm-3","request":{{"subtype":"can_use_tool","tool_name":"Write","input":{{}}}}}}
+exit 0
+"#
+    ));
+    let mut session = fake.start().await;
+    let Some(Event::PermissionRequest(request)) = next(&mut session).await else {
+        panic!("no permission request");
+    };
+    assert!(next(&mut session).await.is_none());
+
+    let answered = session
+        .answer_permission(&request.id, PermissionDecision::allow())
+        .await;
+
+    assert!(
+        matches!(answered, Err(SessionError::Exited)),
+        "{answered:?}"
+    );
 }
 
 #[tokio::test]

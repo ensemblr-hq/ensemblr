@@ -23,13 +23,16 @@ pub(crate) struct ControlResponse {
     pub(crate) outcome: Result<Value, String>,
 }
 
-/// A control request from Claude Code that the session doesn't support.
+/// A control request from Claude Code that the session can't handle: a
+/// subtype it doesn't support, or a permission request it can't read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ControlRequest {
     /// What to answer it under.
     pub(crate) request_id: String,
     /// What it asks for.
     pub(crate) subtype: String,
+    /// The whole message, as it arrived.
+    pub(crate) raw: Value,
 }
 
 #[derive(Deserialize)]
@@ -64,7 +67,10 @@ struct RawCancel {
 }
 
 /// Sorts a `control_request` from Claude Code. A permission request goes
-/// to whoever drives the session; anything else the session answers itself.
+/// to whoever drives the session. Anything else, including a permission
+/// request this crate can't read, the session turns down itself: Claude
+/// Code waits for an answer to every request, so leaving one unanswered
+/// would stall the turn.
 pub(crate) fn parse_request(value: Value) -> Incoming {
     let Ok(RawRequest {
         request_id,
@@ -77,18 +83,22 @@ pub(crate) fn parse_request(value: Value) -> Incoming {
         .remove("subtype")
         .and_then(|subtype| subtype.as_str().map(str::to_owned))
         .unwrap_or_default();
-    if subtype != "can_use_tool" {
-        return Incoming::ControlRequest(ControlRequest {
-            request_id,
-            subtype,
-        });
+    if subtype == "can_use_tool" {
+        match CanUseTool::deserialize(Value::Object(request)) {
+            Ok(fields) => {
+                let id = PermissionRequestId::new(request_id);
+                return Incoming::Event(Event::PermissionRequest(fields.into_request(id)));
+            }
+            Err(error) => {
+                tracing::warn!(%error, "claude sent a permission request in an unexpected shape");
+            }
+        }
     }
-    match CanUseTool::deserialize(Value::Object(request)) {
-        Ok(fields) => Incoming::Event(Event::PermissionRequest(
-            fields.into_request(PermissionRequestId::new(request_id)),
-        )),
-        Err(_) => unexpected(value),
-    }
+    Incoming::ControlRequest(ControlRequest {
+        request_id,
+        subtype,
+        raw: value,
+    })
 }
 
 /// Reads the answer to one of the session's own control requests.

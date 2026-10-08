@@ -7,8 +7,9 @@
 //! The protocol drifts between CLI releases, so nothing here fails on
 //! something new. A message type this crate doesn't know, or a known one in
 //! a shape it doesn't expect, arrives as [`Event::Unknown`] with its JSON
-//! intact. Fields a known message gains land in its `extra` map, and so do
-//! the many fields the daemon has no use for yet.
+//! intact. Fields a known message gains land in the `extra` map of the
+//! message, block or delta that carries them, and so do the many fields the
+//! daemon has no use for yet.
 
 mod content;
 mod partial;
@@ -47,7 +48,9 @@ pub enum Event {
     /// Claude Code withdrew a permission request it no longer needs answered,
     /// for example because the turn was interrupted.
     PermissionCancelled(PermissionRequestId),
-    /// A message this crate doesn't understand, kept as it arrived.
+    /// A message this crate doesn't understand, kept as it arrived. A
+    /// control request the session turned down for Claude Code arrives
+    /// here too, for the record.
     Unknown(Value),
 }
 
@@ -106,6 +109,9 @@ pub struct McpServer {
     /// `pending` and so on).
     #[serde(default)]
     pub status: String,
+    /// Everything else about it, such as where its definition came from.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 /// A `system` message other than `init`.

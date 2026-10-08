@@ -63,12 +63,25 @@ pub(crate) async fn locate() -> Result<Cli, LocateError> {
         return Err(LocateError::NotFound { searched });
     };
     tracing::debug!(program = %program.display(), "found claude");
-    let path = login_path.or_else(|| {
-        // No login shell PATH: give the processes everything searched, so
-        // the tools next to claude resolve too.
-        env::join_paths(&searched).ok()
-    });
+    // No login shell PATH: give the processes everything searched instead.
+    let path = login_path
+        .or_else(|| env::join_paths(&searched).ok())
+        .map(|path| with_directory_of(&program, path));
     Ok(Cli::with_path(program, path))
+}
+
+/// `path` with the directory `program` is in at the front, unless it's on
+/// it already, so what's installed beside `claude` (an npm install's
+/// `node`, say) resolves for it too.
+fn with_directory_of(program: &Path, path: OsString) -> OsString {
+    let Some(directory) = program.parent() else {
+        return path;
+    };
+    if env::split_paths(&path).any(|entry| entry == directory) {
+        return path;
+    }
+    let entries = std::iter::once(directory.to_owned()).chain(env::split_paths(&path));
+    env::join_paths(entries).unwrap_or(path)
 }
 
 /// The `PATH` the user's login shell sets up, or `None` if it won't say in
@@ -172,7 +185,9 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
-    use super::{between_markers, fallback_directories, find_executable, login_shell_path};
+    use super::{
+        between_markers, fallback_directories, find_executable, login_shell_path, with_directory_of,
+    };
 
     fn write_file(path: &Path, mode: u32) {
         fs::write(path, "#!/bin/sh\n").unwrap();
@@ -199,6 +214,20 @@ mod tests {
         ] {
             assert_eq!(between_markers(stdout), None);
         }
+    }
+
+    #[test]
+    fn claudes_own_directory_goes_on_the_path_its_processes_get() {
+        let program = Path::new("/home/user/.npm-global/bin/claude");
+
+        assert_eq!(
+            with_directory_of(program, "/usr/bin:/bin".into()),
+            "/home/user/.npm-global/bin:/usr/bin:/bin"
+        );
+        assert_eq!(
+            with_directory_of(program, "/usr/bin:/home/user/.npm-global/bin".into()),
+            "/usr/bin:/home/user/.npm-global/bin"
+        );
     }
 
     #[test]

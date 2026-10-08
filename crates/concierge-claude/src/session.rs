@@ -1,16 +1,17 @@
 //! [`CliBackend`]: the [`Backend`] over the user's `claude` CLI.
 
-use std::collections::HashMap;
-use std::future::Future;
+mod pipes;
+
+use std::future::{Future, ready};
 use std::io::{self, ErrorKind};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::ClaudeSessionId;
+use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
@@ -18,12 +19,12 @@ use tokio::time;
 use crate::backend::{Backend, Exit, Session};
 use crate::cli::{Cli, LoginStatus};
 use crate::command;
-use crate::control::{ControlRequest, ControlResponse};
 use crate::error::{SessionError, StartError};
-use crate::event::{self, Event, Incoming};
-use crate::outgoing::{self, AskedPermission, Request};
+use crate::event::Event;
+use crate::outgoing::{self, Request};
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+use pipes::{Pending, lock};
 
 /// How long a new process gets to answer the `initialize` handshake. Its
 /// `SessionStart` hooks run first, and a user can have slow ones.
@@ -34,9 +35,6 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a stopping process gets to exit by itself before it's killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
-
-/// How much of the end of stderr a session keeps for error reports.
-const STDERR_TAIL: usize = 16 * 1024;
 
 /// The [`Backend`] over the user's `claude` CLI: one long-lived process per
 /// session, spoken to in stream-json.
@@ -97,6 +95,9 @@ async fn start_session(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // A group of its own, so stopping a session also stops the MCP
+        // servers, hooks and commands Claude Code started.
+        .process_group(0)
         .kill_on_drop(true);
     let spawn_error = |source| StartError::Spawn {
         program: cli.program().to_owned(),
@@ -129,62 +130,62 @@ async fn start_session(
 
 /// A running `claude` process and the Claude Code session it holds.
 ///
-/// Dropping it kills the process; [`Session::stop`] lets it exit cleanly.
+/// Dropping it kills the process and everything it started;
+/// [`Session::stop`] lets it exit cleanly first.
 #[derive(Debug)]
 pub struct CliSession {
     session_id: ClaudeSessionId,
     child: Child,
-    stdin: Stdin,
+    /// Lines for the stdin writer. `None` once the session closed stdin.
+    stdin: Option<mpsc::UnboundedSender<String>>,
     events: mpsc::UnboundedReceiver<Event>,
     pending: Arc<Mutex<Pending>>,
     stderr: Arc<Mutex<String>>,
+    stdin_writer: JoinHandle<()>,
     stdout_reader: JoinHandle<()>,
     stderr_reader: JoinHandle<()>,
     requests_sent: u64,
-}
-
-/// The process's stdin, shared with the stdout reader so it can turn down
-/// control requests by itself. `None` once the session closed it.
-type Stdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
-
-/// What the session waits on, shared with the stdout reader.
-#[derive(Debug, Default)]
-struct Pending {
-    /// The session's own control requests, by id, until answered.
-    controls: HashMap<String, oneshot::Sender<Result<Value, String>>>,
-    /// Permission requests until the user answers or Claude Code withdraws
-    /// them.
-    permissions: HashMap<PermissionRequestId, AskedPermission>,
-    /// Whether stdout has ended, after which nothing gets answered.
-    closed: bool,
 }
 
 impl CliSession {
     /// Takes over a freshly spawned child, or gives `None` if its pipes
     /// weren't set up.
     fn attach(mut child: Child, session_id: ClaudeSessionId) -> Option<Self> {
-        let stdin = Arc::new(tokio::sync::Mutex::new(Some(child.stdin.take()?)));
+        let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
         let stderr = child.stderr.take()?;
         let pending = Arc::default();
         let tail = Arc::default();
-        let (sender, events) = mpsc::unbounded_channel();
+        let (lines, unwritten) = mpsc::unbounded_channel();
+        let (events, received) = mpsc::unbounded_channel();
         Some(Self {
             session_id,
-            stdout_reader: tokio::spawn(read_stdout(
+            stdin_writer: tokio::spawn(pipes::write_stdin(stdin, unwritten)),
+            // The reader only holds on weakly, so stdin closes when the
+            // session lets go of it.
+            stdout_reader: tokio::spawn(pipes::read_stdout(
                 stdout,
-                sender,
+                events,
                 Arc::clone(&pending),
-                Arc::clone(&stdin),
+                lines.downgrade(),
             )),
-            stderr_reader: tokio::spawn(read_stderr(stderr, Arc::clone(&tail))),
+            stderr_reader: tokio::spawn(pipes::read_stderr(stderr, Arc::clone(&tail))),
             child,
-            stdin,
-            events,
+            stdin: Some(lines),
+            events: received,
             pending,
             stderr: tail,
             requests_sent: 0,
         })
+    }
+
+    /// Queues a line for stdin.
+    fn send(&self, line: String) -> Result<(), SessionError> {
+        if lock(&self.pending).closed {
+            return Err(SessionError::Exited);
+        }
+        let stdin = self.stdin.as_ref().ok_or(SessionError::Exited)?;
+        stdin.send(line).map_err(|_| SessionError::Exited)
     }
 
     /// Sends a control request and waits up to `timeout` for its answer.
@@ -203,8 +204,7 @@ impl CliSession {
             }
             pending.controls.insert(id.clone(), sender);
         }
-        if let Err(error) = write_line(&self.stdin, &outgoing::control_request(&id, request)).await
-        {
+        if let Err(error) = self.send(outgoing::control_request(&id, request)) {
             lock(&self.pending).controls.remove(&id);
             return Err(error);
         }
@@ -219,6 +219,46 @@ impl CliSession {
             }
         }
     }
+
+    fn answer(
+        &self,
+        request: &PermissionRequestId,
+        decision: PermissionDecision,
+    ) -> Result<(), SessionError> {
+        let asked = {
+            let mut pending = lock(&self.pending);
+            if pending.closed {
+                return Err(SessionError::Exited);
+            }
+            pending.permissions.remove(request)
+        };
+        let Some(asked) = asked else {
+            return Err(SessionError::UnknownPermissionRequest(request.clone()));
+        };
+        self.send(outgoing::permission_answer(
+            request.as_str(),
+            decision,
+            &asked,
+        ))
+    }
+
+    /// Kills the process group, or the process alone if that fails.
+    ///
+    /// Only while the child isn't reaped: until then its pid, and with it
+    /// the group's id, can't belong to anything else.
+    fn kill(&mut self) {
+        let Some(pid) = self.child.id() else {
+            return;
+        };
+        let group = i32::try_from(pid)
+            .ok()
+            .filter(|&pid| pid > 1)
+            .and_then(Pid::from_raw);
+        let killed = group.is_some_and(|group| kill_process_group(group, Signal::KILL).is_ok());
+        if !killed && let Err(error) = self.child.start_kill() {
+            tracing::debug!(%error, "couldn't kill claude");
+        }
+    }
 }
 
 impl Session for CliSession {
@@ -230,8 +270,12 @@ impl Session for CliSession {
         self.events.recv().await
     }
 
-    async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
-        write_line(&self.stdin, &outgoing::user_message(text)).await
+    /// Queues the message; the stdin writer sends it.
+    fn send_user_message(
+        &mut self,
+        text: &str,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(self.send(outgoing::user_message(text)))
     }
 
     async fn interrupt(&mut self) -> Result<(), SessionError> {
@@ -246,17 +290,13 @@ impl Session for CliSession {
             .map(drop)
     }
 
-    async fn answer_permission(
+    /// Queues the answer; the stdin writer sends it.
+    fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
-    ) -> Result<(), SessionError> {
-        let asked = lock(&self.pending).permissions.remove(request);
-        let Some(asked) = asked else {
-            return Err(SessionError::UnknownPermissionRequest(request.clone()));
-        };
-        let answer = outgoing::permission_answer(request.as_str(), decision, &asked);
-        write_line(&self.stdin, &answer).await
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        ready(self.answer(request, decision))
     }
 
     fn has_exited(&mut self) -> bool {
@@ -264,24 +304,24 @@ impl Session for CliSession {
     }
 
     async fn stop(mut self) -> Result<Exit, SessionError> {
-        // A print-mode session ends when its stdin does: Claude Code
-        // finishes what it's doing and exits.
-        drop(self.stdin.lock().await.take());
+        // A print-mode session ends when its stdin does: the writer sends
+        // what's queued, closes stdin, and Claude Code finishes and exits.
+        self.stdin = None;
         let status = if let Ok(status) = time::timeout(STOP_GRACE, self.child.wait()).await {
             status.map_err(SessionError::Wait)?
         } else {
-            self.child.kill().await.map_err(SessionError::Wait)?;
+            self.kill();
             self.child.wait().await.map_err(SessionError::Wait)?
         };
-        // stderr ends with the process; let its reader drain it. A child
-        // of claude still holding the pipe doesn't get to block the stop.
+        // stderr ends with the process; let its reader drain it. Something
+        // claude left running that still holds the pipe doesn't get to
+        // block the stop.
         if time::timeout(STOP_GRACE, &mut self.stderr_reader)
             .await
             .is_err()
         {
             self.stderr_reader.abort();
         }
-        self.stdout_reader.abort();
         let stderr = std::mem::take(&mut *lock(&self.stderr));
         Ok(Exit {
             code: status.code(),
@@ -290,142 +330,12 @@ impl Session for CliSession {
     }
 }
 
-/// Reads stdout to the end: answers to the session's control requests go
-/// to whoever waits on them, unsupported control requests get turned down,
-/// and everything else becomes an event.
-async fn read_stdout(
-    stdout: ChildStdout,
-    events: mpsc::UnboundedSender<Event>,
-    pending: Arc<Mutex<Pending>>,
-    stdin: Stdin,
-) {
-    let mut lines = Lines::new(stdout);
-    while let Some(line) = lines.next_line().await {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        match event::parse_line(line) {
-            Ok(Incoming::Event(event)) => {
-                track_permissions(&pending, &event);
-                if events.send(event).is_err() {
-                    // The session is gone, and its process with it.
-                    break;
-                }
-            }
-            Ok(Incoming::ControlResponse(response)) => deliver(&pending, response),
-            Ok(Incoming::ControlRequest(request)) => turn_down(&stdin, request).await,
-            Err(error) => tracing::warn!(%error, "skipping a line from claude"),
-        }
+impl Drop for CliSession {
+    fn drop(&mut self) {
+        // Does nothing after `stop`, which reaped the child.
+        self.kill();
+        self.stdin_writer.abort();
+        self.stdout_reader.abort();
+        self.stderr_reader.abort();
     }
-    let mut pending = lock(&pending);
-    pending.closed = true;
-    // Dropping the senders wakes every waiting control request.
-    pending.controls.clear();
-    pending.permissions.clear();
-}
-
-/// Keeps the inputs of open permission requests, so an answer can repeat
-/// them, and forgets the ones Claude Code withdraws.
-fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
-    match event {
-        Event::PermissionRequest(request) => {
-            let asked = AskedPermission {
-                input: request.input.clone(),
-                tool_use_id: request.tool_use_id.clone(),
-            };
-            lock(pending).permissions.insert(request.id.clone(), asked);
-        }
-        Event::PermissionCancelled(id) => {
-            lock(pending).permissions.remove(id);
-        }
-        _ => {}
-    }
-}
-
-fn deliver(pending: &Mutex<Pending>, response: ControlResponse) {
-    let waiting = lock(pending).controls.remove(&response.request_id);
-    let delivered = waiting.is_some_and(|sender| sender.send(response.outcome).is_ok());
-    if !delivered {
-        // It came after its request timed out, or answers nothing we sent.
-        tracing::debug!(id = %response.request_id, "a control response nobody is waiting for");
-    }
-}
-
-/// Answers a control request Concierge doesn't support with an error, so
-/// Claude Code doesn't wait on it.
-async fn turn_down(stdin: &Stdin, request: ControlRequest) {
-    tracing::warn!(subtype = %request.subtype, "claude sent a control request Concierge doesn't support");
-    let message = format!("Concierge doesn't support {}", request.subtype);
-    let answer = outgoing::error_answer(&request.request_id, &message);
-    if let Err(error) = write_line(stdin, &answer).await {
-        tracing::debug!(%error, "couldn't turn down a control request");
-    }
-}
-
-/// Keeps the end of stderr for error reports and logs every line.
-async fn read_stderr(stderr: ChildStderr, tail: Arc<Mutex<String>>) {
-    let mut lines = Lines::new(stderr);
-    while let Some(line) = lines.next_line().await {
-        tracing::debug!(line = %line.trim_end(), "claude stderr");
-        let mut tail = lock(&tail);
-        tail.push_str(&line);
-        if tail.len() > STDERR_TAIL {
-            let excess = tail.len() - STDERR_TAIL;
-            let cut = (excess..tail.len())
-                .find(|&index| tail.is_char_boundary(index))
-                .unwrap_or(tail.len());
-            tail.drain(..cut);
-        }
-    }
-}
-
-async fn write_line(stdin: &Stdin, line: &str) -> Result<(), SessionError> {
-    let mut stdin = stdin.lock().await;
-    let pipe = stdin.as_mut().ok_or(SessionError::Exited)?;
-    let mut bytes = Vec::with_capacity(line.len() + 1);
-    bytes.extend_from_slice(line.as_bytes());
-    bytes.push(b'\n');
-    let written = async {
-        pipe.write_all(&bytes).await?;
-        pipe.flush().await
-    };
-    written.await.map_err(|error| match error.kind() {
-        ErrorKind::BrokenPipe => SessionError::Exited,
-        _ => SessionError::Write(error),
-    })
-}
-
-/// Lines of a pipe, with invalid UTF-8 replaced instead of ending the
-/// stream. Each line keeps its newline.
-struct Lines<R> {
-    reader: BufReader<R>,
-    buffer: Vec<u8>,
-}
-
-impl<R: AsyncRead + Unpin> Lines<R> {
-    fn new(pipe: R) -> Self {
-        Self {
-            reader: BufReader::new(pipe),
-            buffer: Vec::new(),
-        }
-    }
-
-    /// The next line, or `None` at the end of the stream or on a read
-    /// error.
-    async fn next_line(&mut self) -> Option<String> {
-        self.buffer.clear();
-        match self.reader.read_until(b'\n', &mut self.buffer).await {
-            Ok(0) => None,
-            Ok(_) => Some(String::from_utf8_lossy(&self.buffer).into_owned()),
-            Err(error) => {
-                tracing::warn!(%error, "couldn't read from claude");
-                None
-            }
-        }
-    }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

@@ -117,7 +117,7 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     while written < 10 {
         if let Event::Partial(partial) = next(&mut session).await
             && let StreamEvent::ContentBlockDelta {
-                delta: Delta::Text(_),
+                delta: Delta::Text { .. },
                 ..
             } = partial.event
         {
@@ -147,7 +147,7 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
         match next(&mut resumed).await {
             Event::Assistant(assistant) => {
                 for block in assistant.message.content {
-                    if let ContentBlock::Text { text } = block {
+                    if let ContentBlock::Text { text, .. } = block {
                         answer.push_str(&text);
                     }
                 }

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::{
     AssistantError, ContentBlock, Delta, Event, Incoming, ResultSubtype, StreamEvent, parse_line,
@@ -65,16 +65,16 @@ fn kind(incoming: &Incoming) -> String {
             StreamEvent::ContentBlockDelta { delta, .. } => format!(
                 "partial:delta:{}",
                 match delta {
-                    Delta::Text(_) => "text",
-                    Delta::InputJson(_) => "input_json",
-                    Delta::Thinking(_) => "thinking",
-                    Delta::Signature(_) => "signature",
+                    Delta::Text { .. } => "text",
+                    Delta::InputJson { .. } => "input_json",
+                    Delta::Thinking { .. } => "thinking",
+                    Delta::Signature { .. } => "signature",
                     Delta::Other(_) => "other",
                 }
             ),
             StreamEvent::ContentBlockStop { .. } => "partial:block_stop".to_owned(),
             StreamEvent::MessageDelta { .. } => "partial:message_delta".to_owned(),
-            StreamEvent::MessageStop => "partial:message_stop".to_owned(),
+            StreamEvent::MessageStop { .. } => "partial:message_stop".to_owned(),
             StreamEvent::Other(_) => "partial:other".to_owned(),
         },
         Event::Result(result) => format!("result:{:?}", result.subtype),
@@ -253,7 +253,7 @@ fn an_interrupt_shows_in_the_conversation() {
         .into_iter()
         .filter(|e| {
             matches!(e, Event::User(user) if user.message.content
-                == [ContentBlock::Text { text: "[Request interrupted by user]".to_owned() }])
+                == [ContentBlock::text("[Request interrupted by user]")])
         })
         .count();
 
@@ -287,7 +287,11 @@ fn a_tool_calls_streamed_pieces_add_up_to_its_input() {
         if let Event::Partial(partial) = event {
             match &partial.event {
                 StreamEvent::ContentBlockDelta {
-                    delta: Delta::InputJson(piece),
+                    delta:
+                        Delta::InputJson {
+                            partial_json: piece,
+                            ..
+                        },
                     ..
                 } => streamed.push_str(piece),
                 StreamEvent::ContentBlockStop { .. } if !streamed.is_empty() => break,
@@ -419,12 +423,7 @@ fn unknown_blocks_deltas_and_stream_events_are_kept_whole() {
     };
     assert_eq!(
         assistant.message.content,
-        [
-            ContentBlock::Other(image),
-            ContentBlock::Text {
-                text: "hi".to_owned()
-            }
-        ]
+        [ContentBlock::Other(image), ContentBlock::text("hi")]
     );
 
     let citation = json!({"type": "citations_delta", "citation": {}});
@@ -438,7 +437,8 @@ fn unknown_blocks_deltas_and_stream_events_are_kept_whole() {
         partial.event,
         StreamEvent::ContentBlockDelta {
             index: 0,
-            delta: Delta::Other(citation)
+            delta: Delta::Other(citation),
+            extra: Map::new(),
         }
     );
 
@@ -460,12 +460,7 @@ fn a_user_message_written_as_a_string_reads_as_one_text_block() {
         panic!("not a user message");
     };
 
-    assert_eq!(
-        user.message.content,
-        [ContentBlock::Text {
-            text: "hello".to_owned()
-        }]
-    );
+    assert_eq!(user.message.content, [ContentBlock::text("hello")]);
 }
 
 #[test]
@@ -481,6 +476,7 @@ fn an_unsupported_control_request_goes_to_the_session_to_turn_down() {
     };
     assert_eq!(request.request_id, "r-1");
     assert_eq!(request.subtype, "elicitation");
+    assert_eq!(request.raw, line);
 }
 
 #[test]
@@ -502,4 +498,89 @@ fn a_line_that_is_not_a_json_object_is_an_error() {
     for line in ["not json", "[1, 2]", "42", ""] {
         assert!(parse_line(line).is_err(), "{line:?}");
     }
+}
+
+#[test]
+fn a_permission_request_claude_code_garbled_is_turned_down_not_dropped() {
+    let line = json!({
+        "type": "control_request",
+        "request_id": "perm-9",
+        "request": {"subtype": "can_use_tool", "input": {}},
+    });
+
+    let Incoming::ControlRequest(request) = parse_line(&line.to_string()).unwrap() else {
+        panic!("a permission request without a tool name must still get an answer");
+    };
+    assert_eq!(request.request_id, "perm-9");
+    assert_eq!(request.subtype, "can_use_tool");
+    assert_eq!(request.raw, line);
+}
+
+#[test]
+fn a_permission_request_whose_optional_text_changed_type_still_reads() {
+    let line = json!({
+        "type": "control_request",
+        "request_id": "perm-8",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Write",
+            "input": {},
+            "display_name": {"text": "Write"},
+            "description": "note.txt",
+        },
+    });
+
+    let Incoming::Event(Event::PermissionRequest(request)) = parse_line(&line.to_string()).unwrap()
+    else {
+        panic!("not a permission request");
+    };
+    assert_eq!(request.display_name, None);
+    assert_eq!(request.description.as_deref(), Some("note.txt"));
+}
+
+#[test]
+fn fields_inside_blocks_deltas_and_stream_events_are_kept() {
+    let events = events(SESSION);
+    let thinking_signed = events.iter().any(|e| {
+        matches!(e, Event::Assistant(assistant) if matches!(
+            &assistant.message.content[..],
+            [ContentBlock::Thinking { extra, .. }] if extra.contains_key("signature")
+        ))
+    });
+    let usage_kept = events.iter().any(|e| {
+        matches!(e, Event::Partial(partial) if matches!(
+            &partial.event,
+            StreamEvent::MessageDelta { extra, .. } if extra.contains_key("usage")
+        ))
+    });
+
+    assert!(thinking_signed, "a thinking block lost its signature");
+    assert!(usage_kept, "a message_delta lost its usage");
+
+    let Event::Partial(partial) = parse_event(&json!({
+        "type": "stream_event",
+        "event": {
+            "type": "content_block_delta",
+            "index": 1,
+            "delta": {"type": "thinking_delta", "thinking": "hm", "estimated_tokens": 3},
+            "added_later": true,
+        },
+    })) else {
+        panic!("not a partial message");
+    };
+    let StreamEvent::ContentBlockDelta {
+        delta: Delta::Thinking {
+            thinking,
+            extra: delta_extra,
+        },
+        extra,
+        ..
+    } = partial.event
+    else {
+        panic!("not a thinking delta");
+    };
+    assert_eq!(thinking, "hm");
+    assert_eq!(delta_extra["estimated_tokens"], 3);
+    assert_eq!(extra["added_later"], true);
+    assert!(!delta_extra.contains_key("type"));
 }

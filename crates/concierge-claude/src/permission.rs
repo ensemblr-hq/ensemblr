@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 /// Identifies one permission request within its session. Claude Code picks
@@ -56,23 +56,34 @@ pub struct PermissionRequest {
 
 /// The fields of a `can_use_tool` request as they're written; its id lives
 /// one level up, on the control request.
+///
+/// Only `tool_name` has to be there. The optional strings are read
+/// leniently: one that turns into something else in a later CLI becomes
+/// `None` instead of making the whole request unreadable.
 #[derive(Deserialize)]
 pub(crate) struct CanUseTool {
     tool_name: String,
     #[serde(default)]
     input: Value,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     tool_use_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     display_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     decision_reason: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string_or_none")]
     blocked_path: Option<String>,
     #[serde(flatten)]
     extra: Map<String, Value>,
+}
+
+fn string_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(deserializer)? {
+        Value::String(text) => Some(text),
+        _ => None,
+    })
 }
 
 impl CanUseTool {
