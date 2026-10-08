@@ -1,0 +1,61 @@
+# Phase 6: Access levels and the Linux sandbox
+
+- Linear: [THE-242](https://linear.app/theswisscheese/issue/THE-242)
+- Milestone: M1 Daemon core
+- Depends on: [phase 5](phase-05-projects-folders-scratch.md)
+- ADRs: 0001, 0004, 0006
+- Crates: `concierge-sandbox` (Linux module), `concierge-daemon`
+
+## Goal
+
+Every Task runs at its Access level. Claude Code's permission rules enforce
+it, and so does a bubblewrap sandbox around the whole `claude` process, so the
+lower levels hold even when Claude Code's configuration is loosened.
+
+## Work
+
+- Layer one: generate Claude Code settings for each Access level and pass them
+  with `--settings`. Sandboxed disallows Bash. Every level denies file tools
+  outside its paths.
+- Layer two: a bubblewrap profile for each level below Full access. Every
+  profile can read tooling and config (`/nix/store`, `/usr`, `/etc`,
+  `~/.claude`, `~/.config` and similar) and can write caches, Claude Code's
+  own state, the Scratch and the Project directory. Folder access adds the
+  Task's Folders. Home access adds the home directory except secrets. Below
+  Home access, documents, desktop, downloads, `~/.ssh`, GnuPG and the keyrings
+  stay out of reach.
+- Network: give the sandbox its own empty network namespace and let it reach
+  the outside only through a proxy the daemon owns. Folder access goes
+  through an allowlist, Home access gets open network. Anthropic's
+  `sandbox-runtime`, the code behind Claude Code's own sandbox, already does
+  this with bubblewrap and a proxy bridge, so port its approach before writing
+  our own.
+- Unprivileged user namespaces are blocked on some systems (Ubuntu 24.04
+  restricts them through AppArmor). Detect it, then fall back to Landlock or
+  tell the user what to change. Decide which and record it in a new ADR.
+- MCP servers and hooks run inside the same sandbox. Servers that need a path
+  outside it get an explicit per-server exception in config. Never run an MCP
+  server unsandboxed.
+- `claude` still has to read its own login state. The sandbox exposes it to
+  `claude` without the daemon ever reading it.
+- Changing a Task's Access level stops its `claude`, starts it inside the new
+  sandbox and resumes the same Claude Code session.
+- An escape test suite for each level: read `~/.ssh`, write outside the
+  Folders, reach a host off the allowlist, start a shell at Sandboxed, connect
+  to the daemon socket. It runs in CI.
+
+## Done when
+
+- Every escape test fails at the levels that forbid it and succeeds at the
+  levels that allow it.
+- The user's own MCP servers and hooks start at every level, or show a
+  per-server error that names the exception to add.
+- Raising a Task from Folder access to Home access keeps the conversation.
+
+## Open questions
+
+- Sandboxed limits the web to search and fetch. WebFetch runs inside the
+  `claude` process, so a host allowlist can't tell it apart from an MCP
+  server. How do we enforce this at the network layer?
+- Landlock fallback, or a hard requirement on user namespaces?
+- The default network allowlist for Folder access.

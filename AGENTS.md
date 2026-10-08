@@ -11,6 +11,10 @@ Read before designing anything:
   words it lists under _Avoid_.
 - `docs/adr/`: the decisions already made and why. Don't reopen one silently.
   A new decision, or a change to an old one, gets a new numbered ADR.
+- `docs/plan/`: the implementation phases, one file per phase, each mirrored
+  by an issue in the Linear project Concierge. Linux ships first; macOS work
+  waits for phase 12. Work inside the phase you were given, and update its
+  file and its Linear issue together when the scope changes.
 
 ## Environment
 
@@ -83,6 +87,7 @@ macos/
   Packages/ConciergeKit/   local Swift package; all other Swift code lives here
 nix/                       dev shell and the rust-doctor package
 docs/adr/                  architecture decision records
+docs/plan/                 implementation phases, mirrored in Linear
 ```
 
 Most crates are still empty stubs whose doc comment states what they own. Put
