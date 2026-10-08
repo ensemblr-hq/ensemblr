@@ -634,6 +634,7 @@ fn notice_banner(
             let label = match remedy {
                 Remedy::Reconnect => "Try again",
                 Remedy::CheckClaude => "Check again",
+                Remedy::HideHotkeyNotice => "Got it",
             };
             Button::new(SharedString::from(format!("remedy-{index}")))
                 .small()
@@ -643,6 +644,7 @@ fn notice_banner(
                     this.app.update(cx, |app, cx| match remedy {
                         Remedy::Reconnect => app.connect(cx),
                         Remedy::CheckClaude => app.check_claude(cx),
+                        Remedy::HideHotkeyNotice => app.hide_hotkey_notice(cx),
                     });
                 }))
         }))

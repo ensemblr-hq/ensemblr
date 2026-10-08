@@ -15,7 +15,7 @@ use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::projects::ProjectList;
-use crate::model::status::{Connection, Notice, Tray, notices};
+use crate::model::status::{Connection, Hotkey, Notice, Tray, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::state::folder_chooser::choose_folder;
@@ -54,12 +54,19 @@ pub(crate) enum ListFeed {
 }
 
 /// The state every window shares.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags: each guards its own request or notice"
+)]
 pub(crate) struct AppState {
     io: Io,
     client: Option<Client>,
     connection: Connection,
     claude: Option<ClaudeStatus>,
     tray: Tray,
+    hotkey: Hotkey,
+    /// The user read the hotkey notice.
+    hotkey_notice_hidden: bool,
     tasks: TaskList,
     projects: ProjectList,
     selected: Option<TaskId>,
@@ -67,6 +74,9 @@ pub(crate) struct AppState {
     error: Option<String>,
     /// A Task is being created.
     creating: bool,
+    /// A Chat is being created for the Quick panel. It has its own flag so
+    /// the Quick panel and the Main window don't hold each other up.
+    creating_detached: bool,
     /// The Folder chooser is open for a new Cowork task.
     choosing: bool,
     /// How many times the daemon has answered, counting every reconnect. A
@@ -87,11 +97,14 @@ impl AppState {
             connection: Connection::Connecting,
             claude: None,
             tray: Tray::Starting,
+            hotkey: Hotkey::Starting,
+            hotkey_notice_hidden: false,
             tasks: TaskList::default(),
             projects: ProjectList::default(),
             selected: None,
             error: None,
             creating: false,
+            creating_detached: false,
             choosing: false,
             generation: 0,
             following: None,
@@ -254,6 +267,45 @@ impl AppState {
         );
     }
 
+    /// Creates a Chat without opening it, for the Quick panel. The Task
+    /// resolves to its id, or to what to tell the user; the Main window's
+    /// error notice stays out of it.
+    pub(crate) fn create_chat_detached(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<TaskId, String>> {
+        let Some(client) = self.client.clone() else {
+            return Task::ready(Err(NOT_CONNECTED.to_owned()));
+        };
+        if self.creating_detached {
+            return Task::ready(Err(ALREADY_STARTING.to_owned()));
+        }
+        self.creating_detached = true;
+        let created = self.io.run(async move {
+            client
+                .create_task_with(NEW_TASK_APPROVAL_MODE, None, Vec::new())
+                .await
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let created = created.await;
+            this.update(cx, |this, cx| {
+                this.creating_detached = false;
+                cx.notify();
+                match created {
+                    Some(Ok(task)) => {
+                        let id = task.id;
+                        this.tasks.changed(task);
+                        Ok(id)
+                    }
+                    Some(Err(error)) => Err(format!("Couldn't start a Chat: {error}")),
+                    None => Err(NOT_CONNECTED.to_owned()),
+                }
+            })
+            .unwrap_or_else(|_gone| Err(NOT_CONNECTED.to_owned()))
+        })
+    }
+
     /// Runs `call` with the client on the runtime, then `done` here with
     /// what it answered. A failure lands in the error notice after
     /// `failure`. `settled` runs either way.
@@ -314,6 +366,18 @@ impl AppState {
         cx.notify();
     }
 
+    /// Records whether the global hotkey is bound.
+    pub(crate) fn set_hotkey(&mut self, hotkey: Hotkey, cx: &mut Context<'_, Self>) {
+        self.hotkey = hotkey;
+        cx.notify();
+    }
+
+    /// Stops showing the hotkey notice until the app starts again.
+    pub(crate) fn hide_hotkey_notice(&mut self, cx: &mut Context<'_, Self>) {
+        self.hotkey_notice_hidden = true;
+        cx.notify();
+    }
+
     /// Forgets the last failed request once the user has seen it.
     pub(crate) fn dismiss_error(&mut self, cx: &mut Context<'_, Self>) {
         self.error = None;
@@ -358,6 +422,12 @@ impl AppState {
         self.creating
     }
 
+    /// Whether a Chat is being created for the Quick panel.
+    #[cfg(test)]
+    pub(crate) const fn is_creating_detached(&self) -> bool {
+        self.creating_detached
+    }
+
     /// Whether a new Task is being set up: its Folder chosen, or the Task
     /// created. Starting another waits for it.
     pub(crate) const fn is_busy(&self) -> bool {
@@ -371,7 +441,11 @@ impl AppState {
 
     /// The banners the Main window shows.
     pub(crate) fn notices(&self) -> Vec<Notice> {
-        notices(&self.connection, self.claude.as_ref(), &self.tray)
+        let mut shown = notices(&self.connection, self.claude.as_ref(), &self.tray);
+        if !self.hotkey_notice_hidden {
+            shown.extend(hotkey_notice(&self.hotkey));
+        }
+        shown
     }
 }
 
@@ -439,7 +513,7 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::{AppState, ListFeed, NOT_CONNECTED};
-    use crate::model::status::{Connection, Remedy};
+    use crate::model::status::{Connection, Hotkey, Remedy};
     use crate::runtime::{self, Io};
 
     fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
@@ -573,6 +647,44 @@ mod tests {
             assert!(!app.is_creating());
             assert_eq!(app.selected(), None);
         });
+    }
+
+    #[gpui::test]
+    fn a_detached_chat_needs_the_daemon_and_leaves_the_main_window_alone(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        let created = app.update(cx, AppState::create_chat_detached);
+        let created = cx.foreground_executor().block_test(created);
+
+        assert_eq!(created, Err(NOT_CONNECTED.to_owned()));
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_creating_detached());
+            assert_eq!(app.selected(), None);
+            assert_eq!(app.error(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_hidden_hotkey_notice_stays_hidden(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        let hotkey_notice = |app: &AppState| {
+            app.notices()
+                .iter()
+                .any(|notice| notice.remedy == Some(Remedy::HideHotkeyNotice))
+        };
+
+        app.update(cx, |app, cx| {
+            app.set_hotkey(
+                Hotkey::Unavailable {
+                    reason: "no portal".to_owned(),
+                },
+                cx,
+            );
+        });
+        app.read_with(cx, |app, _| assert!(hotkey_notice(app)));
+
+        app.update(cx, AppState::hide_hotkey_notice);
+        app.read_with(cx, |app, _| assert!(!hotkey_notice(app)));
     }
 
     #[gpui::test]

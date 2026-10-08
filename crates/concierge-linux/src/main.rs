@@ -12,12 +12,26 @@
 //! - `ui`: the views.
 //! - `runtime` and `tray`: the tokio runtime the client and the tray run
 //!   on.
+//! - `command`, `control`, `hotkey` and `launch`: what the tray, the global
+//!   hotkey and a second launch ask the running UI to do, and how they
+//!   reach it.
+//! - `latency`: the log the Quick panel's latency budget is measured from.
 //!
 //! On macOS this is a stub, so the workspace builds there; the Mac app is
 //! SwiftUI (ADR 0002).
 
 #[cfg(target_os = "linux")]
 mod app;
+#[cfg(target_os = "linux")]
+mod command;
+#[cfg(target_os = "linux")]
+mod control;
+#[cfg(target_os = "linux")]
+mod hotkey;
+#[cfg(target_os = "linux")]
+mod latency;
+#[cfg(target_os = "linux")]
+mod launch;
 #[cfg(target_os = "linux")]
 mod model;
 #[cfg(target_os = "linux")]

@@ -10,6 +10,8 @@ use ksni::menu::{MenuItem, StandardItem};
 use ksni::{Icon, OfflineReason, ToolTip, TrayMethods};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::command::UiCommand;
+
 /// What the tray tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TrayEvent {
@@ -17,10 +19,8 @@ pub(crate) enum TrayEvent {
     Shown,
     /// The icon couldn't be registered.
     Unavailable(String),
-    /// The user clicked the icon or chose "Open Concierge".
-    Open,
-    /// The user chose "New Chat".
-    NewChat,
+    /// The user clicked the icon or chose an item that opens something.
+    Command(UiCommand),
     /// The user chose "Quit".
     Quit,
 }
@@ -69,13 +69,14 @@ impl ksni::Tray for ConciergeTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.send(TrayEvent::Open);
+        self.send(TrayEvent::Command(UiCommand::OpenMain));
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
-            Self::item("Open Concierge", TrayEvent::Open),
-            Self::item("New Chat", TrayEvent::NewChat),
+            Self::item("Open Concierge", TrayEvent::Command(UiCommand::OpenMain)),
+            Self::item("Quick panel", TrayEvent::Command(UiCommand::OpenQuickPanel)),
+            Self::item("New Chat", TrayEvent::Command(UiCommand::NewChat)),
             MenuItem::Separator,
             Self::item("Quit", TrayEvent::Quit),
         ]

@@ -2,6 +2,7 @@
 //! `state` hold these and the views render them.
 
 pub(crate) mod projects;
+pub(crate) mod quick;
 pub(crate) mod search;
 pub(crate) mod status;
 pub(crate) mod tasks;

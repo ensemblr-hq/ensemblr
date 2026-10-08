@@ -11,9 +11,8 @@ use gpui::layer_shell::{
     Anchor, KeyboardInteractivity, Layer, LayerShellNotSupportedError, LayerShellOptions,
 };
 use gpui::{
-    AnyWindowHandle, App, Bounds, Entity, Pixels, Render, Size, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions, point,
-    px,
+    AnyWindowHandle, App, Bounds, Entity, Pixels, Render, Size, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowKind, WindowOptions, point, px,
 };
 
 use crate::app::APP_ID;

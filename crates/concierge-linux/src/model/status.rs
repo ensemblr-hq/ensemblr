@@ -1,5 +1,5 @@
-//! Where the UI stands with the daemon, `claude` and the tray, and the
-//! notices that tell the user what to do about it.
+//! Where the UI stands with the daemon, `claude`, the tray and the global
+//! hotkey, and the notices that tell the user what to do about it.
 
 use concierge_client::{ClaudeStatus, ClientError};
 
@@ -77,6 +77,22 @@ pub(crate) enum Tray {
     },
 }
 
+/// Whether the global hotkey is bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Hotkey {
+    /// Still asking the portal.
+    Starting,
+    /// The desktop bound it.
+    Bound,
+    /// The desktop has no `GlobalShortcuts` portal, or it refused.
+    Unavailable {
+        /// Why, from the portal.
+        reason: String,
+    },
+    /// Turned off on purpose, with `CONCIERGE_NO_GLOBAL_SHORTCUTS`.
+    Off,
+}
+
 /// How much a notice matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Severity {
@@ -95,6 +111,8 @@ pub(crate) enum Remedy {
     Reconnect,
     /// Ask the daemon again whether `claude` is ready.
     CheckClaude,
+    /// The user read the hotkey notice; stop showing it.
+    HideHotkeyNotice,
 }
 
 /// A banner at the top of the Main window.
@@ -150,6 +168,24 @@ pub(crate) fn notices(
         ));
     }
     notices
+}
+
+/// What the Main window says when the global hotkey couldn't be bound: how
+/// to bind the fallback in the compositor instead.
+pub(crate) fn hotkey_notice(hotkey: &Hotkey) -> Option<Notice> {
+    let Hotkey::Unavailable { reason } = hotkey else {
+        return None;
+    };
+    Some(Notice::new(
+        Severity::Info,
+        "Concierge couldn't set up its keyboard shortcut.",
+        Some(format!(
+            "To open the Quick panel from the keyboard, bind \"concierge-linux --quick-panel\" \
+             to a key in your desktop's keyboard settings or your compositor's config. \
+             ({reason})"
+        )),
+        Some(Remedy::HideHotkeyNotice),
+    ))
 }
 
 fn connection_notice(connection: &Connection) -> Option<Notice> {
@@ -245,7 +281,7 @@ mod tests {
 
     use concierge_client::{ClaudeStatus, ClientError, SocketPathError};
 
-    use super::{Connection, Remedy, Severity, Tray, notices};
+    use super::{Connection, Hotkey, Remedy, Severity, Tray, hotkey_notice, notices};
 
     fn unreachable() -> ClientError {
         ClientError::Unreachable {
@@ -339,5 +375,29 @@ mod tests {
 
         assert_eq!(shown.len(), 1);
         assert!(shown[0].detail.as_deref().unwrap().contains("AppIndicator"));
+    }
+
+    #[test]
+    fn a_missing_shortcut_portal_says_to_bind_the_fallback_command() {
+        let notice = hotkey_notice(&Hotkey::Unavailable {
+            reason: "the desktop has no GlobalShortcuts portal".to_owned(),
+        })
+        .unwrap();
+
+        assert!(
+            notice
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("concierge-linux --quick-panel")
+        );
+        assert_eq!(notice.remedy, Some(Remedy::HideHotkeyNotice));
+    }
+
+    #[test]
+    fn a_bound_or_switched_off_hotkey_says_nothing() {
+        for hotkey in [Hotkey::Starting, Hotkey::Bound, Hotkey::Off] {
+            assert_eq!(hotkey_notice(&hotkey), None);
+        }
     }
 }

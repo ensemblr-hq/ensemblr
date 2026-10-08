@@ -4,4 +4,5 @@
 
 pub(crate) mod app;
 pub(crate) mod folder_chooser;
+pub(crate) mod quick;
 pub(crate) mod task;

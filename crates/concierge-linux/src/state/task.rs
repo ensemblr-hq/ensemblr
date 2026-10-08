@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use concierge_client::{
     Client, ClientError, Entry, PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update,
@@ -13,6 +13,7 @@ use concierge_core::{ApprovalMode, TaskId};
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::latency;
 use crate::model::timeline::Timeline;
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::folder_chooser::choose_folder;
@@ -59,6 +60,9 @@ pub(crate) struct TaskModel {
     /// A request that failed, until the next one.
     error: Option<String>,
     sending: bool,
+    /// When the user's last message went out, until Claude's first token of
+    /// the turn arrives. For the latency log.
+    turn_started: Option<Instant>,
     /// Permission requests answered and not yet resolved by the daemon.
     answering: HashSet<String>,
     /// Folders asked to be detached and not yet answered by the daemon.
@@ -91,6 +95,7 @@ impl TaskModel {
             rebuilds: 0,
             error: None,
             sending: false,
+            turn_started: None,
             answering: HashSet::new(),
             detaching: HashSet::new(),
             stopped: false,
@@ -146,6 +151,12 @@ impl TaskModel {
                     Update::PermissionResolved { request, .. } => {
                         self.answering.remove(request);
                     }
+                    Update::Text { .. } => {
+                        if let Some(sent) = self.turn_started.take() {
+                            latency::first_token(sent);
+                        }
+                    }
+                    Update::TurnFinished { .. } => self.turn_started = None,
                     _ => {}
                 }
                 self.timeline.apply(update);
@@ -166,6 +177,7 @@ impl TaskModel {
             return;
         }
         self.sending = true;
+        self.turn_started = Some(Instant::now());
         let task = self.id;
         self.request(
             cx,

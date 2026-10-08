@@ -7,8 +7,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    Styled as _, Subscription, Window,
-    WindowBackgroundAppearance, div, px, size,
+    Styled as _, Subscription, Window, WindowBackgroundAppearance, div, px, size,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
@@ -133,7 +132,11 @@ impl QuickPanel {
     }
 
     fn pop_out(&mut self, cx: &mut Context<'_, Self>) {
-        if self.state.update(cx, |state, cx| state.pop_out(cx)).is_some() {
+        if self
+            .state
+            .update(cx, |state, cx| state.pop_out(cx))
+            .is_some()
+        {
             cx.emit(PopOut);
         }
     }
@@ -184,12 +187,9 @@ impl QuickPanel {
                         .rounded_lg()
                         .bg(cx.theme().warning.opacity(0.12))
                         .child(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .child("Claude needs permission to go on. Answer it in the Main window."),
-                        )
+                        .child(div().flex_1().text_sm().child(
+                            "Claude needs permission to go on. Answer it in the Main window.",
+                        ))
                         .child(pop_out_button("quick-pop-out-permission", cx)),
                 )
             })
@@ -241,14 +241,13 @@ impl Render for QuickPanel {
                             .min_w_0()
                             .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
                     )
-                    .when(has_chat, |row| row.child(pop_out_button("quick-pop-out", cx))),
+                    .when(has_chat, |row| {
+                        row.child(pop_out_button("quick-pop-out", cx))
+                    }),
             )
-            .children(idle_error.map(|error| {
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().danger)
-                    .child(error)
-            }))
+            .children(
+                idle_error.map(|error| div().text_xs().text_color(cx.theme().danger).child(error)),
+            )
             .when(expanded, |panel| {
                 panel
                     .child(div().h(px(1.)).w_full().bg(cx.theme().border))

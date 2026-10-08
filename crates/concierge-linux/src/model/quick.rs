@@ -76,7 +76,7 @@ impl Answer {
             ..Self::default()
         };
         let mut parts: Vec<&str> = Vec::new();
-        for item in &timeline.items()[start + 1..] {
+        for item in timeline.items().iter().skip(start + 1) {
             match item {
                 Item::Message {
                     author: Author::Claude,

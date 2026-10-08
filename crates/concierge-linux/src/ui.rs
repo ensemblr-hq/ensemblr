@@ -4,7 +4,9 @@
 mod folders;
 pub(crate) mod main_window;
 mod outputs;
+pub(crate) mod overlay;
 mod parts;
+pub(crate) mod quick_panel;
 #[cfg(test)]
 mod snapshots;
 pub(crate) mod task_view;

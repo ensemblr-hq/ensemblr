@@ -95,7 +95,10 @@ mod tests {
 
     #[test]
     fn the_quick_panel_flag_opens_only_the_quick_panel() {
-        for launch in [parse(&["--quick-panel"]), parse(&["--hidden", "--quick-panel"])] {
+        for launch in [
+            parse(&["--quick-panel"]),
+            parse(&["--hidden", "--quick-panel"]),
+        ] {
             assert!(launch.quick_panel);
             assert!(!launch.opens_main_window());
             assert_eq!(launch.forward(), Some(Action::QuickPanel));
