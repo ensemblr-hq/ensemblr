@@ -1,0 +1,163 @@
+# AGENTS.md
+
+Concierge is a desktop app for macOS and Linux that gives Claude work outside
+code repositories. A headless Rust daemon owns all behaviour; a SwiftUI app on
+macOS and a GPUI app on Linux are thin clients of it.
+
+Read before designing anything:
+
+- `GLOSSARY.md`: the domain language. Use its terms exactly, in prose and in
+  identifiers (`AccessLevel::FolderAccess`, not `ProjectAccess`), and never the
+  words it lists under _Avoid_.
+- `docs/adr/`: the decisions already made and why. Don't reopen one silently.
+  A new decision, or a change to an old one, gets a new numbered ADR.
+
+## Environment
+
+Everything runs inside the Nix dev shell: `nix develop`, or `direnv allow`
+once. Don't install tools with Homebrew, rustup or cargo install; add them to
+`nix/devshell.nix` so every machine gets the same version.
+
+- The Rust toolchain is pinned in `rust-toolchain.toml`; the shell reads it.
+  Bump `rust-version` in `Cargo.toml` with it.
+- rust-doctor isn't in nixpkgs. `nix/rust-doctor.nix` builds it from
+  crates.io; the file says how to bump it.
+- Linux: the shell provides a C toolchain and the native libraries GPUI links
+  or dlopens (Wayland, xkbcommon, Vulkan, X11, fontconfig).
+- macOS: Swift, `xcodebuild` and the C linker come from Xcode (26 or later;
+  tested with 27), never from Nix. The shell sets `DEVELOPER_DIR` to a full
+  Xcode and keeps Nix's clang, SDK and `NIX_LDFLAGS` out, so Rust binaries
+  link only system libraries. `nix/devshell.nix` explains how.
+
+## Commands
+
+Run `just` to list recipes. It lists only what the current platform has:
+Swift recipes exist only on macOS, `mac-check` only on Linux. The ones that
+matter:
+
+| Recipe | What it does |
+| --- | --- |
+| `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates, generates the Xcode project on macOS. |
+| `just check` | Every gate. Must pass before work is done. Runs the Swift half only on macOS. |
+| `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
+| `just app` | Builds and runs this platform's UI in the foreground. |
+| `just test` | `cargo nextest` plus doctests. |
+| `just clippy` | Clippy on all targets, warnings are errors. |
+| `just doctor` | rust-doctor scan; any warning fails it. |
+| `just deny` | cargo-deny: advisories, licenses, bans, sources. |
+| `just swift-check` | swift-format lint, SwiftLint, app build, Periphery. |
+| `just xcodeproj` | Regenerates `macos/Concierge.xcodeproj` from `macos/project.yml`. |
+| `just xcode` | Regenerates the project and opens it in Xcode. |
+| `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
+
+`.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
+every new workspace, and the run scripts are `check` (the default), `test`,
+`app`, `xcode` and `mac-check`. Each is `nix develop -c just <recipe>`, so the
+same line works on Linux and macOS under any login shell. Keep platform logic
+in the justfile, never in `settings.toml`.
+
+Nix flakes only see files git knows about. After creating a file, `git add`
+it (staging is enough) or `nix develop` won't see it.
+
+Working on Linux? Verify Swift changes with `just mac-check`. It targets the
+Mac at `10.24.24.6` (override with `CONCIERGE_MAC_HOST`), which has Nix and
+Xcode installed.
+
+## Layout
+
+```
+Cargo.toml                 virtual workspace: shared package fields, deps, lints
+crates/
+  concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
+  concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
+  concierge-sandbox/       OS sandbox per Access level (ADR 0004)
+  concierge-store/         SQLite history + full-text search (ADR 0007)
+  concierge-protocol/      daemon <-> client wire types, internal (ADR 0003)
+  concierge-client/        the client both UIs use (ADR 0003)
+  concierge-ffi/           UniFFI bindings over the client for Swift (ADR 0003)
+  concierge-daemon/        the headless daemon binary (ADR 0003)
+  concierge-linux/         the GPUI Linux UI binary (ADR 0005)
+macos/
+  project.yml              XcodeGen spec; the .xcodeproj is generated, not committed
+  Concierge/               app target: the App and its scenes, nothing else
+  Packages/ConciergeKit/   local Swift package; all other Swift code lives here
+nix/                       dev shell and the rust-doctor package
+docs/adr/                  architecture decision records
+```
+
+Most crates are still empty stubs whose doc comment states what they own. Put
+code in the crate whose doc comment covers it. If none does, add a crate
+instead of stretching one.
+
+## Architecture rules
+
+These come from the ADRs and are easy to break by accident:
+
+- Behaviour belongs in the daemon. The UIs only present what it tells them.
+  If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
+- UIs reach the daemon only through `concierge-client`; the Mac app through
+  `concierge-ffi`. Only `concierge-daemon` and `concierge-client` depend on
+  `concierge-protocol`.
+- Only `concierge-claude` parses `claude` stream-json. Never pass `--bare` or
+  anything else that narrows where Claude Code reads settings (ADR 0001).
+- Never read, store or proxy Claude credentials (ADR 0001).
+- The UIs read Task history from the daemon's store, never from Claude Code's
+  JSONL transcripts (ADR 0007).
+- `concierge-core` stays pure: no I/O, no async runtime, no platform `cfg`.
+
+## Rust conventions
+
+- Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
+  `rust-version` and `publish` from the workspace and sets
+  `[lints] workspace = true`.
+- New crates go in `crates/concierge-<name>/`. Declare every dependency,
+  internal or third-party, once in `[workspace.dependencies]`; crates use
+  `name.workspace = true`.
+- Lints: Clippy `pedantic`, `unsafe_code` denied, `unwrap`/`expect` warned
+  outside tests. Fix the code first. If a lint is wrong for one site, use
+  `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. A rust-doctor
+  finding takes `// rust-doctor: allow(<rule-id>) -- <reason>` on the line
+  above. The rust-doctor skill (`.agents/skills/rust-doctor/`) explains its
+  findings and how to fix them.
+- Errors: libraries return typed errors; never panic on bad input or I/O.
+- Platform code lives in `#[cfg(target_os = "linux")]` and
+  `#[cfg(target_os = "macos")]` modules behind one shared API, with
+  platform-only dependencies under `[target.'cfg(...)'.dependencies]`. The
+  workspace must build on both. Once GPUI lands, `concierge-linux` keeps a
+  stub `main` for macOS.
+- GPUI and `gpui-component` come from git, pinned with `rev` to the same Zed
+  commit (ADR 0005). Add that repository to `allow-git` in `deny.toml`.
+- Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
+  tests in `crates/<crate>/tests/`. Name tests after the behaviour they check.
+- `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
+
+## Swift conventions
+
+- `macos/project.yml` is the source of truth for the Xcode project. Never edit
+  or commit `Concierge.xcodeproj`; change the YAML and run `just xcodeproj`.
+- The app target stays thin. Views, models and the daemon bridge are modules
+  (targets) in `macos/Packages/ConciergeKit`, one directory per module under
+  `Sources/`. Only a module the app imports directly needs a product.
+- Swift 6 language mode with complete concurrency checking. UI modules default
+  to `MainActor` isolation (`uiSettings` in `Package.swift`); a module that
+  isn't UI, such as the bridge to `concierge-ffi`, should not.
+- The minimum is macOS 15. Liquid Glass APIs go behind
+  `if #available(macOS 26, *)` with a vibrancy fallback, and APIs new in 27
+  behind `#available(macOS 27, *)` (ADR 0002). Shared glass styling lives in
+  the `DesignSystem` module.
+- swift-format owns layout (`macos/.swift-format`, 4 spaces, 120 columns).
+  SwiftLint (`macos/.swiftlint.yml`) runs `--strict`, so its warnings fail.
+  Periphery (`macos/.periphery.yml`) fails on any unused declaration: delete
+  dead code rather than silencing it.
+- Tests use Swift Testing (`import Testing`) in
+  `Packages/ConciergeKit/Tests/<Module>Tests/`. There is no test target yet;
+  the first one also needs a test action in `project.yml` and a `just` recipe.
+- The app ships with a Developer ID, the hardened runtime and no App Sandbox
+  (ADR 0010). Local builds sign ad hoc.
+- The bundle ID is `com.theswisscheese.concierge`.
+
+## Git
+
+- Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`,
+  `chore:`, `perf:`, `ci:`.
+- Never commit generated files: `target/`, the `.xcodeproj`, `.build/`.

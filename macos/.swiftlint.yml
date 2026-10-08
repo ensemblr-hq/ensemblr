@@ -1,0 +1,44 @@
+# SwiftLint for the Mac app. Run from this directory (`just swiftlint`);
+# `--strict` turns every warning into a failure.
+#
+# swift-format owns layout (`.swift-format`), so rules that only restate
+# formatting it already enforces are off here.
+
+included:
+  - Concierge
+  - Packages
+
+excluded:
+  - Packages/*/.build
+  - Packages/*/.swiftpm
+
+disabled_rules:
+  - trailing_comma # swift-format adds trailing commas to multi-line collections
+
+opt_in_rules:
+  - accessibility_label_for_image
+  - accessibility_trait_for_button
+  - array_init
+  - contains_over_filter_count
+  - contains_over_first_not_nil
+  - discouraged_optional_boolean
+  - empty_count
+  - empty_string
+  - explicit_init
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - last_where
+  - legacy_multiple
+  - modifier_order
+  - private_swiftui_state
+  - redundant_nil_coalescing
+  - sorted_first_last
+  - toggle_bool
+  - unowned_variable_capture
+  - yoda_condition
+
+line_length:
+  warning: 120
+  error: 160

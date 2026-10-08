@@ -1,0 +1,7 @@
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+
+# Product names that clippy::doc_markdown would otherwise want in backticks.
+# ".." keeps clippy's built-in list.
+doc-valid-idents = ["..", "AppKit", "GPUI", "SwiftUI", "UniFFI", "XCFramework"]

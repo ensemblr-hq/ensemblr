@@ -1,0 +1,8 @@
+# rust-doctor: https://rust-doctor.com/docs/configuration
+#
+# `just doctor` runs a full scan. Warnings block as well as errors, so a
+# change that lowers the score fails the gate. Silence a single finding with
+# `// rust-doctor: allow(<rule-id>) -- <reason>` on the line above it (a
+# reason is required), or a Clippy lint with
+# `#[expect(<lint>, reason = "...")]`.
+blocking = "warning"

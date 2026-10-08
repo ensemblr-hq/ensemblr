@@ -1,0 +1,10 @@
+[package]
+name = "concierge-store"
+description = "The daemon's SQLite store: Task history with full-text search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

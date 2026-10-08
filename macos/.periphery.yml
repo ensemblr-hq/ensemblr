@@ -1,0 +1,8 @@
+# Periphery finds unused Swift code. Run from this directory
+# (`just periphery`); it builds the scheme and fails on any result.
+project: Concierge.xcodeproj
+schemes:
+  - Concierge
+retain_swift_ui_previews: true
+relative_results: true
+strict: true
