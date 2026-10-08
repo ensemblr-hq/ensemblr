@@ -88,6 +88,9 @@ impl Actor {
         if !self.is_working() {
             return Ok(());
         }
+        // A consent question or a session ends now, not when Claude's turn
+        // finally does.
+        self.shared.computer_use.interrupted(self.task.id());
         match &mut self.session {
             Slot::Running(session) => {
                 self.turn.interrupting = true;
@@ -162,6 +165,13 @@ impl Actor {
         }
         self.resolved(waiting.prompt.request, resolution);
         Ok(())
+    }
+
+    /// The kill switch stopped the Task's Computer use: the history says
+    /// so, and the turn stops.
+    pub(super) async fn computer_use_stopped(&mut self, notice: String) -> Result<(), Failure> {
+        self.notice(notice).await;
+        self.interrupt().await
     }
 
     /// Switches the Task to `level`. A running `claude` stops, and the next

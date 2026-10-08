@@ -16,6 +16,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 use crate::automation::{self, WebhookListener};
+use crate::computer_use::{self, Broker};
 use crate::config::Config;
 use crate::connection::{self, ConnectionId};
 use crate::layout::Layout;
@@ -58,6 +59,10 @@ pub enum StartError {
 #[derive(Debug)]
 pub struct Daemon {
     socket: PathBuf,
+    /// Where `concierge-computer-use-mcp` reaches the daemon.
+    computer_use_socket: PathBuf,
+    /// Serves the Computer use socket.
+    computer_use: JoinHandle<()>,
     registry: Arc<Registry>,
     shutdown: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
@@ -98,6 +103,12 @@ impl Daemon {
             .parent()
             .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned);
         sweep_sandbox_sessions(&socket_directory);
+        let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
+        let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
+        let broker = Arc::new(Broker::new(
+            config.computer_use,
+            computer_use_socket.clone(),
+        ));
         let sandboxing = Sandboxing {
             sandbox: config.sandbox,
             settings: config.sandbox_settings,
@@ -118,7 +129,8 @@ impl Daemon {
             // The port actually bound, when 0 asked for any.
             webhook_address.map_or(config.webhook_port, |address| address.port()),
             Arc::clone(&config.triggers.clock),
-        );
+        )
+        .with_computer_use(broker);
         let registry = Arc::new(Registry::new(shared));
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(
@@ -127,10 +139,17 @@ impl Daemon {
             webhook,
             stopping.clone(),
         );
+        let computer_use = tokio::spawn(computer_use::listener::accept(
+            computer_use_listener,
+            Arc::clone(&registry),
+            stopping.clone(),
+        ));
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
             socket: config.socket,
+            computer_use_socket,
+            computer_use,
             registry,
             shutdown,
             acceptor,
@@ -162,6 +181,9 @@ impl Daemon {
         if let Err(error) = self.acceptor.await {
             tracing::warn!(%error, "the connection acceptor failed");
         }
+        if let Err(error) = self.computer_use.await {
+            tracing::warn!(%error, "the Computer use acceptor failed");
+        }
         // Before the Tasks stop, so no Run starts after them.
         if let Err(error) = self.triggers.await {
             tracing::warn!(%error, "the trigger engine failed");
@@ -181,10 +203,14 @@ impl Daemon {
             Ok(_) => tracing::error!("the history store's thread failed"),
             Err(_) => tracing::error!("the history store didn't finish in time"),
         }
-        match fs::remove_file(&self.socket) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => tracing::warn!(%error, "couldn't remove the socket"),
+        for socket in [&self.socket, &self.computer_use_socket] {
+            match fs::remove_file(socket) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(%error, socket = %socket.display(), "couldn't remove a socket");
+                }
+            }
         }
     }
 }

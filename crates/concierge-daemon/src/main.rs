@@ -6,6 +6,9 @@
 //! on `$XDG_RUNTIME_DIR/concierge/daemon.sock` (or `CONCIERGE_SOCKET`) and
 //! stops cleanly on SIGTERM or SIGINT.
 //!
+//! A Task that holds Computer use gets `concierge-computer-use-mcp`, which
+//! it also expects next to its own binary.
+//!
 //! Tasks below Full access run in bubblewrap with `concierge-sandbox-init`,
 //! which it expects next to its own binary, and with the user's sandbox
 //! settings from `$XDG_CONFIG_HOME/concierge/sandbox.json`. Without a
@@ -29,7 +32,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use concierge_claude::Cli;
-use concierge_daemon::{Config, Daemon, DesktopNotifier, StartError};
+use concierge_daemon::{ComputerUseSetup, Config, Daemon, DesktopNotifier, StartError};
 use concierge_protocol::{SocketPathError, default_socket_path};
 use concierge_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
@@ -101,7 +104,11 @@ async fn run() -> Result<(), MainError> {
     let config = Config::new(socket, data, home, cli.clone())
         .with_notifier(Arc::new(DesktopNotifier::new()))
         .with_sandbox(sandbox)
-        .with_sandbox_settings(settings);
+        .with_sandbox_settings(settings)
+        .with_computer_use(ComputerUseSetup {
+            mcp: find_computer_use_mcp(),
+            ..ComputerUseSetup::default()
+        });
     let config = match webhook_port() {
         Some(port) => config.with_webhook_port(port),
         None => config,
@@ -188,6 +195,22 @@ async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
         Err(unavailable) => tracing::warn!(%unavailable, "only Full access can run"),
     }
     sandbox
+}
+
+/// `concierge-computer-use-mcp`, which `claude` starts for a Task that
+/// holds Computer use, or `None` when it isn't next to the daemon's binary.
+fn find_computer_use_mcp() -> Option<PathBuf> {
+    let mcp = env::current_exe()
+        .ok()
+        .and_then(|daemon| Some(daemon.parent()?.join(concierge_computer_use::MCP_BINARY)))
+        .filter(|mcp| mcp.is_file());
+    if mcp.is_none() {
+        tracing::warn!(
+            "{} isn't next to the daemon's binary; Computer use can't start",
+            concierge_computer_use::MCP_BINARY
+        );
+    }
+    mcp
 }
 
 /// The port from `CONCIERGE_WEBHOOK_PORT`, or `None` to use the default. A

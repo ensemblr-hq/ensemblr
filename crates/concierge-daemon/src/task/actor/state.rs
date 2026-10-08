@@ -82,6 +82,8 @@ impl Actor {
     /// When the Task is a Run, its first turn ending is the Run's end.
     pub(super) async fn finish_turn(&mut self, outcome: TurnOutcome) {
         self.partial.clear();
+        // A Computer use session lasts one turn; the next asks again.
+        self.shared.computer_use.turn_ended(self.task.id());
         self.end_run(&outcome).await;
         self.broadcast(&Update::TurnFinished { outcome });
     }

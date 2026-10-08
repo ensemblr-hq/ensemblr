@@ -71,6 +71,12 @@ enum Command {
         candidates: Vec<PathBuf>,
         reply: Reply<()>,
     },
+    /// The kill switch stopped the Task's Computer use: record `notice`
+    /// and interrupt the turn.
+    ComputerUseStopped {
+        notice: String,
+        reply: Reply<()>,
+    },
     /// The Folders of `project` changed.
     ProjectChanged {
         project: ProjectId,
@@ -158,6 +164,12 @@ impl TaskHandle {
     /// Detaches the Task's own Folder attached under one of `candidates`.
     pub(crate) fn detach_folder(&self, candidates: Vec<PathBuf>) -> Pending<()> {
         self.enqueue(|reply| Command::DetachFolder { candidates, reply })
+    }
+
+    /// Records `notice` in the Task's history and interrupts its turn: the
+    /// kill switch stopped its Computer use.
+    pub(crate) fn computer_use_stopped(&self, notice: String) -> Pending<()> {
+        self.enqueue(|reply| Command::ComputerUseStopped { notice, reply })
     }
 
     /// Tells the Task that `project`'s Folders changed. A Task in that

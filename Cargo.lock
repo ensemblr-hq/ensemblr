@@ -1097,6 +1097,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "concierge-computer-use"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "concierge-core"
 version = "0.1.0"
 dependencies = [
@@ -1110,6 +1122,7 @@ dependencies = [
  "chrono",
  "concierge-claude",
  "concierge-client",
+ "concierge-computer-use",
  "concierge-core",
  "concierge-protocol",
  "concierge-sandbox",

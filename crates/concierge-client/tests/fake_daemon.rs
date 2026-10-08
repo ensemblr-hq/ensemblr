@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use concierge_client::{
     AutomationInfo, AutomationSpec, ClaudeStatus, Client, ClientError, Entry, EntryId, EntryKind,
-    HistoryCursor, HistoryPage, RunCause, RunInfo, SearchHit, SnippetPart, TaskEvent, TaskInfo,
-    TaskState, TaskStatus, TriggerSpec, Update,
+    HistoryCursor, HistoryPage, RunCause, RunInfo, RunState, SearchHit, SnippetPart, TaskEvent,
+    TaskInfo, TaskState, TaskStatus, TriggerSpec, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
 use concierge_protocol::frame::{read_message, write_message};
@@ -481,6 +481,7 @@ fn run_info() -> RunInfo {
         title: None,
         status: TaskStatus::Working,
         outcome: None,
+        state: RunState::Running,
     }
 }
 

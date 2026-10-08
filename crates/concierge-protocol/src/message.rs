@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::{AutomationInfo, AutomationSpec, RunInfo};
 use crate::claude::ClaudeStatus;
+use crate::computer_use::ComputerUseState;
+pub use crate::failure::{Failure, FailureKind};
 use crate::grant::GrantStatus;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::search::SearchHit;
@@ -312,6 +314,32 @@ pub enum Request {
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`].
     CheckGrants,
+    /// Registers an overlay host for Computer use. Answered with
+    /// [`Response::ComputerUseSubscribed`]; see [`ComputerUseState`] for
+    /// the updates that follow.
+    SubscribeComputerUse,
+    /// Answers an [`Update::ComputerUseConsent`] for the rest of the turn.
+    AnswerComputerUseConsent {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The question.
+        request: String,
+        /// Whether the user allows it.
+        allow: bool,
+    },
+    /// Says the overlay [`Update::ComputerUseOverlay`] asked for is shown.
+    OverlayShown {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Stops a Task's Computer use session for the rest of its turn.
+    StopComputerUse {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
     /// Ends a subscription.
     Unsubscribe {
         /// The id of the request that opened it.
@@ -396,6 +424,11 @@ pub enum Response {
         /// One status per Grant.
         statuses: Vec<GrantStatus>,
     },
+    /// This client is an overlay host for Computer use.
+    ComputerUseSubscribed {
+        /// What waits and shows as the subscription starts.
+        state: ComputerUseState,
+    },
     /// The files a Task created or changed.
     Outputs {
         /// The files, by path.
@@ -436,58 +469,6 @@ pub enum Response {
         /// The file. It exists, possibly empty.
         path: PathBuf,
     },
-}
-
-/// Why a request failed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-#[error("{message}")]
-pub struct Failure {
-    /// What kind of failure it is, for a client that reacts to it.
-    pub kind: FailureKind,
-    /// What went wrong, in words a person can act on.
-    pub message: String,
-}
-
-impl Failure {
-    /// A failure of `kind`.
-    #[must_use]
-    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
-    }
-}
-
-/// The kinds of [`Failure`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FailureKind {
-    /// No Task has that id.
-    UnknownTask,
-    /// No Project has that id.
-    UnknownProject,
-    /// No Automation has that id.
-    UnknownAutomation,
-    /// The Task has no permission request with that id waiting.
-    UnknownPermissionRequest,
-    /// This connection has no subscription with that id.
-    UnknownSubscription,
-    /// The Task is archived; unarchive it first.
-    Archived,
-    /// The request is malformed or makes no sense, such as an empty
-    /// message.
-    InvalidRequest,
-    /// The Task's Access level is too low for the Grant. The message names
-    /// the level the Grant needs.
-    GrantNeedsHigherAccess,
-    /// The level needs a sandbox this machine can't make. Full access
-    /// still works.
-    SandboxUnavailable,
-    /// The daemon can't do that yet.
-    Unsupported,
-    /// Something went wrong inside the daemon.
-    Internal,
 }
 
 /// A change a subscription covers.
@@ -532,6 +513,30 @@ pub enum Update {
     TaskChanged {
         /// The Task as it is now.
         task: TaskInfo,
+    },
+    /// A Task asks to use Computer use this turn.
+    ComputerUseConsent {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The question.
+        request: String,
+    },
+    /// A consent question closed: answered, timed out or withdrawn.
+    ComputerUseConsentResolved {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The question.
+        request: String,
+    },
+    /// A Task's Computer use overlay should appear or go.
+    ComputerUseOverlay {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Whether it shows from now on.
+        visible: bool,
     },
 }
 

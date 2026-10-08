@@ -19,6 +19,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::automation::{Clock, TriggerBoard};
+use crate::computer_use::Broker;
 use crate::connection::{ConnectionId, Subscriber};
 use crate::folder;
 use crate::grants;
@@ -43,6 +44,8 @@ pub(crate) struct Shared {
     pub(crate) clock: Arc<dyn Clock>,
     /// What the trigger engine knows about every Trigger.
     pub(crate) triggers: TriggerBoard,
+    /// Every Task's Computer use.
+    pub(crate) computer_use: Arc<Broker>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -70,9 +73,19 @@ impl Shared {
             webhook_port,
             clock,
             triggers: TriggerBoard::default(),
+            computer_use: Arc::new(Broker::unavailable()),
             list: Mutex::default(),
             statuses: Mutex::default(),
             stopping: AtomicBool::new(false),
+        }
+    }
+
+    /// This with `broker` holding every Task's Computer use.
+    #[must_use]
+    pub(crate) fn with_computer_use(self, broker: Arc<Broker>) -> Self {
+        Self {
+            computer_use: broker,
+            ..self
         }
     }
 

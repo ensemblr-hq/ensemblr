@@ -47,7 +47,20 @@ it, with the consent prompt, overlay and kill switch that ADR 0008 requires.
    `SpawnSettings::chrome`; `Reach::with_grants`; the client and CLI
    (`--grant`, `concierge grant`, `concierge grants`).
 2. The `concierge-computer-use` crate: tools, MCP server, `Backend` trait, the
-   daemon's broker and the Unix socket.
+   daemon's broker and the Unix socket. Done: the tools `screenshot`,
+   `pointer_move`, `click`, `type_text` and `key`; the MCP server and the
+   `concierge-computer-use-mcp` binary, which forwards every call to the
+   daemon over `computer-use.sock` with a per-launch token; the `Backend`,
+   `BackendSession` and `KillSwitch` traits and their fakes;
+   `SpawnSettings::mcp_configs`; the daemon's broker
+   (`crates/concierge-daemon/src/computer_use/`). The broker asks for consent
+   once per turn, refuses when no UI hosts the overlay, and arms the kill
+   switch and waits for `OverlayShown` before it starts a session. The turn
+   ending, `StopComputerUse`, the kill switch or the last host leaving ends
+   it. On the wire: `SubscribeComputerUse`, `AnswerComputerUseConsent`,
+   `OverlayShown` and `StopComputerUse`; in the CLI, `concierge computer-use
+   stop`. The Linux backend and kill switch are placeholders that refuse, so
+   Computer use fails closed until step 3.
 3. The portal backend, consent, the overlay protocol and the kill switch.
    Replaces the placeholder in `computer_use()` in
    `crates/concierge-daemon/src/grants.rs`, which reports Computer use as

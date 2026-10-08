@@ -25,6 +25,7 @@ use tokio::task::JoinHandle;
 
 use super::outputs::Outputs;
 use super::{Command, TaskHandle};
+use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::registry::Shared;
 
@@ -63,6 +64,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         session: Slot::Stopped,
         working_directory: None,
         sandbox: None,
+        computer_use: None,
         failed_servers: Vec::new(),
         stale: false,
         outputs,
@@ -114,9 +116,12 @@ enum Signal {
 /// below Full access.
 #[derive(Debug)]
 struct Started {
-    session: CliSession,
+    /// Boxed, as [`Slot::Running`] keeps it.
+    session: Box<CliSession>,
     working_directory: PathBuf,
     sandbox: Option<Prepared>,
+    computer_use: Option<Registration>,
+    notices: Vec<String>,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -172,6 +177,9 @@ struct Actor {
     /// The sandbox the running `claude` is in, and the proxy it reaches
     /// the network through. Dropped once that `claude` has stopped.
     sandbox: Option<Prepared>,
+    /// The token of the running `claude`'s Computer use server. Dropped
+    /// once that `claude` has stopped, which ends its session.
+    computer_use: Option<Registration>,
     /// The MCP servers the running `claude` reported failed, each told to
     /// the user once.
     failed_servers: Vec<String>,
@@ -251,6 +259,9 @@ impl Actor {
             }
             Command::DetachFolder { candidates, reply } => {
                 let _gone = reply.send(self.detach_folder(&candidates).await);
+            }
+            Command::ComputerUseStopped { notice, reply } => {
+                let _gone = reply.send(self.computer_use_stopped(notice).await);
             }
             Command::ProjectChanged { project } => self.project_changed(project),
             Command::Subscribe { subscriber, reply } => {

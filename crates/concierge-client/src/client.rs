@@ -583,7 +583,7 @@ impl Client {
     }
 
     /// The open connection, or a new one if it dropped.
-    async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+    pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
         let mut slot = self.inner.connection.lock().await;
         if let Some(connection) = slot.as_ref()
             && !connection.is_closed()
@@ -606,7 +606,7 @@ impl Client {
         }
     }
 
-    async fn done(&self, request: Request) -> Result<(), ClientError> {
+    pub(crate) async fn done(&self, request: Request) -> Result<(), ClientError> {
         match self.request(request).await? {
             Response::Done => Ok(()),
             _ => Err(ClientError::Unexpected),

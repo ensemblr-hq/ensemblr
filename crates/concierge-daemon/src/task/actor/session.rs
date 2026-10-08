@@ -49,15 +49,20 @@ impl Actor {
             drop(shared);
             let started = match launch {
                 // A `claude` that doesn't start drops its sandbox here.
-                Ok(Launch { settings, sandbox }) => {
-                    start_claude(&backend, &settings, start, fallback)
-                        .await
-                        .map(|session| Started {
-                            session,
-                            working_directory: settings.working_directory,
-                            sandbox,
-                        })
-                }
+                Ok(Launch {
+                    settings,
+                    sandbox,
+                    computer_use,
+                    notices,
+                }) => start_claude(&backend, &settings, start, fallback)
+                    .await
+                    .map(|session| Started {
+                        session: Box::new(session),
+                        working_directory: settings.working_directory,
+                        sandbox,
+                        computer_use,
+                        notices,
+                    }),
                 Err(message) => Err(message),
             };
             // If the actor stopped waiting, dropping the session ends it.
@@ -73,14 +78,20 @@ impl Actor {
                 session,
                 working_directory,
                 sandbox,
+                computer_use,
+                notices,
             }) => {
                 tracing::info!(task = %self.task.id(), level = %self.task.access().level(), "claude started");
-                self.session = Slot::Running(Box::new(session));
+                self.session = Slot::Running(session);
                 self.working_directory = Some(working_directory);
                 self.sandbox = sandbox;
+                self.computer_use = computer_use;
                 self.failed_servers.clear();
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
+                }
+                for text in notices {
+                    self.notice(text).await;
                 }
                 self.settle_status();
             }
@@ -138,6 +149,7 @@ impl Actor {
             Err(error) => format!("Claude stopped unexpectedly: {}", describe(&error)),
         };
         self.sandbox = None;
+        self.computer_use = None;
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts();
         if self.turn.is_running() {
@@ -197,6 +209,7 @@ impl Actor {
         }
         self.working_directory = None;
         self.sandbox = None;
+        self.computer_use = None;
         self.settle_status();
     }
 

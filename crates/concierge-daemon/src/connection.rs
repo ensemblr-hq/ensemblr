@@ -254,6 +254,8 @@ async fn send_frames(mut writer: OwnedWriteHalf, mut outgoing: mpsc::Receiver<Se
 enum Watched {
     Task(TaskHandle),
     List,
+    /// The client hosts Computer use's consent prompt and overlay.
+    ComputerUse,
 }
 
 /// A connected client, the subscriptions it holds and the requests it
@@ -291,6 +293,15 @@ impl Client {
         match request {
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),
+            Request::SubscribeComputerUse => self.subscribe_computer_use(id),
+            // Answered in arrival order, so an overlay acknowledged before a
+            // later request counts before it.
+            computer_use @ (Request::AnswerComputerUseConsent { .. }
+            | Request::OverlayShown { .. }
+            | Request::StopComputerUse { .. }) => Ok(Box::pin(ready(answer_computer_use(
+                &self.registry,
+                computer_use,
+            )))),
             Request::Unsubscribe { subscription } => {
                 self.unsubscribe(subscription)?;
                 Ok(Box::pin(ready(Ok(Response::Done))))
@@ -366,6 +377,21 @@ impl Client {
         }))
     }
 
+    fn subscribe_computer_use(&self, id: RequestId) -> Result<Answer, Failure> {
+        let state = {
+            let mut subscriptions = lock(&self.subscriptions);
+            check_new(&subscriptions, id)?;
+            subscriptions.insert(id, Watched::ComputerUse);
+            self.registry
+                .shared
+                .computer_use
+                .subscribe_host(Subscriber::new(id, self.outbox.clone()))
+        };
+        Ok(Box::pin(ready(Ok(Response::ComputerUseSubscribed {
+            state,
+        }))))
+    }
+
     fn unsubscribe(&self, subscription: RequestId) -> Result<(), Failure> {
         let watched = lock(&self.subscriptions)
             .remove(&subscription)
@@ -384,6 +410,11 @@ impl Client {
         match watched {
             Watched::Task(handle) => handle.unsubscribe(connection, subscription),
             Watched::List => self.registry.unsubscribe_list(connection, subscription),
+            Watched::ComputerUse => self
+                .registry
+                .shared
+                .computer_use
+                .unsubscribe_host(connection, subscription),
         }
     }
 
@@ -446,6 +477,22 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         },
         automation => return answer_automation(&registry, automation).await,
     })
+}
+
+/// Answers an overlay host about Computer use.
+fn answer_computer_use(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    let broker = &registry.shared.computer_use;
+    match request {
+        Request::AnswerComputerUseConsent {
+            task,
+            request,
+            allow,
+        } => broker.answer(task, &request, allow)?,
+        Request::OverlayShown { task } => broker.overlay_shown(task),
+        Request::StopComputerUse { task } => broker.stop(task),
+        other => return Err(misrouted(&other)),
+    }
+    Ok(Response::Done)
 }
 
 /// Answers a request about Automations and their Runs.

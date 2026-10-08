@@ -179,7 +179,12 @@ impl<'a> Follow<'a> {
                     return Some(ExitCode::FAILURE);
                 }
             }
-            Update::Status { .. } | Update::TaskChanged { .. } => {}
+            // Computer use reaches only an overlay host's subscription.
+            Update::Status { .. }
+            | Update::TaskChanged { .. }
+            | Update::ComputerUseConsent { .. }
+            | Update::ComputerUseConsentResolved { .. }
+            | Update::ComputerUseOverlay { .. } => {}
         }
         None
     }

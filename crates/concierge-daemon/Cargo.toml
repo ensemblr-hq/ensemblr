@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 concierge-claude.workspace = true
+concierge-computer-use.workspace = true
 concierge-core.workspace = true
 concierge-protocol.workspace = true
 concierge-sandbox.workspace = true

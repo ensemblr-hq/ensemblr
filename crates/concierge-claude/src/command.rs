@@ -69,6 +69,11 @@ pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<Os
     for directory in &settings.additional_directories {
         arguments.push(flag("--add-dir", directory.as_os_str()));
     }
+    // Each adds servers to the user's own; nothing here passes
+    // `--strict-mcp-config`, which would drop theirs (ADR 0001).
+    for config in &settings.mcp_configs {
+        arguments.push(flag("--mcp-config", config.as_ref()));
+    }
     // Always one of the two, so the user's own Chrome default never decides
     // for a Task. This turns a capability on or off; it doesn't narrow where
     // Claude Code reads its settings (ADR 0001, ADR 0022).
@@ -126,6 +131,7 @@ mod tests {
             model: Some("opus".to_owned()),
             wrapper: None,
             chrome: true,
+            mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
         }
     }
 
@@ -144,6 +150,7 @@ mod tests {
                 settings: Some("--setting-sources".to_owned()),
                 model: Some("--safe-mode".to_owned()),
                 additional_directories: vec!["--strict-mcp-config".into()],
+                mcp_configs: vec!["--strict-mcp-config".to_owned()],
                 ..SpawnSettings::new("/home/user")
             },
         ];
@@ -219,9 +226,34 @@ mod tests {
                 r#"--settings={"permissions":{"deny":["Bash"]}}"#,
                 "--add-dir=/home/user/a",
                 "--add-dir=/home/user/b",
+                r#"--mcp-config={"mcpServers":{}}"#,
                 "--chrome",
             ]
         );
+    }
+
+    #[test]
+    fn every_mcp_config_is_its_own_flag_and_the_users_servers_stay() {
+        let built = arguments(
+            &SpawnSettings {
+                mcp_configs: vec!["{\"a\":1}".to_owned(), "{\"b\":2}".to_owned()],
+                ..SpawnSettings::new("/home/user")
+            },
+            SessionStart::New(session()),
+        );
+        let built = strings(&built);
+
+        let configs: Vec<&str> = built
+            .iter()
+            .copied()
+            .filter(|argument| argument.starts_with("--mcp-config"))
+            .collect();
+        assert_eq!(
+            configs,
+            [r#"--mcp-config={"a":1}"#, r#"--mcp-config={"b":2}"#]
+        );
+        assert!(!built.contains(&"--strict-mcp-config"), "{built:?}");
+        assert_eq!(built.last(), Some(&"--no-chrome"));
     }
 
     #[test]

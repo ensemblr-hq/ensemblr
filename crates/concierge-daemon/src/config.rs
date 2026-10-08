@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_claude::Cli;
+use concierge_computer_use::{Backend, KillSwitch};
 use concierge_sandbox::{Sandbox, Unavailable};
 use tokio::sync::broadcast;
 
@@ -47,6 +48,46 @@ pub struct Config {
     /// Where the trigger engine reads the time, the login and power events
     /// from.
     pub triggers: Triggers,
+    /// What Computer use runs with.
+    pub computer_use: ComputerUseSetup,
+}
+
+/// How long the user has to answer a Computer use consent prompt before
+/// the turn goes without it.
+const DEFAULT_CONSENT_PATIENCE: Duration = Duration::from_secs(300);
+
+/// How long a UI has to show the Computer use overlay before Computer use
+/// refuses to start (ADR 0022).
+const DEFAULT_OVERLAY_PATIENCE: Duration = Duration::from_secs(3);
+
+/// What Computer use runs with (ADR 0022). [`ComputerUseSetup::default`]
+/// is this platform's backend and kill switch, without the MCP server.
+#[derive(Debug, Clone)]
+pub struct ComputerUseSetup {
+    /// Captures the screen and injects input.
+    pub backend: Arc<dyn Backend>,
+    /// Ends a session whatever Claude does.
+    pub kill_switch: Arc<dyn KillSwitch>,
+    /// `concierge-computer-use-mcp`, which `claude` starts. `None` when it
+    /// isn't installed: a Task with the Grant then gets a notice instead.
+    pub mcp: Option<PathBuf>,
+    /// How long a consent prompt waits for an answer. Running out denies.
+    pub consent_patience: Duration,
+    /// How long the daemon waits for a UI to show the overlay. Running out
+    /// fails closed.
+    pub overlay_patience: Duration,
+}
+
+impl Default for ComputerUseSetup {
+    fn default() -> Self {
+        Self {
+            backend: concierge_computer_use::platform_backend(),
+            kill_switch: concierge_computer_use::platform_kill_switch(),
+            mcp: None,
+            consent_patience: DEFAULT_CONSENT_PATIENCE,
+            overlay_patience: DEFAULT_OVERLAY_PATIENCE,
+        }
+    }
 }
 
 /// The port the webhook server listens on unless told otherwise.
@@ -129,6 +170,16 @@ impl Config {
             sandbox_settings: None,
             webhook_port: DEFAULT_WEBHOOK_PORT,
             triggers: Triggers::default(),
+            computer_use: ComputerUseSetup::default(),
+        }
+    }
+
+    /// This configuration with Computer use running as `setup` says.
+    #[must_use]
+    pub fn with_computer_use(self, setup: ComputerUseSetup) -> Self {
+        Self {
+            computer_use: setup,
+            ..self
         }
     }
 
@@ -180,6 +231,7 @@ impl fmt::Debug for Config {
             .field("sandbox_settings", &self.sandbox_settings)
             .field("webhook_port", &self.webhook_port)
             .field("triggers", &self.triggers)
+            .field("computer_use", &self.computer_use)
             .finish_non_exhaustive()
     }
 }

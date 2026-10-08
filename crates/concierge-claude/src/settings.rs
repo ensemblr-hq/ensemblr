@@ -39,6 +39,11 @@ pub struct SpawnSettings {
     /// so a Chrome integration the user turned on by default never reaches
     /// a Task without the Grant.
     pub chrome: bool,
+    /// Inline MCP server configurations, one `--mcp-config` each. They add
+    /// servers to the user's own and never replace them: Computer use
+    /// attaches its server this way while the Task holds the Grant
+    /// (ADR 0022).
+    pub mcp_configs: Vec<String>,
 }
 
 impl SpawnSettings {
@@ -55,6 +60,7 @@ impl SpawnSettings {
             model: None,
             wrapper: None,
             chrome: false,
+            mcp_configs: Vec::new(),
         }
     }
 }
@@ -164,6 +170,7 @@ mod tests {
         assert_eq!(settings.permission_mode, None);
         assert_eq!(settings.model, None);
         assert_eq!(settings.wrapper, None);
+        assert_eq!(settings.mcp_configs, Vec::<String>::new());
     }
 
     #[test]

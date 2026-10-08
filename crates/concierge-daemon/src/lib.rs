@@ -45,8 +45,17 @@
 //!   notice in the Task's history naming the exception to add. Changing the
 //!   level stops `claude`, and the next message resumes the same Claude
 //!   Code session inside the new sandbox.
+//!
+//! - A Task at Full access that holds Computer use gets the
+//!   `concierge-computer-use-mcp` server through `--mcp-config`. It
+//!   forwards every tool call to the daemon over `computer-use.sock`
+//!   beside the daemon's socket, with a token only that launch holds. The
+//!   daemon asks a UI for consent once per turn, starts the session only
+//!   once a UI shows the overlay, and ends it with the turn, the kill
+//!   switch, `StopComputerUse`, or the last UI leaving (ADR 0022).
 
 mod automation;
+mod computer_use;
 mod config;
 mod connection;
 mod daemon;
@@ -61,7 +70,7 @@ mod store;
 mod task;
 
 pub use automation::{Clock, PowerEvent, SystemClock};
-pub use config::{Config, LoginSource, PowerSource, Triggers};
+pub use config::{ComputerUseSetup, Config, LoginSource, PowerSource, Triggers};
 pub use daemon::{Daemon, StartError};
 pub use notify::{DesktopNotifier, Notice, Notifier, SilentNotifier};
 pub use socket::SocketError;

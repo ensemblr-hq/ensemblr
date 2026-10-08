@@ -20,7 +20,8 @@ use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_daemon::{
-    Clock, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent, PowerSource, Triggers,
+    Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
+    PowerSource, Triggers,
 };
 use concierge_sandbox::Sandbox;
 use serde_json::Value;
@@ -119,6 +120,8 @@ pub(crate) struct Fake<'a> {
     pub(crate) webhook: bool,
     /// How often the trigger engine checks schedules, when not [`TICK`].
     pub(crate) tick: Option<Duration>,
+    /// What Computer use runs with, when not the platform's.
+    pub(crate) computer_use: Option<ComputerUseSetup>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -146,6 +149,7 @@ pub(crate) struct Harness {
     sandbox: bool,
     webhook: bool,
     tick: Duration,
+    computer_use: Option<ComputerUseSetup>,
     daemon: Option<Daemon>,
 }
 
@@ -210,6 +214,7 @@ impl Harness {
             sandbox: fake.sandbox,
             webhook: fake.webhook,
             tick: fake.tick.unwrap_or(TICK),
+            computer_use: fake.computer_use.clone(),
             daemon: None,
         };
         harness.restart();
@@ -237,6 +242,10 @@ impl Harness {
             config.with_webhook_port(0)
         } else {
             config
+        };
+        let config = match &self.computer_use {
+            Some(setup) => config.with_computer_use(setup.clone()),
+            None => config,
         };
         let config = if self.sandbox {
             let bwrap = self.directory.path().join("bwrap");

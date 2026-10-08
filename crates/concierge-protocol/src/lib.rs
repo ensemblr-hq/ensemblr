@@ -19,9 +19,13 @@
 //!   subscriptions. The daemon pushes [`ServerFrame::Update`]s for them,
 //!   tagged with the id of the request that opened them, until the client
 //!   sends [`Request::Unsubscribe`] or disconnects.
+//!   [`Request::SubscribeComputerUse`] opens one too, for a UI that hosts
+//!   Computer use's consent prompt and overlay.
 
 mod automation;
 mod claude;
+mod computer_use;
+mod failure;
 pub mod frame;
 mod grant;
 pub mod handshake;
@@ -33,9 +37,11 @@ mod task;
 mod wire;
 
 pub use automation::{
-    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, TriggerSpec, WebhookInfo,
+    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TriggerSpec,
+    WebhookInfo,
 };
 pub use claude::ClaudeStatus;
+pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{

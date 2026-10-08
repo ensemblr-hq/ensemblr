@@ -11,11 +11,14 @@ publish = false
 [workspace.dependencies]
 concierge-claude = { path = "crates/concierge-claude" }
 concierge-client = { path = "crates/concierge-client" }
+concierge-computer-use = { path = "crates/concierge-computer-use" }
 concierge-core = { path = "crates/concierge-core" }
 concierge-daemon = { path = "crates/concierge-daemon" }
 concierge-protocol = { path = "crates/concierge-protocol" }
 concierge-sandbox = { path = "crates/concierge-sandbox" }
 concierge-store = { path = "crates/concierge-store" }
+# Screenshots in Computer use's tool results and on its socket.
+base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.
 clap = { version = "4.6.7", default-features = false, features = [
   "derive",

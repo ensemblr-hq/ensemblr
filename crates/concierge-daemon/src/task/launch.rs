@@ -8,6 +8,7 @@ use concierge_claude::{PermissionMode, SpawnSettings};
 use concierge_core::{AccessLevel, Grant, Project, Task, WorkingDirectory};
 use concierge_sandbox::Prepared;
 
+use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::registry::Shared;
 use crate::task::sandbox;
 
@@ -18,6 +19,11 @@ pub(crate) struct Launch {
     /// The sandbox it runs in below Full access. It has to live as long as
     /// the `claude` in it.
     pub(crate) sandbox: Option<Prepared>,
+    /// The token of its Computer use server, while the Task holds the
+    /// Grant. It has to live as long as the `claude` it was given to.
+    pub(crate) computer_use: Option<Registration>,
+    /// What the Task's history should say once `claude` has started.
+    pub(crate) notices: Vec<String>,
 }
 
 /// Reads what the Task needs from the store, makes its Scratch and its
@@ -67,9 +73,19 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
     }
     let level = task.access().level();
     if level == AccessLevel::FullAccess {
+        // Computer use needs Full access, so only an unsandboxed `claude`
+        // gets its server (ADR 0022).
+        let (computer_use, notices) =
+            match computer_use::attach(&shared.computer_use, task, &mut settings)? {
+                Attachment::None => (None, Vec::new()),
+                Attachment::Attached(registration) => (Some(registration), Vec::new()),
+                Attachment::Missing(notice) => (None, vec![notice]),
+            };
         return Ok(Launch {
             settings,
             sandbox: None,
+            computer_use,
+            notices,
         });
     }
     let reachable = concierge_sandbox::Places {
@@ -101,6 +117,8 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
     Ok(Launch {
         settings,
         sandbox: Some(prepared),
+        computer_use: None,
+        notices: Vec::new(),
     })
 }
 

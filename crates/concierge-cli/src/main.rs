@@ -123,6 +123,11 @@ enum Command {
     },
     /// Show whether each Grant can work on this machine.
     Grants,
+    /// Control a Task's Computer use session.
+    ComputerUse {
+        #[command(subcommand)]
+        command: ComputerUseCommand,
+    },
     /// Archive a Task, stopping its `claude` if it runs.
     Archive {
         /// The Task: its id, or the start of it.
@@ -164,6 +169,16 @@ enum Command {
         /// Follow the Run's Task until it's idle.
         #[arg(long)]
         follow: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ComputerUseCommand {
+    /// Stop a Task's Computer use session for the rest of its turn. The
+    /// next turn asks for consent again.
+    Stop {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
     },
 }
 
@@ -282,6 +297,10 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             switch_grant(&client, &task, grant.into(), matches!(state, Switch::On)).await?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::ComputerUse { command } => {
+            computer_use(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Automation { command } => automation::automation(&client, command).await,
         Command::Run { automation, follow } => {
             automation::run_from_terminal(&client, &automation, follow).await
@@ -339,6 +358,22 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
         _ => {}
+    }
+    Ok(())
+}
+
+/// Carries out a `computer-use` command.
+async fn computer_use(client: &Client, command: ComputerUseCommand) -> Result<(), CliError> {
+    match command {
+        ComputerUseCommand::Stop { task } => {
+            let task = task.resolve(client).await?;
+            client.stop_computer_use(task).await?;
+            let id = task.to_string();
+            eprintln!(
+                "Stopped Computer use for Task {} until its next turn.",
+                id.get(..13).unwrap_or(&id)
+            );
+        }
     }
     Ok(())
 }
