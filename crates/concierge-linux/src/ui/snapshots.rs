@@ -1,5 +1,7 @@
 //! Renders the Main window (with its Automation list, editor and Run
-//! history) and the Quick panel in their main states to PNG files, offscreen
+//! history), the Quick panel, the Access level and Grant menus, and
+//! Computer use's consent prompt and overlay in their main states to PNG
+//! files, offscreen
 //! on the GPU, for a person to look at. Ignored by default because it needs a
 //! GPU; `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
 
@@ -9,19 +11,31 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
-    PermissionPrompt, ProjectInfo, RunCause, RunInfo, RunOutcome, RunState, TaskInfo,
-    TaskListEvent, TaskState, TaskStatus, TriggerSpec, Update, WebhookInfo,
+    Author, AutomationInfo, AutomationSpec, ClientError, ComputerUseState, ConsentRequest, Entry,
+    EntryId, EntryKind, GrantAvailability, GrantStatus, OverlayInfo, PermissionPrompt, ProjectInfo,
+    RunCause, RunInfo, RunOutcome, RunState, TaskInfo, TaskListEvent, TaskState, TaskStatus,
+    TriggerSpec, Update, WebhookInfo,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, OutputChange, ProjectId, TaskId,
 };
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
+use gpui::{
+    AppContext as _, Context, Entity, HeadlessAppContext, IntoElement, Render, Window, px, size,
+};
+use gpui_component::menu::PopupMenu;
 use gpui_component::{Theme, ThemeMode};
 
+use crate::model::grants::{
+    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, GrantStatuses, access_items, grant_items,
+};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
+use crate::state::computer_use::{ComputerUseHost, HostFeed};
 use crate::state::task::{TaskFeed, TaskModel};
+use crate::ui::access::{access_menu, grant_menu, preview};
+use crate::ui::computer_use::{
+    ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
+};
 use crate::ui::main_window::MainWindow;
 use crate::ui::parts::now_ms;
 use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
@@ -569,6 +583,150 @@ fn render_the_main_window() {
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}
+
+/// A headless app with the sample Tasks listed.
+fn headless_app() -> (
+    HeadlessAppContext,
+    Entity<AppState>,
+    tokio::runtime::Runtime,
+) {
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let text_system = gpui::platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system,
+        Arc::new(gpui::assets::Assets),
+        gpui::platform::current_headless_renderer,
+    );
+    cx.update(gpui_component::init);
+    let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
+        });
+    });
+    (cx, app, runtime)
+}
+
+/// What a Computer use window shows.
+#[derive(Clone, Copy)]
+enum ComputerUse {
+    /// The consent prompt for "Plan the Lisbon trip".
+    Consent,
+    /// The overlay while that Task uses the computer.
+    Overlay,
+}
+
+fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    let host = cx.update(|cx| cx.new(|cx| ComputerUseHost::new(app.clone(), cx)));
+    cx.update(|cx| {
+        host.update(cx, |host, cx| {
+            host.receive(
+                HostFeed::Registered(ComputerUseState {
+                    consents: vec![ConsentRequest {
+                        task: task_id(2),
+                        request: "c1".to_owned(),
+                    }],
+                    overlays: vec![OverlayInfo { task: task_id(2) }],
+                }),
+                cx,
+            );
+        });
+    });
+    cx.update(|cx| Theme::change(mode, None, cx));
+    let window: gpui::AnyWindowHandle = match scene {
+        ComputerUse::Consent => cx
+            .open_window(size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT)), |window, cx| {
+                let view =
+                    cx.new(|cx| ConsentPrompt::new(host.clone(), task_id(2), "c1".to_owned(), cx));
+                cx.new(|cx| gpui::base::Root::new(view, window, cx))
+            })
+            .unwrap()
+            .into(),
+        ComputerUse::Overlay => cx
+            .open_window(size(px(OVERLAY_WIDTH), px(OVERLAY_HEIGHT)), |window, cx| {
+                let view = cx.new(|cx| ComputerUseOverlay::new(host.clone(), task_id(2), cx));
+                cx.new(|cx| gpui::base::Root::new(view, window, cx))
+            })
+            .unwrap()
+            .into(),
+    };
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window).unwrap();
+    image.save(path).unwrap();
+}
+
+/// The Access level and Grant menus as they drop down for a Task at Home
+/// access holding Browser control: Computer use is greyed out with why.
+struct Pickers {
+    access: Entity<PopupMenu>,
+    grants: Entity<PopupMenu>,
+}
+
+impl Render for Pickers {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        preview(self.access.clone(), self.grants.clone(), cx)
+    }
+}
+
+fn render_pickers(mode: ThemeMode, path: &Path) {
+    let (mut cx, _app, _runtime) = headless_app();
+    let held = [Grant::BrowserControl];
+    let statuses = GrantStatuses::new(
+        Grant::ALL
+            .into_iter()
+            .map(|grant| GrantStatus {
+                grant,
+                availability: GrantAvailability::Available,
+            })
+            .collect(),
+    );
+    cx.update(|cx| Theme::change(mode, None, cx));
+    let window = cx
+        .open_window(size(px(780.), px(420.)), |window, cx| {
+            let access = PopupMenu::build(window, cx, |menu, _, _| {
+                access_menu(
+                    menu,
+                    access_items(AccessLevel::HomeAccess, &held),
+                    Some(ACCESS_CHANGE_NOTE),
+                    false,
+                    |_, _| {},
+                )
+            });
+            let grants = PopupMenu::build(window, cx, |menu, _, _| {
+                grant_menu(
+                    menu,
+                    grant_items(AccessLevel::HomeAccess, &held, &statuses),
+                    Some(GRANT_CHANGE_NOTE),
+                    |_| false,
+                    |_, _, _| {},
+                )
+            });
+            let view = cx.new(|_| Pickers { access, grants });
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_grants_and_computer_use() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    fs::create_dir_all(&directory).unwrap();
+    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        render_pickers(mode, &directory.join(format!("grant-pickers-{suffix}.png")));
+        for (scene, name) in [
+            (ComputerUse::Consent, "computer-use-consent"),
+            (ComputerUse::Overlay, "computer-use-overlay"),
+        ] {
+            render_computer_use(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
         }
     }
 }

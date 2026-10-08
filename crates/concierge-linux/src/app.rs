@@ -31,12 +31,14 @@ use tracing_subscriber::{Layer as _, fmt};
 use crate::command::{Received, Source, UiCommand};
 use crate::control::{self, Claim};
 use crate::hotkey::{self, HotkeyEvent};
+use crate::install;
 use crate::latency;
 use crate::launch::Launch;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::tray::{self, TrayEvent};
+use crate::ui::computer_use;
 use crate::ui::main_window::MainWindow;
 use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
@@ -66,11 +68,13 @@ struct Concierge {
 impl Global for Concierge {}
 
 /// What the running UI opens as it starts.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Startup {
     main_window: bool,
     /// `--quick-panel`, stamped when the process started.
     quick_panel: Option<Received>,
+    /// Why the AppImage couldn't install itself, for the Main window.
+    install_problem: Option<String>,
 }
 
 /// Runs the UI until the user quits, or hands this launch to the UI already
@@ -81,6 +85,9 @@ pub(crate) fn run() -> ExitCode {
     let launch = Launch::parse(env::args().skip(1));
     if let Some(print) = launch.print {
         return print_text(&mut io::stdout().lock(), print.text());
+    }
+    if let Some(request) = launch.request {
+        return install::run(request);
     }
     for argument in &launch.unknown {
         tracing::warn!(%argument, "ignoring an argument Concierge doesn't take");
@@ -122,6 +129,7 @@ pub(crate) fn run() -> ExitCode {
             source: Source::Launch,
             at: started,
         }),
+        install_problem: install::on_start(),
     };
     let io = Io::new(runtime.handle().clone());
     gpui::application()
@@ -144,8 +152,14 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     let single_instance = commands.is_some();
     app.update(cx, |app, cx| {
         app.set_single_instance(single_instance, cx);
+        if let Some(problem) = startup.install_problem {
+            app.report(problem, cx);
+        }
         app.connect(cx);
     });
+    // Computer use refuses to start while no UI hosts its consent prompts
+    // and overlays, so the app hosts them for as long as it runs.
+    computer_use::start(&app, cx);
     cx.set_global(Concierge {
         app,
         main_window: None,

@@ -1,5 +1,5 @@
 //! Windows that float over the desktop rather than sit among the user's
-//! windows: the Quick panel now, the Computer use overlay in phase 10.
+//! windows: the Quick panel, and Computer use's consent prompt and overlay.
 //!
 //! On a Wayland compositor with wlr-layer-shell (KDE Plasma, Hyprland, Sway,
 //! COSMIC and the other wlroots compositors) the window is a layer surface,

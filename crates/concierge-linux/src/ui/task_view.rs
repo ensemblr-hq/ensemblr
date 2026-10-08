@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{Author, PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant, OutputChange};
+use concierge_core::{ApprovalMode, Grant, OutputChange};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -24,9 +24,13 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
+use crate::model::grants::{
+    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, access_items, grant_items, grants_label,
+};
 use crate::model::tasks;
 use crate::model::timeline::{Item, ToolCall};
 use crate::state::task::{Sent, TaskModel};
+use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::outputs::outputs_panel;
 use crate::ui::parts::{brand, file_name, heading, muted, tool_icon};
@@ -184,8 +188,10 @@ impl TaskView {
             )
             .child(attach_button(&self.model))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
-            .children(info.map(|info| access_picker(info.access)))
-            .child(grants_picker())
+            .children(info.map(|info| {
+                access_picker(&self.model, info, self.model.read(cx).is_changing_access())
+            }))
+            .children(info.map(|info| grants_picker(&self.model, info)))
     }
 
     fn approval_picker(&self, current: ApprovalMode) -> impl IntoElement {
@@ -661,54 +667,71 @@ fn status_tag(status: &TaskStatus) -> impl IntoElement {
     tag.xsmall().rounded_full()
 }
 
-/// The Access level, and the levels it can't change to until the daemon
-/// runs Tasks in a sandbox.
-fn access_picker(current: AccessLevel) -> impl IntoElement {
+/// The Access level. The menu says what each level allows and which Grants
+/// a lower one switches off; the daemon refuses a level this machine can't
+/// sandbox, and the refusal shows under the history.
+fn access_picker(model: &Entity<TaskModel>, info: &TaskInfo, changing: bool) -> impl IntoElement {
+    let model = model.clone();
     Button::new("access-level")
         .small()
         .ghost()
-        .label(current.to_string())
+        .label(info.access.to_string())
+        .loading(changing)
         .tooltip("How far this Task can reach on your machine")
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
-            let menu = [
-                AccessLevel::Sandboxed,
-                AccessLevel::FolderAccess,
-                AccessLevel::HomeAccess,
-                AccessLevel::FullAccess,
-            ]
-            .into_iter()
-            .fold(menu, |menu, level| {
-                menu.item(
-                    PopupMenuItem::new(level.to_string())
-                        .checked(level == current)
-                        .disabled(level != current),
-                )
-            });
-            menu.separator().item(PopupMenuItem::label(
-                "The daemon has no sandbox yet, so every Task runs at Full access.",
-            ))
+        .dropdown_menu(move |menu, _, cx| {
+            let task = model.read(cx);
+            let Some(info) = task.info() else {
+                return menu;
+            };
+            let items = access_items(info.access, &info.grants);
+            let busy = task.is_changing_access();
+            let model = model.clone();
+            access_menu(
+                menu,
+                items,
+                Some(ACCESS_CHANGE_NOTE),
+                busy,
+                move |level, cx| {
+                    model.update(cx, |model, cx| model.set_access_level(level, cx));
+                },
+            )
         })
 }
 
-/// The Grants, which stay off until the daemon can switch them on.
-fn grants_picker() -> impl IntoElement {
+/// The Grants. One the Access level or this machine doesn't allow is greyed
+/// out with the reason; the daemon still has the last word, and its refusal
+/// shows under the history.
+fn grants_picker(model: &Entity<TaskModel>, info: &TaskInfo) -> impl IntoElement {
+    let model = model.clone();
     Button::new("grants")
         .small()
         .ghost()
-        .label("Grants")
+        .label(grants_label(&info.grants))
+        .tooltip("What this Task can reach past its Access level")
         .dropdown_caret(true)
-        .dropdown_menu(|menu, _, _| {
-            let menu = Grant::ALL.into_iter().fold(menu, |menu, grant| {
-                menu.item(
-                    PopupMenuItem::new(grant.to_string())
-                        .checked(false)
-                        .disabled(true),
-                )
-            });
-            menu.separator().item(PopupMenuItem::label(
-                "The daemon can't switch Grants on yet.",
-            ))
+        .dropdown_menu(move |menu, _, cx| {
+            let task = model.read(cx);
+            let Some(info) = task.info() else {
+                return menu;
+            };
+            let items = grant_items(
+                info.access,
+                &info.grants,
+                task.app().read(cx).grant_statuses(),
+            );
+            let switching: Vec<Grant> = Grant::ALL
+                .into_iter()
+                .filter(|grant| task.is_switching(*grant))
+                .collect();
+            let model = model.clone();
+            grant_menu(
+                menu,
+                items,
+                Some(GRANT_CHANGE_NOTE),
+                move |grant| switching.contains(&grant),
+                move |grant, on, cx| model.update(cx, |model, cx| model.set_grant(grant, on, cx)),
+            )
         })
 }
 

@@ -3,6 +3,7 @@
 //! window.
 
 mod automations;
+mod grants;
 mod projects;
 mod reads;
 mod selection;
@@ -19,6 +20,7 @@ use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::automations::AutomationList;
+use crate::model::grants::GrantStatuses;
 use crate::model::projects::ProjectList;
 use crate::model::selection::{Selection, Switch};
 use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
@@ -79,6 +81,8 @@ pub(crate) struct AppState {
     tasks: TaskList,
     projects: ProjectList,
     automations: AutomationList,
+    /// Whether each Grant works on this machine.
+    grant_statuses: GrantStatuses,
     selection: Option<Selection>,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
@@ -99,6 +103,7 @@ pub(crate) struct AppState {
     generation: u64,
     following: Option<Task<()>>,
     checking: Option<Task<()>>,
+    checking_grants: Option<Task<()>>,
     loading_projects: Option<Task<()>>,
     loading_automations: Option<Task<()>>,
     loading_runs: Option<Task<()>>,
@@ -123,6 +128,7 @@ impl AppState {
             tasks: TaskList::default(),
             projects: ProjectList::default(),
             automations: AutomationList::default(),
+            grant_statuses: GrantStatuses::default(),
             selection: None,
             unsaved_edits: false,
             pending_switch: None,
@@ -133,6 +139,7 @@ impl AppState {
             generation: 0,
             following: None,
             checking: None,
+            checking_grants: None,
             loading_projects: None,
             loading_automations: None,
             loading_runs: None,
@@ -170,6 +177,7 @@ impl AppState {
                 self.generation += 1;
                 self.tasks.reset(tasks);
                 self.check_claude(cx);
+                self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
                 self.refresh_open_runs(cx);
@@ -196,6 +204,7 @@ impl AppState {
                 self.tasks.reset(tasks);
                 // The daemon may have restarted with another `claude`.
                 self.check_claude(cx);
+                self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
                 // The Runs shown may have missed some while it was away.

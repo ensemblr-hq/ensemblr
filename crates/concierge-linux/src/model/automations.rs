@@ -123,7 +123,8 @@ pub(crate) struct AutomationDraft {
     pub(crate) folders: Vec<PathBuf>,
     pub(crate) access: AccessLevel,
     pub(crate) approval_mode: ApprovalMode,
-    /// Kept as the daemon has them: the editor can't switch Grants yet.
+    /// Switched in the editor; the daemon refuses one the Access level
+    /// doesn't permit when the draft is saved.
     pub(crate) grants: Vec<Grant>,
     pub(crate) trigger: TriggerKind,
     /// The schedule, kept while another kind is chosen so switching back
@@ -234,6 +235,20 @@ impl AutomationDraft {
     /// Drops `folder`.
     pub(crate) fn remove_folder(&mut self, folder: &Path) {
         self.folders.retain(|known| known != folder);
+    }
+
+    /// Switches `grant` on or off, keeping the Grants in their usual order.
+    pub(crate) fn set_grant(&mut self, grant: Grant, on: bool) {
+        self.grants = Grant::ALL
+            .into_iter()
+            .filter(|known| {
+                if *known == grant {
+                    on
+                } else {
+                    self.grants.contains(known)
+                }
+            })
+            .collect();
     }
 }
 
@@ -660,6 +675,19 @@ mod tests {
 
         assert_eq!(spec.access, AccessLevel::Sandboxed);
         assert_eq!(spec.grants, [Grant::BrowserControl]);
+    }
+
+    #[test]
+    fn switching_grants_in_the_editor_keeps_their_order_and_each_once() {
+        let mut draft = filled();
+
+        draft.set_grant(Grant::ComputerUse, true);
+        draft.set_grant(Grant::BrowserControl, true);
+        draft.set_grant(Grant::BrowserControl, true);
+        assert_eq!(draft.grants, [Grant::BrowserControl, Grant::ComputerUse]);
+
+        draft.set_grant(Grant::ComputerUse, false);
+        assert_eq!(draft.to_spec().unwrap().grants, [Grant::BrowserControl]);
     }
 
     #[test]

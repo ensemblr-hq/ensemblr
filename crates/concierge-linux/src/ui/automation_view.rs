@@ -7,7 +7,7 @@ mod trigger;
 use std::path::Path;
 
 use concierge_client::ProjectInfo;
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
@@ -25,8 +25,10 @@ use gpui_component::{
 };
 
 use crate::model::automations::AutomationDraft;
+use crate::model::grants::{access_items, grant_items, grants_label};
 use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
+use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::parts::{brand, file_name, muted, now_ms};
 
 /// How wide the form gets, so lines stay readable.
@@ -408,50 +410,42 @@ impl AutomationView {
             .label(current.to_string())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                [
-                    AccessLevel::Sandboxed,
-                    AccessLevel::FolderAccess,
-                    AccessLevel::HomeAccess,
-                    AccessLevel::FullAccess,
-                ]
-                .into_iter()
-                .fold(menu, |menu, level| {
-                    let model = model.clone();
-                    menu.item(
-                        PopupMenuItem::new(level.to_string())
-                            .checked(level == current)
-                            .on_click(move |_, _, cx| {
-                                model.update(cx, |model, cx| {
-                                    model.edit(|d| d.access = level, cx);
-                                });
-                            }),
-                    )
-                })
+                let model = model.clone();
+                access_menu(
+                    menu,
+                    access_items(current, &[]),
+                    None,
+                    false,
+                    move |level, cx| {
+                        model.update(cx, |model, cx| model.edit(|d| d.access = level, cx));
+                    },
+                )
             })
     }
 
-    /// The Grants the Automation has, which stay as they are until the
-    /// daemon can switch them.
-    fn grants_picker(grants: Vec<Grant>) -> impl IntoElement {
+    /// The Grants each Run starts with. One the Access level or this machine
+    /// doesn't allow is greyed out with the reason; the daemon checks them
+    /// again on save, and its refusal shows above the form.
+    fn grants_picker(&self, draft: &AutomationDraft) -> impl IntoElement {
+        let (model, app) = (self.model.clone(), self.app.clone());
         Button::new("automation-grants")
             .small()
             .outline()
-            .label(match grants.len() {
-                0 => "No Grants".to_owned(),
-                1 => "1 Grant".to_owned(),
-                count => format!("{count} Grants"),
-            })
+            .label(grants_label(&draft.grants))
             .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                let menu = Grant::ALL.into_iter().fold(menu, |menu, grant| {
-                    menu.item(
-                        PopupMenuItem::new(grant.to_string())
-                            .checked(grants.contains(&grant))
-                            .disabled(true),
-                    )
-                });
-                menu.separator()
-                    .item(PopupMenuItem::label("Grants can't be changed here yet."))
+            .dropdown_menu(move |menu, _, cx| {
+                let draft = model.read(cx).draft();
+                let items = grant_items(draft.access, &draft.grants, app.read(cx).grant_statuses());
+                let model = model.clone();
+                grant_menu(
+                    menu,
+                    items,
+                    Some("Each Run starts with these switched on."),
+                    |_| false,
+                    move |grant, on, cx| {
+                        model.update(cx, |model, cx| model.edit(|d| d.set_grant(grant, on), cx));
+                    },
+                )
             })
     }
 
@@ -552,7 +546,7 @@ impl Render for AutomationView {
                     .gap_2()
                     .child(self.access_picker(draft.access))
                     .child(self.approval_picker(draft.approval_mode))
-                    .child(Self::grants_picker(draft.grants.clone()))
+                    .child(self.grants_picker(&draft))
                     .into_any_element(),
                 cx,
             ))

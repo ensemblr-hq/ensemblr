@@ -93,13 +93,15 @@ impl MainWindow {
                     this.search(cx);
                 }
             }),
-            // The daemon doesn't tell the UI about Projects or Automations, so another
-            // client's changes show up when the user comes back to this window.
+            // The daemon doesn't tell the UI about Projects, Automations or Grants, so
+            // another client's changes, or a portal that appeared, show up when
+            // the user comes back to this window.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.app.update(cx, |app, cx| {
                         app.load_projects(cx);
                         app.load_automations(cx);
+                        app.check_grants(cx);
                     });
                 }
             }),

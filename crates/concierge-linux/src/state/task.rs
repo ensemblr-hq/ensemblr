@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use concierge_client::{
     Client, ClientError, Entry, PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update,
 };
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -67,6 +67,10 @@ pub(crate) struct TaskModel {
     answering: HashSet<String>,
     /// Folders asked to be detached and not yet answered by the daemon.
     detaching: HashSet<PathBuf>,
+    /// The Access level asked for and not yet answered by the daemon.
+    changing_access: Option<AccessLevel>,
+    /// Grants asked to be switched and not yet answered by the daemon.
+    switching: HashSet<Grant>,
     /// Following gave up; it starts again when the daemon next answers.
     stopped: bool,
     /// The app's connection generation when following last started.
@@ -98,6 +102,8 @@ impl TaskModel {
             turn_started: None,
             answering: HashSet::new(),
             detaching: HashSet::new(),
+            changing_access: None,
+            switching: HashSet::new(),
             stopped: false,
             generation: 0,
             following: None,
@@ -243,6 +249,49 @@ impl TaskModel {
         );
     }
 
+    /// Changes the Task's Access level. The daemon stops its `claude`,
+    /// switches off the Grants the new level doesn't permit, and says so in
+    /// the history; a level it can't provide here is refused, and the
+    /// refusal shows under the history.
+    pub(crate) fn set_access_level(&mut self, access: AccessLevel, cx: &mut Context<'_, Self>) {
+        if self.changing_access.is_some()
+            || self.info.as_ref().map(|info| info.access) == Some(access)
+        {
+            return;
+        }
+        self.changing_access = Some(access);
+        let task = self.id;
+        self.request_failing_with(
+            cx,
+            format!("Couldn't change the Access level to {access}"),
+            move |client| async move { client.set_access_level(task, access).await },
+            |this, _, _| this.changing_access = None,
+        );
+    }
+
+    /// Switches `grant` on or off for the Task. A Grant below its Access
+    /// level's floor, or one this machine can't provide, is refused by the
+    /// daemon, and the refusal shows under the history.
+    pub(crate) fn set_grant(&mut self, grant: Grant, enabled: bool, cx: &mut Context<'_, Self>) {
+        let held = self
+            .info
+            .as_ref()
+            .is_some_and(|info| info.grants.contains(&grant));
+        if held == enabled || !self.switching.insert(grant) {
+            return;
+        }
+        let task = self.id;
+        let verb = if enabled { "on" } else { "off" };
+        self.request_failing_with(
+            cx,
+            format!("Couldn't switch {grant} {verb}"),
+            move |client| async move { client.set_grant(task, grant, enabled).await },
+            move |this, _, _| {
+                this.switching.remove(&grant);
+            },
+        );
+    }
+
     /// Asks for a Folder, then attaches it to the Task.
     pub(crate) fn attach_folder(&mut self, cx: &mut Context<'_, Self>) {
         if self.app.read(cx).client().is_none() {
@@ -315,19 +364,19 @@ impl TaskModel {
     fn request_failing_with<F>(
         &mut self,
         cx: &mut Context<'_, Self>,
-        failure: &'static str,
+        failure: impl Into<String>,
         call: impl FnOnce(Client) -> F,
         done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
     ) where
         F: Future<Output = Result<(), ClientError>> + Send + 'static,
     {
-        self.request_with(cx, Some(failure), call, done);
+        self.request_with(cx, Some(failure.into()), call, done);
     }
 
     fn request_with<F>(
         &mut self,
         cx: &mut Context<'_, Self>,
-        failure: Option<&'static str>,
+        failure: Option<String>,
         call: impl FnOnce(Client) -> F,
         done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
     ) where
@@ -403,6 +452,16 @@ impl TaskModel {
         self.answering.contains(request)
     }
 
+    /// Whether an Access level change is on its way.
+    pub(crate) const fn is_changing_access(&self) -> bool {
+        self.changing_access.is_some()
+    }
+
+    /// Whether `grant` is being switched.
+    pub(crate) fn is_switching(&self, grant: Grant) -> bool {
+        self.switching.contains(&grant)
+    }
+
     /// Whether the daemon is still detaching `folder`.
     pub(crate) fn is_detaching(&self, folder: &Path) -> bool {
         self.detaching.contains(folder)
@@ -457,7 +516,7 @@ async fn pump_task(client: &Client, task: TaskId, sender: &UnboundedSender<TaskF
 
 /// Runs `call` until it succeeds or fails in a way waiting won't fix,
 /// pausing longer each time, as the client's own subscriptions do.
-async fn retrying<T, F>(mut call: impl FnMut() -> F) -> Result<T, ClientError>
+pub(crate) async fn retrying<T, F>(mut call: impl FnMut() -> F) -> Result<T, ClientError>
 where
     F: Future<Output = Result<T, ClientError>>,
 {
@@ -482,14 +541,16 @@ mod tests {
         Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
         TaskStatus, Update,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
+    use serde_json::json;
     use tokio::runtime::Runtime;
 
     use super::{TaskFeed, TaskModel};
     use crate::model::timeline::Item;
     use crate::runtime::{self, Io};
-    use crate::state::app::{AppState, NOT_CONNECTED};
+    use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+    use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -814,5 +875,104 @@ mod tests {
             assert!(!model.is_detaching(&folder));
             assert_eq!(model.error(), Some(NOT_CONNECTED));
         });
+    }
+
+    /// A Task model whose app reached `fake`, attached to a Task at Home
+    /// access with no Grants.
+    fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let io = Io::new(runtime.handle().clone());
+        let app = cx.new(|_| AppState::new(io));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+        });
+        let id = TASK.parse::<TaskId>().unwrap();
+        let model = cx.new(|cx| TaskModel::new(id, app, cx));
+        model.update(cx, |model, cx| {
+            model.receive(
+                TaskFeed::Attached {
+                    history: Vec::new(),
+                    state: Box::new(TaskState {
+                        task: TaskInfo {
+                            access: AccessLevel::HomeAccess,
+                            ..info(TaskStatus::Idle)
+                        },
+                        last_entry: None,
+                        partial: None,
+                        prompts: Vec::new(),
+                    }),
+                },
+                cx,
+            );
+        });
+        (model, runtime)
+    }
+
+    #[gpui::test]
+    fn a_grant_the_daemon_refuses_says_why_and_can_be_asked_again(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("set_grant") => refused(
+                "grant_needs_higher_access",
+                "Computer use needs Full access or higher, and this Task has Home access",
+            ),
+            _ => refused("unsupported", "not in this test"),
+        });
+        let (model, _runtime) = connected(&fake, cx);
+
+        model.update(cx, |model, cx| {
+            model.set_grant(Grant::ComputerUse, true, cx);
+            model.set_grant(Grant::ComputerUse, true, cx);
+        });
+        model.read_with(cx, |model, _| {
+            assert!(model.is_switching(Grant::ComputerUse));
+        });
+        wait_until(cx, |cx| {
+            model.read_with(cx, |model, _| !model.is_switching(Grant::ComputerUse))
+        });
+
+        model.read_with(cx, |model, _| {
+            assert_eq!(
+                model.error(),
+                Some(
+                    "Couldn't switch Computer use on: Computer use needs Full access or higher, \
+                     and this Task has Home access"
+                )
+            );
+        });
+        assert_eq!(
+            fake.requests("set_grant"),
+            [json!({"type": "set_grant", "task": TASK, "grant": "computer_use", "enabled": true})]
+        );
+    }
+
+    #[gpui::test]
+    fn a_new_access_level_goes_to_the_daemon_once(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("set_access_level") => done(),
+            _ => refused("unsupported", "not in this test"),
+        });
+        let (model, _runtime) = connected(&fake, cx);
+
+        model.update(cx, |model, cx| {
+            model.set_access_level(AccessLevel::HomeAccess, cx);
+            model.set_access_level(AccessLevel::FullAccess, cx);
+            model.set_access_level(AccessLevel::FullAccess, cx);
+        });
+        wait_until(cx, |cx| {
+            model.read_with(cx, |model, _| !model.is_changing_access())
+        });
+
+        model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+        assert_eq!(
+            fake.requests("set_access_level"),
+            [json!({"type": "set_access_level", "task": TASK, "access": "full_access"})]
+        );
     }
 }
