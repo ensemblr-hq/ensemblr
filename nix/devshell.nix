@@ -13,6 +13,7 @@
   rust-doctor,
   cargo-nextest,
   cargo-deny,
+  gh,
   just,
   nixfmt,
   # Linux
@@ -37,6 +38,8 @@ let
     rust-doctor
     cargo-nextest
     cargo-deny
+    # `just signoff` posts its result to GitHub with it (ADR 0019).
+    gh
     just
     nixfmt
   ];

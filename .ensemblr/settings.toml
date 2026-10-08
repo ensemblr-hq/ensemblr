@@ -18,6 +18,11 @@ default = true
 command = "nix develop -c just test"
 icon = "test-tube"
 
+# Runs `just check` on the pushed HEAD and posts it to the pull request.
+[scripts.run.signoff]
+command = "nix develop -c just signoff"
+icon = "badge-check"
+
 # The GPUI app on Linux, the SwiftUI app on macOS.
 [scripts.run.app]
 command = "nix develop -c just app"

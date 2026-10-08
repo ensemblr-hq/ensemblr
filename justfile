@@ -11,6 +11,7 @@ mac_app := derived_data / "Build/Products/Debug/Concierge.app"
 nix_files := "flake.nix nix/*.nix"
 mac_host := env("CONCIERGE_MAC_HOST", "10.24.24.6")
 mac_dir := "/tmp/concierge"
+platform := if os() == "macos" { "macOS" } else { "Linux" }
 
 default:
     @just --list
@@ -22,9 +23,37 @@ setup:
     cargo fetch --locked
     {{ if os() == "macos" { "just xcodeproj" } else { "true" } }}
 
-# Every gate, as CI runs it. The Swift half only runs on macOS.
+# CI runs only the gates that compile nothing (ADR 0019). This runs them all,
+# and `just signoff` reports it to the pull request.
+# Every gate. The Swift half only runs on macOS.
 check: nix-fmt-check rust-check
     {{ if os() == "macos" { "just swift-check" } else { "true" } }}
+
+# CI runs this, and nothing else, on every push.
+# The gates that compile nothing: Nix and Rust formatting, cargo-deny.
+ci: nix-fmt-check rust-fmt-check deny
+
+# Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
+# work. On Linux the escape tests must run a real sandbox, not skip.
+# Run `just check` on HEAD and post it to GitHub as `just check (<platform>)`.
+signoff:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "signoff: commit or stash your changes first" >&2
+        exit 1
+    fi
+    sha=$(git rev-parse HEAD)
+    if ! gh api "repos/{owner}/{repo}/commits/$sha" --silent; then
+        echo "signoff: push $sha first; GitHub can only mark a commit it has" >&2
+        exit 1
+    fi
+    {{ if os() == "linux" { "export CONCIERGE_REQUIRE_SANDBOX=1" } else { "" } }}
+    just check
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
+        -f state=success -f context="just check ({{ platform }})" \
+        -f description="Passed on $(uname -n)"
+    echo "signoff: marked $sha as passing just check ({{ platform }})"
 
 # Format Nix, Rust and, on macOS, Swift.
 fmt:
