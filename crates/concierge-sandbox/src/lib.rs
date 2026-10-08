@@ -1,6 +1,45 @@
 //! Runs the whole `claude` process inside an OS sandbox scoped to a Task's
 //! Access level (ADR 0004).
 //!
-//! bubblewrap or Landlock on Linux, Seatbelt (`sandbox-exec`) on macOS. Each
-//! platform's profiles live in their own module behind
-//! `#[cfg(target_os = "...")]`; the public API is the same on both.
+//! Every level below Full access is enforced twice, from one description
+//! of what it reaches ([`Reach`]):
+//!
+//! - Layer one: Claude Code settings, passed with `--settings`, deny the
+//!   Bash tool at Sandboxed and deny the file tools every path outside the
+//!   level's reach.
+//! - Layer two: an OS sandbox around the whole process and everything it
+//!   starts, MCP servers and hooks included. It shows only what the level
+//!   reaches and gives it an empty network, which reaches out only through
+//!   a [`Proxy`] the daemon runs, filtered by the level's [`NetworkPolicy`].
+//!
+//! bubblewrap on Linux; macOS gets Seatbelt (`sandbox-exec`) in phase 13.
+//! Each platform's code lives in its own module behind
+//! `#[cfg(target_os = "...")]`; the public API is the same on both. The
+//! `concierge-sandbox-init` binary runs first inside the sandbox: it
+//! bridges the proxy into the sandbox's network, then runs `claude` under a
+//! seccomp filter that keeps every Unix socket out of its reach and its
+//! children's (ADR 0017).
+
+mod config;
+mod lists;
+mod network;
+mod places;
+mod proxy;
+mod reach;
+mod rules;
+mod sandbox;
+mod tree;
+
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod platform;
+#[cfg(not(target_os = "linux"))]
+#[path = "unsupported.rs"]
+mod platform;
+
+pub use config::{Config, ConfigError, ServerException};
+pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
+pub use places::{Places, claude_projects_entry};
+pub use proxy::{Proxy, ProxyError};
+pub use reach::{CLAUDE_HOSTS, FOLDER_ACCESS_HOSTS, Reach};
+pub use sandbox::{PROXY_PORT, Prepared, Sandbox, SandboxError, Unavailable, candidates};

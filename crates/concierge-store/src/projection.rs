@@ -172,7 +172,9 @@ fn apply_activity(
     let (task, searchable) = match activity {
         StoredActivity::Message { task, text, .. } => (task, Some(text)),
         StoredActivity::ToolFinished { task, output, .. } => (task, Some(output)),
-        StoredActivity::ToolCalled { task, .. } => (task, None),
+        StoredActivity::ToolCalled { task, .. } | StoredActivity::Notice { task, .. } => {
+            (task, None)
+        }
         StoredActivity::OutputRecorded { task, path, change } => {
             record_output(transaction, *task, path, *change)?;
             (task, None)

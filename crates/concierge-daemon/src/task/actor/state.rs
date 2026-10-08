@@ -42,6 +42,14 @@ impl Actor {
         Ok(())
     }
 
+    /// Tells the user something about the Task, in its history and to its
+    /// subscribers.
+    pub(super) async fn notice(&mut self, text: String) {
+        let task = self.task.id();
+        self.record_activities(vec![TaskActivity::Notice { task, text }])
+            .await;
+    }
+
     /// Records what Claude did. A store that fails is logged; the Task goes
     /// on.
     pub(super) async fn record_activities(&mut self, activities: Vec<TaskActivity>) {

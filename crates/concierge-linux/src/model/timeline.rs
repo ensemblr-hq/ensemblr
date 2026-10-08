@@ -218,6 +218,7 @@ impl Timeline {
             }
             EntryKind::Archived => self.notice("Archived.".to_owned()),
             EntryKind::Unarchived => self.notice("Brought back from the archive.".to_owned()),
+            EntryKind::Notice { text } => self.notice(text),
         }
     }
 

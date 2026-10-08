@@ -171,6 +171,14 @@ pub enum TaskActivity {
         /// The file.
         output: Output,
     },
+    /// Something the daemon tells the user about the Task, such as an MCP
+    /// server that didn't start inside the sandbox.
+    Notice {
+        /// The Task.
+        task: TaskId,
+        /// What it says.
+        text: String,
+    },
 }
 
 /// Who wrote a message in a Task.
@@ -237,7 +245,8 @@ impl TaskActivity {
             Self::Message { task, .. }
             | Self::ToolCalled { task, .. }
             | Self::ToolFinished { task, .. }
-            | Self::OutputRecorded { task, .. } => *task,
+            | Self::OutputRecorded { task, .. }
+            | Self::Notice { task, .. } => *task,
         }
     }
 }

@@ -73,5 +73,17 @@ jobs:
       - name: Build the dev shell
         run: nix develop --profile "$RUNNER_TEMP/dev-shell" -c true
 
+      # The escape tests run a real bubblewrap sandbox, which needs
+      # unprivileged user namespaces. Ubuntu 24.04 restricts them through
+      # AppArmor for programs without a profile, Nix's bwrap among them.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: just check
         run: nix develop -c just check
+        env:
+          # Fail the escape tests instead of skipping them without a sandbox.
+          CONCIERGE_REQUIRE_SANDBOX: "1"

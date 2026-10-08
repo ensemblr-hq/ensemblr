@@ -398,6 +398,24 @@ fn history_pages_go_from_newest_to_oldest_without_gaps_or_repeats() {
 }
 
 #[test]
+fn a_notice_shows_in_the_tasks_history_but_not_in_search() {
+    let (_directory, mut store, _) = store();
+    let notice = Event::Activity(TaskActivity::Notice {
+        task: task_id(1),
+        text: "MCP server ledger did not start".to_owned(),
+    });
+    store
+        .append_all([Event::Task(TaskEvent::Created(task(1))), notice.clone()])
+        .unwrap();
+
+    let reader = store.reader().unwrap();
+    let page = reader.history(task_id(1), None, 10).unwrap();
+
+    assert_eq!(page.entries[0].event, notice);
+    assert_eq!(reader.search("ledger", 10).unwrap(), Vec::new());
+}
+
+#[test]
 fn a_page_that_ends_exactly_at_the_oldest_event_says_there_is_no_older_page() {
     let (_directory, mut store, _) = store();
     store

@@ -283,6 +283,7 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             path: output.path().to_owned(),
             change: output.change(),
         },
+        TaskActivity::Notice { text, .. } => EntryKind::Notice { text: text.clone() },
         _ => return None,
     })
 }

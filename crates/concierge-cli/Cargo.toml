@@ -23,6 +23,7 @@ tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "si
 [dev-dependencies]
 concierge-claude.workspace = true
 concierge-daemon.workspace = true
+concierge-sandbox.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "rt-multi-thread"] }
 

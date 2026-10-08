@@ -19,7 +19,9 @@ use std::sync::Arc;
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
 use concierge_core::{ActionKind, Task};
 use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
+use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 use super::outputs::Outputs;
 use super::{Command, TaskHandle};
@@ -57,6 +59,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         status: TaskStatus::Idle,
         session: Slot::Stopped,
         working_directory: None,
+        sandbox: None,
+        failed_servers: Vec::new(),
         stale: false,
         outputs,
         queued: Vec::new(),
@@ -75,10 +79,26 @@ enum Slot {
     /// None runs.
     Stopped,
     /// One is starting; its session, or why it couldn't start, arrives here.
-    Starting(oneshot::Receiver<Result<Started, String>>),
+    Starting(Starting),
     /// One runs. Boxed: a session is large and a Task spends most of its
     /// life without one.
     Running(Box<CliSession>),
+}
+
+/// A `claude` that is starting in the background.
+#[derive(Debug)]
+struct Starting {
+    receiver: oneshot::Receiver<Result<Started, String>>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Starting {
+    /// A start nobody waits for any more ends here, so it can't leave a
+    /// second `claude` on the same session. Dropping its future drops the
+    /// session and the sandbox it was preparing.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 /// What the session has to say next.
@@ -87,11 +107,13 @@ enum Signal {
     Event(Option<ClaudeEvent>),
 }
 
-/// A `claude` that started, and where it runs.
+/// A `claude` that started, where it runs, and the sandbox it runs in
+/// below Full access.
 #[derive(Debug)]
 struct Started {
     session: CliSession,
     working_directory: PathBuf,
+    sandbox: Option<Prepared>,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -141,6 +163,12 @@ struct Actor {
     session: Slot,
     /// Where the running `claude` runs, for a file tool's relative path.
     working_directory: Option<PathBuf>,
+    /// The sandbox the running `claude` is in, and the proxy it reaches
+    /// the network through. Dropped once that `claude` has stopped.
+    sandbox: Option<Prepared>,
+    /// The MCP servers the running `claude` reported failed, each told to
+    /// the user once.
+    failed_servers: Vec<String>,
     /// The Folders changed since `claude` started, so it starts again
     /// before the next message.
     stale: bool,
@@ -196,6 +224,9 @@ impl Actor {
             Command::SetApprovalMode { mode, reply } => {
                 let _gone = reply.send(self.set_approval_mode(mode).await);
             }
+            Command::SetAccessLevel { level, reply } => {
+                let _gone = reply.send(self.set_access_level(level).await);
+            }
             Command::Archive { reply } => {
                 let _gone = reply.send(self.archive().await);
             }
@@ -230,8 +261,8 @@ impl Actor {
 async fn next_signal(slot: &mut Slot) -> Signal {
     match slot {
         Slot::Stopped => pending().await,
-        Slot::Starting(receiver) => Signal::Started(
-            receiver
+        Slot::Starting(starting) => Signal::Started(
+            (&mut starting.receiver)
                 .await
                 .unwrap_or_else(|_| Err("Claude's start was abandoned.".to_owned())),
         ),

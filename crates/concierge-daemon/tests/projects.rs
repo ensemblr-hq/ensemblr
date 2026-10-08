@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use concierge_client::{
     Client, ClientError, FailureKind, PermissionAnswer, TaskStatus, TurnOutcome, Update,
 };
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use support::{HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
@@ -52,7 +52,12 @@ async fn two_tasks_in_a_project_run_in_its_directory_where_its_instructions_are(
     let mut seen = Vec::new();
     for text in ["first", "second"] {
         let task = client
-            .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+            .create_task_at(
+                AccessLevel::FullAccess,
+                ApprovalMode::Auto,
+                Some(project.id),
+                Vec::new(),
+            )
             .await
             .unwrap();
         turn(&client, task.id, text).await;
@@ -76,7 +81,12 @@ async fn renaming_a_project_keeps_its_directory_and_so_its_memory() {
     let client = harness.client().await;
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
     let task = client
-        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
         .await
         .unwrap();
     turn(&client, task.id, "remember this").await;
@@ -87,7 +97,12 @@ async fn renaming_a_project_keeps_its_directory_and_so_its_memory() {
         .await
         .unwrap();
     let later = client
-        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
         .await
         .unwrap();
     turn(&client, later.id, "what did I say?").await;
@@ -107,7 +122,12 @@ async fn a_cowork_task_gets_its_folder_with_add_dir_and_the_claude_md_option() {
     fs::write(folder.join("CLAUDE.md"), "Receipts are in CHF.").unwrap();
     let client = harness.client().await;
     let task = client
-        .create_task_with(ApprovalMode::Auto, None, vec![folder.clone()])
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            vec![folder.clone()],
+        )
         .await
         .unwrap();
     let option = harness.directory.path().join("option");
@@ -142,7 +162,12 @@ async fn a_task_reaches_its_projects_folders_then_its_own() {
         .await
         .unwrap();
     let task = client
-        .create_task_with(ApprovalMode::Auto, Some(project.id), vec![own.clone()])
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            vec![own.clone()],
+        )
         .await
         .unwrap();
 
@@ -239,7 +264,12 @@ async fn a_project_folder_attached_later_reaches_its_running_tasks_on_their_next
     let client = harness.client().await;
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
     let task = client
-        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
         .await
         .unwrap();
     turn(&client, task.id, "first").await;
@@ -265,7 +295,12 @@ async fn a_folder_that_is_gone_fails_the_task_with_what_to_do() {
     let folder = harness.folder("Old");
     let client = harness.client().await;
     let task = client
-        .create_task_with(ApprovalMode::Auto, None, vec![folder.clone()])
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            vec![folder.clone()],
+        )
         .await
         .unwrap();
     fs::remove_dir(&folder).unwrap();
@@ -306,7 +341,12 @@ async fn project_and_folder_requests_that_make_no_sense_are_refused() {
         .await
         .unwrap_err();
     let gone = client
-        .create_task_with(ApprovalMode::Ask, None, vec![missing.clone()])
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Ask,
+            None,
+            vec![missing.clone()],
+        )
         .await
         .unwrap_err();
     let relative = client
@@ -321,7 +361,12 @@ async fn project_and_folder_requests_that_make_no_sense_are_refused() {
         client.rename_project(other, "Garden").await.unwrap_err(),
         client.open_instructions(other).await.unwrap_err(),
         client
-            .create_task_with(ApprovalMode::Ask, Some(other), Vec::new())
+            .create_task_at(
+                AccessLevel::FullAccess,
+                ApprovalMode::Ask,
+                Some(other),
+                Vec::new(),
+            )
             .await
             .unwrap_err(),
     ];

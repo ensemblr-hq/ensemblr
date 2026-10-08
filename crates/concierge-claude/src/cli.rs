@@ -12,6 +12,7 @@ use tokio::time;
 
 use crate::error::{CliError, LocateError};
 use crate::locate;
+use crate::settings::Wrapper;
 use crate::version::{CliVersion, TESTED_VERSIONS};
 
 /// How long `claude --version` and `claude auth status` get.
@@ -114,6 +115,27 @@ impl Cli {
         command
     }
 
+    /// A command that runs the binary through `wrapper`, when there is one,
+    /// with the right environment and the wrapper's variables on top.
+    /// Arguments added to it go to `claude`.
+    pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
+        let Some(wrapper) = wrapper else {
+            return self.command();
+        };
+        let mut command = Command::new(&wrapper.program);
+        command
+            .args(&wrapper.arguments)
+            .arg(&self.program)
+            .envs(self.environment.iter().map(|(name, value)| (name, value)))
+            .envs(
+                wrapper
+                    .environment
+                    .iter()
+                    .map(|(name, value)| (name, value)),
+            );
+        command
+    }
+
     /// The version `claude --version` reports.
     ///
     /// # Errors
@@ -213,6 +235,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{Cli, LoginStatus, parse_auth_status};
+    use crate::settings::Wrapper;
 
     fn cli_with(variables: &[(&str, &str)]) -> Cli {
         let environment = variables
@@ -233,6 +256,42 @@ mod tests {
         assert!(envs.contains(&("ANTHROPIC_API_KEY".as_ref(), Some("sk-secret".as_ref()))));
         assert!(envs.contains(&("PATH".as_ref(), Some("/a/bin".as_ref()))));
         assert_eq!(cli.path().map(OsString::as_os_str), Some("/a/bin".as_ref()));
+    }
+
+    #[test]
+    fn a_wrapper_runs_first_and_its_variables_win() {
+        let cli = cli_with(&[("PATH", "/a/bin"), ("HTTPS_PROXY", "http://corp:8080")]);
+        let wrapper = Wrapper {
+            program: PathBuf::from("/usr/bin/bwrap"),
+            arguments: vec![OsString::from("--unshare-net"), OsString::from("--")],
+            environment: vec![(
+                OsString::from("HTTPS_PROXY"),
+                OsString::from("http://127.0.0.1:3128"),
+            )],
+        };
+
+        let command = cli.command_through(Some(&wrapper));
+        let std = command.as_std();
+        let arguments: Vec<_> = std.get_args().collect();
+        let proxy = std
+            .get_envs()
+            .filter(|(name, _)| *name == "HTTPS_PROXY")
+            .last()
+            .and_then(|(_, value)| value);
+
+        assert_eq!(std.get_program(), "/usr/bin/bwrap");
+        assert_eq!(arguments, ["--unshare-net", "--", "/usr/bin/claude"]);
+        assert_eq!(proxy, Some("http://127.0.0.1:3128".as_ref()));
+    }
+
+    #[test]
+    fn without_a_wrapper_the_binary_runs_directly() {
+        let cli = cli_with(&[]);
+
+        assert_eq!(
+            cli.command_through(None).as_std().get_program(),
+            "/usr/bin/claude"
+        );
     }
 
     #[test]

@@ -740,6 +740,7 @@ async fn a_session_claude_cannot_resume_starts_over_under_the_same_id() {
     let mut harness = Harness::with(&Fake {
         scenario: &scenario,
         no_sessions: true,
+        ..Fake::default()
     });
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();

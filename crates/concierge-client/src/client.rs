@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 use concierge_protocol::{
     ClaudeStatus, Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer,
     ProjectInfo, Request, Response, SearchHit, TaskInfo, TaskState, default_socket_path,
@@ -35,6 +35,53 @@ impl fmt::Debug for Client {
             .field("socket", &self.inner.socket)
             .field("name", &self.inner.name)
             .finish_non_exhaustive()
+    }
+}
+
+// Choosing a Task's Access level.
+impl Client {
+    /// Starts a new Task at `access`, in `project` if one is given, with
+    /// `folders` attached. Its `claude` starts with the first message.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Project, a Folder isn't a directory,
+    /// or `access` needs a sandbox this machine can't run.
+    pub async fn create_task_at(
+        &self,
+        access: AccessLevel,
+        approval_mode: ApprovalMode,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+    ) -> Result<TaskInfo, ClientError> {
+        match self
+            .request(Request::CreateTask {
+                access,
+                approval_mode,
+                project,
+                folders,
+            })
+            .await?
+        {
+            Response::Task { task } => Ok(task),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Changes `task`'s Access level. Its `claude` stops, and the next
+    /// message starts it again at the new level, resuming the same Claude
+    /// Code session.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_access_level(
+        &self,
+        task: TaskId,
+        access: AccessLevel,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetAccessLevel { task, access }).await
     }
 }
 
@@ -92,8 +139,8 @@ impl Client {
         }
     }
 
-    /// Starts a new Task in no Project and with no Folders. Its `claude`
-    /// starts with the first message.
+    /// Starts a new Task at Full access, in no Project and with no
+    /// Folders. Its `claude` starts with the first message.
     ///
     /// # Errors
     ///
@@ -102,31 +149,21 @@ impl Client {
         self.create_task_with(approval_mode, None, Vec::new()).await
     }
 
-    /// Starts a new Task in `project`, if one is given, with `folders`
-    /// attached. Its `claude` starts with the first message.
+    /// Starts a new Task at Full access, in `project` if one is given, with
+    /// `folders` attached. [`Client::create_task_at`] picks the Access
+    /// level.
     ///
     /// # Errors
     ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses, for
-    /// example because there's no such Project or a Folder isn't a
-    /// directory.
+    /// The same as [`Client::create_task_at`].
     pub async fn create_task_with(
         &self,
         approval_mode: ApprovalMode,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, ClientError> {
-        match self
-            .request(Request::CreateTask {
-                approval_mode,
-                project,
-                folders,
-            })
-            .await?
-        {
-            Response::Task { task } => Ok(task),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.create_task_at(AccessLevel::FullAccess, approval_mode, project, folders)
+            .await
     }
 
     /// Attaches the Folder at `path` to `task`. Its `claude` gets it from

@@ -15,8 +15,9 @@ use std::time::Duration;
 
 use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use concierge_daemon::{Config, Daemon};
+use concierge_sandbox::Sandbox;
 use tempfile::TempDir;
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -88,7 +89,12 @@ impl Harness {
             harness.directory.path(),
             harness.directory.path().join("home"),
             Some(Cli::at(harness.directory.path().join("claude"))),
-        );
+        )
+        // Never run: no test here starts a `claude` below Full access.
+        .with_sandbox(Ok(Sandbox::new(
+            "/nowhere/bwrap".into(),
+            "/nowhere/init".into(),
+        )));
         harness.daemon = Some(Daemon::start(config).unwrap());
         harness
     }
@@ -222,6 +228,71 @@ async fn attach_to_an_idle_task_prints_its_history_and_exits() {
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(text(&output.stdout), "> hello\n\nHello\n");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_changes_a_tasks_level_and_attach_says_so() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let id = task.id.to_string();
+
+    let changed = harness.concierge(&["access", &id, "home"]).await;
+    let attached = harness.concierge(&["attach", &id]).await;
+
+    assert!(changed.status.success(), "{changed:?}");
+    assert_eq!(
+        text(&changed.stderr),
+        format!(
+            "Task {} is at Home access from its next message.\n",
+            &id[..13]
+        )
+    );
+    let listed = client.list_tasks(false).await.unwrap();
+    assert_eq!(listed[0].access, AccessLevel::HomeAccess);
+    assert!(
+        text(&attached.stderr).contains("(Access level is now Home access)"),
+        "{attached:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_refuses_a_level_it_doesnt_know() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    let output = harness
+        .concierge(&["access", &task.id.to_string(), "root"])
+        .await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(text(&output.stderr).contains("possible values"));
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_takes_an_access_level_only_for_a_new_task() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    let output = harness
+        .concierge(&[
+            "chat",
+            "--task",
+            &task.id.to_string(),
+            "--access",
+            "home",
+            "hi",
+        ])
+        .await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(text(&output.stderr).contains("cannot be used with"));
+    assert_eq!(harness.user_messages_sent(), 0);
     harness.stop().await;
 }
 

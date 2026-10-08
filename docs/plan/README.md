@@ -74,8 +74,6 @@ flowchart LR
 
 These phases need a new ADR before their code lands:
 
-- Phase 6: Landlock fallback or a hard requirement on user namespaces, and
-  how Sandboxed limits the web to search and fetch.
 - Phase 10: whether the Computer use MCP server gets its own crate.
 - Phase 16: how updates reach Mac users.
 - Phase 18: the sync transport and its encryption.

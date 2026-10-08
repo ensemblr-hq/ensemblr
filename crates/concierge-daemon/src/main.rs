@@ -6,11 +6,17 @@
 //! on `$XDG_RUNTIME_DIR/concierge/daemon.sock` (or `CONCIERGE_SOCKET`) and
 //! stops cleanly on SIGTERM or SIGINT.
 //!
+//! Tasks below Full access run in bubblewrap with `concierge-sandbox-init`,
+//! which it expects next to its own binary, and with the user's sandbox
+//! settings from `$XDG_CONFIG_HOME/concierge/sandbox.json`. Without a
+//! working sandbox only Full access runs, and the log says what to change.
+//!
 //! It logs to the journal when systemd started it, and to stderr otherwise.
 //! `CONCIERGE_LOG` picks what gets logged, in `tracing`'s target syntax:
 //! `info` (the default), `debug`, or `info,concierge_daemon=debug`.
 
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fs::DirBuilder;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -21,12 +27,16 @@ use std::sync::Arc;
 use concierge_claude::Cli;
 use concierge_daemon::{Config, Daemon, DesktopNotifier, StartError};
 use concierge_protocol::{SocketPathError, default_socket_path};
+use concierge_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
+
+/// The program that runs first inside every sandbox.
+const SANDBOX_INIT: &str = "concierge-sandbox-init";
 
 /// Why the daemon couldn't run.
 #[derive(Debug, thiserror::Error)]
@@ -76,8 +86,12 @@ async fn run() -> Result<(), MainError> {
         })?;
 
     let cli = find_claude().await;
+    let sandbox = find_sandbox(cli.as_ref()).await;
+    let settings = config_directory(&home).join("sandbox.json");
     let config = Config::new(socket, data, home, cli.clone())
-        .with_notifier(Arc::new(DesktopNotifier::new()));
+        .with_notifier(Arc::new(DesktopNotifier::new()))
+        .with_sandbox(sandbox)
+        .with_sandbox_settings(settings);
     // Signals are set up before the socket, so nothing can start a Task
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
@@ -118,6 +132,44 @@ async fn find_claude() -> Option<Cli> {
             None
         }
     }
+}
+
+/// The sandbox for Tasks below Full access: the first `bwrap` on the login
+/// shell's `PATH`, then on the daemon's own, then in `/usr/bin`, that can
+/// start one here.
+async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
+    let init = env::current_exe()
+        .ok()
+        .and_then(|daemon| Some(daemon.parent()?.join(SANDBOX_INIT)))
+        .filter(|init| init.is_file())
+        .ok_or_else(|| Unavailable {
+            reason: format!("{SANDBOX_INIT} isn't next to the daemon's binary"),
+            fix: "Install it alongside concierge-daemon, then restart the daemon.".to_owned(),
+        })?;
+    let own = env::var_os("PATH");
+    let paths: Vec<&OsStr> = cli
+        .and_then(Cli::path)
+        .into_iter()
+        .chain(own.as_ref())
+        .map(OsString::as_os_str)
+        .collect();
+    let sandbox = Sandbox::probe(candidates(&paths), init).await;
+    match &sandbox {
+        Ok(sandbox) => {
+            tracing::info!(program = %sandbox.program().display(), "Tasks below Full access run in bubblewrap");
+        }
+        Err(unavailable) => tracing::warn!(%unavailable, "only Full access can run"),
+    }
+    sandbox
+}
+
+/// `$XDG_CONFIG_HOME/concierge`, or `~/.config/concierge`.
+fn config_directory(home: &Path) -> PathBuf {
+    env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
+        .join("concierge")
 }
 
 /// `$XDG_DATA_HOME/concierge`, or `~/.local/share/concierge`.

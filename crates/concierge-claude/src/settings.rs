@@ -1,5 +1,6 @@
 //! What a `claude` process is started with.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -30,6 +31,9 @@ pub struct SpawnSettings {
     pub permission_mode: Option<PermissionMode>,
     /// The model to use. `None` keeps the user's default.
     pub model: Option<String>,
+    /// What starts `claude`: the OS sandbox of a Task below Full access
+    /// (ADR 0004). `None` starts it directly.
+    pub wrapper: Option<Wrapper>,
 }
 
 impl SpawnSettings {
@@ -44,8 +48,24 @@ impl SpawnSettings {
             additional_directories: Vec::new(),
             permission_mode: None,
             model: None,
+            wrapper: None,
         }
     }
+}
+
+/// A program that starts `claude` for the daemon, such as an OS sandbox.
+///
+/// The process runs `program` with `arguments`, then `claude`'s own path and
+/// command line. The wrapper decides where and how `claude` runs, never what
+/// it's told: the command line after it is the one every `claude` gets.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Wrapper {
+    /// The program that runs first.
+    pub program: PathBuf,
+    /// Its arguments, before `claude`'s path.
+    pub arguments: Vec<OsString>,
+    /// Variables set on top of everything else the process gets.
+    pub environment: Vec<(OsString, OsString)>,
 }
 
 /// Which Claude Code session a process holds.
@@ -137,6 +157,7 @@ mod tests {
         assert_eq!(settings.additional_directories, Vec::<PathBuf>::new());
         assert_eq!(settings.permission_mode, None);
         assert_eq!(settings.model, None);
+        assert_eq!(settings.wrapper, None);
     }
 
     #[test]

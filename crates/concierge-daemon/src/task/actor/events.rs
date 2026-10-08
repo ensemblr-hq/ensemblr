@@ -1,22 +1,45 @@
 //! What the Task's `claude` says.
 
 use concierge_claude::{
-    AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
+    AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, McpServer, PartialMessage,
     PermissionDecision, PermissionRequest, Session, StreamEvent, TurnResult, UserMessage,
 };
+use concierge_core::AccessLevel;
 use concierge_protocol::{Resolution, TaskStatus, TurnOutcome, Update};
 use concierge_store::TaskActivity;
 
 use super::{Actor, Slot, Waiting, describe};
-use crate::task::{approval, record};
+use crate::task::{approval, record, sandbox};
 
 impl Actor {
+    /// Tells the user, once for each `claude`, about the MCP servers that
+    /// didn't start inside the sandbox, and how to give one an exception.
+    async fn report_failed_servers(&mut self, servers: &[McpServer]) {
+        let level = self.task.access().level();
+        if level == AccessLevel::FullAccess {
+            return;
+        }
+        let failed: Vec<String> = servers
+            .iter()
+            .filter(|server| server.status == "failed")
+            .filter(|server| !self.failed_servers.contains(&server.name))
+            .map(|server| server.name.clone())
+            .collect();
+        if failed.is_empty() {
+            return;
+        }
+        self.failed_servers.extend(failed.iter().cloned());
+        let text = sandbox::servers_failed(&self.shared, &failed, level);
+        self.notice(text).await;
+    }
+
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {
         let task = self.task.id();
         match event {
-            ClaudeEvent::Init(_) => {
+            ClaudeEvent::Init(init) => {
                 self.turn.started = true;
                 self.settle_status();
+                self.report_failed_servers(&init.mcp_servers).await;
             }
             ClaudeEvent::Partial(partial) => self.on_partial(partial),
             ClaudeEvent::Assistant(message) if message.parent_tool_use_id.is_none() => {

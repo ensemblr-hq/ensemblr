@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::ApprovalMode;
+use concierge_core::{AccessLevel, ApprovalMode};
 use serde_json::Value;
 
 /// The most characters of a tool's input or output shown on one line.
@@ -14,6 +14,16 @@ const LINE_LENGTH: usize = 100;
 /// Fields of a tool's input that say best what a call does, in order of
 /// preference.
 const TELLING_FIELDS: [&str; 6] = ["command", "file_path", "path", "url", "pattern", "query"];
+
+/// An Access level by name, as the glossary spells it.
+pub(crate) const fn access_level(level: AccessLevel) -> &'static str {
+    match level {
+        AccessLevel::Sandboxed => "Sandboxed",
+        AccessLevel::FolderAccess => "Folder access",
+        AccessLevel::HomeAccess => "Home access",
+        AccessLevel::FullAccess => "Full access",
+    }
+}
 
 /// `text` with every control character but newline and tab written out as
 /// an escape such as `\u{1b}`, so text from Claude or a tool can't move
@@ -74,8 +84,8 @@ pub(crate) fn now_millis() -> u64 {
         })
 }
 
-/// The Task list as a table: id, status, mode, when it was last active and
-/// its title.
+/// The Task list as a table: id, status, Access level, mode, when it was
+/// last active and its title.
 pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
     if tasks.is_empty() {
         return "No Tasks yet. Start one with `concierge chat \"…\"`.\n".to_owned();
@@ -86,6 +96,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         if task.archived {
             status.push_str(", archived");
         }
+        let access = access_level(task.access);
         let mode = match task.approval_mode {
             ApprovalMode::Ask => "ask",
             ApprovalMode::Auto => "auto",
@@ -98,7 +109,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
-            "{}  {status:<16}  {mode:<4}  {when:>8}  {title}",
+            "{}  {status:<16}  {access:<13}  {mode:<4}  {when:>8}  {title}",
             task.id
         );
     }
@@ -342,7 +353,7 @@ mod tests {
 
         assert_eq!(
             table,
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  auto    3m ago  Tidy the invoices\n"
+            "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  Full access    auto    3m ago  Tidy the invoices\n"
         );
     }
 

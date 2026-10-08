@@ -24,7 +24,14 @@
 //!   Claude Code's file tools and a scan of the Scratch around each turn
 //!   (ADR 0014).
 //!
-//! Until phase 6 brings the sandbox, every Task runs at Full access.
+//! - Every Task runs at its Access level (ADR 0004). Below Full access its
+//!   `claude` starts with Claude Code settings that deny what the level
+//!   doesn't reach, inside a bubblewrap sandbox that shows only what it
+//!   does and reaches the network through a proxy the daemon runs. MCP
+//!   servers and hooks share that sandbox; one that fails to start leaves a
+//!   notice in the Task's history naming the exception to add. Changing the
+//!   level stops `claude`, and the next message resumes the same Claude
+//!   Code session inside the new sandbox.
 
 mod config;
 mod connection;

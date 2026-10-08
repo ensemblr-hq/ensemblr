@@ -11,7 +11,8 @@
 //!   implementation, over the CLI. A session reads [`Event`]s, answers
 //!   [`PermissionRequest`]s, switches [`PermissionMode`]s, interrupts and
 //!   stops.
-//! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with;
+//! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
+//!   and a [`Wrapper`] such as an OS sandbox can start it;
 //!   nothing in them can narrow the user's own Claude Code setup.
 //! - [`WarmSpare`] keeps one process started ahead of time for the next
 //!   Chat.
@@ -46,6 +47,6 @@ pub use event::{
 };
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
 pub use session::{CliBackend, CliSession};
-pub use settings::{PermissionMode, SessionStart, SpawnSettings};
+pub use settings::{PermissionMode, SessionStart, SpawnSettings, Wrapper};
 pub use spare::WarmSpare;
 pub use version::{CliVersion, ParseVersionError, TESTED_VERSIONS};

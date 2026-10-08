@@ -12,8 +12,9 @@ use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Slot, Started, Turn, describe};
-use crate::task::{launch, record};
+use super::{Actor, Slot, Started, Starting, Turn, describe};
+use crate::task::launch::{self, Launch};
+use crate::task::record;
 
 /// How long a turn gets to take an interrupt, and then to end, before its
 /// `claude` is stopped anyway.
@@ -40,25 +41,29 @@ impl Actor {
             (SessionStart::New(session), SessionStart::Resume(session))
         };
         let (sender, receiver) = oneshot::channel();
-        tokio::spawn(async move {
-            let settings = launch::spawn_settings(&shared, &task).await;
+        let task = tokio::spawn(async move {
+            let launch = launch::launch(&shared, &task).await;
             // The store's thread ends with its last handle; a slow start
             // shouldn't hold it up.
             drop(shared);
-            let started = match settings {
-                Ok(settings) => start_claude(&backend, &settings, start, fallback)
-                    .await
-                    .map(|session| Started {
-                        session,
-                        working_directory: settings.working_directory,
-                    }),
+            let started = match launch {
+                // A `claude` that doesn't start drops its sandbox here.
+                Ok(Launch { settings, sandbox }) => {
+                    start_claude(&backend, &settings, start, fallback)
+                        .await
+                        .map(|session| Started {
+                            session,
+                            working_directory: settings.working_directory,
+                            sandbox,
+                        })
+                }
                 Err(message) => Err(message),
             };
             // If the actor stopped waiting, dropping the session ends it.
             let _gone = sender.send(started);
         });
         self.stale = false;
-        self.session = Slot::Starting(receiver);
+        self.session = Slot::Starting(Starting { receiver, task });
     }
 
     pub(super) async fn started(&mut self, started: Result<Started, String>) {
@@ -66,10 +71,13 @@ impl Actor {
             Ok(Started {
                 session,
                 working_directory,
+                sandbox,
             }) => {
-                tracing::info!(task = %self.task.id(), "claude started");
+                tracing::info!(task = %self.task.id(), level = %self.task.access().level(), "claude started");
                 self.session = Slot::Running(Box::new(session));
                 self.working_directory = Some(working_directory);
+                self.sandbox = sandbox;
+                self.failed_servers.clear();
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
                 }
@@ -127,6 +135,7 @@ impl Actor {
             Ok(exit) => describe_exit(&exit),
             Err(error) => format!("Claude stopped unexpectedly: {}", describe(&error)),
         };
+        self.sandbox = None;
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts();
         if self.turn.is_running() {
@@ -172,7 +181,7 @@ impl Actor {
                     tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
                 }
             }
-            // Dropping the receiver ends the session once it starts.
+            // Dropping the slot aborts the start.
             Slot::Starting(_) | Slot::Stopped => {}
         }
         let working = self.is_working();
@@ -184,6 +193,7 @@ impl Actor {
             self.finish_turn(TurnOutcome::Interrupted);
         }
         self.working_directory = None;
+        self.sandbox = None;
         self.settle_status();
     }
 
