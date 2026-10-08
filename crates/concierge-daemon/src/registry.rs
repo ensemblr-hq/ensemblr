@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_claude::{CliBackend, LoginStatus};
-use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, ProjectId, Task, TaskId};
+use concierge_core::{
+    Access, AccessLevel, ApprovalMode, ClaudeSessionId, ProjectId, RunId, Task, TaskId,
+};
 use concierge_protocol::{
     ClaudeStatus, EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, OutputInfo, RequestId,
     SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
 };
-use concierge_store::{Event, MAX_PAGE, Reader, StoreError, TaskEvent};
+use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -32,6 +34,9 @@ pub(crate) struct Shared {
     pub(crate) notifier: Arc<dyn Notifier>,
     /// What Tasks below Full access run in.
     pub(crate) sandboxing: Sandboxing,
+    /// The port of the local webhook server, which Automations' webhook
+    /// URLs point at.
+    pub(crate) webhook_port: u16,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -47,6 +52,7 @@ impl Shared {
         layout: Layout,
         notifier: Arc<dyn Notifier>,
         sandboxing: Sandboxing,
+        webhook_port: u16,
     ) -> Self {
         Self {
             store,
@@ -54,6 +60,7 @@ impl Shared {
             layout,
             notifier,
             sandboxing,
+            webhook_port,
             list: Mutex::default(),
             statuses: Mutex::default(),
             stopping: AtomicBool::new(false),
@@ -85,7 +92,7 @@ impl Shared {
         }
     }
 
-    fn status(&self, task: TaskId) -> TaskStatus {
+    pub(crate) fn status(&self, task: TaskId) -> TaskStatus {
         lock(&self.statuses)
             .get(&task)
             .cloned()
@@ -114,6 +121,25 @@ pub(crate) struct Registry {
     /// Held while a Project changes, so a change is read and written as
     /// one step.
     pub(crate) projects: tokio::sync::Mutex<()>,
+    /// Held while an Automation changes, so a change is read and written
+    /// as one step.
+    pub(crate) automations: tokio::sync::Mutex<()>,
+    /// Held while a Run starts, from the check that its Automation isn't
+    /// still running to the Task having its prompt, so two Triggers that
+    /// fire together never start two Runs.
+    pub(crate) starting: tokio::sync::Mutex<()>,
+}
+
+/// What a new Task is recorded with beyond its own creation.
+#[derive(Debug, Default)]
+pub(crate) struct Beginning {
+    /// Events appended right after the Task's `Created`, in the same
+    /// transaction.
+    pub(crate) events: Vec<Event>,
+    /// Meta set in the same transaction.
+    pub(crate) meta: Vec<(String, String)>,
+    /// The Run the Task is, when an Automation started it.
+    pub(crate) run: Option<RunId>,
 }
 
 impl Registry {
@@ -122,6 +148,8 @@ impl Registry {
             shared: Arc::new(shared),
             tasks: tokio::sync::Mutex::default(),
             projects: tokio::sync::Mutex::default(),
+            automations: tokio::sync::Mutex::default(),
+            starting: tokio::sync::Mutex::default(),
         }
     }
 
@@ -163,12 +191,26 @@ impl Registry {
         for path in folders {
             task = task.with_folder(folder::resolve(&path).await?);
         }
+        let (info, _handle, _recorded) = self.start_task(task, Beginning::default()).await?;
+        Ok(info)
+    }
+
+    /// Records `task` as created with what `beginning` adds in the same
+    /// transaction, starts its actor and tells the Task list. Its `claude`
+    /// starts with the first message.
+    pub(crate) async fn start_task(
+        &self,
+        task: Task,
+        beginning: Beginning,
+    ) -> Result<(TaskInfo, TaskHandle, Vec<Recorded>), Failure> {
         let id = task.id();
+        let mut events: Vec<Event> = vec![TaskEvent::Created(task.clone()).into()];
+        events.extend(beginning.events);
         let mut tasks = self.tasks.lock().await;
         let recorded = self
             .shared
             .store
-            .append(vec![TaskEvent::Created(task.clone()).into()])
+            .append_with_meta(events, beginning.meta)
             .await
             .map_err(|error| internal(&error))?;
         let created = recorded
@@ -182,7 +224,7 @@ impl Registry {
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
             access: task.access().level(),
-            approval_mode,
+            approval_mode: task.approval_mode(),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
@@ -195,11 +237,13 @@ impl Registry {
             last_activity: at,
             last_entry: record::entry(created).map(|entry| entry.id),
             resume: false,
+            run: beginning.run,
         };
-        tasks.insert(id, task::spawn(Arc::clone(&self.shared), initial));
+        let handle = task::spawn(Arc::clone(&self.shared), initial);
+        tasks.insert(id, handle.clone());
         self.shared.publish(&info);
         tracing::info!(task = %id, "created a task");
-        Ok(info)
+        Ok((info, handle, recorded))
     }
 
     /// The actor of `task`, started now if it hasn't been yet.
@@ -368,6 +412,7 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
         task: summary.task,
         last_entry,
         resume,
+        run: None,
     }))
 }
 

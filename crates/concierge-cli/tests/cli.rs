@@ -346,3 +346,119 @@ async fn a_project_made_on_the_command_line_takes_tasks_and_opens_its_instructio
     assert_eq!(text(&outputs.stdout), "No Outputs yet.\n");
     harness.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_made_on_the_command_line_runs_from_the_terminal_command() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Digest",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--terminal",
+        ])
+        .await;
+    let listed = harness.concierge(&["automation", "list"]).await;
+    let ran = harness.concierge(&["run", "digest", "--follow"]).await;
+
+    assert!(made.status.success(), "{made:?}");
+    assert!(
+        text(&listed.stdout).contains("Digest  terminal command"),
+        "{listed:?}"
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    assert!(text(&ran.stdout).contains("Hello"), "{ran:?}");
+    let task = text(&ran.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("Task ").map(str::to_owned))
+        .unwrap();
+    assert!(task.parse::<TaskId>().is_ok(), "{task:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_refuses_an_automation_that_starts_from_something_else_and_run_now_starts_it() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Receipts",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--cron",
+            "0 9 * * MON",
+        ])
+        .await;
+    assert!(made.status.success(), "{made:?}");
+
+    let refused = harness.concierge(&["run", "Receipts"]).await;
+    let started = harness
+        .concierge(&["automation", "run-now", "Receipts"])
+        .await;
+
+    let stderr = text(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        stderr.contains("a schedule") && stderr.contains("run-now"),
+        "{stderr:?}"
+    );
+    assert!(started.status.success(), "{started:?}");
+    let task = text(&started.stdout);
+    assert!(task.trim().parse::<TaskId>().is_ok(), "{task:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creating_an_automation_needs_a_trigger_and_refuses_a_bad_cron_expression() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let triggerless = harness
+        .concierge(&["automation", "create", "--name", "A", "--prompt", "B"])
+        .await;
+    let two = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "A",
+            "--prompt",
+            "B",
+            "--login",
+            "--terminal",
+        ])
+        .await;
+    let bad = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "A",
+            "--prompt",
+            "B",
+            "--cron",
+            "whenever",
+        ])
+        .await;
+
+    assert!(
+        text(&triggerless.stderr).contains("--cron"),
+        "{triggerless:?}"
+    );
+    assert_eq!(two.status.code(), Some(2), "{two:?}");
+    assert!(text(&bad.stderr).contains("cron"), "{bad:?}");
+    assert_eq!(
+        text(&harness.concierge(&["automation", "list"]).await.stdout)
+            .lines()
+            .count(),
+        1
+    );
+    harness.stop().await;
+}

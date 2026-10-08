@@ -1,0 +1,431 @@
+//! Starting a Run: the one place an Automation's Task comes from.
+//!
+//! The trigger engine calls [`Registry::start_run`] with
+//! `RunCause::Trigger(kind)` when a Trigger fires; "Run now" and the
+//! terminal command arrive through [`Registry::run_automation_now`] and
+//! [`Registry::trigger_automation`].
+
+use concierge_core::{
+    Automation, AutomationId, ClaudeSessionId, NotHomeMachine, RunCause, RunId, RunIds, RunOutcome,
+    TaskId, TriggerKind,
+};
+use concierge_protocol::{Failure, FailureKind, RunInfo, TaskStatus};
+use concierge_store::{AutomationEvent, RunSummary};
+use uuid::Uuid;
+
+use super::spec::invalid;
+use crate::registry::{Beginning, Registry, internal};
+
+/// What came of asking for a Run.
+#[derive(Debug)]
+pub(crate) enum RunStart {
+    /// The Run started. Its Task has the prompt.
+    Started(RunInfo),
+    /// A Trigger fired while the Automation's previous Run was still at
+    /// work, so no Run started.
+    Skipped,
+}
+
+impl Registry {
+    /// Starts a Run of `automation` for `cause`, with its Task set up from
+    /// the Automation as it is now. `meta` is written in the same
+    /// transaction that records the Run, so the trigger engine's
+    /// checkpoint can never say a Trigger fired without a Run to show for
+    /// it.
+    ///
+    /// A Trigger of the engine (a schedule, a watched Folder, the webhook,
+    /// login or wake) that fires while the previous Run of the Automation
+    /// is `Working` or `AwaitingApproval` is skipped and logged: the engine
+    /// should still advance its checkpoint. "Run now" and the terminal
+    /// command always start.
+    ///
+    /// The Access level isn't checked against the sandbox here: a Run that
+    /// can't start shows it as its Task's status and in the Run's outcome.
+    ///
+    /// # Errors
+    ///
+    /// [`FailureKind::UnknownAutomation`] for an Automation that isn't
+    /// there, [`FailureKind::InvalidRequest`] for a Trigger kind the
+    /// Automation no longer has or an Automation whose Home machine is
+    /// another, and the store's or the Task's failure otherwise.
+    pub(crate) async fn start_run(
+        &self,
+        automation: AutomationId,
+        cause: RunCause,
+        meta: Vec<(String, String)>,
+    ) -> Result<RunStart, Failure> {
+        let _starting = self.starting.lock().await;
+        let automation = self.automation(automation).await?;
+        if let RunCause::Trigger(kind) = cause {
+            if automation.trigger().kind() != kind {
+                return Err(invalid(format!(
+                    "“{}” no longer starts from {}.",
+                    automation.name(),
+                    trigger_words(kind)
+                )));
+            }
+            if kind != TriggerKind::TerminalCommand
+                && let Some(running) = self.running_task(automation.id()).await?
+            {
+                tracing::info!(
+                    automation = %automation.id(),
+                    task = %running,
+                    "skipped a Trigger: the previous Run is still at work"
+                );
+                return Ok(RunStart::Skipped);
+            }
+        }
+        self.begin_run(&automation, cause, meta)
+            .await
+            .map(RunStart::Started)
+    }
+
+    /// "Run now": starts a Run whatever the Trigger is.
+    pub(super) async fn run_now(&self, automation: AutomationId) -> Result<RunInfo, Failure> {
+        match self
+            .start_run(automation, RunCause::RunNow, Vec::new())
+            .await?
+        {
+            RunStart::Started(run) => Ok(run),
+            RunStart::Skipped => Err(Failure::new(
+                FailureKind::Internal,
+                "A Run started by hand was skipped.",
+            )),
+        }
+    }
+
+    /// The terminal command, `concierge run`: starts a Run of an Automation
+    /// whose Trigger is the terminal command, and refuses any other.
+    pub(super) async fn run_from_terminal(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, Failure> {
+        let found = self.automation(automation).await?;
+        let kind = found.trigger().kind();
+        if kind != TriggerKind::TerminalCommand {
+            return Err(invalid(format!(
+                "“{}” starts from {}, not from a terminal command. Use Run now \
+                 (`concierge automation run-now`) to start it by hand.",
+                found.name(),
+                trigger_words(kind)
+            )));
+        }
+        match self
+            .start_run(automation, RunCause::Trigger(kind), Vec::new())
+            .await?
+        {
+            RunStart::Started(run) => Ok(run),
+            RunStart::Skipped => Err(Failure::new(
+                FailureKind::Internal,
+                "A Run started from the terminal was skipped.",
+            )),
+        }
+    }
+
+    /// The Task of the Automation's newest Run if it is still at work.
+    async fn running_task(&self, automation: AutomationId) -> Result<Option<TaskId>, Failure> {
+        let newest = self
+            .shared
+            .store
+            .read(move |reader| reader.run_history(automation, 1))
+            .await
+            .map_err(|error| internal(&error))?;
+        Ok(newest
+            .first()
+            .map(|summary| summary.run.task())
+            .filter(|task| {
+                matches!(
+                    self.shared.status(*task),
+                    TaskStatus::Working | TaskStatus::AwaitingApproval
+                )
+            }))
+    }
+
+    /// Records the Run and its Task, starts the Task's actor and gives it
+    /// the prompt.
+    async fn begin_run(
+        &self,
+        automation: &Automation,
+        cause: RunCause,
+        meta: Vec<(String, String)>,
+    ) -> Result<RunInfo, Failure> {
+        let ids = RunIds {
+            run: RunId::from_uuid(Uuid::now_v7()),
+            task: TaskId::from_uuid(Uuid::now_v7()),
+            claude_session: ClaudeSessionId::from_uuid(Uuid::new_v4()),
+        };
+        let machine = self.shared.store.machine();
+        let started = match cause {
+            RunCause::RunNow => automation.run_now(machine, ids),
+            RunCause::Trigger(_) => automation.fire(machine, ids),
+        };
+        let (run, task) = started.map_err(|error| not_home(&error))?;
+        let beginning = Beginning {
+            events: vec![AutomationEvent::RunStarted(run).into()],
+            meta,
+            run: Some(run.id()),
+        };
+        let (_info, handle, recorded) = self.start_task(task, beginning).await?;
+        let at = recorded
+            .iter()
+            .find(|recorded| {
+                matches!(
+                    recorded.event,
+                    concierge_store::Event::Automation(AutomationEvent::RunStarted(_))
+                )
+            })
+            .map(|recorded| recorded.at)
+            .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Run wasn't saved."))?;
+        if let Err(failure) = handle
+            .send(automation.definition().prompt().to_owned())
+            .reply()
+            .await
+        {
+            tracing::error!(run = %run.id(), %failure, "a Run's Task didn't take its prompt");
+            self.shared
+                .store
+                .append(vec![
+                    AutomationEvent::RunEnded {
+                        run: run.id(),
+                        outcome: RunOutcome::Failed,
+                    }
+                    .into(),
+                ])
+                .await
+                .map_err(|error| internal(&error))?;
+            return Err(failure);
+        }
+        tracing::info!(run = %run.id(), task = %run.task(), automation = %automation.id(), ?cause, "started a Run");
+        let summary = RunSummary {
+            run,
+            started: at,
+            outcome: None,
+        };
+        let mut infos = self.run_infos(vec![summary]).await?;
+        infos
+            .pop()
+            .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Run went missing."))
+    }
+}
+
+fn not_home(error: &NotHomeMachine) -> Failure {
+    invalid(error.to_string())
+}
+
+/// What a kind of Trigger is called in a sentence.
+const fn trigger_words(kind: TriggerKind) -> &'static str {
+    match kind {
+        TriggerKind::Schedule => "a schedule",
+        TriggerKind::WatchedFolder => "a watched Folder",
+        TriggerKind::LocalWebhook => "a webhook",
+        TriggerKind::LoginOrWake => "login or wake",
+        TriggerKind::TerminalCommand => "a terminal command",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use concierge_core::{AccessLevel, ApprovalMode, TriggerKind};
+    use concierge_protocol::{AutomationSpec, TaskInfo, TriggerSpec};
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::layout::Layout;
+    use crate::notify::SilentNotifier;
+    use crate::registry::Shared;
+    use crate::store::StoreHandle;
+    use crate::task::Sandboxing;
+
+    /// A registry with no `claude`: every Run's Task fails to start, so
+    /// the tests say what its status is.
+    struct Fixture {
+        _directory: TempDir,
+        registry: Registry,
+        _store: std::thread::JoinHandle<()>,
+    }
+
+    fn fixture() -> Fixture {
+        let directory = tempfile::tempdir().unwrap();
+        let (store, thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
+        let sandboxing = Sandboxing {
+            sandbox: Err(concierge_sandbox::Unavailable {
+                reason: "none in this test".to_owned(),
+                fix: String::new(),
+            }),
+            settings: None,
+            socket_directory: directory.path().to_owned(),
+        };
+        let shared = Shared::new(
+            store,
+            None,
+            Layout::new(directory.path().to_owned(), directory.path().to_owned()),
+            Arc::new(SilentNotifier),
+            sandboxing,
+            47831,
+        );
+        Fixture {
+            _directory: directory,
+            registry: Registry::new(shared),
+            _store: thread,
+        }
+    }
+
+    async fn automation(registry: &Registry, trigger: TriggerSpec) -> AutomationId {
+        let spec = AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the new receipts".to_owned(),
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FullAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger,
+        };
+        registry.create_automation(spec).await.unwrap().id
+    }
+
+    fn started(start: RunStart) -> RunInfo {
+        match start {
+            RunStart::Started(run) => run,
+            RunStart::Skipped => panic!("expected the Run to start"),
+        }
+    }
+
+    /// Makes the registry believe the Task is at work.
+    fn work_on(registry: &Registry, run: &RunInfo, status: TaskStatus) {
+        registry.shared.publish(&TaskInfo {
+            id: run.task,
+            title: None,
+            archived: false,
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FullAccess,
+            approval_mode: ApprovalMode::Auto,
+            status,
+            created: 0,
+            last_activity: 0,
+        });
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_trigger_firing_while_the_previous_run_works_is_skipped() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::LoginOrWake).await;
+        let first = started(
+            registry
+                .start_run(id, RunCause::Trigger(TriggerKind::LoginOrWake), Vec::new())
+                .await
+                .unwrap(),
+        );
+
+        for busy in [TaskStatus::Working, TaskStatus::AwaitingApproval] {
+            work_on(registry, &first, busy);
+            let again = registry
+                .start_run(id, RunCause::Trigger(TriggerKind::LoginOrWake), Vec::new())
+                .await
+                .unwrap();
+            assert!(matches!(again, RunStart::Skipped));
+        }
+
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_trigger_fires_again_once_the_previous_run_is_no_longer_at_work() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::LoginOrWake).await;
+        let cause = RunCause::Trigger(TriggerKind::LoginOrWake);
+        let first = started(registry.start_run(id, cause, Vec::new()).await.unwrap());
+        work_on(registry, &first, TaskStatus::Idle);
+
+        let second = started(registry.start_run(id, cause, Vec::new()).await.unwrap());
+
+        assert_ne!(first.id, second.id);
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn run_now_and_the_terminal_command_start_while_the_previous_run_works() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::TerminalCommand).await;
+        let first = started(
+            registry
+                .start_run(id, RunCause::RunNow, Vec::new())
+                .await
+                .unwrap(),
+        );
+        work_on(registry, &first, TaskStatus::Working);
+
+        let now = registry.run_automation_now(id).await.unwrap();
+        work_on(registry, &now, TaskStatus::Working);
+        let typed = registry.trigger_automation(id).await.unwrap();
+
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap().len(), 3);
+        assert_ne!(now.task, typed.task);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_trigger_the_automation_no_longer_has_is_refused() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::LoginOrWake).await;
+
+        let error = registry
+            .start_run(id, RunCause::Trigger(TriggerKind::Schedule), Vec::new())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind, FailureKind::InvalidRequest);
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap(), []);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_checkpoint_is_written_with_the_run_and_with_a_skipped_trigger() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::LoginOrWake).await;
+        let cause = RunCause::Trigger(TriggerKind::LoginOrWake);
+        let checkpoint = |slot: &str| vec![("checkpoint".to_owned(), slot.to_owned())];
+
+        let first = started(
+            registry
+                .start_run(id, cause, checkpoint("slot-1"))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            registry
+                .shared
+                .store
+                .meta("checkpoint")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("slot-1")
+        );
+        work_on(registry, &first, TaskStatus::Working);
+        let skipped = registry
+            .start_run(id, cause, checkpoint("slot-2"))
+            .await
+            .unwrap();
+
+        assert!(matches!(skipped, RunStart::Skipped));
+        // A skipped Trigger writes nothing itself: the engine advances its
+        // own checkpoint, and says so with `append_with_meta`.
+        assert_eq!(
+            registry
+                .shared
+                .store
+                .meta("checkpoint")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("slot-1")
+        );
+    }
+}

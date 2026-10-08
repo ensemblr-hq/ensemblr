@@ -7,11 +7,14 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono.workspace = true
 concierge-claude.workspace = true
 concierge-core.workspace = true
 concierge-protocol.workspace = true
 concierge-sandbox.workspace = true
 concierge-store.workspace = true
+croner.workspace = true
+getrandom.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

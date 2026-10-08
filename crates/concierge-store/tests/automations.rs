@@ -174,6 +174,27 @@ fn a_run_that_has_not_ended_has_no_outcome() {
 }
 
 #[test]
+fn unfinished_runs_lists_the_runs_with_no_outcome_of_any_automation() {
+    let (_directory, mut store, clock) = store();
+    let inbox = automation(1, store.machine(), Trigger::LoginOrWake);
+    let other = automation(2, store.machine(), Trigger::TerminalCommand);
+    let (open, closed, elsewhere) = (run(1, &inbox), run(2, &inbox), run(3, &other));
+    store
+        .append_all([
+            started(open),
+            started(closed),
+            ended(closed, RunOutcome::Completed),
+        ])
+        .unwrap();
+    clock.set(clock_after(&clock));
+    store.append(started(elsewhere)).unwrap();
+
+    let unfinished = store.reader().unwrap().unfinished_runs().unwrap();
+
+    assert_eq!(unfinished, [open, elsewhere]);
+}
+
+#[test]
 fn a_run_shows_how_it_ended() {
     let (_directory, mut store, clock) = store();
     let automation = automation(1, store.machine(), Trigger::LoginOrWake);

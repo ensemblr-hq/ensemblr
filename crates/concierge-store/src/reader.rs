@@ -101,6 +101,17 @@ impl Reader {
         query::run_history(&self.connection, automation, limit)
     }
 
+    /// Every Run, of any Automation, that nothing has recorded the end of
+    /// yet, oldest first. The daemon marks the ones whose Task isn't running
+    /// as interrupted when it starts.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn unfinished_runs(&self) -> Result<Vec<Run>, StoreError> {
+        query::unfinished_runs(&self.connection)
+    }
+
     /// The Outputs of `task`, by path.
     ///
     /// # Errors

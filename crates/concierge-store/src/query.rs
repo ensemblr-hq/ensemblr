@@ -199,6 +199,15 @@ pub(crate) fn runs(
     )
 }
 
+pub(crate) fn unfinished_runs(connection: &Connection) -> Result<Vec<Run>, StoreError> {
+    collect(
+        connection,
+        "SELECT record FROM runs WHERE outcome IS NULL ORDER BY started, id",
+        [],
+        |row| Ok(record::<StoredRun>(row)?.to_run()),
+    )
+}
+
 pub(crate) fn run_history(
     connection: &Connection,
     automation: AutomationId,

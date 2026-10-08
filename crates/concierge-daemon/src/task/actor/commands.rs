@@ -67,7 +67,7 @@ impl Actor {
         }
         self.settle_status();
         if matches!(self.session, Slot::Stopped) {
-            self.start_session();
+            self.start_session().await;
         }
         Ok(())
     }
@@ -102,7 +102,7 @@ impl Actor {
                 // Nothing reached Claude yet; drop what was waiting for it.
                 self.queued.clear();
                 self.turn = Turn::default();
-                self.finish_turn(TurnOutcome::Interrupted);
+                self.finish_turn(TurnOutcome::Interrupted).await;
                 self.settle_status();
             }
         }

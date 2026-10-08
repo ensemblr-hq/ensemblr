@@ -11,6 +11,9 @@
 //! settings from `$XDG_CONFIG_HOME/concierge/sandbox.json`. Without a
 //! working sandbox only Full access runs, and the log says what to change.
 //!
+//! The URLs of Automations' webhooks point at `127.0.0.1:47831`, or at the
+//! port in `CONCIERGE_WEBHOOK_PORT`.
+//!
 //! It logs to the journal when systemd started it, and to stderr otherwise.
 //! `CONCIERGE_LOG` picks what gets logged, in `tracing`'s target syntax:
 //! `info` (the default), `debug`, or `info,concierge_daemon=debug`.
@@ -92,6 +95,10 @@ async fn run() -> Result<(), MainError> {
         .with_notifier(Arc::new(DesktopNotifier::new()))
         .with_sandbox(sandbox)
         .with_sandbox_settings(settings);
+    let config = match webhook_port() {
+        Some(port) => config.with_webhook_port(port),
+        None => config,
+    };
     // Signals are set up before the socket, so nothing can start a Task
     // that a signal would then leave running.
     let mut terminate = signal(SignalKind::terminate()).map_err(MainError::Signals)?;
@@ -163,6 +170,20 @@ async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
     sandbox
 }
 
+/// The port from `CONCIERGE_WEBHOOK_PORT`, or `None` to use the default. A
+/// value that isn't a port is logged and ignored.
+fn webhook_port() -> Option<u16> {
+    let value = env::var("CONCIERGE_WEBHOOK_PORT").ok()?;
+    parse_port(&value).or_else(|| {
+        tracing::warn!(%value, "CONCIERGE_WEBHOOK_PORT isn't a port; using the default");
+        None
+    })
+}
+
+fn parse_port(value: &str) -> Option<u16> {
+    value.trim().parse().ok().filter(|port| *port != 0)
+}
+
 /// `$XDG_CONFIG_HOME/concierge`, or `~/.config/concierge`.
 fn config_directory(home: &Path) -> PathBuf {
     env::var_os("XDG_CONFIG_HOME")
@@ -223,7 +244,7 @@ fn describe(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::data_directory;
+    use super::{data_directory, parse_port};
 
     #[test]
     fn history_lives_under_the_users_data_directory() {
@@ -231,5 +252,14 @@ mod tests {
 
         assert!(data.ends_with("concierge"));
         assert!(data.is_absolute());
+    }
+
+    #[test]
+    fn the_webhook_port_must_be_a_real_port() {
+        assert_eq!(parse_port("48000"), Some(48000));
+        assert_eq!(parse_port(" 48000\n"), Some(48000));
+        for value in ["", "0", "http", "70000", "-1"] {
+            assert_eq!(parse_port(value), None, "{value:?}");
+        }
     }
 }

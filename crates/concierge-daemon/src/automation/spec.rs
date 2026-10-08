@@ -1,0 +1,171 @@
+//! What a client sends for an Automation, checked and made into one, and
+//! an Automation made back into what clients see.
+
+use std::fmt::Write as _;
+
+use concierge_core::{
+    Access, Automation, AutomationId, MachineId, Name, Schedule, TaskDefinition, Trigger,
+    WebhookSecret,
+};
+use concierge_protocol::{
+    AutomationInfo, AutomationSpec, Failure, FailureKind, TriggerSpec, WebhookInfo,
+};
+
+use super::state::{parse_cron, trigger_state};
+use crate::folder;
+use crate::registry::Registry;
+use crate::task::record::folder_paths;
+
+/// How many random bytes a webhook secret is made of. Hex-encoded, they
+/// are twice as many characters.
+const SECRET_BYTES: usize = 32;
+
+impl Registry {
+    /// The Automation `id` that `spec` describes, with its Home machine
+    /// `home`. A webhook Trigger keeps the secret `previous` had, and
+    /// otherwise gets a new one.
+    pub(super) async fn build_automation(
+        &self,
+        id: AutomationId,
+        home: MachineId,
+        spec: AutomationSpec,
+        previous: Option<&Automation>,
+    ) -> Result<Automation, Failure> {
+        let name =
+            Name::new(spec.name).map_err(|_| invalid("An Automation needs a name.".to_owned()))?;
+        let access = spec
+            .grants
+            .iter()
+            .try_fold(Access::new(spec.access), |access, grant| {
+                access.with_grant(*grant)
+            })
+            .map_err(|error| invalid(error.to_string()))?;
+        let mut definition = TaskDefinition::new(spec.prompt, access, spec.approval_mode)
+            .map_err(|error| invalid(error.to_string()))?;
+        if let Some(project) = spec.project {
+            self.project(project).await?;
+            definition = definition.in_project(project);
+        }
+        for path in &spec.folders {
+            definition = definition.with_folder(folder::resolve(path).await?);
+        }
+        let trigger = match spec.trigger {
+            TriggerSpec::Schedule { cron } => {
+                let cron = cron.trim().to_owned();
+                parse_cron(&cron).map_err(|error| {
+                    invalid(format!("{cron:?} isn't a cron expression: {error}."))
+                })?;
+                Trigger::Schedule(Schedule::new(cron))
+            }
+            TriggerSpec::WatchedFolder { path } => {
+                Trigger::WatchedFolder(folder::resolve(&path).await?)
+            }
+            TriggerSpec::LocalWebhook => {
+                Trigger::LocalWebhook(match previous.map(Automation::trigger) {
+                    Some(Trigger::LocalWebhook(secret)) => secret.clone(),
+                    _ => new_secret()?,
+                })
+            }
+            TriggerSpec::LoginOrWake => Trigger::LoginOrWake,
+            TriggerSpec::TerminalCommand => Trigger::TerminalCommand,
+        };
+        Ok(Automation::new(id, name, definition, trigger, home))
+    }
+
+    /// `automation` as a client sees it. `last_run` is when its latest Run
+    /// started.
+    pub(super) fn automation_info(
+        &self,
+        automation: &Automation,
+        last_run: Option<u64>,
+    ) -> AutomationInfo {
+        let state = trigger_state(automation.trigger());
+        AutomationInfo {
+            id: automation.id(),
+            spec: spec_of(automation),
+            home_machine: automation.home_machine(),
+            armed: state.armed,
+            problem: state.problem,
+            next_run: state.next_run,
+            last_run,
+            webhook: match automation.trigger() {
+                Trigger::LocalWebhook(secret) => Some(WebhookInfo {
+                    url: format!(
+                        "http://127.0.0.1:{}/hooks/{}",
+                        self.shared.webhook_port,
+                        automation.id()
+                    ),
+                    secret: secret.as_str().to_owned(),
+                }),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// What a client edits in `automation`.
+fn spec_of(automation: &Automation) -> AutomationSpec {
+    let definition = automation.definition();
+    AutomationSpec {
+        name: automation.name().to_string(),
+        prompt: definition.prompt().to_owned(),
+        project: definition.project(),
+        folders: folder_paths(definition.folders()),
+        access: definition.access().level(),
+        grants: definition.access().grants().iter().collect(),
+        approval_mode: definition.approval_mode(),
+        trigger: match automation.trigger() {
+            Trigger::Schedule(schedule) => TriggerSpec::Schedule {
+                cron: schedule.cron().to_owned(),
+            },
+            Trigger::WatchedFolder(folder) => TriggerSpec::WatchedFolder {
+                path: folder.path().to_owned(),
+            },
+            Trigger::LocalWebhook(_) => TriggerSpec::LocalWebhook,
+            Trigger::LoginOrWake => TriggerSpec::LoginOrWake,
+            Trigger::TerminalCommand => TriggerSpec::TerminalCommand,
+        },
+    }
+}
+
+/// A webhook secret of [`SECRET_BYTES`] random bytes, in hex.
+pub(super) fn new_secret() -> Result<WebhookSecret, Failure> {
+    let mut bytes = [0_u8; SECRET_BYTES];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        Failure::new(
+            FailureKind::Internal,
+            format!("Couldn't get random bytes for a webhook secret: {error}"),
+        )
+    })?;
+    let hex = bytes
+        .iter()
+        .fold(String::with_capacity(SECRET_BYTES * 2), |mut hex, byte| {
+            // Writing to a String can't fail.
+            let _infallible = write!(hex, "{byte:02x}");
+            hex
+        });
+    WebhookSecret::new(hex).map_err(|error| {
+        Failure::new(
+            FailureKind::Internal,
+            format!("Made a webhook secret that isn't one: {error}"),
+        )
+    })
+}
+
+pub(super) fn invalid(message: String) -> Failure {
+    Failure::new(FailureKind::InvalidRequest, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SECRET_BYTES, new_secret};
+
+    #[test]
+    fn a_new_webhook_secret_is_long_hex_and_never_the_same_twice() {
+        let (first, second) = (new_secret().unwrap(), new_secret().unwrap());
+
+        assert_eq!(first.as_str().len(), SECRET_BYTES * 2);
+        assert!(first.as_str().bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(first, second);
+    }
+}

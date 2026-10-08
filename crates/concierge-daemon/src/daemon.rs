@@ -104,6 +104,7 @@ impl Daemon {
             layout,
             config.notifier,
             sandboxing,
+            config.webhook_port,
         );
         let registry = Arc::new(Registry::new(shared));
         let (shutdown, stopping) = watch::channel(false);

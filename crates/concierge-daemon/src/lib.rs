@@ -16,6 +16,12 @@
 //! - A permission request nobody is watching waits, and the [`Notifier`]
 //!   raises a desktop notification for it.
 //!
+//! - An Automation is a saved Task definition with a Trigger; each time the
+//!   Trigger fires, or someone chooses "Run now", it starts a Run, which is
+//!   a Task like any other. The Run's outcome is recorded when its Task's
+//!   first turn ends, and the Runs a stopped daemon left open are marked
+//!   interrupted when the next one starts.
+//!
 //! - A Task can belong to a Project. It then runs `claude` in the
 //!   Project's directory, whose `CLAUDE.md` is the Instructions and whose
 //!   Claude Code auto-memory is the Memory (ADR 0006). Every Folder comes
@@ -33,6 +39,7 @@
 //!   level stops `claude`, and the next message resumes the same Claude
 //!   Code session inside the new sandbox.
 
+mod automation;
 mod config;
 mod connection;
 mod daemon;

@@ -25,6 +25,13 @@ clap = { version = "4.6.7", default-features = false, features = [
   "suggestions",
   "usage",
 ] }
+# Local time for a schedule's next run. `clock` reads the time zone; croner takes
+# chrono's `DateTime`.
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+# Parses the cron expression of an Automation's schedule and finds its next run.
+croner = "4.0.1"
+# The operating system's randomness, for webhook secrets.
+getrandom = "0.4.3"
 # The Linux UI (ADR 0005, 0015). GPUI Kit pins the GPUI snapshot it was built
 # against exactly; it goes by `gpui` so GPUI's macros resolve through it. Bump
 # both together, on purpose, never with a plain `cargo update`.
@@ -32,6 +39,14 @@ gpui = { package = "gpui-kit", version = "=0.7.1" }
 gpui-component = "=0.7.1"
 # The tray icon, over StatusNotifierItem.
 ksni = "0.3.6"
+# The global hotkey, over the XDG GlobalShortcuts portal. `async-io`, not
+# `tokio`: GPUI's own copy turns on `async-io`, ashpd refuses both at once, and
+# zbus runs on tokio anyway when a tokio runtime is current (ADR 0020).
+ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts"] }
+# `StreamExt`, for the portal's signal streams. ashpd already depends on it.
+futures-util = { version = "0.3.34", default-features = false }
+# The Linux UI's single-instance D-Bus name. tokio only; ksni already turns it on.
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 # Bundled SQLite, so FTS5 is always there whatever the system library has.
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 # Signals a process group and reads the user id without unsafe code.

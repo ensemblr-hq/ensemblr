@@ -439,7 +439,39 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::CheckClaude => Response::Claude {
             status: registry.check_claude().await,
         },
-        project => return answer_project(&registry, project).await,
+        automation => return answer_automation(&registry, automation).await,
+    })
+}
+
+/// Answers a request about Automations and their Runs.
+async fn answer_automation(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::ListAutomations => Response::Automations {
+            automations: registry.automations().await?,
+        },
+        Request::CreateAutomation { spec } => Response::Automation {
+            automation: Box::new(registry.create_automation(spec).await?),
+        },
+        Request::UpdateAutomation { automation, spec } => Response::Automation {
+            automation: Box::new(registry.update_automation(automation, spec).await?),
+        },
+        Request::DeleteAutomation { automation } => {
+            registry.delete_automation(automation).await?;
+            Response::Done
+        }
+        Request::RotateWebhookSecret { automation } => Response::Automation {
+            automation: Box::new(registry.rotate_webhook_secret(automation).await?),
+        },
+        Request::AutomationRuns { automation, limit } => Response::Runs {
+            runs: registry.automation_runs(automation, limit).await?,
+        },
+        Request::RunAutomationNow { automation } => Response::Run {
+            run: registry.run_automation_now(automation).await?,
+        },
+        Request::TriggerAutomation { automation } => Response::Run {
+            run: registry.trigger_automation(automation).await?,
+        },
+        project => return answer_project(registry, project).await,
     })
 }
 

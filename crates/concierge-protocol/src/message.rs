@@ -3,9 +3,10 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
+use crate::automation::{AutomationInfo, AutomationSpec, RunInfo};
 use crate::claude::ClaudeStatus;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::search::SearchHit;
@@ -140,6 +141,62 @@ pub enum Request {
         /// The Project.
         #[serde(with = "wire::id")]
         project: ProjectId,
+    },
+    /// Every Automation, by name. Answered with [`Response::Automations`].
+    ListAutomations,
+    /// Makes an Automation, with its Home machine this Machine and, for a
+    /// webhook Trigger, a secret of the daemon's making. Answered with
+    /// [`Response::Automation`].
+    CreateAutomation {
+        /// What the user chose.
+        spec: AutomationSpec,
+    },
+    /// Replaces what the user edits in an Automation. A webhook keeps its
+    /// secret unless the Trigger changed kind. Answered with
+    /// [`Response::Automation`].
+    UpdateAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+        /// What it becomes.
+        spec: AutomationSpec,
+    },
+    /// Deletes an Automation. Its Runs, and the Tasks they are, stay.
+    DeleteAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// Makes up a new secret for an Automation's webhook, so the old one
+    /// stops working. Answered with [`Response::Automation`].
+    RotateWebhookSecret {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// An Automation's latest Runs, newest first. Answered with
+    /// [`Response::Runs`].
+    AutomationRuns {
+        /// The Automation. It may be deleted: its Runs stay.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+        /// The most Runs to return. The daemon caps it.
+        limit: u32,
+    },
+    /// "Run now": starts a Run of an Automation, whatever its Trigger is.
+    /// Answered with [`Response::Run`] once the Run's Task has the prompt.
+    RunAutomationNow {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// The terminal-command Trigger, `concierge run <automation>`: starts a
+    /// Run of an Automation whose Trigger is the terminal command, and
+    /// refuses any other. Answered with [`Response::Run`].
+    TriggerAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
     },
     /// Sends the user's next message to a Task. Answered with
     /// [`Response::Done`] once the message is in the Task's history.
@@ -325,6 +382,26 @@ pub enum Response {
         /// The Project.
         project: ProjectInfo,
     },
+    /// Automations, by name.
+    Automations {
+        /// The Automations.
+        automations: Vec<AutomationInfo>,
+    },
+    /// One Automation.
+    Automation {
+        /// The Automation. Boxed: it is the largest answer by far.
+        automation: Box<AutomationInfo>,
+    },
+    /// An Automation's Runs, newest first.
+    Runs {
+        /// The Runs.
+        runs: Vec<RunInfo>,
+    },
+    /// One Run.
+    Run {
+        /// The Run.
+        run: RunInfo,
+    },
     /// Where a Project's Instructions are.
     Instructions {
         /// The file. It exists, possibly empty.
@@ -361,6 +438,8 @@ pub enum FailureKind {
     UnknownTask,
     /// No Project has that id.
     UnknownProject,
+    /// No Automation has that id.
+    UnknownAutomation,
     /// The Task has no permission request with that id waiting.
     UnknownPermissionRequest,
     /// This connection has no subscription with that id.
@@ -426,13 +505,16 @@ pub enum Update {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
+    use concierge_core::{
+        AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
+    };
     use serde_json::{Value, json};
 
     use super::{
         ClaudeStatus, ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response,
         ServerFrame, Update,
     };
+    use crate::automation::{AutomationSpec, TriggerSpec};
     use crate::project::{OutputInfo, ProjectInfo};
     use crate::search::{SearchHit, SnippetPart};
     use crate::task::{
@@ -442,6 +524,7 @@ mod tests {
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
     const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
+    const AUTOMATION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 
     fn round_trip<T>(value: &T) -> Value
     where
@@ -459,6 +542,23 @@ mod tests {
 
     fn project() -> ProjectId {
         PROJECT.parse().unwrap()
+    }
+
+    fn automation() -> AutomationId {
+        AUTOMATION.parse().unwrap()
+    }
+
+    fn spec() -> AutomationSpec {
+        AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the new receipts".to_owned(),
+            project: Some(project()),
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger: TriggerSpec::TerminalCommand,
+        }
     }
 
     #[test]
@@ -592,6 +692,28 @@ mod tests {
                 path: "/home/ada/Receipts".into(),
             },
             Request::OpenInstructions { project: project() },
+            Request::ListAutomations,
+            Request::CreateAutomation { spec: spec() },
+            Request::UpdateAutomation {
+                automation: automation(),
+                spec: spec(),
+            },
+            Request::DeleteAutomation {
+                automation: automation(),
+            },
+            Request::RotateWebhookSecret {
+                automation: automation(),
+            },
+            Request::AutomationRuns {
+                automation: automation(),
+                limit: 20,
+            },
+            Request::RunAutomationNow {
+                automation: automation(),
+            },
+            Request::TriggerAutomation {
+                automation: automation(),
+            },
             Request::SendMessage {
                 task: task(),
                 text: "hello".to_owned(),

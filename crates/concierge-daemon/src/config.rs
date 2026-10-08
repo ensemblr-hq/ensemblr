@@ -36,7 +36,13 @@ pub struct Config {
     /// The user's sandbox settings, `sandbox.json`, read each time a
     /// sandbox is prepared. `None` means the defaults.
     pub sandbox_settings: Option<PathBuf>,
+    /// The localhost port of the webhook server, which the URL of every
+    /// Automation with a webhook Trigger points at.
+    pub webhook_port: u16,
 }
+
+/// The port the webhook server listens on unless told otherwise.
+const DEFAULT_WEBHOOK_PORT: u16 = 47831;
 
 impl Config {
     /// A configuration that raises no notifications and has no sandbox;
@@ -59,6 +65,7 @@ impl Config {
                 fix: "Tasks at Full access still run.".to_owned(),
             }),
             sandbox_settings: None,
+            webhook_port: DEFAULT_WEBHOOK_PORT,
         }
     }
 
@@ -72,6 +79,15 @@ impl Config {
     #[must_use]
     pub fn with_sandbox(self, sandbox: Result<Sandbox, Unavailable>) -> Self {
         Self { sandbox, ..self }
+    }
+
+    /// This configuration with the webhook server on `port`.
+    #[must_use]
+    pub fn with_webhook_port(self, port: u16) -> Self {
+        Self {
+            webhook_port: port,
+            ..self
+        }
     }
 
     /// This configuration reading the user's sandbox settings from `path`.
@@ -93,6 +109,7 @@ impl fmt::Debug for Config {
             .field("cli", &self.cli)
             .field("sandbox", &self.sandbox)
             .field("sandbox_settings", &self.sandbox_settings)
+            .field("webhook_port", &self.webhook_port)
             .finish_non_exhaustive()
     }
 }

@@ -24,12 +24,13 @@ impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
     /// there. What it starts with is read from the store as it starts, so a
     /// Folder attached to the Task's Project a moment ago is in it.
-    pub(super) fn start_session(&mut self) {
+    pub(super) async fn start_session(&mut self) {
         let Some(backend) = self.shared.backend.clone() else {
             self.start_failed(
                 "Couldn't find Claude Code. Install it, then restart the Concierge daemon."
                     .to_owned(),
-            );
+            )
+            .await;
             return;
         };
         let shared = Arc::clone(&self.shared);
@@ -85,12 +86,12 @@ impl Actor {
             }
             Err(message) => {
                 self.session = Slot::Stopped;
-                self.start_failed(message);
+                self.start_failed(message).await;
             }
         }
     }
 
-    pub(super) fn start_failed(&mut self, message: String) {
+    pub(super) async fn start_failed(&mut self, message: String) {
         tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
         let working = self.is_working();
         self.queued.clear();
@@ -98,7 +99,8 @@ impl Actor {
         if working {
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
-            });
+            })
+            .await;
         }
         self.set_status(TaskStatus::Failed { message });
     }
@@ -142,7 +144,8 @@ impl Actor {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
-            });
+            })
+            .await;
         }
         self.turn = Turn::default();
         self.set_status(TaskStatus::Failed { message });
@@ -190,7 +193,7 @@ impl Actor {
         self.withdraw_prompts();
         if working {
             self.settle_outputs().await;
-            self.finish_turn(TurnOutcome::Interrupted);
+            self.finish_turn(TurnOutcome::Interrupted).await;
         }
         self.working_directory = None;
         self.sandbox = None;

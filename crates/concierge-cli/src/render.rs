@@ -126,7 +126,7 @@ fn status_word(status: &TaskStatus) -> &'static str {
 }
 
 /// `elapsed` milliseconds as a short "how long ago".
-fn ago(elapsed: u64) -> String {
+pub(crate) fn ago(elapsed: u64) -> String {
     let minutes = elapsed / 60_000;
     match minutes {
         0 => "just now".to_owned(),
@@ -215,7 +215,7 @@ pub(crate) fn user_message(text: &str) -> String {
 
 /// `text` on one line, cut at [`LINE_LENGTH`] characters and made
 /// [`visible`].
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let flat = visible(&text.split_whitespace().collect::<Vec<_>>().join(" "));
     if flat.chars().count() <= LINE_LENGTH {
         return flat;

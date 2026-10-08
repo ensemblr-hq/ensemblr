@@ -1,14 +1,15 @@
 //! `concierge`: a terminal client of the Concierge daemon.
 //!
 //! It talks to the daemon through `concierge-client` like the UIs do, and
-//! is the test harness until the Linux UI exists. Phase 9 uses it for the
-//! terminal Trigger.
+//! is the test harness until the Linux UI exists. `concierge run` is the
+//! terminal Trigger of an Automation.
 //!
 //! The answer goes to stdout and everything else to stderr, so
 //! `concierge chat "…" > answer.md` keeps just the answer. Interrupting the
 //! CLI with Ctrl-C only detaches it: the Task keeps going in the daemon,
 //! and `concierge attach` picks it up again.
 
+mod automation;
 mod follow;
 mod project;
 mod render;
@@ -20,8 +21,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode};
+use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
+use crate::automation::{AutomationCommand, AutomationRef};
 use crate::follow::{Follow, Until};
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
@@ -129,6 +131,21 @@ enum Command {
         #[command(subcommand)]
         command: FolderCommand,
     },
+    /// Make, change, list or run Automations, and see their Runs.
+    Automation {
+        #[command(subcommand)]
+        command: AutomationCommand,
+    },
+    /// Start a Run of an Automation that starts from a terminal command.
+    /// Prints the Run's Task id. Any other Automation is refused; `concierge
+    /// automation run-now` starts those by hand.
+    Run {
+        /// The Automation: its name, its id, or the start of its id.
+        automation: AutomationRef,
+        /// Follow the Run's Task until it's idle.
+        #[arg(long)]
+        follow: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -234,6 +251,10 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             project::folder(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Automation { command } => automation::automation(&client, command).await,
+        Command::Run { automation, follow } => {
+            automation::run_from_terminal(&client, &automation, follow).await
+        }
         command @ (Command::Tasks { .. } | Command::Outputs { .. } | Command::Projects) => {
             show(&client, command).await?;
             Ok(ExitCode::SUCCESS)
@@ -290,7 +311,15 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
 /// Shows a Task's history, then follows it until it's idle, or until
 /// Ctrl-C with `follow`.
 async fn attach(client: &Client, task: &TaskRef, follow: bool) -> Result<ExitCode, CliError> {
-    let task = task.resolve(client).await?;
+    attach_task(client, task.resolve(client).await?, follow).await
+}
+
+/// [`attach`] for a Task that is already named.
+pub(crate) async fn attach_task(
+    client: &Client,
+    task: TaskId,
+    follow: bool,
+) -> Result<ExitCode, CliError> {
     let (history, subscription) = client.attach(task).await?;
     let state = subscription.state().clone();
     let mut following = Follow::new(client, subscription);

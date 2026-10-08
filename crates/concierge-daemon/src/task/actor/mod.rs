@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
-use concierge_core::{ActionKind, Task};
+use concierge_core::{ActionKind, RunId, Task};
 use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
 use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot};
@@ -41,6 +41,8 @@ pub(crate) struct Initial {
     /// Whether its Claude Code session has had a message, so the next
     /// `claude` resumes it instead of starting it.
     pub(crate) resume: bool,
+    /// The Run the Task is, until its first turn ends.
+    pub(crate) run: Option<RunId>,
 }
 
 /// Starts the actor for a Task.
@@ -56,6 +58,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         last_activity: initial.last_activity,
         last_entry: initial.last_entry,
         resume: initial.resume,
+        run: initial.run,
         status: TaskStatus::Idle,
         session: Slot::Stopped,
         working_directory: None,
@@ -159,6 +162,9 @@ struct Actor {
     last_activity: u64,
     last_entry: Option<EntryId>,
     resume: bool,
+    /// The Run this Task is, until its first turn ends and the Run's
+    /// outcome is recorded.
+    run: Option<RunId>,
     status: TaskStatus,
     session: Slot,
     /// Where the running `claude` runs, for a file tool's relative path.

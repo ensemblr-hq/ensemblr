@@ -20,6 +20,7 @@
 //!   tagged with the id of the request that opened them, until the client
 //!   sends [`Request::Unsubscribe`] or disconnects.
 
+mod automation;
 mod claude;
 pub mod frame;
 pub mod handshake;
@@ -30,6 +31,9 @@ mod socket;
 mod task;
 mod wire;
 
+pub use automation::{
+    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, TriggerSpec, WebhookInfo,
+};
 pub use claude::ClaudeStatus;
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{

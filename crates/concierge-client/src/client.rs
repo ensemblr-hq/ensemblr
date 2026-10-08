@@ -4,10 +4,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
 use concierge_protocol::{
-    ClaudeStatus, Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer,
-    ProjectInfo, Request, Response, SearchHit, TaskInfo, TaskState, default_socket_path,
+    AutomationInfo, AutomationSpec, ClaudeStatus, Entry, EntryId, HistoryCursor, HistoryPage,
+    OutputInfo, PermissionAnswer, ProjectInfo, Request, Response, RunInfo, SearchHit, TaskInfo,
+    TaskState, default_socket_path,
 };
 
 use crate::connection::Connection;
@@ -590,6 +591,140 @@ impl Client {
     pub async fn check_claude(&self) -> Result<ClaudeStatus, ClientError> {
         match self.request(Request::CheckClaude).await? {
             Response::Claude { status } => Ok(status),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}
+
+// Automations and their Runs.
+impl Client {
+    /// Every Automation, by name.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_automations(&self) -> Result<Vec<AutomationInfo>, ClientError> {
+        match self.request(Request::ListAutomations).await? {
+            Response::Automations { automations } => Ok(automations),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Makes an Automation. Its Home machine is the daemon's Machine, and a
+    /// webhook Trigger gets a secret the daemon makes up.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the name is blank, the schedule isn't a cron
+    /// expression, a Folder isn't a directory, or a Grant needs a higher
+    /// Access level.
+    pub async fn create_automation(
+        &self,
+        spec: AutomationSpec,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::CreateAutomation { spec }).await
+    }
+
+    /// Replaces what the user edits in `automation`. A webhook keeps its
+    /// secret unless the Trigger changed kind.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::create_automation`], and when there's no such
+    /// Automation.
+    pub async fn update_automation(
+        &self,
+        automation: AutomationId,
+        spec: AutomationSpec,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::UpdateAutomation { automation, spec })
+            .await
+    }
+
+    /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation.
+    pub async fn delete_automation(&self, automation: AutomationId) -> Result<(), ClientError> {
+        self.done(Request::DeleteAutomation { automation }).await
+    }
+
+    /// Makes up a new secret for `automation`'s webhook, so the old one
+    /// stops working.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation or it has no webhook.
+    pub async fn rotate_webhook_secret(
+        &self,
+        automation: AutomationId,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::RotateWebhookSecret { automation })
+            .await
+    }
+
+    /// The latest `limit` Runs of `automation`, newest first (the daemon
+    /// caps `limit`). A deleted Automation's Runs are still there.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn automation_runs(
+        &self,
+        automation: AutomationId,
+        limit: u32,
+    ) -> Result<Vec<RunInfo>, ClientError> {
+        match self
+            .request(Request::AutomationRuns { automation, limit })
+            .await?
+        {
+            Response::Runs { runs } => Ok(runs),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// "Run now": starts a Run of `automation`, whatever its Trigger is.
+    /// The Run's Task has the prompt when this returns.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation.
+    pub async fn run_automation_now(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, ClientError> {
+        self.run(Request::RunAutomationNow { automation }).await
+    }
+
+    /// The terminal-command Trigger: starts a Run of `automation` if its
+    /// Trigger is the terminal command.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Automation starts from something else.
+    pub async fn trigger_automation(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, ClientError> {
+        self.run(Request::TriggerAutomation { automation }).await
+    }
+
+    async fn automation(&self, request: Request) -> Result<AutomationInfo, ClientError> {
+        match self.request(request).await? {
+            Response::Automation { automation } => Ok(*automation),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    async fn run(&self, request: Request) -> Result<RunInfo, ClientError> {
+        match self.request(request).await? {
+            Response::Run { run } => Ok(run),
             _ => Err(ClientError::Unexpected),
         }
     }

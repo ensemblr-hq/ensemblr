@@ -1,0 +1,25 @@
+# The Linux UI is one instance reached over D-Bus, and the Quick panel is a layer surface
+
+Phase 8 adds the Quick panel to the Linux UI. Three things have to work on KDE Plasma, GNOME 48 and later, Hyprland, Sway and COSMIC: something has to open the panel from anywhere on the desktop, the panel has to float above every window near the top of the screen, and what is behind it should blur where the compositor can do that.
+
+The global hotkey goes through the XDG GlobalShortcuts portal. KDE Plasma, GNOME 48 and later and Hyprland have it. The UI binds every shortcut it wants in one portal session with `ashpd`, suggests `CTRL+ALT+space` for the Quick panel, and lets the desktop and the user choose the actual keys. Sway, COSMIC and the other wlroots compositors have no such portal. There the user binds `concierge-linux --quick-panel` in the compositor's own config, and the Main window says so when binding through the portal fails.
+
+The UI is a single instance, reached over the session bus. The running UI owns the well-known name `com.theswisscheese.concierge`, the app id, with `DoNotQueue`, and serves `Activate(action)` on the interface `com.theswisscheese.concierge.Control` at `/com/theswisscheese/concierge`. A second `concierge-linux` finds the name taken, calls `Activate` with `quick-panel` (for `--quick-panel`) or `main` (for a plain launch) and exits. `--hidden`, the login autostart, forwards nothing. That one mechanism serves the compositor fallback, a launcher entry that should bring the app forward rather than start another, and scripts (`gdbus call`). When the session bus can't be reached the UI runs anyway and logs that a second launch will start a second app.
+
+The Quick panel is a wlr-layer-shell surface on the overlay layer, anchored to the top edge. It sits about 18% of the display's height down, takes the keyboard exclusively while open, and uses the namespace `concierge-quick-panel` so compositors can match rules on it. GPUI Kit 0.7.1 (GPUI 0.3.8) already has layer shell, so no fork is needed. GNOME has no layer shell, and X11 has nothing like it, so there the panel is a borderless normal window. `ui::overlay` makes that choice for any overlay; phase 10's Computer use overlay reuses it.
+
+Blur comes from KWin today. The panel asks for `WindowBackgroundAppearance::Blurred`, which GPUI commits as `org_kde_kwin_blur`, and draws its own background at 88% opacity so text stays readable where nothing blurs. Hyprland blurs layer surfaces through a `layerrule` the user adds. `ext-background-effect-v1` would cover the other compositors, but GPUI has no binding for it yet. When a GPUI Kit release built on a GPUI snapshot with that binding comes out, the panel should ask for it there and nothing else changes.
+
+## Considered options
+
+- **A Unix socket or a lock file for the single instance.** Either works, but each needs its own stale-file handling and protocol. D-Bus already gives an owned name that disappears with the process, the UI already talks to the session bus for the tray and the portal, and `gdbus` gives users and scripts a way in with no extra tool.
+- **Grabbing keys through X11 or a compositor-specific protocol.** Wayland has no general key grab, and per-compositor protocols would mean code for each desktop. The portal is the standard way, and the desktops without it all let users bind a command to a key.
+- **`--quick-panel` as "open" rather than "toggle".** A compositor binding is the hotkey on those desktops, so it behaves like the hotkey: pressing it again closes the panel.
+- **A normal window everywhere.** It would get a title bar or be placed by the window manager on KDE, Hyprland and Sway, and it would show in task switchers. The layer surface floats where it should on every compositor that has layer shell.
+
+## Consequences
+
+- `ashpd` is built with `async-io`, not `tokio`. GPUI's own `ashpd` turns on `async-io`, and `ashpd` refuses both features at once. zbus 5.19 has both of its runtimes compiled in (the tray's `ksni` turns on `tokio`) and picks tokio only when a tokio runtime is current, so GPUI's portal calls keep running on its own executor. The hotkey and the single-instance name run on the UI's tokio runtime, each on its own D-Bus connection, so they never share `ashpd`'s cached connection with GPUI.
+- On KDE the portal asks the user to confirm the shortcut the first time. `register_host_app` tells the portal the app id, and KDE looks for a desktop file of that name; until phase 11 ships one, KDE may show the app under its executable name. `CONCIERGE_NO_GLOBAL_SHORTCUTS` turns the portal off, for builds run on a desktop whose shortcut settings shouldn't change.
+- With the tray icon up, closing the last window leaves the app running. Without it, closing the last window quits, as before. While the tray is still registering at login the app no longer quits on its last window closing, because the hotkey and a second launch can reach it.
+- The panel's latency is logged under `concierge::latency` (`quick_panel_visible`, `first_token`). `docs/measurements/` keeps the numbers.
