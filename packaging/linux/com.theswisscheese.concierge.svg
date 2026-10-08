@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Placeholder app icon: a service bell. Replace this file to change it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d97757"/>
+      <stop offset="1" stop-color="#b4553a"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#background)"/>
+  <g fill="#fff7f0">
+    <rect x="56" y="30" width="16" height="7" rx="3.5"/>
+    <rect x="61.5" y="35" width="5" height="12"/>
+    <path d="M30 82a34 34 0 0 1 68 0z"/>
+    <rect x="24" y="86" width="80" height="9" rx="4.5"/>
+  </g>
+  <path d="M42 70a24 24 0 0 1 14-18" fill="none" stroke="#d97757" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+</svg>

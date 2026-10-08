@@ -16,6 +16,9 @@ daemon at login and the UI in the tray.
 
 - Flake packages for `concierge-daemon`, `concierge-linux` and
   `concierge-cli`.
+  They build from source at the flake's own revision; there is no release
+  channel in Nix. Users who want a release download the AppImage.
+  `docs/linux-install.md` covers the flake and the module.
 - A home-manager module that runs the daemon as a systemd user unit and starts
   the UI with the graphical session.
 - An AppImage for everyone not on Nix. On first run it installs its own

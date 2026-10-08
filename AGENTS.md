@@ -47,7 +47,9 @@ matter:
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates, generates the Xcode project on macOS. |
 | `just check` | Every gate. Must pass before work is done. Runs the Swift half only on macOS. |
 | `just signoff` | Runs `just check` on a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
-| `just ci` | The gates that compile nothing: Nix and Rust formatting, cargo-deny. The only recipe CI runs. |
+| `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, cargo-deny. The only recipe CI runs. |
+| `just flake-check` | `nix flake check --no-build`: evaluates every flake output and checks the home-manager module. Part of `check` and `ci`. |
+| `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
@@ -103,7 +105,8 @@ macos/
   project.yml              XcodeGen spec; the .xcodeproj is generated, not committed
   Concierge/               app target: the App and its scenes, nothing else
   Packages/ConciergeKit/   local Swift package; all other Swift code lives here
-nix/                       dev shell and the rust-doctor package
+nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
+packaging/linux/           desktop entry and icon the Linux packages install
 docs/adr/                  architecture decision records
 docs/plan/                 implementation phases, mirrored in Linear
 ```

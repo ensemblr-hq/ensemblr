@@ -1,4 +1,4 @@
-//! The command line, parsed by hand: it has two flags, and a second launch
+//! The command line, parsed by hand: it has a few flags, and a second launch
 //! has to exit fast.
 
 use crate::control::Action;
@@ -10,15 +10,38 @@ const HIDDEN: &str = "--hidden";
 const QUICK_PANEL: &str = "--quick-panel";
 
 /// What `--help` prints.
-pub(crate) const USAGE: &str = "\
-Usage: concierge-linux [--hidden] [--quick-panel]
+const USAGE: &str = "\
+Usage: concierge-linux [--hidden] [--quick-panel] [--version]
 
 Starts Concierge, or brings the one already running forward.
 
   --hidden       Start with no window open, as at login.
   --quick-panel  Open the Quick panel, or close it if it is open. Bind this
                  to a key on desktops without the GlobalShortcuts portal.
-  --help         Print this and exit.";
+  --help         Print this and exit.
+  --version      Print the version and exit.";
+
+/// What `--version` prints.
+const VERSION: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"));
+
+/// Text a launch prints instead of starting Concierge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Print {
+    /// `--help`.
+    Usage,
+    /// `--version`.
+    Version,
+}
+
+impl Print {
+    /// What gets printed.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::Usage => USAGE,
+            Self::Version => VERSION,
+        }
+    }
+}
 
 /// What this launch was asked to do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,8 +50,9 @@ pub(crate) struct Launch {
     pub(crate) hidden: bool,
     /// `--quick-panel`: open the Quick panel.
     pub(crate) quick_panel: bool,
-    /// `--help`: print the usage and exit.
-    pub(crate) help: bool,
+    /// `--help` or `--version`: print and exit. `--help` wins when both
+    /// are given.
+    pub(crate) print: Option<Print>,
     /// Arguments nobody asked for, logged and otherwise ignored, so a
     /// desktop file passing `%U` doesn't stop the app from starting.
     pub(crate) unknown: Vec<String>,
@@ -42,7 +66,10 @@ impl Launch {
             match argument.as_str() {
                 HIDDEN => launch.hidden = true,
                 QUICK_PANEL => launch.quick_panel = true,
-                "--help" | "-h" => launch.help = true,
+                "--help" | "-h" => launch.print = Some(Print::Usage),
+                "--version" | "-V" => {
+                    launch.print.get_or_insert(Print::Version);
+                }
                 _ => launch.unknown.push(argument),
             }
         }
@@ -70,7 +97,7 @@ impl Launch {
 
 #[cfg(test)]
 mod tests {
-    use super::Launch;
+    use super::{Launch, Print};
     use crate::control::Action;
 
     fn parse(arguments: &[&str]) -> Launch {
@@ -110,13 +137,25 @@ mod tests {
         let launch = parse(&["%U", "--hidden", "--frobnicate"]);
 
         assert!(launch.hidden);
-        assert!(!launch.help);
+        assert_eq!(launch.print, None);
         assert_eq!(launch.unknown, ["%U", "--frobnicate"]);
     }
 
     #[test]
     fn help_is_asked_for_with_either_spelling() {
-        assert!(parse(&["--help"]).help);
-        assert!(parse(&["-h"]).help);
+        assert_eq!(parse(&["--help"]).print, Some(Print::Usage));
+        assert_eq!(parse(&["-h"]).print, Some(Print::Usage));
+    }
+
+    #[test]
+    fn version_is_asked_for_with_either_spelling() {
+        assert_eq!(parse(&["--version"]).print, Some(Print::Version));
+        assert_eq!(parse(&["-V"]).print, Some(Print::Version));
+    }
+
+    #[test]
+    fn help_wins_over_version_in_either_order() {
+        assert_eq!(parse(&["--version", "--help"]).print, Some(Print::Usage));
+        assert_eq!(parse(&["--help", "--version"]).print, Some(Print::Usage));
     }
 }

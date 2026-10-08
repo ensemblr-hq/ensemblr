@@ -29,7 +29,7 @@ use crate::command::{Received, Source, UiCommand};
 use crate::control::{self, Claim};
 use crate::hotkey::{self, HotkeyEvent};
 use crate::latency;
-use crate::launch::{Launch, USAGE};
+use crate::launch::Launch;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -65,8 +65,8 @@ pub(crate) fn run() -> ExitCode {
     let started = Instant::now();
     init_logging();
     let launch = Launch::parse(env::args().skip(1));
-    if launch.help {
-        return print_usage(&mut io::stdout().lock());
+    if let Some(print) = launch.print {
+        return print_text(&mut io::stdout().lock(), print.text());
     }
     for argument in &launch.unknown {
         tracing::warn!(%argument, "ignoring an argument Concierge doesn't take");
@@ -312,12 +312,12 @@ fn show_main_window(cx: &mut App) {
     }
 }
 
-/// Writes `--help`'s text to `out`.
-fn print_usage(out: &mut impl io::Write) -> ExitCode {
-    match writeln!(out, "{USAGE}") {
+/// Writes `--help`'s or `--version`'s text to `out`.
+fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
+    match writeln!(out, "{text}") {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            tracing::error!(%error, "couldn't print the usage");
+            tracing::error!(%error, "couldn't print to stdout");
             ExitCode::FAILURE
         }
     }
