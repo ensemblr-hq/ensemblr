@@ -1,0 +1,278 @@
+//! The events in the log: what they say and how they are identified
+//! (ADR 0011).
+
+use std::fmt;
+
+use concierge_core::{
+    Access, ApprovalMode, Automation, AutomationId, Folder, MachineId, Name, Output, Project,
+    ProjectId, Run, Task, TaskId,
+};
+
+use crate::hlc::Hlc;
+
+/// Identifies one event across every Machine: the Machine that wrote it and
+/// its place in that Machine's own numbering, which starts at 1 and has no
+/// gaps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EventId {
+    /// The Machine that wrote the event.
+    pub machine: MachineId,
+    /// The event's number among the events that Machine wrote.
+    pub sequence: u64,
+}
+
+impl fmt::Display for EventId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}#{}", self.machine, self.sequence)
+    }
+}
+
+/// Something that happened. The log is the list of these, and everything
+/// else in the store is rebuilt from it.
+///
+/// An event about a Task, Project or Automation the store doesn't know yet
+/// is kept in the log and changes nothing else. Events from another Machine
+/// can arrive in any order, so this is not an error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Event {
+    /// A Project changed.
+    Project(ProjectEvent),
+    /// A Task's settings changed.
+    Task(TaskEvent),
+    /// Something happened while a Task worked.
+    Activity(TaskActivity),
+    /// An Automation changed or started a Run.
+    Automation(AutomationEvent),
+}
+
+/// A change to a Project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProjectEvent {
+    /// The Project was made, with the Folders it starts with.
+    Created(Project),
+    /// The Project got a new name.
+    Renamed {
+        /// The Project.
+        project: ProjectId,
+        /// Its new name.
+        name: Name,
+    },
+    /// A Folder was attached to the Project.
+    FolderAttached {
+        /// The Project.
+        project: ProjectId,
+        /// The Folder.
+        folder: Folder,
+    },
+    /// A Folder was detached from the Project.
+    FolderDetached {
+        /// The Project.
+        project: ProjectId,
+        /// The Folder.
+        folder: Folder,
+    },
+}
+
+/// A change to a Task's settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TaskEvent {
+    /// The Task started.
+    Created(Task),
+    /// The Task got a title.
+    Renamed {
+        /// The Task.
+        task: TaskId,
+        /// Its new title.
+        title: Name,
+    },
+    /// A Folder was attached to the Task.
+    FolderAttached {
+        /// The Task.
+        task: TaskId,
+        /// The Folder.
+        folder: Folder,
+    },
+    /// A Folder was detached from the Task.
+    FolderDetached {
+        /// The Task.
+        task: TaskId,
+        /// The Folder.
+        folder: Folder,
+    },
+    /// The Task's Access level or Grants changed.
+    AccessChanged {
+        /// The Task.
+        task: TaskId,
+        /// Its Access level and Grants from now on.
+        access: Access,
+    },
+    /// The Task's Approval mode changed.
+    ApprovalModeChanged {
+        /// The Task.
+        task: TaskId,
+        /// Its Approval mode from now on.
+        approval_mode: ApprovalMode,
+    },
+    /// The user archived the Task.
+    Archived {
+        /// The Task.
+        task: TaskId,
+    },
+    /// The user brought the archived Task back.
+    Unarchived {
+        /// The Task.
+        task: TaskId,
+    },
+}
+
+/// Something that happened while a Task worked: what was said, what tools
+/// did and which files changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TaskActivity {
+    /// A message.
+    Message {
+        /// The Task.
+        task: TaskId,
+        /// Who wrote it.
+        author: Author,
+        /// What it says.
+        text: String,
+    },
+    /// Claude called a tool.
+    ToolCalled {
+        /// The Task.
+        task: TaskId,
+        /// Ties the call to its result.
+        call: String,
+        /// The tool's name.
+        tool: String,
+        /// The tool's input, as the tool takes it.
+        input: String,
+    },
+    /// A tool call finished.
+    ToolFinished {
+        /// The Task.
+        task: TaskId,
+        /// The call it answers.
+        call: String,
+        /// What the tool returned.
+        output: String,
+        /// Whether the tool reported an error.
+        failed: bool,
+    },
+    /// The Task created or changed a file.
+    OutputRecorded {
+        /// The Task.
+        task: TaskId,
+        /// The file.
+        output: Output,
+    },
+}
+
+/// Who wrote a message in a Task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Author {
+    /// The user.
+    User,
+    /// Claude.
+    Claude,
+}
+
+/// A change to an Automation, or a Run it started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AutomationEvent {
+    /// The Automation was made, or replaced by a new version of itself.
+    Saved(Automation),
+    /// The Automation was deleted. Its Runs stay.
+    Deleted {
+        /// The Automation.
+        automation: AutomationId,
+    },
+    /// The Automation started a Run. The Run's Task arrives in its own
+    /// [`TaskEvent::Created`].
+    RunStarted(Run),
+}
+
+impl Event {
+    /// The Task this event belongs to, if it belongs to one. These events
+    /// make up the Task's history.
+    #[must_use]
+    pub fn task(&self) -> Option<TaskId> {
+        match self {
+            Self::Task(event) => Some(event.task()),
+            Self::Activity(activity) => Some(activity.task()),
+            Self::Automation(AutomationEvent::RunStarted(run)) => Some(run.task()),
+            Self::Project(_) | Self::Automation(_) => None,
+        }
+    }
+}
+
+impl TaskEvent {
+    /// The Task that changed.
+    #[must_use]
+    pub fn task(&self) -> TaskId {
+        match self {
+            Self::Created(task) => task.id(),
+            Self::Renamed { task, .. }
+            | Self::FolderAttached { task, .. }
+            | Self::FolderDetached { task, .. }
+            | Self::AccessChanged { task, .. }
+            | Self::ApprovalModeChanged { task, .. }
+            | Self::Archived { task }
+            | Self::Unarchived { task } => *task,
+        }
+    }
+}
+
+impl TaskActivity {
+    /// The Task it happened in.
+    #[must_use]
+    pub const fn task(&self) -> TaskId {
+        match self {
+            Self::Message { task, .. }
+            | Self::ToolCalled { task, .. }
+            | Self::ToolFinished { task, .. }
+            | Self::OutputRecorded { task, .. } => *task,
+        }
+    }
+}
+
+impl From<ProjectEvent> for Event {
+    fn from(event: ProjectEvent) -> Self {
+        Self::Project(event)
+    }
+}
+
+impl From<TaskEvent> for Event {
+    fn from(event: TaskEvent) -> Self {
+        Self::Task(event)
+    }
+}
+
+impl From<TaskActivity> for Event {
+    fn from(activity: TaskActivity) -> Self {
+        Self::Activity(activity)
+    }
+}
+
+impl From<AutomationEvent> for Event {
+    fn from(event: AutomationEvent) -> Self {
+        Self::Automation(event)
+    }
+}
+
+/// An event as the log holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recorded {
+    /// The event's id.
+    pub id: EventId,
+    /// When it was written, on the clock that orders the log.
+    pub at: Hlc,
+    /// What happened.
+    pub event: Event,
+}

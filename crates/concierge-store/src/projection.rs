@@ -1,0 +1,353 @@
+//! The projections: tables that follow from the log.
+//!
+//! [`apply`] folds one event into them. Applying every event in log order
+//! to empty tables gives the same tables as applying each event as it was
+//! appended, which is what lets [`rebuild`] start from nothing.
+
+use std::path::Path;
+
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use uuid::Uuid;
+
+use crate::codec::{
+    StoredActivity, StoredAutomation, StoredAutomationEvent, StoredEvent, StoredOutputChange,
+    StoredProject, StoredProjectEvent, StoredRun, StoredTask, StoredTaskEvent, attach, detach,
+    from_json, to_json,
+};
+use crate::error::StoreError;
+use crate::hlc::Hlc;
+
+/// Empties every projection and folds the whole log back into them, in
+/// log order.
+pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(
+        "DELETE FROM projects;
+         DELETE FROM tasks;
+         DELETE FROM automations;
+         DELETE FROM runs;
+         DELETE FROM outputs;
+         DELETE FROM search;",
+    )?;
+    let mut statement = transaction
+        .prepare("SELECT position, hlc, payload FROM events ORDER BY hlc, machine, sequence")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let position: i64 = row.get(0)?;
+        let at = hlc(row.get(1)?)?;
+        let event: StoredEvent = from_json(&row.get::<_, String>(2)?)?;
+        apply(transaction, position, at, &event)?;
+    }
+    Ok(())
+}
+
+/// Reads a packed HLC from the database.
+pub(crate) fn hlc(packed: i64) -> Result<Hlc, StoreError> {
+    Hlc::from_sql(packed).ok_or_else(|| StoreError::Corrupt {
+        reason: format!("negative clock reading {packed}"),
+    })
+}
+
+/// Folds the event at `position`, stamped `at`, into the projections.
+pub(crate) fn apply(
+    transaction: &Transaction<'_>,
+    position: i64,
+    at: Hlc,
+    event: &StoredEvent,
+) -> Result<(), StoreError> {
+    match event {
+        StoredEvent::Project(event) => apply_project(transaction, event),
+        StoredEvent::Task(event) => apply_task(transaction, at, event),
+        StoredEvent::Activity(activity) => apply_activity(transaction, position, at, activity),
+        StoredEvent::Automation(event) => apply_automation(transaction, at, event),
+        StoredEvent::Unknown => Ok(()),
+    }
+}
+
+fn apply_project(
+    transaction: &Transaction<'_>,
+    event: &StoredProjectEvent,
+) -> Result<(), StoreError> {
+    match event {
+        StoredProjectEvent::Created { project } => create_project(transaction, project),
+        StoredProjectEvent::Renamed { project, name } => {
+            change_project(transaction, *project, |stored| StoredProject {
+                name: name.clone(),
+                ..stored
+            })
+        }
+        StoredProjectEvent::FolderAttached { project, folder } => {
+            change_project(transaction, *project, |stored| StoredProject {
+                folders: attach(&stored.folders, folder.clone()),
+                ..stored
+            })
+        }
+        StoredProjectEvent::FolderDetached { project, folder } => {
+            change_project(transaction, *project, |stored| StoredProject {
+                folders: detach(&stored.folders, folder),
+                ..stored
+            })
+        }
+        StoredProjectEvent::Unknown => Ok(()),
+    }
+}
+
+fn apply_task(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    event: &StoredTaskEvent,
+) -> Result<(), StoreError> {
+    match event {
+        StoredTaskEvent::Created { task } => create_task(transaction, task, at),
+        StoredTaskEvent::Renamed { task, title } => rename_task(transaction, *task, at, title),
+        StoredTaskEvent::FolderAttached { task, folder } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                folders: attach(&stored.folders, folder.clone()),
+                ..stored
+            })
+        }
+        StoredTaskEvent::FolderDetached { task, folder } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                folders: detach(&stored.folders, folder),
+                ..stored
+            })
+        }
+        StoredTaskEvent::AccessChanged { task, access } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                access: *access,
+                ..stored
+            })
+        }
+        StoredTaskEvent::ApprovalModeChanged {
+            task,
+            approval_mode,
+        } => change_task(transaction, *task, at, |stored| StoredTask {
+            approval_mode: *approval_mode,
+            ..stored
+        }),
+        StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
+        StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
+        StoredTaskEvent::Unknown => Ok(()),
+    }
+}
+
+fn apply_activity(
+    transaction: &Transaction<'_>,
+    position: i64,
+    at: Hlc,
+    activity: &StoredActivity,
+) -> Result<(), StoreError> {
+    let (task, searchable) = match activity {
+        StoredActivity::Message { task, text, .. } => (task, Some(text)),
+        StoredActivity::ToolFinished { task, output, .. } => (task, Some(output)),
+        StoredActivity::ToolCalled { task, .. } => (task, None),
+        StoredActivity::OutputRecorded { task, path, change } => {
+            record_output(transaction, *task, path, *change)?;
+            (task, None)
+        }
+        StoredActivity::Unknown => return Ok(()),
+    };
+    if let Some(text) = searchable {
+        index(transaction, position, text)?;
+    }
+    touch(transaction, *task, at)
+}
+
+fn apply_automation(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    event: &StoredAutomationEvent,
+) -> Result<(), StoreError> {
+    match event {
+        StoredAutomationEvent::Saved { automation } => save_automation(transaction, automation),
+        StoredAutomationEvent::Deleted { automation } => {
+            transaction.execute(
+                "DELETE FROM automations WHERE id = ?1",
+                params![key(*automation)],
+            )?;
+            Ok(())
+        }
+        StoredAutomationEvent::RunStarted { run } => start_run(transaction, run, at),
+        StoredAutomationEvent::Unknown => Ok(()),
+    }
+}
+
+fn rename_task(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    at: Hlc,
+    title: &str,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE tasks SET title = ?2 WHERE id = ?1",
+        params![key(task), title],
+    )?;
+    touch(transaction, task, at)
+}
+
+fn create_project(
+    transaction: &Transaction<'_>,
+    project: &StoredProject,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "INSERT OR REPLACE INTO projects (id, name, record) VALUES (?1, ?2, ?3)",
+        params![key(project.id), project.name, json(project)?],
+    )?;
+    Ok(())
+}
+
+fn create_task(
+    transaction: &Transaction<'_>,
+    task: &StoredTask,
+    at: Hlc,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "INSERT OR REPLACE INTO tasks (id, title, archived, created, last_activity, record)
+         VALUES (?1, NULL, 0, ?2, ?2, ?3)",
+        params![key(task.id), at.to_sql(), json(task)?],
+    )?;
+    Ok(())
+}
+
+fn save_automation(
+    transaction: &Transaction<'_>,
+    automation: &StoredAutomation,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "INSERT OR REPLACE INTO automations (id, name, record) VALUES (?1, ?2, ?3)",
+        params![key(automation.id), automation.name(), json(automation)?],
+    )?;
+    Ok(())
+}
+
+fn start_run(transaction: &Transaction<'_>, run: &StoredRun, at: Hlc) -> Result<(), StoreError> {
+    transaction.execute(
+        "INSERT OR REPLACE INTO runs (id, automation, started, record) VALUES (?1, ?2, ?3, ?4)",
+        params![key(run.id), key(run.automation), at.to_sql(), json(run)?],
+    )?;
+    Ok(())
+}
+
+/// The bytes a UUID is stored as. Byte order matches `Uuid`'s own order.
+pub(crate) fn key(id: Uuid) -> [u8; 16] {
+    id.into_bytes()
+}
+
+fn json<T: Serialize>(value: &T) -> Result<String, StoreError> {
+    Ok(to_json(value)?)
+}
+
+/// Rewrites the record in `select`'s row through `change`. An id with no
+/// row is an event about something this Machine hasn't seen created, and
+/// changes nothing.
+fn change_record<T: Serialize + DeserializeOwned>(
+    transaction: &Transaction<'_>,
+    select: &str,
+    update: &str,
+    id: Uuid,
+    change: impl FnOnce(T) -> T,
+) -> Result<Option<T>, StoreError> {
+    let record: Option<String> = transaction
+        .query_row(select, params![key(id)], |row| row.get(0))
+        .optional()?;
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    let changed = change(from_json(&record)?);
+    transaction.execute(update, params![key(id), json(&changed)?])?;
+    Ok(Some(changed))
+}
+
+fn change_project(
+    transaction: &Transaction<'_>,
+    project: Uuid,
+    change: impl FnOnce(StoredProject) -> StoredProject,
+) -> Result<(), StoreError> {
+    let changed = change_record(
+        transaction,
+        "SELECT record FROM projects WHERE id = ?1",
+        "UPDATE projects SET record = ?2 WHERE id = ?1",
+        project,
+        change,
+    )?;
+    if let Some(changed) = changed {
+        transaction.execute(
+            "UPDATE projects SET name = ?2 WHERE id = ?1",
+            params![key(project), changed.name],
+        )?;
+    }
+    Ok(())
+}
+
+fn change_task(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    at: Hlc,
+    change: impl FnOnce(StoredTask) -> StoredTask,
+) -> Result<(), StoreError> {
+    change_record(
+        transaction,
+        "SELECT record FROM tasks WHERE id = ?1",
+        "UPDATE tasks SET record = ?2 WHERE id = ?1",
+        task,
+        change,
+    )?;
+    touch(transaction, task, at)
+}
+
+/// Marks `task` as active at `at`.
+fn touch(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE tasks SET last_activity = max(last_activity, ?2) WHERE id = ?1",
+        params![key(task), at.to_sql()],
+    )?;
+    Ok(())
+}
+
+fn set_archived(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    archived: bool,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE tasks SET archived = ?2 WHERE id = ?1",
+        params![key(task), archived],
+    )?;
+    Ok(())
+}
+
+fn index(transaction: &Transaction<'_>, position: i64, text: &str) -> Result<(), StoreError> {
+    transaction.execute(
+        "INSERT INTO search (rowid, text) VALUES (?1, ?2)",
+        params![position, text],
+    )?;
+    Ok(())
+}
+
+fn record_output(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    path: &Path,
+    change: StoredOutputChange,
+) -> Result<(), StoreError> {
+    let path = path.to_str().ok_or_else(|| StoreError::Corrupt {
+        reason: format!("Output path {} isn't UTF-8", path.display()),
+    })?;
+    let earlier: Option<String> = transaction
+        .query_row(
+            "SELECT change FROM outputs WHERE task = ?1 AND path = ?2",
+            params![key(task), path],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let change = match earlier {
+        Some(earlier) => StoredOutputChange::from_sql(&earlier)?.then(change),
+        None => change,
+    };
+    transaction.execute(
+        "INSERT OR REPLACE INTO outputs (task, path, change) VALUES (?1, ?2, ?3)",
+        params![key(task), path, change.as_sql()],
+    )?;
+    Ok(())
+}

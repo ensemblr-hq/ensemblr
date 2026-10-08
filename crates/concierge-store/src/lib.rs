@@ -4,3 +4,30 @@
 //! The UIs read history, scrollback and search results from this store and
 //! never from Claude Code's transcript files. The same append-only log is
 //! what paired Machines replicate (ADR 0009).
+//!
+//! The daemon turns what `claude` says into [`Event`]s and appends them to
+//! the [`Store`]. Each one is identified by the Machine that wrote it and a
+//! per-Machine sequence number, and stamped with a hybrid logical clock
+//! ([`Hlc`]); ADR 0011 explains why. Tasks, Projects, Automations, Runs and
+//! Outputs are projections of the log, and
+//! [`Store::rebuild_projections`] recreates them from it.
+//!
+//! Nothing in the API is SQL or Claude Code's own format, and nothing here
+//! reads Claude Code's transcripts.
+
+mod codec;
+mod error;
+mod event;
+mod hlc;
+mod projection;
+mod query;
+mod schema;
+mod store;
+
+pub use error::{DatabaseError, StoreError};
+pub use event::{
+    Author, AutomationEvent, Event, EventId, ProjectEvent, Recorded, TaskActivity, TaskEvent,
+};
+pub use hlc::{Clock, Hlc, SystemClock};
+pub use query::{Cursor, HistoryPage, MAX_PAGE, SearchHit, SnippetPart, TaskSummary};
+pub use store::Store;
