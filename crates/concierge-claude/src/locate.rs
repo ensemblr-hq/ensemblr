@@ -462,11 +462,24 @@ mod tests {
             .await
             .unwrap();
 
-        // Names only: values can be secrets, even in CI.
+        // Names and counts only: values can be secrets, even in CI.
         let names: Vec<_> = environment
             .iter()
             .map(|(name, _)| name.to_string_lossy())
             .collect();
+        let raw = super::run_login_shell(Path::new("/bin/sh"), "env -0", SHELL_TIMEOUT)
+            .await
+            .unwrap_or_default();
+        let has_path =
+            raw.windows(6).any(|window| window == b"\0PATH=") || raw.starts_with(b"PATH=");
+        eprintln!(
+            "captured {} of {} variables; raw dump {} bytes, {} NULs, PATH in it: {has_path}; PATH here: {}",
+            environment.len(),
+            std::env::vars_os().count(),
+            raw.len(),
+            raw.split(|byte| *byte == 0).count().saturating_sub(1),
+            std::env::var_os("PATH").is_some(),
+        );
         assert!(
             value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()),
             "no PATH among {names:?}"
