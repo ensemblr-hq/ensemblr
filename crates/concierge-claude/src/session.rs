@@ -96,7 +96,10 @@ async fn start_session(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // A group of its own, so stopping a session also stops the MCP
-        // servers, hooks and commands Claude Code started.
+        // servers, hooks and commands Claude Code started. Run from a
+        // terminal, as in development, that makes it a background group: a
+        // tool that reads /dev/tty stops until its own timeout. A daemon
+        // under systemd or launchd has no terminal.
         .process_group(0)
         .kill_on_drop(true);
     let spawn_error = |source| StartError::Spawn {
@@ -245,7 +248,10 @@ impl CliSession {
     /// Kills the process group, or the process alone if that fails.
     ///
     /// Only while the child isn't reaped: until then its pid, and with it
-    /// the group's id, can't belong to anything else.
+    /// the group's id, can't belong to anything else. That holds as long as
+    /// nothing else in the daemon reaps children behind tokio's back. Once
+    /// Claude Code has exited by itself, what it left running is its own
+    /// business.
     fn kill(&mut self) {
         let Some(pid) = self.child.id() else {
             return;
