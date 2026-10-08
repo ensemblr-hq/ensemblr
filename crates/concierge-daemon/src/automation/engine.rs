@@ -16,6 +16,7 @@
 //! editor.
 
 mod folders;
+mod trust;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -32,6 +33,8 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::{self, JoinError, JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep_until};
 
+pub(crate) use self::trust::CLOCK_KEY;
+use self::trust::Trust;
 use super::busy::Busy;
 use super::clock::{Clock, PowerEvent, from_millis, to_millis};
 use super::power;
@@ -45,18 +48,8 @@ use crate::registry::Registry;
 
 /// The store meta key that holds the token of the last login that fired.
 const LOGIN_KEY: &str = "login-token";
-/// The store meta key that holds the latest wall-clock time the engine has
-/// seen, to a granularity of [`SEEN_STEP`].
-const CLOCK_KEY: &str = "clock-seen";
 /// The start of the store meta key of a schedule's checkpoint.
 const CHECKPOINT_PREFIX: &str = "schedule-checked:";
-/// How far below the latest time seen the wall clock may be before it is an
-/// unsynced clock (a dead battery's reset, a clock before NTP) rather than a
-/// clock someone corrected. An unsynced clock fires nothing and changes no
-/// checkpoint.
-const UNSYNCED: TimeDelta = TimeDelta::days(1);
-/// How much later than the one stored a time seen has to be to be stored.
-const SEEN_STEP: TimeDelta = TimeDelta::hours(1);
 /// How many file changes are taken in at once before the timers are looked
 /// at again.
 const CHANGE_BATCH: usize = 256;
@@ -95,12 +88,6 @@ pub(super) fn is_newer_checkpoint(key: &str, value: &str, stored: Option<&str>) 
     stored
         .and_then(|stored| stored.parse::<u64>().ok())
         .is_none_or(|stored| candidate > stored)
-}
-
-/// Whether `now` is so far below the latest time `seen` that the clock
-/// can't be trusted.
-fn is_unsynced(seen: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
-    seen.is_some_and(|seen| now < seen - UNSYNCED)
 }
 
 /// The meta that sets `automation`'s schedule checkpoint to `at`. Saving a
@@ -183,8 +170,7 @@ pub(crate) fn spawn(
         busy: Busy::default(),
         next_sample: Instant::now(),
         evaluation: Instant::now() + triggers.tick,
-        seen: None,
-        unsynced: false,
+        trust: Trust::default(),
         waiting: Vec::new(),
         pending_login: None,
         last_wake: None,
@@ -244,10 +230,8 @@ struct Engine {
     /// next schedule due before it. Worked out when the schedules or their
     /// checkpoints change, not on every file change.
     evaluation: Instant,
-    /// The latest time the wall clock has shown, to the hour.
-    seen: Option<DateTime<Utc>>,
-    /// Whether the wall clock is far below `seen`.
-    unsynced: bool,
+    /// Whether the wall clock can be trusted, from the latest time seen.
+    trust: Trust,
     /// Saves waiting for Folders to be set up.
     waiting: Vec<Waiting>,
     /// The login token being worked out.
@@ -264,7 +248,7 @@ struct Engine {
 
 impl Engine {
     async fn run(mut self, mut sources: Sources) {
-        self.seen = self.read_seen().await;
+        self.trust = Trust::new(self.read_seen().await);
         self.reload().await;
         let login = std::mem::replace(&mut sources.login, LoginSource::Detect);
         self.pending_login = Some(tokio::spawn(async move {
@@ -330,6 +314,8 @@ impl Engine {
     async fn command(&mut self, command: Command) {
         match command {
             Command::Reload(answer) => {
+                // A save resets the latest time seen to now (ADR 0021).
+                self.trust = Trust::new(self.read_seen().await);
                 let settling = self.reload().await;
                 if settling.is_empty() {
                     // The saver may have given up waiting.
@@ -548,29 +534,24 @@ impl Engine {
     /// schedules go on from where they were instead of from a time that
     /// never was. Times seen are kept to the hour.
     async fn clock_is_synced(&mut self, now: DateTime<Utc>) -> bool {
-        let unsynced = is_unsynced(self.seen, now);
-        if unsynced != self.unsynced {
-            self.unsynced = unsynced;
-            if unsynced {
+        let look = self.trust.look(now, Instant::now());
+        if look.changed {
+            if look.trusted {
+                tracing::info!(%now, "the clock is trusted again; schedules go on");
+            } else {
                 tracing::warn!(
                     %now,
-                    seen = ?self.seen,
+                    seen = ?self.trust.seen(),
                     "the clock is far behind the latest time seen; schedules wait for it"
                 );
-            } else {
-                tracing::info!("the clock is right again; schedules go on");
             }
             self.publish();
         }
-        if unsynced {
-            return false;
-        }
-        if self.seen.is_none_or(|seen| now - seen >= SEEN_STEP) {
-            self.seen = Some(now);
-            self.write(vec![(CLOCK_KEY.to_owned(), to_millis(now).to_string())])
+        if let Some(seen) = look.store {
+            self.write(vec![(CLOCK_KEY.to_owned(), to_millis(seen).to_string())])
                 .await;
         }
-        true
+        look.trusted
     }
 
     /// The latest time seen, as the store has it.
@@ -589,7 +570,7 @@ impl Engine {
     /// Works out when the engine next has to look at the clock: the next
     /// tick, or the next schedule due before it.
     fn plan(&mut self) {
-        if self.unsynced {
+        if self.trust.is_unsynced() {
             self.evaluation = self.next_tick;
             return;
         }
@@ -672,7 +653,7 @@ impl Engine {
                     checked,
                 }) => TriggerState {
                     armed: true,
-                    problem: self.unsynced.then(|| {
+                    problem: self.trust.is_unsynced().then(|| {
                         "The computer's clock is far behind, so schedules wait until it is \
                          right again."
                             .to_owned()
@@ -759,6 +740,12 @@ async fn start(
             advance(registry, meta).await;
             Answer::Busy
         }
+        // The daemon stopped taking Runs, to stop or restart: the Trigger
+        // fires again after the next start, so its checkpoint stays.
+        Err(_) if registry.shared.is_stopping() => {
+            tracing::info!(%automation, "a Trigger fired as the daemon stops; it fires after the next start");
+            Answer::Stopping
+        }
         Err(failure) => {
             tracing::warn!(%automation, %failure, "a Trigger fired but no Run started");
             match failure.kind {
@@ -782,16 +769,24 @@ async fn advance(registry: &Registry, meta: Vec<(String, String)>) {
 }
 
 /// Answers a webhook call for `automation` that carried `token`.
+///
+/// An id that names no Automation, or one without a webhook here, is
+/// refused exactly like a wrong secret, so a caller without the secret
+/// can't tell which ids exist.
 async fn called(registry: &Registry, automation: AutomationId, token: Option<String>) -> Answer {
-    let Ok(found) = registry.automation(automation).await else {
-        return Answer::Unknown;
+    let secret = registry
+        .automation(automation)
+        .await
+        .ok()
+        .filter(|found| found.runs_on(registry.shared.store.machine()))
+        .and_then(|found| match found.trigger() {
+            Trigger::LocalWebhook(secret) => Some(secret.clone()),
+            _ => None,
+        });
+    let Some(secret) = secret else {
+        tracing::warn!(%automation, "refused a webhook call to an Automation without a webhook here");
+        return Answer::Refused;
     };
-    let Trigger::LocalWebhook(secret) = found.trigger() else {
-        return Answer::Unknown;
-    };
-    if !found.runs_on(registry.shared.store.machine()) {
-        return Answer::Unknown;
-    }
     let matches =
         token.is_some_and(|token| bool::from(token.as_bytes().ct_eq(secret.as_str().as_bytes())));
     if !matches {
@@ -804,10 +799,6 @@ async fn called(registry: &Registry, automation: AutomationId, token: Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
-    }
 
     #[test]
     fn only_a_newer_schedule_checkpoint_moves_one_forward() {
@@ -829,16 +820,5 @@ mod tests {
         let key = checkpoint_key(AutomationId::from_uuid(uuid::Uuid::now_v7()));
         // Forgetting a checkpoint writes an empty value.
         assert!(is_newer_checkpoint(&key, "", Some("200")));
-    }
-
-    #[test]
-    fn a_clock_a_day_below_the_latest_time_seen_is_unsynced() {
-        let seen = Some(at("2026-01-05T08:00:00Z"));
-
-        assert!(!is_unsynced(None, at("1970-01-01T00:00:00Z")));
-        assert!(!is_unsynced(seen, at("2026-01-05T07:00:00Z")));
-        assert!(!is_unsynced(seen, at("2026-01-04T08:00:00Z")));
-        assert!(is_unsynced(seen, at("2026-01-04T07:59:59Z")));
-        assert!(is_unsynced(seen, at("1970-01-01T00:00:10Z")));
     }
 }

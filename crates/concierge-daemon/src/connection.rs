@@ -24,6 +24,7 @@ use tokio::time::timeout;
 use crate::folder;
 use crate::peer;
 use crate::registry::Registry;
+use crate::restart::PendingRestart;
 use crate::task::{Pending, TaskHandle};
 
 /// How many frames may wait for a slow client before the daemon gives up
@@ -494,21 +495,35 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
         },
-        Request::RestartWhenIdle { now } => {
-            let shared = &registry.shared;
-            let waiting = if now { 0 } else { shared.busy_tasks() };
-            tracing::info!(now, waiting, "a client asked the daemon to restart");
-            shared.restart.request(now);
-            Response::Restarting {
-                waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
-            }
-        }
-        Request::CancelRestart => {
-            registry.shared.restart.cancel();
-            Response::Done
-        }
+        restart @ (Request::RestartWhenIdle { .. }
+        | Request::CancelRestart
+        | Request::RestartStatus) => answer_restart(&registry, &restart),
         automation => return answer_automation(&registry, automation).await,
     })
+}
+
+/// Answers a request about restarting the daemon (ADR 0025).
+fn answer_restart(registry: &Registry, request: &Request) -> Response {
+    let shared = &registry.shared;
+    let busy = || u32::try_from(shared.busy_tasks()).unwrap_or(u32::MAX);
+    match request {
+        &Request::RestartWhenIdle { now } => {
+            let waiting = if now { 0 } else { busy() };
+            tracing::info!(now, waiting, "a client asked the daemon to restart");
+            shared.restart.request(now);
+            Response::Restarting { waiting }
+        }
+        Request::CancelRestart => {
+            shared.restart.cancel();
+            Response::Done
+        }
+        // `RestartStatus`, the one request about restarting left.
+        _ => match shared.restart.pending() {
+            PendingRestart::None => Response::Done,
+            PendingRestart::Now => Response::Restarting { waiting: 0 },
+            PendingRestart::WhenIdle => Response::Restarting { waiting: busy() },
+        },
+    }
 }
 
 /// Answers an overlay host about Computer use.

@@ -57,6 +57,9 @@ impl Registry {
         meta: Vec<(String, String)>,
     ) -> Result<RunStart, Failure> {
         let _starting = self.starting.lock().await;
+        // Held until the Run's Task has its prompt and works, so a restart
+        // that waits for idle Tasks can't stop in between (ADR 0025).
+        let _admitted = self.shared.admit()?;
         let automation = self.automation(automation).await?;
         if let RunCause::Trigger(kind) = cause {
             if automation.trigger().kind() != kind {

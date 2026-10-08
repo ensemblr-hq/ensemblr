@@ -21,6 +21,7 @@ use std::io::Write as _;
 use std::process::Command;
 use std::time::Duration;
 
+use chrono::TimeDelta;
 use concierge_core::ApprovalMode;
 use concierge_daemon::WarmSpareSetup;
 use support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
@@ -209,6 +210,19 @@ async fn a_spare_that_grew_old_is_replaced() {
     });
     eventually(|| harness.started().len() == 1).await;
     let pid = harness.started()[0];
+
+    eventually(|| harness.started().len() >= 2 && !alive(pid)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spare_the_machine_slept_through_is_replaced() {
+    let harness = harness(spare());
+    eventually(|| harness.started().len() == 1).await;
+    let pid = harness.started()[0];
+
+    // Ten minutes pass on the wall clock and none on the monotonic one, as
+    // over a suspend.
+    harness.clock.advance(TimeDelta::minutes(10));
 
     eventually(|| harness.started().len() >= 2 && !alive(pid)).await;
 }

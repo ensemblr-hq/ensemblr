@@ -110,6 +110,16 @@ impl Cli {
             .find_map(|(name, value)| (name == "PATH").then_some(value))
     }
 
+    /// The `CLAUDE_CONFIG_DIR` the login shell gives its processes, where
+    /// Claude Code then keeps its settings and transcripts, or `None` when
+    /// the shell sets none.
+    #[must_use]
+    pub fn config_directory(&self) -> Option<&OsString> {
+        self.environment
+            .iter()
+            .find_map(|(name, value)| (name == "CLAUDE_CONFIG_DIR").then_some(value))
+    }
+
     /// A command that runs the binary with the right environment.
     pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(&self.program);

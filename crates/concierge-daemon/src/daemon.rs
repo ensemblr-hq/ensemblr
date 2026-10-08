@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use concierge_claude::CliBackend;
+use concierge_claude::{Cli, CliBackend};
 use concierge_store::StoreError;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
@@ -90,7 +90,8 @@ impl Daemon {
             path: config.data.clone(),
             source,
         })?;
-        let layout = Layout::new(data, config.home);
+        let layout = Layout::new(data, config.home)
+            .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory));
         let database = layout.database();
         let (store, store_thread) =
             StoreHandle::open(&database).map_err(|source| StartError::Store {
@@ -173,11 +174,15 @@ impl Daemon {
 
     /// Completes when a client has asked the daemon to restart and the Tasks
     /// allow it: at once for a restart now, otherwise once none is working or
-    /// waiting for an answer. The caller then calls [`Daemon::shutdown`] and
+    /// waiting for an answer and no message or Run is coming in. From then
+    /// on the daemon starts no turn and no Run. The caller then calls [`Daemon::shutdown`] and
     /// exits with [`crate::RESTART_EXIT_STATUS`].
     pub async fn restart_due(&self) {
         let shared = &self.registry.shared;
-        shared.restart.due(|| shared.busy_tasks()).await;
+        shared
+            .restart
+            .due(&shared.admissions, || shared.busy_tasks())
+            .await;
     }
 
     /// Stops serving clients and firing Triggers, stops every Task's

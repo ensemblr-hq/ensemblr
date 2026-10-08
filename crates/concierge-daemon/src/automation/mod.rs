@@ -192,12 +192,19 @@ impl Registry {
     /// It waits for a Run being started, which writes the checkpoint too,
     /// so that Run can't put an older one back on top of this one.
     async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
-        let meta = match automation.trigger() {
-            Trigger::Schedule(_) => {
-                vec![engine::checkpoint(automation.id(), self.shared.clock.now())]
-            }
-            _ => vec![engine::forget_checkpoint(automation.id())],
+        let now = self.shared.clock.now();
+        let checkpoint = match automation.trigger() {
+            Trigger::Schedule(_) => engine::checkpoint(automation.id(), now),
+            _ => engine::forget_checkpoint(automation.id()),
         };
+        // A save also makes now the latest time seen, so a time seen after a
+        // one-off jump of the clock stops holding the schedules back
+        // (ADR 0021).
+        let seen = (
+            engine::CLOCK_KEY.to_owned(),
+            clock::to_millis(now).to_string(),
+        );
+        let meta = vec![checkpoint, seen];
         {
             let _starting = self.starting.lock().await;
             self.shared

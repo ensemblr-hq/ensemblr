@@ -262,6 +262,10 @@ mod tests {
             json!({"type": "cancel_restart"})
         );
         assert_eq!(
+            round_trip(&Request::RestartStatus),
+            json!({"type": "restart_status"})
+        );
+        assert_eq!(
             round_trip(&Response::Restarting { waiting: 2 }),
             json!({"type": "restarting", "waiting": 2})
         );

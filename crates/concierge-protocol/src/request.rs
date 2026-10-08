@@ -300,6 +300,13 @@ pub enum Request {
     /// Withdraws a restart that is still waiting for Tasks to finish.
     /// Answered with [`Response::Done`](crate::Response::Done), whether or not one waited.
     CancelRestart,
+    /// Whether a restart was asked for and hasn't happened yet, for a
+    /// client that connects while one waits. Answered with
+    /// [`Response::Restarting`](crate::Response::Restarting), whose
+    /// `waiting` counts the Tasks working or waiting for an answer now
+    /// (zero for a restart now), or with
+    /// [`Response::Done`](crate::Response::Done) when none is pending.
+    RestartStatus,
     /// Registers an overlay host for Computer use. Answered with
     /// [`Response::ComputerUseSubscribed`](crate::Response::ComputerUseSubscribed); see [`ComputerUseState`] for
     /// the updates that follow.

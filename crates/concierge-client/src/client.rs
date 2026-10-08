@@ -655,6 +655,22 @@ impl Client {
     pub async fn cancel_daemon_restart(&self) -> Result<(), ClientError> {
         self.done(Request::CancelRestart).await
     }
+
+    /// The restart that was asked for and hasn't happened yet, by any
+    /// client: `Some` with how many Tasks it waits for now (zero when it is
+    /// about to happen), or `None` when none is pending. A client that
+    /// connects while a restart waits shows it with this.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn daemon_restart_status(&self) -> Result<Option<u32>, ClientError> {
+        match self.request(Request::RestartStatus).await? {
+            Response::Restarting { waiting } => Ok(Some(waiting)),
+            Response::Done => Ok(None),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
 }
 
 // Questions about everything the daemon keeps rather than one Task.

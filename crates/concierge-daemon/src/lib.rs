@@ -61,6 +61,7 @@
 //!   once a UI shows the overlay, and ends it with the turn, the kill
 //!   switch, `StopComputerUse`, or the last UI leaving (ADR 0022).
 
+mod admission;
 mod automation;
 mod computer_use;
 mod config;

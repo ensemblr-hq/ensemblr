@@ -1,5 +1,7 @@
 //! What clients ask a Task to do.
 
+use std::sync::Arc;
+
 use concierge_claude::{PermissionDecision, Session, SessionError};
 use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, Grant, Grants, Task};
 use concierge_protocol::{
@@ -42,6 +44,10 @@ impl Actor {
                 "A message can't be empty.",
             ));
         }
+        // Held until the status below says the Task works, so a restart
+        // that waits for idle Tasks can't stop in between (ADR 0025).
+        let shared = Arc::clone(&self.shared);
+        let _admitted = shared.admit()?;
         // A `claude` that ended and nothing noticed yet fails the turn it
         // was on now, before this message starts the next one. What it
         // said before it ended reaches history first.

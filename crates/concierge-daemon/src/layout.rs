@@ -76,14 +76,8 @@ impl Layout {
     ) -> Self {
         // inotify reports paths under the directory it was asked to watch,
         // which the daemon resolves; so resolve what is compared with them.
-        let resolved = |path: PathBuf| std::fs::canonicalize(&path).unwrap_or(path);
         let home = resolved(home);
-        let absolute = |value: Option<OsString>| {
-            value
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .map(resolved)
-        };
+        let data = resolved(data);
         let config = absolute(xdg_config).unwrap_or_else(|| home.join(".config"));
         let mut own_directories = vec![
             home.join(CLAUDE_DIRECTORY),
@@ -98,6 +92,20 @@ impl Layout {
             home,
             own_directories,
         }
+    }
+
+    /// This layout knowing that `claude` runs with `CLAUDE_CONFIG_DIR` set
+    /// to `directory` by the login shell's environment, which the daemon's
+    /// own may not have (ADR 0013): what Claude Code writes there isn't the
+    /// user's change either.
+    #[must_use]
+    pub(crate) fn with_claude_config(mut self, directory: Option<&OsString>) -> Self {
+        if let Some(directory) = absolute(directory.cloned())
+            && !self.own_directories.contains(&directory)
+        {
+            self.own_directories.push(directory);
+        }
+        self
     }
 
     /// The data directory, which holds every Task's history and Scratch.
@@ -193,6 +201,26 @@ async fn private_directory(directory: &Path) -> io::Result<()> {
         .await
 }
 
+/// `path` with its symlinks resolved, as far as it exists: a directory not
+/// made yet keeps the rest of its path under its resolved parent.
+fn resolved(path: PathBuf) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(&path) {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if parent != path => resolved(parent.to_owned()).join(name),
+        _ => path,
+    }
+}
+
+/// `value` as a resolved path, when it is an absolute one.
+fn absolute(value: Option<OsString>) -> Option<PathBuf> {
+    value
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(resolved)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -272,6 +300,34 @@ mod tests {
         ] {
             assert!(!layout.is_own(theirs.as_ref()), "{theirs}");
         }
+    }
+
+    #[test]
+    fn the_login_shells_claude_config_directory_is_claudes_own_too() {
+        let login = std::ffi::OsString::from("/srv/ada/claude");
+        let layout = environment(None, None, None).with_claude_config(Some(&login));
+
+        assert!(layout.is_own("/srv/ada/claude/projects/x/session.jsonl".as_ref()));
+        assert!(!environment(None, None, None).is_own("/srv/ada/claude/x".as_ref()));
+        let relative = std::ffi::OsString::from("claude");
+        let unchanged = environment(None, None, None).with_claude_config(Some(&relative));
+        assert!(!unchanged.is_own("claude/x".as_ref()));
+    }
+
+    #[test]
+    fn a_data_directory_behind_a_symlink_is_compared_resolved() {
+        let directory = tempfile::tempdir().unwrap();
+        let real = fs::canonicalize(directory.path()).unwrap().join("real");
+        fs::create_dir(&real).unwrap();
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        // The data directory doesn't have to exist yet below the link.
+        let layout =
+            Layout::with_environment(link.join("concierge"), "/home/ada".into(), None, None, None);
+
+        assert!(layout.is_own(&real.join("concierge/scratch/t/out.txt")));
+        assert!(layout.is_own(&real.join("concierge/concierge.db-wal")));
+        assert!(!layout.is_own(&real.join("notes.txt")));
     }
 
     #[test]

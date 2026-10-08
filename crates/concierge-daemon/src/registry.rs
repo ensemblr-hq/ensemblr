@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use concierge_claude::{CliBackend, LoginStatus, Session as _};
@@ -18,6 +17,7 @@ use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+use crate::admission::{Admissions, Admitted};
 use crate::automation::{Clock, TriggerBoard};
 use crate::computer_use::Broker;
 use crate::config::WarmSpareSetup;
@@ -53,8 +53,9 @@ pub(crate) struct Shared {
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
     statuses: Mutex<HashMap<TaskId, TaskStatus>>,
-    /// Set once the daemon starts stopping.
-    stopping: AtomicBool,
+    /// Whether the daemon still takes new turns and Runs, and those it is
+    /// taking in now. Closed once it starts stopping.
+    pub(crate) admissions: Admissions,
     /// The restart a client asked for, if any.
     pub(crate) restart: Restart,
 }
@@ -81,7 +82,7 @@ impl Shared {
             computer_use: Arc::new(Broker::unavailable()),
             list: Mutex::default(),
             statuses: Mutex::default(),
-            stopping: AtomicBool::new(false),
+            admissions: Admissions::default(),
             restart: Restart::new(),
         }
     }
@@ -98,7 +99,18 @@ impl Shared {
     /// Whether the daemon is stopping, so what waits is about to be
     /// withdrawn rather than worth a notification.
     pub(crate) fn is_stopping(&self) -> bool {
-        self.stopping.load(Ordering::Relaxed)
+        self.admissions.is_closed()
+    }
+
+    /// Lets a turn or a Run in, until its Task shows as working; refused
+    /// once the daemon stops or restarts.
+    pub(crate) fn admit(&self) -> Result<Admitted, Failure> {
+        self.admissions.admit().ok_or_else(|| {
+            Failure::new(
+                FailureKind::Internal,
+                "Concierge is restarting. Send it again in a moment.",
+            )
+        })
     }
 
     /// Tells the Task list's subscribers that `task` changed.
@@ -480,7 +492,7 @@ impl Registry {
 
     /// Marks the daemon as stopping, before its connections close.
     pub(crate) fn begin_stop(&self) {
-        self.shared.stopping.store(true, Ordering::Relaxed);
+        self.shared.admissions.close();
     }
 
     /// Stops every Task's `claude`, all at once, and ends their actors.

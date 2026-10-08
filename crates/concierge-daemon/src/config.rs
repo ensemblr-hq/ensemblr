@@ -55,8 +55,9 @@ pub struct Config {
 }
 
 /// How long a warm spare lives before it is replaced, so an idle `claude`
-/// isn't kept for days.
-const DEFAULT_SPARE_MAX_AGE: Duration = Duration::from_mins(30);
+/// isn't kept for days. Each replacement starts the user's MCP servers and
+/// runs their `SessionStart` hooks again, so it isn't short (ADR 0023).
+const DEFAULT_SPARE_MAX_AGE: Duration = Duration::from_hours(4);
 
 /// How often the daemon checks that the warm spare still runs.
 const DEFAULT_SPARE_CHECK: Duration = Duration::from_secs(10);
@@ -72,7 +73,9 @@ const DEFAULT_SPARE_UNUSED: Duration = Duration::from_mins(5);
 pub struct WarmSpareSetup {
     /// Whether a spare is kept.
     pub enabled: bool,
-    /// How long it lives before a fresh one replaces it.
+    /// How long it lives before a fresh one replaces it, by the wall clock
+    /// or the monotonic one, whichever says longer. A spare the machine
+    /// slept through is replaced at once.
     pub max_age: Duration,
     /// How often it is checked: still running, same `claude`, not too old.
     pub check_every: Duration,

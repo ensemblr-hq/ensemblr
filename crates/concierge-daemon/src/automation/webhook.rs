@@ -8,14 +8,12 @@
 //! thrown away; it never reaches the prompt. Every connection answers once
 //! and closes. A client gets [`READ_TIME`] to send its request; waiting for
 //! the engine to start the Run has a bound of its own, [`ANSWER_TIME`]. At
-//! most [`MAX_CONNECTIONS`] are served at once and [`MAX_PER_PEER`] per
-//! address; the rest are refused at once rather than left waiting.
+//! most [`MAX_CONNECTIONS`] are served at once; the rest are refused at
+//! once rather than left waiting.
 
-use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use concierge_core::{AutomationId, RunId};
@@ -39,10 +37,10 @@ const REFUSAL_TIME: Duration = Duration::from_secs(1);
 /// How many refusals are being delivered at once; past it the connection is
 /// just dropped.
 const MAX_REFUSALS: usize = 64;
-/// How many connections are served at once.
+/// How many connections are served at once. Every caller is on this
+/// machine and comes from 127.0.0.1, so there is no per-caller share: one
+/// address is all of them.
 const MAX_CONNECTIONS: usize = 32;
-/// How many of them one peer address may hold.
-const MAX_PER_PEER: usize = 8;
 /// How many headers a request may carry.
 const MAX_HEADERS: usize = 64;
 
@@ -81,9 +79,11 @@ pub(super) enum Answer {
     Started(RunId),
     /// The previous Run is still at work, so none started.
     Busy,
-    /// The secret was missing or wrong.
+    /// The secret was missing or wrong, or the id names no Automation with
+    /// a webhook here: the caller can't tell which.
     Refused,
-    /// There's no such Automation, or its Trigger isn't the webhook.
+    /// The secret was right, but the Automation was deleted or lost its
+    /// webhook while its Run was starting.
     Unknown,
     /// The daemon is stopping.
     Stopping,
@@ -229,65 +229,21 @@ impl WebhookListener {
     }
 }
 
-/// How many connections each peer address holds.
-type Peers = Arc<Mutex<HashMap<IpAddr, usize>>>;
-
-/// A connection's place among the peer's: given back when dropped, however
-/// the connection ends.
-struct Place {
-    peers: Peers,
-    peer: IpAddr,
-}
-
-impl Place {
-    /// Takes a place for `peer`, or `None` when it holds [`MAX_PER_PEER`].
-    fn take(peers: &Peers, peer: IpAddr) -> Option<Self> {
-        let mut held = peers.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = held.entry(peer).or_insert(0);
-        if *count >= MAX_PER_PEER {
-            return None;
-        }
-        *count += 1;
-        Some(Self {
-            peers: Arc::clone(peers),
-            peer,
-        })
-    }
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        let mut held = self.peers.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = held.get_mut(&self.peer) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                held.remove(&self.peer);
-            }
-        }
-    }
-}
-
 /// Serves `listener` until the future is dropped, sending every call that
 /// passes the checks to `hits`. `port` is the port it listens on, which a
 /// request's `Host` must name.
 pub(super) async fn serve(listener: TcpListener, port: u16, hits: mpsc::Sender<Hit>) {
     let mut connections = JoinSet::new();
     let mut refusals = JoinSet::new();
-    let peers = Peers::default();
     loop {
         tokio::select! {
             accepted = listener.accept() => match accepted {
-                Ok((stream, peer)) => {
-                    let response = if connections.len() >= MAX_CONNECTIONS {
-                        Response::new(503, "Concierge is busy; try again.\n")
-                    } else if let Some(place) = Place::take(&peers, peer.ip()) {
-                        connections.spawn(answer(stream, port, hits.clone(), place));
-                        continue;
-                    } else {
-                        Response::new(429, "Too many calls at once.\n")
-                    };
-                    if refusals.len() < MAX_REFUSALS {
-                        refusals.spawn(refuse(stream, response));
+                Ok((stream, _)) => {
+                    if connections.len() < MAX_CONNECTIONS {
+                        connections.spawn(answer(stream, port, hits.clone()));
+                    } else if refusals.len() < MAX_REFUSALS {
+                        let busy = Response::new(503, "Concierge is busy; try again.\n");
+                        refusals.spawn(refuse(stream, busy));
                     }
                 }
                 Err(error) => {
@@ -318,8 +274,7 @@ async fn refuse(mut stream: TcpStream, response: Response) {
 }
 
 /// Reads one request from `stream`, answers it and closes the connection.
-/// `_place` is held until then.
-async fn answer(mut stream: TcpStream, port: u16, hits: mpsc::Sender<Hit>, _place: Place) {
+async fn answer(mut stream: TcpStream, port: u16, hits: mpsc::Sender<Hit>) {
     let response = match timeout(READ_TIME, read_request(&mut stream, port)).await {
         Ok(Ok(request)) => match timeout(ANSWER_TIME, dispatch(request, &hits)).await {
             Ok(response) => response,
@@ -603,23 +558,6 @@ mod tests {
             text.contains(&format!("Content-Length: {}\r\n", response.body.len())),
             "{text}"
         );
-    }
-
-    #[test]
-    fn a_peer_holds_at_most_its_share_of_connections_and_gives_them_back() {
-        let peers = Peers::default();
-        let peer = IpAddr::V4(Ipv4Addr::LOCALHOST);
-        let other = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
-
-        let held: Vec<Place> = (0..MAX_PER_PEER)
-            .map(|_| Place::take(&peers, peer).unwrap())
-            .collect();
-
-        assert!(Place::take(&peers, peer).is_none());
-        assert!(Place::take(&peers, other).is_some());
-        drop(held);
-        assert!(Place::take(&peers, peer).is_some());
-        assert!(peers.lock().unwrap().len() <= 1);
     }
 
     #[test]

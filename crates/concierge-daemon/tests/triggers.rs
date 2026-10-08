@@ -286,6 +286,39 @@ async fn a_clock_far_behind_fires_nothing_and_moves_no_checkpoint() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_save_lets_schedules_follow_a_clock_left_behind_by_a_jump_forward() {
+    let harness = replying();
+    let client = harness.client().await;
+    let receipts = spec("Receipts", every_minute());
+    let automation = client.create_automation(receipts.clone()).await.unwrap();
+    sleep(SETTLE).await;
+
+    // A one-off jump ten days ahead fires once and leaves the latest time
+    // seen there; the clock coming back then looks unsynced.
+    harness.clock.advance(TimeDelta::days(10));
+    exactly(&client, automation.id, 1).await;
+    harness.clock.advance(TimeDelta::days(-10));
+    sleep(SETTLE).await;
+    harness.clock.advance(TimeDelta::seconds(61));
+    sleep(SETTLE).await;
+    assert_eq!(runs(&client, automation.id).await.len(), 1);
+    assert!(listed(&client, automation.id).await.problem.is_some());
+
+    client
+        .update_automation(automation.id, receipts)
+        .await
+        .unwrap();
+    assert_eq!(listed(&client, automation.id).await.problem, None);
+    // The checkpoint the jump left ten days ahead rewinds to the clock,
+    // and the next match fires.
+    harness.clock.advance(TimeDelta::seconds(61));
+    sleep(SETTLE).await;
+    harness.clock.advance(TimeDelta::seconds(60));
+
+    exactly(&client, automation.id, 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_clock_that_goes_back_fires_nothing_until_the_schedule_comes_round_again() {
     let harness = replying();
     let client = harness.client().await;
@@ -443,7 +476,7 @@ async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_peer_with_too_many_calls_open_is_refused_at_once() {
+async fn a_call_past_the_connection_cap_is_refused_at_once() {
     let harness = Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}{REPLY}"),
         webhook: true,
@@ -455,16 +488,16 @@ async fn a_peer_with_too_many_calls_open_is_refused_at_once() {
         .await
         .unwrap();
     let address = harness.webhook_address();
-    // Eight calls that never finish their request.
+    // As many calls as are served at once, none finishing its request.
     let mut idle = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..32 {
         idle.push(TcpStream::connect(address).await.unwrap());
     }
     sleep(SETTLE).await;
 
     let refused = call(address, &post(address, info.id, &[&bearer(&info)], "")).await;
 
-    assert_eq!(refused, 429);
+    assert_eq!(refused, 503);
     drop(idle);
     sleep(SETTLE).await;
     let served = call(address, &post(address, info.id, &[&bearer(&info)], "")).await;
@@ -547,7 +580,7 @@ async fn a_webhook_call_without_the_secret_or_from_a_browser_is_refused() {
         call(address, &post(address, other.id, &[&secret], "")).await,
     ];
 
-    assert_eq!(statuses, [401, 401, 403, 403, 405, 413, 404]);
+    assert_eq!(statuses, [401, 401, 403, 403, 405, 413, 401]);
     sleep(SETTLE).await;
     assert_eq!(runs(&client, id).await, []);
     assert_eq!(runs(&client, other.id).await, []);

@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use chrono::{DateTime, TimeDelta, Utc};
 use concierge_claude::{Build, CliBackend, SpawnSettings, WarmSpare};
 use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
 use tokio::sync::Notify;
@@ -28,6 +29,11 @@ use crate::task::{Warm, launch};
 
 /// How long to wait before trying again after a spare couldn't be started.
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// How much more time the wall clock may show passing than the monotonic
+/// clock before the machine counts as having slept: the monotonic clock
+/// stops while it is suspended.
+const SLEPT_GAP: Duration = Duration::from_mins(1);
 
 /// A Chat created from a spare: the Task it is, and its `claude`.
 #[derive(Debug)]
@@ -63,8 +69,11 @@ struct Reservation {
     settings: SpawnSettings,
     /// The `claude` binary it was started from.
     build: Option<Build>,
-    /// When its `claude` was started.
+    /// When its `claude` was started, by the monotonic clock.
     since: Instant,
+    /// The same moment by the wall clock, which keeps counting while the
+    /// machine sleeps.
+    since_wall: DateTime<Utc>,
 }
 
 struct Inner {
@@ -83,6 +92,7 @@ struct Inner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reason {
     TooOld,
+    Slept,
     Exited,
     ClaudeChanged,
 }
@@ -91,6 +101,7 @@ impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::TooOld => "it is too old",
+            Self::Slept => "the machine slept since it started",
             Self::Exited => "it exited",
             Self::ClaudeChanged => "claude was updated",
         })
@@ -207,8 +218,9 @@ impl Inner {
 
     /// Why `reservation` should not be used any more, if it should not.
     async fn stale(&self, reservation: &Reservation) -> Option<Reason> {
-        if reservation.since.elapsed() >= self.setup.max_age {
-            return Some(Reason::TooOld);
+        let wall = self.shared.clock.now() - reservation.since_wall;
+        if let Some(reason) = aged(wall, reservation.since.elapsed(), self.setup.max_age) {
+            return Some(reason);
         }
         if !self.spare.is_ready_for(&reservation.settings) {
             return Some(Reason::Exited);
@@ -277,6 +289,7 @@ impl Inner {
             settings: settings.clone(),
             build,
             since: Instant::now(),
+            since_wall: self.shared.clock.now(),
         });
         let started = Instant::now();
         if let Err(error) = self.spare.prepare(settings).await {
@@ -285,6 +298,7 @@ impl Inner {
         }
         if let Some(reservation) = lock(&self.reservation).as_mut() {
             reservation.since = Instant::now();
+            reservation.since_wall = self.shared.clock.now();
         }
         tracing::info!(%task, started_in_ms = started.elapsed().as_millis(), "a warm spare is ready");
         Ok(())
@@ -348,6 +362,22 @@ impl Inner {
     }
 }
 
+/// Why a spare whose `claude` started `wall` ago by the wall clock and
+/// `monotonic` ago by the monotonic clock should be replaced, if it should.
+///
+/// A wall clock far ahead of the monotonic one means the machine slept:
+/// whatever the spare's `claude` held open across the suspend (connections,
+/// MCP servers) is better started again. Otherwise the older of the two
+/// ages counts, so neither a suspend nor a clock set back keeps an old
+/// spare.
+fn aged(wall: TimeDelta, monotonic: Duration, max_age: Duration) -> Option<Reason> {
+    let wall = wall.to_std().unwrap_or(Duration::ZERO);
+    if wall > monotonic + SLEPT_GAP {
+        return Some(Reason::Slept);
+    }
+    (wall.max(monotonic) >= max_age).then_some(Reason::TooOld)
+}
+
 async fn is_empty(directory: &std::path::Path) -> bool {
     match tokio::fs::read_dir(directory).await {
         Ok(mut entries) => matches!(entries.next_entry().await, Ok(None)),
@@ -382,4 +412,44 @@ async fn keep(inner: Arc<Inner>) {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAX_AGE: Duration = Duration::from_hours(4);
+
+    fn minutes(count: i64) -> TimeDelta {
+        TimeDelta::minutes(count)
+    }
+
+    #[test]
+    fn a_young_spare_is_kept() {
+        assert_eq!(aged(minutes(10), Duration::from_mins(10), MAX_AGE), None);
+    }
+
+    #[test]
+    fn a_spare_past_its_age_by_either_clock_is_too_old() {
+        let four_hours = Duration::from_hours(4);
+
+        assert_eq!(
+            aged(minutes(4 * 60), four_hours, MAX_AGE),
+            Some(Reason::TooOld)
+        );
+        // The wall clock was set back; the monotonic one still counts.
+        assert_eq!(
+            aged(minutes(-30), four_hours, MAX_AGE),
+            Some(Reason::TooOld)
+        );
+    }
+
+    #[test]
+    fn a_spare_the_machine_slept_through_is_replaced() {
+        assert_eq!(
+            aged(minutes(20), Duration::from_mins(5), MAX_AGE),
+            Some(Reason::Slept)
+        );
+        assert_eq!(aged(minutes(5), Duration::from_mins(5), MAX_AGE), None);
+    }
 }

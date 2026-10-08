@@ -13,6 +13,8 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::sleep;
 
+use crate::admission::Admissions;
+
 /// How the daemon exits when it stops to be restarted: `EX_TEMPFAIL`. It is
 /// not zero, so `Restart=on-failure` in the systemd unit starts the new
 /// binary; a launchd agent with `KeepAlive` does the same.
@@ -78,15 +80,21 @@ impl Restart {
         });
     }
 
-    /// Completes once a restart has been asked for and the Tasks allow it.
-    /// `busy` says how many Tasks are working or waiting for an answer.
-    pub(crate) async fn due(&self, busy: impl Fn() -> usize + Send) {
+    /// Completes once a restart has been asked for and the Tasks allow it,
+    /// with `admissions` closed: from then on no turn or Run starts, so
+    /// none is cut off by the stop that follows. A restart that waits
+    /// closes them only at a moment when `busy` (how many Tasks are working
+    /// or waiting for an answer) is 0 and nothing is coming in.
+    pub(crate) async fn due(&self, admissions: &Admissions, busy: impl Fn() -> usize + Send) {
         let mut plan = self.plan.subscribe();
         loop {
             let current = *plan.borrow_and_update();
             match current {
-                Plan::Now => break,
-                Plan::WhenIdle if busy() == 0 => break,
+                Plan::Now => {
+                    admissions.close();
+                    break;
+                }
+                Plan::WhenIdle if admissions.close_if_idle(&busy) => break,
                 Plan::WhenIdle => {
                     tokio::select! {
                         _ = plan.changed() => {}
@@ -103,6 +111,27 @@ impl Restart {
         }
         sleep(ANSWER_GRACE).await;
     }
+
+    /// Whether a restart is asked for and still waits for Tasks to finish,
+    /// or is about to happen.
+    pub(crate) fn pending(&self) -> PendingRestart {
+        match *self.plan.borrow() {
+            Plan::Stay => PendingRestart::None,
+            Plan::WhenIdle => PendingRestart::WhenIdle,
+            Plan::Now => PendingRestart::Now,
+        }
+    }
+}
+
+/// A restart that was asked for and hasn't happened yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingRestart {
+    /// None was asked for, or it was cancelled.
+    None,
+    /// It waits for Tasks to finish.
+    WhenIdle,
+    /// It happens now.
+    Now,
 }
 
 #[cfg(test)]
@@ -113,11 +142,13 @@ mod tests {
 
     use tokio::time::timeout;
 
-    use super::Restart;
+    use super::{PendingRestart, Restart};
+    use crate::admission::Admissions;
 
     const POLL: Duration = Duration::from_millis(10);
     /// Long enough for several polls, short enough to keep the tests quick.
     const WAIT: Duration = Duration::from_millis(250);
+    const PATIENCE: Duration = Duration::from_secs(5);
 
     fn restart() -> Restart {
         Restart::polling_every(POLL)
@@ -131,35 +162,67 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_due_until_someone_asks() {
         let restart = restart();
+        let admissions = Admissions::default();
 
-        assert!(timeout(WAIT, restart.due(|| 0)).await.is_err());
+        assert!(timeout(WAIT, restart.due(&admissions, || 0)).await.is_err());
+        assert!(!admissions.is_closed());
+        assert_eq!(restart.pending(), PendingRestart::None);
     }
 
     #[tokio::test]
     async fn a_restart_that_waits_is_due_once_the_tasks_are_done() {
         let restart = restart();
+        let admissions = Admissions::default();
         let tasks = Arc::new(AtomicUsize::new(2));
         restart.request(false);
 
-        let early = timeout(WAIT, restart.due(busy(&tasks))).await;
+        let early = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
+        let open_while_waiting = !admissions.is_closed();
         tasks.store(0, Ordering::Relaxed);
-        let late = timeout(Duration::from_secs(5), restart.due(busy(&tasks))).await;
+        let late = timeout(PATIENCE, restart.due(&admissions, busy(&tasks))).await;
 
         assert!(early.is_err(), "it didn't wait for the Tasks");
+        assert!(open_while_waiting, "it stopped taking work while it waited");
         assert!(late.is_ok(), "it didn't notice the Tasks were done");
+        assert!(admissions.is_closed(), "a turn could still start");
+    }
+
+    #[tokio::test]
+    async fn a_turn_coming_in_holds_a_restart_that_waits_until_it_works() {
+        let restart = restart();
+        let admissions = Admissions::default();
+        let tasks = Arc::new(AtomicUsize::new(0));
+        restart.request(false);
+        // Recorded, but its Task doesn't show as working yet.
+        let sending = admissions.admit().unwrap();
+
+        let early = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
+        // Now it works, and the admission ends.
+        tasks.store(1, Ordering::Relaxed);
+        drop(sending);
+        let working = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
+        tasks.store(0, Ordering::Relaxed);
+        let done = timeout(PATIENCE, restart.due(&admissions, busy(&tasks))).await;
+
+        assert!(early.is_err(), "it stopped while a message was coming in");
+        assert!(working.is_err(), "it stopped while the turn worked");
+        assert!(done.is_ok());
+        assert!(admissions.admit().is_none());
     }
 
     #[tokio::test]
     async fn restarting_now_doesnt_wait_for_the_tasks() {
         let restart = restart();
+        let admissions = Admissions::default();
         restart.request(false);
         restart.request(true);
 
         assert!(
-            timeout(Duration::from_secs(5), restart.due(|| 5))
+            timeout(PATIENCE, restart.due(&admissions, || 5))
                 .await
                 .is_ok()
         );
+        assert!(admissions.is_closed());
     }
 
     #[tokio::test]
@@ -168,8 +231,9 @@ mod tests {
         restart.request(true);
         restart.request(false);
 
+        assert_eq!(restart.pending(), PendingRestart::Now);
         assert!(
-            timeout(Duration::from_secs(5), restart.due(|| 5))
+            timeout(PATIENCE, restart.due(&Admissions::default(), || 5))
                 .await
                 .is_ok()
         );
@@ -179,12 +243,22 @@ mod tests {
     async fn a_cancelled_wait_is_never_due_but_a_restart_now_isnt_recalled() {
         let waiting = restart();
         waiting.request(false);
+        assert_eq!(waiting.pending(), PendingRestart::WhenIdle);
         waiting.cancel();
         let now = restart();
         now.request(true);
         now.cancel();
 
-        assert!(timeout(WAIT, waiting.due(|| 0)).await.is_err());
-        assert!(timeout(Duration::from_secs(5), now.due(|| 5)).await.is_ok());
+        assert_eq!(waiting.pending(), PendingRestart::None);
+        assert!(
+            timeout(WAIT, waiting.due(&Admissions::default(), || 0))
+                .await
+                .is_err()
+        );
+        assert!(
+            timeout(PATIENCE, now.due(&Admissions::default(), || 5))
+                .await
+                .is_ok()
+        );
     }
 }
