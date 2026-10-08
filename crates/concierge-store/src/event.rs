@@ -5,7 +5,7 @@ use std::fmt;
 
 use concierge_core::{
     Access, ApprovalMode, Automation, AutomationId, Folder, MachineId, Name, Output, Project,
-    ProjectId, Run, Task, TaskId,
+    ProjectId, Run, RunId, RunOutcome, Task, TaskId,
 };
 
 use crate::hlc::Hlc;
@@ -204,6 +204,14 @@ pub enum AutomationEvent {
     /// The Automation started a Run. The Run's Task arrives in its own
     /// [`TaskEvent::Created`].
     RunStarted(Run),
+    /// The Run ended. The first of these a Run gets is its outcome; later
+    /// ones, such as a second recovery pass after a crash, change nothing.
+    RunEnded {
+        /// The Run.
+        run: RunId,
+        /// How it ended.
+        outcome: RunOutcome,
+    },
 }
 
 impl Event {

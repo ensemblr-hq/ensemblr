@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::codec::{
     StoredActivity, StoredAutomation, StoredAutomationEvent, StoredEvent, StoredOutputChange,
-    StoredProject, StoredProjectEvent, StoredRun, StoredTask, StoredTaskEvent, attach, detach,
-    from_json, to_json,
+    StoredProject, StoredProjectEvent, StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent,
+    attach, detach, from_json, to_json,
 };
 use crate::error::StoreError;
 use crate::hlc::Hlc;
@@ -24,7 +24,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 1;
+const FOLD_VERSION: i64 = 2;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -202,6 +202,7 @@ fn apply_automation(
             Ok(())
         }
         StoredAutomationEvent::RunStarted { run } => start_run(transaction, run, at),
+        StoredAutomationEvent::RunEnded { run, outcome } => end_run(transaction, *run, *outcome),
         StoredAutomationEvent::Unknown => Ok(()),
     }
 }
@@ -258,6 +259,24 @@ fn start_run(transaction: &Transaction<'_>, run: &StoredRun, at: Hlc) -> Result<
     transaction.execute(
         "INSERT OR REPLACE INTO runs (id, automation, started, record) VALUES (?1, ?2, ?3, ?4)",
         params![key(run.id), key(run.automation), at.to_sql(), json(run)?],
+    )?;
+    Ok(())
+}
+
+/// Records how `run` ended, unless it already has an outcome: the first
+/// `RunEnded` counts. A Run the store hasn't seen start, or an outcome this
+/// version doesn't know, changes nothing.
+fn end_run(
+    transaction: &Transaction<'_>,
+    run: Uuid,
+    outcome: StoredRunOutcome,
+) -> Result<(), StoreError> {
+    let Some(outcome) = outcome.as_sql() else {
+        return Ok(());
+    };
+    transaction.execute(
+        "UPDATE runs SET outcome = ?2 WHERE id = ?1 AND outcome IS NULL",
+        params![key(run), outcome],
     )?;
     Ok(())
 }

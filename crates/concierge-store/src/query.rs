@@ -1,14 +1,15 @@
 //! Reads: the projections, a Task's history a page at a time, and search.
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, Task, TaskId,
+    Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, RunOutcome, Task,
+    TaskId,
 };
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
 
 use crate::codec::{
-    StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredTask,
-    from_json,
+    StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredRunOutcome,
+    StoredTask, from_json,
 };
 use crate::error::StoreError;
 use crate::event::{EventId, Recorded};
@@ -31,6 +32,18 @@ pub struct TaskSummary {
     pub created: Hlc,
     /// When anything last happened in it.
     pub last_activity: Hlc,
+}
+
+/// A Run as the Automation's history lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunSummary {
+    /// The Run.
+    pub run: Run,
+    /// When it started.
+    pub started: Hlc,
+    /// How it ended, or `None` while it is still running or if nothing
+    /// ever recorded its end.
+    pub outcome: Option<RunOutcome>,
 }
 
 /// Where a page of history stops: the oldest event on it. The next page
@@ -183,6 +196,31 @@ pub(crate) fn runs(
         "SELECT record FROM runs WHERE automation = ?1 ORDER BY started DESC, id",
         params![key(automation.uuid())],
         |row| Ok(record::<StoredRun>(row)?.to_run()),
+    )
+}
+
+pub(crate) fn run_history(
+    connection: &Connection,
+    automation: AutomationId,
+    limit: usize,
+) -> Result<Vec<RunSummary>, StoreError> {
+    let limit = i64::try_from(limit.min(MAX_PAGE)).unwrap_or(i64::MAX);
+    collect(
+        connection,
+        "SELECT record, started, outcome FROM runs WHERE automation = ?1
+         ORDER BY started DESC, id LIMIT ?2",
+        params![key(automation.uuid()), limit],
+        |row| {
+            let outcome = row
+                .get::<_, Option<String>>(2)?
+                .map(|spelled| StoredRunOutcome::from_sql(&spelled))
+                .transpose()?;
+            Ok(RunSummary {
+                run: record::<StoredRun>(row)?.to_run(),
+                started: hlc(row.get(1)?)?,
+                outcome,
+            })
+        },
     )
 }
 

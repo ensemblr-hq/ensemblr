@@ -14,6 +14,9 @@ use crate::projection::{self, hlc, key};
 use crate::reader::Reader;
 use crate::schema;
 
+/// The meta keys the store itself uses.
+const RESERVED_META: [&str; 2] = ["machine", "projections"];
+
 /// The daemon's history database.
 ///
 /// It owns the only connection that writes, so every change goes through
@@ -121,6 +124,31 @@ impl Store {
         &mut self,
         events: impl IntoIterator<Item = Event>,
     ) -> Result<Vec<Recorded>, StoreError> {
+        self.append_with_meta(events, &[])
+    }
+
+    /// [`Store::append_all`], and sets each `(key, value)` in `meta` in the
+    /// same transaction: if any event fails, no key is set either.
+    ///
+    /// Meta is machine-local state that has to stay in step with the log,
+    /// such as the daemon's note of which schedule slot it last fired. It
+    /// isn't an event, so it never replicates to another Machine and
+    /// [`Store::rebuild_projections`] leaves it alone.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::append_all`]. [`StoreError::Unwritable`] also for a key
+    /// the store keeps for itself (`machine` and `projections`).
+    pub fn append_with_meta(
+        &mut self,
+        events: impl IntoIterator<Item = Event>,
+        meta: &[(&str, &str)],
+    ) -> Result<Vec<Recorded>, StoreError> {
+        if let Some((key, _)) = meta.iter().find(|(key, _)| RESERVED_META.contains(key)) {
+            return Err(StoreError::Unwritable {
+                reason: format!("the meta key {key:?} belongs to the store"),
+            });
+        }
         let now = self.clock.now_millis();
         let machine = self.machine;
         let mut last = self.last;
@@ -158,11 +186,37 @@ impl Store {
                     .ok_or(StoreError::SequenceExhausted)?;
             }
         }
+        for (key, value) in meta {
+            transaction.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                params![key, value],
+            )?;
+        }
         transaction.commit()?;
 
         self.last = last;
         self.next_sequence = sequence;
         Ok(recorded)
+    }
+
+    /// The value [`Store::append_with_meta`] last set for `key`, or `None`
+    /// if none did.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
+        if RESERVED_META.contains(&key) {
+            return Ok(None);
+        }
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Empties every projection and replays the whole log into them. The

@@ -9,14 +9,17 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Folder, Grant,
-    MachineId, Name, Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, Schedule,
-    Task, TaskDefinition, TaskId, Trigger, TriggerKind,
+    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Name, Output, OutputChange,
+    Project, ProjectId, Task, TaskId,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::event::{Author, AutomationEvent, Event, ProjectEvent, TaskActivity, TaskEvent};
+mod automation;
+
+pub(crate) use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
+
+use crate::event::{Author, Event, ProjectEvent, TaskActivity, TaskEvent};
 
 /// Stored data that doesn't decode into the domain: bad JSON, or a value
 /// the domain refuses.
@@ -141,22 +144,6 @@ pub(crate) enum StoredActivity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum StoredAutomationEvent {
-    Saved {
-        automation: StoredAutomation,
-    },
-    Deleted {
-        automation: Uuid,
-    },
-    RunStarted {
-        run: StoredRun,
-    },
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StoredProject {
     pub(crate) id: Uuid,
     pub(crate) name: String,
@@ -209,61 +196,6 @@ pub(crate) enum StoredOutputChange {
     Created,
     Changed,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredAutomation {
-    pub(crate) id: Uuid,
-    name: String,
-    prompt: String,
-    project: Option<Uuid>,
-    folders: Vec<PathBuf>,
-    access: StoredAccess,
-    approval_mode: StoredApprovalMode,
-    trigger: StoredTrigger,
-    home_machine: Uuid,
-}
-
-impl StoredAutomation {
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum StoredTrigger {
-    Schedule { cron: String },
-    WatchedFolder { folder: PathBuf },
-    LocalWebhook,
-    LoginOrWake,
-    TerminalCommand,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum StoredTriggerKind {
-    Schedule,
-    WatchedFolder,
-    LocalWebhook,
-    LoginOrWake,
-    TerminalCommand,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredRun {
-    pub(crate) id: Uuid,
-    pub(crate) automation: Uuid,
-    pub(crate) task: Uuid,
-    cause: StoredRunCause,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum StoredRunCause {
-    Trigger { trigger: StoredTriggerKind },
-    RunNow,
-}
-
 /// `value` as JSON.
 pub(crate) fn to_json<T: Serialize>(value: &T) -> Result<String, Corrupt> {
     serde_json::to_string(value).map_err(corrupt)
@@ -512,33 +444,6 @@ impl StoredActivity {
     }
 }
 
-impl StoredAutomationEvent {
-    fn from_event(event: &AutomationEvent) -> Self {
-        match event {
-            AutomationEvent::Saved(automation) => Self::Saved {
-                automation: StoredAutomation::from_automation(automation),
-            },
-            AutomationEvent::Deleted { automation } => Self::Deleted {
-                automation: automation.uuid(),
-            },
-            AutomationEvent::RunStarted(run) => Self::RunStarted {
-                run: StoredRun::from_run(*run),
-            },
-        }
-    }
-
-    fn to_event(&self) -> Result<Option<AutomationEvent>, Corrupt> {
-        Ok(Some(match self {
-            Self::Saved { automation } => AutomationEvent::Saved(automation.to_automation()?),
-            Self::Deleted { automation } => AutomationEvent::Deleted {
-                automation: AutomationId::from_uuid(*automation),
-            },
-            Self::RunStarted { run } => AutomationEvent::RunStarted(run.to_run()),
-            Self::Unknown => return Ok(None),
-        }))
-    }
-}
-
 impl StoredAuthor {
     fn from_author(author: Author) -> Self {
         match author {
@@ -728,122 +633,6 @@ impl StoredOutputChange {
     }
 }
 
-impl StoredAutomation {
-    fn from_automation(automation: &Automation) -> Self {
-        let definition = automation.definition();
-        Self {
-            id: automation.id().uuid(),
-            name: automation.name().as_str().to_owned(),
-            prompt: definition.prompt().to_owned(),
-            project: definition.project().map(ProjectId::uuid),
-            folders: folder_paths(definition.folders()),
-            access: StoredAccess::from_access(definition.access()),
-            approval_mode: StoredApprovalMode::from_mode(definition.approval_mode()),
-            trigger: StoredTrigger::from_trigger(automation.trigger()),
-            home_machine: automation.home_machine().uuid(),
-        }
-    }
-
-    pub(crate) fn to_automation(&self) -> Result<Automation, Corrupt> {
-        let definition = TaskDefinition::new(
-            self.prompt.clone(),
-            self.access.to_access()?,
-            self.approval_mode.to_mode(),
-        )
-        .map_err(corrupt)?;
-        let definition = match self.project {
-            Some(project) => definition.in_project(ProjectId::from_uuid(project)),
-            None => definition,
-        };
-        let definition = to_folders(&self.folders)?
-            .into_iter()
-            .fold(definition, TaskDefinition::with_folder);
-        Ok(Automation::new(
-            AutomationId::from_uuid(self.id),
-            to_name(&self.name)?,
-            definition,
-            self.trigger.to_trigger()?,
-            MachineId::from_uuid(self.home_machine),
-        ))
-    }
-}
-
-impl StoredTrigger {
-    fn from_trigger(trigger: &Trigger) -> Self {
-        match trigger {
-            Trigger::Schedule(schedule) => Self::Schedule {
-                cron: schedule.cron().to_owned(),
-            },
-            Trigger::WatchedFolder(folder) => Self::WatchedFolder {
-                folder: folder.path().to_owned(),
-            },
-            Trigger::LocalWebhook => Self::LocalWebhook,
-            Trigger::LoginOrWake => Self::LoginOrWake,
-            Trigger::TerminalCommand => Self::TerminalCommand,
-        }
-    }
-
-    fn to_trigger(&self) -> Result<Trigger, Corrupt> {
-        Ok(match self {
-            Self::Schedule { cron } => Trigger::Schedule(Schedule::new(cron.clone())),
-            Self::WatchedFolder { folder } => Trigger::WatchedFolder(to_folder(folder)?),
-            Self::LocalWebhook => Trigger::LocalWebhook,
-            Self::LoginOrWake => Trigger::LoginOrWake,
-            Self::TerminalCommand => Trigger::TerminalCommand,
-        })
-    }
-}
-
-impl StoredTriggerKind {
-    fn from_kind(kind: TriggerKind) -> Self {
-        match kind {
-            TriggerKind::Schedule => Self::Schedule,
-            TriggerKind::WatchedFolder => Self::WatchedFolder,
-            TriggerKind::LocalWebhook => Self::LocalWebhook,
-            TriggerKind::LoginOrWake => Self::LoginOrWake,
-            TriggerKind::TerminalCommand => Self::TerminalCommand,
-        }
-    }
-
-    fn to_kind(self) -> TriggerKind {
-        match self {
-            Self::Schedule => TriggerKind::Schedule,
-            Self::WatchedFolder => TriggerKind::WatchedFolder,
-            Self::LocalWebhook => TriggerKind::LocalWebhook,
-            Self::LoginOrWake => TriggerKind::LoginOrWake,
-            Self::TerminalCommand => TriggerKind::TerminalCommand,
-        }
-    }
-}
-
-impl StoredRun {
-    fn from_run(run: Run) -> Self {
-        Self {
-            id: run.id().uuid(),
-            automation: run.automation().uuid(),
-            task: run.task().uuid(),
-            cause: match run.cause() {
-                RunCause::Trigger(kind) => StoredRunCause::Trigger {
-                    trigger: StoredTriggerKind::from_kind(kind),
-                },
-                RunCause::RunNow => StoredRunCause::RunNow,
-            },
-        }
-    }
-
-    pub(crate) fn to_run(self) -> Run {
-        Run::new(
-            RunId::from_uuid(self.id),
-            AutomationId::from_uuid(self.automation),
-            TaskId::from_uuid(self.task),
-            match self.cause {
-                StoredRunCause::Trigger { trigger } => RunCause::Trigger(trigger.to_kind()),
-                StoredRunCause::RunNow => RunCause::RunNow,
-            },
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use concierge_core::{
@@ -901,6 +690,22 @@ mod tests {
             json,
             r#"{"group":"task","kind":"archived","task":"00000000-0000-0000-0000-000000000001"}"#
         );
+    }
+
+    #[test]
+    fn a_webhook_without_a_secret_is_corrupt() {
+        let json = r#"{"group":"automation","kind":"saved","automation":{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"p","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"ask","trigger":{"kind":"local_webhook"},"home_machine":"00000000-0000-0000-0000-000000000002"}}"#;
+        let back: StoredEvent = from_json(json).unwrap();
+
+        assert!(back.to_event().is_err());
+    }
+
+    #[test]
+    fn a_run_outcome_from_a_newer_version_reads_as_unknown() {
+        let json = r#"{"group":"automation","kind":"run_ended","run":"00000000-0000-0000-0000-000000000001","outcome":"timed_out"}"#;
+        let back: StoredEvent = from_json(json).unwrap();
+
+        assert_eq!(back.to_event().unwrap(), None);
     }
 
     #[test]

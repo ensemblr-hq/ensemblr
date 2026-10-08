@@ -86,6 +86,8 @@ const MIGRATIONS: &[&str] = &[
         prefix = '1 2 3'
     );
     ",
+    // 2: how a Run ended. NULL until a `RunEnded` event says so.
+    "ALTER TABLE runs ADD COLUMN outcome TEXT;",
 ];
 
 /// The schema version this build writes.

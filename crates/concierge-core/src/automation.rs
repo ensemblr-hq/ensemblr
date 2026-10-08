@@ -126,8 +126,9 @@ pub enum Trigger {
     Schedule(Schedule),
     /// A change in a watched Folder.
     WatchedFolder(Folder),
-    /// A call to the Automation's webhook on localhost.
-    LocalWebhook,
+    /// A call to the Automation's webhook on localhost, made with the
+    /// secret that only this Automation's callers know.
+    LocalWebhook(WebhookSecret),
     /// The user logging in or the machine waking.
     LoginOrWake,
     /// A command from the terminal.
@@ -156,7 +157,7 @@ impl Trigger {
         match self {
             Self::Schedule(_) => TriggerKind::Schedule,
             Self::WatchedFolder(_) => TriggerKind::WatchedFolder,
-            Self::LocalWebhook => TriggerKind::LocalWebhook,
+            Self::LocalWebhook(_) => TriggerKind::LocalWebhook,
             Self::LoginOrWake => TriggerKind::LoginOrWake,
             Self::TerminalCommand => TriggerKind::TerminalCommand,
         }
@@ -180,6 +181,80 @@ impl Schedule {
     pub fn cron(&self) -> &str {
         &self.0
     }
+}
+
+/// The secret in a [`Trigger::LocalWebhook`]'s URL. A call that doesn't
+/// present it doesn't start a Run, so any program on the machine can't.
+///
+/// Core only checks the shape: at least [`WebhookSecret::MIN_LEN`]
+/// characters, each a letter, digit, `-` or `_`, which fit in a URL path
+/// as they are. The daemon makes up the secret, from a source of
+/// randomness.
+///
+/// `Debug` hides the value, so logs and test failures don't leak it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct WebhookSecret(String);
+
+impl WebhookSecret {
+    /// The fewest characters a secret has.
+    pub const MIN_LEN: usize = 32;
+
+    /// The secret written as `secret`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidWebhookSecret`] when it is shorter than
+    /// [`WebhookSecret::MIN_LEN`] or holds a character that isn't a letter,
+    /// a digit, `-` or `_`.
+    pub fn new(secret: impl Into<String>) -> Result<Self, InvalidWebhookSecret> {
+        let secret = secret.into();
+        let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if secret.len() < Self::MIN_LEN || !secret.chars().all(allowed) {
+            return Err(InvalidWebhookSecret);
+        }
+        Ok(Self(secret))
+    }
+
+    /// The secret itself, for putting in the webhook's URL.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for WebhookSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("WebhookSecret(<redacted>)")
+    }
+}
+
+/// A webhook secret that was too short or held a character a URL path
+/// can't carry as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidWebhookSecret;
+
+impl fmt::Display for InvalidWebhookSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a webhook secret has at least {} letters, digits, '-' or '_'",
+            WebhookSecret::MIN_LEN
+        )
+    }
+}
+
+impl Error for InvalidWebhookSecret {}
+
+/// How a Run ended. A Run that hasn't ended has no outcome yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RunOutcome {
+    /// Claude finished the Task's first turn.
+    Completed,
+    /// The turn ended in an error.
+    Failed,
+    /// The turn was cut short: the user stopped it, or the daemon went down
+    /// while it ran.
+    Interrupted,
 }
 
 /// A Task that an Automation started: its Trigger fired, or someone chose
@@ -379,8 +454,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Automation, BlankPrompt, NotHomeMachine, RunCause, RunIds, Schedule, TaskDefinition,
-        Trigger, TriggerKind,
+        Automation, BlankPrompt, InvalidWebhookSecret, NotHomeMachine, RunCause, RunIds, Schedule,
+        TaskDefinition, Trigger, TriggerKind, WebhookSecret,
     };
     use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
@@ -407,6 +482,10 @@ mod tests {
             .unwrap()
             .in_project(ProjectId::from_uuid(Uuid::from_u128(9)))
             .with_folder(Folder::new("/home/ada/Receipts").unwrap())
+    }
+
+    fn secret() -> WebhookSecret {
+        WebhookSecret::new("k3Yq-9ZpL_x0AbCdEfGhIjKlMnOpQrSt").unwrap()
     }
 
     fn automation(trigger: Trigger) -> Automation {
@@ -442,7 +521,7 @@ mod tests {
 
     #[test]
     fn run_now_starts_a_run_without_a_trigger() {
-        let automation = automation(Trigger::LocalWebhook);
+        let automation = automation(Trigger::LocalWebhook(secret()));
 
         let (run, _) = automation.run_now(HOME, ids()).unwrap();
 
@@ -490,5 +569,44 @@ mod tests {
 
         assert_eq!(watched.kind(), TriggerKind::WatchedFolder);
         assert_eq!(Trigger::LoginOrWake.kind(), TriggerKind::LoginOrWake);
+    }
+
+    #[test]
+    fn a_webhook_trigger_knows_its_kind() {
+        assert_eq!(
+            Trigger::LocalWebhook(secret()).kind(),
+            TriggerKind::LocalWebhook
+        );
+    }
+
+    #[test]
+    fn a_webhook_secret_keeps_what_it_was_given() {
+        assert_eq!(secret().as_str(), "k3Yq-9ZpL_x0AbCdEfGhIjKlMnOpQrSt");
+    }
+
+    #[test]
+    fn a_webhook_secret_needs_32_characters() {
+        assert_eq!(
+            WebhookSecret::new("a".repeat(31)),
+            Err(InvalidWebhookSecret)
+        );
+        assert!(WebhookSecret::new("a".repeat(32)).is_ok());
+    }
+
+    #[test]
+    fn a_webhook_secret_refuses_characters_a_url_path_cant_carry() {
+        for bad in ["/", " ", "?", "é", "."] {
+            let secret = format!("{}{bad}", "a".repeat(40));
+
+            assert_eq!(WebhookSecret::new(secret), Err(InvalidWebhookSecret));
+        }
+    }
+
+    #[test]
+    fn a_webhook_secret_does_not_show_in_debug_output() {
+        let shown = format!("{:?}", Trigger::LocalWebhook(secret()));
+
+        assert!(!shown.contains("k3Yq"));
+        assert!(shown.contains("redacted"));
     }
 }

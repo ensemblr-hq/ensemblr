@@ -7,7 +7,7 @@ use concierge_core::{Automation, AutomationId, Output, Project, ProjectId, Run, 
 use rusqlite::{Connection, OpenFlags};
 
 use crate::error::StoreError;
-use crate::query::{self, Cursor, HistoryPage, SearchHit, TaskSummary};
+use crate::query::{self, Cursor, HistoryPage, RunSummary, SearchHit, TaskSummary};
 
 /// A read-only view of the history database.
 ///
@@ -84,6 +84,21 @@ impl Reader {
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn runs(&self, automation: AutomationId) -> Result<Vec<Run>, StoreError> {
         query::runs(&self.connection, automation)
+    }
+
+    /// The latest `limit` Runs of `automation` (at most
+    /// [`MAX_PAGE`](crate::MAX_PAGE)), newest first, each with how it ended.
+    /// They stay after the Automation is deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn run_history(
+        &self,
+        automation: AutomationId,
+        limit: usize,
+    ) -> Result<Vec<RunSummary>, StoreError> {
+        query::run_history(&self.connection, automation, limit)
     }
 
     /// The Outputs of `task`, by path.
