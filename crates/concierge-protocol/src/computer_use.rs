@@ -64,7 +64,9 @@ mod tests {
     use serde_json::json;
 
     use super::{ComputerUseState, ConsentRequest, OverlayInfo};
-    use crate::message::{ClientFrame, Request, RequestId, Response, ServerFrame, Update};
+    use crate::message::{ClientFrame, RequestId, ServerFrame, Update};
+    use crate::request::Request;
+    use crate::response::Response;
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 

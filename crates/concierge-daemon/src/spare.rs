@@ -22,6 +22,7 @@ use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
 use crate::config::WarmSpareSetup;
+use crate::describe::describe;
 use crate::registry::Shared;
 use crate::task::{Warm, launch};
 
@@ -377,17 +378,6 @@ async fn keep(inner: Arc<Inner>) {
             () = sleep(pause) => {}
         }
     }
-}
-
-fn describe(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

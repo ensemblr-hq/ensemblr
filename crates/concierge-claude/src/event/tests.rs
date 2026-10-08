@@ -45,11 +45,14 @@ fn parse_event(value: &Value) -> Event {
 /// A name for what an incoming line is, down to the block or delta it
 /// carries.
 fn kind(incoming: &Incoming) -> String {
-    let event = match incoming {
-        Incoming::ControlResponse(_) => return "control_response".to_owned(),
-        Incoming::ControlRequest(request) => return format!("control_request:{}", request.subtype),
-        Incoming::Event(event) => &**event,
-    };
+    match incoming {
+        Incoming::ControlResponse(_) => "control_response".to_owned(),
+        Incoming::ControlRequest(request) => format!("control_request:{}", request.subtype),
+        Incoming::Event(event) => event_kind(event),
+    }
+}
+
+fn event_kind(event: &Event) -> String {
     match event {
         Event::Init(_) => "init".to_owned(),
         Event::System(system) => format!("system:{}", system.subtype),
@@ -57,30 +60,37 @@ fn kind(incoming: &Incoming) -> String {
             format!("assistant:{}", block_kind(&assistant.message.content[0]))
         }
         Event::User(user) => format!("user:{}", block_kind(&user.message.content[0])),
-        Event::Partial(partial) => match &partial.event {
-            StreamEvent::MessageStart { .. } => "partial:message_start".to_owned(),
-            StreamEvent::ContentBlockStart { content_block, .. } => {
-                format!("partial:block_start:{}", block_kind(content_block))
-            }
-            StreamEvent::ContentBlockDelta { delta, .. } => format!(
-                "partial:delta:{}",
-                match delta {
-                    Delta::Text { .. } => "text",
-                    Delta::InputJson { .. } => "input_json",
-                    Delta::Thinking { .. } => "thinking",
-                    Delta::Signature { .. } => "signature",
-                    Delta::Other(_) => "other",
-                }
-            ),
-            StreamEvent::ContentBlockStop { .. } => "partial:block_stop".to_owned(),
-            StreamEvent::MessageDelta { .. } => "partial:message_delta".to_owned(),
-            StreamEvent::MessageStop { .. } => "partial:message_stop".to_owned(),
-            StreamEvent::Other(_) => "partial:other".to_owned(),
-        },
+        Event::Partial(partial) => partial_kind(&partial.event),
         Event::Result(result) => format!("result:{:?}", result.subtype),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
         Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
         Event::Unknown(raw) => format!("unknown:{}", raw["type"].as_str().unwrap_or("?")),
+    }
+}
+
+fn partial_kind(event: &StreamEvent) -> String {
+    match event {
+        StreamEvent::MessageStart { .. } => "partial:message_start".to_owned(),
+        StreamEvent::ContentBlockStart { content_block, .. } => {
+            format!("partial:block_start:{}", block_kind(content_block))
+        }
+        StreamEvent::ContentBlockDelta { delta, .. } => {
+            format!("partial:delta:{}", delta_kind(delta))
+        }
+        StreamEvent::ContentBlockStop { .. } => "partial:block_stop".to_owned(),
+        StreamEvent::MessageDelta { .. } => "partial:message_delta".to_owned(),
+        StreamEvent::MessageStop { .. } => "partial:message_stop".to_owned(),
+        StreamEvent::Other(_) => "partial:other".to_owned(),
+    }
+}
+
+const fn delta_kind(delta: &Delta) -> &'static str {
+    match delta {
+        Delta::Text { .. } => "text",
+        Delta::InputJson { .. } => "input_json",
+        Delta::Thinking { .. } => "thinking",
+        Delta::Signature { .. } => "signature",
+        Delta::Other(_) => "other",
     }
 }
 

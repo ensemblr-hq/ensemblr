@@ -273,6 +273,36 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         None => Client::connect_default(CLIENT_NAME).await?,
     };
     match arguments.command {
+        command @ (Command::Chat { .. }
+        | Command::Attach { .. }
+        | Command::Run { .. }
+        | Command::Automation { .. }) => followed(&client, command).await,
+        command @ (Command::Project { .. }
+        | Command::Folder { .. }
+        | Command::Grant { .. }
+        | Command::ComputerUse { .. }
+        | Command::Daemon { .. }) => {
+            manage(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        command @ (Command::Tasks { .. }
+        | Command::Outputs { .. }
+        | Command::Projects
+        | Command::Grants) => {
+            show(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        command => {
+            act(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// Carries out a command that can follow a Task, and so decides the exit
+/// code.
+async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliError> {
+    match command {
         Command::Chat {
             task,
             project,
@@ -289,45 +319,31 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
                 grants: grants.into_iter().map(Grant::from).collect(),
                 auto,
             };
-            chat(&client, task, new, message).await
+            chat(client, task, new, message).await
         }
-        Command::Attach { task, follow } => attach(&client, &task, follow).await,
-        Command::Project { command } => {
-            project::project(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Folder { command } => {
-            project::folder(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Grant { task, grant, state } => {
-            switch_grant(&client, &task, grant.into(), matches!(state, Switch::On)).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::ComputerUse { command } => {
-            computer_use(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Automation { command } => automation::automation(&client, command).await,
-        Command::Daemon { command } => {
-            daemon::daemon(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Attach { task, follow } => attach(client, &task, follow).await,
+        Command::Automation { command } => automation::automation(client, command).await,
         Command::Run { automation, follow } => {
-            automation::run_from_terminal(&client, &automation, follow).await
+            automation::run_from_terminal(client, &automation, follow).await
         }
-        command @ (Command::Tasks { .. }
-        | Command::Outputs { .. }
-        | Command::Projects
-        | Command::Grants) => {
-            show(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        command => {
-            act(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
+        _ => Ok(ExitCode::SUCCESS),
     }
+}
+
+/// Carries out a command that changes Projects, Folders, Grants, Computer
+/// use or the daemon.
+async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
+    match command {
+        Command::Project { command } => project::project(client, command).await?,
+        Command::Folder { command } => project::folder(client, command).await?,
+        Command::Grant { task, grant, state } => {
+            switch_grant(client, &task, grant.into(), matches!(state, Switch::On)).await?;
+        }
+        Command::ComputerUse { command } => computer_use(client, command).await?,
+        Command::Daemon { command } => daemon::daemon(client, command).await?,
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Prints a list: Tasks, a Task's Outputs or Projects.

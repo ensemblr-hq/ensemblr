@@ -1,0 +1,113 @@
+//! What the daemon answers a request with.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::automation::{AutomationInfo, RunInfo};
+use crate::claude::ClaudeStatus;
+use crate::computer_use::ComputerUseState;
+use crate::grant::GrantStatus;
+use crate::project::{OutputInfo, ProjectInfo};
+use crate::search::SearchHit;
+use crate::task::{HistoryPage, TaskInfo, TaskState};
+
+/// A successful answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    /// The request did what it asked.
+    Done,
+    /// Tasks, the most recently active first.
+    Tasks {
+        /// The Tasks.
+        tasks: Vec<TaskInfo>,
+    },
+    /// One Task.
+    Task {
+        /// The Task.
+        task: TaskInfo,
+    },
+    /// A page of history.
+    History {
+        /// The page.
+        page: HistoryPage,
+    },
+    /// A Task subscription is open.
+    TaskSubscribed {
+        /// The Task's state as the subscription starts.
+        state: TaskState,
+    },
+    /// A Task list subscription is open.
+    TaskListSubscribed {
+        /// The Tasks as the subscription starts, the most recently active
+        /// first, archived ones included.
+        tasks: Vec<TaskInfo>,
+    },
+    /// What a search found, the best matches first.
+    SearchResults {
+        /// The matches.
+        hits: Vec<SearchHit>,
+    },
+    /// What the daemon found out about the user's `claude`.
+    Claude {
+        /// Whether it can run Tasks.
+        status: ClaudeStatus,
+    },
+    /// Whether each Grant can work on this machine.
+    Grants {
+        /// One status per Grant.
+        statuses: Vec<GrantStatus>,
+    },
+    /// The daemon will restart.
+    Restarting {
+        /// How many Tasks it waits for: those working or waiting for an
+        /// answer when it was asked. Zero when it stops at once.
+        waiting: u32,
+    },
+    /// This client is an overlay host for Computer use.
+    ComputerUseSubscribed {
+        /// What waits and shows as the subscription starts.
+        state: ComputerUseState,
+    },
+    /// The files a Task created or changed.
+    Outputs {
+        /// The files, by path.
+        outputs: Vec<OutputInfo>,
+    },
+    /// Projects, by name.
+    Projects {
+        /// The Projects.
+        projects: Vec<ProjectInfo>,
+    },
+    /// One Project.
+    Project {
+        /// The Project.
+        project: ProjectInfo,
+    },
+    /// Automations, by name.
+    Automations {
+        /// The Automations.
+        automations: Vec<AutomationInfo>,
+    },
+    /// One Automation.
+    Automation {
+        /// The Automation. Boxed: it is the largest answer by far.
+        automation: Box<AutomationInfo>,
+    },
+    /// An Automation's Runs, newest first.
+    Runs {
+        /// The Runs.
+        runs: Vec<RunInfo>,
+    },
+    /// One Run.
+    Run {
+        /// The Run.
+        run: RunInfo,
+    },
+    /// Where a Project's Instructions are.
+    Instructions {
+        /// The file. It exists, possibly empty.
+        path: PathBuf,
+    },
+}

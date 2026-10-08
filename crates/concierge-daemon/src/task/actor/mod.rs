@@ -11,7 +11,6 @@ mod folders;
 mod session;
 mod state;
 
-use std::error::Error;
 use std::future::pending;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,6 +28,7 @@ use super::outputs::Outputs;
 use super::{Command, TaskHandle};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
+use crate::describe::describe;
 use crate::registry::Shared;
 
 /// Where a Task stands when its actor starts.
@@ -331,16 +331,4 @@ async fn next_signal(slot: &mut Slot) -> Signal {
         ),
         Slot::Running(session) => Signal::Event(session.next_event().await),
     }
-}
-
-/// An error and its sources, one after the other.
-fn describe(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }

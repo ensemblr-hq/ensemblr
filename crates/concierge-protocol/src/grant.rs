@@ -36,7 +36,9 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{GrantAvailability, GrantStatus};
-    use crate::message::{ClientFrame, FailureKind, Request, RequestId, Response};
+    use crate::message::{ClientFrame, FailureKind, RequestId};
+    use crate::request::Request;
+    use crate::response::Response;
     use crate::task::EntryKind;
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";

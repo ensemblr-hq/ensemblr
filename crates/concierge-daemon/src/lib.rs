@@ -66,6 +66,7 @@ mod computer_use;
 mod config;
 mod connection;
 mod daemon;
+mod describe;
 mod folder;
 mod grants;
 mod layout;

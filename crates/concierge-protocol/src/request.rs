@@ -1,0 +1,334 @@
+//! What a client can ask the daemon for.
+
+use std::path::PathBuf;
+
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId};
+use serde::{Deserialize, Serialize};
+
+use crate::automation::AutomationSpec;
+use crate::message::RequestId;
+use crate::task::{HistoryCursor, PermissionAnswer};
+use crate::wire;
+
+/// The Access level a Task gets when its request names none.
+const fn full_access() -> AccessLevel {
+    AccessLevel::FullAccess
+}
+
+/// What a client can ask the daemon for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    /// Every Task, the most recently active first. Answered with
+    /// [`Response::Tasks`](crate::Response::Tasks).
+    ListTasks {
+        /// Whether to include archived Tasks.
+        #[serde(default)]
+        archived: bool,
+    },
+    /// Starts a new Task. Answered with [`Response::Task`](crate::Response::Task). Its `claude`
+    /// starts with the first message.
+    CreateTask {
+        /// The Task's Access level. Full access when absent.
+        #[serde(default = "full_access", with = "wire::access_level")]
+        access: AccessLevel,
+        /// The Task's Approval mode.
+        #[serde(with = "wire::approval_mode")]
+        approval_mode: ApprovalMode,
+        /// The Project the Task belongs to, if any. It runs in the
+        /// Project's directory and gets its Folders, Instructions and
+        /// Memory.
+        #[serde(default, with = "wire::optional_id")]
+        project: Option<ProjectId>,
+        /// Folders to attach to the Task itself, as absolute paths.
+        #[serde(default)]
+        folders: Vec<PathBuf>,
+        /// Grants to switch on from the start. Each needs the Access level
+        /// to permit it, or the request fails with
+        /// [`FailureKind::GrantNeedsHigherAccess`].
+        #[serde(default, with = "wire::grants")]
+        grants: Vec<Grant>,
+    },
+    /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
+    /// the next message on.
+    AttachFolder {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Folder, as an absolute path to a directory.
+        path: PathBuf,
+    },
+    /// Detaches a Folder from a Task. A Folder its Project shares stays in
+    /// reach.
+    DetachFolder {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Folder, as it was attached.
+        path: PathBuf,
+    },
+    /// The files a Task created or changed, by path. Answered with
+    /// [`Response::Outputs`](crate::Response::Outputs).
+    Outputs {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Every Project, by name. Answered with [`Response::Projects`](crate::Response::Projects).
+    ListProjects,
+    /// Makes a Project. Answered with [`Response::Project`](crate::Response::Project).
+    CreateProject {
+        /// Its name.
+        name: String,
+        /// The Folders it starts with, as absolute paths.
+        #[serde(default)]
+        folders: Vec<PathBuf>,
+    },
+    /// Renames a Project. Its directory, and so its Memory, stays where it
+    /// is. Answered with [`Response::Project`](crate::Response::Project).
+    RenameProject {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// Its new name.
+        name: String,
+    },
+    /// Attaches a Folder to a Project, so every Task in it gets the Folder.
+    /// Answered with [`Response::Project`](crate::Response::Project).
+    AttachProjectFolder {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The Folder, as an absolute path to a directory.
+        path: PathBuf,
+    },
+    /// Detaches a Folder from a Project. Answered with
+    /// [`Response::Project`](crate::Response::Project).
+    DetachProjectFolder {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The Folder, as it was attached.
+        path: PathBuf,
+    },
+    /// Makes sure a Project's Instructions file exists and says where it
+    /// is, so the client can open it in the user's editor. Answered with
+    /// [`Response::Instructions`](crate::Response::Instructions).
+    OpenInstructions {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+    },
+    /// Every Automation, by name. Answered with [`Response::Automations`](crate::Response::Automations).
+    ListAutomations,
+    /// Makes an Automation, with its Home machine this Machine and, for a
+    /// webhook Trigger, a secret of the daemon's making. Answered with
+    /// [`Response::Automation`](crate::Response::Automation).
+    CreateAutomation {
+        /// What the user chose.
+        spec: AutomationSpec,
+    },
+    /// Replaces what the user edits in an Automation. A webhook keeps its
+    /// secret unless the Trigger changed kind. Answered with
+    /// [`Response::Automation`](crate::Response::Automation).
+    UpdateAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+        /// What it becomes.
+        spec: AutomationSpec,
+    },
+    /// Deletes an Automation. Its Runs, and the Tasks they are, stay.
+    DeleteAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// Makes up a new secret for an Automation's webhook, so the old one
+    /// stops working. Answered with [`Response::Automation`](crate::Response::Automation).
+    RotateWebhookSecret {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// An Automation's latest Runs, newest first. Answered with
+    /// [`Response::Runs`](crate::Response::Runs).
+    AutomationRuns {
+        /// The Automation. It may be deleted: its Runs stay.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+        /// The most Runs to return. The daemon caps it.
+        limit: u32,
+    },
+    /// "Run now": starts a Run of an Automation, whatever its Trigger is.
+    /// Answered with [`Response::Run`](crate::Response::Run) once the Run's Task has the prompt.
+    RunAutomationNow {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// The terminal-command Trigger, `concierge run <automation>`: starts a
+    /// Run of an Automation whose Trigger is the terminal command, and
+    /// refuses any other. Answered with [`Response::Run`](crate::Response::Run).
+    TriggerAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+    },
+    /// Sends the user's next message to a Task. Answered with
+    /// [`Response::Done`](crate::Response::Done) once the message is in the Task's history.
+    SendMessage {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The message.
+        text: String,
+    },
+    /// Stops the turn a Task is working on.
+    Interrupt {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Answers one of a Task's permission requests.
+    AnswerPermission {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The request, from [`PermissionPrompt::request`].
+        request: String,
+        /// The answer.
+        answer: PermissionAnswer,
+    },
+    /// Changes a Task's Approval mode.
+    SetApprovalMode {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Its Approval mode from now on.
+        #[serde(with = "wire::approval_mode")]
+        approval_mode: ApprovalMode,
+    },
+    /// Changes a Task's Access level. Its `claude` stops, winding down a
+    /// turn in progress, and the next message starts it again at the new
+    /// level, resuming the same Claude Code session.
+    SetAccessLevel {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Its Access level from now on.
+        #[serde(with = "wire::access_level")]
+        access: AccessLevel,
+    },
+    /// Switches a Grant on or off for a Task. Like an Access level change,
+    /// its `claude` stops, winding down a turn in progress, and the next
+    /// message starts it again with the new Grants. Switching on a Grant the
+    /// Task's Access level doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`].
+    SetGrant {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Grant.
+        #[serde(with = "wire::grant")]
+        grant: Grant,
+        /// Whether it is on from now on.
+        enabled: bool,
+    },
+    /// Archives a Task, stopping its `claude` if it runs.
+    Archive {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Brings a Task back from the archive.
+    Unarchive {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// A page of a Task's history. Answered with [`Response::History`](crate::Response::History).
+    History {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Where the page ends: the `older` cursor of the page after it, or
+        /// `None` for the newest page.
+        before: Option<HistoryCursor>,
+        /// The most entries the page may hold. The daemon caps it.
+        limit: u32,
+    },
+    /// Subscribes to one Task. Answered with [`Response::TaskSubscribed`](crate::Response::TaskSubscribed),
+    /// then every change arrives as an [`Update`] under this request's id.
+    SubscribeTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Subscribes to the list of Tasks. Answered with
+    /// [`Response::TaskListSubscribed`](crate::Response::TaskListSubscribed), then every Task that changes
+    /// arrives as an [`Update::TaskChanged`] under this request's id.
+    SubscribeTaskList,
+    /// Searches every Task's history. Answered with
+    /// [`Response::SearchResults`](crate::Response::SearchResults).
+    Search {
+        /// What to look for, as the user typed it.
+        query: String,
+        /// The most hits to return. The daemon caps it.
+        limit: u32,
+    },
+    /// Asks whether the user's `claude` can run Tasks. Answered with
+    /// [`Response::Claude`](crate::Response::Claude).
+    CheckClaude,
+    /// Asks whether each Grant can work on this machine. Answered with
+    /// [`Response::Grants`](crate::Response::Grants).
+    CheckGrants,
+    /// Asks the daemon to restart, so an upgraded binary replaces the one
+    /// that runs. Answered with [`Response::Restarting`](crate::Response::Restarting) at once; the daemon
+    /// then stops, ending every Task's `claude` as on any shutdown, and
+    /// exits with a status that makes its service manager start it again.
+    /// Without `now` it first waits until no Task is working or waiting for
+    /// an answer; with `now` it stops at once, and a turn in progress ends
+    /// as interrupted. Either way a Task resumes its Claude Code session on
+    /// its next message. Asking again while a restart waits changes
+    /// nothing, except that `now` stops the wait.
+    RestartWhenIdle {
+        /// Whether to stop even though Tasks are working.
+        #[serde(default)]
+        now: bool,
+    },
+    /// Withdraws a restart that is still waiting for Tasks to finish.
+    /// Answered with [`Response::Done`](crate::Response::Done), whether or not one waited.
+    CancelRestart,
+    /// Registers an overlay host for Computer use. Answered with
+    /// [`Response::ComputerUseSubscribed`](crate::Response::ComputerUseSubscribed); see [`ComputerUseState`] for
+    /// the updates that follow.
+    SubscribeComputerUse,
+    /// Answers an [`Update::ComputerUseConsent`] for the rest of the turn.
+    AnswerComputerUseConsent {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The question.
+        request: String,
+        /// Whether the user allows it.
+        allow: bool,
+    },
+    /// Says the overlay [`Update::ComputerUseOverlay`] asked for is shown.
+    OverlayShown {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Stops a Task's Computer use session for the rest of its turn.
+    StopComputerUse {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Ends a subscription.
+    Unsubscribe {
+        /// The id of the request that opened it.
+        subscription: RequestId,
+    },
+}

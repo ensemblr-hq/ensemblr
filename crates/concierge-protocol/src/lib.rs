@@ -31,6 +31,8 @@ mod grant;
 pub mod handshake;
 mod message;
 mod project;
+mod request;
+mod response;
 mod search;
 mod socket;
 mod task;
@@ -44,10 +46,10 @@ pub use claude::ClaudeStatus;
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
-pub use message::{
-    ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame, Update,
-};
+pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 pub use project::{OutputInfo, ProjectInfo};
+pub use request::Request;
+pub use response::Response;
 pub use search::{SearchHit, SnippetPart};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
 pub use task::{
