@@ -6,3 +6,9 @@
 # reason is required), or a Clippy lint with
 # `#[expect(<lint>, reason = "...")]`.
 blocking = "warning"
+
+[rules]
+# GPUI and gpui-component (ADR 0005, 0015) resolve two majors of toml, syn,
+# thiserror, bitflags and others between themselves, and nothing in this
+# workspace can align them. `cargo deny` still lists every duplicate.
+"rust_doctor::cargo::duplicate_major_versions" = "off"

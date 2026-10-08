@@ -48,6 +48,7 @@ matter:
 | `just check` | Every gate. Must pass before work is done. Runs the Swift half only on macOS. |
 | `just fmt` | Formats Nix, Rust and (on macOS) Swift. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
+| `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
 | `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
@@ -145,10 +146,14 @@ These come from the ADRs and are easy to break by accident:
 - Platform code lives in `#[cfg(target_os = "linux")]` and
   `#[cfg(target_os = "macos")]` modules behind one shared API, with
   platform-only dependencies under `[target.'cfg(...)'.dependencies]`. The
-  workspace must build on both. Once GPUI lands, `concierge-linux` keeps a
-  stub `main` for macOS.
-- GPUI and `gpui-component` come from git, pinned with `rev` to the same Zed
-  commit (ADR 0005). Add that repository to `allow-git` in `deny.toml`.
+  workspace must build on both. `concierge-linux` is a stub `main` on macOS.
+- GPUI comes from crates.io: `gpui-kit` (named `gpui` in the workspace) and
+  `gpui-component`, both pinned with `=` to releases built on the same
+  `gpui-pre` snapshot of a Zed commit (ADR 0005, 0015). Bump them together,
+  never with a plain `cargo update`.
+- The Linux UI keeps behaviour out of its views: `model` holds plain data
+  folded from the daemon's answers, `state` holds the GPUI entities that keep
+  it current, `ui` renders them. View-model tests use `#[gpui::test]`.
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
   tests in `crates/<crate>/tests/`. Name tests after the behaviour they check.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.

@@ -296,13 +296,21 @@ impl From<String> for ResultSubtype {
 /// A line from stdout, sorted by who handles it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Incoming {
-    /// For whoever drives the session.
-    Event(Event),
+    /// For whoever drives the session. Boxed: an event is many times the
+    /// size of the other variants.
+    Event(Box<Event>),
     /// The answer to a control request the session sent.
     ControlResponse(ControlResponse),
     /// A control request the session doesn't support and answers with an
     /// error.
     ControlRequest(ControlRequest),
+}
+
+impl Incoming {
+    /// `event`, for whoever drives the session.
+    pub(crate) fn event(event: Event) -> Self {
+        Self::Event(Box::new(event))
+    }
 }
 
 /// A line of stdout that isn't a JSON object.
@@ -335,7 +343,7 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
         "control_request" => control::parse_request(Value::Object(object)),
         "control_response" => control::parse_response(Value::Object(object)),
         "control_cancel_request" => control::parse_cancel(Value::Object(object)),
-        _ => Incoming::Event(Event::Unknown(Value::Object(object))),
+        _ => Incoming::event(Event::Unknown(Value::Object(object))),
     })
 }
 
@@ -349,7 +357,7 @@ fn typed_event<T: DeserializeOwned>(
     // `type` names the variant; it isn't a field of the payload.
     let kind = object.remove("type");
     let value = Value::Object(object);
-    Incoming::Event(match T::deserialize(&value) {
+    Incoming::event(match T::deserialize(&value) {
         Ok(typed) => wrap(typed),
         Err(error) => {
             tracing::warn!(%error, "claude sent a message in an unexpected shape; keeping it raw");

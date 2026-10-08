@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use concierge_claude::CliBackend;
+use concierge_claude::{CliBackend, LoginStatus};
 use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, ProjectId, Task, TaskId};
 use concierge_protocol::{
-    EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, OutputInfo, RequestId, TaskInfo,
-    TaskStatus, Update,
+    ClaudeStatus, EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, OutputInfo, RequestId,
+    SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
 };
 use concierge_store::{Event, MAX_PAGE, Reader, StoreError, TaskEvent};
 use tokio::task::JoinSet;
@@ -284,6 +284,42 @@ impl Registry {
         Ok(record::page(&page, record::PAGE_BUDGET))
     }
 
+    /// The best matches for `query` across every Task's history. A query
+    /// with no searchable words matches nothing.
+    pub(crate) async fn search(
+        &self,
+        query: String,
+        limit: u32,
+    ) -> Result<Vec<SearchHit>, Failure> {
+        let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
+        // The store returns at least one hit whatever it is asked for.
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let hits = self
+            .shared
+            .store
+            .read(move |reader| reader.search(&query, limit))
+            .await
+            .map_err(|error| internal(&error))?;
+        Ok(hits.into_iter().map(search_hit).collect())
+    }
+
+    /// Whether the user's `claude` can run Tasks. It never fails: a `claude`
+    /// that won't say is [`ClaudeStatus::Unknown`].
+    pub(crate) async fn check_claude(&self) -> ClaudeStatus {
+        let Some(backend) = &self.shared.backend else {
+            return ClaudeStatus::Missing;
+        };
+        match backend.cli().login_status().await {
+            Ok(LoginStatus::LoggedIn) => ClaudeStatus::Ready,
+            Ok(LoginStatus::LoggedOut) => ClaudeStatus::LoggedOut,
+            Err(error) => ClaudeStatus::Unknown {
+                message: explain(&error),
+            },
+        }
+    }
+
     /// Adds a subscriber to the Task list. Add it before reading the list
     /// it starts from, so a change made meanwhile arrives as an update
     /// rather than going missing.
@@ -358,6 +394,22 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<(Option<EntryId>, bool
     }
 }
 
+fn search_hit(hit: concierge_store::SearchHit) -> SearchHit {
+    SearchHit {
+        task: hit.task,
+        entry: record::entry_id(hit.event),
+        at: hit.at.wall_millis(),
+        snippet: hit
+            .snippet
+            .into_iter()
+            .map(|part| match part {
+                concierge_store::SnippetPart::Text(text) => SnippetPart::Text(text),
+                concierge_store::SnippetPart::Match(text) => SnippetPart::Match(text),
+            })
+            .collect(),
+    }
+}
+
 fn unknown_task(task: TaskId) -> Failure {
     Failure::new(FailureKind::UnknownTask, format!("There's no Task {task}."))
 }
@@ -372,4 +424,54 @@ pub(crate) fn internal(error: &StoreFailure) -> Failure {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The longest explanation the daemon sends for a failed Claude check, in
+/// characters. `claude`'s own output can be long.
+const EXPLANATION_LENGTH: usize = 500;
+
+/// `error` and every cause under it, in one line a client can show.
+fn explain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        text.push_str(": ");
+        text.push_str(&source.to_string());
+        cause = source.source();
+    }
+    let mut chars = text.chars();
+    let shown: String = chars.by_ref().take(EXPLANATION_LENGTH).collect();
+    if chars.next().is_some() {
+        format!("{shown}…")
+    } else {
+        shown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::{EXPLANATION_LENGTH, explain};
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("couldn't run /usr/bin/claude")]
+    struct Run(#[source] io::Error);
+
+    #[test]
+    fn a_failed_claude_check_names_the_cause_too() {
+        let error = Run(io::Error::new(io::ErrorKind::NotFound, "no such file"));
+
+        assert_eq!(
+            explain(&error),
+            "couldn't run /usr/bin/claude: no such file"
+        );
+    }
+
+    #[test]
+    fn a_long_explanation_is_cut() {
+        let error = io::Error::other("x".repeat(EXPLANATION_LENGTH * 2));
+
+        assert_eq!(explain(&error).chars().count(), EXPLANATION_LENGTH + 1);
+    }
 }

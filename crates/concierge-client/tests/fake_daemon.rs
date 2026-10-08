@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{
-    Client, ClientError, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, TaskEvent,
-    TaskInfo, TaskState, TaskStatus, Update,
+    ClaudeStatus, Client, ClientError, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage,
+    SearchHit, SnippetPart, TaskEvent, TaskInfo, TaskState, TaskStatus, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
 use concierge_protocol::frame::{read_message, write_message};
@@ -355,4 +355,87 @@ async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() 
     };
     let ((), event) = within(async { tokio::join!(reopening, subscription.next()) }).await;
     assert_eq!(event.unwrap(), TaskEvent::Resubscribed(task_state("again")));
+}
+
+#[tokio::test]
+async fn a_search_returns_the_hits_the_daemon_answers_with() {
+    let daemon = FakeDaemon::bind();
+    let hit = SearchHit {
+        task: task_id(),
+        entry: EntryId {
+            machine: MACHINE.parse::<MachineId>().unwrap(),
+            sequence: 3,
+        },
+        at: 9,
+        snippet: vec![SnippetPart::Match("invoice".to_owned())],
+    };
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        let Request::Search { query, limit } = frame.request else {
+            panic!("expected a search request, got {:?}", frame.request);
+        };
+        assert_eq!((query.as_str(), limit), ("invoice", 5));
+        peer.respond(
+            frame.id,
+            Response::SearchResults {
+                hits: vec![hit.clone()],
+            },
+        )
+        .await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.search("invoice", 5).await
+    };
+
+    let (_peer, hits) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(hits.unwrap(), vec![hit]);
+}
+
+#[tokio::test]
+async fn a_claude_check_against_the_wrong_kind_of_answer_is_unexpected() {
+    let daemon = FakeDaemon::bind();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        assert_eq!(frame.request, Request::CheckClaude);
+        peer.respond(frame.id, Response::Done).await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.check_claude().await
+    };
+
+    let (_peer, status) = within(async { tokio::join!(server, client) }).await;
+
+    assert!(matches!(status, Err(ClientError::Unexpected)));
+}
+
+#[tokio::test]
+async fn a_claude_check_returns_the_status_the_daemon_answers_with() {
+    let daemon = FakeDaemon::bind();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        peer.respond(
+            frame.id,
+            Response::Claude {
+                status: ClaudeStatus::LoggedOut,
+            },
+        )
+        .await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.check_claude().await
+    };
+
+    let (_peer, status) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(status.unwrap(), ClaudeStatus::LoggedOut);
 }

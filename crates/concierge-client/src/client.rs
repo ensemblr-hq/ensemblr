@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 use concierge_protocol::{
-    Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer, ProjectInfo, Request,
-    Response, TaskInfo, TaskState, default_socket_path,
+    ClaudeStatus, Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer,
+    ProjectInfo, Request, Response, SearchHit, TaskInfo, TaskState, default_socket_path,
 };
 
 use crate::connection::Connection;
@@ -551,6 +551,45 @@ impl Client {
     async fn done(&self, request: Request) -> Result<(), ClientError> {
         match self.request(request).await? {
             Response::Done => Ok(()),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}
+
+// Questions about everything the daemon keeps rather than one Task.
+impl Client {
+    /// Searches every Task's history. Returns the best matches first, at
+    /// most `limit` of them (the daemon caps it). A query with no
+    /// searchable words matches nothing.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn search(
+        &self,
+        query: impl Into<String>,
+        limit: u32,
+    ) -> Result<Vec<SearchHit>, ClientError> {
+        let request = Request::Search {
+            query: query.into(),
+            limit,
+        };
+        match self.request(request).await? {
+            Response::SearchResults { hits } => Ok(hits),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Asks whether the user's `claude` is installed and logged in, so Tasks
+    /// can run.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses. A
+    /// `claude` that is missing or logged out is an `Ok` answer.
+    pub async fn check_claude(&self) -> Result<ClaudeStatus, ClientError> {
+        match self.request(Request::CheckClaude).await? {
+            Response::Claude { status } => Ok(status),
             _ => Err(ClientError::Unexpected),
         }
     }

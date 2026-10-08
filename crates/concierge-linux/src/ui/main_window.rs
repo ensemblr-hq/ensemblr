@@ -1,0 +1,660 @@
+//! The Main window: its own title bar, the notices, the Task sidebar with
+//! search, and the open Task.
+
+mod projects;
+
+use std::time::Duration;
+
+use concierge_client::{SearchHit, TaskInfo, TaskStatus};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task, WeakEntity,
+    Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::menu::DropdownMenu as _;
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::spinner::Spinner;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, TitleBar, h_flex,
+    v_flex,
+};
+
+use crate::model::projects::sidebar;
+use crate::model::search::snippet;
+use crate::model::status::{Connection, Notice, Remedy, Severity};
+use crate::model::tasks;
+use crate::state::app::AppState;
+use crate::state::task::TaskModel;
+use crate::ui::parts::{brand, brand_mark, heading, muted};
+use crate::ui::task_view::TaskView;
+use projects::{Naming, start_menu};
+
+/// How long typing must pause before the search runs.
+const SEARCH_PAUSE: Duration = Duration::from_millis(200);
+
+/// The most results a search shows.
+const SEARCH_LIMIT: u32 = 50;
+
+/// The sidebar's width.
+const SIDEBAR_WIDTH: f32 = 280.;
+
+/// How far a Task row under a Project is indented, so its title lines up
+/// with the Project's name.
+const NESTED_INDENT: f32 = 32.;
+
+/// What the search box has found.
+enum Search {
+    /// Nothing typed: the sidebar lists the Tasks.
+    Idle,
+    /// The search is running.
+    Running,
+    /// The daemon answered.
+    Found(Vec<SearchHit>),
+    /// The daemon couldn't search.
+    Failed(String),
+}
+
+/// The Main window's root view.
+pub(crate) struct MainWindow {
+    app: Entity<AppState>,
+    task: Option<Entity<TaskView>>,
+    search: Entity<InputState>,
+    results: Search,
+    searching: Option<Task<()>>,
+    /// The box a new Project is being named in.
+    naming: Option<Naming>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl MainWindow {
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search every Task"));
+        let subscriptions = vec![
+            cx.observe_in(&app, window, |this, _, window, cx| {
+                this.open_selected(window, cx);
+            }),
+            cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.search(cx);
+                }
+            }),
+            // The daemon doesn't tell the UI about Projects, so another
+            // client's changes show up when the user comes back to this window.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.app.update(cx, AppState::load_projects);
+                }
+            }),
+            // Light or dark follows the desktop, and changes with it.
+            window.observe_window_appearance(|window, cx| {
+                Theme::sync_system_appearance(Some(window), cx);
+            }),
+        ];
+        Theme::sync_system_appearance(Some(window), cx);
+        let mut this = Self {
+            app,
+            task: None,
+            search,
+            results: Search::Idle,
+            searching: None,
+            naming: None,
+            _subscriptions: subscriptions,
+        };
+        this.open_selected(window, cx);
+        this
+    }
+
+    /// The Task view open in the window, if any.
+    #[cfg(test)]
+    pub(crate) const fn task_view(&self) -> Option<&Entity<TaskView>> {
+        self.task.as_ref()
+    }
+
+    /// Opens the Task the app has selected, unless it is already open.
+    fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let selected = self.app.read(cx).selected();
+        let open = self
+            .task
+            .as_ref()
+            .map(|view| view.read(cx).model().read(cx).id());
+        if selected == open {
+            cx.notify();
+            return;
+        }
+        self.task = selected.map(|id| {
+            let app = self.app.clone();
+            let model = cx.new(|cx| {
+                let mut model = TaskModel::new(id, app, cx);
+                model.follow(cx);
+                model
+            });
+            let view = cx.new(|cx| TaskView::new(model, window, cx));
+            view.update(cx, |view, cx| view.focus_composer(window, cx));
+            view
+        });
+        cx.notify();
+    }
+
+    fn search(&mut self, cx: &mut Context<'_, Self>) {
+        let query = self.search.read(cx).value().trim().to_owned();
+        let app = self.app.read(cx);
+        let (Some(client), false) = (app.client().cloned(), query.is_empty()) else {
+            self.results = Search::Idle;
+            self.searching = None;
+            cx.notify();
+            return;
+        };
+        let io = app.io().clone();
+        self.results = Search::Running;
+        self.searching = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_PAUSE).await;
+            let found = io
+                .run(async move { client.search(query, SEARCH_LIMIT).await })
+                .await;
+            let _gone = this.update(cx, |this, cx| {
+                this.results = match found {
+                    Some(Ok(hits)) => Search::Found(hits),
+                    Some(Err(error)) => Search::Failed(error.to_string()),
+                    None => Search::Idle,
+                };
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn title_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let title = self
+            .task
+            .as_ref()
+            .and_then(|view| view.read(cx).model().read(cx).info().cloned());
+        let project = title
+            .as_ref()
+            .and_then(|task| task.project)
+            .and_then(|id| self.app.read(cx).projects().get(id))
+            .map(|project| project.name.clone());
+        TitleBar::new().child(
+            h_flex()
+                .gap_2()
+                .px_1()
+                .child(brand_mark(px(14.)))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Concierge"),
+                )
+                .children(title.map(|task| {
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .children(project.map(|project| h_flex().gap_2().child("/").child(project)))
+                        .child("/")
+                        .child(tasks::title(&task).to_owned())
+                })),
+        )
+    }
+
+    fn sidebar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let connected = *app.connection() == Connection::Ready;
+        let busy = app.is_busy();
+        v_flex()
+            .w(px(SIDEBAR_WIDTH))
+            .h_full()
+            .flex_none()
+            .bg(cx.theme().sidebar)
+            .border_r_1()
+            .border_color(cx.theme().sidebar_border)
+            .child(
+                v_flex()
+                    .gap_2()
+                    .p_3()
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                Button::new("new-chat")
+                                    .primary()
+                                    .flex_1()
+                                    .icon(IconName::Plus)
+                                    .label("New Chat")
+                                    .disabled(!connected || busy)
+                                    .loading(app.is_creating())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.app.update(cx, AppState::new_chat);
+                                    })),
+                            )
+                            .child(new_menu(cx.entity().downgrade(), &self.app, connected)),
+                    )
+                    .child(
+                        Input::new(&self.search)
+                            .small()
+                            .cleanable(true)
+                            .disabled(!connected)
+                            .prefix(Icon::new(IconName::Search).small()),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .id("sidebar-list")
+                    .flex_1()
+                    .min_h_0()
+                    .px_2()
+                    .pb_3()
+                    .overflow_y_scrollbar()
+                    .child(match &self.results {
+                        Search::Idle => self.sections(cx).into_any_element(),
+                        Search::Running => h_flex()
+                            .justify_center()
+                            .p_6()
+                            .child(Spinner::new().small())
+                            .into_any_element(),
+                        Search::Found(hits) => self.results(hits, cx).into_any_element(),
+                        Search::Failed(error) => div()
+                            .p_2()
+                            .child(muted(error.clone(), cx))
+                            .into_any_element(),
+                    }),
+            )
+            .child(connection_footer(app.connection(), cx))
+    }
+
+    fn sections(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let selected = app.selected();
+        let sidebar = sidebar(app.tasks(), app.projects());
+        let mut next_row = 0;
+        let projects = self.projects_section(&sidebar.projects, selected, &mut next_row, cx);
+        let rows: Vec<AnyElement> = sidebar
+            .standalone
+            .iter()
+            .map(|task| {
+                next_row += 1;
+                Self::task_row(next_row, task, selected == Some(task.id), false, cx)
+            })
+            .collect();
+        v_flex()
+            .gap_4()
+            .child(projects)
+            .child(section(
+                "Tasks",
+                None,
+                if rows.is_empty() {
+                    vec![placeholder(IconName::Inbox, "Your Tasks show up here", cx)]
+                } else {
+                    rows
+                },
+                cx,
+            ))
+            .child(section(
+                "Automations",
+                None,
+                vec![placeholder(IconName::Calendar, "No Automations yet", cx)],
+                cx,
+            ))
+    }
+
+    /// A Task's row; `nested` when it sits under a Project.
+    fn task_row(
+        index: usize,
+        task: &TaskInfo,
+        selected: bool,
+        nested: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let id = task.id;
+        h_flex()
+            .id(("task", index))
+            .h(px(32.))
+            .gap_2()
+            .px_2()
+            .when(nested, |row| row.pl(px(NESTED_INDENT)))
+            .rounded_md()
+            .cursor_pointer()
+            .text_sm()
+            .when(selected, |row| {
+                row.bg(cx.theme().sidebar_accent)
+                    .text_color(cx.theme().sidebar_accent_foreground)
+                    .font_weight(FontWeight::MEDIUM)
+            })
+            .when(!selected, |row| {
+                row.text_color(cx.theme().sidebar_foreground)
+                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.app.update(cx, |app, cx| app.select(Some(id), cx));
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(tasks::title(task).to_owned()),
+            )
+            .children(status_mark(&task.status, cx))
+            .into_any_element()
+    }
+
+    fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let highlight = HighlightStyle {
+            font_weight: Some(FontWeight::SEMIBOLD),
+            color: Some(cx.theme().foreground),
+            background_color: Some(brand().opacity(0.25)),
+            ..HighlightStyle::default()
+        };
+        let rows: Vec<AnyElement> = hits
+            .iter()
+            .enumerate()
+            .map(|(index, hit)| {
+                let title = app
+                    .tasks()
+                    .get(hit.task)
+                    .map_or(tasks::UNTITLED, tasks::title)
+                    .to_owned();
+                let (text, matches) = snippet(&hit.snippet);
+                let task = hit.task;
+                v_flex()
+                    .id(("hit", index))
+                    .gap_1()
+                    .px_2()
+                    .py_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.app.update(cx, |app, cx| app.select(Some(task), cx));
+                    }))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .line_clamp(3)
+                            .child(StyledText::new(text).with_highlights(
+                                matches.into_iter().map(|range| (range, highlight)),
+                            )),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let empty = rows.is_empty();
+        section(
+            "Search results",
+            None,
+            if empty {
+                vec![placeholder(IconName::Search, "Nothing matches", cx)]
+            } else {
+                rows
+            },
+            cx,
+        )
+    }
+
+    fn notices(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let mut notices = app.notices();
+        let failed_request = app.error().map(|error| Notice {
+            severity: Severity::Error,
+            title: error.to_owned(),
+            detail: None,
+            remedy: None,
+        });
+        let dismissable = notices.len();
+        notices.extend(failed_request);
+        v_flex().children(
+            notices
+                .into_iter()
+                .enumerate()
+                .map(|(index, notice)| notice_banner(index, notice, index >= dismissable, cx)),
+        )
+    }
+
+    fn welcome(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let connected = *app.connection() == Connection::Ready;
+        let busy = app.is_busy();
+        v_flex()
+            .size_full()
+            .justify_center()
+            .items_center()
+            .gap_5()
+            .p_8()
+            .child(brand_mark(px(56.)))
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("What should Claude work on?"),
+                    )
+                    .child(muted(
+                        "Start a Chat, work in one of your Folders, or pick up a Task \
+                         from the sidebar.",
+                        cx,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("welcome-new-chat")
+                            .primary()
+                            .large()
+                            .icon(IconName::Plus)
+                            .label("New Chat")
+                            .disabled(!connected || busy)
+                            .loading(app.is_creating())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.app.update(cx, AppState::new_chat);
+                            })),
+                    )
+                    .child(
+                        Button::new("welcome-new-cowork-task")
+                            .outline()
+                            .large()
+                            .icon(IconName::FolderOpen)
+                            .label("New Cowork task")
+                            .disabled(!connected || busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.app.update(cx, AppState::new_cowork_task);
+                            })),
+                    ),
+            )
+    }
+}
+
+impl Render for MainWindow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.title_bar(cx))
+            .child(self.notices(cx))
+            .child(h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
+                div().flex_1().h_full().min_w_0().child(match &self.task {
+                    Some(task) => task.clone().into_any_element(),
+                    None => self.welcome(cx).into_any_element(),
+                }),
+            ))
+    }
+}
+
+/// The menu beside New Chat: New Cowork task and New Project.
+fn new_menu(
+    view: WeakEntity<MainWindow>,
+    app: &Entity<AppState>,
+    connected: bool,
+) -> impl IntoElement {
+    let app = app.clone();
+    Button::new("new-menu")
+        .icon(IconName::ChevronDown)
+        .outline()
+        .tooltip("More ways to start")
+        .disabled(!connected)
+        .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
+}
+
+/// A group of sidebar rows under a heading, with an optional `action` at
+/// the heading's end.
+fn section(
+    title: &'static str,
+    action: Option<AnyElement>,
+    rows: Vec<AnyElement>,
+    cx: &App,
+) -> impl IntoElement {
+    v_flex()
+        .gap_0p5()
+        .child(
+            h_flex()
+                .h(px(26.))
+                .pl_2()
+                .pr_1()
+                .pt_1()
+                .justify_between()
+                .child(heading(title, cx))
+                .children(action),
+        )
+        .children(rows)
+}
+
+fn placeholder(icon: IconName, text: &'static str, cx: &App) -> AnyElement {
+    h_flex()
+        .h(px(32.))
+        .gap_2()
+        .px_2()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground.opacity(0.8))
+        .child(Icon::new(icon).small())
+        .child(text)
+        .into_any_element()
+}
+
+/// What the sidebar shows next to a Task that needs attention.
+fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
+    let dot = |color| {
+        div()
+            .size(px(7.))
+            .rounded_full()
+            .bg(color)
+            .into_any_element()
+    };
+    match status {
+        TaskStatus::Idle => None,
+        TaskStatus::Working => Some(Spinner::new().xsmall().into_any_element()),
+        TaskStatus::AwaitingApproval => Some(dot(brand())),
+        TaskStatus::Failed { .. } => Some(dot(cx.theme().danger)),
+    }
+}
+
+/// The line at the foot of the sidebar that says whether the daemon is
+/// there.
+fn connection_footer(connection: &Connection, cx: &App) -> impl IntoElement {
+    let (color, text) = match connection {
+        Connection::Ready => (cx.theme().success, "Connected to the daemon"),
+        Connection::Connecting => (cx.theme().muted_foreground, "Connecting…"),
+        Connection::Reconnecting => (cx.theme().warning, "Reconnecting…"),
+        Connection::Unreachable { .. } => (cx.theme().danger, "The daemon isn't running"),
+        Connection::Unanswered { .. } => (cx.theme().warning, "The daemon isn't answering"),
+        Connection::Incompatible { .. } | Connection::Failed { .. } => {
+            (cx.theme().danger, "Can't talk to the daemon")
+        }
+    };
+    h_flex()
+        .gap_2()
+        .px_4()
+        .py_2()
+        .border_t_1()
+        .border_color(cx.theme().sidebar_border)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(div().size(px(6.)).rounded_full().bg(color))
+        .child(text)
+}
+
+fn notice_banner(
+    index: usize,
+    notice: Notice,
+    dismissable: bool,
+    cx: &Context<'_, MainWindow>,
+) -> impl IntoElement {
+    let (color, icon) = match notice.severity {
+        Severity::Info => (cx.theme().muted_foreground, IconName::Info),
+        Severity::Warning => (cx.theme().warning, IconName::TriangleAlert),
+        Severity::Error => (cx.theme().danger, IconName::CircleAlert),
+    };
+    h_flex()
+        .id(("notice", index))
+        .gap_3()
+        .px_4()
+        .py_2p5()
+        .bg(color.opacity(0.12))
+        .border_b_1()
+        .border_color(color.opacity(0.3))
+        .child(Icon::new(icon).text_color(color))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(notice.title),
+                )
+                .children(notice.detail.map(|detail| {
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(detail)
+                })),
+        )
+        .children(notice.remedy.map(|remedy| {
+            let label = match remedy {
+                Remedy::Reconnect => "Try again",
+                Remedy::CheckClaude => "Check again",
+            };
+            Button::new(SharedString::from(format!("remedy-{index}")))
+                .small()
+                .outline()
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.app.update(cx, |app, cx| match remedy {
+                        Remedy::Reconnect => app.connect(cx),
+                        Remedy::CheckClaude => app.check_claude(cx),
+                    });
+                }))
+        }))
+        .when(dismissable, |banner| {
+            banner.child(
+                Button::new(SharedString::from(format!("dismiss-{index}")))
+                    .small()
+                    .ghost()
+                    .icon(IconName::Close)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.app.update(cx, AppState::dismiss_error);
+                    })),
+            )
+        })
+}
