@@ -2,25 +2,36 @@
 //!
 //! An Automation is a saved Task definition with a Trigger. Starting one
 //! of its Runs is [`Registry::start_run`]; what fires the Triggers is the
-//! trigger engine's job, and it calls that. Everything else here answers
-//! clients: the list, the editor and the Run history.
+//! trigger engine's job (`engine`, ADR 0021), and it calls that. Everything
+//! else here answers clients: the list, the editor and the Run history.
+//! Each save tells the engine, and waits until it has taken the change in.
 //!
 //! A Run is a Task. Its actor knows it is one and records the Run's
 //! outcome when the Task's first turn ends; [`recover_runs`] closes the
 //! Runs a daemon that stopped left open.
 
+mod clock;
+mod engine;
+mod power;
 mod recovery;
 mod runs;
+mod schedule;
 mod spec;
 mod start;
 mod state;
+mod watch;
+mod webhook;
 
 use concierge_core::{Automation, AutomationId, Trigger};
 use concierge_protocol::{AutomationInfo, AutomationSpec, Failure, FailureKind, RunInfo};
 use concierge_store::{AutomationEvent, MAX_PAGE, Reader, StoreError};
 use uuid::Uuid;
 
+pub use clock::{Clock, PowerEvent, SystemClock};
+pub(crate) use engine::spawn as spawn_engine;
 pub(crate) use recovery::recover_runs;
+pub(crate) use state::TriggerBoard;
+pub(crate) use webhook::WebhookListener;
 
 use self::spec::{invalid, new_secret};
 use crate::registry::{Registry, internal};
@@ -104,6 +115,7 @@ impl Registry {
             .append(vec![AutomationEvent::Deleted { automation }.into()])
             .await
             .map_err(|error| internal(&error))?;
+        self.shared.triggers.reload().await;
         tracing::info!(%automation, "deleted an Automation");
         Ok(())
     }
@@ -166,12 +178,24 @@ impl Registry {
         self.run_from_terminal(automation).await
     }
 
+    /// Saves `automation` and tells the trigger engine. A schedule starts
+    /// counting from the save: the matches before it don't fire.
     async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
+        let meta = match automation.trigger() {
+            Trigger::Schedule(_) => {
+                vec![engine::checkpoint(automation.id(), self.shared.clock.now())]
+            }
+            _ => Vec::new(),
+        };
         self.shared
             .store
-            .append(vec![AutomationEvent::Saved(automation.clone()).into()])
+            .append_with_meta(
+                vec![AutomationEvent::Saved(automation.clone()).into()],
+                meta,
+            )
             .await
             .map_err(|error| internal(&error))?;
+        self.shared.triggers.reload().await;
         Ok(())
     }
 

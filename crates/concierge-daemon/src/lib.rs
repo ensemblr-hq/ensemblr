@@ -21,6 +21,13 @@
 //!   a Task like any other. The Run's outcome is recorded when its Task's
 //!   first turn ends, and the Runs a stopped daemon left open are marked
 //!   interrupted when the next one starts.
+//! - One trigger engine fires every Trigger (ADR 0021): schedules against
+//!   the wall clock, watched Folders through inotify, the local webhook on
+//!   127.0.0.1, and login or wake through logind. A schedule fires once for
+//!   whatever it missed while the daemon was stopped or the machine slept;
+//!   its checkpoint is written with the Run. A Trigger that fires while the
+//!   previous Run still works starts nothing. [`Triggers`] swaps the clock,
+//!   the login and the power events for tests.
 //!
 //! - A Task can belong to a Project. It then runs `claude` in the
 //!   Project's directory, whose `CLAUDE.md` is the Instructions and whose
@@ -52,7 +59,8 @@ mod socket;
 mod store;
 mod task;
 
-pub use config::Config;
+pub use automation::{Clock, PowerEvent, SystemClock};
+pub use config::{Config, LoginSource, PowerSource, Triggers};
 pub use daemon::{Daemon, StartError};
 pub use notify::{DesktopNotifier, Notice, Notifier, SilentNotifier};
 pub use socket::SocketError;

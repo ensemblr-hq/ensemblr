@@ -32,6 +32,14 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 croner = "4.0.1"
 # The operating system's randomness, for webhook secrets.
 getrandom = "0.4.3"
+# Reads the request head of a call to an Automation's local webhook (ADR 0021).
+httparse = "1.10.1"
+# Watches the Folder of an Automation with a watched-Folder Trigger: inotify on
+# Linux. Default features, so macOS gets FSEvents; GPUI Component turns them on
+# anyway.
+notify = "8.2.0"
+# Compares a webhook's bearer secret in constant time.
+subtle = "2.6.1"
 # The Linux UI (ADR 0005, 0015). GPUI Kit pins the GPUI snapshot it was built
 # against exactly; it goes by `gpui` so GPUI's macros resolve through it. Bump
 # both together, on purpose, never with a plain `cargo update`.

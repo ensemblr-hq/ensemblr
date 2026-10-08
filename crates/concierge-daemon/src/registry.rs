@@ -18,6 +18,7 @@ use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+use crate::automation::{Clock, TriggerBoard};
 use crate::connection::{ConnectionId, Subscriber};
 use crate::folder;
 use crate::layout::Layout;
@@ -37,6 +38,10 @@ pub(crate) struct Shared {
     /// The port of the local webhook server, which Automations' webhook
     /// URLs point at.
     pub(crate) webhook_port: u16,
+    /// The wall clock the trigger engine checks schedules against.
+    pub(crate) clock: Arc<dyn Clock>,
+    /// What the trigger engine knows about every Trigger.
+    pub(crate) triggers: TriggerBoard,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -53,6 +58,7 @@ impl Shared {
         notifier: Arc<dyn Notifier>,
         sandboxing: Sandboxing,
         webhook_port: u16,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             store,
@@ -61,6 +67,8 @@ impl Shared {
             notifier,
             sandboxing,
             webhook_port,
+            clock,
+            triggers: TriggerBoard::default(),
             list: Mutex::default(),
             statuses: Mutex::default(),
             stopping: AtomicBool::new(false),

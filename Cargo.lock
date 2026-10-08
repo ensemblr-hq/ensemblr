@@ -1115,9 +1115,13 @@ dependencies = [
  "concierge-sandbox",
  "concierge-store",
  "croner",
+ "futures-util",
  "getrandom 0.4.3",
+ "httparse",
+ "notify",
  "rustix",
  "serde_json",
+ "subtle",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1125,6 +1129,7 @@ dependencies = [
  "tracing-journald",
  "tracing-subscriber",
  "uuid",
+ "zbus",
 ]
 
 [[package]]

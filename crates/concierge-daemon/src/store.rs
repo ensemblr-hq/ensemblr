@@ -112,13 +112,6 @@ impl StoreHandle {
 
     /// The value last set for the meta key `key`, in order with the
     /// appends before it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the trigger engine reads its checkpoints with it; remove this when it does"
-        )
-    )]
     pub(crate) async fn meta(&self, key: &str) -> Result<Option<String>, StoreFailure> {
         let (answer, value) = oneshot::channel();
         self.appends

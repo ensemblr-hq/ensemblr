@@ -3,6 +3,10 @@
 //! starts a `claude` below Full access, so the sandbox is a stand-in that
 //! never runs.
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
 mod support;
 
 use concierge_client::{

@@ -5,6 +5,10 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
 mod support;
 
 use std::time::Duration;

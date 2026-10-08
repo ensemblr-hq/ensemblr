@@ -3,10 +3,13 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use concierge_claude::Cli;
 use concierge_sandbox::{Sandbox, Unavailable};
+use tokio::sync::broadcast;
 
+use crate::automation::{Clock, PowerEvent, SystemClock};
 use crate::notify::{Notifier, SilentNotifier};
 
 /// Where the daemon keeps its socket, history, Project directories and
@@ -37,12 +40,71 @@ pub struct Config {
     /// sandbox is prepared. `None` means the defaults.
     pub sandbox_settings: Option<PathBuf>,
     /// The localhost port of the webhook server, which the URL of every
-    /// Automation with a webhook Trigger points at.
+    /// Automation with a webhook Trigger points at. 0 picks a free port,
+    /// which [`Daemon::webhook_address`](crate::Daemon::webhook_address)
+    /// then tells.
     pub webhook_port: u16,
+    /// Where the trigger engine reads the time, the login and power events
+    /// from.
+    pub triggers: Triggers,
 }
 
 /// The port the webhook server listens on unless told otherwise.
 const DEFAULT_WEBHOOK_PORT: u16 = 47831;
+
+/// How often the trigger engine checks schedules unless told otherwise.
+const DEFAULT_TICK: Duration = Duration::from_secs(30);
+
+/// What the trigger engine reads the world from. [`Triggers::default`] is
+/// the real machine; tests swap parts out.
+#[derive(Debug, Clone)]
+pub struct Triggers {
+    /// The wall clock schedules are checked against.
+    pub clock: Arc<dyn Clock>,
+    /// Which login this daemon runs in.
+    pub login: LoginSource,
+    /// Where suspend and wake come from.
+    pub power: PowerSource,
+    /// Whether the webhook server listens, on 127.0.0.1 and
+    /// [`Config::webhook_port`].
+    pub webhook: bool,
+    /// How often schedules are checked against the clock. It is also how
+    /// late a schedule can notice a wake the engine wasn't told about.
+    pub tick: Duration,
+}
+
+impl Default for Triggers {
+    fn default() -> Self {
+        Self {
+            clock: Arc::new(SystemClock),
+            login: LoginSource::Detect,
+            power: PowerSource::Detect,
+            webhook: true,
+            tick: DEFAULT_TICK,
+        }
+    }
+}
+
+/// Which login this daemon runs in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginSource {
+    /// Ask the system: the boot id and logind's user session.
+    Detect,
+    /// This token. A daemon started with a token other than the last one
+    /// counts as a new login.
+    Fixed(String),
+}
+
+/// Where suspend and wake come from.
+#[derive(Debug, Clone)]
+pub enum PowerSource {
+    /// logind's `PrepareForSleep` on the system bus.
+    Detect,
+    /// Whatever is sent on this channel.
+    Events(broadcast::Sender<PowerEvent>),
+    /// Nowhere: the machine never seems to wake.
+    Ignored,
+}
 
 impl Config {
     /// A configuration that raises no notifications and has no sandbox;
@@ -66,7 +128,14 @@ impl Config {
             }),
             sandbox_settings: None,
             webhook_port: DEFAULT_WEBHOOK_PORT,
+            triggers: Triggers::default(),
         }
+    }
+
+    /// This configuration with the trigger engine reading `triggers`.
+    #[must_use]
+    pub fn with_triggers(self, triggers: Triggers) -> Self {
+        Self { triggers, ..self }
     }
 
     /// This configuration with `notifier` raising its notifications.
@@ -110,6 +179,7 @@ impl fmt::Debug for Config {
             .field("sandbox", &self.sandbox)
             .field("sandbox_settings", &self.sandbox_settings)
             .field("webhook_port", &self.webhook_port)
+            .field("triggers", &self.triggers)
             .finish_non_exhaustive()
     }
 }

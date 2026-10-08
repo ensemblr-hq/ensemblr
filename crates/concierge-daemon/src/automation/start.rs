@@ -264,6 +264,7 @@ mod tests {
             Arc::new(SilentNotifier),
             sandboxing,
             47831,
+            Arc::new(crate::automation::SystemClock),
         );
         Fixture {
             _directory: directory,

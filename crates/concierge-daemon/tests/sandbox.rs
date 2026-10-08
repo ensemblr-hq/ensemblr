@@ -7,6 +7,10 @@
 //! tests run the real one.
 #![cfg(target_os = "linux")]
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
 mod support;
 
 use std::fs;

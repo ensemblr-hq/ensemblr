@@ -1,10 +1,24 @@
 //! Whether an Automation's Trigger is armed, and when a schedule fires next.
+//!
+//! The trigger engine publishes what it knows on the [`TriggerBoard`]; the
+//! list and the editor read it from there. An Automation the engine hasn't
+//! seen yet gets [`trigger_state`], what is known without it.
 
-use std::str::FromStr;
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
-use chrono::Local;
-use concierge_core::Trigger;
-use croner::Cron;
+use chrono::{Local, Utc};
+use concierge_core::{AutomationId, Trigger};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::timeout;
+
+use super::clock::to_millis;
+use super::schedule::{next_after, parse_cron};
+
+/// How long saving an Automation waits for the trigger engine to take the
+/// change in. Past it the save still succeeds; the engine catches up.
+const RELOAD_PATIENCE: Duration = Duration::from_secs(5);
 
 /// What the daemon knows about an Automation's Trigger right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,30 +31,69 @@ pub(crate) struct TriggerState {
     pub(crate) next_run: Option<u64>,
 }
 
-/// Reads `expression` as a five-field cron expression, such as
-/// `0 9 * * MON`.
-pub(crate) fn parse_cron(expression: &str) -> Result<Cron, String> {
-    Cron::from_str(expression.trim()).map_err(|error| error.to_string())
+/// What the trigger engine is asked to do.
+#[derive(Debug)]
+pub(super) enum Command {
+    /// Read every Automation again, then answer.
+    Reload(oneshot::Sender<()>),
 }
 
-/// The state of `trigger`.
-///
-/// Until the trigger engine runs, only the terminal command is armed: it
-/// needs nothing watching. A schedule's next run is the next time its
-/// expression matches in local time, whether or not anything fires it.
+/// The trigger engine's live view of every Automation, and the way to tell
+/// it that one changed.
+#[derive(Debug, Default)]
+pub(crate) struct TriggerBoard {
+    states: Mutex<HashMap<AutomationId, TriggerState>>,
+    engine: OnceLock<mpsc::UnboundedSender<Command>>,
+}
+
+impl TriggerBoard {
+    /// The engine's state of `automation`, or `None` if it hasn't seen it.
+    pub(crate) fn state(&self, automation: AutomationId) -> Option<TriggerState> {
+        lock(&self.states).get(&automation).cloned()
+    }
+
+    /// Replaces every state with `states`.
+    pub(super) fn publish(&self, states: HashMap<AutomationId, TriggerState>) {
+        *lock(&self.states) = states;
+    }
+
+    /// Connects the board to the engine that takes its commands.
+    pub(super) fn connect(&self, engine: mpsc::UnboundedSender<Command>) {
+        if self.engine.set(engine).is_err() {
+            tracing::error!("a second trigger engine tried to connect");
+        }
+    }
+
+    /// Tells the engine the Automations changed and waits until it has read
+    /// them, so what the save answers is already armed. Without an engine
+    /// it does nothing.
+    pub(crate) async fn reload(&self) {
+        let Some(engine) = self.engine.get() else {
+            return;
+        };
+        let (answer, answered) = oneshot::channel();
+        if engine.send(Command::Reload(answer)).is_err() {
+            // The engine has stopped with the daemon.
+            return;
+        }
+        if timeout(RELOAD_PATIENCE, answered).await.is_err() {
+            tracing::warn!("the trigger engine didn't take a change in time");
+        }
+    }
+}
+
+/// The state of `trigger` without the trigger engine: only the terminal
+/// command is armed, since it needs nothing watching. A schedule's next run
+/// is the next time its expression matches in local time.
 pub(crate) fn trigger_state(trigger: &Trigger) -> TriggerState {
     match trigger {
         Trigger::Schedule(schedule) => match parse_cron(schedule.cron()) {
             Ok(cron) => TriggerState {
                 armed: false,
                 problem: None,
-                next_run: next_run(&cron),
+                next_run: next_after(&cron, Utc::now(), &Local).map(to_millis),
             },
-            Err(error) => TriggerState {
-                armed: false,
-                problem: Some(format!("The schedule isn't a cron expression: {error}.")),
-                next_run: None,
-            },
+            Err(error) => unreadable_schedule(&error),
         },
         Trigger::TerminalCommand => TriggerState {
             armed: true,
@@ -57,9 +110,17 @@ pub(crate) fn trigger_state(trigger: &Trigger) -> TriggerState {
     }
 }
 
-fn next_run(cron: &Cron) -> Option<u64> {
-    let next = cron.find_next_occurrence(&Local::now(), false).ok()?;
-    u64::try_from(next.timestamp_millis()).ok()
+/// The state of a schedule whose cron expression can't be read.
+pub(super) fn unreadable_schedule(error: &str) -> TriggerState {
+    TriggerState {
+        armed: false,
+        problem: Some(format!("The schedule isn't a cron expression: {error}.")),
+        next_run: None,
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -67,19 +128,6 @@ mod tests {
     use concierge_core::{Folder, Schedule, WebhookSecret};
 
     use super::*;
-
-    #[test]
-    fn a_five_field_cron_expression_with_a_day_name_parses() {
-        assert!(parse_cron("0 9 * * MON").is_ok());
-        assert!(parse_cron("*/15 * * * *").is_ok());
-    }
-
-    #[test]
-    fn something_that_is_not_a_cron_expression_is_refused() {
-        for expression in ["", "every day", "61 * * * *", "0 9 * *"] {
-            assert!(parse_cron(expression).is_err(), "{expression:?}");
-        }
-    }
 
     #[test]
     fn a_schedule_knows_when_it_fires_next() {
@@ -112,5 +160,26 @@ mod tests {
 
         assert!(trigger_state(&Trigger::TerminalCommand).armed);
         assert!(others.iter().all(|trigger| !trigger_state(trigger).armed));
+    }
+
+    #[test]
+    fn the_board_answers_what_the_engine_published() {
+        let board = TriggerBoard::default();
+        let id = AutomationId::from_uuid(uuid::Uuid::now_v7());
+        let armed = TriggerState {
+            armed: true,
+            problem: None,
+            next_run: Some(5),
+        };
+
+        assert_eq!(board.state(id), None);
+        board.publish(HashMap::from([(id, armed.clone())]));
+
+        assert_eq!(board.state(id), Some(armed));
+    }
+
+    #[tokio::test]
+    async fn reloading_without_an_engine_returns_at_once() {
+        TriggerBoard::default().reload().await;
     }
 }

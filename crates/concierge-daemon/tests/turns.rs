@@ -2,6 +2,10 @@
 //! runs, and an interrupt Claude never answers, driven through
 //! `concierge-client` with the fake `claude` from phase 2.
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
 mod support;
 
 use std::time::Duration;

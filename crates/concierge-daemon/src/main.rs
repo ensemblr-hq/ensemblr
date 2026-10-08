@@ -11,8 +11,9 @@
 //! settings from `$XDG_CONFIG_HOME/concierge/sandbox.json`. Without a
 //! working sandbox only Full access runs, and the log says what to change.
 //!
-//! The URLs of Automations' webhooks point at `127.0.0.1:47831`, or at the
-//! port in `CONCIERGE_WEBHOOK_PORT`.
+//! Automations' webhooks are served on `127.0.0.1:47831`, or on the port in
+//! `CONCIERGE_WEBHOOK_PORT`; a port that is taken turns webhooks off and the
+//! daemon runs on. Login and wake come from logind on the system bus.
 //!
 //! It logs to the journal when systemd started it, and to stderr otherwise.
 //! `CONCIERGE_LOG` picks what gets logged, in `tracing`'s target syntax:
@@ -21,7 +22,7 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::DirBuilder;
-use std::io;
+use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -62,6 +63,9 @@ enum MainError {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if env::args_os().nth(1).is_some_and(|argument| argument == "--version") {
+        return print_version();
+    }
     init_logging();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -115,6 +119,19 @@ async fn run() -> Result<(), MainError> {
     }
     daemon.shutdown().await;
     Ok(())
+}
+
+/// `concierge-daemon --version`, the one argument it takes. Packaging runs
+/// it to check that the binary starts.
+fn print_version() -> ExitCode {
+    let version = concat!("concierge-daemon ", env!("CARGO_PKG_VERSION"));
+    match writeln!(io::stdout().lock(), "{version}") {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("couldn't print the version: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Logs the version of the user's `claude`, or why it couldn't be read.

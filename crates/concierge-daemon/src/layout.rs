@@ -52,6 +52,18 @@ impl Layout {
         self.data.join(DATABASE)
     }
 
+    /// Whether the daemon itself writes `path`: the history database and
+    /// its journals, a Project's directory or a Task's Scratch.
+    pub(crate) fn is_own(&self, path: &Path) -> bool {
+        path.starts_with(self.data.join(PROJECTS))
+            || path.starts_with(self.data.join(SCRATCH))
+            || (path.parent() == Some(self.data.as_path())
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(DATABASE)))
+    }
+
     /// The user's home directory: where a Task outside any Project runs at
     /// Home and Full access.
     pub(crate) fn home(&self) -> &Path {

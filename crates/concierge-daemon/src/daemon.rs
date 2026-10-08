@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{self, ErrorKind};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -14,6 +15,7 @@ use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
+use crate::automation::{self, WebhookListener};
 use crate::config::Config;
 use crate::connection::{self, ConnectionId};
 use crate::layout::Layout;
@@ -59,6 +61,9 @@ pub struct Daemon {
     registry: Arc<Registry>,
     shutdown: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
+    /// The trigger engine, which starts Runs when Triggers fire.
+    triggers: JoinHandle<()>,
+    webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
 }
 
@@ -98,16 +103,30 @@ impl Daemon {
             settings: config.sandbox_settings,
             socket_directory,
         };
+        let webhook = if config.triggers.webhook {
+            WebhookListener::bind(config.webhook_port)
+        } else {
+            WebhookListener::Off
+        };
+        let webhook_address = webhook.address();
         let shared = Shared::new(
             store,
             config.cli.map(CliBackend::new),
             layout,
             config.notifier,
             sandboxing,
-            config.webhook_port,
+            // The port actually bound, when 0 asked for any.
+            webhook_address.map_or(config.webhook_port, |address| address.port()),
+            Arc::clone(&config.triggers.clock),
         );
         let registry = Arc::new(Registry::new(shared));
         let (shutdown, stopping) = watch::channel(false);
+        let triggers = automation::spawn_engine(
+            Arc::clone(&registry),
+            config.triggers,
+            webhook,
+            stopping.clone(),
+        );
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
@@ -115,6 +134,8 @@ impl Daemon {
             registry,
             shutdown,
             acceptor,
+            triggers,
+            webhook: webhook_address,
             store: store_thread,
         })
     }
@@ -125,15 +146,25 @@ impl Daemon {
         &self.socket
     }
 
-    /// Stops serving clients, stops every Task's `claude`, finishes writing
-    /// history and removes the socket.
+    /// Where the webhook server listens, or `None` when it doesn't.
+    #[must_use]
+    pub const fn webhook_address(&self) -> Option<SocketAddr> {
+        self.webhook
+    }
+
+    /// Stops serving clients and firing Triggers, stops every Task's
+    /// `claude`, finishes writing history and removes the socket.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
         self.registry.begin_stop();
-        // Nobody receiving means the acceptor already ended.
+        // Nobody receiving means the acceptor and the engine already ended.
         let _ended = self.shutdown.send(true);
         if let Err(error) = self.acceptor.await {
             tracing::warn!(%error, "the connection acceptor failed");
+        }
+        // Before the Tasks stop, so no Run starts after them.
+        if let Err(error) = self.triggers.await {
+            tracing::warn!(%error, "the trigger engine failed");
         }
         self.registry.stop().await;
         // The actors and connections held the last handles on the store, so

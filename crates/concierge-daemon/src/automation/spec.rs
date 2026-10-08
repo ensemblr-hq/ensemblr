@@ -11,7 +11,8 @@ use concierge_protocol::{
     AutomationInfo, AutomationSpec, Failure, FailureKind, TriggerSpec, WebhookInfo,
 };
 
-use super::state::{parse_cron, trigger_state};
+use super::schedule::parse_cron;
+use super::state::trigger_state;
 use crate::folder;
 use crate::registry::Registry;
 use crate::task::record::folder_paths;
@@ -79,7 +80,11 @@ impl Registry {
         automation: &Automation,
         last_run: Option<u64>,
     ) -> AutomationInfo {
-        let state = trigger_state(automation.trigger());
+        let state = self
+            .shared
+            .triggers
+            .state(automation.id())
+            .unwrap_or_else(|| trigger_state(automation.trigger()));
         AutomationInfo {
             id: automation.id(),
             spec: spec_of(automation),
