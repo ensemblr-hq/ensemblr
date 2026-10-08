@@ -72,7 +72,12 @@ impl AutomationView {
                 .default_value(draft.schedule.clone())
         });
         let subscriptions = vec![
-            cx.observe(&model, |_, _, cx| cx.notify()),
+            // The form follows the draft, so what the daemon changed, or an
+            // edit refused while saving, shows as it is.
+            cx.observe_in(&model, window, |this, _, window, cx| {
+                this.show_draft(window, cx);
+                cx.notify();
+            }),
             // The daemon's answers, such as the next Run, change what shows.
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.subscribe_in(&name, window, |this, input, event: &InputEvent, _, cx| {
@@ -109,6 +114,30 @@ impl AutomationView {
             schedule,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Puts the draft's text into the boxes that differ from it.
+    fn show_draft(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let draft = self.model.read(cx).draft().clone();
+        for (input, value) in [(&self.name, draft.name), (&self.schedule, draft.schedule)] {
+            if input.read(cx).value() != value.as_str() {
+                input.update(cx, |input, cx| input.set_value(value, window, cx));
+            }
+        }
+        if self.prompt.read(cx).value() != draft.prompt.as_str() {
+            self.prompt
+                .update(cx, |input, cx| input.set_value(draft.prompt, window, cx));
+        }
+    }
+
+    /// What the name, prompt and schedule boxes hold.
+    #[cfg(test)]
+    fn texts(&self, cx: &App) -> (String, String, String) {
+        (
+            self.name.read(cx).value().to_string(),
+            self.prompt.read(cx).value().to_string(),
+            self.schedule.read(cx).value().to_string(),
+        )
     }
 
     /// The editor this view shows.
@@ -421,9 +450,8 @@ impl AutomationView {
                             .disabled(true),
                     )
                 });
-                menu.separator().item(PopupMenuItem::label(
-                    "The daemon can't switch Grants on yet.",
-                ))
+                menu.separator()
+                    .item(PopupMenuItem::label("Grants can't be changed here yet."))
             })
     }
 
@@ -477,6 +505,7 @@ impl AutomationView {
 
 impl Render for AutomationView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let editable = self.model.read(cx).is_editable();
         let draft = self.model.read(cx).draft().clone();
         let form = v_flex()
             .w_full()
@@ -488,13 +517,16 @@ impl Render for AutomationView {
             .child(field(
                 "Name",
                 None,
-                Input::new(&self.name).into_any_element(),
+                Input::new(&self.name)
+                    .disabled(!editable)
+                    .into_any_element(),
                 cx,
             ))
             .child(field(
                 "Prompt",
                 Some("What Claude is asked on every Run."),
                 Textarea::new(&self.prompt)
+                    .disabled(!editable)
                     .h(px(PROMPT_HEIGHT))
                     .into_any_element(),
                 cx,
@@ -629,4 +661,91 @@ fn chip(
                 })
         }))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{AutomationInfo, AutomationSpec, TriggerSpec};
+    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId};
+    use gpui::{AppContext as _, Entity, TestAppContext};
+
+    use super::AutomationView;
+    use crate::runtime::{self, Io};
+    use crate::state::app::AppState;
+    use crate::state::automation::AutomationModel;
+
+    fn automation_id() -> AutomationId {
+        "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
+    }
+
+    fn receipts(name: &str, prompt: &str) -> AutomationInfo {
+        AutomationInfo {
+            id: automation_id(),
+            spec: AutomationSpec {
+                name: name.to_owned(),
+                prompt: prompt.to_owned(),
+                project: None,
+                folders: Vec::new(),
+                access: AccessLevel::FolderAccess,
+                grants: Vec::new(),
+                approval_mode: ApprovalMode::Auto,
+                trigger: TriggerSpec::Schedule {
+                    cron: "0 9 * * MON".to_owned(),
+                },
+            },
+            home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
+                .parse::<MachineId>()
+                .unwrap(),
+            armed: true,
+            problem: None,
+            next_run: None,
+            last_run: None,
+            webhook: None,
+        }
+    }
+
+    #[gpui::test]
+    fn the_form_shows_the_draft_whoever_changed_it(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        cx.update(gpui_component::init);
+        let app = cx.new(|_| AppState::new(io));
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![receipts("Receipts", "Sort them")], cx);
+        });
+        let mut shown: Option<(Entity<AutomationView>, Entity<AutomationModel>)> = None;
+        let (_root, cx) = cx.add_window_view(|window, cx| {
+            let model = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+            let view = cx.new(|cx| AutomationView::new(model.clone(), app.clone(), window, cx));
+            shown = Some((view.clone(), model));
+            gpui::base::Root::new(view, window, cx)
+        });
+        let (view, model) = shown.unwrap();
+        let texts = |cx: &gpui::VisualTestContext| view.read_with(cx, AutomationView::texts);
+        assert_eq!(
+            texts(cx),
+            ("Receipts".into(), "Sort them".into(), "0 9 * * MON".into())
+        );
+
+        // A change from another client reaches a form with nothing typed.
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![receipts("Receipts 2026", "Sort them by month")], cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            texts(cx),
+            (
+                "Receipts 2026".into(),
+                "Sort them by month".into(),
+                "0 9 * * MON".into()
+            )
+        );
+
+        // A draft changed by anything but typing shows in the boxes too.
+        model.update(cx, |model, cx| {
+            model.edit(|draft| draft.schedule = "*/5 * * * *".to_owned(), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(texts(cx).2, "*/5 * * * *");
+    }
 }

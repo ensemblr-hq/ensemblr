@@ -93,6 +93,16 @@ pub(crate) enum Hotkey {
     Off,
 }
 
+/// Whether the user can get back to Concierge once its last window is
+/// closed: a tray icon, a keyboard shortcut or a second launch reaches it. A
+/// way that is still being set up counts, so a window closed in the first
+/// moments doesn't end the app; the way failing is reported when it does.
+pub(crate) const fn can_return(tray: &Tray, hotkey: &Hotkey, single_instance: bool) -> bool {
+    single_instance
+        || !matches!(tray, Tray::Unavailable { .. })
+        || matches!(hotkey, Hotkey::Starting | Hotkey::Bound)
+}
+
 /// How much a notice matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Severity {
@@ -149,6 +159,7 @@ pub(crate) fn notices(
     connection: &Connection,
     claude: Option<&ClaudeStatus>,
     tray: &Tray,
+    can_return: bool,
 ) -> Vec<Notice> {
     let mut notices = Vec::new();
     notices.extend(connection_notice(connection));
@@ -157,13 +168,18 @@ pub(crate) fn notices(
         notices.extend(claude.and_then(claude_notice));
     }
     if let Tray::Unavailable { reason } = tray {
+        let consequence = if can_return {
+            "Closing this window leaves Concierge running. Start Concierge again to open \
+             this window, and quit it with Ctrl+Q. On GNOME, install and turn on the \
+             AppIndicator extension to get a tray icon."
+        } else {
+            "Closing this window quits Concierge. On GNOME, install and turn on the \
+             AppIndicator extension, then start Concierge again."
+        };
         notices.push(Notice::new(
             Severity::Warning,
             "Concierge couldn't add its tray icon.",
-            Some(format!(
-                "Closing this window quits Concierge. On GNOME, install and turn on the \
-                 AppIndicator extension, then start Concierge again. ({reason})"
-            )),
+            Some(format!("{consequence} ({reason})")),
             None,
         ));
     }
@@ -281,7 +297,7 @@ mod tests {
 
     use concierge_client::{ClaudeStatus, ClientError, SocketPathError};
 
-    use super::{Connection, Hotkey, Remedy, Severity, Tray, hotkey_notice, notices};
+    use super::{Connection, Hotkey, Remedy, Severity, Tray, can_return, hotkey_notice, notices};
 
     fn unreachable() -> ClientError {
         ClientError::Unreachable {
@@ -304,7 +320,7 @@ mod tests {
         let connection = Connection::failed(&ClientError::Handshake("timed out".to_owned()));
 
         assert!(connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown);
+        let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(
             shown[0].title,
             "The Concierge daemon didn't answer properly."
@@ -316,7 +332,7 @@ mod tests {
         let connection = Connection::failed(&unreachable());
 
         assert!(connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown);
+        let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].severity, Severity::Error);
         assert_eq!(shown[0].remedy, Some(Remedy::Reconnect));
@@ -333,7 +349,7 @@ mod tests {
         });
 
         assert!(!connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown);
+        let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(
             shown[0].detail.as_deref(),
             Some("Update whichever is older.")
@@ -344,12 +360,17 @@ mod tests {
     fn a_claude_that_isnt_logged_in_says_so_once_the_daemon_answers() {
         let logged_out = ClaudeStatus::LoggedOut;
 
-        let ready = notices(&Connection::Ready, Some(&logged_out), &Tray::Shown);
+        let ready = notices(&Connection::Ready, Some(&logged_out), &Tray::Shown, true);
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].title, "Claude Code isn't logged in.");
         assert_eq!(ready[0].remedy, Some(Remedy::CheckClaude));
 
-        let connecting = notices(&Connection::Connecting, Some(&logged_out), &Tray::Shown);
+        let connecting = notices(
+            &Connection::Connecting,
+            Some(&logged_out),
+            &Tray::Shown,
+            true,
+        );
         assert!(
             connecting
                 .iter()
@@ -360,7 +381,12 @@ mod tests {
     #[test]
     fn a_ready_claude_and_a_shown_tray_leave_nothing_to_say() {
         assert_eq!(
-            notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &Tray::Shown),
+            notices(
+                &Connection::Ready,
+                Some(&ClaudeStatus::Ready),
+                &Tray::Shown,
+                true
+            ),
             []
         );
     }
@@ -371,10 +397,45 @@ mod tests {
             reason: "no StatusNotifierHost exists".to_owned(),
         };
 
-        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray);
+        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray, false);
 
         assert_eq!(shown.len(), 1);
-        assert!(shown[0].detail.as_deref().unwrap().contains("AppIndicator"));
+        let detail = shown[0].detail.as_deref().unwrap();
+        assert!(detail.contains("AppIndicator"));
+        assert!(detail.contains("quits Concierge"));
+    }
+
+    #[test]
+    fn a_missing_tray_says_the_app_keeps_running_when_something_else_reaches_it() {
+        let tray = Tray::Unavailable {
+            reason: "no StatusNotifierHost exists".to_owned(),
+        };
+
+        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray, true);
+
+        let detail = shown[0].detail.as_deref().unwrap();
+        assert!(detail.contains("leaves Concierge running"), "{detail}");
+        assert!(detail.contains("Ctrl+Q"), "{detail}");
+    }
+
+    #[test]
+    fn the_last_window_closing_ends_the_app_only_when_nothing_brings_it_back() {
+        let missing = Tray::Unavailable {
+            reason: String::new(),
+        };
+        let unavailable = Hotkey::Unavailable {
+            reason: String::new(),
+        };
+
+        assert!(!can_return(&missing, &unavailable, false));
+        assert!(!can_return(&missing, &Hotkey::Off, false));
+        // A second launch reaches it over D-Bus whatever else is missing.
+        assert!(can_return(&missing, &unavailable, true));
+        assert!(can_return(&missing, &Hotkey::Bound, false));
+        assert!(can_return(&Tray::Shown, &unavailable, false));
+        // Still setting up counts as a way back.
+        assert!(can_return(&Tray::Starting, &unavailable, false));
+        assert!(can_return(&missing, &Hotkey::Starting, false));
     }
 
     #[test]

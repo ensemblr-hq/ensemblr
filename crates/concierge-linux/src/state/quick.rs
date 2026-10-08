@@ -7,7 +7,7 @@
 
 use concierge_client::Author;
 use concierge_core::TaskId;
-use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
+use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription};
 
 use crate::model::quick::{Answer, Phase};
 use crate::model::timeline::{Item, Timeline};
@@ -52,7 +52,8 @@ pub(crate) struct QuickPanelState {
     answer: Answer,
     /// Why the last question didn't go out, until the next one.
     error: Option<String>,
-    creating: Option<Task<()>>,
+    /// The first question is waiting for its Chat to be made.
+    creating: bool,
 }
 
 impl EventEmitter<Asked> for QuickPanelState {}
@@ -68,7 +69,7 @@ impl QuickPanelState {
             number: 0,
             answer: Answer::default(),
             error: None,
-            creating: None,
+            creating: false,
         }
     }
 
@@ -84,19 +85,28 @@ impl QuickPanelState {
         if let Some(chat) = self.chat.as_ref().map(|chat| chat.model.clone()) {
             self.send(&chat, cx);
         } else {
-            let created = self.app.update(cx, AppState::create_chat_detached);
-            self.creating = Some(cx.spawn(async move |this, cx| {
-                let created = created.await;
-                // The panel closed meanwhile; the Chat is in the sidebar.
-                let _gone = this.update(cx, |this, cx| this.created(created, cx));
-            }));
+            self.creating = true;
+            let panel = cx.weak_entity();
+            // The app waits for the Chat, not this panel: if the panel closes
+            // first, the app sends the question itself.
+            self.app.update(cx, |app, cx| {
+                app.create_chat_detached(
+                    text.to_owned(),
+                    move |created, cx| {
+                        panel
+                            .update(cx, |panel, cx| panel.created(created, cx))
+                            .is_ok()
+                    },
+                    cx,
+                );
+            });
         }
         cx.notify();
     }
 
     /// Takes in the Chat the first question created, then sends it.
     fn created(&mut self, created: Result<TaskId, String>, cx: &mut Context<'_, Self>) {
-        self.creating = None;
+        self.creating = false;
         match created {
             Ok(id) => {
                 let app = self.app.clone();
@@ -190,7 +200,7 @@ impl QuickPanelState {
 
     /// Whether a question is still on its way to the Chat.
     pub(crate) fn is_busy(&self, cx: &gpui::App) -> bool {
-        self.creating.is_some()
+        self.creating
             || self
                 .chat
                 .as_ref()

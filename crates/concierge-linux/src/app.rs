@@ -5,8 +5,11 @@
 //! comes back from the tray, the hotkey or a second launch. There is one per
 //! session (ADR 0020): a second `concierge-linux` hands what it was launched
 //! for to the running one over D-Bus and exits. Started with `--hidden`, as
-//! it is at login, it opens no window until asked. Without a tray icon there
-//! is no way back to a closed window, so then closing the last window quits.
+//! it is at login, it opens no window until asked. Closing the last window
+//! leaves the app running as long as something can bring a window back: the
+//! tray icon, the global hotkey or a second launch, which reaches the running
+//! one over D-Bus. Only when nothing can does closing it quit. Ctrl+Q and the
+//! Main window's Quit button end the app whatever else is there.
 
 use std::env;
 use std::io;
@@ -14,8 +17,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, QuitMode, TitlebarOptions,
-    WindowBounds, WindowDecorations, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, KeyBinding, QuitMode,
+    TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, actions, px, size,
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -41,6 +44,17 @@ use crate::ui::quick_panel::{PopOut, QuickPanel};
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
 pub(crate) const APP_ID: &str = "com.theswisscheese.concierge";
+
+actions!(
+    concierge,
+    [
+        /// Ends the app, whether or not anything could bring a window back.
+        Quit
+    ]
+);
+
+/// The key that ends the app.
+const QUIT_KEY: &str = "ctrl-q";
 
 /// The app's own state, reachable from anywhere in GPUI.
 struct Concierge {
@@ -124,8 +138,14 @@ pub(crate) fn run() -> ExitCode {
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
     gpui_component::init(cx);
     Theme::sync_system_appearance(None, cx);
+    cx.bind_keys([KeyBinding::new(QUIT_KEY, Quit, None)]);
+    cx.on_action(|_: &Quit, cx| cx.quit());
     let app = cx.new(|_| AppState::new(io.clone()));
-    app.update(cx, AppState::connect);
+    let single_instance = commands.is_some();
+    app.update(cx, |app, cx| {
+        app.set_single_instance(single_instance, cx);
+        app.connect(cx);
+    });
     cx.set_global(Concierge {
         app,
         main_window: None,
@@ -165,8 +185,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         {
             concierge.quick_panel = None;
         }
-        let tray = cx.global::<Concierge>().app.read(cx).tray().clone();
-        if matches!(tray, Tray::Unavailable { .. }) && cx.windows().is_empty() {
+        let app = cx.global::<Concierge>().app.clone();
+        if cx.windows().is_empty() && !app.read(cx).can_return() {
             cx.quit();
         }
     })
@@ -186,8 +206,7 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
         TrayEvent::Shown => app.update(cx, |app, cx| app.set_tray(Tray::Shown, cx)),
         TrayEvent::Unavailable(reason) => {
             app.update(cx, |app, cx| app.set_tray(Tray::Unavailable { reason }, cx));
-            // Without the tray, a hidden app could never be reached.
-            show_main_window(cx);
+            keep_reachable(cx);
         }
         TrayEvent::Command(command) => on_command(Received::now(command, Source::Tray), cx),
         TrayEvent::Quit => cx.quit(),
@@ -203,6 +222,18 @@ fn on_hotkey(event: HotkeyEvent, cx: &mut App) {
         HotkeyEvent::Unavailable(reason) => Hotkey::Unavailable { reason },
     };
     app.update(cx, |app, cx| app.set_hotkey(hotkey, cx));
+    keep_reachable(cx);
+}
+
+/// Opens the Main window when no window is open and nothing else could bring
+/// one back, such as a hidden app on a desktop with no tray, no shortcut portal
+/// and no D-Bus: it would be running with no way to reach it. Where a second
+/// launch can reach the app, a hidden start stays hidden.
+fn keep_reachable(cx: &mut App) {
+    let can_return = cx.global::<Concierge>().app.read(cx).can_return();
+    if !can_return && cx.windows().is_empty() {
+        show_main_window(cx);
+    }
 }
 
 /// Does what the tray, the hotkey or a second launch asked for.
@@ -219,16 +250,12 @@ fn on_command(received: Received, cx: &mut App) {
                 open_quick_panel(received, cx);
             }
         }
-        UiCommand::ToggleQuickPanel => {
-            if !close_quick_panel(cx) {
-                open_quick_panel(received, cx);
-            }
-        }
+        UiCommand::ToggleQuickPanel => toggle_quick_panel(received, cx),
     }
 }
 
-/// Opens the Quick panel and logs how long after `received` it drew its
-/// first frame.
+/// Opens the Quick panel and logs how long after `received` GPUI started its
+/// first frame. The frame is drawn and presented after that.
 fn open_quick_panel(received: Received, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
     let opened = overlay::open(&QuickPanel::overlay(cx), cx, |window, cx| {
@@ -246,6 +273,26 @@ fn open_quick_panel(received: Received, cx: &mut App) {
             cx.global_mut::<Concierge>().quick_panel = Some(window);
         }
         Err(error) => tracing::error!(%error, "couldn't open the Quick panel"),
+    }
+}
+
+/// The hotkey: opens the Quick panel, or closes it. A panel that is open
+/// but not focused, such as a plain window on GNOME that another window
+/// covers, comes forward instead, because the user can't see it to close it.
+fn toggle_quick_panel(received: Received, cx: &mut App) {
+    let active = cx.global::<Concierge>().quick_panel.and_then(|panel| {
+        panel
+            .update(cx, |_, window, _| window.is_window_active())
+            .ok()
+    });
+    match active {
+        Some(true) => {
+            close_quick_panel(cx);
+        }
+        Some(false) => {
+            activate_quick_panel(cx);
+        }
+        None => open_quick_panel(received, cx),
     }
 }
 

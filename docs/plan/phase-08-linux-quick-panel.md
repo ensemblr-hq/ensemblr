@@ -62,7 +62,7 @@ ADR 0020 records the decisions. In `concierge-linux`:
 `docs/linux-quick-panel.md` explains the bindings for each desktop.
 `docs/measurements/phase-08-quick-panel-latency.md` has the first
 measurement: 13.9 ms median and 19.0 ms p95 from a D-Bus `Activate` call to
-the panel's first frame on KDE Plasma 6.7. The portal's own latency and the
+the moment GPUI starts the panel's first frame on KDE Plasma 6.7. The portal's own latency and the
 time to first token are still to be measured; the first token waits for the
 warm spare.
 

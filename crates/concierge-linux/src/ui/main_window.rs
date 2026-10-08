@@ -28,7 +28,7 @@ use gpui_component::{
 use crate::model::projects::sidebar;
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
-use crate::model::status::{Connection, Notice, Remedy, Severity};
+use crate::model::status::{Connection, Notice, Remedy, Severity, Tray};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
@@ -175,6 +175,8 @@ impl MainWindow {
         };
         let app = self.app.clone();
         let model = cx.new(|cx| AutomationModel::new(app.clone(), id, cx));
+        // A window opened over a closed one's edits starts clean.
+        model.update(cx, |model, cx| model.sync_unsaved(cx));
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
         self.automation = Some((selection, view));
         cx.notify();
@@ -355,7 +357,11 @@ impl MainWindow {
                             .into_any_element(),
                     }),
             )
-            .child(connection_footer(app.connection(), cx))
+            .child(connection_footer(
+                app.connection(),
+                !matches!(app.tray(), Tray::Shown),
+                cx,
+            ))
     }
 
     fn sections(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -575,6 +581,7 @@ impl Render for MainWindow {
             .text_color(cx.theme().foreground)
             .child(self.title_bar(cx))
             .child(self.notices(cx))
+            .children(self.discard_prompt(cx))
             .child(
                 h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
                     div()
@@ -660,7 +667,7 @@ fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
 
 /// The line at the foot of the sidebar that says whether the daemon is
 /// there.
-fn connection_footer(connection: &Connection, cx: &App) -> impl IntoElement {
+fn connection_footer(connection: &Connection, show_quit: bool, cx: &App) -> impl IntoElement {
     let (color, text) = match connection {
         Connection::Ready => (cx.theme().success, "Connected to the daemon"),
         Connection::Connecting => (cx.theme().muted_foreground, "Connecting…"),
@@ -680,7 +687,18 @@ fn connection_footer(connection: &Connection, cx: &App) -> impl IntoElement {
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(div().size(px(6.)).rounded_full().bg(color))
-        .child(text)
+        .child(div().flex_1().min_w_0().truncate().child(text))
+        // Without a tray icon the window is the only way to end the app.
+        .when(show_quit, |footer| {
+            footer.child(
+                Button::new("quit")
+                    .xsmall()
+                    .ghost()
+                    .label("Quit")
+                    .tooltip("Quit Concierge (Ctrl+Q)")
+                    .on_click(|_, _, cx| cx.quit()),
+            )
+        })
 }
 
 fn notice_banner(

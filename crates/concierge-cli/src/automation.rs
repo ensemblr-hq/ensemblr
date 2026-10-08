@@ -7,10 +7,10 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use clap::{Args, Subcommand, ValueEnum};
-use concierge_client::{
-    AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunOutcome, TaskStatus, TriggerSpec,
+use concierge_client::{AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, TriggerSpec};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant};
 
 use crate::project::{ProjectRef, absolute};
 use crate::{CliError, Level, attach_task, out, render};
@@ -71,7 +71,7 @@ pub(crate) enum AutomationCommand {
 }
 
 /// What an Automation's Runs are made of, as flags.
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 pub(crate) struct Fields {
     /// Its name. Required when making one.
     #[arg(long)]
@@ -83,10 +83,11 @@ pub(crate) struct Fields {
     /// start of its id.
     #[arg(long, value_name = "PROJECT")]
     project: Option<ProjectRef>,
-    /// Attach a Folder to each Run's Task. Repeat it for more.
+    /// Attach a Folder to each Run's Task. Repeat it for more. On `edit`
+    /// the Folders named replace the Automation's own Folders.
     #[arg(long = "folder", value_name = "DIR", value_parser = absolute)]
     folders: Vec<PathBuf>,
-    /// Each Run's Access level. Full access when making one, unless named.
+    /// Each Run's Access level. Folder access when making one, unless named.
     #[arg(long, value_enum)]
     access: Option<Level>,
     /// Let each Run act without asking first (Approval mode Auto).
@@ -102,7 +103,7 @@ pub(crate) struct Fields {
 }
 
 /// What `edit` can take away.
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 pub(crate) struct Removals {
     /// Take the Automation out of its Project.
     #[arg(long, conflicts_with = "project")]
@@ -116,13 +117,14 @@ pub(crate) struct Removals {
 }
 
 /// When an Automation runs: exactly one of these.
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 #[command(next_help_heading = "Trigger (name one)")]
 #[group(multiple = false)]
 pub(crate) struct TriggerArguments {
-    /// On a schedule: a five-field cron expression, such as "0 9 * * MON".
+    /// On a schedule: five fields (minute, hour, day of month, month,
+    /// weekday), such as "0 9 * * MON".
     #[arg(long, value_name = "EXPR")]
-    cron: Option<String>,
+    schedule: Option<String>,
     /// When something changes in this Folder.
     #[arg(long, value_name = "DIR", value_parser = absolute)]
     watch: Option<PathBuf>,
@@ -140,7 +142,7 @@ pub(crate) struct TriggerArguments {
 impl TriggerArguments {
     /// The Trigger these name, or `None` if none is named.
     fn named(self) -> Option<TriggerSpec> {
-        if let Some(cron) = self.cron {
+        if let Some(cron) = self.schedule {
             Some(TriggerSpec::Schedule { cron })
         } else if let Some(path) = self.watch {
             Some(TriggerSpec::WatchedFolder { path })
@@ -296,7 +298,11 @@ async fn edit(
 ) -> Result<(), CliError> {
     let id = automation.resolve(client).await?;
     let current = current_spec(client, id).await?;
-    let spec = edited_spec(client, current, fields, trigger, removals).await?;
+    let project = match &fields.project {
+        Some(project) => Some(project.resolve(client).await?),
+        None => None,
+    };
+    let spec = edited_spec(current, fields, project, trigger, removals);
     let updated = client.update_automation(id, spec).await?;
     out(&automation_table(&[updated], render::now_millis()));
     Ok(())
@@ -350,7 +356,8 @@ async fn new_spec(
         .ok_or_else(|| CliError::Usage("say what each Run does with --prompt".to_owned()))?;
     let trigger = trigger.named().ok_or_else(|| {
         CliError::Usage(
-            "say when it runs: one of --cron, --watch, --webhook, --login or --terminal".to_owned(),
+            "say when it runs: one of --schedule, --watch, --webhook, --login or --terminal"
+                .to_owned(),
         )
     })?;
     let project = match &fields.project {
@@ -364,7 +371,7 @@ async fn new_spec(
         folders: fields.folders,
         access: fields
             .access
-            .map_or(AccessLevel::FullAccess, AccessLevel::from),
+            .map_or(NEW_AUTOMATION_ACCESS_LEVEL, AccessLevel::from),
         grants: fields.grants.into_iter().map(Grant::from).collect(),
         approval_mode: if fields.auto {
             ApprovalMode::Auto
@@ -375,16 +382,17 @@ async fn new_spec(
     })
 }
 
-/// `current` with what the flags name replaced.
-async fn edited_spec(
-    client: &Client,
+/// `current` with what the flags name replaced. `project` is the one
+/// `--project` named, already looked up.
+fn edited_spec(
     current: AutomationSpec,
     fields: Fields,
+    named_project: Option<ProjectId>,
     trigger: TriggerArguments,
     removals: &Removals,
-) -> Result<AutomationSpec, CliError> {
-    let project = match (&fields.project, removals.no_project) {
-        (Some(project), _) => Some(project.resolve(client).await?),
+) -> AutomationSpec {
+    let project = match (named_project, removals.no_project) {
+        (Some(project), _) => Some(project),
         (None, true) => None,
         (None, false) => current.project,
     };
@@ -409,7 +417,7 @@ async fn edited_spec(
     } else {
         current.approval_mode
     };
-    Ok(AutomationSpec {
+    AutomationSpec {
         name: fields.name.unwrap_or(current.name),
         prompt: fields.prompt.unwrap_or(current.prompt),
         project,
@@ -418,7 +426,7 @@ async fn edited_spec(
         grants,
         approval_mode,
         trigger: trigger.named().unwrap_or(current.trigger),
-    })
+    }
 }
 
 async fn current_info(client: &Client, id: AutomationId) -> Result<AutomationInfo, CliError> {
@@ -449,12 +457,13 @@ fn webhook_lines(info: &AutomationInfo) -> Result<String, CliError> {
     ))
 }
 
-/// Automations as a table: id and name, what starts them, when they run
-/// next and last, then their problem if they have one.
+/// Automations as a table: id and name, what starts them, whether the
+/// Trigger is armed, when they run next and last, then their problem if
+/// they have one.
 pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> String {
     if automations.is_empty() {
         return "No Automations yet. Make one with `concierge automation create --name … \
-                --prompt … --cron \"0 9 * * *\"`.\n"
+                --prompt … --schedule \"0 9 * * *\"`.\n"
             .to_owned();
     }
     let mut table = String::new();
@@ -469,10 +478,15 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
         // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
-            "{}  {}  {}  next {next}  last {last}",
+            "{}  {}  {}  {}  next {next}  last {last}",
             automation.id,
             render::visible(&automation.spec.name),
             render::visible(&trigger_summary(&automation.spec.trigger)),
+            if automation.armed {
+                "armed"
+            } else {
+                "not armed"
+            },
         );
         if let Some(problem) = &automation.problem {
             let _infallible = writeln!(table, "    ! {}", render::visible(problem));
@@ -496,28 +510,13 @@ pub(crate) fn run_table(runs: &[RunInfo], now: u64) -> String {
         // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
-            "{}  {when:>8}  {:<16}  {:<14}  {title}",
+            "{}  {when:>8}  {:<16}  {:<17}  {title}",
             run.task,
             cause_word(run.cause),
-            run_state(run),
+            run.state.label(),
         );
     }
     table
-}
-
-/// How a Run stands: its outcome, or what its Task is doing while it has
-/// none.
-fn run_state(run: &RunInfo) -> &'static str {
-    match run.outcome {
-        Some(RunOutcome::Completed) => "completed",
-        Some(RunOutcome::Failed) => "failed",
-        Some(RunOutcome::Interrupted) => "interrupted",
-        None => match run.status {
-            TaskStatus::Working => "working",
-            TaskStatus::AwaitingApproval => "needs approval",
-            TaskStatus::Idle | TaskStatus::Failed { .. } => "unfinished",
-        },
-    }
 }
 
 const fn cause_word(cause: RunCause) -> &'static str {
@@ -566,10 +565,19 @@ fn until(at: u64, now: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{AutomationSpec, TriggerSpec};
-    use concierge_core::{AccessLevel, ApprovalMode};
+    use std::path::PathBuf;
 
-    use super::{AutomationInfo, AutomationRef, automation_table, until};
+    use concierge_client::{
+        AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TaskStatus, TriggerSpec,
+        WebhookInfo,
+    };
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId};
+
+    use super::{
+        AutomationInfo, AutomationRef, Fields, Removals, TriggerArguments, automation_table,
+        edited_spec, run_table, until, webhook_lines,
+    };
+    use crate::{CliError, Level};
 
     fn info(id: &str, name: &str) -> AutomationInfo {
         AutomationInfo {
@@ -636,9 +644,193 @@ mod tests {
         assert_eq!(
             table,
             "0190f0e2-6c1e-7b1a-9f00-000000000001  Receipts  schedule \"0 9 * * MON\"  \
-             next in 2h  last never\n"
+             not armed  next in 2h  last never\n"
         );
         assert!(automation_table(&[], 0).starts_with("No Automations yet."));
+    }
+
+    #[test]
+    fn the_table_says_whether_the_trigger_is_armed_and_what_is_wrong_when_it_is_not() {
+        let mut watching = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
+        watching.armed = true;
+        let mut stuck = info("0190f0e2-6c1e-7b1a-9f00-000000000002", "Backup");
+        stuck.problem = Some("The schedule has no next run.".to_owned());
+
+        let table = automation_table(&[watching, stuck], 0);
+
+        let lines: Vec<&str> = table.lines().collect();
+        assert!(lines[0].contains("  armed  next"), "{table}");
+        assert!(lines[1].contains("  not armed  next"), "{table}");
+        assert_eq!(lines[2], "    ! The schedule has no next run.");
+    }
+
+    fn project() -> ProjectId {
+        "0190f0e2-6c1e-7b1a-9f00-000000000101".parse().unwrap()
+    }
+
+    fn edit(fields: Fields, trigger: TriggerArguments, removals: &Removals) -> AutomationSpec {
+        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        current.project = Some(project());
+        current.folders = vec!["/home/me/Receipts".into()];
+        current.grants = vec![Grant::BrowserControl];
+        edited_spec(current, fields, None, trigger, removals)
+    }
+
+    #[test]
+    fn an_edit_that_names_nothing_changes_nothing() {
+        let spec = edit(
+            Fields::default(),
+            TriggerArguments::default(),
+            &Removals::default(),
+        );
+
+        let mut expected = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        expected.project = Some(project());
+        expected.folders = vec!["/home/me/Receipts".into()];
+        expected.grants = vec![Grant::BrowserControl];
+        assert_eq!(spec, expected);
+    }
+
+    #[test]
+    fn folders_named_on_an_edit_replace_the_automations_folders() {
+        let spec = edit(
+            Fields {
+                folders: vec!["/home/me/Taxes".into()],
+                ..Fields::default()
+            },
+            TriggerArguments::default(),
+            &Removals::default(),
+        );
+
+        assert_eq!(spec.folders, [PathBuf::from("/home/me/Taxes")]);
+    }
+
+    #[test]
+    fn an_edit_can_take_away_the_project_the_folders_and_the_grants() {
+        let spec = edit(
+            Fields::default(),
+            TriggerArguments::default(),
+            &Removals {
+                no_project: true,
+                no_folders: true,
+                no_grants: true,
+            },
+        );
+
+        assert_eq!(spec.project, None);
+        assert_eq!(spec.folders, Vec::<PathBuf>::new());
+        assert_eq!(spec.grants, Vec::<Grant>::new());
+    }
+
+    #[test]
+    fn an_edit_changes_the_access_level_the_approval_mode_and_the_trigger_it_names() {
+        let spec = edit(
+            Fields {
+                name: Some("Digest".to_owned()),
+                access: Some(Level::Home),
+                ask: true,
+                ..Fields::default()
+            },
+            TriggerArguments {
+                login: true,
+                ..TriggerArguments::default()
+            },
+            &Removals::default(),
+        );
+
+        assert_eq!(spec.name, "Digest");
+        assert_eq!(spec.access, AccessLevel::HomeAccess);
+        assert_eq!(spec.approval_mode, ApprovalMode::Ask);
+        assert_eq!(spec.trigger, TriggerSpec::LoginOrWake);
+        assert_eq!(spec.prompt, "Say hello");
+    }
+
+    #[test]
+    fn an_edit_that_names_a_project_moves_the_automation_into_it() {
+        let other: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000102".parse().unwrap();
+        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        current.project = Some(project());
+
+        let spec = edited_spec(
+            current,
+            Fields::default(),
+            Some(other),
+            TriggerArguments::default(),
+            &Removals::default(),
+        );
+
+        assert_eq!(spec.project, Some(other));
+    }
+
+    #[test]
+    fn a_webhook_automation_shows_its_url_and_secret() {
+        let mut hook = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Hook");
+        hook.spec.trigger = TriggerSpec::LocalWebhook;
+        hook.webhook = Some(WebhookInfo {
+            url: "http://127.0.0.1:7/hooks/x".to_owned(),
+            secret: "s3cret".to_owned(),
+        });
+
+        assert_eq!(
+            webhook_lines(&hook).unwrap(),
+            "url     http://127.0.0.1:7/hooks/x\nsecret  s3cret\n"
+        );
+    }
+
+    #[test]
+    fn an_automation_without_a_webhook_says_what_starts_it_instead() {
+        let Err(CliError::Usage(message)) =
+            webhook_lines(&info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts"))
+        else {
+            panic!("expected a usage error");
+        };
+
+        assert!(message.contains("has no webhook"), "{message}");
+        assert!(message.contains("a schedule"), "{message}");
+    }
+
+    fn run(task: &str, state: RunState, outcome: Option<RunOutcome>) -> RunInfo {
+        RunInfo {
+            id: "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap(),
+            automation: "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap(),
+            task: task.parse().unwrap(),
+            cause: RunCause::Schedule,
+            started: 0,
+            title: Some("Sort receipts".to_owned()),
+            status: TaskStatus::Idle,
+            outcome,
+            state,
+        }
+    }
+
+    #[test]
+    fn the_run_table_shows_the_state_the_daemon_resolved() {
+        let table = run_table(
+            &[
+                run(
+                    "0190f0e2-6c1e-7b1a-9f00-000000000001",
+                    RunState::AwaitingApproval,
+                    None,
+                ),
+                run(
+                    "0190f0e2-6c1e-7b1a-9f00-000000000002",
+                    RunState::Completed,
+                    Some(RunOutcome::Completed),
+                ),
+            ],
+            2 * 3_600_000,
+        );
+
+        let lines: Vec<&str> = table.lines().collect();
+        assert!(
+            lines[0].contains("  Awaiting approval  Sort receipts"),
+            "{table}"
+        );
+        assert!(
+            lines[1].contains("  Completed          Sort receipts"),
+            "{table}"
+        );
+        assert!(run_table(&[], 0).starts_with("No Runs yet."));
     }
 
     #[test]

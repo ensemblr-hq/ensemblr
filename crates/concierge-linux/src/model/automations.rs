@@ -2,19 +2,16 @@
 //! Run history under it. Plain data: the editor's state and the views are
 //! in `state` and `ui`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use concierge_client::{
-    AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, TaskStatus, TriggerSpec,
+use concierge_client::{AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, TaskId,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId};
 
 use crate::model::tasks::TaskList;
-
-/// What a new Automation starts with: its Folders reachable, nothing beyond.
-const NEW_ACCESS_LEVEL: AccessLevel = AccessLevel::FolderAccess;
 
 /// What a new Automation starts with. Ask, as a new Task does.
 const NEW_APPROVAL_MODE: ApprovalMode = ApprovalMode::Ask;
@@ -87,8 +84,10 @@ pub(crate) const fn cause_label(cause: RunCause) -> &'static str {
     }
 }
 
-/// Why a draft can't be saved yet. The daemon checks the same things and
-/// more; these are the ones the editor can say before asking.
+/// Why a draft can't be saved yet. The daemon checks these and more; these
+/// are the ones the editor can say before asking, because the form itself
+/// lacks them. What the daemon would refuse, such as a Grant above the
+/// Access level, is left to the daemon, whose words the editor shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DraftError {
     BlankName,
@@ -96,7 +95,6 @@ pub(crate) enum DraftError {
     BlankSchedule,
     NoWatchedFolder,
     RelativeWatchedFolder,
-    GrantNeedsHigherAccess { grant: Grant, minimum: AccessLevel },
 }
 
 impl fmt::Display for DraftError {
@@ -110,12 +108,6 @@ impl fmt::Display for DraftError {
             Self::NoWatchedFolder => f.write_str("Choose the Folder to watch."),
             Self::RelativeWatchedFolder => {
                 f.write_str("The watched Folder needs a full path, starting with /.")
-            }
-            Self::GrantNeedsHigherAccess { grant, minimum } => {
-                write!(
-                    f,
-                    "{grant} needs {minimum} or higher. Raise the Access level."
-                )
             }
         }
     }
@@ -148,7 +140,7 @@ impl Default for AutomationDraft {
             prompt: String::new(),
             project: None,
             folders: Vec::new(),
-            access: NEW_ACCESS_LEVEL,
+            access: NEW_AUTOMATION_ACCESS_LEVEL,
             approval_mode: NEW_APPROVAL_MODE,
             grants: Vec::new(),
             trigger: TriggerKind::Schedule,
@@ -195,16 +187,6 @@ impl AutomationDraft {
         }
         if self.prompt.trim().is_empty() {
             return Err(DraftError::BlankPrompt);
-        }
-        if let Some(grant) = self
-            .grants
-            .iter()
-            .find(|grant| !self.access.permits(**grant))
-        {
-            return Err(DraftError::GrantNeedsHigherAccess {
-                grant: *grant,
-                minimum: grant.minimum_access_level(),
-            });
         }
         Ok(AutomationSpec {
             name: name.to_owned(),
@@ -261,6 +243,8 @@ impl AutomationDraft {
 pub(crate) struct AutomationList {
     automations: Vec<AutomationInfo>,
     runs: HashMap<AutomationId, Vec<RunInfo>>,
+    /// Automations whose Runs the last read couldn't get.
+    runs_failed: HashSet<AutomationId>,
 }
 
 impl AutomationList {
@@ -272,6 +256,8 @@ impl AutomationList {
         let known = &self.automations;
         self.runs
             .retain(|id, _| known.iter().any(|automation| automation.id == *id));
+        self.runs_failed
+            .retain(|id| known.iter().any(|automation| automation.id == *id));
     }
 
     /// Takes in an Automation that was made or changed.
@@ -291,6 +277,7 @@ impl AutomationList {
     pub(crate) fn removed(&mut self, id: AutomationId) {
         self.automations.retain(|automation| automation.id != id);
         self.runs.remove(&id);
+        self.runs_failed.remove(&id);
     }
 
     /// Every Automation, by name.
@@ -310,7 +297,24 @@ impl AutomationList {
     pub(crate) fn set_runs(&mut self, id: AutomationId, runs: Vec<RunInfo>) {
         if self.get(id).is_some() {
             self.runs.insert(id, runs);
+            self.runs_failed.remove(&id);
         }
+    }
+
+    /// Notes that the Runs of `id` couldn't be read, or that a read is on its
+    /// way again. A failure is not kept for an Automation whose Runs are
+    /// already shown: the history keeps what it has.
+    pub(crate) fn set_runs_failed(&mut self, id: AutomationId, failed: bool) {
+        if failed && !self.has_runs(id) {
+            self.runs_failed.insert(id);
+        } else if !failed {
+            self.runs_failed.remove(&id);
+        }
+    }
+
+    /// Whether the last read of the Runs of `id` failed and nothing is shown.
+    pub(crate) fn runs_failed(&self, id: AutomationId) -> bool {
+        self.runs_failed.contains(&id)
     }
 
     /// The Runs last read for `id`, newest first.
@@ -419,15 +423,14 @@ pub(crate) struct RunRow {
     pub(crate) tone: Tone,
 }
 
-/// The Run history rows, newest first as the daemon listed them. A Run that
-/// hasn't ended shows what its Task is doing now, which the Task list knows
-/// before the next read of the history does.
+/// The Run history rows, newest first as the daemon listed them. Each Run
+/// says how it stands the way the daemon resolved it; the title is the
+/// Task's current one, which the Task list knows before the next read of the
+/// history does.
 pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunRow> {
     runs.iter()
         .map(|run| {
             let live = tasks.get(run.task);
-            let status = live.map_or(&run.status, |task| &task.status);
-            let (state, tone) = run_state(run.outcome, status);
             let title = live
                 .and_then(|task| task.title.as_deref())
                 .or(run.title.as_deref())
@@ -438,42 +441,55 @@ pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunR
                 title,
                 started: relative(run.started, now),
                 cause: cause_label(run.cause),
-                state,
-                tone,
+                state: run.state.label(),
+                tone: tone(run.state),
             }
         })
         .collect()
 }
 
-const fn run_state(outcome: Option<RunOutcome>, status: &TaskStatus) -> (&'static str, Tone) {
-    match (outcome, status) {
-        (Some(RunOutcome::Completed), _) => ("Completed", Tone::Good),
-        (Some(RunOutcome::Failed), _) | (None, TaskStatus::Failed { .. }) => ("Failed", Tone::Bad),
-        (Some(RunOutcome::Interrupted), _) => ("Interrupted", Tone::Neutral),
-        (None, TaskStatus::Working) => ("Running", Tone::Working),
-        (None, TaskStatus::AwaitingApproval) => ("Needs you", Tone::Attention),
-        (None, TaskStatus::Idle) => ("Waiting", Tone::Neutral),
+/// The colour of a Run's mark.
+const fn tone(state: RunState) -> Tone {
+    match state {
+        RunState::Completed => Tone::Good,
+        RunState::Failed => Tone::Bad,
+        RunState::Interrupted => Tone::Neutral,
+        RunState::Running => Tone::Working,
+        RunState::AwaitingApproval => Tone::Attention,
     }
 }
 
 /// The command that starts a Run of the Automation called `name` from a
-/// terminal, with the name quoted for a shell when it needs it.
-pub(crate) fn terminal_command(name: &str) -> String {
+/// terminal. It names the Automation by `name`, quoted for a shell when it
+/// needs it, or by its id when another Automation has the same name, which
+/// the command line would refuse to pick between. The `--` keeps a name that
+/// starts with a dash from being read as a flag.
+pub(crate) fn terminal_command(
+    name: &str,
+    automation: Option<AutomationId>,
+    list: &AutomationList,
+) -> String {
     let name = name.trim();
+    let shared = list.iter().any(|other| {
+        Some(other.id) != automation && other.spec.name.trim().eq_ignore_ascii_case(name)
+    });
+    if let (true, Some(id)) = (shared, automation) {
+        return format!("concierge run -- {id}");
+    }
     let plain = !name.is_empty()
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
     if plain {
-        format!("concierge run {name}")
+        format!("concierge run -- {name}")
     } else {
-        format!("concierge run '{}'", name.replace('\'', r"'\''"))
+        format!("concierge run -- '{}'", name.replace('\'', r"'\''"))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{RunInfo, TaskInfo, WebhookInfo};
+    use concierge_client::{RunInfo, RunOutcome, TaskInfo, TaskStatus, WebhookInfo};
     use concierge_core::MachineId;
 
     use super::*;
@@ -532,6 +548,7 @@ mod tests {
             title: Some(format!("Run {n}")),
             status: TaskStatus::Idle,
             outcome,
+            state: RunState::resolve(outcome, &TaskStatus::Idle),
         }
     }
 
@@ -548,6 +565,7 @@ mod tests {
     fn a_new_draft_starts_with_the_safest_settings_that_reach_folders() {
         let draft = AutomationDraft::default();
 
+        assert_eq!(draft.access, NEW_AUTOMATION_ACCESS_LEVEL);
         assert_eq!(draft.access, AccessLevel::FolderAccess);
         assert_eq!(draft.approval_mode, ApprovalMode::Ask);
         assert_eq!(draft.trigger, TriggerKind::Schedule);
@@ -631,26 +649,17 @@ mod tests {
     }
 
     #[test]
-    fn a_grant_below_its_access_level_is_caught_before_asking_the_daemon() {
+    fn a_grant_above_the_access_level_is_left_for_the_daemon_to_refuse() {
         let draft = AutomationDraft {
             access: AccessLevel::Sandboxed,
             grants: vec![Grant::BrowserControl],
             ..filled()
         };
 
-        let error = draft.to_spec().unwrap_err();
+        let spec = draft.to_spec().unwrap();
 
-        assert_eq!(
-            error,
-            DraftError::GrantNeedsHigherAccess {
-                grant: Grant::BrowserControl,
-                minimum: AccessLevel::FolderAccess
-            }
-        );
-        assert_eq!(
-            error.to_string(),
-            "Browser control needs Folder access or higher. Raise the Access level."
-        );
+        assert_eq!(spec.access, AccessLevel::Sandboxed);
+        assert_eq!(spec.grants, [Grant::BrowserControl]);
     }
 
     #[test]
@@ -727,6 +736,27 @@ mod tests {
     }
 
     #[test]
+    fn runs_that_couldnt_be_read_are_remembered_until_a_read_works_or_they_are_shown() {
+        let mut list = AutomationList::default();
+        list.reset(vec![info(1, "Receipts", schedule("0 9 * * *"))]);
+
+        list.set_runs_failed(automation_id(1), true);
+        assert!(list.runs_failed(automation_id(1)));
+
+        list.set_runs_failed(automation_id(1), false);
+        assert!(!list.runs_failed(automation_id(1)));
+
+        list.set_runs_failed(automation_id(1), true);
+        list.set_runs(automation_id(1), vec![run(1, 1, 5, None)]);
+        assert!(!list.runs_failed(automation_id(1)));
+
+        // Runs on screen are kept when a later read fails.
+        list.set_runs_failed(automation_id(1), true);
+        assert!(!list.runs_failed(automation_id(1)));
+        assert_eq!(list.runs(automation_id(1)).len(), 1);
+    }
+
+    #[test]
     fn time_reads_as_a_person_says_it() {
         let now = 10 * DAY_MS;
         assert_eq!(relative(now + 20_000, now), "in under a minute");
@@ -766,17 +796,21 @@ mod tests {
     }
 
     #[test]
-    fn a_run_ends_in_its_outcome_and_until_then_shows_what_its_task_does() {
+    fn a_run_shows_the_state_the_daemon_resolved_and_the_title_its_task_has_now() {
         let mut tasks = TaskList::default();
         tasks.reset(vec![TaskInfo {
             title: Some("Live title".to_owned()),
             status: TaskStatus::Working,
             ..task_info(2)
         }]);
+        let mut waiting = run(4, 4, 400, None);
+        waiting.state = RunState::AwaitingApproval;
         let runs = [
             run(1, 1, 100, Some(RunOutcome::Completed)),
             run(2, 2, 200, None),
             run(3, 3, 300, Some(RunOutcome::Failed)),
+            waiting,
+            run(5, 5, 500, Some(RunOutcome::Interrupted)),
         ];
 
         let rows = run_rows(&runs, &tasks, 100 + 3 * HOUR_MS);
@@ -786,7 +820,9 @@ mod tests {
             [
                 ("Completed", Tone::Good),
                 ("Running", Tone::Working),
-                ("Failed", Tone::Bad)
+                ("Failed", Tone::Bad),
+                ("Awaiting approval", Tone::Attention),
+                ("Interrupted", Tone::Neutral),
             ]
         );
         assert_eq!(rows[0].task, task_id(1));
@@ -804,13 +840,46 @@ mod tests {
 
     #[test]
     fn the_terminal_command_quotes_a_name_a_shell_would_split() {
-        assert_eq!(terminal_command("receipts"), "concierge run receipts");
+        let list = AutomationList::default();
+
         assert_eq!(
-            terminal_command("Daily receipts"),
-            "concierge run 'Daily receipts'"
+            terminal_command("receipts", None, &list),
+            "concierge run -- receipts"
         );
-        assert_eq!(terminal_command("Ada's"), r"concierge run 'Ada'\''s'");
-        assert_eq!(terminal_command(""), "concierge run ''");
+        assert_eq!(
+            terminal_command("Daily receipts", None, &list),
+            "concierge run -- 'Daily receipts'"
+        );
+        assert_eq!(
+            terminal_command("Ada's", None, &list),
+            r"concierge run -- 'Ada'\''s'"
+        );
+        assert_eq!(terminal_command("", None, &list), "concierge run -- ''");
+        assert_eq!(terminal_command("-x", None, &list), "concierge run -- -x");
+    }
+
+    #[test]
+    fn the_terminal_command_uses_the_id_when_another_automation_has_the_name() {
+        let mut list = AutomationList::default();
+        list.reset(vec![
+            info(1, "Receipts", TriggerSpec::TerminalCommand),
+            info(2, "receipts", TriggerSpec::TerminalCommand),
+            info(3, "Digest", TriggerSpec::TerminalCommand),
+        ]);
+
+        assert_eq!(
+            terminal_command("Receipts", Some(automation_id(1)), &list),
+            format!("concierge run -- {}", automation_id(1))
+        );
+        assert_eq!(
+            terminal_command("Digest", Some(automation_id(3)), &list),
+            "concierge run -- Digest"
+        );
+        // A name being typed for a new Automation that is already taken.
+        assert_eq!(
+            terminal_command("digest", None, &list),
+            "concierge run -- digest"
+        );
     }
 
     #[test]

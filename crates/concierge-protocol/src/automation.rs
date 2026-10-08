@@ -138,6 +138,50 @@ pub enum RunOutcome {
     Interrupted,
 }
 
+/// How a Run stands, as the daemon resolves it from the Run's outcome and
+/// what its Task is doing, so every client says the same thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// The Run hasn't ended and its Task is working or between turns.
+    Running,
+    /// The Run hasn't ended and its Task waits for the user's approval.
+    AwaitingApproval,
+    /// The Run ended: Claude finished the Task's first turn.
+    Completed,
+    /// The Run ended in an error.
+    Failed,
+    /// The Run was cut short.
+    Interrupted,
+}
+
+impl RunState {
+    /// What clients call it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Running => "Running",
+            Self::AwaitingApproval => "Awaiting approval",
+            Self::Completed => "Completed",
+            Self::Failed => "Failed",
+            Self::Interrupted => "Interrupted",
+        }
+    }
+
+    /// How a Run with `outcome` stands while its Task is `status`. An ended
+    /// Run says how it ended; one that hasn't failed if its Task did.
+    #[must_use]
+    pub const fn resolve(outcome: Option<RunOutcome>, status: &TaskStatus) -> Self {
+        match (outcome, status) {
+            (Some(RunOutcome::Completed), _) => Self::Completed,
+            (Some(RunOutcome::Failed), _) | (None, TaskStatus::Failed { .. }) => Self::Failed,
+            (Some(RunOutcome::Interrupted), _) => Self::Interrupted,
+            (None, TaskStatus::AwaitingApproval) => Self::AwaitingApproval,
+            (None, TaskStatus::Working | TaskStatus::Idle) => Self::Running,
+        }
+    }
+}
+
 /// A Run as an Automation's history lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunInfo {
@@ -160,6 +204,9 @@ pub struct RunInfo {
     pub status: TaskStatus,
     /// How the Run ended, or `None` while it hasn't.
     pub outcome: Option<RunOutcome>,
+    /// How the Run stands, resolved from `outcome` and `status`. Clients
+    /// show this rather than working it out again.
+    pub state: RunState,
 }
 
 #[cfg(test)]
@@ -316,14 +363,52 @@ mod tests {
             title: Some("Sort the new receipts".to_owned()),
             status: TaskStatus::Idle,
             outcome: Some(RunOutcome::Interrupted),
+            state: RunState::Interrupted,
         };
 
         let json = round_trip(&run);
 
         assert_eq!(json["cause"], json!("login_or_wake"));
         assert_eq!(json["outcome"], json!("interrupted"));
+        assert_eq!(json["state"], json!("interrupted"));
         assert_eq!(json["status"], json!({"state": "idle"}));
         assert_eq!(json["task"], json!(TASK));
         assert_eq!(round_trip(&RunCause::RunNow), json!("run_now"));
+    }
+
+    #[test]
+    fn a_run_stands_by_its_outcome_and_until_it_has_one_by_its_task() {
+        let failed = TaskStatus::Failed {
+            message: "boom".to_owned(),
+        };
+        let cases = [
+            (
+                Some(RunOutcome::Completed),
+                TaskStatus::Working,
+                RunState::Completed,
+            ),
+            (Some(RunOutcome::Failed), TaskStatus::Idle, RunState::Failed),
+            (
+                Some(RunOutcome::Interrupted),
+                TaskStatus::Idle,
+                RunState::Interrupted,
+            ),
+            (None, TaskStatus::Working, RunState::Running),
+            (None, TaskStatus::Idle, RunState::Running),
+            (
+                None,
+                TaskStatus::AwaitingApproval,
+                RunState::AwaitingApproval,
+            ),
+            (None, failed, RunState::Failed),
+        ];
+        for (outcome, status, state) in cases {
+            assert_eq!(
+                RunState::resolve(outcome, &status),
+                state,
+                "{outcome:?} {status:?}"
+            );
+        }
+        assert_eq!(RunState::AwaitingApproval.label(), "Awaiting approval");
     }
 }

@@ -1,7 +1,9 @@
 //! Runs as clients see them.
 
 use concierge_core::{RunCause, RunOutcome, TaskId, TriggerKind};
-use concierge_protocol::{Failure, RunCause as CauseInfo, RunInfo, RunOutcome as OutcomeInfo};
+use concierge_protocol::{
+    Failure, RunCause as CauseInfo, RunInfo, RunOutcome as OutcomeInfo, RunState,
+};
 use concierge_store::{RunSummary, StoreError};
 
 use crate::registry::{Registry, internal};
@@ -33,15 +35,20 @@ impl Registry {
         Ok(summaries
             .into_iter()
             .zip(titles)
-            .map(|(summary, title)| RunInfo {
-                id: summary.run.id(),
-                automation: summary.run.automation(),
-                task: summary.run.task(),
-                cause: cause_info(summary.run.cause()),
-                started: summary.started.wall_millis(),
-                title,
-                status: self.shared.status(summary.run.task()),
-                outcome: summary.outcome.map(outcome_info),
+            .map(|(summary, title)| {
+                let status = self.shared.status(summary.run.task());
+                let outcome = summary.outcome.map(outcome_info);
+                RunInfo {
+                    id: summary.run.id(),
+                    automation: summary.run.automation(),
+                    task: summary.run.task(),
+                    cause: cause_info(summary.run.cause()),
+                    started: summary.started.wall_millis(),
+                    title,
+                    state: RunState::resolve(outcome, &status),
+                    status,
+                    outcome,
+                }
             })
             .collect())
     }

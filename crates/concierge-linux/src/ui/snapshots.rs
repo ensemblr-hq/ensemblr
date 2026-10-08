@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use concierge_client::{
     Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
-    PermissionPrompt, ProjectInfo, RunCause, RunInfo, RunOutcome, TaskInfo, TaskListEvent,
-    TaskState, TaskStatus, TriggerSpec, Update, WebhookInfo,
+    PermissionPrompt, ProjectInfo, RunCause, RunInfo, RunOutcome, RunState, TaskInfo,
+    TaskListEvent, TaskState, TaskStatus, TriggerSpec, Update, WebhookInfo,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
@@ -141,6 +141,7 @@ fn run(
         title: None,
         status: TaskStatus::Idle,
         outcome,
+        state: RunState::resolve(outcome, &TaskStatus::Idle),
     }
 }
 

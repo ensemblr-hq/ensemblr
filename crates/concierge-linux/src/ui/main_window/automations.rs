@@ -18,7 +18,58 @@ use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 
+/// What the Main window asks before it opens something else over the
+/// editor's unsaved edits.
+const DISCARD_QUESTION: &str = "Discard unsaved changes?";
+
 impl MainWindow {
+    /// The question that stands in the way of opening something else while
+    /// the editor holds unsaved edits.
+    pub(super) fn discard_prompt(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        if !self.app.read(cx).is_asking_to_discard() {
+            return None;
+        }
+        let color = cx.theme().warning;
+        Some(
+            h_flex()
+                .id("discard-prompt")
+                .gap_3()
+                .px_4()
+                .py_2p5()
+                .bg(color.opacity(0.12))
+                .border_b_1()
+                .border_color(color.opacity(0.3))
+                .child(Icon::new(IconName::TriangleAlert).text_color(color))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(DISCARD_QUESTION),
+                )
+                .child(
+                    Button::new("keep-editing")
+                        .small()
+                        .outline()
+                        .label("Keep editing")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::keep_editing);
+                        })),
+                )
+                .child(
+                    Button::new("discard-edits")
+                        .small()
+                        .danger()
+                        .label("Discard")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::discard_edits);
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The Automations section.
     pub(super) fn automations_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);

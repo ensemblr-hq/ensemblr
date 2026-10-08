@@ -4,6 +4,8 @@
 
 mod automations;
 mod projects;
+mod reads;
+mod selection;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -12,17 +14,18 @@ use std::time::Duration;
 use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ApprovalMode, AutomationId, ProjectId, TaskId};
-use gpui::{Context, Task};
+use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::automations::AutomationList;
 use crate::model::projects::ProjectList;
-use crate::model::selection::Selection;
-use crate::model::status::{Connection, Hotkey, Notice, Tray, hotkey_notice, notices};
+use crate::model::selection::{Selection, Switch};
+use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::state::folder_chooser::choose_folder;
+use crate::state::task::TaskModel;
 
 /// How the UI introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"));
@@ -69,12 +72,19 @@ pub(crate) struct AppState {
     claude: Option<ClaudeStatus>,
     tray: Tray,
     hotkey: Hotkey,
+    /// This process owns the D-Bus name, so a second launch reaches it.
+    single_instance: bool,
     /// The user read the hotkey notice.
     hotkey_notice_hidden: bool,
     tasks: TaskList,
     projects: ProjectList,
     automations: AutomationList,
     selection: Option<Selection>,
+    /// The open Automation's editor holds edits that aren't saved.
+    unsaved_edits: bool,
+    /// What the user asked to open while `unsaved_edits` held, until they say
+    /// whether to throw the edits away.
+    pending_switch: Option<Switch>,
     /// A request the user made that failed, until the next one.
     error: Option<String>,
     /// A Task is being created.
@@ -108,11 +118,14 @@ impl AppState {
             claude: None,
             tray: Tray::Starting,
             hotkey: Hotkey::Starting,
+            single_instance: false,
             hotkey_notice_hidden: false,
             tasks: TaskList::default(),
             projects: ProjectList::default(),
             automations: AutomationList::default(),
             selection: None,
+            unsaved_edits: false,
+            pending_switch: None,
             error: None,
             creating: false,
             creating_detached: false,
@@ -159,17 +172,20 @@ impl AppState {
                 self.check_claude(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
+                self.refresh_open_runs(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
                 // The Task list reports Tasks only: a Project made somewhere
                 // else shows up with its first Task.
                 let unknown = self.needs_project_load(&task);
+                let new = self.tasks.get(task.id).is_none();
+                let id = task.id;
                 self.tasks.changed(task);
                 if unknown {
                     self.load_projects(cx);
                 }
                 // A Run is a Task, so a Run starting or ending shows up here.
-                self.refresh_open_runs(cx);
+                self.refresh_runs_for(id, new, cx);
             }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
@@ -182,6 +198,8 @@ impl AppState {
                 self.check_claude(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
+                // The Runs shown may have missed some while it was away.
+                self.refresh_open_runs(cx);
             }
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
@@ -285,43 +303,80 @@ impl AppState {
         );
     }
 
-    /// Creates a Chat without opening it, for the Quick panel. The Task
-    /// resolves to its id, or to what to tell the user; the Main window's
-    /// error notice stays out of it.
+    /// Creates a Chat without opening it, for the Quick panel, and hands what
+    /// came of it to `deliver`: the Chat's id, or what to tell the user (the
+    /// Main window's error notice stays out of it). `deliver` runs later,
+    /// never in this call, and says whether anybody took the answer. When
+    /// nobody did, because the panel closed while the Chat was being made,
+    /// the Chat gets `question` anyway, so the sidebar doesn't list an empty
+    /// Chat the user asked something of.
     pub(crate) fn create_chat_detached(
         &mut self,
+        question: String,
+        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
         cx: &mut Context<'_, Self>,
-    ) -> Task<Result<TaskId, String>> {
-        let Some(client) = self.client.clone() else {
-            return Task::ready(Err(NOT_CONNECTED.to_owned()));
+    ) {
+        let started = match self.client.clone() {
+            None => Err(NOT_CONNECTED.to_owned()),
+            Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
+            Some(client) => {
+                self.creating_detached = true;
+                Ok(self.io.run(async move {
+                    client
+                        .create_task_with(NEW_TASK_APPROVAL_MODE, None, Vec::new())
+                        .await
+                }))
+            }
         };
-        if self.creating_detached {
-            return Task::ready(Err(ALREADY_STARTING.to_owned()));
-        }
-        self.creating_detached = true;
-        let created = self.io.run(async move {
-            client
-                .create_task_with(NEW_TASK_APPROVAL_MODE, None, Vec::new())
-                .await
-        });
+        Self::finish_detached_chat(started, question, deliver, cx);
+    }
+
+    /// Waits for the Chat `started` makes, here, so it finishes whatever
+    /// becomes of the panel that asked: the flag that holds up the next Chat
+    /// is cleared when the Chat is made, not when somebody is there to hear
+    /// of it. `started` is an error when no request went out.
+    fn finish_detached_chat(
+        started: Result<
+            impl Future<Output = Option<Result<TaskInfo, ClientError>>> + 'static,
+            String,
+        >,
+        question: String,
+        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let requested = started.is_ok();
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let created = created.await;
-            this.update(cx, |this, cx| {
-                this.creating_detached = false;
-                cx.notify();
-                match created {
-                    Some(Ok(task)) => {
-                        let id = task.id;
-                        this.tasks.changed(task);
-                        Ok(id)
-                    }
+            let created = match started {
+                Ok(created) => match created.await {
+                    Some(Ok(task)) => Ok(task),
                     Some(Err(error)) => Err(format!("Couldn't start a Chat: {error}")),
                     None => Err(NOT_CONNECTED.to_owned()),
+                },
+                Err(message) => Err(message),
+            };
+            let settled = this.update(cx, |this, cx| {
+                if requested {
+                    this.creating_detached = false;
                 }
-            })
-            .unwrap_or_else(|_gone| Err(NOT_CONNECTED.to_owned()))
+                cx.notify();
+                created.map(|task| {
+                    let id = task.id;
+                    this.tasks.changed(task);
+                    id
+                })
+            });
+            // The app is quitting.
+            let Ok(settled) = settled else {
+                return;
+            };
+            let id = settled.as_ref().ok().copied();
+            let taken = cx.update(|cx| deliver(settled, cx));
+            if let (false, Some(id), Some(app)) = (taken, id, this.upgrade()) {
+                ask_unwatched(&app, id, question, cx);
+            }
         })
+        .detach();
     }
 
     /// Runs `call` with the client on the runtime, then `done` here with
@@ -370,33 +425,6 @@ impl AppState {
         cx.notify();
     }
 
-    /// Opens `task` in the Main window, or nothing.
-    pub(crate) fn select(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
-        self.set_selection(task.map(Selection::Task), cx);
-    }
-
-    /// Opens `automation`'s editor and Run history in the Main window.
-    pub(crate) fn select_automation(
-        &mut self,
-        automation: AutomationId,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.set_selection(Some(Selection::Automation(automation)), cx);
-        self.load_runs(automation, cx);
-    }
-
-    /// Opens the editor for an Automation that isn't saved yet.
-    pub(crate) fn start_new_automation(&mut self, cx: &mut Context<'_, Self>) {
-        self.set_selection(Some(Selection::NewAutomation), cx);
-    }
-
-    fn set_selection(&mut self, selection: Option<Selection>, cx: &mut Context<'_, Self>) {
-        if self.selection != selection {
-            self.selection = selection;
-            cx.notify();
-        }
-    }
-
     /// Records whether the tray icon is up.
     pub(crate) fn set_tray(&mut self, tray: Tray, cx: &mut Context<'_, Self>) {
         self.tray = tray;
@@ -407,6 +435,18 @@ impl AppState {
     pub(crate) fn set_hotkey(&mut self, hotkey: Hotkey, cx: &mut Context<'_, Self>) {
         self.hotkey = hotkey;
         cx.notify();
+    }
+
+    /// Records whether a second launch reaches this process over D-Bus.
+    pub(crate) fn set_single_instance(&mut self, owned: bool, cx: &mut Context<'_, Self>) {
+        self.single_instance = owned;
+        cx.notify();
+    }
+
+    /// Whether the user can get back to the app after the last window
+    /// closes.
+    pub(crate) const fn can_return(&self) -> bool {
+        can_return(&self.tray, &self.hotkey, self.single_instance)
     }
 
     /// Stops showing the hotkey notice until the app starts again.
@@ -491,12 +531,27 @@ impl AppState {
 
     /// The banners the Main window shows.
     pub(crate) fn notices(&self) -> Vec<Notice> {
-        let mut shown = notices(&self.connection, self.claude.as_ref(), &self.tray);
+        let mut shown = notices(
+            &self.connection,
+            self.claude.as_ref(),
+            &self.tray,
+            self.can_return(),
+        );
         if !self.hotkey_notice_hidden {
             shown.extend(hotkey_notice(&self.hotkey));
         }
         shown
     }
+}
+
+/// Sends `question` to `chat`, which nobody is watching. The request goes out
+/// at once, on the runtime, so the answer is waiting in the Chat the next
+/// time the user opens it.
+fn ask_unwatched(app: &Entity<AppState>, chat: TaskId, question: String, cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        let model = cx.new(|cx| TaskModel::new(chat, app.clone(), cx));
+        model.update(cx, |model, cx| model.send(question, cx));
+    });
 }
 
 /// Connects, then follows the Task list until nobody listens. While the
@@ -552,7 +607,7 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::io;
     use std::path::PathBuf;
     use std::rc::Rc;
@@ -700,19 +755,105 @@ mod tests {
         });
     }
 
+    /// Asks for a detached Chat and returns what `deliver` was handed, or
+    /// `None` if it never ran.
+    fn ask_for_chat(
+        app: &Entity<AppState>,
+        taken: bool,
+        cx: &mut TestAppContext,
+    ) -> Rc<RefCell<Option<Result<TaskId, String>>>> {
+        let delivered = Rc::new(RefCell::new(None));
+        let sink = Rc::clone(&delivered);
+        app.update(cx, |app, cx| {
+            app.create_chat_detached(
+                "What's on my calendar?".to_owned(),
+                move |created, _| {
+                    *sink.borrow_mut() = Some(created);
+                    taken
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        delivered
+    }
+
     #[gpui::test]
     fn a_detached_chat_needs_the_daemon_and_leaves_the_main_window_alone(cx: &mut TestAppContext) {
         let (app, _runtime) = app(cx);
 
-        let created = app.update(cx, AppState::create_chat_detached);
-        let created = cx.foreground_executor().block_test(created);
+        let delivered = ask_for_chat(&app, true, cx);
 
-        assert_eq!(created, Err(NOT_CONNECTED.to_owned()));
+        assert_eq!(
+            delivered.borrow().clone(),
+            Some(Err(NOT_CONNECTED.to_owned()))
+        );
         app.read_with(cx, |app, _| {
             assert!(!app.is_creating_detached());
             assert_eq!(app.selected(), None);
             assert_eq!(app.error(), None);
         });
+    }
+
+    #[gpui::test]
+    fn a_chat_made_after_the_panel_closed_still_clears_the_flag_and_lists_the_chat(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| {
+            app.creating_detached = true;
+            let made = std::future::ready(Some(Ok::<_, ClientError>(task(1, 10))));
+            let gone = |_: Result<TaskId, String>, _: &mut gpui::App| false;
+            AppState::finish_detached_chat(Ok(made), "Plan my week".to_owned(), gone, cx);
+        });
+        cx.run_until_parked();
+
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_creating_detached(), "the flag stayed set");
+            assert_eq!(app.selected(), None);
+        });
+        assert_eq!(sidebar(&app, cx), [Some("Task 1".to_owned())]);
+    }
+
+    #[gpui::test]
+    fn a_chat_that_failed_clears_the_flag_and_tells_whoever_is_listening(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        let delivered = Rc::new(RefCell::new(None));
+        let sink = Rc::clone(&delivered);
+        app.update(cx, |app, cx| {
+            app.creating_detached = true;
+            let failed = std::future::ready(Some(Err::<TaskInfo, _>(ClientError::Handshake(
+                "refused".to_owned(),
+            ))));
+            let take = move |created: Result<TaskId, String>, _: &mut gpui::App| {
+                *sink.borrow_mut() = Some(created);
+                true
+            };
+            AppState::finish_detached_chat(Ok(failed), "Plan my week".to_owned(), take, cx);
+        });
+        cx.run_until_parked();
+
+        app.read_with(cx, |app, _| assert!(!app.is_creating_detached()));
+        let told = delivered.borrow().clone().unwrap().unwrap_err();
+        assert!(told.starts_with("Couldn't start a Chat"), "{told}");
+    }
+
+    #[gpui::test]
+    fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_flag(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| {
+            app.creating_detached = true;
+            let refused: Result<std::future::Ready<Option<Result<TaskInfo, ClientError>>>, _> =
+                Err(super::ALREADY_STARTING.to_owned());
+            let nobody = |_: Result<TaskId, String>, _: &mut gpui::App| true;
+            AppState::finish_detached_chat(refused, "Again".to_owned(), nobody, cx);
+        });
+        cx.run_until_parked();
+
+        // The first Chat is still being made; its own finish clears the flag.
+        app.read_with(cx, |app, _| assert!(app.is_creating_detached()));
     }
 
     #[gpui::test]

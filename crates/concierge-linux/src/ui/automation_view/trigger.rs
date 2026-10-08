@@ -63,7 +63,7 @@ impl AutomationView {
                     "A Run starts when you log in, and when this computer wakes from sleep.",
                     cx,
                 ),
-                TriggerKind::TerminalCommand => Self::terminal_settings(draft, cx),
+                TriggerKind::TerminalCommand => self.terminal_settings(draft, cx),
             })
             .into_any_element()
     }
@@ -86,7 +86,7 @@ impl AutomationView {
             ),
             v_flex()
                 .gap_1p5()
-                .child(Input::new(&self.schedule))
+                .child(Input::new(&self.schedule).disabled(!self.model.read(cx).is_editable()))
                 .children(next.map(|next| {
                     div()
                         .text_sm()
@@ -156,7 +156,7 @@ impl AutomationView {
             ))
             .child(field(
                 "Secret",
-                Some("A call has to present it. A call without it is refused."),
+                Some("Send it as `Authorization: Bearer <secret>`. A call without it is refused."),
                 value_row(
                     SECRET_MASK.to_owned(),
                     copy_button("copy-webhook-secret", "secret", webhook.secret),
@@ -180,8 +180,12 @@ impl AutomationView {
             .into_any_element()
     }
 
-    fn terminal_settings(draft: &AutomationDraft, cx: &Context<'_, Self>) -> AnyElement {
-        let command = terminal_command(&draft.name);
+    fn terminal_settings(&self, draft: &AutomationDraft, cx: &Context<'_, Self>) -> AnyElement {
+        let command = terminal_command(
+            &draft.name,
+            self.model.read(cx).id(),
+            self.app.read(cx).automations(),
+        );
         field(
             "Command",
             Some("Run it in a terminal. The Automation has to be saved under this name."),

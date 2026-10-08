@@ -4,7 +4,7 @@ Phase 8's budget: the Quick panel is visible within 100 ms of the hotkey. This f
 
 Both numbers come from the UI's own log. Run it with `CONCIERGE_LOG=concierge::latency=info` and it writes one line per event:
 
-- `quick_panel_visible`: from the moment the command that opens the panel reaches the UI process (the portal's `Activated` signal, a D-Bus `Activate` call, a tray click or the `--quick-panel` start) to the end of the panel's first frame. `source` says which.
+- `quick_panel_visible`: from the moment the command that opens the panel reaches the UI process (the portal's `Activated` signal, a D-Bus `Activate` call, a tray click or the `--quick-panel` start) to the moment GPUI starts the panel's first frame. `source` says which.
 - `first_token`: from `TaskModel::send` in the UI to the first `Update::Text` of that turn arriving in the UI.
 
 ## Hotkey to visible
@@ -21,7 +21,7 @@ What the number leaves out:
 
 - The portal. A real hotkey press goes from the compositor through `xdg-desktop-portal` to the UI's `Activated` signal before the clock starts. This run started the clock at the D-Bus call instead, which skips that hop. Measuring it needs the shortcut bound on a desktop where the confirmation dialog is acceptable.
 - The second process. Starting `concierge-linux --quick-panel` and its D-Bus call happen before the clock starts. A compositor binding pays that cost; the portal path doesn't.
-- Presentation. The clock stops when GPUI has finished the first frame, not when the compositor puts it on screen, which adds up to one refresh (7 ms at 144 Hz).
+- Drawing and presentation. The clock stops when GPUI starts the first frame (`on_next_frame` fires before the frame is drawn and presented), not when the compositor puts it on screen. That leaves out drawing the frame, which was not measured, and up to one refresh (7 ms at 144 Hz).
 - A connected daemon. The panel opened with nothing to talk to. It reads nothing from the daemon before it shows, so this shouldn't change the number.
 
 ## Send to first token

@@ -18,6 +18,7 @@
   nixfmt,
   # Linux
   bubblewrap,
+  dbus,
   pkg-config,
   fontconfig,
   freetype,
@@ -61,6 +62,8 @@ let
       pkg-config
       # The sandbox below Full access (ADR 0004); the escape tests run it.
       bubblewrap
+      # `concierge-linux`'s D-Bus tests run a private `dbus-daemon`.
+      dbus
     ];
     buildInputs = [
       fontconfig

@@ -16,6 +16,7 @@
 //!   hotkey and a second launch ask the running UI to do, and how they
 //!   reach it.
 //! - `latency`: the log the Quick panel's latency budget is measured from.
+//! - `test_bus` (tests only): a private session bus for the D-Bus tests.
 //!
 //! On macOS this is a stub, so the workspace builds there; the Mac app is
 //! SwiftUI (ADR 0002).
@@ -38,6 +39,8 @@ mod model;
 mod runtime;
 #[cfg(target_os = "linux")]
 mod state;
+#[cfg(all(target_os = "linux", test))]
+mod test_bus;
 #[cfg(target_os = "linux")]
 mod tray;
 #[cfg(target_os = "linux")]

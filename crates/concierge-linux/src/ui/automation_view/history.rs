@@ -1,9 +1,11 @@
 //! The Run history under the editor.
 
+use concierge_core::AutomationId;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::button::Button;
 use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -14,6 +16,9 @@ use crate::ui::parts::{brand, heading, muted, now_ms};
 
 /// What the history says before there is a Run.
 const NO_RUNS: &str = "No Runs yet. Choose Run now to try the Automation.";
+
+/// What the history says when the daemon didn't give its Runs.
+const RUNS_FAILED: &str = "Couldn't read the Runs.";
 
 /// What the history says while the Automation isn't saved.
 const NOT_SAVED: &str = "Runs show up here once the Automation is saved.";
@@ -40,6 +45,8 @@ impl AutomationView {
                             )
                             .into_any_element()
                     }
+                } else if app.automations().runs_failed(id) {
+                    self.runs_failed(id, cx)
                 } else {
                     h_flex()
                         .justify_center()
@@ -53,6 +60,25 @@ impl AutomationView {
             .gap_2()
             .child(heading("Run history", cx))
             .child(body)
+            .into_any_element()
+    }
+
+    /// What the history shows when its Runs couldn't be read, with the way to
+    /// try again.
+    fn runs_failed(&self, id: AutomationId, cx: &Context<'_, Self>) -> AnyElement {
+        let app = self.app.clone();
+        h_flex()
+            .gap_3()
+            .child(muted(RUNS_FAILED, cx))
+            .child(
+                Button::new("retry-runs")
+                    .small()
+                    .outline()
+                    .label("Try again")
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| app.load_runs(id, cx));
+                    }),
+            )
             .into_any_element()
     }
 

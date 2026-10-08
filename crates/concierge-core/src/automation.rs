@@ -3,12 +3,17 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::access::Access;
+use crate::access::{Access, AccessLevel};
 use crate::approval::ApprovalMode;
 use crate::folder::Folder;
 use crate::id::{AutomationId, ClaudeSessionId, MachineId, ProjectId, RunId, TaskId};
 use crate::name::Name;
 use crate::task::Task;
+
+/// The Access level a new Automation starts with, in every front end. Runs
+/// happen with nobody watching, so it reaches the Automation's Folders and no
+/// further.
+pub const NEW_AUTOMATION_ACCESS_LEVEL: AccessLevel = AccessLevel::FolderAccess;
 
 /// What an Automation starts each Run from: the prompt, and everything the
 /// Run's Task is set up with.

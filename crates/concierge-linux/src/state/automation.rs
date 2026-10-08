@@ -2,7 +2,7 @@
 //! flight and what the daemon last said about it.
 
 use concierge_core::{AutomationId, TaskId};
-use gpui::{Context, Entity, Task};
+use gpui::{Context, Entity, Subscription, Task};
 
 use crate::model::automations::AutomationDraft;
 use crate::state::app::AppState;
@@ -36,6 +36,9 @@ pub(crate) struct AutomationModel {
     note: Option<String>,
     pending: Option<Pending>,
     confirming_delete: bool,
+    /// Keeps the form in step with what the daemon says about the
+    /// Automation.
+    _following: Subscription,
 }
 
 impl AutomationModel {
@@ -44,7 +47,7 @@ impl AutomationModel {
     pub(crate) fn new(
         app: Entity<AppState>,
         id: Option<AutomationId>,
-        cx: &Context<'_, Self>,
+        cx: &mut Context<'_, Self>,
     ) -> Self {
         let draft = id
             .and_then(|id| {
@@ -55,6 +58,7 @@ impl AutomationModel {
             })
             .unwrap_or_default();
         Self {
+            _following: cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
             app,
             id,
             baseline: draft.clone(),
@@ -63,6 +67,27 @@ impl AutomationModel {
             note: None,
             pending: None,
             confirming_delete: false,
+        }
+    }
+
+    /// Takes in a change to the Automation the daemon reported, such as an
+    /// edit from another client, as long as the form has nothing the user
+    /// typed to lose.
+    fn follow_daemon(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(id) = self.id else {
+            return;
+        };
+        if self.pending == Some(Pending::Saving) || self.draft != self.baseline {
+            return;
+        }
+        let Some(known) = self.app.read(cx).automations().get(id) else {
+            return;
+        };
+        let known = AutomationDraft::from_info(known);
+        if known != self.baseline {
+            self.draft = known.clone();
+            self.baseline = known;
+            cx.notify();
         }
     }
 
@@ -90,10 +115,31 @@ impl AutomationModel {
         self.confirming_delete
     }
 
-    /// Whether the form differs from what was last saved. A new Automation
-    /// always does.
+    /// Whether the form can be saved: it differs from what was last saved,
+    /// or it is a new Automation, which is only saved once.
     pub(crate) fn is_dirty(&self) -> bool {
-        self.id.is_none() || self.draft != self.baseline
+        self.id.is_none() || self.has_unsaved_changes()
+    }
+
+    /// Whether the form holds something typed that would be lost by opening
+    /// something else.
+    pub(crate) fn has_unsaved_changes(&self) -> bool {
+        self.draft != self.baseline
+    }
+
+    /// Tells the app whether this editor has edits that would be lost, so it
+    /// asks before opening something else.
+    pub(crate) fn sync_unsaved(&self, cx: &mut Context<'_, Self>) {
+        let unsaved = self.has_unsaved_changes();
+        self.app
+            .update(cx, |app, cx| app.set_unsaved_edits(unsaved, cx));
+    }
+
+    /// Whether the form takes edits. It doesn't while a save is on its way:
+    /// the daemon's answer replaces the draft, and anything typed meanwhile
+    /// would be lost with it.
+    pub(crate) fn is_editable(&self) -> bool {
+        self.pending != Some(Pending::Saving)
     }
 
     /// Changes the draft. What the last request said no longer fits.
@@ -102,8 +148,12 @@ impl AutomationModel {
         change: impl FnOnce(&mut AutomationDraft),
         cx: &mut Context<'_, Self>,
     ) {
+        if !self.is_editable() {
+            return;
+        }
         change(&mut self.draft);
         self.note = None;
+        self.sync_unsaved(cx);
         cx.notify();
     }
 
@@ -135,6 +185,7 @@ impl AutomationModel {
                 this.draft = AutomationDraft::from_info(&saved);
                 this.baseline = this.draft.clone();
                 this.note = Some(SAVED.to_owned());
+                this.sync_unsaved(cx);
                 if creating {
                     // Opens the saved Automation in place of this blank form.
                     this.app
@@ -191,25 +242,20 @@ impl AutomationModel {
 
     /// Deletes the open Automation. The app closes it once the daemon has.
     pub(crate) fn delete(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.id.filter(|_| self.pending.is_none()) else {
-            return;
-        };
         self.confirming_delete = false;
-        let deleted = self.app.update(cx, |app, cx| app.delete_automation(id, cx));
-        self.start(Pending::Deleting, deleted, |_, (), _| {}, cx);
+        self.ask_daemon(
+            Pending::Deleting,
+            AppState::delete_automation,
+            |_, (), _| {},
+            cx,
+        );
     }
 
     /// "Run now": starts a Run of the saved Automation.
     pub(crate) fn run_now(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.id.filter(|_| self.pending.is_none()) else {
-            return;
-        };
-        let started = self
-            .app
-            .update(cx, |app, cx| app.run_automation_now(id, cx));
-        self.start(
+        self.ask_daemon(
             Pending::Starting,
-            started,
+            AppState::run_automation_now,
             |this, _run, _| this.note = Some(STARTED.to_owned()),
             cx,
         );
@@ -217,18 +263,33 @@ impl AutomationModel {
 
     /// Makes up a new secret for the webhook.
     pub(crate) fn rotate_secret(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.id.filter(|_| self.pending.is_none()) else {
-            return;
-        };
-        let rotated = self
-            .app
-            .update(cx, |app, cx| app.rotate_webhook_secret(id, cx));
-        self.start(
+        self.ask_daemon(
             Pending::Rotating,
-            rotated,
+            AppState::rotate_webhook_secret,
             |this, _rotated, _| this.note = Some(ROTATED.to_owned()),
             cx,
         );
+    }
+
+    /// Asks the app to do `request` to the saved Automation, unless the
+    /// editor is busy or the Automation isn't saved, and runs `done` with the
+    /// answer.
+    fn ask_daemon<T: 'static>(
+        &mut self,
+        pending: Pending,
+        request: impl FnOnce(
+            &mut AppState,
+            AutomationId,
+            &mut Context<'_, AppState>,
+        ) -> Task<Result<T, String>>,
+        done: impl FnOnce(&mut Self, T, &mut Context<'_, Self>) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(id) = self.id.filter(|_| self.pending.is_none()) else {
+            return;
+        };
+        let asked = self.app.update(cx, |app, cx| request(app, id, cx));
+        self.start(pending, asked, done, cx);
     }
 
     /// Opens the Task a Run is.
@@ -273,7 +334,7 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext};
     use tokio::runtime::Runtime;
 
-    use super::AutomationModel;
+    use super::{AutomationModel, Pending};
     use crate::model::automations::AutomationDraft;
     use crate::model::selection::Selection;
     use crate::runtime::{self, Io};
@@ -460,6 +521,95 @@ mod tests {
         });
         app.read_with(cx, |app, _| {
             assert!(app.automations().get(automation_id()).is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn edits_typed_while_a_save_is_on_its_way_are_refused(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+        editor.update(cx, |editor, cx| {
+            editor.pending = Some(Pending::Saving);
+            editor.edit(|draft| draft.name = "Typed too late".to_owned(), cx);
+        });
+
+        editor.read_with(cx, |editor, _| {
+            assert!(!editor.is_editable());
+            assert_eq!(editor.draft().name, "Receipts");
+            assert!(!editor.has_unsaved_changes());
+        });
+    }
+
+    #[gpui::test]
+    fn the_app_asks_before_opening_something_else_over_unsaved_edits(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Event(TaskListEvent::Resubscribed(vec![run_task()])),
+                cx,
+            );
+            app.automations_loaded(vec![receipts()], cx);
+            app.select_automation(automation_id(), cx);
+        });
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+        // Nothing typed yet: a Run opens at once.
+        editor.update(cx, |editor, cx| editor.open_run(task_id(), cx));
+        app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
+
+        app.update(cx, |app, cx| app.select_automation(automation_id(), cx));
+        editor.update(cx, |editor, cx| {
+            editor.edit(|draft| draft.prompt = "Sort them by month".to_owned(), cx);
+            editor.open_run(task_id(), cx);
+        });
+        app.read_with(cx, |app, _| {
+            assert!(app.is_asking_to_discard());
+            assert_eq!(
+                app.selection(),
+                Some(Selection::Automation(automation_id()))
+            );
+        });
+
+        // Saved edits are nothing to lose: the question goes away.
+        editor.update(cx, |editor, cx| {
+            editor.baseline = editor.draft.clone();
+            editor.sync_unsaved(cx);
+        });
+        app.read_with(cx, |app, _| assert!(!app.is_asking_to_discard()));
+    }
+
+    #[gpui::test]
+    fn a_change_the_daemon_reports_rebuilds_a_clean_form_and_spares_a_dirty_one(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+        let renamed = |name: &str| {
+            let mut changed = receipts();
+            changed.spec.name = name.to_owned();
+            changed
+        };
+
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![renamed("Receipts 2026")], cx);
+        });
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.draft().name, "Receipts 2026");
+            assert!(!editor.has_unsaved_changes());
+        });
+
+        editor.update(cx, |editor, cx| {
+            editor.edit(|draft| draft.prompt = "Mine".to_owned(), cx);
+        });
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![renamed("Receipts 2027")], cx);
+        });
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.draft().name, "Receipts 2026");
+            assert_eq!(editor.draft().prompt, "Mine");
         });
     }
 }

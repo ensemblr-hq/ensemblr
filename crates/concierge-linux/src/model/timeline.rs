@@ -172,8 +172,13 @@ impl Timeline {
                     }
                 }
             }
-            // The Task view reads these from the Task itself.
-            Update::Status { .. } | Update::TaskChanged { .. } => {}
+            // The Task view reads these from the Task itself; Computer use
+            // reaches only an overlay host's subscription.
+            Update::Status { .. }
+            | Update::TaskChanged { .. }
+            | Update::ComputerUseConsent { .. }
+            | Update::ComputerUseConsentResolved { .. }
+            | Update::ComputerUseOverlay { .. } => {}
         }
     }
 

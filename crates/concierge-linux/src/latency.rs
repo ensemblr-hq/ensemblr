@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use crate::command::Source;
 
-/// The Quick panel drew its first frame, `since` the command that opened it
-/// arrived from `source`.
+/// GPUI started the Quick panel's first frame, `since` the command that
+/// opened it arrived from `source`. Drawing and presenting come after.
 pub(crate) fn quick_panel_visible(source: Source, since: Instant) {
     tracing::info!(
         target: "concierge::latency",
