@@ -15,6 +15,9 @@ concierge-core = { path = "crates/concierge-core" }
 concierge-protocol = { path = "crates/concierge-protocol" }
 concierge-sandbox = { path = "crates/concierge-sandbox" }
 concierge-store = { path = "crates/concierge-store" }
+# Core only parses and formats ids, so no default features and no randomness.
+# A crate that generates ids turns on `v4` or `v7` itself.
+uuid = { version = "1.27.0", default-features = false, features = ["std"] }
 
 [profile.release]
 # Integer overflow panics in shipped binaries instead of wrapping silently.

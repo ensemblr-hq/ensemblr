@@ -1,6 +1,9 @@
 //! How far a Task can reach, and the Grants that reach past it (ADR 0004,
 //! ADR 0008).
 
+use std::error::Error;
+use std::fmt;
+
 /// How far a Task can reach on the user's machine.
 ///
 /// The variants are ordered from least to most reach, so `a < b` reads as
@@ -31,6 +34,9 @@ pub enum Grant {
 }
 
 impl Grant {
+    /// Every Grant there is.
+    pub const ALL: [Self; 2] = [Self::BrowserControl, Self::ComputerUse];
+
     /// The lowest Access level a Task must hold before this Grant can be
     /// switched on.
     #[must_use]
@@ -50,9 +56,201 @@ impl AccessLevel {
     }
 }
 
+impl fmt::Display for AccessLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Sandboxed => "Sandboxed",
+            Self::FolderAccess => "Folder access",
+            Self::HomeAccess => "Home access",
+            Self::FullAccess => "Full access",
+        })
+    }
+}
+
+impl fmt::Display for Grant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::BrowserControl => "Browser control",
+            Self::ComputerUse => "Computer use",
+        })
+    }
+}
+
+/// The Grants switched on for one Task. The default has none, which is how
+/// every Task starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Grants {
+    browser_control: bool,
+    computer_use: bool,
+}
+
+impl Grants {
+    /// No Grants at all.
+    pub const NONE: Self = Self {
+        browser_control: false,
+        computer_use: false,
+    };
+
+    /// Whether `grant` is switched on.
+    #[must_use]
+    pub const fn contains(self, grant: Grant) -> bool {
+        match grant {
+            Grant::BrowserControl => self.browser_control,
+            Grant::ComputerUse => self.computer_use,
+        }
+    }
+
+    /// Whether every Grant is off.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        !self.browser_control && !self.computer_use
+    }
+
+    /// The Grants that are switched on.
+    pub fn iter(self) -> impl Iterator<Item = Grant> {
+        Grant::ALL
+            .into_iter()
+            .filter(move |grant| self.contains(*grant))
+    }
+
+    #[must_use]
+    const fn set(self, grant: Grant, on: bool) -> Self {
+        match grant {
+            Grant::BrowserControl => Self {
+                browser_control: on,
+                ..self
+            },
+            Grant::ComputerUse => Self {
+                computer_use: on,
+                ..self
+            },
+        }
+    }
+}
+
+impl FromIterator<Grant> for Grants {
+    fn from_iter<I: IntoIterator<Item = Grant>>(grants: I) -> Self {
+        grants
+            .into_iter()
+            .fold(Self::NONE, |set, grant| set.set(grant, true))
+    }
+}
+
+/// A Task's Access level together with the Grants it holds on top.
+///
+/// Every Grant in it is one the Access level permits. The methods that
+/// change it keep that true, so code holding an `Access` never has to check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Access {
+    level: AccessLevel,
+    grants: Grants,
+}
+
+impl Access {
+    /// `level` with every Grant off.
+    #[must_use]
+    pub const fn new(level: AccessLevel) -> Self {
+        Self {
+            level,
+            grants: Grants::NONE,
+        }
+    }
+
+    /// The Access level.
+    #[must_use]
+    pub const fn level(self) -> AccessLevel {
+        self.level
+    }
+
+    /// The Grants switched on.
+    #[must_use]
+    pub const fn grants(self) -> Grants {
+        self.grants
+    }
+
+    /// This Access with `grant` switched on.
+    ///
+    /// # Errors
+    ///
+    /// [`GrantNeedsHigherAccess`] when the Access level doesn't permit
+    /// `grant`.
+    pub fn with_grant(self, grant: Grant) -> Result<Self, GrantNeedsHigherAccess> {
+        if self.level.permits(grant) {
+            Ok(Self {
+                grants: self.grants.set(grant, true),
+                ..self
+            })
+        } else {
+            Err(GrantNeedsHigherAccess {
+                grant,
+                level: self.level,
+            })
+        }
+    }
+
+    /// This Access with `grant` switched off.
+    #[must_use]
+    pub const fn without_grant(self, grant: Grant) -> Self {
+        Self {
+            grants: self.grants.set(grant, false),
+            ..self
+        }
+    }
+
+    /// This Access moved to `level`.
+    ///
+    /// Raising the level keeps every Grant. Lowering it switches off the
+    /// Grants the new level doesn't permit; [`Self::grants_lost_at`] says
+    /// which those are.
+    #[must_use]
+    pub fn at_level(self, level: AccessLevel) -> Self {
+        Self {
+            level,
+            grants: self
+                .grants
+                .iter()
+                .filter(|grant| level.permits(*grant))
+                .collect(),
+        }
+    }
+
+    /// The Grants that [`Self::at_level`] would switch off.
+    #[must_use]
+    pub fn grants_lost_at(self, level: AccessLevel) -> Grants {
+        self.grants
+            .iter()
+            .filter(|grant| !level.permits(*grant))
+            .collect()
+    }
+}
+
+/// A Grant that was refused because the Task's Access level is too low for
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrantNeedsHigherAccess {
+    /// The Grant that was refused.
+    pub grant: Grant,
+    /// The Access level the Task has.
+    pub level: AccessLevel,
+}
+
+impl fmt::Display for GrantNeedsHigherAccess {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} needs {} or higher, and this Task has {}",
+            self.grant,
+            self.grant.minimum_access_level(),
+            self.level,
+        )
+    }
+}
+
+impl Error for GrantNeedsHigherAccess {}
+
 #[cfg(test)]
 mod tests {
-    use super::{AccessLevel, Grant};
+    use super::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 
     #[test]
     fn access_levels_order_from_least_to_most_reach() {
@@ -72,5 +270,71 @@ mod tests {
     fn computer_use_needs_full_access() {
         assert!(!AccessLevel::HomeAccess.permits(Grant::ComputerUse));
         assert!(AccessLevel::FullAccess.permits(Grant::ComputerUse));
+    }
+
+    #[test]
+    fn every_grant_starts_off() {
+        assert!(Grants::default().is_empty());
+        assert!(Access::new(AccessLevel::FullAccess).grants().is_empty());
+    }
+
+    #[test]
+    fn a_grant_the_access_level_permits_can_be_switched_on_and_off() {
+        let access = Access::new(AccessLevel::FullAccess)
+            .with_grant(Grant::ComputerUse)
+            .unwrap();
+        assert!(access.grants().contains(Grant::ComputerUse));
+        assert!(!access.grants().contains(Grant::BrowserControl));
+
+        let access = access.without_grant(Grant::ComputerUse);
+        assert!(access.grants().is_empty());
+    }
+
+    #[test]
+    fn a_grant_above_the_access_level_is_refused() {
+        let refused = Access::new(AccessLevel::HomeAccess).with_grant(Grant::ComputerUse);
+
+        assert_eq!(
+            refused,
+            Err(GrantNeedsHigherAccess {
+                grant: Grant::ComputerUse,
+                level: AccessLevel::HomeAccess,
+            })
+        );
+    }
+
+    #[test]
+    fn raising_the_access_level_keeps_every_grant() {
+        let access = Access::new(AccessLevel::FolderAccess)
+            .with_grant(Grant::BrowserControl)
+            .unwrap();
+
+        let raised = access.at_level(AccessLevel::FullAccess);
+
+        assert_eq!(raised.level(), AccessLevel::FullAccess);
+        assert_eq!(raised.grants(), access.grants());
+        assert!(access.grants_lost_at(AccessLevel::FullAccess).is_empty());
+    }
+
+    #[test]
+    fn lowering_the_access_level_switches_off_the_grants_it_no_longer_permits() {
+        let access = Access::new(AccessLevel::FullAccess)
+            .with_grant(Grant::BrowserControl)
+            .and_then(|access| access.with_grant(Grant::ComputerUse))
+            .unwrap();
+
+        let lowered = access.at_level(AccessLevel::HomeAccess);
+
+        assert_eq!(
+            lowered.grants().iter().collect::<Vec<_>>(),
+            [Grant::BrowserControl]
+        );
+        assert_eq!(
+            access
+                .grants_lost_at(AccessLevel::HomeAccess)
+                .iter()
+                .collect::<Vec<_>>(),
+            [Grant::ComputerUse]
+        );
     }
 }

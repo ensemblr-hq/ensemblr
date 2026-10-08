@@ -1,0 +1,133 @@
+//! Ids for the things the daemon keeps track of.
+//!
+//! Each is a UUID that the daemon generates. This crate only holds and
+//! compares them, so it never needs randomness or a clock.
+
+use std::error::Error;
+use std::fmt;
+use std::str::FromStr;
+
+use uuid::Uuid;
+
+macro_rules! id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(Uuid);
+
+        impl $name {
+            /// Wraps a UUID that the daemon generated.
+            #[must_use]
+            pub const fn from_uuid(uuid: Uuid) -> Self {
+                Self(uuid)
+            }
+
+            /// The UUID inside.
+            #[must_use]
+            pub const fn uuid(self) -> Uuid {
+                self.0
+            }
+        }
+
+        /// The UUID in its hyphenated, lowercase form.
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                fmt::Display::fmt(&self.0, f)
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = ParseIdError;
+
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                Uuid::try_parse(s).map(Self).map_err(|source| ParseIdError {
+                    id: stringify!($name),
+                    source,
+                })
+            }
+        }
+    };
+}
+
+id! {
+    /// Identifies a Task.
+    TaskId
+}
+
+id! {
+    /// Identifies a Project.
+    ProjectId
+}
+
+id! {
+    /// Identifies an Automation.
+    AutomationId
+}
+
+id! {
+    /// Identifies a Run of an Automation.
+    RunId
+}
+
+id! {
+    /// Identifies a Machine.
+    MachineId
+}
+
+id! {
+    /// Identifies the Claude Code session behind a Task: the id the daemon
+    /// passes to `claude --session-id` when the Task starts and to
+    /// `--resume` every time after.
+    ClaudeSessionId
+}
+
+/// A string that isn't a valid id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseIdError {
+    id: &'static str,
+    source: uuid::Error,
+}
+
+impl fmt::Display for ParseIdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "not a valid {}", self.id)
+    }
+}
+
+impl Error for ParseIdError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::{ClaudeSessionId, TaskId};
+
+    const SAMPLE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
+
+    #[test]
+    fn an_id_survives_a_round_trip_through_its_string_form() {
+        let id: TaskId = SAMPLE.parse().unwrap();
+
+        assert_eq!(id.to_string(), SAMPLE);
+        assert_eq!(id.to_string().parse::<TaskId>().unwrap(), id);
+    }
+
+    #[test]
+    fn an_id_wraps_the_uuid_it_was_made_from() {
+        let uuid = Uuid::from_u128(7);
+
+        assert_eq!(TaskId::from_uuid(uuid).uuid(), uuid);
+    }
+
+    #[test]
+    fn parsing_rejects_a_string_that_is_not_a_uuid() {
+        let error = "not-an-id".parse::<ClaudeSessionId>().unwrap_err();
+
+        assert_eq!(error.to_string(), "not a valid ClaudeSessionId");
+        assert!(std::error::Error::source(&error).is_some());
+    }
+}

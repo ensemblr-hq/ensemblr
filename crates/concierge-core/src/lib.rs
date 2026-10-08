@@ -2,8 +2,52 @@
 //!
 //! Plain types and the rules between them. Nothing here does I/O, spawns a
 //! process or knows which platform it runs on; the daemon and the UIs build
-//! on these types instead of defining their own.
+//! on these types instead of defining their own. Ids come from the daemon,
+//! so this crate needs no randomness or clock either.
+//!
+//! Where each Glossary term lives:
+//!
+//! | Term | Type or rule |
+//! | --- | --- |
+//! | Task | [`Task`], identified by [`TaskId`] |
+//! | Chat, Cowork task | [`TaskKind`], derived by [`Task::kind`] |
+//! | Folder | [`Folder`] |
+//! | Project | [`Project`], identified by [`ProjectId`] |
+//! | Instructions | [`Instructions`] |
+//! | Memory | [`Project::directory_name`], which keeps it attached |
+//! | Scratch | [`Scratch`], and [`WorkingDirectory::Scratch`] |
+//! | Output | [`Output`] |
+//! | Access level and its four levels | [`AccessLevel`] |
+//! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
+//! | Approval mode, Ask, Auto | [`ApprovalMode`], [`ApprovalMode::asks_before`] |
+//! | Automation | [`Automation`], identified by [`AutomationId`] |
+//! | Trigger | [`Trigger`] |
+//! | Run | [`Run`], identified by [`RunId`] |
+//! | Home machine | [`Automation::home_machine`], [`Automation::runs_on`] |
+//! | Machine | [`Machine`], identified by [`MachineId`] |
+//! | Pairing | [`Pairing`] |
 
 mod access;
+mod approval;
+mod automation;
+mod folder;
+mod id;
+mod machine;
+mod name;
+mod output;
+mod project;
+mod task;
 
-pub use access::{AccessLevel, Grant};
+pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
+pub use approval::{Action, ActionKind, ApprovalMode, Reach};
+pub use automation::{
+    Automation, BlankPrompt, NotHomeMachine, Run, RunCause, RunIds, Schedule, TaskDefinition,
+    Trigger, TriggerKind,
+};
+pub use folder::{Folder, RelativePath, Scratch};
+pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId};
+pub use machine::{Machine, Pairing, PairingWithItself};
+pub use name::{BlankName, Name};
+pub use output::{Output, OutputChange};
+pub use project::{Instructions, Project};
+pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};
