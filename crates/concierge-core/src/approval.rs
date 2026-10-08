@@ -21,6 +21,10 @@ pub struct Action {
 }
 
 /// The kinds of action that approval tells apart.
+///
+/// The daemon sorts each tool call by what it does, not by which tool makes
+/// it: searching or fetching the web is a [`ActionKind::Read`], and an MCP
+/// tool that sends or submits something is an [`ActionKind::OutboundAction`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ActionKind {
     /// Reading a file or listing a directory.

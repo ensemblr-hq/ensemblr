@@ -54,6 +54,16 @@ impl AccessLevel {
     pub fn permits(self, grant: Grant) -> bool {
         self >= grant.minimum_access_level()
     }
+
+    /// Whether a Task at this Access level can read and write its Folders.
+    ///
+    /// Sandboxed can't: it reaches only the Task's Scratch. Its Folders stay
+    /// attached, unlike Grants a lower level switches off, and come back in
+    /// reach when the level goes up again.
+    #[must_use]
+    pub fn reaches_folders(self) -> bool {
+        self >= Self::FolderAccess
+    }
 }
 
 impl fmt::Display for AccessLevel {
@@ -270,6 +280,14 @@ mod tests {
     fn computer_use_needs_full_access() {
         assert!(!AccessLevel::HomeAccess.permits(Grant::ComputerUse));
         assert!(AccessLevel::FullAccess.permits(Grant::ComputerUse));
+    }
+
+    #[test]
+    fn sandboxed_reaches_no_folders_and_every_higher_level_does() {
+        assert!(!AccessLevel::Sandboxed.reaches_folders());
+        assert!(AccessLevel::FolderAccess.reaches_folders());
+        assert!(AccessLevel::HomeAccess.reaches_folders());
+        assert!(AccessLevel::FullAccess.reaches_folders());
     }
 
     #[test]

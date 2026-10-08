@@ -11,7 +11,7 @@
 //! | --- | --- |
 //! | Task | [`Task`], identified by [`TaskId`] |
 //! | Chat, Cowork task | [`TaskKind`], derived by [`Task::kind`] |
-//! | Folder | [`Folder`] |
+//! | Folder | [`Folder`], [`AccessLevel::reaches_folders`] |
 //! | Project | [`Project`], identified by [`ProjectId`] |
 //! | Instructions | [`Instructions`] |
 //! | Memory | [`Project::directory_name`], which keeps it attached |

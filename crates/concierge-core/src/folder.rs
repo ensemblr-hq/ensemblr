@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 /// A directory on disk that the user has given a Task access to.
 ///
 /// The path is always absolute. Nothing here checks that the directory
-/// exists, because that's I/O; the daemon checks when the Folder is attached.
+/// exists or resolves `..` and symlinks, because that's I/O. Two Folders are
+/// the same when their paths match as written, so the daemon canonicalizes a
+/// path before it makes a Folder from it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Folder {
     path: PathBuf,

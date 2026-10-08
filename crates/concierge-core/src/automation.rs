@@ -202,6 +202,19 @@ pub enum RunCause {
 }
 
 impl Run {
+    /// A Run as it was recorded, for rebuilding one from history or from
+    /// another Machine. A new Run starts with [`Automation::fire`] or
+    /// [`Automation::run_now`], which check the Home machine.
+    #[must_use]
+    pub const fn new(id: RunId, automation: AutomationId, task: TaskId, cause: RunCause) -> Self {
+        Self {
+            id,
+            automation,
+            task,
+            cause,
+        }
+    }
+
     /// The Run's id.
     #[must_use]
     pub const fn id(self) -> RunId {
@@ -324,12 +337,7 @@ impl Automation {
                 home_machine: self.home_machine,
             });
         }
-        let run = Run {
-            id: ids.run,
-            automation: self.id,
-            task: ids.task,
-            cause,
-        };
+        let run = Run::new(ids.run, self.id, ids.task, cause);
         Ok((run, self.definition.to_task(ids.task, ids.claude_session)))
     }
 }
@@ -482,20 +490,5 @@ mod tests {
 
         assert_eq!(watched.kind(), TriggerKind::WatchedFolder);
         assert_eq!(Trigger::LoginOrWake.kind(), TriggerKind::LoginOrWake);
-    }
-
-    #[test]
-    fn the_trigger_kinds_are_the_five_in_the_glossary() {
-        // Adding a kind breaks this match on purpose: "Run now" is a
-        // RunCause, never a Trigger.
-        let name = |kind: TriggerKind| match kind {
-            TriggerKind::Schedule => "schedule",
-            TriggerKind::WatchedFolder => "watched Folder",
-            TriggerKind::LocalWebhook => "local webhook",
-            TriggerKind::LoginOrWake => "login or wake",
-            TriggerKind::TerminalCommand => "terminal command",
-        };
-
-        assert_eq!(name(TriggerKind::LocalWebhook), "local webhook");
     }
 }

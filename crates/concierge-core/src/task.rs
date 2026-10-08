@@ -48,12 +48,16 @@ pub enum WorkingDirectory {
 }
 
 impl WorkingDirectory {
-    /// Where a Chat outside any Project runs at `level` (ADR 0004).
+    /// Where a Task outside any Project runs at `level`: the Chat rule from
+    /// ADR 0004.
     ///
     /// Sandboxed and Folder access run in the Scratch. Home and Full access
-    /// run in the home directory.
+    /// run in the home directory. A Cowork task follows the same rule,
+    /// because its Folders are attached with `--add-dir` and are never the
+    /// working directory, so attaching or detaching a Folder never moves a
+    /// Task.
     #[must_use]
-    pub const fn for_chat(level: AccessLevel) -> Self {
+    pub const fn outside_project(level: AccessLevel) -> Self {
         match level {
             AccessLevel::Sandboxed | AccessLevel::FolderAccess => Self::Scratch,
             AccessLevel::HomeAccess | AccessLevel::FullAccess => Self::Home,
@@ -80,7 +84,7 @@ impl Task {
         }
     }
 
-    /// This Task in `project`.
+    /// This Task in `project`. It now runs in the Project's directory.
     #[must_use]
     pub fn in_project(self, project: ProjectId) -> Self {
         Self {
@@ -185,8 +189,11 @@ impl Task {
 
     /// Whether the Task is a Chat or a Cowork task.
     ///
-    /// A Task in a Project reaches the Project's Folders, so it's a Cowork
-    /// task when either the Project or the Task has a Folder.
+    /// A Task in a Project gets the Project's Folders, so it's a Cowork task
+    /// when either the Project or the Task has a Folder. The answer depends
+    /// on what's attached, not on the Access level: a Cowork task at
+    /// Sandboxed keeps its Folders but can't reach them until its level goes
+    /// up again (see [`AccessLevel::reaches_folders`]).
     ///
     /// # Errors
     ///
@@ -204,16 +211,13 @@ impl Task {
     /// - A Task in a Project runs in the Project's directory, whatever its
     ///   Access level (ADR 0006). That's how it gets the Instructions and
     ///   Memory.
-    /// - A Chat outside any Project follows [`WorkingDirectory::for_chat`]
+    /// - Any other Task follows [`WorkingDirectory::outside_project`]
     ///   (ADR 0004).
-    /// - A Cowork task outside any Project runs in its Scratch. Its Folders
-    ///   are attached with `--add-dir` and are never the working directory.
     #[must_use]
     pub fn working_directory(&self) -> WorkingDirectory {
         match self.project {
             Some(project) => WorkingDirectory::Project(project),
-            None if self.folders.is_empty() => WorkingDirectory::for_chat(self.access.level()),
-            None => WorkingDirectory::Scratch,
+            None => WorkingDirectory::outside_project(self.access.level()),
         }
     }
 
@@ -291,7 +295,7 @@ impl Restart {
 
     /// Where the Task ran before, when the new level runs it somewhere else.
     ///
-    /// This happens to a Chat outside any Project that crosses between
+    /// This happens to a Task outside any Project that crosses between
     /// Folder access and Home access, which moves it between its Scratch and
     /// the home directory. Claude Code files a session under its working
     /// directory, so resuming it from the new one needs care.
@@ -486,11 +490,31 @@ mod tests {
     }
 
     #[test]
-    fn a_cowork_task_outside_a_project_runs_in_its_scratch_at_every_level() {
+    fn attaching_a_folder_never_moves_a_task() {
         for level in ALL_LEVELS {
-            let task = task_at(level).with_folder(folder("/home/ada/Taxes"));
-            assert_eq!(task.working_directory(), WorkingDirectory::Scratch);
+            let chat = task_at(level);
+            let cowork = chat.clone().with_folder(folder("/home/ada/Taxes"));
+
+            assert_eq!(
+                cowork.working_directory(),
+                chat.working_directory(),
+                "{level}"
+            );
         }
+    }
+
+    #[test]
+    fn detaching_a_folder_the_project_shares_leaves_it_in_reach() {
+        let project = project(9).with_folder(folder("/home/ada/Taxes"));
+        let task = task_at(AccessLevel::FolderAccess)
+            .in_project(project.id())
+            .with_folder(folder("/home/ada/Bank"))
+            .without_folder(&folder("/home/ada/Taxes"));
+
+        assert_eq!(
+            task.folders(Some(&project)).unwrap(),
+            [&folder("/home/ada/Taxes"), &folder("/home/ada/Bank")]
+        );
     }
 
     #[test]

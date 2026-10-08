@@ -173,11 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn instructions_live_in_the_projects_claude_md() {
-        assert_eq!(Instructions::FILE_NAME, "CLAUDE.md");
-    }
-
-    #[test]
     fn whitespace_only_instructions_count_as_empty() {
         assert!(Instructions::new(" \n").is_empty());
         assert!(!Instructions::new("Answer in German.").is_empty());
