@@ -3,7 +3,7 @@
 - Linear: [THE-238](https://linear.app/theswisscheese/issue/THE-238)
 - Milestone: M1 Daemon core
 - Depends on: [phase 1](phase-01-domain-model-and-ci.md)
-- ADRs: 0007, 0009
+- ADRs: 0007, 0009, 0011
 - Crate: `concierge-store`
 
 ## Goal

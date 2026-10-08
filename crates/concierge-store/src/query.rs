@@ -1,0 +1,391 @@
+//! Reads: the projections, a Task's history a page at a time, and search.
+
+use concierge_core::{
+    Automation, AutomationId, MachineId, Name, Output, Project, Run, Task, TaskId,
+};
+use rusqlite::{Connection, Params, Row, params};
+use uuid::Uuid;
+
+use crate::codec::{
+    StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredTask,
+    from_json,
+};
+use crate::error::StoreError;
+use crate::event::{EventId, Recorded};
+use crate::hlc::Hlc;
+use crate::projection::{hlc, key};
+
+/// The most entries one page of history or search holds.
+pub const MAX_PAGE: usize = 500;
+
+/// A Task as the sidebar lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskSummary {
+    /// The Task.
+    pub task: Task,
+    /// Its title, once it has one.
+    pub title: Option<Name>,
+    /// Whether the user archived it.
+    pub archived: bool,
+    /// When it started.
+    pub created: Hlc,
+    /// When anything last happened in it.
+    pub last_activity: Hlc,
+}
+
+/// Where a page of history stops: the oldest event on it. The next page
+/// starts with the event just before this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Cursor {
+    /// When the event was written.
+    pub at: Hlc,
+    /// The event.
+    pub id: EventId,
+}
+
+/// One page of a Task's history, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryPage {
+    /// The events on this page, newest first.
+    pub entries: Vec<Recorded>,
+    /// Where the next, older page starts, or `None` on the oldest page.
+    pub older: Option<Cursor>,
+}
+
+/// One result of a search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    /// The Task the match is in.
+    pub task: TaskId,
+    /// The message or tool output that matched.
+    pub event: EventId,
+    /// When that event was written.
+    pub at: Hlc,
+    /// The text around the match, with the matching words picked out.
+    pub snippet: Vec<SnippetPart>,
+}
+
+/// A piece of a search snippet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SnippetPart {
+    /// Text around the match. An ellipsis marks text left out.
+    Text(String),
+    /// A word that matched the search.
+    Match(String),
+}
+
+/// How many of the most recent matches a search ranks. A word rarer than
+/// this is ranked over the whole history.
+const RANKED_MATCHES: i64 = 2_000;
+
+/// Marks where a match starts and ends in SQLite's snippet. The search
+/// index blanks both out of the text it holds, so only SQLite puts them
+/// there.
+pub(crate) const MATCH_START: char = '\u{2}';
+pub(crate) const MATCH_END: char = '\u{3}';
+
+/// Every row `sql` selects, read back through `decode`.
+fn collect<T>(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl Params,
+    mut decode: impl FnMut(&Row<'_>) -> Result<T, StoreError>,
+) -> Result<Vec<T>, StoreError> {
+    let mut statement = connection.prepare_cached(sql)?;
+    let mut rows = statement.query(parameters)?;
+    let mut all = Vec::new();
+    while let Some(row) = rows.next()? {
+        all.push(decode(row)?);
+    }
+    Ok(all)
+}
+
+/// The JSON record in a row's first column.
+fn record<T: for<'de> serde::Deserialize<'de>>(row: &Row<'_>) -> Result<T, StoreError> {
+    Ok(from_json(&row.get::<_, String>(0)?)?)
+}
+
+pub(crate) fn projects(connection: &Connection) -> Result<Vec<Project>, StoreError> {
+    collect(
+        connection,
+        "SELECT record FROM projects ORDER BY name COLLATE NOCASE, id",
+        [],
+        |row| Ok(record::<StoredProject>(row)?.to_project()?),
+    )
+}
+
+pub(crate) fn tasks(connection: &Connection) -> Result<Vec<TaskSummary>, StoreError> {
+    collect(
+        connection,
+        "SELECT record, title, archived, created, last_activity FROM tasks
+         ORDER BY last_activity DESC, id",
+        [],
+        task_summary,
+    )
+}
+
+pub(crate) fn task(
+    connection: &Connection,
+    task: TaskId,
+) -> Result<Option<TaskSummary>, StoreError> {
+    let mut statement = connection.prepare_cached(
+        "SELECT record, title, archived, created, last_activity FROM tasks WHERE id = ?1",
+    )?;
+    let mut rows = statement.query(params![key(task.uuid())])?;
+    rows.next()?.map(task_summary).transpose()
+}
+
+fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
+    let stored: StoredTask = record(row)?;
+    let title = row
+        .get::<_, Option<String>>(1)?
+        .map(|title| {
+            Name::new(title).map_err(|error| StoreError::Corrupt {
+                reason: error.to_string(),
+            })
+        })
+        .transpose()?;
+    Ok(TaskSummary {
+        task: stored.to_task()?,
+        title,
+        archived: row.get(2)?,
+        created: hlc(row.get(3)?)?,
+        last_activity: hlc(row.get(4)?)?,
+    })
+}
+
+pub(crate) fn automations(connection: &Connection) -> Result<Vec<Automation>, StoreError> {
+    collect(
+        connection,
+        "SELECT record FROM automations ORDER BY name COLLATE NOCASE, id",
+        [],
+        |row| Ok(record::<StoredAutomation>(row)?.to_automation()?),
+    )
+}
+
+pub(crate) fn runs(
+    connection: &Connection,
+    automation: AutomationId,
+) -> Result<Vec<Run>, StoreError> {
+    collect(
+        connection,
+        "SELECT record FROM runs WHERE automation = ?1 ORDER BY started DESC, id",
+        params![key(automation.uuid())],
+        |row| Ok(record::<StoredRun>(row)?.to_run()),
+    )
+}
+
+pub(crate) fn outputs(connection: &Connection, task: TaskId) -> Result<Vec<Output>, StoreError> {
+    collect(
+        connection,
+        "SELECT path, change FROM outputs WHERE task = ?1 ORDER BY path",
+        params![key(task.uuid())],
+        |row| {
+            let change = StoredOutputChange::from_sql(&row.get::<_, String>(1)?)?;
+            Output::new(row.get::<_, String>(0)?, change.to_change()).map_err(|error| {
+                StoreError::Corrupt {
+                    reason: error.to_string(),
+                }
+            })
+        },
+    )
+}
+
+pub(crate) fn history(
+    connection: &Connection,
+    task: TaskId,
+    before: Option<Cursor>,
+    limit: usize,
+) -> Result<HistoryPage, StoreError> {
+    let limit = limit.clamp(1, MAX_PAGE);
+    // One row past the page says whether an older page exists.
+    let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+    let task = key(task.uuid());
+    let mut statement;
+    let mut rows = if let Some(before) = before {
+        statement = connection.prepare_cached(
+            "SELECT machine, sequence, hlc, payload FROM events
+             WHERE task = ?1 AND (hlc, machine, sequence) < (?2, ?3, ?4)
+             ORDER BY hlc DESC, machine DESC, sequence DESC LIMIT ?5",
+        )?;
+        statement.query(params![
+            task,
+            before.at.to_sql(),
+            key(before.id.machine.uuid()),
+            sequence_to_sql(before.id.sequence),
+            fetch
+        ])?
+    } else {
+        statement = connection.prepare_cached(
+            "SELECT machine, sequence, hlc, payload FROM events WHERE task = ?1
+             ORDER BY hlc DESC, machine DESC, sequence DESC LIMIT ?2",
+        )?;
+        statement.query(params![task, fetch])?
+    };
+
+    let mut entries = Vec::new();
+    let mut read = 0;
+    let mut last = None;
+    while let Some(row) = rows.next()? {
+        if read == limit {
+            return Ok(HistoryPage {
+                entries,
+                older: last,
+            });
+        }
+        read += 1;
+        let id = event_id(&row.get::<_, Vec<u8>>(0)?, row.get(1)?)?;
+        let at = hlc(row.get(2)?)?;
+        last = Some(Cursor { at, id });
+        // An event this version can't read, such as one from a newer
+        // Concierge, still takes its place in the paging, but there is
+        // nothing to show for it (ADR 0011).
+        let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
+        if let Ok(Some(event)) = stored.to_event() {
+            entries.push(Recorded { id, at, event });
+        }
+    }
+    Ok(HistoryPage {
+        entries,
+        older: None,
+    })
+}
+
+pub(crate) fn search(
+    connection: &Connection,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SearchHit>, StoreError> {
+    let Some(expression) = match_expression(query) else {
+        return Ok(Vec::new());
+    };
+    let limit = i64::try_from(limit.clamp(1, MAX_PAGE)).unwrap_or(i64::MAX);
+    // Scoring every match of a word that is in half the history is what
+    // makes a search slow, so only the most recent matches are ranked. The
+    // inner query finds where they start; FTS5 walks rowids, which follow
+    // arrival order, without scoring anything.
+    let mut statement = connection.prepare_cached(
+        "SELECT events.task, events.machine, events.sequence, events.hlc,
+                snippet(search, 0, char(2), char(3), '…', 16)
+         FROM search JOIN events ON events.position = search.rowid
+         WHERE search MATCH ?1
+           AND search.rowid >= coalesce(
+               (SELECT rowid FROM search WHERE search MATCH ?1
+                ORDER BY rowid DESC LIMIT 1 OFFSET ?3),
+               0)
+         ORDER BY rank, search.rowid DESC LIMIT ?2",
+    )?;
+    let mut rows = statement.query(params![expression, limit, RANKED_MATCHES - 1])?;
+    let mut hits = Vec::new();
+    while let Some(row) = rows.next()? {
+        let task: Option<Vec<u8>> = row.get(0)?;
+        let task = task.ok_or_else(|| StoreError::Corrupt {
+            reason: "a searchable event has no Task".to_owned(),
+        })?;
+        hits.push(SearchHit {
+            task: TaskId::from_uuid(uuid(&task)?),
+            event: event_id(&row.get::<_, Vec<u8>>(1)?, row.get(2)?)?,
+            at: hlc(row.get(3)?)?,
+            snippet: snippet_parts(&row.get::<_, String>(4)?),
+        });
+    }
+    Ok(hits)
+}
+
+/// The FTS5 query for what the user typed: every word must appear, and the
+/// last one may be the start of a longer word, so results show up while the
+/// user is still typing. Each word is quoted, so nothing the user types is
+/// read as FTS5 syntax. `None` when there is nothing to search for.
+fn match_expression(query: &str) -> Option<String> {
+    let words: Vec<&str> = query
+        .split_whitespace()
+        .filter(|word| word.chars().any(char::is_alphanumeric))
+        .collect();
+    let (last, rest) = words.split_last()?;
+    let quote = |word: &str| format!("\"{}\"", word.replace('"', "\"\""));
+    Some(
+        rest.iter()
+            .map(|word| quote(word))
+            .chain([format!("{}*", quote(last))])
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+fn snippet_parts(snippet: &str) -> Vec<SnippetPart> {
+    let mut pieces = snippet.split(MATCH_START);
+    let before = pieces.next().unwrap_or_default();
+    let rest = pieces.flat_map(|piece| match piece.split_once(MATCH_END) {
+        Some((matched, after)) => [
+            Some(SnippetPart::Match(matched.to_owned())),
+            Some(SnippetPart::Text(after.to_owned())),
+        ],
+        None => [Some(SnippetPart::Match(piece.to_owned())), None],
+    });
+    std::iter::once(SnippetPart::Text(before.to_owned()))
+        .chain(rest.flatten())
+        .filter(|part| !matches!(part, SnippetPart::Text(text) if text.is_empty()))
+        .collect()
+}
+
+fn uuid(bytes: &[u8]) -> Result<Uuid, StoreError> {
+    Uuid::from_slice(bytes).map_err(|error| StoreError::Corrupt {
+        reason: error.to_string(),
+    })
+}
+
+fn event_id(machine: &[u8], sequence: i64) -> Result<EventId, StoreError> {
+    Ok(EventId {
+        machine: MachineId::from_uuid(uuid(machine)?),
+        sequence: u64::try_from(sequence).map_err(|_| StoreError::Corrupt {
+            reason: format!("negative sequence number {sequence}"),
+        })?,
+    })
+}
+
+/// A sequence number as SQLite stores it. Numbers past `i64::MAX` can't
+/// have been written, so they clamp to the largest one.
+pub(crate) fn sequence_to_sql(sequence: u64) -> i64 {
+    i64::try_from(sequence).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SnippetPart, match_expression, snippet_parts};
+
+    #[test]
+    fn every_word_is_quoted_and_the_last_may_be_a_prefix() {
+        assert_eq!(
+            match_expression("quarterly rep").as_deref(),
+            Some(r#""quarterly" "rep"*"#)
+        );
+    }
+
+    #[test]
+    fn fts_syntax_in_the_query_is_taken_literally() {
+        assert_eq!(
+            match_expression(r#"NOT a"b OR"#).as_deref(),
+            Some(r#""NOT" "a""b" "OR"*"#)
+        );
+    }
+
+    #[test]
+    fn a_query_with_no_words_searches_for_nothing() {
+        assert_eq!(match_expression("  -- ** "), None);
+    }
+
+    #[test]
+    fn a_snippet_splits_into_text_and_matches() {
+        let parts = snippet_parts("…the \u{2}quarterly\u{3} report for \u{2}Q3\u{3}");
+
+        assert_eq!(
+            parts,
+            vec![
+                SnippetPart::Text("…the ".to_owned()),
+                SnippetPart::Match("quarterly".to_owned()),
+                SnippetPart::Text(" report for ".to_owned()),
+                SnippetPart::Match("Q3".to_owned()),
+            ]
+        );
+    }
+}

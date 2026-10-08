@@ -74,8 +74,6 @@ flowchart LR
 
 These phases need a new ADR before their code lands:
 
-- Phase 3: how events are identified and ordered in the log, since sync
-  replicates it.
 - Phase 4: the wire encoding on the daemon socket.
 - Phase 6: Landlock fallback or a hard requirement on user namespaces, and
   how Sandboxed limits the web to search and fetch.

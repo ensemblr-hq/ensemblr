@@ -1,0 +1,122 @@
+//! Reads, on a connection of their own.
+
+use std::path::Path;
+use std::time::Duration;
+
+use concierge_core::{Automation, AutomationId, Output, Project, Run, TaskId};
+use rusqlite::{Connection, OpenFlags};
+
+use crate::error::StoreError;
+use crate::query::{self, Cursor, HistoryPage, SearchHit, TaskSummary};
+
+/// A read-only view of the history database.
+///
+/// Each `Reader` has its own SQLite connection, so it can live on another
+/// thread from the [`Store`](crate::Store) and read while the store writes:
+/// WAL lets readers carry on through a commit. Every call sees the latest
+/// committed state. Get one from [`Store::reader`](crate::Store::reader),
+/// which makes sure the schema is ready first.
+#[derive(Debug)]
+pub struct Reader {
+    connection: Connection,
+}
+
+impl Reader {
+    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        Ok(Self { connection })
+    }
+
+    /// Every Project, by name.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn projects(&self) -> Result<Vec<Project>, StoreError> {
+        query::projects(&self.connection)
+    }
+
+    /// Every Task, the most recently active first.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn tasks(&self) -> Result<Vec<TaskSummary>, StoreError> {
+        query::tasks(&self.connection)
+    }
+
+    /// The Task `task`, or `None` if the store doesn't know it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn task(&self, task: TaskId) -> Result<Option<TaskSummary>, StoreError> {
+        query::task(&self.connection, task)
+    }
+
+    /// Every Automation, by name.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn automations(&self) -> Result<Vec<Automation>, StoreError> {
+        query::automations(&self.connection)
+    }
+
+    /// The Runs of `automation`, newest first. They stay after the
+    /// Automation is deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn runs(&self, automation: AutomationId) -> Result<Vec<Run>, StoreError> {
+        query::runs(&self.connection, automation)
+    }
+
+    /// The Outputs of `task`, by path.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn outputs(&self, task: TaskId) -> Result<Vec<Output>, StoreError> {
+        query::outputs(&self.connection, task)
+    }
+
+    /// A page of `task`'s history, newest first: up to `limit` events
+    /// (at most [`MAX_PAGE`](crate::MAX_PAGE)) from just before `before`,
+    /// or from the newest when `before` is `None`. An event this version
+    /// can't read, such as one from a newer Concierge, is left out.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn history(
+        &self,
+        task: TaskId,
+        before: Option<Cursor>,
+        limit: usize,
+    ) -> Result<HistoryPage, StoreError> {
+        query::history(&self.connection, task, before, limit)
+    }
+
+    /// The messages and tool output that contain every word of `query`,
+    /// best match first, up to `limit` of them (at most
+    /// [`MAX_PAGE`](crate::MAX_PAGE)). The last word also matches longer
+    /// words it starts, so results come while the user types.
+    ///
+    /// Only the 2,000 most recent matches are ranked, which keeps a search
+    /// for a common word fast. A rarer query is ranked over all of history.
+    /// A hit can belong to a Task the store hasn't seen created, when its
+    /// events arrived first, so [`Reader::task`] may return `None` for it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
+        query::search(&self.connection, query, limit)
+    }
+}
