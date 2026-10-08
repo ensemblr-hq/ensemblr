@@ -580,6 +580,30 @@ async fn computer_use_stop_stops_a_tasks_session_for_its_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn daemon_restart_says_it_restarts_once_no_task_works_and_can_be_withdrawn() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let asked = harness.concierge(&["daemon", "restart"]).await;
+    let withdrawn = harness.concierge(&["daemon", "restart", "--cancel"]).await;
+
+    assert!(asked.status.success(), "{asked:?}");
+    assert!(
+        text(&asked.stderr).starts_with(&format!(
+            "Restarting the daemon ({}); no Task is working.",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{}",
+        text(&asked.stderr)
+    );
+    assert!(withdrawn.status.success(), "{withdrawn:?}");
+    assert_eq!(
+        text(&withdrawn.stderr),
+        "The daemon won't restart for now.\n"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_automation_reaches_its_folders_and_no_further_unless_told() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
 

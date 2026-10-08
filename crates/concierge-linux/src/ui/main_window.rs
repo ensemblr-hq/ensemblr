@@ -507,6 +507,7 @@ impl MainWindow {
             title: error.to_owned(),
             detail: None,
             remedy: None,
+            also: None,
         });
         let dismissable = notices.len();
         notices.extend(failed_request);
@@ -741,24 +742,13 @@ fn notice_banner(
                         .child(detail)
                 })),
         )
-        .children(notice.remedy.map(|remedy| {
-            let label = match remedy {
-                Remedy::Reconnect => "Try again",
-                Remedy::CheckClaude => "Check again",
-                Remedy::HideHotkeyNotice => "Got it",
-            };
-            Button::new(SharedString::from(format!("remedy-{index}")))
-                .small()
-                .outline()
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.app.update(cx, |app, cx| match remedy {
-                        Remedy::Reconnect => app.connect(cx),
-                        Remedy::CheckClaude => app.check_claude(cx),
-                        Remedy::HideHotkeyNotice => app.hide_hotkey_notice(cx),
-                    });
-                }))
-        }))
+        .children(
+            [notice.remedy, notice.also]
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(button, remedy)| remedy_button(index, button, remedy, cx)),
+        )
         .when(dismissable, |banner| {
             banner.child(
                 Button::new(SharedString::from(format!("dismiss-{index}")))
@@ -770,4 +760,38 @@ fn notice_banner(
                     })),
             )
         })
+}
+
+/// The button for one of a notice's remedies. `button` tells a notice's two
+/// apart.
+fn remedy_button(
+    index: usize,
+    button: usize,
+    remedy: Remedy,
+    cx: &Context<'_, MainWindow>,
+) -> impl IntoElement {
+    let label = match remedy {
+        Remedy::Reconnect => "Try again",
+        Remedy::CheckClaude => "Check again",
+        Remedy::HideHotkeyNotice => "Got it",
+        Remedy::RestartWhenIdle => "Restart when idle",
+        Remedy::RestartNow => "Restart now",
+        Remedy::CancelRestart => "Cancel",
+        Remedy::RestartService => "Restart daemon",
+    };
+    Button::new(SharedString::from(format!("remedy-{index}-{button}")))
+        .small()
+        .outline()
+        .label(label)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.app.update(cx, |app, cx| match remedy {
+                Remedy::Reconnect => app.connect(cx),
+                Remedy::CheckClaude => app.check_claude(cx),
+                Remedy::HideHotkeyNotice => app.hide_hotkey_notice(cx),
+                Remedy::RestartWhenIdle => app.restart_daemon(false, cx),
+                Remedy::RestartNow => app.restart_daemon(true, cx),
+                Remedy::CancelRestart => app.cancel_restart(cx),
+                Remedy::RestartService => app.restart_service(cx),
+            });
+        }))
 }

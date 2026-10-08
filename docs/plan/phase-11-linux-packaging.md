@@ -4,7 +4,7 @@
 - Milestone: M3 Linux release
 - Depends on: [phase 4](phase-04-daemon-protocol-client.md),
   [phase 7](phase-07-linux-main-window.md)
-- ADRs: 0003, 0010, 0024
+- ADRs: 0003, 0010, 0024, 0025
 - Code: all Linux binaries, `flake.nix`, `nix/`
 
 ## Goal
@@ -61,12 +61,24 @@ daemon at login and the UI in the tray.
   removes only what the AppImage wrote. A failure shows in the Main window.
 - `.github/workflows/release.yml`: on a `v*` tag, checks the tag against the
   workspace version, builds the AppImage and publishes it with `SHA256SUMS`.
+- Daemon and UI versions (ADR 0025). `concierge-client` keeps the version in
+  the daemon's welcome (`Client::daemon_version`). The Main window compares it
+  with its own: an older daemon gets the notice "Concierge was updated.
+  Restart its background service to finish." with "Restart when idle" and
+  "Restart now"; a newer daemon says the app is older. A daemon on another
+  protocol version says which side is older, and for an older daemon the
+  button runs `systemctl --user restart concierge-daemon.service`.
+- `Request::RestartWhenIdle { now }` and `CancelRestart`. The daemon exits
+  with status 75 once no Task is working or waiting for an answer (at once
+  with `now`), and `Restart=on-failure` in the unit template starts the new
+  binary. Running turns end as interrupted and each Task resumes with its
+  next message. `concierge daemon restart [--now] [--cancel]` does the same
+  from a terminal. Nothing else restarts a running daemon: the home-manager
+  unit uses `X-SwitchMethod=keep-old` and the AppImage installer never
+  restarts it.
 
 Still open:
 
-- Daemon and UI version skew, and a daemon upgrade that waits for running
-  Tasks (hand-off 11B). Until then a new AppImage's daemon takes over at the
-  next login.
 - The VM checks under "Done when", including whether bubblewrap can bind
   `concierge-sandbox-init` from the AppImage's FUSE mount on Ubuntu 24.04.
 - A first real release run.

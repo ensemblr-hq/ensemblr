@@ -20,6 +20,8 @@ ExecStart=@daemon@
 # whatever is left after TimeoutStopSec gets SIGKILL.
 KillMode=mixed
 TimeoutStopSec=30
+# A restart a client asked for (ADR 0025) exits with status 75, which counts
+# as a failure here, so the upgraded binary starts after RestartSec.
 Restart=on-failure
 RestartSec=2
 

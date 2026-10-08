@@ -10,6 +10,7 @@
 //! and `concierge attach` picks it up again.
 
 mod automation;
+mod daemon;
 mod follow;
 mod project;
 mod render;
@@ -24,6 +25,7 @@ use concierge_client::{Client, ClientError, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
+use crate::daemon::DaemonCommand;
 use crate::follow::{Follow, Until};
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
@@ -159,6 +161,11 @@ enum Command {
     Automation {
         #[command(subcommand)]
         command: AutomationCommand,
+    },
+    /// Ask the running daemon to restart, for example after an update.
+    Daemon {
+        #[command(subcommand)]
+        command: DaemonCommand,
     },
     /// Start a Run of an Automation that starts from a terminal command.
     /// Prints the Run's Task id. Any other Automation is refused; `concierge
@@ -302,6 +309,10 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Automation { command } => automation::automation(&client, command).await,
+        Command::Daemon { command } => {
+            daemon::daemon(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Run { automation, follow } => {
             automation::run_from_terminal(&client, &automation, follow).await
         }

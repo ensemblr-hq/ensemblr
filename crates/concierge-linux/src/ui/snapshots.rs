@@ -631,7 +631,10 @@ fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
                         task: task_id(2),
                         request: "c1".to_owned(),
                     }],
-                    overlays: vec![OverlayInfo { task: task_id(2) }],
+                    overlays: vec![OverlayInfo {
+                        task: task_id(2),
+                        kill_switch: Some("Ctrl+Alt+Shift+Esc".to_owned()),
+                    }],
                 }),
                 cx,
             );

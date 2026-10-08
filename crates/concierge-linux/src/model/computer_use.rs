@@ -81,6 +81,7 @@ impl ComputerUse {
             Update::ComputerUseOverlay {
                 task,
                 visible: true,
+                ..
             } => {
                 if !self.overlays.contains(&task) {
                     self.overlays.push(task);
@@ -90,6 +91,7 @@ impl ComputerUse {
             Update::ComputerUseOverlay {
                 task,
                 visible: false,
+                ..
             } => {
                 self.overlays.retain(|shown| *shown != task);
                 self.unacknowledged.remove(&task);
@@ -264,6 +266,7 @@ mod tests {
         host.apply(Update::ComputerUseOverlay {
             task: task(1),
             visible: true,
+            kill_switch: None,
         });
 
         assert_eq!(
@@ -275,6 +278,7 @@ mod tests {
         host.apply(Update::ComputerUseOverlay {
             task: task(1),
             visible: false,
+            kill_switch: None,
         });
         assert_eq!(host.overlays(), []);
     }
@@ -286,6 +290,7 @@ mod tests {
         host.apply(Update::ComputerUseOverlay {
             task: task(1),
             visible: true,
+            kill_switch: None,
         });
 
         assert_eq!(
@@ -309,7 +314,10 @@ mod tests {
                 task: task(1),
                 request: "c1".to_owned(),
             }],
-            overlays: vec![OverlayInfo { task: task(2) }],
+            overlays: vec![OverlayInfo {
+                task: task(2),
+                kill_switch: None,
+            }],
         });
 
         assert_eq!(host.consents().len(), 1);
@@ -324,6 +332,7 @@ mod tests {
         host.apply(Update::ComputerUseOverlay {
             task: task(2),
             visible: true,
+            kill_switch: None,
         });
 
         host.clear();

@@ -37,7 +37,10 @@ pub enum HelloReply {
     Welcome {
         /// The protocol version, the same as the client's.
         protocol: u32,
-        /// The daemon's own version, for the client's log.
+        /// The daemon's own version (`0.1.0`), for the client's log and its
+        /// skew check: a client newer or older than the running daemon says
+        /// so, because the protocol matching doesn't make the two the same
+        /// build (ADR 0025).
         daemon: String,
     },
     /// The daemon won't talk to this client. It closes the connection after

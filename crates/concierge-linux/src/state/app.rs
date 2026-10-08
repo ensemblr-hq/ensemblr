@@ -6,6 +6,7 @@ mod automations;
 mod grants;
 mod projects;
 mod reads;
+mod restart;
 mod selection;
 
 use std::future::Future;
@@ -23,6 +24,7 @@ use crate::model::automations::AutomationList;
 use crate::model::grants::GrantStatuses;
 use crate::model::projects::ProjectList;
 use crate::model::selection::{Selection, Switch};
+use crate::model::skew::Restart;
 use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
@@ -72,6 +74,10 @@ pub(crate) struct AppState {
     client: Option<Client>,
     connection: Connection,
     claude: Option<ClaudeStatus>,
+    /// The version the daemon said it is, once it has.
+    daemon_version: Option<String>,
+    /// A restart of the daemon the user asked for.
+    restart: Restart,
     tray: Tray,
     hotkey: Hotkey,
     /// This process owns the D-Bus name, so a second launch reaches it.
@@ -103,6 +109,9 @@ pub(crate) struct AppState {
     generation: u64,
     following: Option<Task<()>>,
     checking: Option<Task<()>>,
+    checking_version: Option<Task<()>>,
+    /// A request to restart the daemon, or its unit, is under way.
+    restarting: Option<Task<()>>,
     checking_grants: Option<Task<()>>,
     loading_projects: Option<Task<()>>,
     loading_automations: Option<Task<()>>,
@@ -121,6 +130,8 @@ impl AppState {
             client: None,
             connection: Connection::Connecting,
             claude: None,
+            daemon_version: None,
+            restart: Restart::None,
             tray: Tray::Starting,
             hotkey: Hotkey::Starting,
             single_instance: false,
@@ -139,6 +150,8 @@ impl AppState {
             generation: 0,
             following: None,
             checking: None,
+            checking_version: None,
+            restarting: None,
             checking_grants: None,
             loading_projects: None,
             loading_automations: None,
@@ -176,6 +189,7 @@ impl AppState {
                 self.connection = Connection::Ready;
                 self.generation += 1;
                 self.tasks.reset(tasks);
+                self.daemon_changed(cx);
                 self.check_claude(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
@@ -202,7 +216,9 @@ impl AppState {
                 self.connection = Connection::Ready;
                 self.generation += 1;
                 self.tasks.reset(tasks);
-                // The daemon may have restarted with another `claude`.
+                // The daemon may have restarted with another build and
+                // another `claude`.
+                self.daemon_changed(cx);
                 self.check_claude(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
@@ -546,6 +562,9 @@ impl AppState {
             &self.tray,
             self.can_return(),
         );
+        if self.connection == Connection::Ready {
+            shown.extend(self.skew_notice());
+        }
         if !self.hotkey_notice_hidden {
             shown.extend(hotkey_notice(&self.hotkey));
         }

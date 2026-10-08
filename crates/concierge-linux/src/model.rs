@@ -8,6 +8,7 @@ pub(crate) mod projects;
 pub(crate) mod quick;
 pub(crate) mod search;
 pub(crate) mod selection;
+pub(crate) mod skew;
 pub(crate) mod status;
 pub(crate) mod tasks;
 pub(crate) mod timeline;

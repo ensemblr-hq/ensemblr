@@ -595,3 +595,43 @@ async fn deleting_an_automation_against_the_wrong_kind_of_answer_is_unexpected()
 
     assert!(matches!(deleted, Err(ClientError::Unexpected)));
 }
+
+#[tokio::test]
+async fn the_client_reports_the_version_in_the_daemons_welcome() {
+    let daemon = FakeDaemon::bind();
+    let server = async { daemon.accept().await };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.daemon_version().await.unwrap()
+    };
+
+    let (_peer, version) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(version, "fake");
+}
+
+#[tokio::test]
+async fn asking_for_a_restart_says_how_many_tasks_it_waits_for() {
+    let daemon = FakeDaemon::bind();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        assert_eq!(frame.request, Request::RestartWhenIdle { now: false });
+        peer.respond(frame.id, Response::Restarting { waiting: 3 })
+            .await;
+        let frame = peer.request().await;
+        assert_eq!(frame.request, Request::CancelRestart);
+        peer.respond(frame.id, Response::Done).await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        let waiting = client.restart_daemon(false).await.unwrap();
+        client.cancel_daemon_restart().await.unwrap();
+        waiting
+    };
+
+    let (_peer, waiting) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(waiting, 3);
+}

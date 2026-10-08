@@ -3,6 +3,8 @@
 
 use concierge_client::{ClaudeStatus, ClientError};
 
+use super::skew::incompatible_notice;
+
 /// The UI's connection to the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Connection {
@@ -26,6 +28,8 @@ pub(crate) enum Connection {
     },
     /// The daemon speaks another protocol version. Waiting won't fix it.
     Incompatible {
+        /// The protocol version the daemon speaks.
+        daemon: u32,
         /// The daemon's explanation.
         reason: String,
     },
@@ -40,7 +44,8 @@ impl Connection {
     /// The state a failed attempt to reach the daemon leaves the UI in.
     pub(crate) fn failed(error: &ClientError) -> Self {
         match error {
-            ClientError::Incompatible { reason, .. } => Self::Incompatible {
+            ClientError::Incompatible { daemon, reason } => Self::Incompatible {
+                daemon: *daemon,
                 reason: reason.clone(),
             },
             // The notice's title already says the daemon isn't running.
@@ -123,6 +128,15 @@ pub(crate) enum Remedy {
     CheckClaude,
     /// The user read the hotkey notice; stop showing it.
     HideHotkeyNotice,
+    /// Ask the daemon to restart once no Task is working.
+    RestartWhenIdle,
+    /// Ask the daemon to restart now, stopping the Tasks that work.
+    RestartNow,
+    /// Withdraw a restart that waits for Tasks to finish.
+    CancelRestart,
+    /// Restart the daemon's systemd user unit, for a daemon too old to be
+    /// asked.
+    RestartService,
 }
 
 /// A banner at the top of the Main window.
@@ -136,10 +150,12 @@ pub(crate) struct Notice {
     pub(crate) detail: Option<String>,
     /// The button that tries again, if one helps.
     pub(crate) remedy: Option<Remedy>,
+    /// A second button beside it, for a choice between two ways out.
+    pub(crate) also: Option<Remedy>,
 }
 
 impl Notice {
-    fn new(
+    pub(super) fn new(
         severity: Severity,
         title: &str,
         detail: Option<String>,
@@ -150,6 +166,15 @@ impl Notice {
             title: title.to_owned(),
             detail,
             remedy,
+            also: None,
+        }
+    }
+
+    /// This with a second button.
+    pub(super) fn also(self, remedy: Remedy) -> Self {
+        Self {
+            also: Some(remedy),
+            ..self
         }
     }
 }
@@ -238,12 +263,7 @@ fn connection_notice(connection: &Connection) -> Option<Notice> {
             )),
             Some(Remedy::Reconnect),
         ),
-        Connection::Incompatible { reason } => Notice::new(
-            Severity::Error,
-            "This app and the Concierge daemon are different versions.",
-            Some(reason.clone()),
-            Some(Remedy::Reconnect),
-        ),
+        Connection::Incompatible { daemon, reason } => incompatible_notice(*daemon, reason),
         Connection::Failed { message } => Notice::new(
             Severity::Error,
             "Concierge can't talk to its daemon.",
@@ -295,7 +315,7 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use concierge_client::{ClaudeStatus, ClientError, SocketPathError};
+    use concierge_client::{ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError};
 
     use super::{Connection, Hotkey, Remedy, Severity, Tray, can_return, hotkey_notice, notices};
 
@@ -342,17 +362,17 @@ mod tests {
     }
 
     #[test]
-    fn a_version_mismatch_isnt_retried_and_shows_the_daemons_reason() {
+    fn a_version_mismatch_isnt_retried_and_says_which_side_is_older() {
         let connection = Connection::failed(&ClientError::Incompatible {
-            daemon: 9,
+            daemon: PROTOCOL_VERSION + 4,
             reason: "Update whichever is older.".to_owned(),
         });
 
         assert!(!connection.retries());
         let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(
-            shown[0].detail.as_deref(),
-            Some("Update whichever is older.")
+            shown[0].title,
+            "This app is older than the Concierge daemon."
         );
     }
 
