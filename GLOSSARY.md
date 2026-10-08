@@ -99,7 +99,7 @@ What starts a Run of an Automation. It can be a schedule, a change in a watched 
 _Avoid_: Cron, Hook, Event
 
 **Run**:
-A Task that an Automation's Trigger started, not the user.
+A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user.
 _Avoid_: Execution, Job, Instance
 
 **Home machine**:

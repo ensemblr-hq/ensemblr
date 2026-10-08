@@ -60,6 +60,10 @@ every new workspace, and the run scripts are `check` (the default), `test`,
 same line works on Linux and macOS under any login shell. Keep platform logic
 in the justfile, never in `settings.toml`.
 
+CI (`.github/workflows/ci.yml`) runs the same `nix develop -c just check` on
+Linux for every pull request and every push to `master`. A gate added to
+`just check` is a gate in CI too; never give CI its own list of steps.
+
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
 

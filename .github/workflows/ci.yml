@@ -1,0 +1,77 @@
+# Every gate on Linux: the same `just check` that runs locally, inside the
+# same Nix dev shell. The macOS job joins in phase 13
+# (docs/plan/phase-13-macos-daemon.md).
+#
+# Actions are pinned to commit SHAs; the comment after each names its tag.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # cache-nix-action deletes the caches it replaces.
+  actions: write
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  linux:
+    name: just check (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs Nix with flakes on. keep-* lets garbage collection below
+      # keep everything the dev shell was built from.
+      - uses: nixbuild/nix-quick-install-action@9f63be77f412a248c9d9a65a4c82cf066cdf8f0c # v35
+        with:
+          nix_conf: |
+            keep-env-derivations = true
+            keep-outputs = true
+
+      # The Nix store: toolchain, dev shell and rust-doctor, which is built
+      # from source. A new key on every change to the shell's inputs; older
+      # caches for the same branch are deleted after a new one is saved.
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**', 'rust-toolchain.toml') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          # The dev shell alone is about 1.5 GiB.
+          gc-max-store-size-linux: 3G
+          purge: true
+          purge-prefixes: nix-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      # Cargo's registry and build output.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # Building the shell into a profile makes it a garbage collection root,
+      # so the cache above keeps it.
+      - name: Build the dev shell
+        run: nix develop --profile "$RUNNER_TEMP/dev-shell" -c true
+
+      - name: just check
+        run: nix develop -c just check
