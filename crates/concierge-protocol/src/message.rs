@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::project::{OutputInfo, ProjectInfo};
@@ -35,6 +35,11 @@ pub struct ClientFrame {
     pub request: Request,
 }
 
+/// The Access level a Task gets when its request names none.
+const fn full_access() -> AccessLevel {
+    AccessLevel::FullAccess
+}
+
 /// What a client can ask the daemon for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -49,6 +54,9 @@ pub enum Request {
     /// Starts a new Task. Answered with [`Response::Task`]. Its `claude`
     /// starts with the first message.
     CreateTask {
+        /// The Task's Access level. Full access when absent.
+        #[serde(default = "full_access", with = "wire::access_level")]
+        access: AccessLevel,
         /// The Task's Approval mode.
         #[serde(with = "wire::approval_mode")]
         approval_mode: ApprovalMode,
@@ -164,6 +172,17 @@ pub enum Request {
         /// Its Approval mode from now on.
         #[serde(with = "wire::approval_mode")]
         approval_mode: ApprovalMode,
+    },
+    /// Changes a Task's Access level. Its `claude` stops, winding down a
+    /// turn in progress, and the next message starts it again at the new
+    /// level, resuming the same Claude Code session.
+    SetAccessLevel {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Its Access level from now on.
+        #[serde(with = "wire::access_level")]
+        access: AccessLevel,
     },
     /// Archives a Task, stopping its `claude` if it runs.
     Archive {
@@ -423,6 +442,7 @@ mod tests {
         assert_eq!(
             request,
             Request::CreateTask {
+                access: AccessLevel::FullAccess,
                 approval_mode: ApprovalMode::Ask,
                 project: None,
                 folders: Vec::new(),
@@ -431,13 +451,29 @@ mod tests {
     }
 
     #[test]
+    fn a_tasks_access_level_is_written_as_a_word() {
+        let request = Request::CreateTask {
+            access: AccessLevel::FolderAccess,
+            approval_mode: ApprovalMode::Ask,
+            project: None,
+            folders: Vec::new(),
+        };
+
+        let json = round_trip(&request);
+
+        assert_eq!(json["access"], json!("folder_access"));
+    }
+
+    #[test]
     fn a_tasks_project_is_its_id_or_null() {
         let in_project = round_trip(&Request::CreateTask {
+            access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Auto,
             project: Some(project()),
             folders: Vec::new(),
         });
         let alone = round_trip(&Request::CreateTask {
+            access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Auto,
             project: None,
             folders: Vec::new(),
@@ -497,6 +533,7 @@ mod tests {
         let requests = [
             Request::ListTasks { archived: true },
             Request::CreateTask {
+                access: AccessLevel::Sandboxed,
                 approval_mode: ApprovalMode::Ask,
                 project: Some(project()),
                 folders: vec!["/home/ada/Taxes".into()],
@@ -537,6 +574,10 @@ mod tests {
                 task: task(),
                 request: "r1".to_owned(),
                 answer: PermissionAnswer::Deny { message: None },
+            },
+            Request::SetAccessLevel {
+                task: task(),
+                access: AccessLevel::HomeAccess,
             },
             Request::Archive { task: task() },
             Request::Unarchive { task: task() },
@@ -631,6 +672,14 @@ mod tests {
                     EntryKind::Output {
                         path: "/home/ada/report.md".into(),
                         change: OutputChange::Changed,
+                    },
+                ),
+            },
+            Update::Entry {
+                entry: entry(
+                    11,
+                    EntryKind::Notice {
+                        text: "MCP server notes did not start".to_owned(),
                     },
                 ),
             },

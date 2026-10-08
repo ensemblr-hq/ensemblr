@@ -113,6 +113,7 @@ mod tests {
             additional_directories: vec!["/home/user/a".into(), "/home/user/b".into()],
             permission_mode: Some(PermissionMode::AcceptEdits),
             model: Some("opus".to_owned()),
+            wrapper: None,
         }
     }
 

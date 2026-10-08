@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::ApprovalMode;
+use concierge_core::{AccessLevel, ApprovalMode};
 use serde_json::Value;
 
 /// The most characters of a tool's input or output shown on one line.
@@ -14,6 +14,16 @@ const LINE_LENGTH: usize = 100;
 /// Fields of a tool's input that say best what a call does, in order of
 /// preference.
 const TELLING_FIELDS: [&str; 6] = ["command", "file_path", "path", "url", "pattern", "query"];
+
+/// An Access level by name, as the glossary spells it.
+pub(crate) const fn access_level(level: AccessLevel) -> &'static str {
+    match level {
+        AccessLevel::Sandboxed => "Sandboxed",
+        AccessLevel::FolderAccess => "Folder access",
+        AccessLevel::HomeAccess => "Home access",
+        AccessLevel::FullAccess => "Full access",
+    }
+}
 
 /// `text` with every control character but newline and tab written out as
 /// an escape such as `\u{1b}`, so text from Claude or a tool can't move

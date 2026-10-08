@@ -87,7 +87,7 @@ async fn start_session(
         source,
     })?;
 
-    let mut command = cli.command();
+    let mut command = cli.command_through(settings.wrapper.as_ref());
     command
         .args(command::arguments(settings, start))
         .envs(command::ENVIRONMENT)
@@ -99,7 +99,9 @@ async fn start_session(
         // servers, hooks and commands Claude Code started. Run from a
         // terminal, as in development, that makes it a background group: a
         // tool that reads /dev/tty stops until its own timeout. A daemon
-        // under systemd or launchd has no terminal.
+        // under systemd or launchd has no terminal. A sandbox that starts
+        // `claude` in its own session ends what runs inside it when its
+        // own process dies.
         .process_group(0)
         .kill_on_drop(true);
     let spawn_error = |source| StartError::Spawn {

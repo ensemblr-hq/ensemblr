@@ -20,7 +20,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, TaskState, TaskStatus};
-use concierge_core::ApprovalMode;
+use concierge_core::{AccessLevel, ApprovalMode};
 
 use crate::follow::{Follow, Until};
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
@@ -57,6 +57,9 @@ enum Command {
         /// Attach a Folder to the new Task. Repeat it for more.
         #[arg(long = "folder", value_name = "DIR", value_parser = project::absolute)]
         folders: Vec<PathBuf>,
+        /// The new Task's Access level.
+        #[arg(long, value_enum, default_value_t = Level::Full, conflicts_with = "task")]
+        access: Level,
         /// Let a new Task act without asking first (Approval mode Auto).
         #[arg(long)]
         auto: bool,
@@ -90,6 +93,14 @@ enum Command {
         /// Ask before each write, shell command and outbound action, or go
         /// ahead without asking.
         mode: Mode,
+    },
+    /// Change a Task's Access level. Its claude starts again at the new
+    /// level with the next message, keeping the conversation.
+    Access {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+        /// The Access level the Task gets.
+        level: Level,
     },
     /// Archive a Task, stopping its `claude` if it runs.
     Archive {
@@ -131,6 +142,25 @@ impl From<Mode> for ApprovalMode {
         match mode {
             Mode::Ask => Self::Ask,
             Mode::Auto => Self::Auto,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Level {
+    Sandboxed,
+    Folder,
+    Home,
+    Full,
+}
+
+impl From<Level> for AccessLevel {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Sandboxed => Self::Sandboxed,
+            Level::Folder => Self::FolderAccess,
+            Level::Home => Self::HomeAccess,
+            Level::Full => Self::FullAccess,
         }
     }
 }
@@ -183,12 +213,14 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             task,
             project,
             folders,
+            access,
             auto,
             message,
         } => {
             let new = NewTask {
                 project,
                 folders,
+                access: access.into(),
                 auto,
             };
             chat(&client, task, new, message).await
@@ -237,6 +269,10 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
             let task = task.resolve(client).await?;
             client.set_approval_mode(task, mode.into()).await?;
         }
+        Command::Access { task, level } => {
+            let task = task.resolve(client).await?;
+            client.set_access_level(task, level.into()).await?;
+        }
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
         _ => {}
@@ -268,6 +304,7 @@ async fn attach(client: &Client, task: &TaskRef, follow: bool) -> Result<ExitCod
 struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
+    access: AccessLevel,
     auto: bool,
 }
 
@@ -290,7 +327,9 @@ async fn chat(
             Some(project) => Some(project.resolve(client).await?),
             None => None,
         };
-        let task = client.create_task_with(mode, project, new.folders).await?;
+        let task = client
+            .create_task_with(new.access, mode, project, new.folders)
+            .await?;
         eprintln!("Task {}", task.id);
         task.id
     };

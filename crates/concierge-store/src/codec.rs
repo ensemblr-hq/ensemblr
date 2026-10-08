@@ -132,6 +132,10 @@ pub(crate) enum StoredActivity {
         path: PathBuf,
         change: StoredOutputChange,
     },
+    Notice {
+        task: Uuid,
+        text: String,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -450,6 +454,10 @@ impl StoredActivity {
                 path: output.path().to_owned(),
                 change: StoredOutputChange::from_change(output.change()),
             },
+            TaskActivity::Notice { text, .. } => Self::Notice {
+                task,
+                text: text.clone(),
+            },
         }
     }
 
@@ -494,6 +502,10 @@ impl StoredActivity {
             } => TaskActivity::OutputRecorded {
                 task: task(id),
                 output: Output::new(path.clone(), change.to_change()).map_err(corrupt)?,
+            },
+            Self::Notice { task: id, text } => TaskActivity::Notice {
+                task: task(id),
+                text: text.clone(),
             },
             Self::Unknown => return Ok(None),
         }))
@@ -840,7 +852,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{StoredEvent, from_json, to_json};
-    use crate::event::{Event, TaskEvent};
+    use crate::event::{Event, TaskActivity, TaskEvent};
 
     fn task() -> Task {
         let access = Access::new(AccessLevel::FullAccess)
@@ -863,6 +875,16 @@ mod tests {
     #[test]
     fn an_event_survives_a_round_trip_through_json() {
         let event = Event::Task(TaskEvent::Created(task()));
+
+        assert_eq!(round_trip(&event), Some(event));
+    }
+
+    #[test]
+    fn a_notice_survives_a_round_trip_through_json() {
+        let event = Event::Activity(TaskActivity::Notice {
+            task: TaskId::from_uuid(Uuid::from_u128(1)),
+            text: "MCP server ledger did not start".to_owned(),
+        });
 
         assert_eq!(round_trip(&event), Some(event));
     }

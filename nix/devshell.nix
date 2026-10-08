@@ -16,6 +16,7 @@
   just,
   nixfmt,
   # Linux
+  bubblewrap,
   pkg-config,
   fontconfig,
   freetype,
@@ -55,6 +56,8 @@ let
     packages = tools ++ [
       rustToolchain
       pkg-config
+      # The sandbox below Full access (ADR 0004); the escape tests run it.
+      bubblewrap
     ];
     buildInputs = [
       fontconfig

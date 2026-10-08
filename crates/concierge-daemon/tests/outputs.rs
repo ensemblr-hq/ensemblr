@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{ClientError, EntryKind, FailureKind, OutputInfo, TurnOutcome, Update};
-use concierge_core::{ApprovalMode, OutputChange};
+use concierge_core::{AccessLevel, ApprovalMode, OutputChange};
 use support::{HANDSHAKE, Harness, turn_finished, updates_until};
 
 /// One tool call: Claude asks for it, `command` does what the tool would,
@@ -86,7 +86,12 @@ async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the
     fs::write(&notes, "Groceries\n").unwrap();
     let client = harness.client().await;
     let task = client
-        .create_task_with(ApprovalMode::Auto, None, vec![folder.clone()])
+        .create_task_with(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            vec![folder.clone()],
+        )
         .await
         .unwrap();
     let scratch = harness.scratch(task.id);
@@ -204,7 +209,12 @@ async fn a_subagents_file_tools_make_outputs_without_entering_history() {
     let folder = harness.folder("Notes");
     let client = harness.client().await;
     let task = client
-        .create_task_with(ApprovalMode::Auto, None, vec![folder.clone()])
+        .create_task_with(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            vec![folder.clone()],
+        )
         .await
         .unwrap();
     let summary = folder.join("summary.md");

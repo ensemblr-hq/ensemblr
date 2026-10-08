@@ -12,16 +12,18 @@ mod approval;
 mod launch;
 mod outputs;
 pub(crate) mod record;
+mod sandbox;
 
 use std::path::PathBuf;
 
-use concierge_core::{ApprovalMode, Folder, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, Folder, ProjectId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
 
 pub(crate) use actor::{Initial, spawn};
+pub(crate) use sandbox::Sandboxing;
 
 /// Where a command's answer goes.
 type Reply<T> = oneshot::Sender<Result<T, Failure>>;
@@ -43,6 +45,10 @@ enum Command {
     },
     SetApprovalMode {
         mode: ApprovalMode,
+        reply: Reply<()>,
+    },
+    SetAccessLevel {
+        level: AccessLevel,
         reply: Reply<()>,
     },
     Archive {
@@ -111,6 +117,12 @@ impl TaskHandle {
     /// Changes the Approval mode.
     pub(crate) fn set_approval_mode(&self, mode: ApprovalMode) -> Pending<()> {
         self.enqueue(|reply| Command::SetApprovalMode { mode, reply })
+    }
+
+    /// Changes the Access level. The Task's `claude` stops and starts again
+    /// at the new level with the next message.
+    pub(crate) fn set_access_level(&self, level: AccessLevel) -> Pending<()> {
+        self.enqueue(|reply| Command::SetAccessLevel { level, reply })
     }
 
     /// Archives the Task.

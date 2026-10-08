@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use concierge_daemon::{Config, Daemon};
 use tempfile::TempDir;
 use tokio::process::Command;
@@ -222,6 +222,64 @@ async fn attach_to_an_idle_task_prints_its_history_and_exits() {
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(text(&output.stdout), "> hello\n\nHello\n");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_changes_a_tasks_level_and_attach_says_so() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let id = task.id.to_string();
+
+    let changed = harness.concierge(&["access", &id, "home"]).await;
+    let attached = harness.concierge(&["attach", &id]).await;
+
+    assert!(changed.status.success(), "{changed:?}");
+    let listed = client.list_tasks(false).await.unwrap();
+    assert_eq!(listed[0].access, AccessLevel::HomeAccess);
+    assert!(
+        text(&attached.stderr).contains("(Access level is now Home access)"),
+        "{attached:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_refuses_a_level_it_doesnt_know() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    let output = harness
+        .concierge(&["access", &task.id.to_string(), "root"])
+        .await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(text(&output.stderr).contains("possible values"));
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_takes_an_access_level_only_for_a_new_task() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    let output = harness
+        .concierge(&[
+            "chat",
+            "--task",
+            &task.id.to_string(),
+            "--access",
+            "home",
+            "hi",
+        ])
+        .await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(text(&output.stderr).contains("cannot be used with"));
+    assert_eq!(harness.user_messages_sent(), 0);
     harness.stop().await;
 }
 

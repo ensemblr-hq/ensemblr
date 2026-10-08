@@ -17,15 +17,18 @@ const WORD_BREAKS: &str = ";|&()<>`{},";
 
 /// The action a call of `kind` is, for a Task at `level`.
 ///
-/// Until phase 6 works out which paths and hosts a lower Access level
-/// allows, only a Task at Full access counts anything as inside its level.
-/// A Task below it would be asked about everything, which errs the safe
-/// way; phase 4 creates none.
+/// Below Full access the sandbox bounds whatever a call does (ADR 0004):
+/// a file outside the level isn't there, and the network goes through the
+/// level's proxy. So a call counts as inside the level, except a shell
+/// command at Sandboxed, which has no shell. Claude Code's own rules deny
+/// Bash there; one that gets past them is asked about whatever the
+/// Approval mode.
 pub(crate) fn action(kind: ActionKind, level: AccessLevel) -> Action {
-    if level == AccessLevel::FullAccess {
-        Action::inside(kind)
-    } else {
+    let shell = matches!(kind, ActionKind::ShellCommand);
+    if level == AccessLevel::Sandboxed && shell {
         Action::outside(kind)
+    } else {
+        Action::inside(kind)
     }
 }
 
@@ -217,9 +220,22 @@ mod tests {
     }
 
     #[test]
-    fn below_full_access_everything_asks_until_the_sandbox_lands() {
-        let read = action(ActionKind::Read, AccessLevel::HomeAccess);
+    fn inside_the_sandbox_auto_goes_ahead_and_ask_asks_before_a_write() {
+        for level in [AccessLevel::FolderAccess, AccessLevel::HomeAccess] {
+            let write = action(ActionKind::Write, level);
+            let shell = action(bash("ls"), level);
 
-        assert!(ApprovalMode::Auto.asks_before(read));
+            assert!(!ApprovalMode::Auto.asks_before(write), "{level}");
+            assert!(!ApprovalMode::Auto.asks_before(shell), "{level}");
+            assert!(ApprovalMode::Ask.asks_before(write), "{level}");
+        }
+    }
+
+    #[test]
+    fn a_shell_command_at_sandboxed_is_asked_about_whatever_the_mode() {
+        let shell = action(bash("ls"), AccessLevel::Sandboxed);
+
+        assert!(ApprovalMode::Auto.asks_before(shell));
+        assert!(!ApprovalMode::Auto.asks_before(action(ActionKind::Write, AccessLevel::Sandboxed)));
     }
 }

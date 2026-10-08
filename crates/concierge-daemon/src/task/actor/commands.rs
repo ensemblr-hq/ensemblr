@@ -1,7 +1,7 @@
 //! What clients ask a Task to do.
 
 use concierge_claude::{PermissionDecision, Session, SessionError};
-use concierge_core::ApprovalMode;
+use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome,
 };
@@ -149,6 +149,29 @@ impl Actor {
             });
         }
         self.resolved(waiting.prompt.request, resolution);
+        Ok(())
+    }
+
+    /// Switches the Task to `level`. A running `claude` stops, and the next
+    /// message starts it again inside the new level, resuming the session.
+    pub(super) async fn set_access_level(&mut self, level: AccessLevel) -> Result<(), Failure> {
+        let AccessLevelChange::Restart(restart) = self.task.change_access_level(level) else {
+            return Ok(());
+        };
+        let task = restart.into_task();
+        self.record(vec![
+            TaskEvent::AccessChanged {
+                task: task.id(),
+                access: task.access(),
+            }
+            .into(),
+        ])
+        .await?;
+        self.task = task;
+        self.changed();
+        if !matches!(self.session, Slot::Stopped) {
+            self.stop_session().await;
+        }
         Ok(())
     }
 

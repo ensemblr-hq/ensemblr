@@ -161,6 +161,12 @@ pub enum EntryKind {
         /// The Folder.
         path: PathBuf,
     },
+    /// Something the daemon tells the user about the Task, such as an MCP
+    /// server that didn't start inside the sandbox.
+    Notice {
+        /// What it says.
+        text: String,
+    },
     /// The user archived the Task.
     Archived,
     /// The user brought the Task back from the archive.

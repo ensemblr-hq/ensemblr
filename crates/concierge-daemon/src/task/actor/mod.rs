@@ -19,6 +19,7 @@ use std::sync::Arc;
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
 use concierge_core::{ActionKind, Task};
 use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
+use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot};
 
 use super::outputs::Outputs;
@@ -57,6 +58,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         status: TaskStatus::Idle,
         session: Slot::Stopped,
         working_directory: None,
+        sandbox: None,
+        failed_servers: Vec::new(),
         stale: false,
         outputs,
         queued: Vec::new(),
@@ -87,11 +90,13 @@ enum Signal {
     Event(Option<ClaudeEvent>),
 }
 
-/// A `claude` that started, and where it runs.
+/// A `claude` that started, where it runs, and the sandbox it runs in
+/// below Full access.
 #[derive(Debug)]
 struct Started {
     session: CliSession,
     working_directory: PathBuf,
+    sandbox: Option<Prepared>,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -141,6 +146,12 @@ struct Actor {
     session: Slot,
     /// Where the running `claude` runs, for a file tool's relative path.
     working_directory: Option<PathBuf>,
+    /// The sandbox the running `claude` is in, and the proxy it reaches
+    /// the network through. Dropped once that `claude` has stopped.
+    sandbox: Option<Prepared>,
+    /// The MCP servers the running `claude` reported failed, each told to
+    /// the user once.
+    failed_servers: Vec<String>,
     /// The Folders changed since `claude` started, so it starts again
     /// before the next message.
     stale: bool,
@@ -195,6 +206,9 @@ impl Actor {
             }
             Command::SetApprovalMode { mode, reply } => {
                 let _gone = reply.send(self.set_approval_mode(mode).await);
+            }
+            Command::SetAccessLevel { level, reply } => {
+                let _gone = reply.send(self.set_access_level(level).await);
             }
             Command::Archive { reply } => {
                 let _gone = reply.send(self.archive().await);

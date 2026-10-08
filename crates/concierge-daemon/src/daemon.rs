@@ -20,6 +20,7 @@ use crate::layout::Layout;
 use crate::registry::{Registry, Shared};
 use crate::socket::{self, SocketError};
 use crate::store::StoreHandle;
+use crate::task::Sandboxing;
 
 /// How long the store's thread gets to finish its last writes on shutdown.
 const STORE_GRACE: Duration = Duration::from_secs(10);
@@ -87,11 +88,20 @@ impl Daemon {
                 source,
             })?;
         let listener = socket::listen(&config.socket)?;
+        let sandboxing = Sandboxing {
+            sandbox: config.sandbox,
+            settings: config.sandbox_settings,
+            socket_directory: config
+                .socket
+                .parent()
+                .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned),
+        };
         let shared = Shared::new(
             store,
             config.cli.map(CliBackend::new),
             layout,
             config.notifier,
+            sandboxing,
         );
         let registry = Arc::new(Registry::new(shared));
         let (shutdown, stopping) = watch::channel(false);

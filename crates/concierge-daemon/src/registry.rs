@@ -21,7 +21,7 @@ use crate::folder;
 use crate::layout::Layout;
 use crate::notify::Notifier;
 use crate::store::{StoreFailure, StoreHandle};
-use crate::task::{self, Initial, TaskHandle, record};
+use crate::task::{self, Initial, Sandboxing, TaskHandle, record};
 
 /// What every Task's actor shares.
 pub(crate) struct Shared {
@@ -30,6 +30,8 @@ pub(crate) struct Shared {
     pub(crate) backend: Option<CliBackend>,
     pub(crate) layout: Layout,
     pub(crate) notifier: Arc<dyn Notifier>,
+    /// What Tasks below Full access run in.
+    pub(crate) sandboxing: Sandboxing,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -44,12 +46,14 @@ impl Shared {
         backend: Option<CliBackend>,
         layout: Layout,
         notifier: Arc<dyn Notifier>,
+        sandboxing: Sandboxing,
     ) -> Self {
         Self {
             store,
             backend,
             layout,
             notifier,
+            sandboxing,
             list: Mutex::default(),
             statuses: Mutex::default(),
             stopping: AtomicBool::new(false),
@@ -82,6 +86,7 @@ impl fmt::Debug for Shared {
         f.debug_struct("Shared")
             .field("backend", &self.backend)
             .field("layout", &self.layout)
+            .field("sandboxing", &self.sandboxing)
             .finish_non_exhaustive()
     }
 }
@@ -123,11 +128,11 @@ impl Registry {
             .collect())
     }
 
-    /// Starts a new Task at Full access, the only level there is until
-    /// phase 6 brings the sandbox, in `project` if it's given and with
+    /// Starts a new Task at `access`, in `project` if it's given and with
     /// `folders` attached.
     pub(crate) async fn create(
         &self,
+        access: AccessLevel,
         approval_mode: ApprovalMode,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
@@ -135,7 +140,7 @@ impl Registry {
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
-            Access::new(AccessLevel::FullAccess),
+            Access::new(access),
             approval_mode,
         );
         if let Some(project) = project {

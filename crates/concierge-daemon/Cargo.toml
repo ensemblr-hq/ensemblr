@@ -10,6 +10,7 @@ publish.workspace = true
 concierge-claude.workspace = true
 concierge-core.workspace = true
 concierge-protocol.workspace = true
+concierge-sandbox.workspace = true
 concierge-store.workspace = true
 rustix.workspace = true
 serde_json.workspace = true

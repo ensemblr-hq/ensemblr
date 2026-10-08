@@ -42,6 +42,11 @@ impl Layout {
         Self { data, home }
     }
 
+    /// The data directory, which holds every Task's history and Scratch.
+    pub(crate) fn data(&self) -> &Path {
+        &self.data
+    }
+
     /// The history database.
     pub(crate) fn database(&self) -> PathBuf {
         self.data.join(DATABASE)

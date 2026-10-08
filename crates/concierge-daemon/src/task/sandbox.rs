@@ -1,0 +1,118 @@
+//! Putting a Task's `claude` in the sandbox of its Access level (ADR 0004,
+//! ADR 0015).
+//!
+//! Below Full access, `claude` starts inside an OS sandbox that shows only
+//! what the level reaches, with Claude Code settings that deny the rest,
+//! and reaches the network through a proxy the daemon runs for it. The MCP
+//! servers and hooks it starts share the sandbox. Claude Code's login state
+//! is shown to `claude` where it lies; the daemon never opens it.
+
+use std::env;
+use std::path::PathBuf;
+
+use concierge_claude::{SpawnSettings, Wrapper};
+use concierge_core::AccessLevel;
+use concierge_sandbox::{Config, Places, Prepared, Reach, Sandbox, Unavailable};
+use uuid::Uuid;
+
+use crate::registry::Shared;
+
+/// What the daemon runs Tasks below Full access with.
+#[derive(Debug)]
+pub(crate) struct Sandboxing {
+    /// The sandbox, or why there's none.
+    pub(crate) sandbox: Result<Sandbox, Unavailable>,
+    /// The user's sandbox settings, or `None` for the defaults.
+    pub(crate) settings: Option<PathBuf>,
+    /// The daemon socket's directory. No sandbox sees it, and each
+    /// sandbox's session directory goes in it.
+    pub(crate) socket_directory: PathBuf,
+}
+
+impl Sandboxing {
+    /// Where the user's sandbox settings are, in words for a message.
+    pub(crate) fn settings_file(&self) -> String {
+        self.settings.as_ref().map_or_else(
+            || "sandbox.json in Concierge's configuration directory".to_owned(),
+            |path| path.display().to_string(),
+        )
+    }
+}
+
+/// Puts the `claude` that `settings` describe in the sandbox of `level`,
+/// for a Task whose Scratch, Project directory and Folders `places` holds.
+/// The sandbox lives as long as what this returns. The error is a message
+/// for the user.
+pub(crate) async fn enter(
+    shared: &Shared,
+    level: AccessLevel,
+    places: Places,
+    settings: &mut SpawnSettings,
+) -> Result<Prepared, String> {
+    let sandboxing = &shared.sandboxing;
+    let sandbox = sandboxing.sandbox.as_ref().map_err(ToString::to_string)?;
+    let config = match &sandboxing.settings {
+        Some(path) => Config::load(path, &places.home)
+            .await
+            .map_err(|error| format!("Couldn't read the sandbox settings: {error}."))?,
+        None => Config::default(),
+    };
+    let reach =
+        Reach::new(level, &places, &config).ok_or_else(|| format!("{level} has no sandbox."))?;
+    let session = sandboxing
+        .socket_directory
+        .join("sandbox")
+        .join(Uuid::new_v4().simple().to_string());
+    let prepared = sandbox
+        .prepare(&reach, session, &settings.working_directory)
+        .await
+        .map_err(|error| format!("Couldn't prepare the sandbox: {error}."))?;
+    settings.settings = Some(prepared.settings().display().to_string());
+    settings.wrapper = Some(Wrapper {
+        program: prepared.program().to_owned(),
+        arguments: prepared.arguments().to_vec(),
+        environment: prepared.environment().to_vec(),
+    });
+    Ok(prepared)
+}
+
+/// Where the user's programs are, for the sandbox to show: every directory
+/// of the `PATH` `claude` gets, and the one `claude` itself is in.
+pub(crate) fn programs(shared: &Shared) -> Vec<PathBuf> {
+    let Some(backend) = &shared.backend else {
+        return Vec::new();
+    };
+    let cli = backend.cli();
+    let path = cli.path().cloned().or_else(|| env::var_os("PATH"));
+    let mut programs: Vec<PathBuf> = path.iter().flat_map(env::split_paths).collect();
+    if let Some(directory) = std::fs::canonicalize(cli.program())
+        .ok()
+        .and_then(|program| program.parent().map(ToOwned::to_owned))
+    {
+        programs.push(directory);
+    }
+    programs
+}
+
+/// What a Task is told when MCP servers didn't start inside its sandbox.
+/// `servers` isn't empty.
+pub(crate) fn servers_failed(shared: &Shared, servers: &[String], level: AccessLevel) -> String {
+    let names: Vec<String> = servers
+        .iter()
+        .map(|server| format!("\"{server}\""))
+        .collect();
+    let example = servers.first().map_or("name", String::as_str);
+    let which = match names.as_slice() {
+        [one] => format!("The MCP server {one} didn't start at {level}. If it needs"),
+        many => format!(
+            "These MCP servers didn't start at {level}: {}. If one needs",
+            many.join(", ")
+        ),
+    };
+    format!(
+        "{which} files or hosts outside the sandbox, give it an exception in {}, for example \
+         {{\"mcpServers\": {{\"{example}\": {{\"read\": [\"~/its/files\"], \"write\": [], \"hosts\": \
+         [\"api.example.com\"]}}}}}}. Concierge reads it each time it starts Claude for a Task.",
+        shared.sandboxing.settings_file()
+    )
+}

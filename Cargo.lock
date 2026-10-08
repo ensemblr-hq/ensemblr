@@ -139,6 +139,7 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "concierge-protocol",
+ "concierge-sandbox",
  "concierge-store",
  "rustix",
  "serde_json",
@@ -173,6 +174,15 @@ dependencies = [
 [[package]]
 name = "concierge-sandbox"
 version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "concierge-store"

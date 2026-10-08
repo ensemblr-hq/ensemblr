@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use concierge_claude::Cli;
+use concierge_sandbox::{Sandbox, Unavailable};
 
 use crate::notify::{Notifier, SilentNotifier};
 
@@ -13,7 +14,7 @@ use crate::notify::{Notifier, SilentNotifier};
 #[derive(Clone)]
 pub struct Config {
     /// The socket clients connect to. Its directory is made private to the
-    /// user.
+    /// user; every sandbox's session directory goes in it too.
     pub socket: PathBuf,
     /// The data directory, which must exist: the history database is
     /// `concierge.db` in it, every Project's directory is under `projects/`
@@ -28,11 +29,18 @@ pub struct Config {
     /// What raises a notification for a permission request nobody is
     /// watching.
     pub notifier: Arc<dyn Notifier>,
+    /// The sandbox Tasks below Full access run in, or why there's none. A
+    /// Task below Full access then fails to start with that reason, which
+    /// says what to change.
+    pub sandbox: Result<Sandbox, Unavailable>,
+    /// The user's sandbox settings, `sandbox.json`, read each time a
+    /// sandbox is prepared. `None` means the defaults.
+    pub sandbox_settings: Option<PathBuf>,
 }
 
 impl Config {
-    /// A configuration that raises no notifications;
-    /// [`Config::with_notifier`] sets one.
+    /// A configuration that raises no notifications and has no sandbox;
+    /// [`Config::with_notifier`] and [`Config::with_sandbox`] set them.
     #[must_use]
     pub fn new(
         socket: impl Into<PathBuf>,
@@ -46,6 +54,11 @@ impl Config {
             home: home.into(),
             cli,
             notifier: Arc::new(SilentNotifier),
+            sandbox: Err(Unavailable {
+                reason: "the daemon was started without one".to_owned(),
+                fix: "Tasks at Full access still run.".to_owned(),
+            }),
+            sandbox_settings: None,
         }
     }
 
@@ -53,6 +66,21 @@ impl Config {
     #[must_use]
     pub fn with_notifier(self, notifier: Arc<dyn Notifier>) -> Self {
         Self { notifier, ..self }
+    }
+
+    /// This configuration with `sandbox` for Tasks below Full access.
+    #[must_use]
+    pub fn with_sandbox(self, sandbox: Result<Sandbox, Unavailable>) -> Self {
+        Self { sandbox, ..self }
+    }
+
+    /// This configuration reading the user's sandbox settings from `path`.
+    #[must_use]
+    pub fn with_sandbox_settings(self, path: impl Into<PathBuf>) -> Self {
+        Self {
+            sandbox_settings: Some(path.into()),
+            ..self
+        }
     }
 }
 
@@ -63,6 +91,8 @@ impl fmt::Debug for Config {
             .field("data", &self.data)
             .field("home", &self.home)
             .field("cli", &self.cli)
+            .field("sandbox", &self.sandbox)
+            .field("sandbox_settings", &self.sandbox_settings)
             .finish_non_exhaustive()
     }
 }

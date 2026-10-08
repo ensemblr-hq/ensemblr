@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use concierge_claude::{
     Backend, Cli, CliBackend, CliSession, CliVersion, Event, LoginStatus, PermissionDecision,
-    PermissionMode, Session, SessionError, SessionStart, SpawnSettings, StartError,
+    PermissionMode, Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -138,6 +138,44 @@ async fn a_session_starts_with_the_handshake_and_the_full_command_line() {
             "{flag} missing from {arguments:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_wrapper_starts_claude_with_its_own_arguments_and_variables() {
+    let fake = Fake::new(HANDSHAKE);
+    let directory = fake.directory.path();
+    let marker = directory.join("wrapped");
+    let script = directory.join("wrapper");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --first ] || exit 9\nshift\n\
+             echo \"$WRAPPED_BY $1\" > '{}'\nexec \"$@\"\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = SpawnSettings {
+        wrapper: Some(Wrapper {
+            program: script,
+            arguments: vec!["--first".into()],
+            environment: vec![("WRAPPED_BY".into(), "sandbox".into())],
+        }),
+        ..fake.settings()
+    };
+    let start = SessionStart::new_session();
+
+    let session = fake.backend().start(&settings, start).await.unwrap();
+    session.stop().await.unwrap();
+
+    let wrapped = fs::read_to_string(&marker).unwrap();
+    let claude = directory.join("claude");
+    assert_eq!(wrapped.trim(), format!("sandbox {}", claude.display()));
+    assert!(
+        fake.arguments()
+            .contains(&format!("--session-id={}", start.session_id()))
+    );
 }
 
 #[tokio::test]

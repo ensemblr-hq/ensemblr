@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 use concierge_protocol::{
     Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer, ProjectInfo, Request,
     Response, TaskInfo, TaskState, default_socket_path,
@@ -92,18 +92,19 @@ impl Client {
         }
     }
 
-    /// Starts a new Task in no Project and with no Folders. Its `claude`
-    /// starts with the first message.
+    /// Starts a new Task at Full access, in no Project and with no
+    /// Folders. Its `claude` starts with the first message.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn create_task(&self, approval_mode: ApprovalMode) -> Result<TaskInfo, ClientError> {
-        self.create_task_with(approval_mode, None, Vec::new()).await
+        self.create_task_with(AccessLevel::FullAccess, approval_mode, None, Vec::new())
+            .await
     }
 
-    /// Starts a new Task in `project`, if one is given, with `folders`
-    /// attached. Its `claude` starts with the first message.
+    /// Starts a new Task at `access`, in `project` if one is given, with
+    /// `folders` attached. Its `claude` starts with the first message.
     ///
     /// # Errors
     ///
@@ -112,12 +113,14 @@ impl Client {
     /// directory.
     pub async fn create_task_with(
         &self,
+        access: AccessLevel,
         approval_mode: ApprovalMode,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, ClientError> {
         match self
             .request(Request::CreateTask {
+                access,
                 approval_mode,
                 project,
                 folders,
@@ -336,6 +339,21 @@ impl Client {
             approval_mode,
         })
         .await
+    }
+
+    /// Changes `task`'s Access level. Its `claude` stops, and the next
+    /// message starts it again at the new level, resuming the same Claude
+    /// Code session.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_access_level(
+        &self,
+        task: TaskId,
+        access: AccessLevel,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetAccessLevel { task, access }).await
     }
 
     /// Archives `task`, stopping its `claude` if it runs.

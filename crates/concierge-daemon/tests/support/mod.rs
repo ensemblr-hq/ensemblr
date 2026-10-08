@@ -22,6 +22,7 @@ use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_daemon::{Config, Daemon, Notice, Notifier};
+use concierge_sandbox::Sandbox;
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -76,13 +77,28 @@ pub(crate) struct Fake<'a> {
     /// It knows no session to resume: `--resume` exits 1 the way Claude
     /// Code does.
     pub(crate) no_sessions: bool,
+    /// Tasks below Full access get a stand-in for bubblewrap that writes
+    /// down its arguments and runs `claude` without a sandbox. Without it
+    /// they have no sandbox and fail to start.
+    pub(crate) sandbox: bool,
 }
+
+/// The stand-in for bubblewrap: writes its arguments to the file that
+/// replaces `{{arguments}}`, one per line, then skips them, the `--`, and
+/// the init program with its two arguments, and runs the rest.
+const FAKE_BWRAP: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > '{{arguments}}'
+while [ "$1" != -- ]; do shift; done
+shift 4
+exec "$@"
+"#;
 
 /// A fake `claude` with its own scenario, a home directory, and a daemon
 /// that runs it.
 pub(crate) struct Harness {
     pub(crate) directory: TempDir,
     pub(crate) notices: Arc<Recorder>,
+    sandbox: bool,
     daemon: Option<Daemon>,
 }
 
@@ -125,9 +141,15 @@ impl Harness {
         fs::write(path("claude"), wrapper).unwrap();
         fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
 
+        if fake.sandbox {
+            let script = FAKE_BWRAP.replace("{{arguments}}", &path("bwrap-arguments"));
+            fs::write(path("bwrap"), script).unwrap();
+            fs::set_permissions(path("bwrap"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let mut harness = Self {
             directory,
             notices: Arc::default(),
+            sandbox: fake.sandbox,
             daemon: None,
         };
         harness.restart();
@@ -144,6 +166,14 @@ impl Harness {
             Some(Cli::at(self.directory.path().join("claude"))),
         )
         .with_notifier(Arc::clone(&self.notices) as Arc<dyn Notifier>);
+        let config = if self.sandbox {
+            let bwrap = self.directory.path().join("bwrap");
+            config
+                .with_sandbox(Ok(Sandbox::new(bwrap, "/nowhere/init".into())))
+                .with_sandbox_settings(self.directory.path().join("sandbox.json"))
+        } else {
+            config
+        };
         self.daemon = Some(Daemon::start(config).unwrap());
     }
 
@@ -178,6 +208,13 @@ impl Harness {
     pub(crate) fn arguments(&self) -> Vec<String> {
         let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
         arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// The arguments the stand-in for bubblewrap last got, or `None` if it
+    /// never ran.
+    pub(crate) fn sandbox_arguments(&self) -> Option<Vec<String>> {
+        let arguments = fs::read_to_string(self.directory.path().join("bwrap-arguments")).ok()?;
+        Some(arguments.lines().map(str::to_owned).collect())
     }
 
     /// The working directory the last `claude` started in.

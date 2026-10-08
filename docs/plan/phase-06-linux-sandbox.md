@@ -3,7 +3,7 @@
 - Linear: [THE-242](https://linear.app/theswisscheese/issue/THE-242)
 - Milestone: M1 Daemon core
 - Depends on: [phase 5](phase-05-projects-folders-scratch.md)
-- ADRs: 0001, 0004, 0006
+- ADRs: 0001, 0004, 0006, 0015, 0016, 0017
 - Crates: `concierge-sandbox` (Linux module), `concierge-daemon`
 
 ## Goal
@@ -52,10 +52,17 @@ lower levels hold even when Claude Code's configuration is loosened.
   per-server error that names the exception to add.
 - Raising a Task from Folder access to Home access keeps the conversation.
 
-## Open questions
+## Decisions
 
-- Sandboxed limits the web to search and fetch. WebFetch runs inside the
-  `claude` process, so a host allowlist can't tell it apart from an MCP
-  server. How do we enforce this at the network layer?
-- Landlock fallback, or a hard requirement on user namespaces?
-- The default network allowlist for Folder access.
+- Unprivileged user namespaces are a requirement, with no Landlock fallback.
+  The daemon looks for a `bwrap` that works when it starts. When none does,
+  Tasks at Full access still run, and a Task below it fails to start with a
+  message that says what to change (ADR 0015).
+- Sandboxed reaches only Anthropic's hosts. WebSearch works through the API.
+  WebFetch can't reach other sites until the daemon offers a fetch of its
+  own, outside the sandbox (ADR 0016).
+- Folder access's default allowlist is package registries and GitHub, plus
+  the hosts the user adds in `sandbox.json` (ADR 0016).
+- What each level shows, and what stays read-only so nothing in a sandbox can
+  change what runs outside it later: shell startup files, Claude Code's own
+  settings, hooks and plugins, `~/.claude.json` (ADR 0017).

@@ -1,17 +1,30 @@
-//! What a Task's `claude` starts with: where it runs, which Folders it gets
-//! and what it's told about its Scratch (ADR 0004, ADR 0006, ADR 0014).
+//! What a Task's `claude` starts with: where it runs, which Folders it gets,
+//! what it's told about its Scratch and, below Full access, the sandbox it
+//! runs in (ADR 0004, ADR 0006, ADR 0014).
 
 use std::path::{Path, PathBuf};
 
 use concierge_claude::{PermissionMode, SpawnSettings};
-use concierge_core::{Project, Task, WorkingDirectory};
+use concierge_core::{AccessLevel, Project, Task, WorkingDirectory};
+use concierge_sandbox::Prepared;
 
 use crate::registry::Shared;
+use crate::task::sandbox;
+
+/// What a Task's `claude` starts with.
+#[derive(Debug)]
+pub(crate) struct Launch {
+    pub(crate) settings: SpawnSettings,
+    /// The sandbox it runs in below Full access. It has to live as long as
+    /// the `claude` in it.
+    pub(crate) sandbox: Option<Prepared>,
+}
 
 /// Reads what the Task needs from the store, makes its Scratch and its
-/// Project's directory if they aren't there, and returns what its `claude`
-/// starts with. The error is a message for the user.
-pub(crate) async fn spawn_settings(shared: &Shared, task: &Task) -> Result<SpawnSettings, String> {
+/// Project's directory if they aren't there, prepares its sandbox below
+/// Full access, and returns what its `claude` starts with. The error is a
+/// message for the user.
+pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, String> {
     let project = match task.project() {
         Some(id) => Some(
             shared
@@ -45,7 +58,7 @@ pub(crate) async fn spawn_settings(shared: &Shared, task: &Task) -> Result<Spawn
         scratch: &scratch,
         project: project_directory.as_deref(),
     };
-    let settings = settings(task, project.as_ref(), &places)?;
+    let mut settings = settings(task, project.as_ref(), &places)?;
     for folder in &settings.additional_directories {
         let present = tokio::fs::metadata(folder)
             .await
@@ -58,7 +71,34 @@ pub(crate) async fn spawn_settings(shared: &Shared, task: &Task) -> Result<Spawn
             ));
         }
     }
-    Ok(settings)
+    let level = task.access().level();
+    if level == AccessLevel::FullAccess {
+        return Ok(Launch {
+            settings,
+            sandbox: None,
+        });
+    }
+    let reachable = concierge_sandbox::Places {
+        home: shared.layout.home().to_owned(),
+        project: project_directory,
+        folders: settings
+            .additional_directories
+            .iter()
+            .filter(|directory| **directory != scratch)
+            .cloned()
+            .collect(),
+        private: vec![
+            shared.layout.data().to_owned(),
+            shared.sandboxing.socket_directory.clone(),
+        ],
+        programs: sandbox::programs(shared),
+        scratch,
+    };
+    let prepared = sandbox::enter(shared, level, reachable, &mut settings).await?;
+    Ok(Launch {
+        settings,
+        sandbox: Some(prepared),
+    })
 }
 
 /// The directories a Task's working directory can be.
@@ -90,8 +130,11 @@ fn settings(
             .ok_or("The Task's Project has no directory.")?,
     };
     let folders = task.folders(project).map_err(|error| error.to_string())?;
+    // A Task at Sandboxed keeps its Folders but can't reach them.
+    let reached = task.access().level().reaches_folders();
     let mut additional_directories: Vec<PathBuf> = folders
         .iter()
+        .filter(|_| reached)
         .map(|folder| folder.path().to_owned())
         .collect();
     if working_directory != places.scratch {

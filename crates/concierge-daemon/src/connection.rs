@@ -299,6 +299,7 @@ impl Client {
             | Request::Interrupt { .. }
             | Request::AnswerPermission { .. }
             | Request::SetApprovalMode { .. }
+            | Request::SetAccessLevel { .. }
             | Request::Archive { .. }
             | Request::Unarchive { .. }
             | Request::AttachFolder { .. }
@@ -413,11 +414,14 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
             tasks: registry.list(archived).await?,
         },
         Request::CreateTask {
+            access,
             approval_mode,
             project,
             folders,
         } => Response::Task {
-            task: registry.create(approval_mode, project, folders).await?,
+            task: registry
+                .create(access, approval_mode, project, folders)
+                .await?,
         },
         Request::History {
             task,
@@ -466,6 +470,7 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         | Request::Interrupt { task }
         | Request::AnswerPermission { task, .. }
         | Request::SetApprovalMode { task, .. }
+        | Request::SetAccessLevel { task, .. }
         | Request::Archive { task }
         | Request::Unarchive { task }
         | Request::AttachFolder { task, .. }
@@ -480,6 +485,7 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
             request, answer, ..
         } => handle.answer(request, answer),
         Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
+        Request::SetAccessLevel { access, .. } => handle.set_access_level(access),
         Request::Archive { .. } => handle.archive(),
         Request::Unarchive { .. } => handle.unarchive(),
         Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),
