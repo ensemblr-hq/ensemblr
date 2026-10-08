@@ -8,15 +8,19 @@ use concierge_claude::Cli;
 
 use crate::notify::{Notifier, SilentNotifier};
 
-/// Where the daemon keeps its socket and history, and what it runs.
+/// Where the daemon keeps its socket, history, Project directories and
+/// Scratch, and what it runs.
 #[derive(Clone)]
 pub struct Config {
     /// The socket clients connect to. Its directory is made private to the
     /// user.
     pub socket: PathBuf,
-    /// The history database. Its directory must exist.
-    pub database: PathBuf,
-    /// The user's home directory: where a Task at Full access runs.
+    /// The data directory, which must exist: the history database is
+    /// `concierge.db` in it, every Project's directory is under `projects/`
+    /// and every Task's Scratch under `scratch/`.
+    pub data: PathBuf,
+    /// The user's home directory: where a Task outside any Project runs at
+    /// Home and Full access.
     pub home: PathBuf,
     /// The user's `claude`, or `None` when it couldn't be found. Every Task
     /// then fails to start with a message that says so.
@@ -32,13 +36,13 @@ impl Config {
     #[must_use]
     pub fn new(
         socket: impl Into<PathBuf>,
-        database: impl Into<PathBuf>,
+        data: impl Into<PathBuf>,
         home: impl Into<PathBuf>,
         cli: Option<Cli>,
     ) -> Self {
         Self {
             socket: socket.into(),
-            database: database.into(),
+            data: data.into(),
             home: home.into(),
             cli,
             notifier: Arc::new(SilentNotifier),
@@ -56,7 +60,7 @@ impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
             .field("socket", &self.socket)
-            .field("database", &self.database)
+            .field("data", &self.data)
             .field("home", &self.home)
             .field("cli", &self.cli)
             .finish_non_exhaustive()

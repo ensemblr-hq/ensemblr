@@ -4,10 +4,10 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_protocol::{
-    Entry, EntryId, HistoryCursor, HistoryPage, PermissionAnswer, Request, Response, TaskInfo,
-    TaskState, default_socket_path,
+    Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer, ProjectInfo, Request,
+    Response, TaskInfo, TaskState, default_socket_path,
 };
 
 use crate::connection::Connection;
@@ -92,14 +92,182 @@ impl Client {
         }
     }
 
-    /// Starts a new Task. Its `claude` starts with the first message.
+    /// Starts a new Task in no Project and with no Folders. Its `claude`
+    /// starts with the first message.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn create_task(&self, approval_mode: ApprovalMode) -> Result<TaskInfo, ClientError> {
-        match self.request(Request::CreateTask { approval_mode }).await? {
+        self.create_task_with(approval_mode, None, Vec::new()).await
+    }
+
+    /// Starts a new Task in `project`, if one is given, with `folders`
+    /// attached. Its `claude` starts with the first message.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Project or a Folder isn't a
+    /// directory.
+    pub async fn create_task_with(
+        &self,
+        approval_mode: ApprovalMode,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+    ) -> Result<TaskInfo, ClientError> {
+        match self
+            .request(Request::CreateTask {
+                approval_mode,
+                project,
+                folders,
+            })
+            .await?
+        {
             Response::Task { task } => Ok(task),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Attaches the Folder at `path` to `task`. Its `claude` gets it from
+    /// the next message on.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because `path` isn't a directory.
+    pub async fn attach_folder(
+        &self,
+        task: TaskId,
+        path: impl Into<PathBuf>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::AttachFolder {
+            task,
+            path: path.into(),
+        })
+        .await
+    }
+
+    /// Detaches the Folder at `path` from `task`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Folder isn't attached to the Task itself.
+    pub async fn detach_folder(
+        &self,
+        task: TaskId,
+        path: impl Into<PathBuf>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::DetachFolder {
+            task,
+            path: path.into(),
+        })
+        .await
+    }
+
+    /// The files `task` created or changed, by path: its file list.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, ClientError> {
+        match self.request(Request::Outputs { task }).await? {
+            Response::Outputs { outputs } => Ok(outputs),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Every Project, by name.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_projects(&self) -> Result<Vec<ProjectInfo>, ClientError> {
+        match self.request(Request::ListProjects).await? {
+            Response::Projects { projects } => Ok(projects),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Makes a Project called `name` with `folders` attached.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the name is blank.
+    pub async fn create_project(
+        &self,
+        name: impl Into<String>,
+        folders: Vec<PathBuf>,
+    ) -> Result<ProjectInfo, ClientError> {
+        self.project(Request::CreateProject {
+            name: name.into(),
+            folders,
+        })
+        .await
+    }
+
+    /// Renames `project`. Its Memory stays with it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn rename_project(
+        &self,
+        project: ProjectId,
+        name: impl Into<String>,
+    ) -> Result<ProjectInfo, ClientError> {
+        self.project(Request::RenameProject {
+            project,
+            name: name.into(),
+        })
+        .await
+    }
+
+    /// Attaches the Folder at `path` to `project`, for every Task in it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn attach_project_folder(
+        &self,
+        project: ProjectId,
+        path: impl Into<PathBuf>,
+    ) -> Result<ProjectInfo, ClientError> {
+        self.project(Request::AttachProjectFolder {
+            project,
+            path: path.into(),
+        })
+        .await
+    }
+
+    /// Detaches the Folder at `path` from `project`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn detach_project_folder(
+        &self,
+        project: ProjectId,
+        path: impl Into<PathBuf>,
+    ) -> Result<ProjectInfo, ClientError> {
+        self.project(Request::DetachProjectFolder {
+            project,
+            path: path.into(),
+        })
+        .await
+    }
+
+    /// Where `project`'s Instructions file is, made empty if it wasn't
+    /// there, for the user to open in their editor.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn open_instructions(&self, project: ProjectId) -> Result<PathBuf, ClientError> {
+        match self.request(Request::OpenInstructions { project }).await? {
+            Response::Instructions { path } => Ok(path),
             _ => Err(ClientError::Unexpected),
         }
     }
@@ -334,6 +502,13 @@ impl Client {
 
     async fn request(&self, request: Request) -> Result<Response, ClientError> {
         self.connection().await?.request(request).await
+    }
+
+    async fn project(&self, request: Request) -> Result<ProjectInfo, ClientError> {
+        match self.request(request).await? {
+            Response::Project { project } => Ok(project),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     async fn done(&self, request: Request) -> Result<(), ClientError> {

@@ -38,6 +38,11 @@ impl Actor {
         {
             self.drain_exited().await;
         }
+        // Folders changed since this `claude` started; the next one gets
+        // them. A turn still running keeps the one it has.
+        if self.stale && !self.is_working() {
+            self.stop_session().await;
+        }
         let task = self.task.id();
         let mut events: Vec<Event> = vec![
             TaskActivity::Message {
@@ -54,6 +59,7 @@ impl Actor {
         }
         self.record(events).await?;
 
+        self.outputs.begin().await;
         if matches!(self.session, Slot::Running(_)) {
             self.write_message(&text).await;
         } else {

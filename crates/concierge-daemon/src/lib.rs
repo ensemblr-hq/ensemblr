@@ -16,12 +16,23 @@
 //! - A permission request nobody is watching waits, and the [`Notifier`]
 //!   raises a desktop notification for it.
 //!
+//! - A Task can belong to a Project. It then runs `claude` in the
+//!   Project's directory, whose `CLAUDE.md` is the Instructions and whose
+//!   Claude Code auto-memory is the Memory (ADR 0006). Every Folder comes
+//!   in with `--add-dir`.
+//! - Every Task has a Scratch for the files it makes. Its Outputs come from
+//!   Claude Code's file tools and a scan of the Scratch around each turn
+//!   (ADR 0014).
+//!
 //! Until phase 6 brings the sandbox, every Task runs at Full access.
 
 mod config;
 mod connection;
 mod daemon;
+mod folder;
+mod layout;
 mod notify;
+mod projects;
 mod registry;
 mod socket;
 mod store;

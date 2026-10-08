@@ -1,19 +1,19 @@
 //! Starting and stopping the Task's `claude`.
 
 use std::mem;
+use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_claude::{
-    Backend, CliBackend, CliSession, Event as ClaudeEvent, Exit, PermissionMode, Session,
-    SessionStart, SpawnSettings, StartError,
+    Backend, CliBackend, CliSession, Event as ClaudeEvent, Exit, Session, SessionStart,
+    SpawnSettings, StartError,
 };
-use concierge_core::WorkingDirectory;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Slot, Turn, describe};
-use crate::task::record;
+use super::{Actor, Slot, Started, Turn, describe};
+use crate::task::{launch, record};
 
 /// How long a turn gets to take an interrupt, and then to end, before its
 /// `claude` is stopped anyway.
@@ -21,7 +21,8 @@ pub(super) const WIND_DOWN: Duration = Duration::from_secs(5);
 
 impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
-    /// there.
+    /// there. What it starts with is read from the store as it starts, so a
+    /// Folder attached to the Task's Project a moment ago is in it.
     pub(super) fn start_session(&mut self) {
         let Some(backend) = self.shared.backend.clone() else {
             self.start_failed(
@@ -30,13 +31,8 @@ impl Actor {
             );
             return;
         };
-        let settings = match self.spawn_settings() {
-            Ok(settings) => settings,
-            Err(message) => {
-                self.start_failed(message);
-                return;
-            }
-        };
+        let shared = Arc::clone(&self.shared);
+        let task = self.task.clone();
         let session = self.task.claude_session();
         let (start, fallback) = if self.resume {
             (SessionStart::Resume(session), SessionStart::New(session))
@@ -45,38 +41,35 @@ impl Actor {
         };
         let (sender, receiver) = oneshot::channel();
         tokio::spawn(async move {
-            let started = start_claude(&backend, &settings, start, fallback).await;
+            let settings = launch::spawn_settings(&shared, &task).await;
+            // The store's thread ends with its last handle; a slow start
+            // shouldn't hold it up.
+            drop(shared);
+            let started = match settings {
+                Ok(settings) => start_claude(&backend, &settings, start, fallback)
+                    .await
+                    .map(|session| Started {
+                        session,
+                        working_directory: settings.working_directory,
+                    }),
+                Err(message) => Err(message),
+            };
             // If the actor stopped waiting, dropping the session ends it.
             let _gone = sender.send(started);
         });
+        self.stale = false;
         self.session = Slot::Starting(receiver);
     }
 
-    pub(super) fn spawn_settings(&self) -> Result<SpawnSettings, String> {
-        let directory = match self.task.working_directory() {
-            WorkingDirectory::Home => self.shared.home.clone(),
-            WorkingDirectory::Scratch | WorkingDirectory::Project(_) => {
-                return Err(
-                    "This Task needs a Scratch or a Project directory, which this daemon \
-                     doesn't make yet."
-                        .to_owned(),
-                );
-            }
-        };
-        Ok(SpawnSettings {
-            // The daemon decides every permission request by the Approval
-            // mode, so `claude` asks about everything the user's own rules
-            // don't settle, whatever mode their settings pick.
-            permission_mode: Some(PermissionMode::Default),
-            ..SpawnSettings::new(directory)
-        })
-    }
-
-    pub(super) async fn started(&mut self, started: Result<CliSession, String>) {
+    pub(super) async fn started(&mut self, started: Result<Started, String>) {
         match started {
-            Ok(session) => {
+            Ok(Started {
+                session,
+                working_directory,
+            }) => {
                 tracing::info!(task = %self.task.id(), "claude started");
                 self.session = Slot::Running(Box::new(session));
+                self.working_directory = Some(working_directory);
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
                 }
@@ -129,6 +122,7 @@ impl Actor {
                 return;
             }
         };
+        self.working_directory = None;
         let message = match session.stop().await {
             Ok(exit) => describe_exit(&exit),
             Err(error) => format!("Claude stopped unexpectedly: {}", describe(&error)),
@@ -136,6 +130,7 @@ impl Actor {
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts();
         if self.turn.is_running() {
+            self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
             });
@@ -185,8 +180,10 @@ impl Actor {
         self.turn = Turn::default();
         self.withdraw_prompts();
         if working {
+            self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Interrupted);
         }
+        self.working_directory = None;
         self.settle_status();
     }
 

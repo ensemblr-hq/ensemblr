@@ -10,12 +10,15 @@
 #                 request_id of the last line read, {{session_id}} the id
 #                 from --session-id or --resume.
 #   stderr text   write a line to stderr
+#   run command   run a shell command in the working directory, the way a
+#                 tool would write files
 #   sleep N       wait N seconds, ignoring stdin meanwhile
 #   exit N        exit with code N
 #
 # After the last step it reads stdin until it closes, like an idle claude,
 # then exits 0. A session run writes its arguments to FAKE_CLAUDE_ARGS, one
-# per line, and appends every line it reads to FAKE_CLAUDE_STDIN.
+# per line, its working directory to FAKE_CLAUDE_CWD, and appends every
+# line it reads to FAKE_CLAUDE_STDIN.
 #
 # With FAKE_CLAUDE_REPLAY=1 it echoes every user message it reads, the way
 # --replay-user-messages makes Claude Code do: a `user` line with
@@ -40,6 +43,9 @@ esac
 
 if [ -n "${FAKE_CLAUDE_ARGS:-}" ]; then
 	printf '%s\n' "$@" >"$FAKE_CLAUDE_ARGS"
+fi
+if [ -n "${FAKE_CLAUDE_CWD:-}" ]; then
+	pwd -P >"$FAKE_CLAUDE_CWD"
 fi
 
 session_id=""
@@ -81,6 +87,7 @@ while IFS= read -r step <&3; do
 			sed -e "s/{{request_id}}/$request_id/g" -e "s/{{session_id}}/$session_id/g"
 		;;
 	'stderr '*) printf '%s\n' "${step#stderr }" >&2 ;;
+	'run '*) sh -c "${step#run }" </dev/null ;;
 	'sleep '*) sleep "${step#sleep }" ;;
 	'exit '*) exit "${step#exit }" ;;
 	esac

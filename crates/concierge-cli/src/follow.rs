@@ -13,7 +13,7 @@ use concierge_core::ApprovalMode;
 use rustix::termios::QueueSelector;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
-use crate::{CliError, out, render};
+use crate::{CliError, out, project, render};
 
 /// The exit code for a CLI that detached on Ctrl-C, as shells expect.
 const DETACHED: u8 = 130;
@@ -224,6 +224,24 @@ impl<'a> Follow<'a> {
                     ApprovalMode::Auto => "Auto",
                 };
                 eprintln!("(Approval mode is now {mode})");
+            }
+            EntryKind::Output { path, change } => {
+                self.end_line();
+                eprintln!("  {}", project::output_line(path, *change));
+            }
+            EntryKind::FolderAttached { path } => {
+                self.end_line();
+                eprintln!(
+                    "(attached {})",
+                    render::visible(&path.display().to_string())
+                );
+            }
+            EntryKind::FolderDetached { path } => {
+                self.end_line();
+                eprintln!(
+                    "(detached {})",
+                    render::visible(&path.display().to_string())
+                );
             }
             EntryKind::Archived => eprintln!("(archived)"),
             EntryKind::Unarchived => eprintln!("(back from the archive)"),

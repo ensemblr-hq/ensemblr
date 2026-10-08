@@ -1,7 +1,7 @@
 //! Reads: the projections, a Task's history a page at a time, and search.
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, Name, Output, Project, Run, Task, TaskId,
+    Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, Task, TaskId,
 };
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
@@ -112,6 +112,17 @@ pub(crate) fn projects(connection: &Connection) -> Result<Vec<Project>, StoreErr
         [],
         |row| Ok(record::<StoredProject>(row)?.to_project()?),
     )
+}
+
+pub(crate) fn project(
+    connection: &Connection,
+    project: ProjectId,
+) -> Result<Option<Project>, StoreError> {
+    let mut statement = connection.prepare_cached("SELECT record FROM projects WHERE id = ?1")?;
+    let mut rows = statement.query(params![key(project.uuid())])?;
+    rows.next()?
+        .map(|row| Ok(record::<StoredProject>(row)?.to_project()?))
+        .transpose()
 }
 
 pub(crate) fn tasks(connection: &Connection) -> Result<Vec<TaskSummary>, StoreError> {
