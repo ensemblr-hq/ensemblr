@@ -39,6 +39,12 @@ nix-fmt-check:
 app:
     {{ if os() == "macos" { "just mac-app" } else { "cargo run -p concierge-linux" } }}
 
+# Needs a GPU, so `check` and CI never run it.
+# Render the Main window's states, light and dark, to target/ui-snapshots/.
+[linux]
+ui-snapshots:
+    cargo nextest run -p concierge-linux --locked --run-ignored ignored-only
+
 # --- Rust -------------------------------------------------------------------
 
 # Rust formatting, lints, rust-doctor, cargo-deny and tests.

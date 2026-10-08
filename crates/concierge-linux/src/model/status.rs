@@ -1,0 +1,343 @@
+//! Where the UI stands with the daemon, `claude` and the tray, and the
+//! notices that tell the user what to do about it.
+
+use concierge_client::{ClaudeStatus, ClientError};
+
+/// The UI's connection to the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Connection {
+    /// Reaching the daemon for the first time.
+    Connecting,
+    /// Connected.
+    Ready,
+    /// The connection dropped; the subscriptions are reconnecting by
+    /// themselves.
+    Reconnecting,
+    /// Nothing answers on the socket. The UI keeps trying.
+    Unreachable {
+        /// Why, in words a person can act on.
+        message: String,
+    },
+    /// Something answers on the socket but the conversation broke off: the
+    /// handshake, or a frame, went wrong. The UI keeps trying.
+    Unanswered {
+        /// What went wrong.
+        message: String,
+    },
+    /// The daemon speaks another protocol version. Waiting won't fix it.
+    Incompatible {
+        /// The daemon's explanation.
+        reason: String,
+    },
+    /// Something else went wrong that waiting won't fix.
+    Failed {
+        /// What went wrong.
+        message: String,
+    },
+}
+
+impl Connection {
+    /// The state a failed attempt to reach the daemon leaves the UI in.
+    pub(crate) fn failed(error: &ClientError) -> Self {
+        match error {
+            ClientError::Incompatible { reason, .. } => Self::Incompatible {
+                reason: reason.clone(),
+            },
+            // The notice's title already says the daemon isn't running.
+            ClientError::Unreachable { socket, .. } => Self::Unreachable {
+                message: format!("Nothing answers at {}", socket.display()),
+            },
+            error if error.is_transient() => Self::Unanswered {
+                message: error.to_string(),
+            },
+            // No socket path, for one: waiting won't give it one.
+            error => Self::Failed {
+                message: error.to_string(),
+            },
+        }
+    }
+
+    /// Whether trying again by itself, a little later, could work.
+    pub(crate) const fn retries(&self) -> bool {
+        matches!(self, Self::Unreachable { .. } | Self::Unanswered { .. })
+    }
+}
+
+/// Whether the tray icon is up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Tray {
+    /// Still registering.
+    Starting,
+    /// The desktop shows it.
+    Shown,
+    /// The desktop has no `StatusNotifierItem` host.
+    Unavailable {
+        /// Why, from the tray library.
+        reason: String,
+    },
+}
+
+/// How much a notice matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Severity {
+    /// Something is in progress.
+    Info,
+    /// Concierge works, but not fully.
+    Warning,
+    /// Concierge can't run Tasks until the user acts.
+    Error,
+}
+
+/// What a notice's button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Remedy {
+    /// Try to reach the daemon again now.
+    Reconnect,
+    /// Ask the daemon again whether `claude` is ready.
+    CheckClaude,
+}
+
+/// A banner at the top of the Main window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Notice {
+    /// How much it matters.
+    pub(crate) severity: Severity,
+    /// What is wrong, in one sentence.
+    pub(crate) title: String,
+    /// What to do about it.
+    pub(crate) detail: Option<String>,
+    /// The button that tries again, if one helps.
+    pub(crate) remedy: Option<Remedy>,
+}
+
+impl Notice {
+    fn new(
+        severity: Severity,
+        title: &str,
+        detail: Option<String>,
+        remedy: Option<Remedy>,
+    ) -> Self {
+        Self {
+            severity,
+            title: title.to_owned(),
+            detail,
+            remedy,
+        }
+    }
+}
+
+/// The notices the Main window shows, the most pressing first.
+pub(crate) fn notices(
+    connection: &Connection,
+    claude: Option<&ClaudeStatus>,
+    tray: &Tray,
+) -> Vec<Notice> {
+    let mut notices = Vec::new();
+    notices.extend(connection_notice(connection));
+    // What `claude` says only matters once the daemon answers.
+    if *connection == Connection::Ready {
+        notices.extend(claude.and_then(claude_notice));
+    }
+    if let Tray::Unavailable { reason } = tray {
+        notices.push(Notice::new(
+            Severity::Warning,
+            "Concierge couldn't add its tray icon.",
+            Some(format!(
+                "Closing this window quits Concierge. On GNOME, install and turn on the \
+                 AppIndicator extension, then start Concierge again. ({reason})"
+            )),
+            None,
+        ));
+    }
+    notices
+}
+
+fn connection_notice(connection: &Connection) -> Option<Notice> {
+    Some(match connection {
+        Connection::Ready => return None,
+        Connection::Connecting => Notice::new(
+            Severity::Info,
+            "Connecting to the Concierge daemon…",
+            None,
+            None,
+        ),
+        Connection::Reconnecting => Notice::new(
+            Severity::Warning,
+            "Lost the connection to the Concierge daemon. Reconnecting…",
+            None,
+            None,
+        ),
+        Connection::Unreachable { message } => Notice::new(
+            Severity::Error,
+            "The Concierge daemon isn't running.",
+            Some(format!(
+                "{}. Start it with \"systemctl --user start concierge-daemon\". Concierge keeps \
+                 trying meanwhile.",
+                capitalised(message)
+            )),
+            Some(Remedy::Reconnect),
+        ),
+        Connection::Unanswered { message } => Notice::new(
+            Severity::Error,
+            "The Concierge daemon didn't answer properly.",
+            Some(format!(
+                "{}. Concierge keeps trying.",
+                capitalised(message).trim_end_matches('.')
+            )),
+            Some(Remedy::Reconnect),
+        ),
+        Connection::Incompatible { reason } => Notice::new(
+            Severity::Error,
+            "This app and the Concierge daemon are different versions.",
+            Some(reason.clone()),
+            Some(Remedy::Reconnect),
+        ),
+        Connection::Failed { message } => Notice::new(
+            Severity::Error,
+            "Concierge can't talk to its daemon.",
+            Some(capitalised(message)),
+            Some(Remedy::Reconnect),
+        ),
+    })
+}
+
+fn claude_notice(claude: &ClaudeStatus) -> Option<Notice> {
+    Some(match claude {
+        ClaudeStatus::Ready => return None,
+        ClaudeStatus::LoggedOut => Notice::new(
+            Severity::Error,
+            "Claude Code isn't logged in.",
+            Some("Run \"claude\" in a terminal and log in, then check again.".to_owned()),
+            Some(Remedy::CheckClaude),
+        ),
+        ClaudeStatus::Missing => Notice::new(
+            Severity::Error,
+            "Concierge can't find Claude Code.",
+            Some(
+                "Install Claude Code so \"claude\" is on your login shell's PATH, restart the \
+                 daemon, then check again."
+                    .to_owned(),
+            ),
+            Some(Remedy::CheckClaude),
+        ),
+        ClaudeStatus::Unknown { message } => Notice::new(
+            Severity::Warning,
+            "Concierge couldn't tell whether Claude Code is logged in.",
+            Some(capitalised(message)),
+            Some(Remedy::CheckClaude),
+        ),
+    })
+}
+
+/// `text` with its first letter in upper case, for an error message that
+/// starts a sentence.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+
+    use concierge_client::{ClaudeStatus, ClientError, SocketPathError};
+
+    use super::{Connection, Remedy, Severity, Tray, notices};
+
+    fn unreachable() -> ClientError {
+        ClientError::Unreachable {
+            socket: PathBuf::from("/run/user/1000/concierge/daemon.sock"),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        }
+    }
+
+    #[test]
+    fn a_missing_socket_path_isnt_retried() {
+        let connection =
+            Connection::failed(&ClientError::NoSocket(SocketPathError::NoRuntimeDirectory));
+
+        assert!(!connection.retries());
+        assert!(matches!(connection, Connection::Failed { .. }));
+    }
+
+    #[test]
+    fn something_that_isnt_the_daemon_is_retried_without_claiming_nothing_runs() {
+        let connection = Connection::failed(&ClientError::Handshake("timed out".to_owned()));
+
+        assert!(connection.retries());
+        let shown = notices(&connection, None, &Tray::Shown);
+        assert_eq!(
+            shown[0].title,
+            "The Concierge daemon didn't answer properly."
+        );
+    }
+
+    #[test]
+    fn a_daemon_that_isnt_running_is_retried_and_says_how_to_start_it() {
+        let connection = Connection::failed(&unreachable());
+
+        assert!(connection.retries());
+        let shown = notices(&connection, None, &Tray::Shown);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].severity, Severity::Error);
+        assert_eq!(shown[0].remedy, Some(Remedy::Reconnect));
+        let detail = shown[0].detail.as_deref().unwrap();
+        assert!(detail.starts_with("Nothing answers at /run/user/1000/concierge/daemon.sock."));
+        assert!(detail.contains("systemctl --user start concierge-daemon"));
+    }
+
+    #[test]
+    fn a_version_mismatch_isnt_retried_and_shows_the_daemons_reason() {
+        let connection = Connection::failed(&ClientError::Incompatible {
+            daemon: 9,
+            reason: "Update whichever is older.".to_owned(),
+        });
+
+        assert!(!connection.retries());
+        let shown = notices(&connection, None, &Tray::Shown);
+        assert_eq!(
+            shown[0].detail.as_deref(),
+            Some("Update whichever is older.")
+        );
+    }
+
+    #[test]
+    fn a_claude_that_isnt_logged_in_says_so_once_the_daemon_answers() {
+        let logged_out = ClaudeStatus::LoggedOut;
+
+        let ready = notices(&Connection::Ready, Some(&logged_out), &Tray::Shown);
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].title, "Claude Code isn't logged in.");
+        assert_eq!(ready[0].remedy, Some(Remedy::CheckClaude));
+
+        let connecting = notices(&Connection::Connecting, Some(&logged_out), &Tray::Shown);
+        assert!(
+            connecting
+                .iter()
+                .all(|notice| notice.remedy != Some(Remedy::CheckClaude))
+        );
+    }
+
+    #[test]
+    fn a_ready_claude_and_a_shown_tray_leave_nothing_to_say() {
+        assert_eq!(
+            notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &Tray::Shown),
+            []
+        );
+    }
+
+    #[test]
+    fn a_missing_tray_points_gnome_users_at_the_appindicator_extension() {
+        let tray = Tray::Unavailable {
+            reason: "no StatusNotifierHost exists".to_owned(),
+        };
+
+        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray);
+
+        assert_eq!(shown.len(), 1);
+        assert!(shown[0].detail.as_deref().unwrap().contains("AppIndicator"));
+    }
+}

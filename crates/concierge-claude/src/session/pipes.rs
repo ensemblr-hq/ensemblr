@@ -68,7 +68,7 @@ pub(super) async fn read_stdout(
         let event = match event::parse_line(line) {
             Ok(Incoming::Event(event)) => {
                 track_permissions(&pending, &event);
-                event
+                *event
             }
             Ok(Incoming::ControlResponse(response)) => {
                 deliver(&pending, response);

@@ -20,17 +20,21 @@
 //!   tagged with the id of the request that opened them, until the client
 //!   sends [`Request::Unsubscribe`] or disconnects.
 
+mod claude;
 pub mod frame;
 pub mod handshake;
 mod message;
+mod search;
 mod socket;
 mod task;
 mod wire;
 
+pub use claude::ClaudeStatus;
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{
     ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame, Update,
 };
+pub use search::{SearchHit, SnippetPart};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
 pub use task::{
     Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionAnswer,

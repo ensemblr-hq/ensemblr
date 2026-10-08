@@ -314,6 +314,16 @@ impl Client {
                     page: registry.history(task, before, limit).await?,
                 })
             })),
+            Request::Search { query, limit } => Ok(Box::pin(async move {
+                Ok(Response::SearchResults {
+                    hits: registry.search(query, limit).await?,
+                })
+            })),
+            Request::CheckClaude => Ok(Box::pin(async move {
+                Ok(Response::Claude {
+                    status: registry.check_claude().await,
+                })
+            })),
             command => {
                 let pending = act(&registry, command).await?;
                 Ok(Box::pin(async move {

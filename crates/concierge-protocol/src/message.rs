@@ -5,6 +5,8 @@ use std::fmt;
 use concierge_core::{ApprovalMode, TaskId};
 use serde::{Deserialize, Serialize};
 
+use crate::claude::ClaudeStatus;
+use crate::search::SearchHit;
 use crate::task::{
     Entry, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
     TaskState, TaskStatus, TurnOutcome,
@@ -119,6 +121,17 @@ pub enum Request {
     /// [`Response::TaskListSubscribed`], then every Task that changes
     /// arrives as an [`Update::TaskChanged`] under this request's id.
     SubscribeTaskList,
+    /// Searches every Task's history. Answered with
+    /// [`Response::SearchResults`].
+    Search {
+        /// What to look for, as the user typed it.
+        query: String,
+        /// The most hits to return. The daemon caps it.
+        limit: u32,
+    },
+    /// Asks whether the user's `claude` can run Tasks. Answered with
+    /// [`Response::Claude`].
+    CheckClaude,
     /// Ends a subscription.
     Unsubscribe {
         /// The id of the request that opened it.
@@ -187,6 +200,16 @@ pub enum Response {
         /// The Tasks as the subscription starts, the most recently active
         /// first, archived ones included.
         tasks: Vec<TaskInfo>,
+    },
+    /// What a search found, the best matches first.
+    SearchResults {
+        /// The matches.
+        hits: Vec<SearchHit>,
+    },
+    /// What the daemon found out about the user's `claude`.
+    Claude {
+        /// Whether it can run Tasks.
+        status: ClaudeStatus,
     },
 }
 
@@ -283,9 +306,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response, ServerFrame,
-        Update,
+        ClaudeStatus, ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response,
+        ServerFrame, Update,
     };
+    use crate::search::{SearchHit, SnippetPart};
     use crate::task::{
         Author, Entry, EntryId, EntryKind, PermissionAnswer, TaskInfo, TaskStatus, TurnOutcome,
     };
@@ -352,6 +376,11 @@ mod tests {
             },
             Request::SubscribeTask { task: task() },
             Request::SubscribeTaskList,
+            Request::Search {
+                query: "invoice".to_owned(),
+                limit: 20,
+            },
+            Request::CheckClaude,
             Request::Unsubscribe {
                 subscription: RequestId(1),
             },
@@ -437,6 +466,63 @@ mod tests {
                 update,
             });
         }
+    }
+
+    #[test]
+    fn search_results_keep_their_shape() {
+        let results = Response::SearchResults {
+            hits: vec![SearchHit {
+                task: task(),
+                entry: EntryId {
+                    machine: MACHINE.parse::<MachineId>().unwrap(),
+                    sequence: 4,
+                },
+                at: 7,
+                snippet: vec![
+                    SnippetPart::Text("the ".to_owned()),
+                    SnippetPart::Match("invoice".to_owned()),
+                ],
+            }],
+        };
+
+        assert_eq!(
+            round_trip(&results),
+            json!({
+                "type": "search_results",
+                "hits": [{
+                    "task": TASK,
+                    "entry": {"machine": MACHINE, "sequence": 4},
+                    "at": 7,
+                    "snippet": [
+                        {"type": "text", "text": "the "},
+                        {"type": "match", "text": "invoice"},
+                    ],
+                }],
+            })
+        );
+    }
+
+    #[test]
+    fn the_claude_status_names_its_state() {
+        let unknown = Response::Claude {
+            status: ClaudeStatus::Unknown {
+                message: "it timed out".to_owned(),
+            },
+        };
+
+        assert_eq!(
+            round_trip(&unknown),
+            json!({
+                "type": "claude",
+                "status": {"state": "unknown", "message": "it timed out"},
+            })
+        );
+        assert_eq!(
+            round_trip(&Response::Claude {
+                status: ClaudeStatus::LoggedOut
+            }),
+            json!({"type": "claude", "status": {"state": "logged_out"}})
+        );
     }
 
     #[test]

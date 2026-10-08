@@ -87,7 +87,7 @@ pub(crate) fn parse_request(value: Value) -> Incoming {
         match CanUseTool::deserialize(Value::Object(request)) {
             Ok(fields) => {
                 let id = PermissionRequestId::new(request_id);
-                return Incoming::Event(Event::PermissionRequest(fields.into_request(id)));
+                return Incoming::event(Event::PermissionRequest(fields.into_request(id)));
             }
             Err(error) => {
                 tracing::warn!(%error, "claude sent a permission request in an unexpected shape");
@@ -124,7 +124,7 @@ pub(crate) fn parse_response(value: Value) -> Incoming {
 /// Reads Claude Code withdrawing a request of its own.
 pub(crate) fn parse_cancel(value: Value) -> Incoming {
     match RawCancel::deserialize(&value) {
-        Ok(RawCancel { request_id }) => Incoming::Event(Event::PermissionCancelled(
+        Ok(RawCancel { request_id }) => Incoming::event(Event::PermissionCancelled(
             PermissionRequestId::new(request_id),
         )),
         Err(_) => unexpected(value),
@@ -133,5 +133,5 @@ pub(crate) fn parse_cancel(value: Value) -> Incoming {
 
 fn unexpected(value: Value) -> Incoming {
     tracing::warn!("claude sent a control message in an unexpected shape; keeping it raw");
-    Incoming::Event(Event::Unknown(value))
+    Incoming::event(Event::Unknown(value))
 }
