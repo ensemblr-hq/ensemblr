@@ -8,11 +8,9 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{MainWindow, placeholder, section};
+use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
 use crate::model::automations::{TriggerKind, summary};
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
@@ -21,6 +19,9 @@ use crate::ui::parts::{brand, now_ms, trigger_icon};
 /// What the Main window asks before it opens something else over the
 /// editor's unsaved edits.
 const DISCARD_QUESTION: &str = "Discard unsaved changes?";
+
+/// The height of an Automation's row: its name over what starts it.
+const AUTOMATION_ROW_HEIGHT: f32 = 40.;
 
 impl MainWindow {
     /// The question that stands in the way of opening something else while
@@ -31,14 +32,7 @@ impl MainWindow {
         }
         let color = cx.theme().warning;
         Some(
-            h_flex()
-                .id("discard-prompt")
-                .gap_3()
-                .px_4()
-                .py_2p5()
-                .bg(color.opacity(0.12))
-                .border_b_1()
-                .border_color(color.opacity(0.3))
+            callout(h_flex().id("discard-prompt"), color)
                 .child(Icon::new(IconName::TriangleAlert).text_color(color))
                 .child(
                     div()
@@ -90,15 +84,28 @@ impl MainWindow {
             rows.push(placeholder(IconName::Calendar, "No Automations yet", cx));
         }
         rows.push(
-            Button::new("new-automation")
-                .small()
-                .ghost()
-                .icon(IconName::Plus)
-                .label("New Automation")
-                .disabled(!connected)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.app.update(cx, AppState::start_new_automation);
-                }))
+            h_flex()
+                .id("new-automation")
+                .h(px(ROW_HEIGHT))
+                .gap_2()
+                .px_2()
+                .rounded_md()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .when(connected, |row| {
+                    row.cursor_pointer()
+                        .hover(|style| {
+                            style
+                                .bg(cx.theme().sidebar_accent.opacity(0.6))
+                                .text_color(cx.theme().sidebar_foreground)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::start_new_automation);
+                        }))
+                })
+                .when(!connected, |row| row.opacity(0.5))
+                .child(Icon::new(IconName::Plus).small())
+                .child("New Automation")
                 .into_any_element(),
         );
         section("Automations", None, rows, cx).into_any_element()
@@ -123,7 +130,7 @@ impl MainWindow {
         };
         h_flex()
             .id(row_id)
-            .h(px(44.))
+            .h(px(AUTOMATION_ROW_HEIGHT))
             .gap_2()
             .px_2()
             .rounded_md()
@@ -178,7 +185,7 @@ impl MainWindow {
 /// The row of the Automation being written, until it is saved.
 fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
     h_flex()
-        .h(px(44.))
+        .h(px(AUTOMATION_ROW_HEIGHT))
         .gap_2()
         .px_2()
         .rounded_md()

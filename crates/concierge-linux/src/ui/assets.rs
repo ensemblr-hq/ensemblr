@@ -1,0 +1,96 @@
+//! The icons the views draw: gpui-kit's default bundle, plus the Lucide
+//! file icons it leaves out (ISC licence, `assets/icons/LICENSE-LUCIDE`).
+//!
+//! gpui-kit can also embed the whole Lucide catalog, close to two thousand
+//! icons; the app needs eleven more than the default bundle has.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Result, SharedString};
+
+/// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
+/// for.
+const EXTRA: [(&str, &[u8]); 11] = [
+    (
+        "icons/file-archive.svg",
+        include_bytes!("../../assets/icons/file-archive.svg"),
+    ),
+    (
+        "icons/file-braces.svg",
+        include_bytes!("../../assets/icons/file-braces.svg"),
+    ),
+    (
+        "icons/file-code.svg",
+        include_bytes!("../../assets/icons/file-code.svg"),
+    ),
+    (
+        "icons/file-image.svg",
+        include_bytes!("../../assets/icons/file-image.svg"),
+    ),
+    (
+        "icons/file-music.svg",
+        include_bytes!("../../assets/icons/file-music.svg"),
+    ),
+    (
+        "icons/file-pen.svg",
+        include_bytes!("../../assets/icons/file-pen.svg"),
+    ),
+    (
+        "icons/file-scan.svg",
+        include_bytes!("../../assets/icons/file-scan.svg"),
+    ),
+    (
+        "icons/file-spreadsheet.svg",
+        include_bytes!("../../assets/icons/file-spreadsheet.svg"),
+    ),
+    (
+        "icons/file-type.svg",
+        include_bytes!("../../assets/icons/file-type.svg"),
+    ),
+    (
+        "icons/file-video-camera.svg",
+        include_bytes!("../../assets/icons/file-video-camera.svg"),
+    ),
+    (
+        "icons/presentation.svg",
+        include_bytes!("../../assets/icons/presentation.svg"),
+    ),
+];
+
+/// gpui-kit's default assets, with the extra icons in front.
+pub(crate) struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match EXTRA.iter().find(|(extra, _)| *extra == path) {
+            Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
+            None => gpui::assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut found = gpui::assets::Assets.list(path)?;
+        found.extend(
+            EXTRA
+                .iter()
+                .filter(|(extra, _)| extra.starts_with(path))
+                .map(|(extra, _)| SharedString::from(*extra)),
+        );
+        Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::AssetSource as _;
+
+    use super::{Assets, EXTRA};
+
+    #[test]
+    fn every_extra_icon_loads_and_the_default_bundle_still_does() {
+        for (path, _) in EXTRA {
+            assert!(Assets.load(path).unwrap().is_some(), "{path}");
+        }
+        assert!(Assets.load("icons/file-text.svg").unwrap().is_some());
+    }
+}

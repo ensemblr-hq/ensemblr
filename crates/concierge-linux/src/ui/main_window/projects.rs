@@ -15,7 +15,7 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
-use super::{MainWindow, placeholder, section};
+use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::projects::ProjectGroup;
 use crate::state::app::AppState;
 use crate::ui::parts::brand;
@@ -148,7 +148,7 @@ impl MainWindow {
         h_flex()
             .id(row_id.clone())
             .group(ROW_GROUP)
-            .h(px(32.))
+            .h(px(ROW_HEIGHT))
             .gap_2()
             .px_2()
             .rounded_md()

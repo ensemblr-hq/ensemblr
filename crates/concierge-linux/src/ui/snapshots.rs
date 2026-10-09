@@ -375,10 +375,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let text_system = gpui::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
-        Arc::new(gpui::assets::Assets),
+        Arc::new(crate::ui::assets::Assets),
         gpui::platform::current_headless_renderer,
     );
-    cx.update(gpui_component::init);
+    cx.update(crate::ui::theme::init);
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| match scene {
@@ -497,10 +497,10 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
     let text_system = gpui::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
-        Arc::new(gpui::assets::Assets),
+        Arc::new(crate::ui::assets::Assets),
         gpui::platform::current_headless_renderer,
     );
-    cx.update(gpui_component::init);
+    cx.update(crate::ui::theme::init);
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {
@@ -599,10 +599,10 @@ fn headless_app() -> (
     let text_system = gpui::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
-        Arc::new(gpui::assets::Assets),
+        Arc::new(crate::ui::assets::Assets),
         gpui::platform::current_headless_renderer,
     );
-    cx.update(gpui_component::init);
+    cx.update(crate::ui::theme::init);
     let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
     cx.update(|cx| {
         app.update(cx, |app, cx| {

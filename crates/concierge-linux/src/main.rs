@@ -18,6 +18,7 @@
 //! - `install`: the AppImage installing itself: the daemon's unit and the
 //!   login autostart entry.
 //! - `latency`: the log the Quick panel's latency budget is measured from.
+//! - `mark`: the geometry of the mark the tray icon and the views draw.
 //! - `test_bus` (tests only): a private session bus for the D-Bus tests.
 //!
 //! On macOS this is a stub, so the workspace builds there; the Mac app is
@@ -37,6 +38,8 @@ mod install;
 mod latency;
 #[cfg(target_os = "linux")]
 mod launch;
+#[cfg(target_os = "linux")]
+mod mark;
 #[cfg(target_os = "linux")]
 mod model;
 #[cfg(target_os = "linux")]

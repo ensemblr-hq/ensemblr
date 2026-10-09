@@ -1,18 +1,74 @@
-//! The Main window's own title bar: where the user is, and the close button
-//! that asks first while the editor holds unsaved edits.
+//! The Main window's own title bar: where the user is, the window's
+//! controls, and the close button that asks first while the editor holds
+//! unsaved edits.
+//!
+//! The app draws it rather than gpui-component's `TitleBar`, whose square,
+//! full-height controls run into the frame's rounded corner. It moves the
+//! window like that one: a press starts a move once the pointer moves, so a
+//! double click can still maximize.
 
-use gpui::{Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
-use gpui_component::{ActiveTheme as _, TitleBar, h_flex};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::MainWindow;
 use crate::model::tasks;
 use crate::state::app::AppState;
-use crate::ui::parts::brand_mark;
+use crate::ui::parts::{brand_mark, no_text_selection};
+
+/// The title bar's height.
+const HEIGHT: f32 = 36.;
+
+/// A window control's diameter.
+const CONTROL_SIZE: f32 = 24.;
 
 impl MainWindow {
     /// The title bar: the brand, then the open Automation or the open
-    /// Task's Project and title.
-    pub(super) fn title_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+    /// Task's Project and title, then the window's controls.
+    pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
+        let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
+        // A move hands the press's release to the compositor, so a text
+        // selection the press started would never end.
+        no_text_selection(h_flex().id("title-bar"))
+            .h(px(HEIGHT))
+            .flex_none()
+            .gap_2()
+            .pl_3()
+            .pr_2()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.moving_window = true),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.moving_window = false),
+            )
+            .on_mouse_down_out(cx.listener(|this, _, _, _| this.moving_window = false))
+            .on_mouse_move(cx.listener(|this, _, window, _| {
+                if this.moving_window {
+                    this.moving_window = false;
+                    window.start_window_move();
+                }
+            }))
+            .on_click(|event, window, _| {
+                if event.click_count() == 2 {
+                    window.zoom_window();
+                }
+            })
+            .when(decorated, |bar| {
+                bar.on_mouse_down(MouseButton::Right, |event, window, _| {
+                    window.show_window_menu(event.position);
+                })
+            })
+            .child(self.breadcrumb(cx))
+            .when(decorated, |bar| bar.child(self.window_controls(window, cx)))
+    }
+
+    /// The brand, then where the user is.
+    fn breadcrumb(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let title = self
             .task
             .as_ref()
@@ -37,43 +93,118 @@ impl MainWindow {
                 draft
             }
         });
-        let closing = self.app.clone();
-        TitleBar::new()
-            .on_close_window(move |_, window, cx| {
-                if closing.update(cx, AppState::ask_to_close) {
-                    window.remove_window();
-                }
-            })
+        let crumb = |text: String| {
+            h_flex()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground.opacity(0.5))
+                        .child("/"),
+                )
+                .child(div().truncate().child(text))
+        };
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .text_sm()
+            .child(brand_mark(px(14.)))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Concierge"),
+            )
             .child(
                 h_flex()
+                    .min_w_0()
                     .gap_2()
-                    .px_1()
-                    .child(brand_mark(px(14.)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Concierge"),
-                    )
-                    .children(automation.map(|name| {
-                        h_flex()
-                            .gap_2()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("/")
-                            .child(name)
-                    }))
-                    .children(title.map(|task| {
-                        h_flex()
-                            .gap_2()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .children(
-                                project.map(|project| h_flex().gap_2().child("/").child(project)),
-                            )
-                            .child("/")
-                            .child(tasks::title(&task).to_owned())
-                    })),
+                    .text_color(cx.theme().muted_foreground)
+                    .children(automation.map(crumb))
+                    .children(project.map(crumb))
+                    .children(title.map(|task| crumb(tasks::title(&task).to_owned()))),
             )
     }
+
+    /// Minimize and maximize where the desktop offers them, and close.
+    fn window_controls(&self, window: &Window, cx: &App) -> impl IntoElement {
+        let offered = window.window_controls();
+        let closing = self.app.clone();
+        h_flex()
+            .flex_none()
+            .gap_1p5()
+            .when(offered.minimize, |controls| {
+                controls.child(control(
+                    "minimize",
+                    IconName::WindowMinimize,
+                    false,
+                    |window, _| window.minimize_window(),
+                    cx,
+                ))
+            })
+            .when(offered.maximize, |controls| {
+                let icon = if window.is_maximized() {
+                    IconName::WindowRestore
+                } else {
+                    IconName::WindowMaximize
+                };
+                controls.child(control(
+                    "maximize",
+                    icon,
+                    false,
+                    |window, _| window.zoom_window(),
+                    cx,
+                ))
+            })
+            .child(control(
+                "close",
+                IconName::WindowClose,
+                true,
+                move |window, cx| {
+                    if closing.update(cx, AppState::ask_to_close) {
+                        window.remove_window();
+                    }
+                },
+                cx,
+            ))
+    }
+}
+
+/// A round window control that runs `press`. Close turns red under the
+/// pointer; the others only light up.
+fn control(
+    id: &'static str,
+    icon: IconName,
+    close: bool,
+    press: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let (hover, hover_text) = if close {
+        (theme.danger, theme.danger_foreground)
+    } else {
+        (theme.sidebar_accent, theme.foreground)
+    };
+    div()
+        .id(id)
+        .size(px(CONTROL_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .text_color(theme.muted_foreground)
+        .hover(move |style| style.bg(hover).text_color(hover_text))
+        .active(|style| style.opacity(0.8))
+        // The press belongs to the control, not to the title bar's move.
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            press(window, cx);
+        })
+        .child(Icon::new(icon).xsmall())
+        .into_any_element()
 }

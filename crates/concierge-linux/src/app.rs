@@ -18,7 +18,8 @@ use std::time::Instant;
 
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, KeyBinding, QuitMode,
-    TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, actions, px, size,
+    TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions,
+    actions, px, size,
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -42,6 +43,7 @@ use crate::ui::computer_use;
 use crate::ui::main_window::MainWindow;
 use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
+use crate::ui::{assets, theme};
 
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
@@ -133,7 +135,7 @@ pub(crate) fn run() -> ExitCode {
     };
     let io = Io::new(runtime.handle().clone());
     gpui::application()
-        .with_assets(gpui::assets::Assets)
+        .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| start(&io, startup, commands, cx));
     // Gives up the bus name before the runtime it runs on stops.
@@ -144,7 +146,7 @@ pub(crate) fn run() -> ExitCode {
 }
 
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
-    gpui_component::init(cx);
+    theme::init(cx);
     Theme::sync_system_appearance(None, cx);
     cx.bind_keys([KeyBinding::new(QUIT_KEY, Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
@@ -348,8 +350,11 @@ fn show_main_window(cx: &mut App) {
         return;
     }
     let app = cx.global::<Concierge>().app.clone();
-    // The window draws its own title bar, so it looks the same on every
-    // desktop, GNOME included, which draws none for us.
+    // The window draws its own title bar and rounded frame, so it looks the
+    // same on every desktop, GNOME included, which draws none for us. The
+    // frame asks for blur behind its rounded shape itself: GPUI's `Blurred`
+    // would blur the whole, square surface on a KWin that still offers
+    // `org_kde_kwin_blur`.
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -361,6 +366,7 @@ fn show_main_window(cx: &mut App) {
             ..TitleBar::title_bar_options()
         }),
         window_decorations: Some(WindowDecorations::Client),
+        window_background: WindowBackgroundAppearance::Transparent,
         app_id: Some(APP_ID.to_owned()),
         window_min_size: Some(size(px(760.), px(520.))),
         ..TitleBar::window_options()

@@ -172,6 +172,9 @@ These come from the ADRs and are easy to break by accident:
   `gpui-component`, both pinned with `=` to releases built on the same
   `gpui-pre` snapshot of a Zed commit (ADR 0005, 0015). Bump them together,
   never with a plain `cargo update`.
+- `docs/gpui.md` lists the GPUI and gpui-component quirks found so far
+  (window frame, shadows, blur on KWin, theme keys, sizes). Read it before
+  changing how the Linux UI looks, and add to it when you find another.
 - The Linux UI keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.

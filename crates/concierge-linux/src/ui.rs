@@ -2,7 +2,9 @@
 //! clicks back to them.
 
 mod access;
+pub(crate) mod assets;
 pub(crate) mod automation_view;
+mod background_blur;
 pub(crate) mod computer_use;
 mod folders;
 pub(crate) mod main_window;
@@ -13,3 +15,5 @@ pub(crate) mod quick_panel;
 #[cfg(test)]
 mod snapshots;
 pub(crate) mod task_view;
+pub(crate) mod theme;
+mod window_frame;

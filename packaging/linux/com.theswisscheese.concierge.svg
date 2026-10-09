@@ -1,18 +1,148 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Placeholder app icon: a service bell. Replace this file to change it. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<!--
+  The app icon: two glass discs on an ivory tile, one clear and one amber,
+  meeting in a lit lens. The tray icon and the in-app mark draw the same two
+  discs flat (crates/concierge-linux/src/mark.rs); change them together.
+  Gradients only, no filters or masks, so Qt's SVG renderer draws it too.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#d97757"/>
-      <stop offset="1" stop-color="#b4553a"/>
+    <!-- A continuous-corner squircle, the shape of a macOS app icon. -->
+    <path id="tile-shape" d="M372.3 88H651.7C733.5 88 774.5 91.9 818.5 101.9C866.7 119.4 904.6 157.3 922.1 205.5C932.1 249.5 936 290.5 936 372.3V651.7C936 733.5 932.1 774.5 922.1 818.5C904.6 866.7 866.7 904.6 818.5 922.1C774.5 932.1 733.5 936 651.7 936H372.3C290.5 936 249.5 932.1 205.5 922.1C157.3 904.6 119.4 866.7 101.9 818.5C91.9 774.5 88 733.5 88 651.7V372.3C88 290.5 91.9 249.5 101.9 205.5C119.4 157.3 157.3 119.4 205.5 101.9C249.5 91.9 290.5 88 372.3 88Z"/>
+    <!-- The discs are a third of the mark's square each, centred on two points of
+         its 3 x 3 grid; where they overlap, the lens, ends on the other two. -->
+    <path id="lens-shape" d="M604 412A184 184 0 0 1 420 596A184 184 0 0 1 604 412Z"/>
+
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBF8F3"/>
+      <stop offset="1" stop-color="#EDE2D4"/>
     </linearGradient>
+    <radialGradient id="tile-light" cx="0.28" cy="0.06" r="0.85">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile-shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.72" stop-color="#A06A3A" stop-opacity="0"/>
+      <stop offset="1" stop-color="#A06A3A" stop-opacity="0.16"/>
+    </linearGradient>
+    <radialGradient id="tile-warm" cx="0.62" cy="1.02" r="0.62">
+      <stop offset="0" stop-color="#FFB25E" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FFB25E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#FFC27A"/>
+    </linearGradient>
+    <radialGradient id="drop">
+      <stop offset="0" stop-color="#3A2A1C" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#3A2A1C" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="shadow">
+      <stop offset="0" stop-color="#6B5440" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#6B5440" stop-opacity="0"/>
+    </radialGradient>
+    <!-- The light the amber glass throws on the tile. -->
+    <radialGradient id="caustic">
+      <stop offset="0" stop-color="#FF9636" stop-opacity="0.6"/>
+      <stop offset="0.55" stop-color="#FFAE5C" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFAE5C" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="clear-body" cx="420" cy="412" r="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="0.8" stop-color="#F1E8DE" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#D8C8B6" stop-opacity="0.6"/>
+    </radialGradient>
+    <radialGradient id="clear-glow" cx="489.9" cy="493" r="132.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <!-- The glass's edge: lit at the top left, warmed by the amber disc at the bottom right. -->
+    <linearGradient id="clear-band" x1="291.2" y1="283.2" x2="548.8" y2="540.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="0.42" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#FFB867" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFB867" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="clear-wall" x1="291.2" y1="283.2" x2="548.8" y2="540.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5A3A20" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#5A3A20" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="clear-rim" x1="291.2" y1="283.2" x2="548.8" y2="540.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <linearGradient id="amber-body" x1="475.2" y1="467.2" x2="732.8" y2="724.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F8A24C"/>
+      <stop offset="0.5" stop-color="#E57A2D"/>
+      <stop offset="1" stop-color="#B5501A"/>
+    </linearGradient>
+    <radialGradient id="amber-glow" cx="714.4" cy="713.8" r="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD592" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FFD592" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="amber-band" x1="475.2" y1="467.2" x2="732.8" y2="724.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE6C2" stop-opacity="0.9"/>
+      <stop offset="0.42" stop-color="#FFE6C2" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#FFD592" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFD592" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="amber-wall" x1="475.2" y1="467.2" x2="732.8" y2="724.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5A3A20" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#5A3A20" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="amber-rim" x1="475.2" y1="467.2" x2="732.8" y2="724.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <radialGradient id="lens-glow" cx="512" cy="504" r="221.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD58F" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#FFD58F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lens" cx="492.5" cy="484.5" r="143.1" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFAEE"/>
+      <stop offset="0.5" stop-color="#FFDA96"/>
+      <stop offset="1" stop-color="#F39C42"/>
+    </radialGradient>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#background)"/>
-  <g fill="#fff7f0">
-    <rect x="56" y="30" width="16" height="7" rx="3.5"/>
-    <rect x="61.5" y="35" width="5" height="12"/>
-    <path d="M30 82a34 34 0 0 1 68 0z"/>
-    <rect x="24" y="86" width="80" height="9" rx="4.5"/>
-  </g>
-  <path d="M42 70a24 24 0 0 1 14-18" fill="none" stroke="#d97757" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- The tile -->
+  <ellipse cx="512" cy="946" rx="360" ry="34" fill="url(#drop)"/>
+  <use xlink:href="#tile-shape" fill="url(#tile)"/>
+  <use xlink:href="#tile-shape" fill="url(#tile-light)"/>
+  <use xlink:href="#tile-shape" fill="url(#tile-shade)"/>
+  <use xlink:href="#tile-shape" fill="url(#tile-warm)"/>
+  <use xlink:href="#tile-shape" fill="none" stroke="#5B4632" stroke-opacity="0.12" stroke-width="2"/>
+  <use xlink:href="#tile-shape" fill="none" stroke="url(#tile-edge)" stroke-width="6" transform="translate(512 512) scale(0.997) translate(-512 -512)"/>
+
+  <!-- What the discs cast on it -->
+  <ellipse cx="432" cy="474.6" rx="193.2" ry="184" fill="url(#shadow)"/>
+  <ellipse cx="629.8" cy="654.9" rx="239.2" ry="211.6" fill="url(#caustic)"/>
+
+  <!-- The clear disc -->
+  <circle cx="420" cy="412" r="184" fill="url(#clear-body)"/>
+  <circle cx="420" cy="412" r="184" fill="url(#clear-glow)"/>
+  <circle cx="420" cy="412" r="173" fill="none" stroke="url(#clear-band)" stroke-width="20"/>
+  <circle cx="420" cy="412" r="162" fill="none" stroke="url(#clear-wall)" stroke-width="3"/>
+  <circle cx="420" cy="412" r="182.5" fill="none" stroke="url(#clear-rim)" stroke-width="3"/>
+  <path d="M281.6 372.3A144 144 0 0 1 361.4 280.4" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- The amber disc -->
+  <circle cx="604" cy="596" r="184" fill="url(#amber-body)"/>
+  <circle cx="604" cy="596" r="184" fill="url(#amber-glow)"/>
+  <circle cx="604" cy="596" r="173" fill="none" stroke="url(#amber-band)" stroke-width="20"/>
+  <circle cx="604" cy="596" r="162" fill="none" stroke="url(#amber-wall)" stroke-width="3"/>
+  <circle cx="604" cy="596" r="182.5" fill="none" stroke="url(#amber-rim)" stroke-width="3"/>
+  <path d="M465.6 556.3A144 144 0 0 1 545.4 464.4" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- The lens, lit -->
+  <circle cx="512" cy="504" r="221.2" fill="url(#lens-glow)"/>
+  <use xlink:href="#lens-shape" fill="url(#lens)"/>
+  <use xlink:href="#lens-shape" fill="none" stroke="#FFF4DC" stroke-opacity="0.9" stroke-width="3"/>
 </svg>
