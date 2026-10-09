@@ -9,18 +9,23 @@ publish.workspace = true
 # Everything is Linux-only: on macOS the crate is a stub `main`, so the
 # workspace still builds there (ADR 0005).
 [target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
+futures-util.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 ksni.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+zbus.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

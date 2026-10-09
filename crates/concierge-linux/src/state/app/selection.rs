@@ -1,0 +1,256 @@
+//! What [`AppState`] has open in the Main window, and the question before
+//! the editor's unsaved edits are thrown away.
+
+use concierge_core::{AutomationId, TaskId};
+use gpui::Context;
+
+use super::AppState;
+use crate::model::selection::{Selection, Switch};
+
+impl AppState {
+    /// Opens `task` in the Main window, or nothing.
+    pub(crate) fn select(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
+        self.set_selection(task.map(Selection::Task), cx);
+    }
+
+    /// Opens `automation`'s editor and Run history in the Main window.
+    pub(crate) fn select_automation(
+        &mut self,
+        automation: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.set_selection(Some(Selection::Automation(automation)), cx);
+    }
+
+    /// Opens the editor for an Automation that isn't saved yet.
+    pub(crate) fn start_new_automation(&mut self, cx: &mut Context<'_, Self>) {
+        self.set_selection(Some(Selection::NewAutomation), cx);
+    }
+
+    /// Opens `selection`, unless the editor holds unsaved edits: then it
+    /// waits for the user to say whether to discard them.
+    pub(super) fn set_selection(
+        &mut self,
+        selection: Option<Selection>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.selection == selection {
+            return;
+        }
+        if self.unsaved_edits {
+            self.pending_switch = Some(Switch::Open(selection));
+            cx.notify();
+            return;
+        }
+        self.open(selection, cx);
+    }
+
+    /// Opens `selection` whatever the editor holds. Its edits are gone, or
+    /// its Automation is.
+    pub(super) fn open(&mut self, selection: Option<Selection>, cx: &mut Context<'_, Self>) {
+        self.unsaved_edits = false;
+        self.pending_switch = None;
+        if self.selection != selection {
+            self.selection = selection;
+            if let Some(Selection::Automation(automation)) = selection {
+                self.load_runs(automation, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The open editor says whether it holds edits that aren't saved.
+    pub(crate) fn set_unsaved_edits(&mut self, unsaved: bool, cx: &mut Context<'_, Self>) {
+        if self.unsaved_edits != unsaved {
+            self.unsaved_edits = unsaved;
+            if !unsaved {
+                self.pending_switch = None;
+            }
+            cx.notify();
+        }
+    }
+
+    /// Whether the user asked to open something else and has to say what
+    /// becomes of the unsaved edits first.
+    pub(crate) const fn is_asking_to_discard(&self) -> bool {
+        self.pending_switch.is_some()
+    }
+
+    /// Whether the Main window may close now. While the editor holds
+    /// unsaved edits it may not: the user is asked first.
+    pub(crate) fn ask_to_close(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        if !self.unsaved_edits {
+            return true;
+        }
+        self.pending_switch = Some(Switch::CloseWindow);
+        cx.notify();
+        false
+    }
+
+    /// The user chose to throw the unsaved edits away: opens what they asked
+    /// for. True when what they asked for is closing the Main window, which
+    /// the window then does.
+    pub(crate) fn discard_edits(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        match self.pending_switch.take() {
+            Some(Switch::Open(to)) => {
+                self.open(to, cx);
+                false
+            }
+            Some(Switch::CloseWindow) => {
+                self.unsaved_edits = false;
+                cx.notify();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The user chose to keep editing.
+    pub(crate) fn keep_editing(&mut self, cx: &mut Context<'_, Self>) {
+        if self.pending_switch.take().is_some() {
+            cx.notify();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
+    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, TaskId};
+    use gpui::{AppContext as _, Entity, TestAppContext};
+    use tokio::runtime::Runtime;
+
+    use crate::model::selection::Selection;
+    use crate::runtime::{self, Io};
+    use crate::state::app::{AppState, ListFeed};
+
+    fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        (cx.new(|_| AppState::new(io)), runtime)
+    }
+
+    fn task_id() -> TaskId {
+        "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
+    }
+
+    fn automation_id() -> AutomationId {
+        "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
+    }
+
+    fn task() -> TaskInfo {
+        TaskInfo {
+            id: task_id(),
+            title: None,
+            archived: false,
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Ask,
+            status: TaskStatus::Idle,
+            created: 0,
+            last_activity: 0,
+        }
+    }
+
+    fn editing(app: &Entity<AppState>, cx: &mut TestAppContext) {
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Event(TaskListEvent::Resubscribed(vec![task()])),
+                cx,
+            );
+            app.start_new_automation(cx);
+            app.set_unsaved_edits(true, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn an_editor_with_nothing_to_lose_gives_way_at_once(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, AppState::start_new_automation);
+
+        app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.selected(), Some(task_id()));
+            assert!(!app.is_asking_to_discard());
+        });
+    }
+
+    #[gpui::test]
+    fn unsaved_edits_hold_the_switch_until_the_user_discards_them(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        editing(&app, cx);
+
+        app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+        app.read_with(cx, |app, _| {
+            assert!(app.is_asking_to_discard());
+            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+        });
+
+        app.update(cx, AppState::discard_edits);
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_asking_to_discard());
+            assert_eq!(app.selected(), Some(task_id()));
+        });
+
+        // The edits went with the editor: the next switch isn't held up.
+        app.update(cx, |app, cx| app.select(None, cx));
+        app.read_with(cx, |app, _| assert_eq!(app.selection(), None));
+    }
+
+    #[gpui::test]
+    fn choosing_to_keep_editing_leaves_everything_as_it_was(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        editing(&app, cx);
+        app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+
+        app.update(cx, AppState::keep_editing);
+
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_asking_to_discard());
+            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+        });
+        // Still unsaved: asking again asks again.
+        app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+        app.read_with(cx, |app, _| assert!(app.is_asking_to_discard()));
+    }
+
+    #[gpui::test]
+    fn an_automation_deleted_elsewhere_closes_without_asking(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        app.update(cx, |app, cx| {
+            app.select_automation(automation_id(), cx);
+            app.set_unsaved_edits(true, cx);
+            app.automations_loaded(Vec::new(), cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.selection(), None);
+            assert!(!app.is_asking_to_discard());
+        });
+        app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+        app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
+    }
+
+    #[gpui::test]
+    fn closing_the_main_window_over_unsaved_edits_asks_first(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        assert!(app.update(cx, AppState::ask_to_close));
+        editing(&app, cx);
+
+        assert!(!app.update(cx, AppState::ask_to_close));
+        app.read_with(cx, |app, _| assert!(app.is_asking_to_discard()));
+        app.update(cx, AppState::keep_editing);
+        app.read_with(cx, |app, _| assert!(!app.is_asking_to_discard()));
+
+        assert!(!app.update(cx, AppState::ask_to_close));
+        assert!(app.update(cx, AppState::discard_edits));
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_asking_to_discard());
+            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+        });
+        assert!(app.update(cx, AppState::ask_to_close));
+    }
+}

@@ -1,0 +1,42 @@
+[package]
+name = "concierge-computer-use"
+description = "Computer use: its tools, the MCP server Claude Code starts, and the backends that capture the screen and inject input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "concierge-computer-use-mcp"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "io-std",
+  "io-util",
+  "macros",
+  "net",
+  "rt",
+  "sync",
+  "time",
+] }
+
+# The portal backend and the kill switch (ADR 0022).
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+futures-util.workspace = true
+pipewire.workspace = true
+png.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[lints]
+workspace = true

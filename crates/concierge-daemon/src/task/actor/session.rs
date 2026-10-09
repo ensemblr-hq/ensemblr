@@ -24,12 +24,13 @@ impl Actor {
     /// Starts `claude` in the background; [`Actor::started`] takes it from
     /// there. What it starts with is read from the store as it starts, so a
     /// Folder attached to the Task's Project a moment ago is in it.
-    pub(super) fn start_session(&mut self) {
+    pub(super) async fn start_session(&mut self) {
         let Some(backend) = self.shared.backend.clone() else {
             self.start_failed(
                 "Couldn't find Claude Code. Install it, then restart the Concierge daemon."
                     .to_owned(),
-            );
+            )
+            .await;
             return;
         };
         let shared = Arc::clone(&self.shared);
@@ -48,15 +49,20 @@ impl Actor {
             drop(shared);
             let started = match launch {
                 // A `claude` that doesn't start drops its sandbox here.
-                Ok(Launch { settings, sandbox }) => {
-                    start_claude(&backend, &settings, start, fallback)
-                        .await
-                        .map(|session| Started {
-                            session,
-                            working_directory: settings.working_directory,
-                            sandbox,
-                        })
-                }
+                Ok(Launch {
+                    settings,
+                    sandbox,
+                    computer_use,
+                    notices,
+                }) => start_claude(&backend, &settings, start, fallback)
+                    .await
+                    .map(|session| Started {
+                        session: Box::new(session),
+                        working_directory: settings.working_directory,
+                        sandbox,
+                        computer_use,
+                        notices,
+                    }),
                 Err(message) => Err(message),
             };
             // If the actor stopped waiting, dropping the session ends it.
@@ -66,31 +72,47 @@ impl Actor {
         self.session = Slot::Starting(Starting { receiver, task });
     }
 
+    /// Lets go of a `claude` taken from the warm spare that no message
+    /// came for. The first message starts another.
+    pub(super) async fn release_unused(&mut self) {
+        self.unused_until = None;
+        if matches!(self.session, Slot::Running(_)) && !self.turn.is_running() {
+            tracing::info!(task = %self.task.id(), "stopping a warm claude nobody wrote to");
+            self.stop_session().await;
+        }
+    }
+
     pub(super) async fn started(&mut self, started: Result<Started, String>) {
         match started {
             Ok(Started {
                 session,
                 working_directory,
                 sandbox,
+                computer_use,
+                notices,
             }) => {
                 tracing::info!(task = %self.task.id(), level = %self.task.access().level(), "claude started");
-                self.session = Slot::Running(Box::new(session));
+                self.session = Slot::Running(session);
                 self.working_directory = Some(working_directory);
                 self.sandbox = sandbox;
+                self.computer_use = computer_use;
                 self.failed_servers.clear();
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
+                }
+                for text in notices {
+                    self.notice(text).await;
                 }
                 self.settle_status();
             }
             Err(message) => {
                 self.session = Slot::Stopped;
-                self.start_failed(message);
+                self.start_failed(message).await;
             }
         }
     }
 
-    pub(super) fn start_failed(&mut self, message: String) {
+    pub(super) async fn start_failed(&mut self, message: String) {
         tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
         let working = self.is_working();
         self.queued.clear();
@@ -98,7 +120,8 @@ impl Actor {
         if working {
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
-            });
+            })
+            .await;
         }
         self.set_status(TaskStatus::Failed { message });
     }
@@ -110,6 +133,7 @@ impl Actor {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
+        self.unused_until = None;
         self.turn.waiting = self.turn.waiting.saturating_add(1);
         match session.send_user_message(text).await {
             Ok(()) => self.resume = true,
@@ -136,13 +160,15 @@ impl Actor {
             Err(error) => format!("Claude stopped unexpectedly: {}", describe(&error)),
         };
         self.sandbox = None;
+        self.computer_use = None;
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts();
         if self.turn.is_running() {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Failed {
                 message: message.clone(),
-            });
+            })
+            .await;
         }
         self.turn = Turn::default();
         self.set_status(TaskStatus::Failed { message });
@@ -190,10 +216,12 @@ impl Actor {
         self.withdraw_prompts();
         if working {
             self.settle_outputs().await;
-            self.finish_turn(TurnOutcome::Interrupted);
+            self.finish_turn(TurnOutcome::Interrupted).await;
         }
         self.working_directory = None;
+        self.unused_until = None;
         self.sandbox = None;
+        self.computer_use = None;
         self.settle_status();
     }
 

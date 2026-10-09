@@ -1,49 +1,97 @@
-//! Starting the app: the runtime, GPUI, the tray icon and the Main window.
+//! Starting the app: the single instance, the runtime, GPUI, the tray icon,
+//! the global hotkey, the Main window and the Quick panel.
 //!
 //! The app is resident (ADR 0003): it keeps running with no window open and
-//! comes back from the tray. Started with `--hidden`, as it is at login, it
-//! opens no window until asked. Without a tray icon there is no way back to
-//! a closed window, so then closing the Main window quits.
+//! comes back from the tray, the hotkey or a second launch. There is one per
+//! session (ADR 0020): a second `concierge-linux` hands what it was launched
+//! for to the running one over D-Bus and exits. Started with `--hidden`, as
+//! it is at login, it opens no window until asked. Closing the last window
+//! leaves the app running as long as something can bring a window back: the
+//! tray icon, the global hotkey or a second launch, which reaches the running
+//! one over D-Bus. Only when nothing can does closing it quit. Ctrl+Q and the
+//! Main window's Quit button end the app whatever else is there.
 
 use std::env;
 use std::io;
 use std::process::ExitCode;
+use std::time::Instant;
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, QuitMode, TitlebarOptions,
-    WindowBounds, WindowDecorations, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, KeyBinding, QuitMode,
+    TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, actions, px, size,
 };
 use gpui_component::{Theme, TitleBar};
+use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Layer as _, fmt};
 
-use crate::model::status::Tray;
+use crate::command::{Received, Source, UiCommand};
+use crate::control::{self, Claim};
+use crate::hotkey::{self, HotkeyEvent};
+use crate::install;
+use crate::latency;
+use crate::launch::Launch;
+use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::tray::{self, TrayEvent};
+use crate::ui::computer_use;
 use crate::ui::main_window::MainWindow;
+use crate::ui::overlay;
+use crate::ui::quick_panel::{PopOut, QuickPanel};
 
-/// The Wayland app id, the same as the Mac app's bundle id.
-const APP_ID: &str = "com.theswisscheese.concierge";
+/// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
+/// name the running UI owns.
+pub(crate) const APP_ID: &str = "com.theswisscheese.concierge";
 
-/// The flag the login autostart passes.
-const HIDDEN: &str = "--hidden";
+actions!(
+    concierge,
+    [
+        /// Ends the app, whether or not anything could bring a window back.
+        Quit
+    ]
+);
+
+/// The key that ends the app.
+const QUIT_KEY: &str = "ctrl-q";
 
 /// The app's own state, reachable from anywhere in GPUI.
 struct Concierge {
     app: Entity<AppState>,
     main_window: Option<AnyWindowHandle>,
+    quick_panel: Option<AnyWindowHandle>,
 }
 
 impl Global for Concierge {}
 
-/// Runs the UI until the user quits.
+/// What the running UI opens as it starts.
+#[derive(Debug, Clone)]
+struct Startup {
+    main_window: bool,
+    /// `--quick-panel`, stamped when the process started.
+    quick_panel: Option<Received>,
+    /// Why the AppImage couldn't install itself, for the Main window.
+    install_problem: Option<String>,
+}
+
+/// Runs the UI until the user quits, or hands this launch to the UI already
+/// running.
 pub(crate) fn run() -> ExitCode {
+    let started = Instant::now();
     init_logging();
-    let hidden = env::args().skip(1).any(|argument| argument == HIDDEN);
+    let launch = Launch::parse(env::args().skip(1));
+    if let Some(print) = launch.print {
+        return print_text(&mut io::stdout().lock(), print.text());
+    }
+    if let Some(request) = launch.request {
+        return install::run(request);
+    }
+    for argument in &launch.unknown {
+        tracing::warn!(%argument, "ignoring an argument Concierge doesn't take");
+    }
     let runtime = match runtime::start() {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -51,24 +99,71 @@ pub(crate) fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let (control, commands) = match runtime.block_on(control::claim(launch.forward())) {
+        Claim::Owner {
+            connection,
+            commands,
+        } => (Some(connection), Some(commands)),
+        Claim::Forwarded => {
+            tracing::info!("Concierge is already running; it took this launch's request");
+            runtime.shutdown_background();
+            return ExitCode::SUCCESS;
+        }
+        Claim::Refused(reason) => {
+            tracing::error!(%reason, "Concierge is already running but didn't take the request");
+            runtime.shutdown_background();
+            return ExitCode::FAILURE;
+        }
+        Claim::Alone(reason) => {
+            tracing::warn!(
+                %reason,
+                "couldn't reach the session bus; another launch will start another Concierge"
+            );
+            (None, None)
+        }
+    };
+    let startup = Startup {
+        main_window: launch.opens_main_window(),
+        quick_panel: launch.quick_panel.then_some(Received {
+            command: UiCommand::OpenQuickPanel,
+            source: Source::Launch,
+            at: started,
+        }),
+        install_problem: install::on_start(),
+    };
     let io = Io::new(runtime.handle().clone());
     gpui::application()
         .with_assets(gpui::assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
-        .run(move |cx| start(&io, hidden, cx));
+        .run(move |cx| start(&io, startup, commands, cx));
+    // Gives up the bus name before the runtime it runs on stops.
+    drop(control);
     // Tasks still waiting on the daemon are dropped, not waited for.
     runtime.shutdown_background();
     ExitCode::SUCCESS
 }
 
-fn start(io: &Io, hidden: bool, cx: &mut App) {
+fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
     gpui_component::init(cx);
     Theme::sync_system_appearance(None, cx);
+    cx.bind_keys([KeyBinding::new(QUIT_KEY, Quit, None)]);
+    cx.on_action(|_: &Quit, cx| cx.quit());
     let app = cx.new(|_| AppState::new(io.clone()));
-    app.update(cx, AppState::connect);
+    let single_instance = commands.is_some();
+    app.update(cx, |app, cx| {
+        app.set_single_instance(single_instance, cx);
+        if let Some(problem) = startup.install_problem {
+            app.report(problem, cx);
+        }
+        app.connect(cx);
+    });
+    // Computer use refuses to start while no UI hosts its consent prompts
+    // and overlays, so the app hosts them for as long as it runs.
+    computer_use::start(&app, cx);
     cx.set_global(Concierge {
         app,
         main_window: None,
+        quick_panel: None,
     });
 
     let mut tray_events = io.forward(tray::run);
@@ -79,16 +174,43 @@ fn start(io: &Io, hidden: bool, cx: &mut App) {
     })
     .detach();
 
-    cx.on_window_closed(|cx, _| {
-        let tray = cx.global::<Concierge>().app.read(cx).tray().clone();
-        if tray != Tray::Shown && cx.windows().is_empty() {
+    let mut hotkey_events = io.forward(hotkey::run);
+    cx.spawn(async move |cx| {
+        while let Some(event) = hotkey_events.recv().await {
+            cx.update(|cx| on_hotkey(event, cx));
+        }
+    })
+    .detach();
+
+    if let Some(mut commands) = commands {
+        cx.spawn(async move |cx| {
+            while let Some(received) = commands.recv().await {
+                cx.update(|cx| on_command(received, cx));
+            }
+        })
+        .detach();
+    }
+
+    cx.on_window_closed(|cx, closed| {
+        let concierge = cx.global_mut::<Concierge>();
+        if concierge
+            .quick_panel
+            .is_some_and(|panel| panel.window_id() == closed)
+        {
+            concierge.quick_panel = None;
+        }
+        let app = cx.global::<Concierge>().app.clone();
+        if cx.windows().is_empty() && !app.read(cx).can_return() {
             cx.quit();
         }
     })
     .detach();
 
-    if !hidden {
+    if startup.main_window {
         show_main_window(cx);
+    }
+    if let Some(received) = startup.quick_panel {
+        on_command(received, cx);
     }
 }
 
@@ -98,16 +220,122 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
         TrayEvent::Shown => app.update(cx, |app, cx| app.set_tray(Tray::Shown, cx)),
         TrayEvent::Unavailable(reason) => {
             app.update(cx, |app, cx| app.set_tray(Tray::Unavailable { reason }, cx));
-            // Without the tray, a hidden app could never be reached.
-            show_main_window(cx);
+            keep_reachable(cx);
         }
-        TrayEvent::Open => show_main_window(cx),
-        TrayEvent::NewChat => {
-            show_main_window(cx);
-            app.update(cx, AppState::new_chat);
-        }
+        TrayEvent::Command(command) => on_command(Received::now(command, Source::Tray), cx),
         TrayEvent::Quit => cx.quit(),
     }
+}
+
+fn on_hotkey(event: HotkeyEvent, cx: &mut App) {
+    let app = cx.global::<Concierge>().app.clone();
+    let hotkey = match event {
+        HotkeyEvent::Pressed(received) => return on_command(received, cx),
+        HotkeyEvent::Bound => Hotkey::Bound,
+        HotkeyEvent::Off => Hotkey::Off,
+        HotkeyEvent::Unavailable(reason) => Hotkey::Unavailable { reason },
+    };
+    app.update(cx, |app, cx| app.set_hotkey(hotkey, cx));
+    keep_reachable(cx);
+}
+
+/// Opens the Main window when no window is open and nothing else could bring
+/// one back, such as a hidden app on a desktop with no tray, no shortcut portal
+/// and no D-Bus: it would be running with no way to reach it. Where a second
+/// launch can reach the app, a hidden start stays hidden.
+fn keep_reachable(cx: &mut App) {
+    let can_return = cx.global::<Concierge>().app.read(cx).can_return();
+    if !can_return && cx.windows().is_empty() {
+        show_main_window(cx);
+    }
+}
+
+/// Does what the tray, the hotkey or a second launch asked for.
+fn on_command(received: Received, cx: &mut App) {
+    match received.command {
+        UiCommand::OpenMain => show_main_window(cx),
+        UiCommand::NewChat => {
+            show_main_window(cx);
+            let app = cx.global::<Concierge>().app.clone();
+            app.update(cx, AppState::new_chat);
+        }
+        UiCommand::OpenQuickPanel => {
+            if !activate_quick_panel(cx) {
+                open_quick_panel(received, cx);
+            }
+        }
+        UiCommand::ToggleQuickPanel => toggle_quick_panel(received, cx),
+    }
+}
+
+/// Opens the Quick panel and logs how long after `received` GPUI started its
+/// first frame. The frame is drawn and presented after that.
+fn open_quick_panel(received: Received, cx: &mut App) {
+    let app = cx.global::<Concierge>().app.clone();
+    let opened = overlay::open(&QuickPanel::overlay(cx), cx, |window, cx| {
+        window.on_next_frame(move |_, _| {
+            latency::quick_panel_visible(received.source, received.at);
+        });
+        let app = app.clone();
+        cx.new(|cx| QuickPanel::new(app, window, cx))
+    });
+    match opened {
+        Ok((window, view, surface)) => {
+            tracing::debug!(?surface, "opened the Quick panel");
+            cx.subscribe(&view, |_, _: &PopOut, cx| pop_out(cx))
+                .detach();
+            cx.global_mut::<Concierge>().quick_panel = Some(window);
+        }
+        Err(error) => tracing::error!(%error, "couldn't open the Quick panel"),
+    }
+}
+
+/// The hotkey: opens the Quick panel, or closes it. A panel that is open
+/// but not focused, such as a plain window on GNOME that another window
+/// covers, comes forward instead, because the user can't see it to close it.
+fn toggle_quick_panel(received: Received, cx: &mut App) {
+    let active = cx.global::<Concierge>().quick_panel.and_then(|panel| {
+        panel
+            .update(cx, |_, window, _| window.is_window_active())
+            .ok()
+    });
+    match active {
+        Some(true) => {
+            close_quick_panel(cx);
+        }
+        Some(false) => {
+            activate_quick_panel(cx);
+        }
+        None => open_quick_panel(received, cx),
+    }
+}
+
+/// Brings the Quick panel forward. False when it isn't open.
+fn activate_quick_panel(cx: &mut App) -> bool {
+    cx.global::<Concierge>().quick_panel.is_some_and(|panel| {
+        panel
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    })
+}
+
+/// Closes the Quick panel. False when it wasn't open.
+fn close_quick_panel(cx: &mut App) -> bool {
+    cx.global_mut::<Concierge>()
+        .quick_panel
+        .take()
+        .is_some_and(|panel| {
+            panel
+                .update(cx, |_, window, _| window.remove_window())
+                .is_ok()
+        })
+}
+
+/// The Quick panel's Chat is selected; shows it in the Main window, then
+/// closes the panel, so a window stays open throughout.
+fn pop_out(cx: &mut App) {
+    show_main_window(cx);
+    close_quick_panel(cx);
 }
 
 /// Brings the Main window forward, opening it if it isn't open.
@@ -142,6 +370,17 @@ fn show_main_window(cx: &mut App) {
     }) {
         Ok((window, _)) => cx.global_mut::<Concierge>().main_window = Some(window),
         Err(error) => tracing::error!(%error, "couldn't open the Main window"),
+    }
+}
+
+/// Writes `--help`'s or `--version`'s text to `out`.
+fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
+    match writeln!(out, "{text}") {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(%error, "couldn't print to stdout");
+            ExitCode::FAILURE
+        }
     }
 }
 

@@ -38,7 +38,7 @@ mod spare;
 mod version;
 
 pub use backend::{Backend, Exit, Session};
-pub use cli::{Cli, LoginStatus};
+pub use cli::{Build, Cli, LoginStatus};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
     AssistantError, AssistantMessage, ContentBlock, Delta, Event, Init, McpServer, Message,

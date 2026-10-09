@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, ProjectId, TaskId,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -26,6 +28,10 @@ pub struct TaskInfo {
     /// Its Access level.
     #[serde(with = "wire::access_level")]
     pub access: AccessLevel,
+    /// The Grants switched on for it. Every one is permitted by its Access
+    /// level.
+    #[serde(default, with = "wire::grants")]
+    pub grants: Vec<Grant>,
     /// Its Approval mode.
     #[serde(with = "wire::approval_mode")]
     pub approval_mode: ApprovalMode,
@@ -150,6 +156,10 @@ pub enum EntryKind {
         /// Its Access level from now on.
         #[serde(with = "wire::access_level")]
         access: AccessLevel,
+        /// The Grants it holds from now on. A Grant switching on or off
+        /// is an entry of this kind too.
+        #[serde(default, with = "wire::grants")]
+        grants: Vec<Grant>,
     },
     /// A Folder was attached to the Task.
     FolderAttached {

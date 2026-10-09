@@ -2,11 +2,12 @@
 
 use std::mem;
 
+use concierge_core::RunOutcome;
 use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, RequestId, Resolution, TaskInfo, TaskState, TaskStatus,
     TurnOutcome, Update,
 };
-use concierge_store::{Event, TaskActivity, TaskEvent};
+use concierge_store::{AutomationEvent, Event, TaskActivity, TaskEvent};
 
 use super::{Actor, describe};
 use crate::connection::ConnectionId;
@@ -77,9 +78,31 @@ impl Actor {
     }
 
     /// Tells subscribers a turn ended. The caller settles the status.
-    pub(super) fn finish_turn(&mut self, outcome: TurnOutcome) {
+    ///
+    /// When the Task is a Run, its first turn ending is the Run's end.
+    pub(super) async fn finish_turn(&mut self, outcome: TurnOutcome) {
         self.partial.clear();
+        // A Computer use session lasts one turn; the next asks again.
+        self.shared.computer_use.turn_ended(self.task.id());
+        self.end_run(&outcome).await;
         self.broadcast(&Update::TurnFinished { outcome });
+    }
+
+    /// Records how the Run this Task is ended, once: the Task's first turn
+    /// is the Run. Later turns are the user's.
+    async fn end_run(&mut self, turn: &TurnOutcome) {
+        let Some(run) = self.run.take() else {
+            return;
+        };
+        let outcome = match turn {
+            TurnOutcome::Completed => RunOutcome::Completed,
+            TurnOutcome::Failed { .. } => RunOutcome::Failed,
+            TurnOutcome::Interrupted => RunOutcome::Interrupted,
+        };
+        let event = AutomationEvent::RunEnded { run, outcome };
+        if let Err(failure) = self.record(vec![event.into()]).await {
+            tracing::error!(task = %self.task.id(), %failure, "a Run's end wasn't saved");
+        }
     }
 
     /// Whether Claude has a turn to work on: one it's on, an answer it
@@ -192,6 +215,7 @@ impl Actor {
             project: self.task.project(),
             folders: record::folder_paths(self.task.own_folders()),
             access: self.task.access().level(),
+            grants: record::grant_list(self.task.access().grants()),
             approval_mode: self.task.approval_mode(),
             status: self.status.clone(),
             created: self.created,

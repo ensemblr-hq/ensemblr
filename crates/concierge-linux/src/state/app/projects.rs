@@ -17,25 +17,17 @@ impl AppState {
     /// changes a Project, and when a Task names a Project the list doesn't
     /// know.
     pub(crate) fn load_projects(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
-        let loaded = self.io.run(async move { client.list_projects().await });
-        self.loading_projects = Some(cx.spawn(async move |this, cx| {
-            let loaded = loaded.await;
-            let _gone = this.update(cx, |this, cx| {
-                this.loading_projects = None;
-                match loaded {
-                    Some(Ok(projects)) => this.projects_loaded(projects, cx),
-                    // Nothing the user asked for failed, so no notice; the
-                    // next load tries again.
-                    Some(Err(error)) => {
-                        tracing::warn!(%error, "couldn't read the Projects");
-                    }
-                    None => {}
+        self.loading_projects = self.read(
+            "Projects",
+            |client| async move { client.list_projects().await },
+            |this| this.loading_projects = None,
+            |this, projects, cx| {
+                if let Some(projects) = projects {
+                    this.projects_loaded(projects, cx);
                 }
-            });
-        }));
+            },
+            cx,
+        );
     }
 
     /// Whether a Task that just changed names a Project the list doesn't

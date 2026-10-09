@@ -1,0 +1,399 @@
+//! What [`AppState`] does with Automations: reading them and their Runs from
+//! the daemon, and the requests the editor makes.
+
+use std::future::Future;
+
+use concierge_client::{AutomationInfo, AutomationSpec, Client, ClientError, RunInfo};
+use concierge_core::{AutomationId, TaskId};
+use gpui::{Context, Task};
+
+use super::{AppState, NOT_CONNECTED};
+use crate::model::selection::Selection;
+
+/// How many Runs the history asks for. The daemon may send fewer.
+const RUN_HISTORY_LIMIT: u32 = 50;
+
+impl AppState {
+    /// Reads the Automations from the daemon again, dropping a read still on
+    /// its way. There is no subscription to them, so this runs on every
+    /// connect, when the Main window comes back to the front, and after this
+    /// UI changes one.
+    pub(crate) fn load_automations(&mut self, cx: &mut Context<'_, Self>) {
+        self.loading_automations = self.read(
+            "Automations",
+            |client| async move { client.list_automations().await },
+            |this| this.loading_automations = None,
+            |this, automations, cx| {
+                if let Some(automations) = automations {
+                    this.automations_loaded(automations, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Takes in the Automations the daemon listed. An open Automation that
+    /// is no longer there, deleted from another client, closes.
+    pub(crate) fn automations_loaded(
+        &mut self,
+        automations: Vec<AutomationInfo>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.automations.reset(automations);
+        if let Some(Selection::Automation(open)) = self.selection
+            && self.automations.get(open).is_none()
+        {
+            // Deleted from another client: nothing left to keep the edits for.
+            self.open(None, cx);
+        }
+        cx.notify();
+    }
+
+    /// Reads the Runs of `automation` from the daemon again, dropping a read
+    /// still on its way. When it can't, the history says so and offers to
+    /// try again, unless it already has Runs to show.
+    pub(crate) fn load_runs(&mut self, automation: AutomationId, cx: &mut Context<'_, Self>) {
+        self.runs_stale = false;
+        self.automations.set_runs_failed(automation, false);
+        self.loading_runs = self.read(
+            "Runs",
+            move |client| async move { client.automation_runs(automation, RUN_HISTORY_LIMIT).await },
+            |this| this.loading_runs = None,
+            move |this, runs, cx| {
+                match runs {
+                    Some(runs) => this.runs_loaded(automation, runs, cx),
+                    None => this.runs_not_loaded(automation, cx),
+                }
+                if std::mem::take(&mut this.runs_stale) {
+                    this.refresh_open_runs(cx);
+                }
+            },
+            cx,
+        );
+        if self.loading_runs.is_none() {
+            self.runs_not_loaded(automation, cx);
+        }
+    }
+
+    /// The Runs of `automation` couldn't be read.
+    fn runs_not_loaded(&mut self, automation: AutomationId, cx: &mut Context<'_, Self>) {
+        self.automations.set_runs_failed(automation, true);
+        cx.notify();
+    }
+
+    /// Reads the Runs of the open Automation again, because the Task list
+    /// moved and a Run is a Task, or the daemon came back. A burst of updates
+    /// makes one read after the one on its way, not one each.
+    pub(super) fn refresh_open_runs(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(Selection::Automation(open)) = self.selection else {
+            return;
+        };
+        if self.loading_runs.is_some() {
+            self.runs_stale = true;
+        } else {
+            self.load_runs(open, cx);
+        }
+    }
+
+    /// Reads the open Automation's Runs again if the Task that just changed
+    /// may be one of them: it is one the history lists, or it is new, and a
+    /// new Task may be a Run that just started. Other Tasks changing, as
+    /// they do while Claude answers, leave the history alone.
+    pub(super) fn refresh_runs_for(&mut self, task: TaskId, new: bool, cx: &mut Context<'_, Self>) {
+        let Some(Selection::Automation(open)) = self.selection else {
+            return;
+        };
+        if new
+            || self
+                .automations
+                .runs(open)
+                .iter()
+                .any(|run| run.task == task)
+        {
+            self.refresh_open_runs(cx);
+        }
+    }
+
+    /// Takes in the Runs the daemon listed for `automation`.
+    pub(crate) fn runs_loaded(
+        &mut self,
+        automation: AutomationId,
+        runs: Vec<RunInfo>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.automations.set_runs(automation, runs);
+        cx.notify();
+    }
+
+    /// Makes an Automation from `spec`, or replaces `target`'s settings.
+    /// Resolves to the saved Automation, or to what the daemon said.
+    pub(crate) fn save_automation(
+        &mut self,
+        target: Option<AutomationId>,
+        spec: AutomationSpec,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<AutomationInfo, String>> {
+        self.automation_call(
+            "Couldn't save the Automation",
+            move |client| async move {
+                match target {
+                    Some(id) => client.update_automation(id, spec).await,
+                    None => client.create_automation(spec).await,
+                }
+            },
+            |this, saved, _| {
+                // A list read before this save would put the old one back.
+                this.loading_automations = None;
+                this.automations.changed(saved.clone());
+            },
+            cx,
+        )
+    }
+
+    /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
+    pub(crate) fn delete_automation(
+        &mut self,
+        automation: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<(), String>> {
+        self.automation_call(
+            "Couldn't delete the Automation",
+            move |client| async move { client.delete_automation(automation).await },
+            move |this, (), cx| {
+                this.loading_automations = None;
+                this.automations.removed(automation);
+                if this.selection == Some(Selection::Automation(automation)) {
+                    // Whatever the editor held went with the Automation.
+                    this.open(None, cx);
+                }
+            },
+            cx,
+        )
+    }
+
+    /// "Run now": starts a Run of `automation`.
+    pub(crate) fn run_automation_now(
+        &mut self,
+        automation: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<RunInfo, String>> {
+        self.automation_call(
+            "Couldn't start a Run",
+            move |client| async move { client.run_automation_now(automation).await },
+            move |this, _run, cx| {
+                this.load_runs(automation, cx);
+                // The last Run changed.
+                this.load_automations(cx);
+            },
+            cx,
+        )
+    }
+
+    /// Makes up a new secret for `automation`'s webhook.
+    pub(crate) fn rotate_webhook_secret(
+        &mut self,
+        automation: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<AutomationInfo, String>> {
+        self.automation_call(
+            "Couldn't make a new secret",
+            move |client| async move { client.rotate_webhook_secret(automation).await },
+            |this, rotated, _| {
+                // A list read before this would put the old secret back.
+                this.loading_automations = None;
+                this.automations.changed(rotated.clone());
+            },
+            cx,
+        )
+    }
+
+    /// Runs `call` with the client on the runtime, then `done` here with
+    /// what it answered. Resolves to the answer, or to what to tell the user
+    /// next to the form: the daemon's own words when it refused, since it
+    /// writes them for a person.
+    fn automation_call<T, F>(
+        &mut self,
+        failure: &'static str,
+        call: impl FnOnce(Client) -> F,
+        done: impl FnOnce(&mut Self, &T, &mut Context<'_, Self>) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<T, String>>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let Some(client) = self.client.clone() else {
+            return Task::ready(Err(NOT_CONNECTED.to_owned()));
+        };
+        let finished = self.io.run(call(client));
+        cx.spawn(async move |this, cx| {
+            let finished = finished.await;
+            this.update(cx, |this, cx| {
+                let answered = match finished {
+                    Some(Ok(answer)) => {
+                        done(this, &answer, cx);
+                        Ok(answer)
+                    }
+                    Some(Err(error)) => Err(refusal(failure, &error)),
+                    // The runtime is shutting down with the app.
+                    None => Err(NOT_CONNECTED.to_owned()),
+                };
+                cx.notify();
+                answered
+            })
+            .unwrap_or_else(|_gone| Err(NOT_CONNECTED.to_owned()))
+        })
+    }
+}
+
+/// What to say when the daemon refused or couldn't be reached.
+fn refusal(failure: &str, error: &ClientError) -> String {
+    match error {
+        ClientError::Daemon(refused) => refused.message.clone(),
+        other => format!("{failure}: {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::TaskListEvent;
+    use concierge_client::{
+        AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TaskStatus, TriggerSpec,
+    };
+    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
+    use gpui::{AppContext as _, Entity, Task, TestAppContext};
+    use tokio::runtime::Runtime;
+
+    use crate::runtime::{self, Io};
+    use crate::state::app::{AppState, ListFeed};
+
+    fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        (cx.new(|_| AppState::new(io)), runtime)
+    }
+
+    fn automation_id() -> AutomationId {
+        "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
+    }
+
+    fn task(n: u8) -> TaskId {
+        format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
+            .parse()
+            .unwrap()
+    }
+
+    fn receipts() -> AutomationInfo {
+        AutomationInfo {
+            id: automation_id(),
+            spec: AutomationSpec {
+                name: "Receipts".to_owned(),
+                prompt: "Sort the new receipts".to_owned(),
+                project: None,
+                folders: Vec::new(),
+                access: AccessLevel::FolderAccess,
+                grants: Vec::new(),
+                approval_mode: ApprovalMode::Auto,
+                trigger: TriggerSpec::LoginOrWake,
+            },
+            home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
+                .parse::<MachineId>()
+                .unwrap(),
+            armed: true,
+            problem: None,
+            next_run: None,
+            last_run: None,
+            webhook: None,
+        }
+    }
+
+    fn run() -> RunInfo {
+        RunInfo {
+            id: "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap(),
+            automation: automation_id(),
+            task: task(1),
+            cause: RunCause::Schedule,
+            started: 0,
+            title: None,
+            status: TaskStatus::Idle,
+            outcome: None,
+            state: RunState::Running,
+        }
+    }
+
+    fn open(app: &Entity<AppState>, cx: &mut TestAppContext) {
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![receipts()], cx);
+            app.select_automation(automation_id(), cx);
+        });
+    }
+
+    #[gpui::test]
+    fn runs_that_cant_be_read_say_so_instead_of_loading_forever(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+
+        // No daemon answers here, so the read can't even start.
+        open(&app, cx);
+
+        app.read_with(cx, |app, _| {
+            assert!(app.automations().runs_failed(automation_id()));
+            assert!(!app.automations().has_runs(automation_id()));
+        });
+    }
+
+    #[gpui::test]
+    fn runs_already_shown_stay_when_a_later_read_fails(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        open(&app, cx);
+        app.update(cx, |app, cx| {
+            app.runs_loaded(automation_id(), vec![run()], cx);
+            app.load_runs(automation_id(), cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            assert!(!app.automations().runs_failed(automation_id()));
+            assert_eq!(app.automations().runs(automation_id()).len(), 1);
+        });
+    }
+
+    #[gpui::test]
+    fn only_a_task_that_may_be_a_run_of_the_open_automation_reads_the_runs_again(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = app(cx);
+        open(&app, cx);
+        app.update(cx, |app, cx| {
+            app.runs_loaded(automation_id(), vec![run()], cx);
+        });
+        // A read is already on its way, so a decision to read again shows as
+        // a mark that another is due.
+        let read_again = |task: TaskId, new: bool, cx: &mut TestAppContext| {
+            app.update(cx, |app, cx| {
+                app.loading_runs = Some(Task::ready(()));
+                app.runs_stale = false;
+                app.refresh_runs_for(task, new, cx);
+            });
+            app.read_with(cx, |app, _| app.runs_stale)
+        };
+
+        assert!(!read_again(task(9), false, cx), "another Task changed");
+        assert!(read_again(task(1), false, cx), "a Run changed");
+        assert!(read_again(task(9), true, cx), "a new Task may be a Run");
+    }
+
+    #[gpui::test]
+    fn the_runs_are_read_again_when_the_daemon_comes_back(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        open(&app, cx);
+        app.update(cx, |app, _| {
+            app.loading_runs = Some(Task::ready(()));
+            app.runs_stale = false;
+        });
+
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
+        });
+
+        app.read_with(cx, |app, _| assert!(app.runs_stale));
+    }
+}

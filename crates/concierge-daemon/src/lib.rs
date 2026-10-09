@@ -16,10 +16,30 @@
 //! - A permission request nobody is watching waits, and the [`Notifier`]
 //!   raises a desktop notification for it.
 //!
+//! - An Automation is a saved Task definition with a Trigger; each time the
+//!   Trigger fires, or someone chooses "Run now", it starts a Run, which is
+//!   a Task like any other. The Run's outcome is recorded when its Task's
+//!   first turn ends, and the Runs a stopped daemon left open are marked
+//!   interrupted when the next one starts.
+//! - One trigger engine fires every Trigger (ADR 0021): schedules against
+//!   the wall clock, watched Folders through inotify, the local webhook on
+//!   127.0.0.1, and login or wake through logind. A schedule fires once for
+//!   whatever it missed while the daemon was stopped or the machine slept;
+//!   its checkpoint is written with the Run. A Trigger that fires while the
+//!   previous Run still works starts nothing. [`Triggers`] swaps the clock,
+//!   the login and the power events for tests.
+//!
 //! - A Task can belong to a Project. It then runs `claude` in the
 //!   Project's directory, whose `CLAUDE.md` is the Instructions and whose
 //!   Claude Code auto-memory is the Memory (ADR 0006). Every Folder comes
 //!   in with `--add-dir`.
+//! - The daemon keeps one `claude` running for the next plain Chat (Full
+//!   access, no Project, Folders or Grants), with the Task id and Scratch
+//!   it will have. `Registry::create` hands it over, so that Chat's first
+//!   message skips the CLI's startup. Nothing reaches the history until a
+//!   Chat takes it, and it is replaced when it exits, ages or its `claude`
+//!   changes (ADR 0023). [`WarmSpareSetup`] turns it on; it is off by
+//!   default in the library.
 //! - Every Task has a Scratch for the files it makes. Its Outputs come from
 //!   Claude Code's file tools and a scan of the Scratch around each turn
 //!   (ADR 0014).
@@ -32,20 +52,38 @@
 //!   notice in the Task's history naming the exception to add. Changing the
 //!   level stops `claude`, and the next message resumes the same Claude
 //!   Code session inside the new sandbox.
+//!
+//! - A Task at Full access that holds Computer use gets the
+//!   `concierge-computer-use-mcp` server through `--mcp-config`. It
+//!   forwards every tool call to the daemon over `computer-use.sock`
+//!   beside the daemon's socket, with a token only that launch holds. The
+//!   daemon asks a UI for consent once per turn, starts the session only
+//!   once a UI shows the overlay, and ends it with the turn, the kill
+//!   switch, `StopComputerUse`, or the last UI leaving (ADR 0022).
 
+mod admission;
+mod automation;
+mod computer_use;
 mod config;
 mod connection;
 mod daemon;
+mod describe;
 mod folder;
+mod grants;
 mod layout;
 mod notify;
+mod peer;
 mod projects;
 mod registry;
+mod restart;
 mod socket;
+mod spare;
 mod store;
 mod task;
 
-pub use config::Config;
+pub use automation::{Clock, PowerEvent, SystemClock};
+pub use config::{ComputerUseSetup, Config, LoginSource, PowerSource, Triggers, WarmSpareSetup};
 pub use daemon::{Daemon, StartError};
 pub use notify::{DesktopNotifier, Notice, Notifier, SilentNotifier};
+pub use restart::EXIT_STATUS as RESTART_EXIT_STATUS;
 pub use socket::SocketError;

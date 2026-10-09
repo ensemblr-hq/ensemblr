@@ -1,14 +1,16 @@
 //! `concierge`: a terminal client of the Concierge daemon.
 //!
 //! It talks to the daemon through `concierge-client` like the UIs do, and
-//! is the test harness until the Linux UI exists. Phase 9 uses it for the
-//! terminal Trigger.
+//! is the test harness until the Linux UI exists. `concierge run` is the
+//! terminal Trigger of an Automation.
 //!
 //! The answer goes to stdout and everything else to stderr, so
 //! `concierge chat "…" > answer.md` keeps just the answer. Interrupting the
 //! CLI with Ctrl-C only detaches it: the Task keeps going in the daemon,
 //! and `concierge attach` picks it up again.
 
+mod automation;
+mod daemon;
 mod follow;
 mod project;
 mod render;
@@ -20,8 +22,10 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
+use crate::automation::{AutomationCommand, AutomationRef, GrantName};
+use crate::daemon::DaemonCommand;
 use crate::follow::{Follow, Until};
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
@@ -60,6 +64,11 @@ enum Command {
         /// The new Task's Access level.
         #[arg(long, value_enum, default_value_t = Level::Full, conflicts_with = "task")]
         access: Level,
+        /// Switch a Grant on for the new Task. Repeat it for more. The
+        /// Access level must permit it: Browser control needs Folder access
+        /// or higher, Computer use needs Full access.
+        #[arg(long = "grant", value_enum, conflicts_with = "task")]
+        grants: Vec<GrantName>,
         /// Let a new Task act without asking first (Approval mode Auto).
         #[arg(long)]
         auto: bool,
@@ -102,6 +111,25 @@ enum Command {
         /// The Access level the Task gets.
         level: Level,
     },
+    /// Switch a Grant on or off for a Task. Its claude starts again with the
+    /// next message, resuming where it left off.
+    Grant {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+        /// The Grant.
+        #[arg(value_enum)]
+        grant: GrantName,
+        /// Whether the Task holds it from now on.
+        #[arg(value_enum)]
+        state: Switch,
+    },
+    /// Show whether each Grant can work on this machine.
+    Grants,
+    /// Control a Task's Computer use session.
+    ComputerUse {
+        #[command(subcommand)]
+        command: ComputerUseCommand,
+    },
     /// Archive a Task, stopping its `claude` if it runs.
     Archive {
         /// The Task: its id, or the start of it.
@@ -129,6 +157,36 @@ enum Command {
         #[command(subcommand)]
         command: FolderCommand,
     },
+    /// Make, change, list or run Automations, and see their Runs.
+    Automation {
+        #[command(subcommand)]
+        command: AutomationCommand,
+    },
+    /// Ask the running daemon to restart, for example after an update.
+    Daemon {
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+    /// Start a Run of an Automation that starts from a terminal command.
+    /// Prints the Run's Task id. Any other Automation is refused; `concierge
+    /// automation run-now` starts those by hand.
+    Run {
+        /// The Automation: its name, its id, or the start of its id.
+        automation: AutomationRef,
+        /// Follow the Run's Task until it's idle.
+        #[arg(long)]
+        follow: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ComputerUseCommand {
+    /// Stop a Task's Computer use session for the rest of its turn. The
+    /// next turn asks for consent again.
+    Stop {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -144,6 +202,12 @@ impl From<Mode> for ApprovalMode {
             Mode::Auto => Self::Auto,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Switch {
+    On,
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -209,32 +273,22 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         None => Client::connect_default(CLIENT_NAME).await?,
     };
     match arguments.command {
-        Command::Chat {
-            task,
-            project,
-            folders,
-            access,
-            auto,
-            message,
-        } => {
-            let new = NewTask {
-                project,
-                folders,
-                access: access.into(),
-                auto,
-            };
-            chat(&client, task, new, message).await
-        }
-        Command::Attach { task, follow } => attach(&client, &task, follow).await,
-        Command::Project { command } => {
-            project::project(&client, command).await?;
+        command @ (Command::Chat { .. }
+        | Command::Attach { .. }
+        | Command::Run { .. }
+        | Command::Automation { .. }) => followed(&client, command).await,
+        command @ (Command::Project { .. }
+        | Command::Folder { .. }
+        | Command::Grant { .. }
+        | Command::ComputerUse { .. }
+        | Command::Daemon { .. }) => {
+            manage(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Folder { command } => {
-            project::folder(&client, command).await?;
-            Ok(ExitCode::SUCCESS)
-        }
-        command @ (Command::Tasks { .. } | Command::Outputs { .. } | Command::Projects) => {
+        command @ (Command::Tasks { .. }
+        | Command::Outputs { .. }
+        | Command::Projects
+        | Command::Grants) => {
             show(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
@@ -243,6 +297,53 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Carries out a command that can follow a Task, and so decides the exit
+/// code.
+async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliError> {
+    match command {
+        Command::Chat {
+            task,
+            project,
+            folders,
+            access,
+            grants,
+            auto,
+            message,
+        } => {
+            let new = NewTask {
+                project,
+                folders,
+                access: access.into(),
+                grants: grants.into_iter().map(Grant::from).collect(),
+                auto,
+            };
+            chat(client, task, new, message).await
+        }
+        Command::Attach { task, follow } => attach(client, &task, follow).await,
+        Command::Automation { command } => automation::automation(client, command).await,
+        Command::Run { automation, follow } => {
+            automation::run_from_terminal(client, &automation, follow).await
+        }
+        _ => Ok(ExitCode::SUCCESS),
+    }
+}
+
+/// Carries out a command that changes Projects, Folders, Grants, Computer
+/// use or the daemon.
+async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
+    match command {
+        Command::Project { command } => project::project(client, command).await?,
+        Command::Folder { command } => project::folder(client, command).await?,
+        Command::Grant { task, grant, state } => {
+            switch_grant(client, &task, grant.into(), matches!(state, Switch::On)).await?;
+        }
+        Command::ComputerUse { command } => computer_use(client, command).await?,
+        Command::Daemon { command } => daemon::daemon(client, command).await?,
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Prints a list: Tasks, a Task's Outputs or Projects.
@@ -255,6 +356,7 @@ async fn show(client: &Client, command: Command) -> Result<(), CliError> {
             project::output_list(&client.outputs(task.resolve(client).await?).await?)
         }
         Command::Projects => project::project_table(&client.list_projects().await?),
+        Command::Grants => render::grant_table(&client.check_grants().await?),
         _ => return Ok(()),
     };
     out(&shown);
@@ -287,10 +389,52 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
     Ok(())
 }
 
+/// Carries out a `computer-use` command.
+async fn computer_use(client: &Client, command: ComputerUseCommand) -> Result<(), CliError> {
+    match command {
+        ComputerUseCommand::Stop { task } => {
+            let task = task.resolve(client).await?;
+            client.stop_computer_use(task).await?;
+            let id = task.to_string();
+            eprintln!(
+                "Stopped Computer use for Task {} until its next turn.",
+                id.get(..13).unwrap_or(&id)
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Switches a Grant on or off for a Task and says when it takes effect.
+async fn switch_grant(
+    client: &Client,
+    task: &TaskRef,
+    grant: Grant,
+    enabled: bool,
+) -> Result<(), CliError> {
+    let task = task.resolve(client).await?;
+    client.set_grant(task, grant, enabled).await?;
+    let id = task.to_string();
+    eprintln!(
+        "Task {} {} {grant} from its next message.",
+        id.get(..13).unwrap_or(&id),
+        if enabled { "holds" } else { "no longer holds" },
+    );
+    Ok(())
+}
+
 /// Shows a Task's history, then follows it until it's idle, or until
 /// Ctrl-C with `follow`.
 async fn attach(client: &Client, task: &TaskRef, follow: bool) -> Result<ExitCode, CliError> {
-    let task = task.resolve(client).await?;
+    attach_task(client, task.resolve(client).await?, follow).await
+}
+
+/// [`attach`] for a Task that is already named.
+pub(crate) async fn attach_task(
+    client: &Client,
+    task: TaskId,
+    follow: bool,
+) -> Result<ExitCode, CliError> {
     let (history, subscription) = client.attach(task).await?;
     let state = subscription.state().clone();
     let mut following = Follow::new(client, subscription);
@@ -312,6 +456,7 @@ struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
     access: AccessLevel,
+    grants: Vec<Grant>,
     auto: bool,
 }
 
@@ -335,7 +480,7 @@ async fn chat(
             None => None,
         };
         let task = client
-            .create_task_at(new.access, mode, project, new.folders)
+            .create_task_holding(new.access, mode, project, new.folders, new.grants)
             .await?;
         eprintln!("Task {}", task.id);
         task.id

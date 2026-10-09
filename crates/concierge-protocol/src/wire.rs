@@ -175,3 +175,81 @@ pub(crate) mod access_level {
         })
     }
 }
+
+/// A [`Grant`](concierge_core::Grant) in snake case: `browser_control` or
+/// `computer_use`.
+pub(crate) mod grant {
+    use concierge_core::Grant;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub(super) enum Wire {
+        BrowserControl,
+        ComputerUse,
+    }
+
+    impl From<Grant> for Wire {
+        fn from(grant: Grant) -> Self {
+            match grant {
+                Grant::BrowserControl => Self::BrowserControl,
+                Grant::ComputerUse => Self::ComputerUse,
+            }
+        }
+    }
+
+    impl From<Wire> for Grant {
+        fn from(wire: Wire) -> Self {
+            match wire {
+                Wire::BrowserControl => Self::BrowserControl,
+                Wire::ComputerUse => Self::ComputerUse,
+            }
+        }
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        grant: &Grant,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        Wire::from(*grant).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Grant, D::Error> {
+        Ok(Wire::deserialize(deserializer)?.into())
+    }
+}
+
+/// A list of [`Grant`](concierge_core::Grant)s, each written as in [`grant`].
+pub(crate) mod grants {
+    use concierge_core::Grant;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::grant::Wire;
+
+    pub(crate) fn serialize<S: Serializer>(
+        grants: &[Grant],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        grants
+            .iter()
+            .copied()
+            .map(Wire::from)
+            .collect::<Vec<_>>()
+            .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Grant>, D::Error> {
+        Ok(Vec::<Wire>::deserialize(deserializer)?
+            .into_iter()
+            .map(Grant::from)
+            .collect())
+    }
+}

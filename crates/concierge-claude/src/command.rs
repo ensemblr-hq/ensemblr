@@ -44,11 +44,17 @@ const FIXED_ARGUMENTS: [&str; 12] = [
 pub(crate) const ENVIRONMENT: [(&str, &str); 1] =
     [("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1")];
 
-/// The arguments after the program name.
+/// The arguments after the program name. `knows_chrome` says whether this
+/// `claude` has `--chrome` and `--no-chrome`; one that doesn't would refuse
+/// to start with either.
 ///
 /// Values go in `--flag=value` form, so a value that starts with `-` stays
 /// a value instead of turning into a flag.
-pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<OsString> {
+pub(crate) fn arguments(
+    settings: &SpawnSettings,
+    start: SessionStart,
+    knows_chrome: bool,
+) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = FIXED_ARGUMENTS.iter().map(OsString::from).collect();
     arguments.push(match start {
         SessionStart::New(id) => format!("--session-id={id}").into(),
@@ -68,6 +74,26 @@ pub(crate) fn arguments(settings: &SpawnSettings, start: SessionStart) -> Vec<Os
     }
     for directory in &settings.additional_directories {
         arguments.push(flag("--add-dir", directory.as_os_str()));
+    }
+    // Each adds servers to the user's own; nothing here passes
+    // `--strict-mcp-config`, which would drop theirs (ADR 0001).
+    for config in &settings.mcp_configs {
+        arguments.push(flag("--mcp-config", config.as_ref()));
+    }
+    // One of the two whenever `claude` has them, so the user's own Chrome
+    // default never decides for a Task. This turns a capability on or off;
+    // it doesn't narrow where Claude Code reads its settings (ADR 0001,
+    // ADR 0022). A `claude` without them has no Claude in Chrome to turn
+    // on, and `CheckGrants` reports Browser control unavailable.
+    if knows_chrome {
+        arguments.push(
+            if settings.chrome {
+                "--chrome"
+            } else {
+                "--no-chrome"
+            }
+            .into(),
+        );
     }
     arguments
 }
@@ -114,6 +140,8 @@ mod tests {
             permission_mode: Some(PermissionMode::AcceptEdits),
             model: Some("opus".to_owned()),
             wrapper: None,
+            chrome: true,
+            mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
         }
     }
 
@@ -132,6 +160,7 @@ mod tests {
                 settings: Some("--setting-sources".to_owned()),
                 model: Some("--safe-mode".to_owned()),
                 additional_directories: vec!["--strict-mcp-config".into()],
+                mcp_configs: vec!["--strict-mcp-config".to_owned()],
                 ..SpawnSettings::new("/home/user")
             },
         ];
@@ -140,7 +169,7 @@ mod tests {
                 SessionStart::New(session()),
                 SessionStart::Resume(session()),
             ] {
-                let built = arguments(settings, start);
+                let built = arguments(settings, start, true);
                 for argument in strings(&built) {
                     for narrowing in NARROWING_FLAGS {
                         assert!(
@@ -159,6 +188,7 @@ mod tests {
         let built = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::New(session()),
+            true,
         );
 
         assert_eq!(
@@ -177,6 +207,7 @@ mod tests {
                 "--permission-prompt-tool",
                 "stdio",
                 "--session-id=00000000-0000-0000-0000-000000000001",
+                "--no-chrome",
             ]
         );
     }
@@ -186,6 +217,7 @@ mod tests {
         let built = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::Resume(session()),
+            true,
         );
         let built = strings(&built);
 
@@ -195,7 +227,7 @@ mod tests {
 
     #[test]
     fn optional_settings_become_flags_with_attached_values() {
-        let built = arguments(&everything_set(), SessionStart::New(session()));
+        let built = arguments(&everything_set(), SessionStart::New(session()), true);
 
         assert_eq!(
             strings(&built)[13..],
@@ -206,7 +238,75 @@ mod tests {
                 r#"--settings={"permissions":{"deny":["Bash"]}}"#,
                 "--add-dir=/home/user/a",
                 "--add-dir=/home/user/b",
+                r#"--mcp-config={"mcpServers":{}}"#,
+                "--chrome",
             ]
         );
+    }
+
+    #[test]
+    fn every_mcp_config_is_its_own_flag_and_the_users_servers_stay() {
+        let built = arguments(
+            &SpawnSettings {
+                mcp_configs: vec!["{\"a\":1}".to_owned(), "{\"b\":2}".to_owned()],
+                ..SpawnSettings::new("/home/user")
+            },
+            SessionStart::New(session()),
+            true,
+        );
+        let built = strings(&built);
+
+        let configs: Vec<&str> = built
+            .iter()
+            .copied()
+            .filter(|argument| argument.starts_with("--mcp-config"))
+            .collect();
+        assert_eq!(
+            configs,
+            [r#"--mcp-config={"a":1}"#, r#"--mcp-config={"b":2}"#]
+        );
+        assert!(!built.contains(&"--strict-mcp-config"), "{built:?}");
+        assert_eq!(built.last(), Some(&"--no-chrome"));
+    }
+
+    #[test]
+    fn chrome_is_on_only_with_the_grant_and_explicitly_off_without_it() {
+        let without = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::New(session()),
+            true,
+        );
+        let with = arguments(
+            &SpawnSettings {
+                chrome: true,
+                ..SpawnSettings::new("/home/user")
+            },
+            SessionStart::Resume(session()),
+            true,
+        );
+
+        assert!(strings(&without).contains(&"--no-chrome"));
+        assert!(!strings(&without).contains(&"--chrome"));
+        assert!(strings(&with).contains(&"--chrome"));
+        assert!(!strings(&with).contains(&"--no-chrome"));
+    }
+
+    #[test]
+    fn a_claude_without_chrome_gets_neither_chrome_flag() {
+        for chrome in [false, true] {
+            let built = arguments(
+                &SpawnSettings {
+                    chrome,
+                    ..SpawnSettings::new("/home/user")
+                },
+                SessionStart::New(session()),
+                false,
+            );
+            let built = strings(&built);
+            assert!(
+                !built.iter().any(|argument| argument.contains("chrome")),
+                "{built:?}"
+            );
+        }
     }
 }

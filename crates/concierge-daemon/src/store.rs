@@ -9,16 +9,35 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
+use concierge_core::MachineId;
 use concierge_store::{Event, Reader, Recorded, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::automation;
+
 type Appended = Result<Vec<Recorded>, StoreError>;
+
+/// What the store's thread is asked to do.
+enum Message {
+    /// Append `events` and set each `meta` pair, all in one transaction.
+    Append {
+        events: Vec<Event>,
+        meta: Vec<(String, String)>,
+        answer: oneshot::Sender<Appended>,
+    },
+    /// Read the value of a meta key.
+    Meta {
+        key: String,
+        answer: oneshot::Sender<Result<Option<String>, StoreError>>,
+    },
+}
 
 /// A handle on the store's thread and its reader. Cheap to clone.
 #[derive(Debug, Clone)]
 pub(crate) struct StoreHandle {
-    appends: mpsc::UnboundedSender<(Vec<Event>, oneshot::Sender<Appended>)>,
+    appends: mpsc::UnboundedSender<Message>,
     reader: Arc<Mutex<Reader>>,
+    machine: MachineId,
 }
 
 /// Why the store can't be reached.
@@ -35,8 +54,14 @@ pub(crate) enum StoreFailure {
 impl StoreHandle {
     /// Opens the database at `path` and starts the thread that writes to
     /// it. The thread ends when the last handle is dropped.
+    ///
+    /// Before it starts, the Runs a crashed or stopped daemon left without
+    /// an outcome are marked interrupted: no Task runs yet, so none of
+    /// them can still be going.
     pub(crate) fn open(path: &Path) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
-        let store = Store::open(path)?;
+        let mut store = Store::open(path)?;
+        automation::recover_runs(&mut store)?;
+        let machine = store.machine();
         let reader = store.reader()?;
         let (appends, received) = mpsc::unbounded_channel();
         let writer = thread::Builder::new()
@@ -48,20 +73,54 @@ impl StoreHandle {
         let handle = Self {
             appends,
             reader: Arc::new(Mutex::new(reader)),
+            machine,
         };
         Ok((handle, writer))
     }
 
+    /// This Machine's id.
+    pub(crate) const fn machine(&self) -> MachineId {
+        self.machine
+    }
+
     /// Appends `events`, in order, all or none.
     pub(crate) async fn append(&self, events: Vec<Event>) -> Result<Vec<Recorded>, StoreFailure> {
-        if events.is_empty() {
+        self.append_with_meta(events, Vec::new()).await
+    }
+
+    /// Appends `events` and sets each `(key, value)` of `meta`, all or none.
+    /// Meta is machine-local state that has to stay in step with the log,
+    /// such as the schedule slot an Automation last fired.
+    pub(crate) async fn append_with_meta(
+        &self,
+        events: Vec<Event>,
+        meta: Vec<(String, String)>,
+    ) -> Result<Vec<Recorded>, StoreFailure> {
+        if events.is_empty() && meta.is_empty() {
             return Ok(Vec::new());
         }
         let (answer, appended) = oneshot::channel();
         self.appends
-            .send((events, answer))
+            .send(Message::Append {
+                events,
+                meta,
+                answer,
+            })
             .map_err(|_| StoreFailure::Stopped)?;
         Ok(appended.await.map_err(|_| StoreFailure::Stopped)??)
+    }
+
+    /// The value last set for the meta key `key`, in order with the
+    /// appends before it.
+    pub(crate) async fn meta(&self, key: &str) -> Result<Option<String>, StoreFailure> {
+        let (answer, value) = oneshot::channel();
+        self.appends
+            .send(Message::Meta {
+                key: key.to_owned(),
+                answer,
+            })
+            .map_err(|_| StoreFailure::Stopped)?;
+        Ok(value.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
     /// Runs `read` on the reader, off the async threads.
@@ -81,16 +140,29 @@ impl StoreHandle {
     }
 }
 
-fn write(
-    mut store: Store,
-    mut appends: mpsc::UnboundedReceiver<(Vec<Event>, oneshot::Sender<Appended>)>,
-) {
-    while let Some((events, answer)) = appends.blocking_recv() {
-        let appended = store.append_all(events);
-        if let Err(error) = &appended {
-            tracing::error!(%error, "couldn't write to the history store");
+fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>) {
+    while let Some(message) = messages.blocking_recv() {
+        match message {
+            Message::Append {
+                events,
+                meta,
+                answer,
+            } => {
+                let pairs: Vec<(&str, &str)> = meta
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .collect();
+                let appended = store.append_with_meta(events, &pairs);
+                if let Err(error) = &appended {
+                    tracing::error!(%error, "couldn't write to the history store");
+                }
+                // The caller may have gone; the events are written either way.
+                let _gone = answer.send(appended);
+            }
+            Message::Meta { key, answer } => {
+                // The caller may have gone.
+                let _gone = answer.send(store.meta(&key));
+            }
         }
-        // The caller may have gone; the events are written either way.
-        let _gone = answer.send(appended);
     }
 }

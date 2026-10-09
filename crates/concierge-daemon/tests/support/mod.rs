@@ -6,25 +6,27 @@
     clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
-#![allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
 
 use std::fmt::Write as _;
 use std::fs;
+use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use chrono::{DateTime, TimeDelta, Utc};
 use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
-use concierge_daemon::{Config, Daemon, Notice, Notifier};
+use concierge_daemon::{
+    Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
+    PowerSource, Triggers, WarmSpareSetup,
+};
 use concierge_sandbox::Sandbox;
 use serde_json::Value;
 use tempfile::TempDir;
+use tokio::sync::broadcast;
 use tokio::time::timeout;
 
 const FAKE_CLAUDE: &str = concat!(
@@ -69,6 +71,39 @@ impl Notifier for Recorder {
     }
 }
 
+/// When every harness's clock starts: 30 seconds into a minute, so a
+/// schedule of every minute is due 30 seconds later.
+pub(crate) const START: &str = "2026-01-05T08:00:30Z";
+
+/// How often a harness's trigger engine checks its schedules.
+pub(crate) const TICK: Duration = Duration::from_millis(50);
+
+/// A wall clock that moves only when a test moves it.
+#[derive(Debug)]
+pub(crate) struct ManualClock {
+    now: Mutex<DateTime<Utc>>,
+}
+
+impl ManualClock {
+    fn new() -> Self {
+        Self {
+            now: Mutex::new(DateTime::parse_from_rfc3339(START).unwrap().to_utc()),
+        }
+    }
+
+    /// Moves the clock by `delta`, back when it is negative.
+    pub(crate) fn advance(&self, delta: TimeDelta) {
+        let mut now = self.now.lock().unwrap();
+        *now += delta;
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+}
+
 /// How the fake `claude` behaves.
 #[derive(Debug, Default)]
 pub(crate) struct Fake<'a> {
@@ -81,6 +116,14 @@ pub(crate) struct Fake<'a> {
     /// down its arguments and runs `claude` without a sandbox. Without it
     /// they have no sandbox and fail to start.
     pub(crate) sandbox: bool,
+    /// The webhook server listens, on a free port.
+    pub(crate) webhook: bool,
+    /// How often the trigger engine checks schedules, when not [`TICK`].
+    pub(crate) tick: Option<Duration>,
+    /// What Computer use runs with, when not the platform's.
+    pub(crate) computer_use: Option<ComputerUseSetup>,
+    /// The daemon keeps a warm spare as this says, when not off.
+    pub(crate) warm_spare: Option<WarmSpareSetup>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -98,7 +141,18 @@ exec "$@"
 pub(crate) struct Harness {
     pub(crate) directory: TempDir,
     pub(crate) notices: Arc<Recorder>,
+    /// The trigger engine's wall clock.
+    pub(crate) clock: Arc<ManualClock>,
+    /// The login the daemon thinks it runs in; change it before
+    /// [`Harness::restart`] for a new login.
+    pub(crate) login: String,
+    /// Sends the trigger engine suspend and wake.
+    pub(crate) power: broadcast::Sender<PowerEvent>,
     sandbox: bool,
+    webhook: bool,
+    tick: Duration,
+    computer_use: Option<ComputerUseSetup>,
+    warm_spare: Option<WarmSpareSetup>,
     daemon: Option<Daemon>,
 }
 
@@ -141,8 +195,9 @@ impl Harness {
         // probe for the version isn't one.
         writeln!(
             wrapper,
-            "case \"$*\" in *--session-id=*|*--resume=*) echo $$ >> '{}' ;; esac",
-            path("starts")
+            "case \"$*\" in *--session-id=*|*--resume=*) echo $$ >> '{}'; echo \"$*\" >> '{}' ;; esac",
+            path("starts"),
+            path("invocations")
         )
         .unwrap();
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
@@ -157,7 +212,14 @@ impl Harness {
         let mut harness = Self {
             directory,
             notices: Arc::default(),
+            clock: Arc::new(ManualClock::new()),
+            login: "boot-1/1".to_owned(),
+            power: broadcast::channel(8).0,
             sandbox: fake.sandbox,
+            webhook: fake.webhook,
+            tick: fake.tick.unwrap_or(TICK),
+            computer_use: fake.computer_use.clone(),
+            warm_spare: fake.warm_spare,
             daemon: None,
         };
         harness.restart();
@@ -173,7 +235,27 @@ impl Harness {
             self.directory.path().join("home"),
             Some(Cli::at(self.directory.path().join("claude"))),
         )
-        .with_notifier(Arc::clone(&self.notices) as Arc<dyn Notifier>);
+        .with_notifier(Arc::clone(&self.notices) as Arc<dyn Notifier>)
+        .with_triggers(Triggers {
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            login: LoginSource::Fixed(self.login.clone()),
+            power: PowerSource::Events(self.power.clone()),
+            webhook: self.webhook,
+            tick: self.tick,
+        });
+        let config = if self.webhook {
+            config.with_webhook_port(0)
+        } else {
+            config
+        };
+        let config = match &self.computer_use {
+            Some(setup) => config.with_computer_use(setup.clone()),
+            None => config,
+        };
+        let config = match self.warm_spare {
+            Some(setup) => config.with_warm_spare(setup),
+            None => config,
+        };
         let config = if self.sandbox {
             let bwrap = self.directory.path().join("bwrap");
             config
@@ -191,6 +273,24 @@ impl Harness {
         timeout(PATIENCE, daemon.shutdown())
             .await
             .expect("the daemon to stop in time");
+    }
+
+    /// The running daemon.
+    pub(crate) fn daemon(&self) -> &Daemon {
+        self.daemon.as_ref().expect("a running daemon")
+    }
+
+    /// Where the webhook server listens.
+    pub(crate) fn webhook_address(&self) -> SocketAddr {
+        self.daemon
+            .as_ref()
+            .and_then(Daemon::webhook_address)
+            .expect("a daemon with a webhook server")
+    }
+
+    /// Tells the trigger engine the machine woke.
+    pub(crate) fn wake(&self) {
+        self.power.send(PowerEvent::Woke).unwrap();
     }
 
     pub(crate) fn socket(&self) -> PathBuf {
@@ -225,6 +325,27 @@ impl Harness {
             .lines()
             .map(|line| line.parse().unwrap())
             .collect()
+    }
+
+    /// The command line of every `claude` that has started, in order.
+    pub(crate) fn invocations(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("invocations"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The name of every directory in the daemon's Scratch directory.
+    pub(crate) fn scratches(&self) -> Vec<String> {
+        fs::read_dir(self.data().join("scratch")).map_or_else(
+            |_| Vec::new(),
+            |entries| {
+                entries
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            },
+        )
     }
 
     /// The arguments the stand-in for bubblewrap last got, or `None` if it

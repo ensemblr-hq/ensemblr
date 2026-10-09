@@ -1,0 +1,27 @@
+#!/bin/sh
+# The AppImage's entry point (ADR 0024). The AppImage runtime mounts the
+# image and sets APPDIR to it.
+#
+#   Concierge.AppImage [flags]        the app, concierge-linux
+#   Concierge.AppImage daemon [flags] the daemon, as its systemd unit runs it
+#   Concierge.AppImage cli [args]     the terminal client, concierge
+#
+# The daemon finds concierge-sandbox-init and concierge-computer-use-mcp next
+# to itself in usr/bin. Libraries come from each binary's RUNPATH, which
+# linuxdeploy set. Nothing here sets LD_LIBRARY_PATH: the daemon hands its
+# environment down to claude and everything claude starts.
+set -e
+dir=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+case "${1-}" in
+daemon)
+    shift
+    exec "$dir/usr/bin/concierge-daemon" "$@"
+    ;;
+cli)
+    shift
+    exec "$dir/usr/bin/concierge" "$@"
+    ;;
+*)
+    exec "$dir/usr/bin/concierge-linux" "$@"
+    ;;
+esac

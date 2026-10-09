@@ -2,18 +2,21 @@
 
 use std::fs;
 use std::io::{self, ErrorKind};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use concierge_claude::CliBackend;
+use concierge_claude::{Cli, CliBackend};
 use concierge_store::StoreError;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
+use crate::automation::{self, WebhookListener};
+use crate::computer_use::{self, Broker};
 use crate::config::Config;
 use crate::connection::{self, ConnectionId};
 use crate::layout::Layout;
@@ -56,9 +59,16 @@ pub enum StartError {
 #[derive(Debug)]
 pub struct Daemon {
     socket: PathBuf,
+    /// Where `concierge-computer-use-mcp` reaches the daemon.
+    computer_use_socket: PathBuf,
+    /// Serves the Computer use socket.
+    computer_use: JoinHandle<()>,
     registry: Arc<Registry>,
     shutdown: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
+    /// The trigger engine, which starts Runs when Triggers fire.
+    triggers: JoinHandle<()>,
+    webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
 }
 
@@ -80,7 +90,8 @@ impl Daemon {
             path: config.data.clone(),
             source,
         })?;
-        let layout = Layout::new(data, config.home);
+        let layout = Layout::new(data, config.home)
+            .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory));
         let database = layout.database();
         let (store, store_thread) =
             StoreHandle::open(&database).map_err(|source| StartError::Store {
@@ -93,27 +104,58 @@ impl Daemon {
             .parent()
             .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned);
         sweep_sandbox_sessions(&socket_directory);
+        let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
+        let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
+        let broker = Arc::new(Broker::new(
+            config.computer_use,
+            computer_use_socket.clone(),
+        ));
         let sandboxing = Sandboxing {
             sandbox: config.sandbox,
             settings: config.sandbox_settings,
             socket_directory,
         };
+        let webhook = if config.triggers.webhook {
+            WebhookListener::bind(config.webhook_port)
+        } else {
+            WebhookListener::Off
+        };
+        let webhook_address = webhook.address();
         let shared = Shared::new(
             store,
             config.cli.map(CliBackend::new),
             layout,
             config.notifier,
             sandboxing,
-        );
-        let registry = Arc::new(Registry::new(shared));
+            // The port actually bound, when 0 asked for any.
+            webhook_address.map_or(config.webhook_port, |address| address.port()),
+            Arc::clone(&config.triggers.clock),
+        )
+        .with_computer_use(broker);
+        let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         let (shutdown, stopping) = watch::channel(false);
+        let triggers = automation::spawn_engine(
+            Arc::clone(&registry),
+            config.triggers,
+            webhook,
+            stopping.clone(),
+        );
+        let computer_use = tokio::spawn(computer_use::listener::accept(
+            computer_use_listener,
+            Arc::clone(&registry),
+            stopping.clone(),
+        ));
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
             socket: config.socket,
+            computer_use_socket,
+            computer_use,
             registry,
             shutdown,
             acceptor,
+            triggers,
+            webhook: webhook_address,
             store: store_thread,
         })
     }
@@ -124,15 +166,41 @@ impl Daemon {
         &self.socket
     }
 
-    /// Stops serving clients, stops every Task's `claude`, finishes writing
-    /// history and removes the socket.
+    /// Where the webhook server listens, or `None` when it doesn't.
+    #[must_use]
+    pub const fn webhook_address(&self) -> Option<SocketAddr> {
+        self.webhook
+    }
+
+    /// Completes when a client has asked the daemon to restart and the Tasks
+    /// allow it: at once for a restart now, otherwise once none is working or
+    /// waiting for an answer and no message or Run is coming in. From then
+    /// on the daemon starts no turn and no Run. The caller then calls [`Daemon::shutdown`] and
+    /// exits with [`crate::RESTART_EXIT_STATUS`].
+    pub async fn restart_due(&self) {
+        let shared = &self.registry.shared;
+        shared
+            .restart
+            .due(&shared.admissions, || shared.busy_tasks())
+            .await;
+    }
+
+    /// Stops serving clients and firing Triggers, stops every Task's
+    /// `claude`, finishes writing history and removes the socket.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
         self.registry.begin_stop();
-        // Nobody receiving means the acceptor already ended.
+        // Nobody receiving means the acceptor and the engine already ended.
         let _ended = self.shutdown.send(true);
         if let Err(error) = self.acceptor.await {
             tracing::warn!(%error, "the connection acceptor failed");
+        }
+        if let Err(error) = self.computer_use.await {
+            tracing::warn!(%error, "the Computer use acceptor failed");
+        }
+        // Before the Tasks stop, so no Run starts after them.
+        if let Err(error) = self.triggers.await {
+            tracing::warn!(%error, "the trigger engine failed");
         }
         self.registry.stop().await;
         // The actors and connections held the last handles on the store, so
@@ -149,10 +217,14 @@ impl Daemon {
             Ok(_) => tracing::error!("the history store's thread failed"),
             Err(_) => tracing::error!("the history store didn't finish in time"),
         }
-        match fs::remove_file(&self.socket) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => tracing::warn!(%error, "couldn't remove the socket"),
+        for socket in [&self.socket, &self.computer_use_socket] {
+            match fs::remove_file(socket) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(%error, socket = %socket.display(), "couldn't remove a socket");
+                }
+            }
         }
     }
 }

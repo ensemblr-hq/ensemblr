@@ -7,6 +7,10 @@
 //! tests run the real one.
 #![cfg(target_os = "linux")]
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
 mod support;
 
 use std::fs;
@@ -98,7 +102,8 @@ async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation
     assert!(history.iter().any(|entry| matches!(
         entry.kind,
         EntryKind::AccessChanged {
-            access: AccessLevel::HomeAccess
+            access: AccessLevel::HomeAccess,
+            ..
         }
     )));
 }

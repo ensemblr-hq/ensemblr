@@ -3,10 +3,14 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use concierge_claude::Cli;
+use concierge_computer_use::{Backend, KillSwitch};
 use concierge_sandbox::{Sandbox, Unavailable};
+use tokio::sync::broadcast;
 
+use crate::automation::{Clock, PowerEvent, SystemClock};
 use crate::notify::{Notifier, SilentNotifier};
 
 /// Where the daemon keeps its socket, history, Project directories and
@@ -36,6 +40,171 @@ pub struct Config {
     /// The user's sandbox settings, `sandbox.json`, read each time a
     /// sandbox is prepared. `None` means the defaults.
     pub sandbox_settings: Option<PathBuf>,
+    /// The localhost port of the webhook server, which the URL of every
+    /// Automation with a webhook Trigger points at. 0 picks a free port,
+    /// which [`Daemon::webhook_address`](crate::Daemon::webhook_address)
+    /// then tells.
+    pub webhook_port: u16,
+    /// Where the trigger engine reads the time, the login and power events
+    /// from.
+    pub triggers: Triggers,
+    /// What Computer use runs with.
+    pub computer_use: ComputerUseSetup,
+    /// Whether the daemon keeps a `claude` started for the next Chat.
+    pub warm_spare: WarmSpareSetup,
+}
+
+/// How long a warm spare lives before it is replaced, so an idle `claude`
+/// isn't kept for days. Each replacement starts the user's MCP servers and
+/// runs their `SessionStart` hooks again, so it isn't short (ADR 0023).
+const DEFAULT_SPARE_MAX_AGE: Duration = Duration::from_hours(4);
+
+/// How often the daemon checks that the warm spare still runs.
+const DEFAULT_SPARE_CHECK: Duration = Duration::from_secs(10);
+
+/// How long a Chat that took the warm spare keeps its `claude` without a
+/// first message, so a Chat opened and abandoned doesn't hold a process.
+const DEFAULT_SPARE_UNUSED: Duration = Duration::from_mins(5);
+
+/// Whether the daemon keeps one `claude` started ahead of the next Chat
+/// (ADR 0023). [`WarmSpareSetup::default`] is off, so a daemon that
+/// nothing asked to keep one starts a `claude` only when a Task needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WarmSpareSetup {
+    /// Whether a spare is kept.
+    pub enabled: bool,
+    /// How long it lives before a fresh one replaces it, by the wall clock
+    /// or the monotonic one, whichever says longer. A spare the machine
+    /// slept through is replaced at once.
+    pub max_age: Duration,
+    /// How often it is checked: still running, same `claude`, not too old.
+    pub check_every: Duration,
+    /// How long a Chat that took the spare keeps it while it has had no
+    /// message. Its `claude` then stops; the first message starts another.
+    pub unused_after: Duration,
+}
+
+impl WarmSpareSetup {
+    /// Keeps a spare, with the usual lifetime and check.
+    #[must_use]
+    pub const fn on() -> Self {
+        Self {
+            enabled: true,
+            max_age: DEFAULT_SPARE_MAX_AGE,
+            check_every: DEFAULT_SPARE_CHECK,
+            unused_after: DEFAULT_SPARE_UNUSED,
+        }
+    }
+
+    /// Keeps none.
+    #[must_use]
+    pub const fn off() -> Self {
+        Self {
+            enabled: false,
+            ..Self::on()
+        }
+    }
+}
+
+impl Default for WarmSpareSetup {
+    fn default() -> Self {
+        Self::off()
+    }
+}
+
+/// How long the user has to answer a Computer use consent prompt before
+/// the turn goes without it.
+const DEFAULT_CONSENT_PATIENCE: Duration = Duration::from_secs(300);
+
+/// How long a UI has to show the Computer use overlay before Computer use
+/// refuses to start (ADR 0022).
+const DEFAULT_OVERLAY_PATIENCE: Duration = Duration::from_secs(3);
+
+/// What Computer use runs with (ADR 0022). [`ComputerUseSetup::default`]
+/// is this platform's backend and kill switch, without the MCP server.
+#[derive(Debug, Clone)]
+pub struct ComputerUseSetup {
+    /// Captures the screen and injects input.
+    pub backend: Arc<dyn Backend>,
+    /// Ends a session whatever Claude does.
+    pub kill_switch: Arc<dyn KillSwitch>,
+    /// `concierge-computer-use-mcp`, which `claude` starts. `None` when it
+    /// isn't installed: a Task with the Grant then gets a notice instead.
+    pub mcp: Option<PathBuf>,
+    /// How long a consent prompt waits for an answer. Running out denies.
+    pub consent_patience: Duration,
+    /// How long the daemon waits for a UI to show the overlay. Running out
+    /// fails closed.
+    pub overlay_patience: Duration,
+}
+
+impl Default for ComputerUseSetup {
+    fn default() -> Self {
+        Self {
+            backend: concierge_computer_use::platform_backend(),
+            kill_switch: concierge_computer_use::platform_kill_switch(),
+            mcp: None,
+            consent_patience: DEFAULT_CONSENT_PATIENCE,
+            overlay_patience: DEFAULT_OVERLAY_PATIENCE,
+        }
+    }
+}
+
+/// The port the webhook server listens on unless told otherwise.
+const DEFAULT_WEBHOOK_PORT: u16 = 47831;
+
+/// How often the trigger engine checks schedules unless told otherwise.
+const DEFAULT_TICK: Duration = Duration::from_secs(30);
+
+/// What the trigger engine reads the world from. [`Triggers::default`] is
+/// the real machine; tests swap parts out.
+#[derive(Debug, Clone)]
+pub struct Triggers {
+    /// The wall clock schedules are checked against.
+    pub clock: Arc<dyn Clock>,
+    /// Which login this daemon runs in.
+    pub login: LoginSource,
+    /// Where suspend and wake come from.
+    pub power: PowerSource,
+    /// Whether the webhook server listens, on 127.0.0.1 and
+    /// [`Config::webhook_port`].
+    pub webhook: bool,
+    /// How often schedules are checked against the clock. It is also how
+    /// late a schedule can notice a wake the engine wasn't told about.
+    pub tick: Duration,
+}
+
+impl Default for Triggers {
+    fn default() -> Self {
+        Self {
+            clock: Arc::new(SystemClock),
+            login: LoginSource::Detect,
+            power: PowerSource::Detect,
+            webhook: true,
+            tick: DEFAULT_TICK,
+        }
+    }
+}
+
+/// Which login this daemon runs in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginSource {
+    /// Ask the system: the boot id and logind's user session.
+    Detect,
+    /// This token. A daemon started with a token other than the last one
+    /// counts as a new login.
+    Fixed(String),
+}
+
+/// Where suspend and wake come from.
+#[derive(Debug, Clone)]
+pub enum PowerSource {
+    /// logind's `PrepareForSleep` on the system bus.
+    Detect,
+    /// Whatever is sent on this channel.
+    Events(broadcast::Sender<PowerEvent>),
+    /// Nowhere: the machine never seems to wake.
+    Ignored,
 }
 
 impl Config {
@@ -59,7 +228,35 @@ impl Config {
                 fix: "Tasks at Full access still run.".to_owned(),
             }),
             sandbox_settings: None,
+            webhook_port: DEFAULT_WEBHOOK_PORT,
+            triggers: Triggers::default(),
+            computer_use: ComputerUseSetup::default(),
+            warm_spare: WarmSpareSetup::default(),
         }
+    }
+
+    /// This configuration keeping a warm spare as `setup` says.
+    #[must_use]
+    pub fn with_warm_spare(self, setup: WarmSpareSetup) -> Self {
+        Self {
+            warm_spare: setup,
+            ..self
+        }
+    }
+
+    /// This configuration with Computer use running as `setup` says.
+    #[must_use]
+    pub fn with_computer_use(self, setup: ComputerUseSetup) -> Self {
+        Self {
+            computer_use: setup,
+            ..self
+        }
+    }
+
+    /// This configuration with the trigger engine reading `triggers`.
+    #[must_use]
+    pub fn with_triggers(self, triggers: Triggers) -> Self {
+        Self { triggers, ..self }
     }
 
     /// This configuration with `notifier` raising its notifications.
@@ -72,6 +269,15 @@ impl Config {
     #[must_use]
     pub fn with_sandbox(self, sandbox: Result<Sandbox, Unavailable>) -> Self {
         Self { sandbox, ..self }
+    }
+
+    /// This configuration with the webhook server on `port`.
+    #[must_use]
+    pub fn with_webhook_port(self, port: u16) -> Self {
+        Self {
+            webhook_port: port,
+            ..self
+        }
     }
 
     /// This configuration reading the user's sandbox settings from `path`.
@@ -93,6 +299,10 @@ impl fmt::Debug for Config {
             .field("cli", &self.cli)
             .field("sandbox", &self.sandbox)
             .field("sandbox_settings", &self.sandbox_settings)
+            .field("webhook_port", &self.webhook_port)
+            .field("triggers", &self.triggers)
+            .field("computer_use", &self.computer_use)
+            .field("warm_spare", &self.warm_spare)
             .finish_non_exhaustive()
     }
 }

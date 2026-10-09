@@ -9,17 +9,21 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of this module"
+)]
 mod common;
 
 use common::{Rng, TestClock, folder, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Grant, MachineId,
-    Output, OutputChange, Project, Run, RunCause, RunId, Task, TaskDefinition, Trigger,
-    TriggerKind,
+    Output, OutputChange, Project, Run, RunCause, RunId, RunOutcome, Task, TaskDefinition, Trigger,
+    TriggerKind, WebhookSecret,
 };
 use concierge_store::{
-    Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, SearchHit, Store, TaskActivity,
-    TaskEvent, TaskSummary,
+    Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, RunSummary, SearchHit, Store,
+    TaskActivity, TaskEvent, TaskSummary,
 };
 use uuid::Uuid;
 
@@ -187,22 +191,27 @@ fn activity(rng: &mut Rng) -> TaskActivity {
 
 fn automation_event(rng: &mut Rng) -> AutomationEvent {
     let n = id(rng);
-    match rng.below(3) {
+    match rng.below(4) {
         0 => {
             let definition =
                 TaskDefinition::new(text(rng), access(rng), approval_mode(rng)).unwrap();
+            let trigger = if rng.chance() {
+                Trigger::TerminalCommand
+            } else {
+                Trigger::LocalWebhook(WebhookSecret::new(format!("{:0>32}", id(rng))).unwrap())
+            };
             AutomationEvent::Saved(Automation::new(
                 automation_id(n),
                 name(label(rng)),
                 definition,
-                Trigger::TerminalCommand,
+                trigger,
                 MachineId::from_uuid(Uuid::from_u128(0x500)),
             ))
         }
         1 => AutomationEvent::Deleted {
             automation: automation_id(n),
         },
-        _ => {
+        2 => {
             let cause = if rng.chance() {
                 RunCause::RunNow
             } else {
@@ -215,6 +224,14 @@ fn automation_event(rng: &mut Rng) -> AutomationEvent {
                 cause,
             ))
         }
+        _ => AutomationEvent::RunEnded {
+            run: RunId::from_uuid(Uuid::from_u128(0x400 + n)),
+            outcome: *rng.pick(&[
+                RunOutcome::Completed,
+                RunOutcome::Failed,
+                RunOutcome::Interrupted,
+            ]),
+        },
     }
 }
 
@@ -234,6 +251,7 @@ struct Snapshot {
     tasks: Vec<TaskSummary>,
     automations: Vec<Automation>,
     runs: Vec<Vec<Run>>,
+    run_histories: Vec<Vec<RunSummary>>,
     outputs: Vec<Vec<Output>>,
     histories: Vec<Vec<Recorded>>,
     searches: Vec<Vec<SearchHit>>,
@@ -261,6 +279,10 @@ fn snapshot(reader: &Reader) -> Snapshot {
         runs: ids
             .clone()
             .map(|n| reader.runs(automation_id(n)).unwrap())
+            .collect(),
+        run_histories: ids
+            .clone()
+            .map(|n| reader.run_history(automation_id(n), 500).unwrap())
             .collect(),
         outputs: ids
             .clone()
@@ -335,6 +357,12 @@ fn the_generated_logs_reach_every_projection() {
     assert_ne!(seen.projects, Vec::new());
     assert!(seen.tasks.iter().any(|summary| summary.title.is_some()));
     assert!(seen.runs.iter().any(|runs| !runs.is_empty()));
+    assert!(
+        seen.run_histories
+            .iter()
+            .flatten()
+            .any(|summary| summary.outcome.is_some())
+    );
     assert!(seen.outputs.iter().any(|outputs| !outputs.is_empty()));
     assert!(seen.histories.iter().any(|history| history.len() > 7));
     assert!(seen.searches.iter().any(|hits| !hits.is_empty()));

@@ -4,10 +4,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId};
 use concierge_protocol::{
-    ClaudeStatus, Entry, EntryId, HistoryCursor, HistoryPage, OutputInfo, PermissionAnswer,
-    ProjectInfo, Request, Response, SearchHit, TaskInfo, TaskState, default_socket_path,
+    AutomationInfo, AutomationSpec, ClaudeStatus, Entry, EntryId, GrantStatus, HistoryCursor,
+    HistoryPage, OutputInfo, PermissionAnswer, ProjectInfo, Request, Response, RunInfo, SearchHit,
+    TaskInfo, TaskState, default_socket_path,
 };
 
 use crate::connection::Connection;
@@ -55,16 +56,73 @@ impl Client {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, ClientError> {
+        self.create_task_holding(access, approval_mode, project, folders, Vec::new())
+            .await
+    }
+
+    /// Starts a new Task like [`Client::create_task_at`], with `grants`
+    /// switched on from the start.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_task_at`], and a Grant that `access`
+    /// doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess).
+    pub async fn create_task_holding(
+        &self,
+        access: AccessLevel,
+        approval_mode: ApprovalMode,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+        grants: Vec<Grant>,
+    ) -> Result<TaskInfo, ClientError> {
         match self
             .request(Request::CreateTask {
                 access,
                 approval_mode,
                 project,
                 folders,
+                grants,
             })
             .await?
         {
             Response::Task { task } => Ok(task),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Switches `grant` on or off for `task`. Its `claude` stops, and the
+    /// next message starts it again with the new Grants, resuming the same
+    /// Claude Code session.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses. A
+    /// Grant the Task's Access level doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess).
+    pub async fn set_grant(
+        &self,
+        task: TaskId,
+        grant: Grant,
+        enabled: bool,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetGrant {
+            task,
+            grant,
+            enabled,
+        })
+        .await
+    }
+
+    /// Whether each Grant can work on this machine.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses. A
+    /// Grant that can't work here is an `Ok` answer.
+    pub async fn check_grants(&self) -> Result<Vec<GrantStatus>, ClientError> {
+        match self.request(Request::CheckGrants).await? {
+            Response::Grants { statuses } => Ok(statuses),
             _ => Err(ClientError::Unexpected),
         }
     }
@@ -525,7 +583,7 @@ impl Client {
     }
 
     /// The open connection, or a new one if it dropped.
-    async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
+    pub(crate) async fn connection(&self) -> Result<Arc<Connection>, ClientError> {
         let mut slot = self.inner.connection.lock().await;
         if let Some(connection) = slot.as_ref()
             && !connection.is_closed()
@@ -548,9 +606,68 @@ impl Client {
         }
     }
 
-    async fn done(&self, request: Request) -> Result<(), ClientError> {
+    pub(crate) async fn done(&self, request: Request) -> Result<(), ClientError> {
         match self.request(request).await? {
             Response::Done => Ok(()),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}
+
+// The daemon itself: which build it is, and restarting it.
+impl Client {
+    /// The version of the daemon this client talks to (`0.1.0`), as it said
+    /// in its welcome. The protocol matching doesn't make the daemon the
+    /// same build as this client's program: a UI updated under a running
+    /// daemon compares the two to tell the user to restart it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached.
+    pub async fn daemon_version(&self) -> Result<String, ClientError> {
+        Ok(self.connection().await?.daemon_version().to_owned())
+    }
+
+    /// Asks the daemon to restart so an upgraded binary replaces it. Without
+    /// `now` it waits until no Task is working or waiting for an answer;
+    /// with `now` it stops at once, interrupting the turns in progress,
+    /// which resume on the next message. Returns how many Tasks the daemon
+    /// waits for, zero when it stops at once.
+    ///
+    /// A systemd user unit or a launchd agent starts it again; nothing
+    /// brings back a daemon that nobody supervises.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn restart_daemon(&self, now: bool) -> Result<u32, ClientError> {
+        match self.request(Request::RestartWhenIdle { now }).await? {
+            Response::Restarting { waiting } => Ok(waiting),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Withdraws a restart that still waits for Tasks to finish.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn cancel_daemon_restart(&self) -> Result<(), ClientError> {
+        self.done(Request::CancelRestart).await
+    }
+
+    /// The restart that was asked for and hasn't happened yet, by any
+    /// client: `Some` with how many Tasks it waits for now (zero when it is
+    /// about to happen), or `None` when none is pending. A client that
+    /// connects while a restart waits shows it with this.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn daemon_restart_status(&self) -> Result<Option<u32>, ClientError> {
+        match self.request(Request::RestartStatus).await? {
+            Response::Restarting { waiting } => Ok(Some(waiting)),
+            Response::Done => Ok(None),
             _ => Err(ClientError::Unexpected),
         }
     }
@@ -590,6 +707,140 @@ impl Client {
     pub async fn check_claude(&self) -> Result<ClaudeStatus, ClientError> {
         match self.request(Request::CheckClaude).await? {
             Response::Claude { status } => Ok(status),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+}
+
+// Automations and their Runs.
+impl Client {
+    /// Every Automation, by name.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_automations(&self) -> Result<Vec<AutomationInfo>, ClientError> {
+        match self.request(Request::ListAutomations).await? {
+            Response::Automations { automations } => Ok(automations),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Makes an Automation. Its Home machine is the daemon's Machine, and a
+    /// webhook Trigger gets a secret the daemon makes up.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the name is blank, the schedule isn't a cron
+    /// expression, a Folder isn't a directory, or a Grant needs a higher
+    /// Access level.
+    pub async fn create_automation(
+        &self,
+        spec: AutomationSpec,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::CreateAutomation { spec }).await
+    }
+
+    /// Replaces what the user edits in `automation`. A webhook keeps its
+    /// secret unless the Trigger changed kind.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::create_automation`], and when there's no such
+    /// Automation.
+    pub async fn update_automation(
+        &self,
+        automation: AutomationId,
+        spec: AutomationSpec,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::UpdateAutomation { automation, spec })
+            .await
+    }
+
+    /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation.
+    pub async fn delete_automation(&self, automation: AutomationId) -> Result<(), ClientError> {
+        self.done(Request::DeleteAutomation { automation }).await
+    }
+
+    /// Makes up a new secret for `automation`'s webhook, so the old one
+    /// stops working.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation or it has no webhook.
+    pub async fn rotate_webhook_secret(
+        &self,
+        automation: AutomationId,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::RotateWebhookSecret { automation })
+            .await
+    }
+
+    /// The latest `limit` Runs of `automation`, newest first (the daemon
+    /// caps `limit`). A deleted Automation's Runs are still there.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn automation_runs(
+        &self,
+        automation: AutomationId,
+        limit: u32,
+    ) -> Result<Vec<RunInfo>, ClientError> {
+        match self
+            .request(Request::AutomationRuns { automation, limit })
+            .await?
+        {
+            Response::Runs { runs } => Ok(runs),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// "Run now": starts a Run of `automation`, whatever its Trigger is.
+    /// The Run's Task has the prompt when this returns.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation.
+    pub async fn run_automation_now(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, ClientError> {
+        self.run(Request::RunAutomationNow { automation }).await
+    }
+
+    /// The terminal-command Trigger: starts a Run of `automation` if its
+    /// Trigger is the terminal command.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Automation starts from something else.
+    pub async fn trigger_automation(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, ClientError> {
+        self.run(Request::TriggerAutomation { automation }).await
+    }
+
+    async fn automation(&self, request: Request) -> Result<AutomationInfo, ClientError> {
+        match self.request(request).await? {
+            Response::Automation { automation } => Ok(*automation),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    async fn run(&self, request: Request) -> Result<RunInfo, ClientError> {
+        match self.request(request).await? {
+            Response::Run { run } => Ok(run),
             _ => Err(ClientError::Unexpected),
         }
     }

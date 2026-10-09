@@ -86,6 +86,11 @@ const MIGRATIONS: &[&str] = &[
         prefix = '1 2 3'
     );
     ",
+    // 2: how a Run ended. NULL until a `RunEnded` event says so.
+    "ALTER TABLE runs ADD COLUMN outcome TEXT;",
+    // 3: the Machine that recorded the Run's start, so a daemon closes only
+    // the Runs it started itself. Filled in when the projections rebuild.
+    "ALTER TABLE runs ADD COLUMN machine BLOB;",
 ];
 
 /// The schema version this build writes.

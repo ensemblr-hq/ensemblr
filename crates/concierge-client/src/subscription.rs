@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_core::TaskId;
-use concierge_protocol::{RequestId, TaskInfo, TaskState, Update};
+use concierge_protocol::{ComputerUseState, RequestId, TaskInfo, TaskState, Update};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -202,6 +202,86 @@ impl TaskListSubscription {
                     self.live = Some(live);
                     self.tasks.clone_from(&tasks);
                     return Ok(TaskListEvent::Resubscribed(tasks));
+                }
+                Err(error) if error.is_transient() => {
+                    sleep(pause).await;
+                    pause = (pause * 2).min(RETRY_MAX);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+/// What a [`ComputerUseSubscription`] reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ComputerUseEvent {
+    /// A consent question, or an overlay to show or hide: one of
+    /// [`Update::ComputerUseConsent`], [`Update::ComputerUseConsentResolved`]
+    /// and [`Update::ComputerUseOverlay`].
+    Update(Update),
+    /// The connection dropped. The daemon stopped every session and
+    /// withdrew every question meanwhile, since no host was left. The next
+    /// call to [`ComputerUseSubscription::next`] registers again.
+    Disconnected,
+    /// Registered again after a dropped connection, starting from this
+    /// state.
+    Resubscribed(ComputerUseState),
+}
+
+/// Holds this client's place as an overlay host for Computer use. Dropping
+/// it ends the registration; Computer use refuses to start while no host
+/// holds one.
+pub struct ComputerUseSubscription {
+    client: Client,
+    live: Option<Live>,
+    state: ComputerUseState,
+}
+
+impl fmt::Debug for ComputerUseSubscription {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ComputerUseSubscription")
+            .field("connected", &self.live.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ComputerUseSubscription {
+    pub(crate) const fn new(client: Client, live: Live, state: ComputerUseState) -> Self {
+        Self {
+            client,
+            live: Some(live),
+            state,
+        }
+    }
+
+    /// What was waiting and on screen when the registration last started.
+    #[must_use]
+    pub const fn state(&self) -> &ComputerUseState {
+        &self.state
+    }
+
+    /// The next consent question or overlay change, reconnecting like
+    /// [`TaskSubscription::next`]. Cancel safe.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] that waiting won't fix.
+    pub async fn next(&mut self) -> Result<ComputerUseEvent, ClientError> {
+        if let Some(live) = &mut self.live {
+            if let Some(update) = live.updates.recv().await {
+                return Ok(ComputerUseEvent::Update(update));
+            }
+            self.live = None;
+            return Ok(ComputerUseEvent::Disconnected);
+        }
+        let mut pause = RETRY_START;
+        loop {
+            match self.client.open_computer_use_subscription().await {
+                Ok((live, state)) => {
+                    self.live = Some(live);
+                    self.state = state.clone();
+                    return Ok(ComputerUseEvent::Resubscribed(state));
                 }
                 Err(error) if error.is_transient() => {
                     sleep(pause).await;

@@ -26,12 +26,13 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate. The Swift half only runs on macOS.
-check: nix-fmt-check rust-check
+check: nix-fmt-check flake-check rust-check
     {{ if os() == "macos" { "just swift-check" } else { "true" } }}
 
 # CI runs this, and nothing else, on every push.
-# The gates that compile nothing: Nix and Rust formatting, cargo-deny.
-ci: nix-fmt-check rust-fmt-check deny
+# The gates that compile nothing: Nix and Rust formatting, the flake's
+# evaluation, cargo-deny.
+ci: nix-fmt-check flake-check rust-fmt-check deny
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work. On Linux the escape tests must run a real sandbox, not skip.
@@ -64,12 +65,44 @@ fmt:
 nix-fmt-check:
     nixfmt --check {{ nix_files }}
 
+# Builds nothing: evaluates every output and checks the home-manager module.
+# Evaluate the flake: packages, dev shell, home-manager module.
+flake-check:
+    nix flake check --no-build
+
+# Release build of every Linux binary, the unit, desktop entry and icon.
+# Build the Nix package into ./result, as the flake's users get it.
+[linux]
+package:
+    nix build .#concierge -L
+
 # Build and start this platform's UI: GPUI on Linux, the SwiftUI app on macOS.
 app:
     {{ if os() == "macos" { "just mac-app" } else { "cargo run -p concierge-linux" } }}
 
+# Runs outside the dev shell, on Ubuntu 24.04 only: the release workflow runs
+# it (ADR 0024). Anywhere else, use `just appimage-docker`.
+# Build the AppImage into target/appimage/.
+[linux]
+appimage:
+    packaging/appimage/build.sh
+
+# Crates and the Rust toolchain stay in two Docker volumes between runs, and
+# what the build writes is handed back to you.
+# Build the AppImage in an ubuntu:24.04 container, as the release does.
+[linux]
+appimage-docker:
+    docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
+        --volume concierge-appimage-cargo:/root/.cargo \
+        --volume concierge-appimage-rustup:/root/.rustup \
+        --env OWNER="$(id -u):$(id -g)" ubuntu:24.04 \
+        bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
+
 # Needs a GPU, so `check` and CI never run it.
-# Render the Main window's states, light and dark, to target/ui-snapshots/.
+# Render the Main window's states (Automation list, editor and Run history
+# included), the Quick panel, the Access level and Grant menus, and Computer
+# use's consent prompt and overlay, light and dark, to target/ui-snapshots/.
 [linux]
 ui-snapshots:
     cargo nextest run -p concierge-linux --locked --run-ignored ignored-only
@@ -156,9 +189,11 @@ concierge *args:
 # Build the daemon and (re)start it as a systemd user unit.
 [linux]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox --bins
+    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
-    sed "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
+    sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
+        -e "s|^Description=.*|& (development build)|" \
+        -e "/^\[Service\]/a Environment=CONCIERGE_LOG=info,concierge_daemon=debug" \
         crates/concierge-daemon/systemd/concierge-daemon.service \
         > "{{ config_directory() }}/systemd/user/concierge-daemon.service"
     systemctl --user daemon-reload

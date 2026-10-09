@@ -16,7 +16,7 @@ use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
 
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Grant, Grants};
 
 use crate::config::Config;
 use crate::lists::{
@@ -37,6 +37,10 @@ pub const CLAUDE_HOSTS: [&str; 6] = [
     "claude.com",
     "*.claude.com",
 ];
+
+/// What Browser control reaches on top of the level's own hosts: the bridge
+/// Claude in Chrome talks to (ADR 0022).
+pub const BROWSER_CONTROL_HOSTS: [&str; 1] = ["bridge.claudeusercontent.com"];
 
 /// What Folder access may reach on top of [`CLAUDE_HOSTS`]: package
 /// registries and GitHub, so a contained shell can install packages and
@@ -138,6 +142,29 @@ impl Reach {
             protected: builder.protected,
             network: network(level, config),
         })
+    }
+
+    /// This reach for a Task that holds `grants`. Browser control adds
+    /// [`BROWSER_CONTROL_HOSTS`] to Folder access's allowlist, and only
+    /// there: Sandboxed is below its floor, the levels with open network
+    /// need nothing, and Computer use, which needs Full access, has no
+    /// sandbox to widen.
+    #[must_use]
+    pub fn with_grants(self, grants: Grants) -> Self {
+        let browser =
+            self.level == AccessLevel::FolderAccess && grants.contains(Grant::BrowserControl);
+        let network = match self.network {
+            NetworkPolicy::Allowlist(mut hosts) if browser => {
+                hosts.extend(
+                    BROWSER_CONTROL_HOSTS
+                        .iter()
+                        .filter_map(|host| host.parse().ok()),
+                );
+                NetworkPolicy::Allowlist(hosts)
+            }
+            other => other,
+        };
+        Self { network, ..self }
     }
 
     /// The Access level.
@@ -487,11 +514,12 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
 
-    use concierge_core::AccessLevel;
+    use concierge_core::{AccessLevel, Grant, Grants};
     use tempfile::TempDir;
 
-    use super::{Reach, Show};
+    use super::{BROWSER_CONTROL_HOSTS, Reach, Show};
     use crate::config::Config;
+    use crate::network::NetworkPolicy;
     use crate::places::{Places, claude_projects_entry};
 
     struct Fixture {
@@ -718,5 +746,48 @@ mod tests {
         assert!(!reach.shown().has(&scratch.join(".claude")));
         assert!(!reach.editable().get(&scratch.join(".claude/settings.json")));
         assert!(reach.editable().get(&scratch.join("out.txt")));
+    }
+
+    #[test]
+    fn browser_control_adds_the_bridge_to_a_folder_access_allowlist_and_nothing_else() {
+        let home = Fixture::new(&[]);
+        let bridge = BROWSER_CONTROL_HOSTS[0];
+        let held: Grants = [Grant::BrowserControl].into_iter().collect();
+
+        let without = home.reach(AccessLevel::FolderAccess, None);
+        let with = home
+            .reach(AccessLevel::FolderAccess, None)
+            .with_grants(held);
+        let off = home
+            .reach(AccessLevel::FolderAccess, None)
+            .with_grants(Grants::NONE);
+
+        assert!(!without.network().allows(bridge));
+        assert!(with.network().allows(bridge));
+        assert!(with.network().allows("github.com"));
+        assert!(!with.network().allows("example.com"));
+        assert_eq!(off.network(), without.network());
+    }
+
+    #[test]
+    fn a_sandboxed_reach_never_gains_the_bridge() {
+        let home = Fixture::new(&[]);
+        let held: Grants = [Grant::BrowserControl].into_iter().collect();
+
+        let without = home.reach(AccessLevel::Sandboxed, None);
+        let with = home.reach(AccessLevel::Sandboxed, None).with_grants(held);
+
+        assert!(!with.network().allows(BROWSER_CONTROL_HOSTS[0]));
+        assert_eq!(with.network(), without.network());
+    }
+
+    #[test]
+    fn a_level_with_open_network_keeps_it_when_a_grant_is_held() {
+        let home = Fixture::new(&[]);
+        let held: Grants = [Grant::BrowserControl].into_iter().collect();
+
+        let reach = home.reach(AccessLevel::HomeAccess, None).with_grants(held);
+
+        assert_eq!(reach.network(), &NetworkPolicy::Open);
     }
 }

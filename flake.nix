@@ -41,13 +41,61 @@
         pkgs:
         let
           toolchain = toolchainFor pkgs;
+          rustPlatform = pkgs.makeRustPlatform {
+            cargo = toolchain;
+            rustc = toolchain;
+          };
         in
         {
-          rust-doctor = pkgs.callPackage ./nix/rust-doctor.nix {
-            rustPlatform = pkgs.makeRustPlatform {
-              cargo = toolchain;
-              rustc = toolchain;
+          rust-doctor = pkgs.callPackage ./nix/rust-doctor.nix { inherit rustPlatform; };
+        }
+        # Concierge itself, from this revision (phase 11). The Mac app is
+        # built with Xcode, not here.
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+          let
+            concierge = pkgs.callPackage ./nix/concierge.nix { inherit rustPlatform; };
+            slice = pkgs.callPackage ./nix/slice.nix { inherit concierge; };
+            appId = "com.theswisscheese.concierge";
+          in
+          {
+            inherit concierge;
+            default = concierge;
+            concierge-daemon = slice "concierge-daemon" {
+              mainProgram = "concierge-daemon";
+              paths = [
+                "bin/concierge-daemon"
+                "bin/concierge-sandbox-init"
+                "bin/concierge-computer-use-mcp"
+                "lib/systemd/user/concierge-daemon.service"
+                "share/applications/${appId}.daemon.desktop"
+              ];
             };
+            concierge-cli = slice "concierge-cli" {
+              mainProgram = "concierge";
+              paths = [ "bin/concierge" ];
+            };
+            concierge-linux = slice "concierge-linux" {
+              mainProgram = "concierge-linux";
+              paths = [
+                "bin/concierge-linux"
+                "share/applications/${appId}.desktop"
+                "share/icons/hicolor/scalable/apps/${appId}.svg"
+              ];
+            };
+          }
+        )
+      );
+
+      # `programs.concierge`; nix/home-manager.nix has the options.
+      homeManagerModules.default = import ./nix/home-manager.nix self;
+      homeModules.default = self.homeManagerModules.default;
+
+      checks = forAllSystems (
+        pkgs:
+        nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          home-manager-module = pkgs.callPackage ./nix/home-manager-check.nix {
+            module = self.homeManagerModules.default;
+            package = self.packages.${pkgs.stdenv.hostPlatform.system}.concierge;
           };
         }
       );

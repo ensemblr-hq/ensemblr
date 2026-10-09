@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use crate::codec::{
     StoredActivity, StoredAutomation, StoredAutomationEvent, StoredEvent, StoredOutputChange,
-    StoredProject, StoredProjectEvent, StoredRun, StoredTask, StoredTaskEvent, attach, detach,
-    from_json, to_json,
+    StoredProject, StoredProjectEvent, StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent,
+    attach, detach, from_json, to_json,
 };
 use crate::error::StoreError;
 use crate::hlc::Hlc;
@@ -24,7 +24,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 1;
+const FOLD_VERSION: i64 = 3;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -57,14 +57,16 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM outputs;
          DELETE FROM search;",
     )?;
-    let mut statement = transaction
-        .prepare("SELECT position, hlc, payload FROM events ORDER BY hlc, machine, sequence")?;
+    let mut statement = transaction.prepare(
+        "SELECT position, hlc, payload, machine FROM events ORDER BY hlc, machine, sequence",
+    )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let position: i64 = row.get(0)?;
         let at = hlc(row.get(1)?)?;
         let event = from_json(&row.get::<_, String>(2)?).unwrap_or(StoredEvent::Unknown);
-        apply(transaction, position, at, &event)?;
+        let machine = Uuid::from_bytes(row.get(3)?);
+        apply(transaction, position, at, machine, &event)?;
     }
     transaction.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('projections', ?1)",
@@ -80,18 +82,20 @@ pub(crate) fn hlc(packed: i64) -> Result<Hlc, StoreError> {
     })
 }
 
-/// Folds the event at `position`, stamped `at`, into the projections.
+/// Folds the event at `position`, stamped `at` and recorded by `machine`,
+/// into the projections.
 pub(crate) fn apply(
     transaction: &Transaction<'_>,
     position: i64,
     at: Hlc,
+    machine: Uuid,
     event: &StoredEvent,
 ) -> Result<(), StoreError> {
     match event {
         StoredEvent::Project(event) => apply_project(transaction, event),
         StoredEvent::Task(event) => apply_task(transaction, at, event),
         StoredEvent::Activity(activity) => apply_activity(transaction, position, at, activity),
-        StoredEvent::Automation(event) => apply_automation(transaction, at, event),
+        StoredEvent::Automation(event) => apply_automation(transaction, at, machine, event),
         StoredEvent::Unknown => Ok(()),
     }
 }
@@ -190,6 +194,7 @@ fn apply_activity(
 fn apply_automation(
     transaction: &Transaction<'_>,
     at: Hlc,
+    machine: Uuid,
     event: &StoredAutomationEvent,
 ) -> Result<(), StoreError> {
     match event {
@@ -201,7 +206,8 @@ fn apply_automation(
             )?;
             Ok(())
         }
-        StoredAutomationEvent::RunStarted { run } => start_run(transaction, run, at),
+        StoredAutomationEvent::RunStarted { run } => start_run(transaction, run, at, machine),
+        StoredAutomationEvent::RunEnded { run, outcome } => end_run(transaction, *run, *outcome),
         StoredAutomationEvent::Unknown => Ok(()),
     }
 }
@@ -254,10 +260,40 @@ fn save_automation(
     Ok(())
 }
 
-fn start_run(transaction: &Transaction<'_>, run: &StoredRun, at: Hlc) -> Result<(), StoreError> {
+fn start_run(
+    transaction: &Transaction<'_>,
+    run: &StoredRun,
+    at: Hlc,
+    machine: Uuid,
+) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT OR REPLACE INTO runs (id, automation, started, record) VALUES (?1, ?2, ?3, ?4)",
-        params![key(run.id), key(run.automation), at.to_sql(), json(run)?],
+        "INSERT OR REPLACE INTO runs (id, automation, started, record, machine)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            key(run.id),
+            key(run.automation),
+            at.to_sql(),
+            json(run)?,
+            key(machine)
+        ],
+    )?;
+    Ok(())
+}
+
+/// Records how `run` ended, unless it already has an outcome: the first
+/// `RunEnded` counts. A Run the store hasn't seen start, or an outcome this
+/// version doesn't know, changes nothing.
+fn end_run(
+    transaction: &Transaction<'_>,
+    run: Uuid,
+    outcome: StoredRunOutcome,
+) -> Result<(), StoreError> {
+    let Some(outcome) = outcome.as_sql() else {
+        return Ok(());
+    };
+    transaction.execute(
+        "UPDATE runs SET outcome = ?2 WHERE id = ?1 AND outcome IS NULL",
+        params![key(run), outcome],
     )?;
     Ok(())
 }

@@ -67,6 +67,8 @@ impl Outgoing {
 
 /// A connection that finished its handshake.
 pub(crate) struct Connection {
+    /// The daemon's own version, from its welcome.
+    daemon: String,
     outgoing: Outgoing,
     routes: Arc<Mutex<Routes>>,
     reader: JoinHandle<()>,
@@ -92,7 +94,7 @@ impl Connection {
                     source,
                 })?;
         let (mut reader, mut writer) = stream.into_split();
-        timeout(
+        let daemon = timeout(
             HANDSHAKE_TIMEOUT,
             handshake(&mut reader, &mut writer, client),
         )
@@ -110,10 +112,16 @@ impl Connection {
         // and its reader are.
         tokio::spawn(write(writer, queued, Arc::clone(&routes)));
         Ok(Self {
+            daemon,
             reader: tokio::spawn(route(reader, Arc::clone(&routes), outgoing.clone())),
             outgoing,
             routes,
         })
+    }
+
+    /// The version of the daemon on the other end, as it said in its welcome.
+    pub(crate) fn daemon_version(&self) -> &str {
+        &self.daemon
     }
 
     /// Whether the connection has dropped.
@@ -240,10 +248,10 @@ async fn handshake(
     reader: &mut OwnedReadHalf,
     writer: &mut OwnedWriteHalf,
     client: &str,
-) -> Result<(), ClientError> {
+) -> Result<String, ClientError> {
     write_message(writer, &Hello::new(client)).await?;
     match read_message(reader).await {
-        Ok(Some(HelloReply::Welcome { .. })) => Ok(()),
+        Ok(Some(HelloReply::Welcome { daemon, .. })) => Ok(daemon),
         Ok(Some(HelloReply::Rejected { protocol, reason })) => Err(ClientError::Incompatible {
             daemon: protocol,
             reason,
@@ -377,6 +385,18 @@ mod tests {
         );
         assert_eq!(error.to_string(), "Update whichever is older.");
         assert!(!error.is_transient());
+    }
+
+    #[tokio::test]
+    async fn the_connection_keeps_the_version_the_daemon_welcomed_it_with() {
+        let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
+            protocol: concierge_protocol::PROTOCOL_VERSION,
+            daemon: "9.8.7".to_owned(),
+        }));
+
+        let connection = Connection::open(&socket, "test").await.unwrap();
+
+        assert_eq!(connection.daemon_version(), "9.8.7");
     }
 
     #[tokio::test(start_paused = true)]

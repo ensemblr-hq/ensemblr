@@ -1,0 +1,250 @@
+//! Automations: saving them, running them and keeping their Runs.
+//!
+//! An Automation is a saved Task definition with a Trigger. Starting one
+//! of its Runs is [`Registry::start_run`]; what fires the Triggers is the
+//! trigger engine's job (`engine`, ADR 0021), and it calls that. Everything
+//! else here answers clients: the list, the editor and the Run history.
+//! Each save tells the engine, and waits until it has taken the change in.
+//!
+//! A Run is a Task. Its actor knows it is one and records the Run's
+//! outcome when the Task's first turn ends; [`recover_runs`] closes the
+//! Runs a daemon that stopped left open.
+
+mod busy;
+mod clock;
+mod engine;
+mod power;
+mod recovery;
+mod runs;
+mod schedule;
+mod spec;
+mod start;
+mod state;
+mod watch;
+mod webhook;
+
+use concierge_core::{Automation, AutomationId, Trigger};
+use concierge_protocol::{AutomationInfo, AutomationSpec, Failure, FailureKind, RunInfo};
+use concierge_store::{AutomationEvent, MAX_PAGE, Reader, StoreError};
+use uuid::Uuid;
+
+pub use clock::{Clock, PowerEvent, SystemClock};
+pub(crate) use engine::spawn as spawn_engine;
+pub(crate) use recovery::recover_runs;
+pub(crate) use state::TriggerBoard;
+pub(crate) use webhook::WebhookListener;
+
+use self::spec::{invalid, new_secret};
+use crate::registry::{Registry, internal};
+
+impl Registry {
+    /// Every Automation, by name.
+    pub(crate) async fn automations(&self) -> Result<Vec<AutomationInfo>, Failure> {
+        let automations = self
+            .shared
+            .store
+            .read(|reader| {
+                reader
+                    .automations()?
+                    .into_iter()
+                    .map(|automation| {
+                        let last_run = last_run(reader, automation.id())?;
+                        Ok((automation, last_run))
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .await
+            .map_err(|error| internal(&error))?;
+        Ok(automations
+            .iter()
+            .map(|(automation, last_run)| self.automation_info(automation, *last_run))
+            .collect())
+    }
+
+    /// The Automation `automation`.
+    pub(crate) async fn automation(&self, automation: AutomationId) -> Result<Automation, Failure> {
+        self.shared
+            .store
+            .read(move |reader| {
+                Ok(reader
+                    .automations()?
+                    .into_iter()
+                    .find(|found| found.id() == automation))
+            })
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_automation(automation))
+    }
+
+    /// Makes an Automation, with this Machine as its Home machine.
+    pub(crate) async fn create_automation(
+        &self,
+        spec: AutomationSpec,
+    ) -> Result<AutomationInfo, Failure> {
+        let id = AutomationId::from_uuid(Uuid::now_v7());
+        let automation = self
+            .build_automation(id, self.shared.store.machine(), spec, None)
+            .await?;
+        let _changing = self.automations.lock().await;
+        self.save_automation(&automation).await?;
+        tracing::info!(automation = %id, "created an Automation");
+        Ok(self.automation_info(&automation, None))
+    }
+
+    /// Replaces what the user edits in `automation`. Its Home machine, its
+    /// Runs and, unless the Trigger changed kind, its webhook secret stay.
+    pub(crate) async fn update_automation(
+        &self,
+        automation: AutomationId,
+        spec: AutomationSpec,
+    ) -> Result<AutomationInfo, Failure> {
+        let _changing = self.automations.lock().await;
+        let current = self.automation(automation).await?;
+        let updated = self
+            .build_automation(automation, current.home_machine(), spec, Some(&current))
+            .await?;
+        self.save_automation(&updated).await?;
+        self.described(&updated).await
+    }
+
+    /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
+    pub(crate) async fn delete_automation(&self, automation: AutomationId) -> Result<(), Failure> {
+        let _changing = self.automations.lock().await;
+        self.automation(automation).await?;
+        {
+            let _starting = self.starting.lock().await;
+            self.shared
+                .store
+                .append_with_meta(
+                    vec![AutomationEvent::Deleted { automation }.into()],
+                    vec![engine::forget_checkpoint(automation)],
+                )
+                .await
+                .map_err(|error| internal(&error))?;
+        }
+        self.shared.triggers.reload().await;
+        tracing::info!(%automation, "deleted an Automation");
+        Ok(())
+    }
+
+    /// Makes up a new secret for `automation`'s webhook. The old one stops
+    /// working.
+    pub(crate) async fn rotate_webhook_secret(
+        &self,
+        automation: AutomationId,
+    ) -> Result<AutomationInfo, Failure> {
+        let _changing = self.automations.lock().await;
+        let current = self.automation(automation).await?;
+        if !matches!(current.trigger(), Trigger::LocalWebhook(_)) {
+            return Err(invalid(format!(
+                "“{}” has no webhook, so it has no secret to rotate.",
+                current.name()
+            )));
+        }
+        let rotated = Automation::new(
+            current.id(),
+            current.name().clone(),
+            current.definition().clone(),
+            Trigger::LocalWebhook(new_secret()?),
+            current.home_machine(),
+        );
+        self.save_automation(&rotated).await?;
+        self.described(&rotated).await
+    }
+
+    /// The latest `limit` Runs of `automation`, newest first, deleted
+    /// Automations' too.
+    pub(crate) async fn automation_runs(
+        &self,
+        automation: AutomationId,
+        limit: u32,
+    ) -> Result<Vec<RunInfo>, Failure> {
+        let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
+        let summaries = self
+            .shared
+            .store
+            .read(move |reader| reader.run_history(automation, limit))
+            .await
+            .map_err(|error| internal(&error))?;
+        self.run_infos(summaries).await
+    }
+
+    /// Starts a Run of `automation` by hand.
+    pub(crate) async fn run_automation_now(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, Failure> {
+        self.run_now(automation).await
+    }
+
+    /// Starts a Run of `automation` from the terminal command.
+    pub(crate) async fn trigger_automation(
+        &self,
+        automation: AutomationId,
+    ) -> Result<RunInfo, Failure> {
+        self.run_from_terminal(automation).await
+    }
+
+    /// Saves `automation` and tells the trigger engine. A schedule starts
+    /// counting from the save: the matches before it don't fire. Any other
+    /// Trigger has no checkpoint, so a stale one is removed.
+    ///
+    /// It waits for a Run being started, which writes the checkpoint too,
+    /// so that Run can't put an older one back on top of this one.
+    async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
+        let now = self.shared.clock.now();
+        let checkpoint = match automation.trigger() {
+            Trigger::Schedule(_) => engine::checkpoint(automation.id(), now),
+            _ => engine::forget_checkpoint(automation.id()),
+        };
+        // A save also makes now the latest time seen, so a time seen after a
+        // one-off jump of the clock stops holding the schedules back
+        // (ADR 0021).
+        let seen = (
+            engine::CLOCK_KEY.to_owned(),
+            clock::to_millis(now).to_string(),
+        );
+        let meta = vec![checkpoint, seen];
+        {
+            let _starting = self.starting.lock().await;
+            self.shared
+                .store
+                .append_with_meta(
+                    vec![AutomationEvent::Saved(automation.clone()).into()],
+                    meta,
+                )
+                .await
+                .map_err(|error| internal(&error))?;
+        }
+        self.shared.triggers.reload().await;
+        Ok(())
+    }
+
+    /// `automation` as a client sees it, with its latest Run.
+    async fn described(&self, automation: &Automation) -> Result<AutomationInfo, Failure> {
+        let id = automation.id();
+        let last = self
+            .shared
+            .store
+            .read(move |reader| last_run(reader, id))
+            .await
+            .map_err(|error| internal(&error))?;
+        Ok(self.automation_info(automation, last))
+    }
+}
+
+/// When the latest Run of `automation` started, in milliseconds since the
+/// Unix epoch.
+fn last_run(reader: &Reader, automation: AutomationId) -> Result<Option<u64>, StoreError> {
+    Ok(reader
+        .run_history(automation, 1)?
+        .first()
+        .map(|summary| summary.started.wall_millis()))
+}
+
+fn unknown_automation(automation: AutomationId) -> Failure {
+    Failure::new(
+        FailureKind::UnknownAutomation,
+        format!("There's no Automation {automation}."),
+    )
+}

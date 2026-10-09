@@ -1,11 +1,14 @@
-//! The Main window: its own title bar, the notices, the Task sidebar with
-//! search, and the open Task.
+//! The Main window: its own title bar, the notices, the sidebar with search,
+//! and the open Task or Automation.
 
+mod automations;
 mod projects;
+mod title_bar;
 
 use std::time::Duration;
 
 use concierge_client::{SearchHit, TaskInfo, TaskStatus};
+use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -19,16 +22,18 @@ use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, TitleBar, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
 
 use crate::model::projects::sidebar;
 use crate::model::search::snippet;
-use crate::model::status::{Connection, Notice, Remedy, Severity};
+use crate::model::selection::Selection;
+use crate::model::status::{Connection, Notice, Remedy, Severity, Tray};
 use crate::model::tasks;
 use crate::state::app::AppState;
+use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
+use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, brand_mark, heading, muted};
 use crate::ui::task_view::TaskView;
 use projects::{Naming, start_menu};
@@ -62,6 +67,8 @@ enum Search {
 pub(crate) struct MainWindow {
     app: Entity<AppState>,
     task: Option<Entity<TaskView>>,
+    /// The Automation open in the window, and what opened it.
+    automation: Option<(Selection, Entity<AutomationView>)>,
     search: Entity<InputState>,
     results: Search,
     searching: Option<Task<()>>,
@@ -86,11 +93,16 @@ impl MainWindow {
                     this.search(cx);
                 }
             }),
-            // The daemon doesn't tell the UI about Projects, so another
-            // client's changes show up when the user comes back to this window.
+            // The daemon doesn't tell the UI about Projects, Automations or Grants, so
+            // another client's changes, or a portal that appeared, show up when
+            // the user comes back to this window.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
-                    this.app.update(cx, AppState::load_projects);
+                    this.app.update(cx, |app, cx| {
+                        app.load_projects(cx);
+                        app.load_automations(cx);
+                        app.check_grants(cx);
+                    });
                 }
             }),
             // Light or dark follows the desktop, and changes with it.
@@ -99,9 +111,14 @@ impl MainWindow {
             }),
         ];
         Theme::sync_system_appearance(Some(window), cx);
+        // Closing the window from the desktop asks first while the editor
+        // holds unsaved edits; the title bar's own button does the same.
+        let closing = app.clone();
+        window.on_window_should_close(cx, move |_, cx| closing.update(cx, AppState::ask_to_close));
         let mut this = Self {
             app,
             task: None,
+            automation: None,
             search,
             results: Search::Idle,
             searching: None,
@@ -118,9 +135,66 @@ impl MainWindow {
         self.task.as_ref()
     }
 
-    /// Opens the Task the app has selected, unless it is already open.
+    /// The Automation view open in the window, if any.
+    #[cfg(test)]
+    pub(crate) fn automation_view(&self) -> Option<&Entity<AutomationView>> {
+        self.automation.as_ref().map(|(_, view)| view)
+    }
+
+    /// Opens the Task or Automation the app has selected, unless it is
+    /// already open.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let selected = self.app.read(cx).selected();
+        let selection = self.app.read(cx).selection();
+        match selection {
+            Some(Selection::Automation(_) | Selection::NewAutomation) => {
+                self.task = None;
+                self.open_automation(selection, window, cx);
+            }
+            Some(Selection::Task(_)) | None => {
+                self.automation = None;
+                self.open_task(self.app.read(cx).selected(), window, cx);
+            }
+        }
+    }
+
+    /// Opens the editor for `selection`, a saved Automation or a new one.
+    fn open_automation(
+        &mut self,
+        selection: Option<Selection>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(selection) = selection else {
+            return;
+        };
+        if self
+            .automation
+            .as_ref()
+            .is_some_and(|(open, _)| *open == selection)
+        {
+            cx.notify();
+            return;
+        }
+        let id = match selection {
+            Selection::Automation(id) => Some(id),
+            Selection::NewAutomation | Selection::Task(_) => None,
+        };
+        let app = self.app.clone();
+        let model = cx.new(|cx| AutomationModel::new(app.clone(), id, cx));
+        // A window opened over a closed one's edits starts clean.
+        model.update(cx, |model, cx| model.sync_unsaved(cx));
+        let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
+        self.automation = Some((selection, view));
+        cx.notify();
+    }
+
+    /// Opens the Task `selected`, unless it is already open.
+    fn open_task(
+        &mut self,
+        selected: Option<TaskId>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let open = self
             .task
             .as_ref()
@@ -169,39 +243,6 @@ impl MainWindow {
             });
         }));
         cx.notify();
-    }
-
-    fn title_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let title = self
-            .task
-            .as_ref()
-            .and_then(|view| view.read(cx).model().read(cx).info().cloned());
-        let project = title
-            .as_ref()
-            .and_then(|task| task.project)
-            .and_then(|id| self.app.read(cx).projects().get(id))
-            .map(|project| project.name.clone());
-        TitleBar::new().child(
-            h_flex()
-                .gap_2()
-                .px_1()
-                .child(brand_mark(px(14.)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Concierge"),
-                )
-                .children(title.map(|task| {
-                    h_flex()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .children(project.map(|project| h_flex().gap_2().child("/").child(project)))
-                        .child("/")
-                        .child(tasks::title(&task).to_owned())
-                })),
-        )
     }
 
     fn sidebar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -266,7 +307,11 @@ impl MainWindow {
                             .into_any_element(),
                     }),
             )
-            .child(connection_footer(app.connection(), cx))
+            .child(connection_footer(
+                app.connection(),
+                !matches!(app.tray(), Tray::Shown),
+                cx,
+            ))
     }
 
     fn sections(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -296,12 +341,7 @@ impl MainWindow {
                 },
                 cx,
             ))
-            .child(section(
-                "Automations",
-                None,
-                vec![placeholder(IconName::Calendar, "No Automations yet", cx)],
-                cx,
-            ))
+            .child(self.automations_section(cx))
     }
 
     /// A Task's row; `nested` when it sits under a Project.
@@ -415,6 +455,7 @@ impl MainWindow {
             title: error.to_owned(),
             detail: None,
             remedy: None,
+            also: None,
         });
         let dismissable = notices.len();
         notices.extend(failed_request);
@@ -491,12 +532,20 @@ impl Render for MainWindow {
             .text_color(cx.theme().foreground)
             .child(self.title_bar(cx))
             .child(self.notices(cx))
-            .child(h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
-                div().flex_1().h_full().min_w_0().child(match &self.task {
-                    Some(task) => task.clone().into_any_element(),
-                    None => self.welcome(cx).into_any_element(),
-                }),
-            ))
+            .children(self.discard_prompt(cx))
+            .child(
+                h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .min_w_0()
+                        .child(match (&self.automation, &self.task) {
+                            (Some((_, automation)), _) => automation.clone().into_any_element(),
+                            (None, Some(task)) => task.clone().into_any_element(),
+                            (None, None) => self.welcome(cx).into_any_element(),
+                        }),
+                ),
+            )
     }
 }
 
@@ -569,7 +618,7 @@ fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
 
 /// The line at the foot of the sidebar that says whether the daemon is
 /// there.
-fn connection_footer(connection: &Connection, cx: &App) -> impl IntoElement {
+fn connection_footer(connection: &Connection, show_quit: bool, cx: &App) -> impl IntoElement {
     let (color, text) = match connection {
         Connection::Ready => (cx.theme().success, "Connected to the daemon"),
         Connection::Connecting => (cx.theme().muted_foreground, "Connecting…"),
@@ -589,7 +638,18 @@ fn connection_footer(connection: &Connection, cx: &App) -> impl IntoElement {
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(div().size(px(6.)).rounded_full().bg(color))
-        .child(text)
+        .child(div().flex_1().min_w_0().truncate().child(text))
+        // Without a tray icon the window is the only way to end the app.
+        .when(show_quit, |footer| {
+            footer.child(
+                Button::new("quit")
+                    .xsmall()
+                    .ghost()
+                    .label("Quit")
+                    .tooltip("Quit Concierge (Ctrl+Q)")
+                    .on_click(|_, _, cx| cx.quit()),
+            )
+        })
 }
 
 fn notice_banner(
@@ -630,22 +690,13 @@ fn notice_banner(
                         .child(detail)
                 })),
         )
-        .children(notice.remedy.map(|remedy| {
-            let label = match remedy {
-                Remedy::Reconnect => "Try again",
-                Remedy::CheckClaude => "Check again",
-            };
-            Button::new(SharedString::from(format!("remedy-{index}")))
-                .small()
-                .outline()
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.app.update(cx, |app, cx| match remedy {
-                        Remedy::Reconnect => app.connect(cx),
-                        Remedy::CheckClaude => app.check_claude(cx),
-                    });
-                }))
-        }))
+        .children(
+            [notice.remedy, notice.also]
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(button, remedy)| remedy_button(index, button, remedy, cx)),
+        )
         .when(dismissable, |banner| {
             banner.child(
                 Button::new(SharedString::from(format!("dismiss-{index}")))
@@ -657,4 +708,38 @@ fn notice_banner(
                     })),
             )
         })
+}
+
+/// The button for one of a notice's remedies. `button` tells a notice's two
+/// apart.
+fn remedy_button(
+    index: usize,
+    button: usize,
+    remedy: Remedy,
+    cx: &Context<'_, MainWindow>,
+) -> impl IntoElement {
+    let label = match remedy {
+        Remedy::Reconnect => "Try again",
+        Remedy::CheckClaude => "Check again",
+        Remedy::HideHotkeyNotice => "Got it",
+        Remedy::RestartWhenIdle => "Restart when idle",
+        Remedy::RestartNow => "Restart now",
+        Remedy::CancelRestart => "Cancel",
+        Remedy::RestartService => "Restart daemon",
+    };
+    Button::new(SharedString::from(format!("remedy-{index}-{button}")))
+        .small()
+        .outline()
+        .label(label)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.app.update(cx, |app, cx| match remedy {
+                Remedy::Reconnect => app.connect(cx),
+                Remedy::CheckClaude => app.check_claude(cx),
+                Remedy::HideHotkeyNotice => app.hide_hotkey_notice(cx),
+                Remedy::RestartWhenIdle => app.restart_daemon(false, cx),
+                Remedy::RestartNow => app.restart_daemon(true, cx),
+                Remedy::CancelRestart => app.cancel_restart(cx),
+                Remedy::RestartService => app.restart_service(cx),
+            });
+        }))
 }

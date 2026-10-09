@@ -1,18 +1,16 @@
-//! What goes over a connection once the handshake is done.
+//! What goes over a connection once the handshake is done: the frames, the
+//! updates a subscription pushes, and (in `request` and `response`) what a
+//! client asks and the daemon answers.
 
 use std::fmt;
-use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use concierge_core::TaskId;
 use serde::{Deserialize, Serialize};
 
-use crate::claude::ClaudeStatus;
-use crate::project::{OutputInfo, ProjectInfo};
-use crate::search::SearchHit;
-use crate::task::{
-    Entry, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
-    TaskState, TaskStatus, TurnOutcome,
-};
+pub use crate::failure::{Failure, FailureKind};
+use crate::request::Request;
+use crate::response::Response;
+use crate::task::{Entry, PermissionPrompt, Resolution, TaskInfo, TaskStatus, TurnOutcome};
 use crate::wire;
 
 /// Identifies a request on its connection. The client picks it, and must
@@ -35,207 +33,6 @@ pub struct ClientFrame {
     pub id: RequestId,
     /// What the client asks for.
     pub request: Request,
-}
-
-/// The Access level a Task gets when its request names none.
-const fn full_access() -> AccessLevel {
-    AccessLevel::FullAccess
-}
-
-/// What a client can ask the daemon for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Request {
-    /// Every Task, the most recently active first. Answered with
-    /// [`Response::Tasks`].
-    ListTasks {
-        /// Whether to include archived Tasks.
-        #[serde(default)]
-        archived: bool,
-    },
-    /// Starts a new Task. Answered with [`Response::Task`]. Its `claude`
-    /// starts with the first message.
-    CreateTask {
-        /// The Task's Access level. Full access when absent.
-        #[serde(default = "full_access", with = "wire::access_level")]
-        access: AccessLevel,
-        /// The Task's Approval mode.
-        #[serde(with = "wire::approval_mode")]
-        approval_mode: ApprovalMode,
-        /// The Project the Task belongs to, if any. It runs in the
-        /// Project's directory and gets its Folders, Instructions and
-        /// Memory.
-        #[serde(default, with = "wire::optional_id")]
-        project: Option<ProjectId>,
-        /// Folders to attach to the Task itself, as absolute paths.
-        #[serde(default)]
-        folders: Vec<PathBuf>,
-    },
-    /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
-    /// the next message on.
-    AttachFolder {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// The Folder, as an absolute path to a directory.
-        path: PathBuf,
-    },
-    /// Detaches a Folder from a Task. A Folder its Project shares stays in
-    /// reach.
-    DetachFolder {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// The Folder, as it was attached.
-        path: PathBuf,
-    },
-    /// The files a Task created or changed, by path. Answered with
-    /// [`Response::Outputs`].
-    Outputs {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-    },
-    /// Every Project, by name. Answered with [`Response::Projects`].
-    ListProjects,
-    /// Makes a Project. Answered with [`Response::Project`].
-    CreateProject {
-        /// Its name.
-        name: String,
-        /// The Folders it starts with, as absolute paths.
-        #[serde(default)]
-        folders: Vec<PathBuf>,
-    },
-    /// Renames a Project. Its directory, and so its Memory, stays where it
-    /// is. Answered with [`Response::Project`].
-    RenameProject {
-        /// The Project.
-        #[serde(with = "wire::id")]
-        project: ProjectId,
-        /// Its new name.
-        name: String,
-    },
-    /// Attaches a Folder to a Project, so every Task in it gets the Folder.
-    /// Answered with [`Response::Project`].
-    AttachProjectFolder {
-        /// The Project.
-        #[serde(with = "wire::id")]
-        project: ProjectId,
-        /// The Folder, as an absolute path to a directory.
-        path: PathBuf,
-    },
-    /// Detaches a Folder from a Project. Answered with
-    /// [`Response::Project`].
-    DetachProjectFolder {
-        /// The Project.
-        #[serde(with = "wire::id")]
-        project: ProjectId,
-        /// The Folder, as it was attached.
-        path: PathBuf,
-    },
-    /// Makes sure a Project's Instructions file exists and says where it
-    /// is, so the client can open it in the user's editor. Answered with
-    /// [`Response::Instructions`].
-    OpenInstructions {
-        /// The Project.
-        #[serde(with = "wire::id")]
-        project: ProjectId,
-    },
-    /// Sends the user's next message to a Task. Answered with
-    /// [`Response::Done`] once the message is in the Task's history.
-    SendMessage {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// The message.
-        text: String,
-    },
-    /// Stops the turn a Task is working on.
-    Interrupt {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-    },
-    /// Answers one of a Task's permission requests.
-    AnswerPermission {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// The request, from [`PermissionPrompt::request`].
-        request: String,
-        /// The answer.
-        answer: PermissionAnswer,
-    },
-    /// Changes a Task's Approval mode.
-    SetApprovalMode {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// Its Approval mode from now on.
-        #[serde(with = "wire::approval_mode")]
-        approval_mode: ApprovalMode,
-    },
-    /// Changes a Task's Access level. Its `claude` stops, winding down a
-    /// turn in progress, and the next message starts it again at the new
-    /// level, resuming the same Claude Code session.
-    SetAccessLevel {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// Its Access level from now on.
-        #[serde(with = "wire::access_level")]
-        access: AccessLevel,
-    },
-    /// Archives a Task, stopping its `claude` if it runs.
-    Archive {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-    },
-    /// Brings a Task back from the archive.
-    Unarchive {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-    },
-    /// A page of a Task's history. Answered with [`Response::History`].
-    History {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-        /// Where the page ends: the `older` cursor of the page after it, or
-        /// `None` for the newest page.
-        before: Option<HistoryCursor>,
-        /// The most entries the page may hold. The daemon caps it.
-        limit: u32,
-    },
-    /// Subscribes to one Task. Answered with [`Response::TaskSubscribed`],
-    /// then every change arrives as an [`Update`] under this request's id.
-    SubscribeTask {
-        /// The Task.
-        #[serde(with = "wire::id")]
-        task: TaskId,
-    },
-    /// Subscribes to the list of Tasks. Answered with
-    /// [`Response::TaskListSubscribed`], then every Task that changes
-    /// arrives as an [`Update::TaskChanged`] under this request's id.
-    SubscribeTaskList,
-    /// Searches every Task's history. Answered with
-    /// [`Response::SearchResults`].
-    Search {
-        /// What to look for, as the user typed it.
-        query: String,
-        /// The most hits to return. The daemon caps it.
-        limit: u32,
-    },
-    /// Asks whether the user's `claude` can run Tasks. Answered with
-    /// [`Response::Claude`].
-    CheckClaude,
-    /// Ends a subscription.
-    Unsubscribe {
-        /// The id of the request that opened it.
-        subscription: RequestId,
-    },
 }
 
 /// What the daemon sends.
@@ -266,117 +63,6 @@ pub enum Outcome {
     Ok(Response),
     /// It didn't.
     Err(Failure),
-}
-
-/// A successful answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Response {
-    /// The request did what it asked.
-    Done,
-    /// Tasks, the most recently active first.
-    Tasks {
-        /// The Tasks.
-        tasks: Vec<TaskInfo>,
-    },
-    /// One Task.
-    Task {
-        /// The Task.
-        task: TaskInfo,
-    },
-    /// A page of history.
-    History {
-        /// The page.
-        page: HistoryPage,
-    },
-    /// A Task subscription is open.
-    TaskSubscribed {
-        /// The Task's state as the subscription starts.
-        state: TaskState,
-    },
-    /// A Task list subscription is open.
-    TaskListSubscribed {
-        /// The Tasks as the subscription starts, the most recently active
-        /// first, archived ones included.
-        tasks: Vec<TaskInfo>,
-    },
-    /// What a search found, the best matches first.
-    SearchResults {
-        /// The matches.
-        hits: Vec<SearchHit>,
-    },
-    /// What the daemon found out about the user's `claude`.
-    Claude {
-        /// Whether it can run Tasks.
-        status: ClaudeStatus,
-    },
-    /// The files a Task created or changed.
-    Outputs {
-        /// The files, by path.
-        outputs: Vec<OutputInfo>,
-    },
-    /// Projects, by name.
-    Projects {
-        /// The Projects.
-        projects: Vec<ProjectInfo>,
-    },
-    /// One Project.
-    Project {
-        /// The Project.
-        project: ProjectInfo,
-    },
-    /// Where a Project's Instructions are.
-    Instructions {
-        /// The file. It exists, possibly empty.
-        path: PathBuf,
-    },
-}
-
-/// Why a request failed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-#[error("{message}")]
-pub struct Failure {
-    /// What kind of failure it is, for a client that reacts to it.
-    pub kind: FailureKind,
-    /// What went wrong, in words a person can act on.
-    pub message: String,
-}
-
-impl Failure {
-    /// A failure of `kind`.
-    #[must_use]
-    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
-    }
-}
-
-/// The kinds of [`Failure`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FailureKind {
-    /// No Task has that id.
-    UnknownTask,
-    /// No Project has that id.
-    UnknownProject,
-    /// The Task has no permission request with that id waiting.
-    UnknownPermissionRequest,
-    /// This connection has no subscription with that id.
-    UnknownSubscription,
-    /// The Task is archived; unarchive it first.
-    Archived,
-    /// The request is malformed or makes no sense, such as an empty
-    /// message.
-    InvalidRequest,
-    /// The level needs a sandbox this machine can't make. Full access
-    /// still works.
-    SandboxUnavailable,
-    /// The daemon can't do that yet.
-    Unsupported,
-    /// Something went wrong inside the daemon.
-    Internal,
 }
 
 /// A change a subscription covers.
@@ -422,18 +108,50 @@ pub enum Update {
         /// The Task as it is now.
         task: TaskInfo,
     },
+    /// A Task asks to use Computer use this turn.
+    ComputerUseConsent {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The question.
+        request: String,
+    },
+    /// A consent question closed: answered, timed out or withdrawn.
+    ComputerUseConsentResolved {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The question.
+        request: String,
+    },
+    /// A Task's Computer use overlay should appear or go.
+    ComputerUseOverlay {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Whether it shows from now on.
+        visible: bool,
+        /// The keys that stop the session, as the desktop describes the
+        /// shortcut it bound, for the overlay to show. `None` when the
+        /// overlay goes, or from a daemon that doesn't say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kill_switch: Option<String>,
+    },
 }
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
+    use concierge_core::{
+        AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, OutputChange, ProjectId, TaskId,
+    };
     use serde_json::{Value, json};
 
-    use super::{
-        ClaudeStatus, ClientFrame, Failure, FailureKind, Outcome, Request, RequestId, Response,
-        ServerFrame, Update,
-    };
+    use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
+    use crate::automation::{AutomationSpec, TriggerSpec};
+    use crate::claude::ClaudeStatus;
     use crate::project::{OutputInfo, ProjectInfo};
+    use crate::request::Request;
+    use crate::response::Response;
     use crate::search::{SearchHit, SnippetPart};
     use crate::task::{
         Author, Entry, EntryId, EntryKind, PermissionAnswer, TaskInfo, TaskStatus, TurnOutcome,
@@ -442,6 +160,7 @@ mod tests {
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
     const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
+    const AUTOMATION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 
     fn round_trip<T>(value: &T) -> Value
     where
@@ -461,6 +180,23 @@ mod tests {
         PROJECT.parse().unwrap()
     }
 
+    fn automation() -> AutomationId {
+        AUTOMATION.parse().unwrap()
+    }
+
+    fn spec() -> AutomationSpec {
+        AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the new receipts".to_owned(),
+            project: Some(project()),
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger: TriggerSpec::TerminalCommand,
+        }
+    }
+
     #[test]
     fn a_task_created_without_a_project_or_folders_gets_neither() {
         let request: Request =
@@ -473,6 +209,7 @@ mod tests {
                 approval_mode: ApprovalMode::Ask,
                 project: None,
                 folders: Vec::new(),
+                grants: Vec::new(),
             }
         );
     }
@@ -484,6 +221,7 @@ mod tests {
             approval_mode: ApprovalMode::Ask,
             project: None,
             folders: Vec::new(),
+            grants: Vec::new(),
         };
 
         let json = round_trip(&request);
@@ -498,16 +236,39 @@ mod tests {
             approval_mode: ApprovalMode::Auto,
             project: Some(project()),
             folders: Vec::new(),
+            grants: Vec::new(),
         });
         let alone = round_trip(&Request::CreateTask {
             access: AccessLevel::FullAccess,
             approval_mode: ApprovalMode::Auto,
             project: None,
             folders: Vec::new(),
+            grants: Vec::new(),
         });
 
         assert_eq!(in_project["project"], json!(PROJECT));
         assert_eq!(alone["project"], Value::Null);
+    }
+
+    #[test]
+    fn a_restart_request_waits_unless_it_says_now() {
+        let waits: Request = serde_json::from_value(json!({"type": "restart_when_idle"})).unwrap();
+        let now = round_trip(&Request::RestartWhenIdle { now: true });
+
+        assert_eq!(waits, Request::RestartWhenIdle { now: false });
+        assert_eq!(now, json!({"type": "restart_when_idle", "now": true}));
+        assert_eq!(
+            round_trip(&Request::CancelRestart),
+            json!({"type": "cancel_restart"})
+        );
+        assert_eq!(
+            round_trip(&Request::RestartStatus),
+            json!({"type": "restart_status"})
+        );
+        assert_eq!(
+            round_trip(&Response::Restarting { waiting: 2 }),
+            json!({"type": "restarting", "waiting": 2})
+        );
     }
 
     #[test]
@@ -564,6 +325,7 @@ mod tests {
                 approval_mode: ApprovalMode::Ask,
                 project: Some(project()),
                 folders: vec!["/home/ada/Taxes".into()],
+                grants: Vec::new(),
             },
             Request::AttachFolder {
                 task: task(),
@@ -592,6 +354,28 @@ mod tests {
                 path: "/home/ada/Receipts".into(),
             },
             Request::OpenInstructions { project: project() },
+            Request::ListAutomations,
+            Request::CreateAutomation { spec: spec() },
+            Request::UpdateAutomation {
+                automation: automation(),
+                spec: spec(),
+            },
+            Request::DeleteAutomation {
+                automation: automation(),
+            },
+            Request::RotateWebhookSecret {
+                automation: automation(),
+            },
+            Request::AutomationRuns {
+                automation: automation(),
+                limit: 20,
+            },
+            Request::RunAutomationNow {
+                automation: automation(),
+            },
+            Request::TriggerAutomation {
+                automation: automation(),
+            },
             Request::SendMessage {
                 task: task(),
                 text: "hello".to_owned(),
@@ -673,6 +457,7 @@ mod tests {
             project: Some(project()),
             folders: vec!["/home/ada/Bank".into()],
             access: AccessLevel::FullAccess,
+            grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Ask,
             status: TaskStatus::Failed {
                 message: "claude exited".to_owned(),

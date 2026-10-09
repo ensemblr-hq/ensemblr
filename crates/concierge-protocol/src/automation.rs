@@ -1,0 +1,414 @@
+//! Automations and their Runs, as clients see them.
+
+use std::path::PathBuf;
+
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, ProjectId, RunId, TaskId,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::task::TaskStatus;
+use crate::wire;
+
+/// What starts a Run of an Automation, with the settings the user chose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TriggerSpec {
+    /// A schedule.
+    Schedule {
+        /// A five-field cron expression, such as `0 9 * * MON`.
+        cron: String,
+    },
+    /// A change in a watched Folder.
+    WatchedFolder {
+        /// The Folder, as an absolute path to a directory.
+        path: PathBuf,
+    },
+    /// A call to the Automation's webhook on localhost. The daemon makes up
+    /// the secret; see [`AutomationInfo::webhook`].
+    LocalWebhook,
+    /// The user logging in or the machine waking.
+    LoginOrWake,
+    /// `concierge run <automation>` in a terminal.
+    TerminalCommand,
+}
+
+/// What a client sends to make an Automation or to replace one: everything
+/// the user edits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationSpec {
+    /// Its name.
+    pub name: String,
+    /// What each Run starts with.
+    pub prompt: String,
+    /// The Project each Run's Task belongs to, if any.
+    #[serde(default, with = "wire::optional_id")]
+    pub project: Option<ProjectId>,
+    /// Folders each Run's Task gets on top of its Project's, as absolute
+    /// paths.
+    #[serde(default)]
+    pub folders: Vec<PathBuf>,
+    /// Each Run's Access level.
+    #[serde(with = "wire::access_level")]
+    pub access: AccessLevel,
+    /// The Grants each Run's Task gets. The Access level has to permit
+    /// every one.
+    #[serde(default, with = "wire::grants")]
+    pub grants: Vec<Grant>,
+    /// Each Run's Approval mode.
+    #[serde(with = "wire::approval_mode")]
+    pub approval_mode: ApprovalMode,
+    /// What starts a Run.
+    pub trigger: TriggerSpec,
+}
+
+/// Where a webhook Automation listens, and the secret that opens it.
+///
+/// Showing the secret is the point: the user pastes it into whatever calls
+/// the webhook. It goes to clients of the daemon and nowhere else.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebhookInfo {
+    /// The URL to call, without the secret.
+    pub url: String,
+    /// The secret a call has to present.
+    pub secret: String,
+}
+
+impl std::fmt::Debug for WebhookInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebhookInfo")
+            .field("url", &self.url)
+            .field("secret", &"<redacted>")
+            .finish()
+    }
+}
+
+/// An Automation as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationInfo {
+    /// The Automation.
+    #[serde(with = "wire::id")]
+    pub id: AutomationId,
+    /// What the user edits.
+    #[serde(flatten)]
+    pub spec: AutomationSpec,
+    /// The one Machine where its Runs happen.
+    #[serde(with = "wire::id")]
+    pub home_machine: MachineId,
+    /// Whether the daemon watches for its Trigger now.
+    pub armed: bool,
+    /// Why the Trigger isn't armed or can't fire, in words a person can
+    /// act on.
+    pub problem: Option<String>,
+    /// When a schedule fires next, in milliseconds since the Unix epoch.
+    pub next_run: Option<u64>,
+    /// When its latest Run started, in milliseconds since the Unix epoch.
+    pub last_run: Option<u64>,
+    /// Its webhook, for an Automation with a webhook Trigger.
+    pub webhook: Option<WebhookInfo>,
+}
+
+/// Why a Run started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunCause {
+    /// Someone chose "Run now". This isn't a Trigger.
+    RunNow,
+    /// The schedule fired.
+    Schedule,
+    /// A watched Folder changed.
+    WatchedFolder,
+    /// The webhook was called.
+    LocalWebhook,
+    /// The user logged in or the machine woke.
+    LoginOrWake,
+    /// `concierge run` in a terminal.
+    TerminalCommand,
+}
+
+/// How a Run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
+    /// Claude finished the Task's first turn.
+    Completed,
+    /// The turn ended in an error.
+    Failed,
+    /// The turn was cut short.
+    Interrupted,
+}
+
+/// How a Run stands, as the daemon resolves it from the Run's outcome and
+/// what its Task is doing, so every client says the same thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// The Run hasn't ended and its Task is working or between turns.
+    Running,
+    /// The Run hasn't ended and its Task waits for the user's approval.
+    AwaitingApproval,
+    /// The Run ended: Claude finished the Task's first turn.
+    Completed,
+    /// The Run ended in an error.
+    Failed,
+    /// The Run was cut short.
+    Interrupted,
+}
+
+impl RunState {
+    /// What clients call it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Running => "Running",
+            Self::AwaitingApproval => "Awaiting approval",
+            Self::Completed => "Completed",
+            Self::Failed => "Failed",
+            Self::Interrupted => "Interrupted",
+        }
+    }
+
+    /// How a Run with `outcome` stands while its Task is `status`. An ended
+    /// Run says how it ended; one that hasn't failed if its Task did.
+    #[must_use]
+    pub const fn resolve(outcome: Option<RunOutcome>, status: &TaskStatus) -> Self {
+        match (outcome, status) {
+            (Some(RunOutcome::Completed), _) => Self::Completed,
+            (Some(RunOutcome::Failed), _) | (None, TaskStatus::Failed { .. }) => Self::Failed,
+            (Some(RunOutcome::Interrupted), _) => Self::Interrupted,
+            (None, TaskStatus::AwaitingApproval) => Self::AwaitingApproval,
+            (None, TaskStatus::Working | TaskStatus::Idle) => Self::Running,
+        }
+    }
+}
+
+/// A Run as an Automation's history lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunInfo {
+    /// The Run.
+    #[serde(with = "wire::id")]
+    pub id: RunId,
+    /// The Automation that started it. It may be deleted since.
+    #[serde(with = "wire::id")]
+    pub automation: AutomationId,
+    /// The Task the Run is: `concierge attach` follows it.
+    #[serde(with = "wire::id")]
+    pub task: TaskId,
+    /// Why it started.
+    pub cause: RunCause,
+    /// When it started, in milliseconds since the Unix epoch.
+    pub started: u64,
+    /// The Task's title, once it has one.
+    pub title: Option<String>,
+    /// What the Task is doing now.
+    pub status: TaskStatus,
+    /// How the Run ended, or `None` while it hasn't.
+    pub outcome: Option<RunOutcome>,
+    /// How the Run stands, resolved from `outcome` and `status`. Clients
+    /// show this rather than working it out again.
+    pub state: RunState,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const AUTOMATION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+    const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+    const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+    const RUN: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000c1";
+
+    fn round_trip<T>(value: &T) -> Value
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_value(value).unwrap();
+        let back: T = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(&back, value);
+        json
+    }
+
+    fn spec(trigger: TriggerSpec) -> AutomationSpec {
+        AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the new receipts".to_owned(),
+            project: None,
+            folders: vec!["/home/ada/Receipts".into()],
+            access: AccessLevel::FolderAccess,
+            grants: vec![Grant::BrowserControl],
+            approval_mode: ApprovalMode::Auto,
+            trigger,
+        }
+    }
+
+    #[test]
+    fn a_spec_is_written_with_words_for_its_domain_values() {
+        let json = round_trip(&spec(TriggerSpec::Schedule {
+            cron: "0 9 * * MON".to_owned(),
+        }));
+
+        assert_eq!(
+            json,
+            json!({
+                "name": "Receipts",
+                "prompt": "Sort the new receipts",
+                "project": null,
+                "folders": ["/home/ada/Receipts"],
+                "access": "folder_access",
+                "grants": ["browser_control"],
+                "approval_mode": "auto",
+                "trigger": {"type": "schedule", "cron": "0 9 * * MON"},
+            })
+        );
+    }
+
+    #[test]
+    fn a_spec_without_project_folders_or_grants_gets_none() {
+        let spec: AutomationSpec = serde_json::from_value(json!({
+            "name": "Hello",
+            "prompt": "Say hello",
+            "access": "sandboxed",
+            "approval_mode": "ask",
+            "trigger": {"type": "terminal_command"},
+        }))
+        .unwrap();
+
+        assert_eq!(spec.project, None);
+        assert_eq!(spec.folders, Vec::<PathBuf>::new());
+        assert_eq!(spec.grants, Vec::<Grant>::new());
+        assert_eq!(spec.trigger, TriggerSpec::TerminalCommand);
+    }
+
+    #[test]
+    fn every_trigger_survives_the_wire() {
+        let triggers = [
+            TriggerSpec::Schedule {
+                cron: "*/5 * * * *".to_owned(),
+            },
+            TriggerSpec::WatchedFolder {
+                path: "/home/ada/Inbox".into(),
+            },
+            TriggerSpec::LocalWebhook,
+            TriggerSpec::LoginOrWake,
+            TriggerSpec::TerminalCommand,
+        ];
+        for trigger in triggers {
+            round_trip(&trigger);
+        }
+        assert_eq!(
+            round_trip(&TriggerSpec::LoginOrWake),
+            json!({"type": "login_or_wake"})
+        );
+    }
+
+    #[test]
+    fn grants_are_written_as_words() {
+        let mut all = spec(TriggerSpec::LocalWebhook);
+        all.grants = Grant::ALL.to_vec();
+
+        assert_eq!(
+            round_trip(&all)["grants"],
+            json!(["browser_control", "computer_use"])
+        );
+    }
+
+    #[test]
+    fn an_info_flattens_its_spec_beside_its_own_fields() {
+        let info = AutomationInfo {
+            id: AUTOMATION.parse().unwrap(),
+            spec: spec(TriggerSpec::LocalWebhook),
+            home_machine: MACHINE.parse().unwrap(),
+            armed: true,
+            problem: None,
+            next_run: None,
+            last_run: Some(1_700_000_000_000),
+            webhook: Some(WebhookInfo {
+                url: format!("http://127.0.0.1:47831/hooks/{AUTOMATION}"),
+                secret: "s".repeat(64),
+            }),
+        };
+
+        let json = round_trip(&info);
+
+        assert_eq!(json["id"], json!(AUTOMATION));
+        assert_eq!(json["name"], json!("Receipts"));
+        assert_eq!(json["home_machine"], json!(MACHINE));
+        assert_eq!(json["last_run"], json!(1_700_000_000_000_u64));
+        assert_eq!(
+            json["webhook"]["url"],
+            json!(format!("http://127.0.0.1:47831/hooks/{AUTOMATION}"))
+        );
+    }
+
+    #[test]
+    fn a_webhook_secret_stays_out_of_debug_output() {
+        let webhook = WebhookInfo {
+            url: "http://127.0.0.1:47831/hooks/x".to_owned(),
+            secret: "very-secret-value".to_owned(),
+        };
+
+        assert!(!format!("{webhook:?}").contains("very-secret-value"));
+    }
+
+    #[test]
+    fn a_run_names_its_cause_and_outcome_in_words() {
+        let run = RunInfo {
+            id: RUN.parse().unwrap(),
+            automation: AUTOMATION.parse().unwrap(),
+            task: TASK.parse().unwrap(),
+            cause: RunCause::LoginOrWake,
+            started: 5,
+            title: Some("Sort the new receipts".to_owned()),
+            status: TaskStatus::Idle,
+            outcome: Some(RunOutcome::Interrupted),
+            state: RunState::Interrupted,
+        };
+
+        let json = round_trip(&run);
+
+        assert_eq!(json["cause"], json!("login_or_wake"));
+        assert_eq!(json["outcome"], json!("interrupted"));
+        assert_eq!(json["state"], json!("interrupted"));
+        assert_eq!(json["status"], json!({"state": "idle"}));
+        assert_eq!(json["task"], json!(TASK));
+        assert_eq!(round_trip(&RunCause::RunNow), json!("run_now"));
+    }
+
+    #[test]
+    fn a_run_stands_by_its_outcome_and_until_it_has_one_by_its_task() {
+        let failed = TaskStatus::Failed {
+            message: "boom".to_owned(),
+        };
+        let cases = [
+            (
+                Some(RunOutcome::Completed),
+                TaskStatus::Working,
+                RunState::Completed,
+            ),
+            (Some(RunOutcome::Failed), TaskStatus::Idle, RunState::Failed),
+            (
+                Some(RunOutcome::Interrupted),
+                TaskStatus::Idle,
+                RunState::Interrupted,
+            ),
+            (None, TaskStatus::Working, RunState::Running),
+            (None, TaskStatus::Idle, RunState::Running),
+            (
+                None,
+                TaskStatus::AwaitingApproval,
+                RunState::AwaitingApproval,
+            ),
+            (None, failed, RunState::Failed),
+        ];
+        for (outcome, status, state) in cases {
+            assert_eq!(
+                RunState::resolve(outcome, &status),
+                state,
+                "{outcome:?} {status:?}"
+            );
+        }
+        assert_eq!(RunState::AwaitingApproval.label(), "Awaiting approval");
+    }
+}

@@ -175,7 +175,7 @@ impl Actor {
         }
         // A request still waiting belongs to the turn that just ended.
         self.withdraw_prompts();
-        self.finish_turn(outcome);
+        self.finish_turn(outcome).await;
         self.settle_status();
     }
 

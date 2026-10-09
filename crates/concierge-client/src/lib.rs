@@ -17,16 +17,22 @@
 //! behind is dropped and opened again the same way.
 
 mod client;
+mod computer_use;
 mod connection;
 mod error;
 mod subscription;
 
 pub use client::Client;
 pub use concierge_protocol::{
-    Author, ClaudeStatus, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor,
-    HistoryPage, OutputInfo, PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, ProjectInfo,
-    Resolution, SearchHit, SnippetPart, SocketPathError, TaskInfo, TaskState, TaskStatus,
-    TurnOutcome, Update, default_socket_path,
+    Author, AutomationInfo, AutomationSpec, ClaudeStatus, ComputerUseState, ConsentRequest, Entry,
+    EntryId, EntryKind, Failure, FailureKind, GrantAvailability, GrantStatus, HistoryCursor,
+    HistoryPage, OutputInfo, OverlayInfo, PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt,
+    ProjectInfo, Resolution, RunCause, RunInfo, RunOutcome, RunState, SearchHit, SnippetPart,
+    SocketPathError, TaskInfo, TaskState, TaskStatus, TriggerSpec, TurnOutcome, Update,
+    WebhookInfo, default_socket_path,
 };
 pub use error::ClientError;
-pub use subscription::{TaskEvent, TaskListEvent, TaskListSubscription, TaskSubscription};
+pub use subscription::{
+    ComputerUseEvent, ComputerUseSubscription, TaskEvent, TaskListEvent, TaskListSubscription,
+    TaskSubscription,
+};

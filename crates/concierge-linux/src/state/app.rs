@@ -1,7 +1,13 @@
 //! [`AppState`]: the connection to the daemon, the Task list, the Projects
-//! and which Task is open, shared by every window.
+//! the Automations and which Task or Automation is open, shared by every
+//! window.
 
+mod automations;
+mod grants;
 mod projects;
+mod reads;
+mod restart;
+mod selection;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -11,14 +17,19 @@ use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
-use gpui::{Context, Task};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::model::automations::AutomationList;
+use crate::model::grants::GrantStatuses;
 use crate::model::projects::ProjectList;
-use crate::model::status::{Connection, Notice, Tray, notices};
+use crate::model::selection::{Selection, Switch};
+use crate::model::skew::Restart;
+use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::state::folder_chooser::choose_folder;
+use crate::state::task::TaskModel;
 
 /// How the UI introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"));
@@ -54,19 +65,45 @@ pub(crate) enum ListFeed {
 }
 
 /// The state every window shares.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags: each guards its own request or notice"
+)]
 pub(crate) struct AppState {
     io: Io,
     client: Option<Client>,
     connection: Connection,
     claude: Option<ClaudeStatus>,
+    /// The version the daemon said it is, once it has.
+    daemon_version: Option<String>,
+    /// A restart of the daemon the user asked for.
+    restart: Restart,
     tray: Tray,
+    hotkey: Hotkey,
+    /// This process owns the D-Bus name, so a second launch reaches it.
+    single_instance: bool,
+    /// The user read the hotkey notice.
+    hotkey_notice_hidden: bool,
     tasks: TaskList,
     projects: ProjectList,
-    selected: Option<TaskId>,
+    automations: AutomationList,
+    /// Whether each Grant works on this machine.
+    grant_statuses: GrantStatuses,
+    /// The Task using the computer, while a Computer use session runs.
+    computer_use_session: Option<TaskId>,
+    selection: Option<Selection>,
+    /// The open Automation's editor holds edits that aren't saved.
+    unsaved_edits: bool,
+    /// What the user asked to open while `unsaved_edits` held, until they say
+    /// whether to throw the edits away.
+    pending_switch: Option<Switch>,
     /// A request the user made that failed, until the next one.
     error: Option<String>,
     /// A Task is being created.
     creating: bool,
+    /// A Chat is being created for the Quick panel. It has its own flag so
+    /// the Quick panel and the Main window don't hold each other up.
+    creating_detached: bool,
     /// The Folder chooser is open for a new Cowork task.
     choosing: bool,
     /// How many times the daemon has answered, counting every reconnect. A
@@ -74,7 +111,18 @@ pub(crate) struct AppState {
     generation: u64,
     following: Option<Task<()>>,
     checking: Option<Task<()>>,
+    checking_version: Option<Task<()>>,
+    /// Asking the daemon whether a restart is already pending.
+    checking_restart: Option<Task<()>>,
+    /// A request to restart the daemon, or its unit, is under way.
+    restarting: Option<Task<()>>,
+    checking_grants: Option<Task<()>>,
     loading_projects: Option<Task<()>>,
+    loading_automations: Option<Task<()>>,
+    loading_runs: Option<Task<()>>,
+    /// The Task list changed while the Runs were being read, so they are
+    /// read again once that read is in.
+    runs_stale: bool,
 }
 
 impl AppState {
@@ -86,17 +134,35 @@ impl AppState {
             client: None,
             connection: Connection::Connecting,
             claude: None,
+            daemon_version: None,
+            restart: Restart::None,
             tray: Tray::Starting,
+            hotkey: Hotkey::Starting,
+            single_instance: false,
+            hotkey_notice_hidden: false,
             tasks: TaskList::default(),
             projects: ProjectList::default(),
-            selected: None,
+            automations: AutomationList::default(),
+            grant_statuses: GrantStatuses::default(),
+            computer_use_session: None,
+            selection: None,
+            unsaved_edits: false,
+            pending_switch: None,
             error: None,
             creating: false,
+            creating_detached: false,
             choosing: false,
             generation: 0,
             following: None,
             checking: None,
+            checking_version: None,
+            checking_restart: None,
+            restarting: None,
+            checking_grants: None,
             loading_projects: None,
+            loading_automations: None,
+            loading_runs: None,
+            runs_stale: false,
         }
     }
 
@@ -129,17 +195,25 @@ impl AppState {
                 self.connection = Connection::Ready;
                 self.generation += 1;
                 self.tasks.reset(tasks);
+                self.daemon_changed(cx);
                 self.check_claude(cx);
+                self.check_grants(cx);
                 self.load_projects(cx);
+                self.load_automations(cx);
+                self.refresh_open_runs(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
                 // The Task list reports Tasks only: a Project made somewhere
                 // else shows up with its first Task.
                 let unknown = self.needs_project_load(&task);
+                let new = self.tasks.get(task.id).is_none();
+                let id = task.id;
                 self.tasks.changed(task);
                 if unknown {
                     self.load_projects(cx);
                 }
+                // A Run is a Task, so a Run starting or ending shows up here.
+                self.refresh_runs_for(id, new, cx);
             }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
@@ -148,9 +222,15 @@ impl AppState {
                 self.connection = Connection::Ready;
                 self.generation += 1;
                 self.tasks.reset(tasks);
-                // The daemon may have restarted with another `claude`.
+                // The daemon may have restarted with another build and
+                // another `claude`.
+                self.daemon_changed(cx);
                 self.check_claude(cx);
+                self.check_grants(cx);
                 self.load_projects(cx);
+                self.load_automations(cx);
+                // The Runs shown may have missed some while it was away.
+                self.refresh_open_runs(cx);
             }
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
@@ -254,6 +334,82 @@ impl AppState {
         );
     }
 
+    /// Creates a Chat without opening it, for the Quick panel, and hands what
+    /// came of it to `deliver`: the Chat's id, or what to tell the user (the
+    /// Main window's error notice stays out of it). `deliver` runs later,
+    /// never in this call, and says whether anybody took the answer. When
+    /// nobody did, because the panel closed while the Chat was being made,
+    /// the Chat gets `question` anyway, so the sidebar doesn't list an empty
+    /// Chat the user asked something of.
+    pub(crate) fn create_chat_detached(
+        &mut self,
+        question: String,
+        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let started = match self.client.clone() {
+            None => Err(NOT_CONNECTED.to_owned()),
+            Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
+            Some(client) => {
+                self.creating_detached = true;
+                Ok(self.io.run(async move {
+                    client
+                        .create_task_with(NEW_TASK_APPROVAL_MODE, None, Vec::new())
+                        .await
+                }))
+            }
+        };
+        Self::finish_detached_chat(started, question, deliver, cx);
+    }
+
+    /// Waits for the Chat `started` makes, here, so it finishes whatever
+    /// becomes of the panel that asked: the flag that holds up the next Chat
+    /// is cleared when the Chat is made, not when somebody is there to hear
+    /// of it. `started` is an error when no request went out.
+    fn finish_detached_chat(
+        started: Result<
+            impl Future<Output = Option<Result<TaskInfo, ClientError>>> + 'static,
+            String,
+        >,
+        question: String,
+        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let requested = started.is_ok();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let created = match started {
+                Ok(created) => match created.await {
+                    Some(Ok(task)) => Ok(task),
+                    Some(Err(error)) => Err(format!("Couldn't start a Chat: {error}")),
+                    None => Err(NOT_CONNECTED.to_owned()),
+                },
+                Err(message) => Err(message),
+            };
+            let settled = this.update(cx, |this, cx| {
+                if requested {
+                    this.creating_detached = false;
+                }
+                cx.notify();
+                created.map(|task| {
+                    let id = task.id;
+                    this.tasks.changed(task);
+                    id
+                })
+            });
+            // The app is quitting.
+            let Ok(settled) = settled else {
+                return;
+            };
+            let id = settled.as_ref().ok().copied();
+            let taken = cx.update(|cx| deliver(settled, cx));
+            if let (false, Some(id), Some(app)) = (taken, id, this.upgrade()) {
+                ask_unwatched(&app, id, question, cx);
+            }
+        })
+        .detach();
+    }
+
     /// Runs `call` with the client on the runtime, then `done` here with
     /// what it answered. A failure lands in the error notice after
     /// `failure`. `settled` runs either way.
@@ -300,17 +456,33 @@ impl AppState {
         cx.notify();
     }
 
-    /// Opens `task` in the Main window, or nothing.
-    pub(crate) fn select(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
-        if self.selected != task {
-            self.selected = task;
-            cx.notify();
-        }
-    }
-
     /// Records whether the tray icon is up.
     pub(crate) fn set_tray(&mut self, tray: Tray, cx: &mut Context<'_, Self>) {
         self.tray = tray;
+        cx.notify();
+    }
+
+    /// Records whether the global hotkey is bound.
+    pub(crate) fn set_hotkey(&mut self, hotkey: Hotkey, cx: &mut Context<'_, Self>) {
+        self.hotkey = hotkey;
+        cx.notify();
+    }
+
+    /// Records whether a second launch reaches this process over D-Bus.
+    pub(crate) fn set_single_instance(&mut self, owned: bool, cx: &mut Context<'_, Self>) {
+        self.single_instance = owned;
+        cx.notify();
+    }
+
+    /// Whether the user can get back to the app after the last window
+    /// closes.
+    pub(crate) const fn can_return(&self) -> bool {
+        can_return(&self.tray, &self.hotkey, self.single_instance)
+    }
+
+    /// Stops showing the hotkey notice until the app starts again.
+    pub(crate) fn hide_hotkey_notice(&mut self, cx: &mut Context<'_, Self>) {
+        self.hotkey_notice_hidden = true;
         cx.notify();
     }
 
@@ -346,8 +518,21 @@ impl AppState {
         &self.projects
     }
 
+    /// The open Task, if what's open is a Task.
     pub(crate) const fn selected(&self) -> Option<TaskId> {
-        self.selected
+        match self.selection {
+            Some(Selection::Task(task)) => Some(task),
+            Some(Selection::Automation(_) | Selection::NewAutomation) | None => None,
+        }
+    }
+
+    /// What the content pane shows.
+    pub(crate) const fn selection(&self) -> Option<Selection> {
+        self.selection
+    }
+
+    pub(crate) const fn automations(&self) -> &AutomationList {
+        &self.automations
     }
 
     pub(crate) fn error(&self) -> Option<&str> {
@@ -356,6 +541,12 @@ impl AppState {
 
     pub(crate) const fn is_creating(&self) -> bool {
         self.creating
+    }
+
+    /// Whether a Chat is being created for the Quick panel.
+    #[cfg(test)]
+    pub(crate) const fn is_creating_detached(&self) -> bool {
+        self.creating_detached
     }
 
     /// Whether a new Task is being set up: its Folder chosen, or the Task
@@ -371,8 +562,30 @@ impl AppState {
 
     /// The banners the Main window shows.
     pub(crate) fn notices(&self) -> Vec<Notice> {
-        notices(&self.connection, self.claude.as_ref(), &self.tray)
+        let mut shown = notices(
+            &self.connection,
+            self.claude.as_ref(),
+            &self.tray,
+            self.can_return(),
+        );
+        if self.connection == Connection::Ready {
+            shown.extend(self.skew_notice());
+        }
+        if !self.hotkey_notice_hidden {
+            shown.extend(hotkey_notice(&self.hotkey));
+        }
+        shown
     }
+}
+
+/// Sends `question` to `chat`, which nobody is watching. The request goes out
+/// at once, on the runtime, so the answer is waiting in the Chat the next
+/// time the user opens it.
+fn ask_unwatched(app: &Entity<AppState>, chat: TaskId, question: String, cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        let model = cx.new(|cx| TaskModel::new(chat, app.clone(), cx));
+        model.update(cx, |model, cx| model.send(question, cx));
+    });
 }
 
 /// Connects, then follows the Task list until nobody listens. While the
@@ -427,251 +640,4 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-    use std::io;
-    use std::path::PathBuf;
-    use std::rc::Rc;
-
-    use concierge_client::{ClientError, ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, Name, ProjectId, TaskId};
-    use gpui::{AppContext as _, Entity, Task, TestAppContext};
-    use tokio::runtime::Runtime;
-
-    use super::{AppState, ListFeed, NOT_CONNECTED};
-    use crate::model::status::{Connection, Remedy};
-    use crate::runtime::{self, Io};
-
-    fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
-        (cx.new(|_| AppState::new(io)), runtime)
-    }
-
-    fn task(n: u8, last_activity: u64) -> TaskInfo {
-        TaskInfo {
-            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-                .parse::<TaskId>()
-                .unwrap(),
-            title: Some(format!("Task {n}")),
-            archived: false,
-            project: None,
-            folders: Vec::new(),
-            access: AccessLevel::FullAccess,
-            approval_mode: ApprovalMode::Ask,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity,
-        }
-    }
-
-    fn project(n: u8, name: &str) -> ProjectInfo {
-        ProjectInfo {
-            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
-                .parse::<ProjectId>()
-                .unwrap(),
-            name: name.to_owned(),
-            folders: Vec::new(),
-        }
-    }
-
-    fn sidebar(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<Option<String>> {
-        app.read_with(cx, |app, _| {
-            app.tasks()
-                .unarchived()
-                .map(|task| task.title.clone())
-                .collect()
-        })
-    }
-
-    #[gpui::test]
-    fn a_daemon_that_isnt_running_offers_to_try_again(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-
-        app.update(cx, |app, cx| {
-            app.receive(
-                ListFeed::Failed(ClientError::Unreachable {
-                    socket: PathBuf::from("/run/user/1000/concierge/daemon.sock"),
-                    source: io::Error::from(io::ErrorKind::ConnectionRefused),
-                }),
-                cx,
-            );
-        });
-
-        app.read_with(cx, |app, _| {
-            assert!(matches!(app.connection(), Connection::Unreachable { .. }));
-            assert_eq!(app.notices()[0].remedy, Some(Remedy::Reconnect));
-            assert!(app.client().is_none());
-        });
-    }
-
-    #[gpui::test]
-    fn a_dropped_connection_reconnects_and_keeps_the_open_task(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-        let open = task(1, 10).id;
-        app.update(cx, |app, cx| {
-            app.receive(
-                ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10)])),
-                cx,
-            );
-            app.select(Some(open), cx);
-            app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx);
-        });
-        app.read_with(cx, |app, _| {
-            assert_eq!(*app.connection(), Connection::Reconnecting);
-        });
-
-        app.update(cx, |app, cx| {
-            app.receive(
-                ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10), task(2, 20)])),
-                cx,
-            );
-        });
-
-        app.read_with(cx, |app, _| {
-            assert_eq!(*app.connection(), Connection::Ready);
-            assert_eq!(app.selected(), Some(open));
-        });
-        assert_eq!(
-            sidebar(&app, cx),
-            [Some("Task 2".to_owned()), Some("Task 1".to_owned())]
-        );
-    }
-
-    #[gpui::test]
-    fn a_task_that_changes_moves_up_the_sidebar_and_redraws_it(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-        app.update(cx, |app, cx| {
-            app.receive(
-                ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10), task(2, 20)])),
-                cx,
-            );
-        });
-        let redraws = Rc::new(Cell::new(0));
-        let counted = Rc::clone(&redraws);
-        let _observing =
-            cx.update(|cx| cx.observe(&app, move |_, _| counted.set(counted.get() + 1)));
-
-        app.update(cx, |app, cx| {
-            app.receive(ListFeed::Event(TaskListEvent::Changed(task(1, 30))), cx);
-        });
-
-        assert_eq!(redraws.get(), 1);
-        assert_eq!(
-            sidebar(&app, cx),
-            [Some("Task 1".to_owned()), Some("Task 2".to_owned())]
-        );
-    }
-
-    #[gpui::test]
-    fn a_new_chat_needs_the_daemon(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-
-        app.update(cx, AppState::new_chat);
-
-        app.read_with(cx, |app, _| {
-            assert!(!app.is_creating());
-            assert_eq!(app.selected(), None);
-        });
-    }
-
-    #[gpui::test]
-    fn creating_a_project_without_the_daemon_says_so(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-
-        app.update(cx, |app, cx| {
-            app.create_project(Name::new("Taxes").unwrap(), cx);
-        });
-
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.error(), Some(NOT_CONNECTED));
-            assert_eq!(app.projects().iter().count(), 0);
-        });
-    }
-
-    #[gpui::test]
-    fn a_new_cowork_task_needs_the_daemon_before_asking_for_a_folder(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-
-        app.update(cx, AppState::new_cowork_task);
-        cx.run_until_parked();
-
-        app.read_with(cx, |app, _| {
-            assert!(!app.is_creating());
-            assert_eq!(app.selected(), None);
-        });
-        assert!(!cx.did_prompt_for_paths());
-    }
-
-    #[gpui::test]
-    fn a_new_task_in_a_project_needs_the_daemon(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-        let taxes = project(1, "Taxes");
-
-        app.update(cx, |app, cx| app.new_project_task(taxes.id, cx));
-
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.error(), Some(NOT_CONNECTED));
-            assert!(!app.is_creating());
-            assert_eq!(app.selected(), None);
-        });
-    }
-
-    #[gpui::test]
-    fn a_task_in_an_unknown_project_asks_for_one_project_read_not_one_per_update(
-        cx: &mut TestAppContext,
-    ) {
-        let (app, _runtime) = app(cx);
-        let in_taxes = TaskInfo {
-            project: Some(project(1, "Taxes").id),
-            ..task(1, 10)
-        };
-
-        // No daemon answers here, so a read can't really start: this checks
-        // the decision to start one.
-        app.update(cx, |app, _| {
-            assert!(app.needs_project_load(&in_taxes));
-            assert!(!app.needs_project_load(&task(2, 20)));
-
-            app.loading_projects = Some(Task::ready(()));
-            assert!(!app.needs_project_load(&in_taxes));
-
-            app.loading_projects = None;
-            app.projects.reset(vec![project(1, "Taxes")]);
-            assert!(!app.needs_project_load(&in_taxes));
-        });
-    }
-
-    #[gpui::test]
-    fn a_new_chat_waits_for_the_folder_chooser_and_the_task_being_created(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-
-        app.update(cx, |app, cx| {
-            app.choosing = true;
-            app.new_chat(cx);
-            app.new_project_task(project(1, "Taxes").id, cx);
-            app.creating = true;
-            app.choosing = false;
-            app.new_chat(cx);
-        });
-
-        app.read_with(cx, |app, _| {
-            assert!(app.is_busy());
-            assert_eq!(app.error(), None);
-        });
-    }
-
-    #[gpui::test]
-    fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
-
-        app.update(cx, |app, cx| {
-            app.creating = true;
-            app.start_task("Couldn't start a Chat", None, Vec::new(), cx);
-        });
-
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.error(), Some("Concierge is already starting a Task."));
-        });
-    }
-}
+mod tests;

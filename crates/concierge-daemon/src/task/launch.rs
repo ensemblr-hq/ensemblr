@@ -5,9 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use concierge_claude::{PermissionMode, SpawnSettings};
-use concierge_core::{AccessLevel, Project, Task, WorkingDirectory};
+use concierge_core::{AccessLevel, Grant, Project, Task, WorkingDirectory};
 use concierge_sandbox::Prepared;
 
+use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::registry::Shared;
 use crate::task::sandbox;
 
@@ -18,6 +19,11 @@ pub(crate) struct Launch {
     /// The sandbox it runs in below Full access. It has to live as long as
     /// the `claude` in it.
     pub(crate) sandbox: Option<Prepared>,
+    /// The token of its Computer use server, while the Task holds the
+    /// Grant. It has to live as long as the `claude` it was given to.
+    pub(crate) computer_use: Option<Registration>,
+    /// What the Task's history should say once `claude` has started.
+    pub(crate) notices: Vec<String>,
 }
 
 /// Reads what the Task needs from the store, makes its Scratch and its
@@ -67,9 +73,19 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
     }
     let level = task.access().level();
     if level == AccessLevel::FullAccess {
+        // Computer use needs Full access, so only an unsandboxed `claude`
+        // gets its server (ADR 0022).
+        let (computer_use, notices) =
+            match computer_use::attach(&shared.computer_use, task, &mut settings)? {
+                Attachment::None => (None, Vec::new()),
+                Attachment::Attached(registration) => (Some(registration), Vec::new()),
+                Attachment::Missing(notice) => (None, vec![notice]),
+            };
         return Ok(Launch {
             settings,
             sandbox: None,
+            computer_use,
+            notices,
         });
     }
     let reachable = concierge_sandbox::Places {
@@ -90,10 +106,19 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
         session: Some(task.claude_session().to_string()),
         scratch,
     };
-    let prepared = sandbox::enter(shared, level, reachable, &mut settings).await?;
+    let prepared = sandbox::enter(
+        shared,
+        level,
+        task.access().grants(),
+        reachable,
+        &mut settings,
+    )
+    .await?;
     Ok(Launch {
         settings,
         sandbox: Some(prepared),
+        computer_use: None,
+        notices: Vec::new(),
     })
 }
 
@@ -162,8 +187,38 @@ fn settings(
         // mode, so `claude` asks about everything the user's own rules
         // don't settle, whatever mode their settings pick.
         permission_mode: Some(PermissionMode::Default),
+        chrome: task.access().grants().contains(Grant::BrowserControl),
         ..SpawnSettings::new(working_directory)
     })
+}
+
+/// Whether `task` is a plain new Chat: no Project, no Folders, no Grants,
+/// at Full access. Its `claude` starts the same way for every such Chat
+/// but for the Task's own Scratch, which is what a warm spare relies on
+/// (ADR 0023).
+pub(crate) fn is_plain_chat(task: &Task) -> bool {
+    task.project().is_none()
+        && task.own_folders().is_empty()
+        && task.access().level() == AccessLevel::FullAccess
+        && task.access().grants().is_empty()
+}
+
+/// What a plain Chat's `claude` starts with when its Scratch is `scratch`,
+/// as [`launch`] would build it, or `None` when `task` isn't a plain Chat.
+pub(crate) fn plain_chat_settings(
+    task: &Task,
+    home: &Path,
+    scratch: &Path,
+) -> Option<SpawnSettings> {
+    if !is_plain_chat(task) {
+        return None;
+    }
+    let places = Places {
+        home,
+        scratch,
+        project: None,
+    };
+    settings(task, None, &places).ok()
 }
 
 /// What Claude is told about its Scratch.
@@ -180,12 +235,12 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Project, ProjectId, Task,
-        TaskId,
+        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Name, Project,
+        ProjectId, Task, TaskId,
     };
     use uuid::Uuid;
 
-    use super::{Places, settings};
+    use super::{Places, is_plain_chat, plain_chat_settings, settings};
 
     fn places() -> Places<'static> {
         Places {
@@ -239,6 +294,61 @@ mod tests {
     }
 
     #[test]
+    fn only_a_chat_at_full_access_without_grants_is_plain() {
+        let plain = task_at(AccessLevel::FullAccess);
+        let cowork = plain
+            .clone()
+            .with_folder(Folder::new("/home/ada/Bank").unwrap());
+        let in_project = plain.clone().in_project(project().id());
+        let browsing = plain.with_grant(Grant::BrowserControl).unwrap();
+
+        assert!(is_plain_chat(&task_at(AccessLevel::FullAccess)));
+        assert!(!is_plain_chat(&task_at(AccessLevel::HomeAccess)));
+        assert!(!is_plain_chat(&cowork));
+        assert!(!is_plain_chat(&in_project));
+        assert!(!is_plain_chat(&browsing));
+    }
+
+    #[test]
+    fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
+        let task = task_at(AccessLevel::FullAccess);
+
+        let planned = plain_chat_settings(&task, Path::new("/home/ada"), places().scratch);
+
+        assert_eq!(planned, settings(&task, None, &places()).ok());
+        assert!(planned.is_some());
+        assert_eq!(
+            plain_chat_settings(
+                &task_at(AccessLevel::Sandboxed),
+                places().home,
+                places().scratch
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn two_plain_chats_differ_only_in_their_scratch() {
+        let other = Places {
+            scratch: Path::new("/data/scratch/u"),
+            ..places()
+        };
+        let task = task_at(AccessLevel::FullAccess);
+
+        let first = settings(&task, None, &places()).unwrap();
+        let second = settings(&task, None, &other).unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(
+            first
+                .append_system_prompt
+                .map(|p| p.replace("/data/scratch/t", "/data/scratch/u")),
+            second.append_system_prompt
+        );
+        assert_eq!(first.working_directory, second.working_directory);
+    }
+
+    #[test]
     fn a_cowork_task_gets_its_folders_and_never_runs_in_one() {
         let task =
             task_at(AccessLevel::FolderAccess).with_folder(Folder::new("/home/ada/Bank").unwrap());
@@ -278,6 +388,17 @@ mod tests {
             built.additional_directories,
             paths(&["/home/ada/Taxes", "/home/ada/Bank", "/data/scratch/t"])
         );
+    }
+
+    #[test]
+    fn chrome_starts_with_the_task_only_while_it_holds_browser_control() {
+        let plain = task_at(AccessLevel::FolderAccess);
+        let granted = plain.with_grant(Grant::BrowserControl).unwrap();
+
+        assert!(!settings(&plain, None, &places()).unwrap().chrome);
+        assert!(settings(&granted, None, &places()).unwrap().chrome);
+        let revoked = granted.without_grant(Grant::BrowserControl);
+        assert!(!settings(&revoked, None, &places()).unwrap().chrome);
     }
 
     #[test]

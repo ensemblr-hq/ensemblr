@@ -346,3 +346,282 @@ async fn a_project_made_on_the_command_line_takes_tasks_and_opens_its_instructio
     assert_eq!(text(&outputs.stdout), "No Outputs yet.\n");
     harness.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_made_on_the_command_line_runs_from_the_terminal_command() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Digest",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--access",
+            "full",
+            "--terminal",
+        ])
+        .await;
+    let listed = harness.concierge(&["automation", "list"]).await;
+    let ran = harness.concierge(&["run", "digest", "--follow"]).await;
+
+    assert!(made.status.success(), "{made:?}");
+    assert!(
+        text(&listed.stdout).contains("Digest  terminal command"),
+        "{listed:?}"
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    assert!(text(&ran.stdout).contains("Hello"), "{ran:?}");
+    let task = text(&ran.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("Task ").map(str::to_owned))
+        .unwrap();
+    assert!(task.parse::<TaskId>().is_ok(), "{task:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_refuses_an_automation_that_starts_from_something_else_and_run_now_starts_it() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Receipts",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--access",
+            "full",
+            "--schedule",
+            "0 9 * * MON",
+        ])
+        .await;
+    assert!(made.status.success(), "{made:?}");
+
+    let refused = harness.concierge(&["run", "Receipts"]).await;
+    let started = harness
+        .concierge(&["automation", "run-now", "Receipts"])
+        .await;
+
+    let stderr = text(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        stderr.contains("a schedule") && stderr.contains("run-now"),
+        "{stderr:?}"
+    );
+    assert!(started.status.success(), "{started:?}");
+    let task = text(&started.stdout);
+    assert!(task.trim().parse::<TaskId>().is_ok(), "{task:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creating_an_automation_needs_a_trigger_and_refuses_a_bad_schedule() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let triggerless = harness
+        .concierge(&["automation", "create", "--name", "A", "--prompt", "B"])
+        .await;
+    let two = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "A",
+            "--prompt",
+            "B",
+            "--login",
+            "--terminal",
+        ])
+        .await;
+    let bad = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "A",
+            "--prompt",
+            "B",
+            "--schedule",
+            "whenever",
+        ])
+        .await;
+
+    assert!(
+        text(&triggerless.stderr).contains("--schedule"),
+        "{triggerless:?}"
+    );
+    assert_eq!(two.status.code(), Some(2), "{two:?}");
+    assert!(text(&bad.stderr).contains("cron"), "{bad:?}");
+    assert_eq!(
+        text(&harness.concierge(&["automation", "list"]).await.stdout)
+            .lines()
+            .count(),
+        1
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_automation_shows_its_secret_and_a_new_one_after_rotating() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Hook",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--webhook",
+        ])
+        .await;
+    assert!(made.status.success(), "{made:?}");
+
+    let first = harness.concierge(&["automation", "secret", "Hook"]).await;
+    let rotated = harness
+        .concierge(&["automation", "secret", "Hook", "--rotate"])
+        .await;
+    let after = harness.concierge(&["automation", "secret", "Hook"]).await;
+    let plain = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Plain",
+            "--prompt",
+            "Hi",
+            "--login",
+        ])
+        .await;
+    let refused = harness.concierge(&["automation", "secret", "Plain"]).await;
+
+    let secret = |output: &Output| {
+        text(&output.stdout)
+            .lines()
+            .find_map(|line| line.strip_prefix("secret  ").map(str::to_owned))
+            .unwrap_or_else(|| panic!("no secret in {output:?}"))
+    };
+    assert!(first.status.success(), "{first:?}");
+    assert!(text(&first.stdout).contains("url     http://"), "{first:?}");
+    assert_ne!(secret(&first), secret(&rotated));
+    assert_eq!(secret(&rotated), secret(&after));
+    assert!(plain.status.success(), "{plain:?}");
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("has no webhook"),
+        "{refused:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automations_runs_show_the_state_the_daemon_resolved() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Digest",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--access",
+            "full",
+            "--terminal",
+        ])
+        .await;
+    assert!(made.status.success(), "{made:?}");
+    let empty = harness.concierge(&["automation", "runs", "Digest"]).await;
+    let ran = harness.concierge(&["run", "Digest", "--follow"]).await;
+    assert!(ran.status.success(), "{ran:?}");
+
+    // The Run's outcome is recorded just after its turn ends.
+    let mut runs = harness.concierge(&["automation", "runs", "Digest"]).await;
+    for _ in 0..50 {
+        if text(&runs.stdout).contains("Completed") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        runs = harness.concierge(&["automation", "runs", "Digest"]).await;
+    }
+
+    assert!(text(&empty.stdout).starts_with("No Runs yet."), "{empty:?}");
+    assert!(text(&runs.stdout).contains("terminal"), "{runs:?}");
+    assert!(text(&runs.stdout).contains("Completed"), "{runs:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn computer_use_stop_stops_a_tasks_session_for_its_turn() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let id = task.id.to_string();
+
+    let stopped = harness.concierge(&["computer-use", "stop", &id]).await;
+
+    assert!(stopped.status.success(), "{stopped:?}");
+    assert_eq!(
+        text(&stopped.stderr),
+        format!(
+            "Stopped Computer use for Task {} until its next turn.\n",
+            &id[..13]
+        )
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn daemon_restart_says_it_restarts_once_no_task_works_and_can_be_withdrawn() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let asked = harness.concierge(&["daemon", "restart"]).await;
+    let withdrawn = harness.concierge(&["daemon", "restart", "--cancel"]).await;
+
+    assert!(asked.status.success(), "{asked:?}");
+    assert!(
+        text(&asked.stderr).starts_with(&format!(
+            "Restarting the daemon ({}); no Task is working.",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{}",
+        text(&asked.stderr)
+    );
+    assert!(withdrawn.status.success(), "{withdrawn:?}");
+    assert_eq!(
+        text(&withdrawn.stderr),
+        "The daemon won't restart for now.\n"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_automation_reaches_its_folders_and_no_further_unless_told() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Digest",
+            "--prompt",
+            "Say hello",
+            "--terminal",
+        ])
+        .await;
+    let client = harness.client().await;
+    let listed = client.list_automations().await.unwrap();
+
+    assert!(made.status.success(), "{made:?}");
+    assert_eq!(listed[0].spec.access, AccessLevel::FolderAccess);
+    harness.stop().await;
+}

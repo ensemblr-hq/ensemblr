@@ -1,0 +1,370 @@
+use std::cell::{Cell, RefCell};
+use std::io;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use concierge_client::{ClientError, ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
+use concierge_core::{AccessLevel, ApprovalMode, Name, ProjectId, TaskId};
+use gpui::{AppContext as _, Entity, Task, TestAppContext};
+use tokio::runtime::Runtime;
+
+use super::{AppState, ListFeed, NOT_CONNECTED};
+use crate::model::status::{Connection, Hotkey, Remedy};
+use crate::runtime::{self, Io};
+
+fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    (cx.new(|_| AppState::new(io)), runtime)
+}
+
+fn task(n: u8, last_activity: u64) -> TaskInfo {
+    TaskInfo {
+        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
+            .parse::<TaskId>()
+            .unwrap(),
+        title: Some(format!("Task {n}")),
+        archived: false,
+        project: None,
+        folders: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Ask,
+        status: TaskStatus::Idle,
+        created: 0,
+        last_activity,
+    }
+}
+
+fn project(n: u8, name: &str) -> ProjectInfo {
+    ProjectInfo {
+        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
+            .parse::<ProjectId>()
+            .unwrap(),
+        name: name.to_owned(),
+        folders: Vec::new(),
+    }
+}
+
+fn sidebar(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<Option<String>> {
+    app.read_with(cx, |app, _| {
+        app.tasks()
+            .unarchived()
+            .map(|task| task.title.clone())
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_daemon_that_isnt_running_offers_to_try_again(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Failed(ClientError::Unreachable {
+                socket: PathBuf::from("/run/user/1000/concierge/daemon.sock"),
+                source: io::Error::from(io::ErrorKind::ConnectionRefused),
+            }),
+            cx,
+        );
+    });
+
+    app.read_with(cx, |app, _| {
+        assert!(matches!(app.connection(), Connection::Unreachable { .. }));
+        assert_eq!(app.notices()[0].remedy, Some(Remedy::Reconnect));
+        assert!(app.client().is_none());
+    });
+}
+
+#[gpui::test]
+fn a_dropped_connection_reconnects_and_keeps_the_open_task(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let open = task(1, 10).id;
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10)])),
+            cx,
+        );
+        app.select(Some(open), cx);
+        app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx);
+    });
+    app.read_with(cx, |app, _| {
+        assert_eq!(*app.connection(), Connection::Reconnecting);
+    });
+
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10), task(2, 20)])),
+            cx,
+        );
+    });
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(*app.connection(), Connection::Ready);
+        assert_eq!(app.selected(), Some(open));
+    });
+    assert_eq!(
+        sidebar(&app, cx),
+        [Some("Task 2".to_owned()), Some("Task 1".to_owned())]
+    );
+}
+
+#[gpui::test]
+fn a_task_that_changes_moves_up_the_sidebar_and_redraws_it(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10), task(2, 20)])),
+            cx,
+        );
+    });
+    let redraws = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&redraws);
+    let _observing = cx.update(|cx| cx.observe(&app, move |_, _| counted.set(counted.get() + 1)));
+
+    app.update(cx, |app, cx| {
+        app.receive(ListFeed::Event(TaskListEvent::Changed(task(1, 30))), cx);
+    });
+
+    assert_eq!(redraws.get(), 1);
+    assert_eq!(
+        sidebar(&app, cx),
+        [Some("Task 1".to_owned()), Some("Task 2".to_owned())]
+    );
+}
+
+#[gpui::test]
+fn a_new_chat_needs_the_daemon(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, AppState::new_chat);
+
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_creating());
+        assert_eq!(app.selected(), None);
+    });
+}
+
+/// Asks for a detached Chat and returns what `deliver` was handed, or
+/// `None` if it never ran.
+fn ask_for_chat(
+    app: &Entity<AppState>,
+    taken: bool,
+    cx: &mut TestAppContext,
+) -> Rc<RefCell<Option<Result<TaskId, String>>>> {
+    let delivered = Rc::new(RefCell::new(None));
+    let sink = Rc::clone(&delivered);
+    app.update(cx, |app, cx| {
+        app.create_chat_detached(
+            "What's on my calendar?".to_owned(),
+            move |created, _| {
+                *sink.borrow_mut() = Some(created);
+                taken
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    delivered
+}
+
+#[gpui::test]
+fn a_detached_chat_needs_the_daemon_and_leaves_the_main_window_alone(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    let delivered = ask_for_chat(&app, true, cx);
+
+    assert_eq!(
+        delivered.borrow().clone(),
+        Some(Err(NOT_CONNECTED.to_owned()))
+    );
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_creating_detached());
+        assert_eq!(app.selected(), None);
+        assert_eq!(app.error(), None);
+    });
+}
+
+#[gpui::test]
+fn a_chat_made_after_the_panel_closed_still_clears_the_flag_and_lists_the_chat(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.creating_detached = true;
+        let made = std::future::ready(Some(Ok::<_, ClientError>(task(1, 10))));
+        let gone = |_: Result<TaskId, String>, _: &mut gpui::App| false;
+        AppState::finish_detached_chat(Ok(made), "Plan my week".to_owned(), gone, cx);
+    });
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_creating_detached(), "the flag stayed set");
+        assert_eq!(app.selected(), None);
+    });
+    assert_eq!(sidebar(&app, cx), [Some("Task 1".to_owned())]);
+}
+
+#[gpui::test]
+fn a_chat_that_failed_clears_the_flag_and_tells_whoever_is_listening(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let delivered = Rc::new(RefCell::new(None));
+    let sink = Rc::clone(&delivered);
+    app.update(cx, |app, cx| {
+        app.creating_detached = true;
+        let failed = std::future::ready(Some(Err::<TaskInfo, _>(ClientError::Handshake(
+            "refused".to_owned(),
+        ))));
+        let take = move |created: Result<TaskId, String>, _: &mut gpui::App| {
+            *sink.borrow_mut() = Some(created);
+            true
+        };
+        AppState::finish_detached_chat(Ok(failed), "Plan my week".to_owned(), take, cx);
+    });
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| assert!(!app.is_creating_detached()));
+    let told = delivered.borrow().clone().unwrap().unwrap_err();
+    assert!(told.starts_with("Couldn't start a Chat"), "{told}");
+}
+
+#[gpui::test]
+fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_flag(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.creating_detached = true;
+        let refused: Result<std::future::Ready<Option<Result<TaskInfo, ClientError>>>, _> =
+            Err(super::ALREADY_STARTING.to_owned());
+        let nobody = |_: Result<TaskId, String>, _: &mut gpui::App| true;
+        AppState::finish_detached_chat(refused, "Again".to_owned(), nobody, cx);
+    });
+    cx.run_until_parked();
+
+    // The first Chat is still being made; its own finish clears the flag.
+    app.read_with(cx, |app, _| assert!(app.is_creating_detached()));
+}
+
+#[gpui::test]
+fn a_hidden_hotkey_notice_stays_hidden(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let hotkey_notice = |app: &AppState| {
+        app.notices()
+            .iter()
+            .any(|notice| notice.remedy == Some(Remedy::HideHotkeyNotice))
+    };
+
+    app.update(cx, |app, cx| {
+        app.set_hotkey(
+            Hotkey::Unavailable {
+                reason: "no portal".to_owned(),
+            },
+            cx,
+        );
+    });
+    app.read_with(cx, |app, _| assert!(hotkey_notice(app)));
+
+    app.update(cx, AppState::hide_hotkey_notice);
+    app.read_with(cx, |app, _| assert!(!hotkey_notice(app)));
+}
+
+#[gpui::test]
+fn creating_a_project_without_the_daemon_says_so(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, |app, cx| {
+        app.create_project(Name::new("Taxes").unwrap(), cx);
+    });
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.error(), Some(NOT_CONNECTED));
+        assert_eq!(app.projects().iter().count(), 0);
+    });
+}
+
+#[gpui::test]
+fn a_new_cowork_task_needs_the_daemon_before_asking_for_a_folder(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, AppState::new_cowork_task);
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_creating());
+        assert_eq!(app.selected(), None);
+    });
+    assert!(!cx.did_prompt_for_paths());
+}
+
+#[gpui::test]
+fn a_new_task_in_a_project_needs_the_daemon(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let taxes = project(1, "Taxes");
+
+    app.update(cx, |app, cx| app.new_project_task(taxes.id, cx));
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.error(), Some(NOT_CONNECTED));
+        assert!(!app.is_creating());
+        assert_eq!(app.selected(), None);
+    });
+}
+
+#[gpui::test]
+fn a_task_in_an_unknown_project_asks_for_one_project_read_not_one_per_update(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    let in_taxes = TaskInfo {
+        project: Some(project(1, "Taxes").id),
+        ..task(1, 10)
+    };
+
+    // No daemon answers here, so a read can't really start: this checks
+    // the decision to start one.
+    app.update(cx, |app, _| {
+        assert!(app.needs_project_load(&in_taxes));
+        assert!(!app.needs_project_load(&task(2, 20)));
+
+        app.loading_projects = Some(Task::ready(()));
+        assert!(!app.needs_project_load(&in_taxes));
+
+        app.loading_projects = None;
+        app.projects.reset(vec![project(1, "Taxes")]);
+        assert!(!app.needs_project_load(&in_taxes));
+    });
+}
+
+#[gpui::test]
+fn a_new_chat_waits_for_the_folder_chooser_and_the_task_being_created(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, |app, cx| {
+        app.choosing = true;
+        app.new_chat(cx);
+        app.new_project_task(project(1, "Taxes").id, cx);
+        app.creating = true;
+        app.choosing = false;
+        app.new_chat(cx);
+    });
+
+    app.read_with(cx, |app, _| {
+        assert!(app.is_busy());
+        assert_eq!(app.error(), None);
+    });
+}
+
+#[gpui::test]
+fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, |app, cx| {
+        app.creating = true;
+        app.start_task("Couldn't start a Chat", None, Vec::new(), cx);
+    });
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.error(), Some("Concierge is already starting a Task."));
+    });
+}

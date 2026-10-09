@@ -1,9 +1,17 @@
-# The development unit for the daemon. `just daemon-start` installs it into
-# ~/.config/systemd/user with @daemon@ replaced by this checkout's debug
-# build. The packaged unit comes in phase 11.
+# The daemon's systemd user unit, one template for every way Concierge is
+# installed. @daemon@ is the daemon's binary:
+#
+# - `just daemon-start` puts this checkout's debug build there, adds debug
+#   logging and installs it into ~/.config/systemd/user.
+# - The Nix package (nix/concierge.nix) installs it with its own binary.
+# - The home-manager module (nix/home-manager.nix) reads the [Service] keys
+#   below into the unit it writes.
+# - The AppImage (crates/concierge-linux/src/install.rs) installs it into
+#   ~/.config/systemd/user with `"<AppImage>" daemon`, without these
+#   comments.
 
 [Unit]
-Description=Concierge daemon (development build)
+Description=Concierge daemon
 
 [Service]
 Type=simple
@@ -12,9 +20,10 @@ ExecStart=@daemon@
 # whatever is left after TimeoutStopSec gets SIGKILL.
 KillMode=mixed
 TimeoutStopSec=30
+# A restart a client asked for (ADR 0025) exits with status 75, which counts
+# as a failure here, so the upgraded binary starts after RestartSec.
 Restart=on-failure
 RestartSec=2
-Environment=CONCIERGE_LOG=info,concierge_daemon=debug
 
 [Install]
 WantedBy=default.target

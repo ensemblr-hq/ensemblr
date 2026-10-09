@@ -9,20 +9,20 @@
 
 mod actor;
 mod approval;
-mod launch;
+pub(crate) mod launch;
 mod outputs;
 pub(crate) mod record;
 mod sandbox;
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, Folder, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, ProjectId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
 
-pub(crate) use actor::{Initial, spawn};
+pub(crate) use actor::{Initial, Warm, spawn};
 pub(crate) use sandbox::Sandboxing;
 
 /// Where a command's answer goes.
@@ -51,6 +51,11 @@ enum Command {
         level: AccessLevel,
         reply: Reply<()>,
     },
+    SetGrant {
+        grant: Grant,
+        enabled: bool,
+        reply: Reply<()>,
+    },
     Archive {
         reply: Reply<()>,
     },
@@ -64,6 +69,12 @@ enum Command {
     DetachFolder {
         /// The paths the Folder may be attached under.
         candidates: Vec<PathBuf>,
+        reply: Reply<()>,
+    },
+    /// The kill switch stopped the Task's Computer use: record `notice`
+    /// and interrupt the turn.
+    ComputerUseStopped {
+        notice: String,
         reply: Reply<()>,
     },
     /// The Folders of `project` changed.
@@ -125,6 +136,16 @@ impl TaskHandle {
         self.enqueue(|reply| Command::SetAccessLevel { level, reply })
     }
 
+    /// Switches `grant` on or off. The Task's `claude` stops and starts
+    /// again with the new Grants with the next message.
+    pub(crate) fn set_grant(&self, grant: Grant, enabled: bool) -> Pending<()> {
+        self.enqueue(|reply| Command::SetGrant {
+            grant,
+            enabled,
+            reply,
+        })
+    }
+
     /// Archives the Task.
     pub(crate) fn archive(&self) -> Pending<()> {
         self.enqueue(|reply| Command::Archive { reply })
@@ -143,6 +164,12 @@ impl TaskHandle {
     /// Detaches the Task's own Folder attached under one of `candidates`.
     pub(crate) fn detach_folder(&self, candidates: Vec<PathBuf>) -> Pending<()> {
         self.enqueue(|reply| Command::DetachFolder { candidates, reply })
+    }
+
+    /// Records `notice` in the Task's history and interrupts its turn: the
+    /// kill switch stopped its Computer use.
+    pub(crate) fn computer_use_stopped(&self, notice: String) -> Pending<()> {
+        self.enqueue(|reply| Command::ComputerUseStopped { notice, reply })
     }
 
     /// Tells the Task that `project`'s Folders changed. A Task in that

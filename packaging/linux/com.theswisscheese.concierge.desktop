@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Concierge
+GenericName=Assistant
+Comment=Claude for work outside code repositories
+Exec=concierge-linux
+Icon=com.theswisscheese.concierge
+Terminal=false
+Categories=Utility;
+Keywords=Claude;AI;Assistant;Chat;
+StartupWMClass=com.theswisscheese.concierge
+Actions=quick-panel;
+
+[Desktop Action quick-panel]
+Name=Quick panel
+Exec=concierge-linux --quick-panel

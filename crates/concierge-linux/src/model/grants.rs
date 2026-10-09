@@ -1,0 +1,348 @@
+//! What the Access level and Grant pickers offer, as plain data.
+//!
+//! The daemon decides: it enforces each Grant's floor from `concierge-core`
+//! and says which Grants this machine can provide. The pickers grey out what
+//! it would refuse and say why, and still show its refusal when it does.
+
+use concierge_client::{GrantAvailability, GrantStatus};
+use concierge_core::{AccessLevel, ApprovalMode, Grant};
+
+/// Every Access level, least reach first.
+pub(crate) const LEVELS: [AccessLevel; 4] = [
+    AccessLevel::Sandboxed,
+    AccessLevel::FolderAccess,
+    AccessLevel::HomeAccess,
+    AccessLevel::FullAccess,
+];
+
+/// What changing a Task's Access level does, for the picker's footer.
+pub(crate) const ACCESS_CHANGE_NOTE: &str =
+    "Changing it stops Claude in this Task; your next message starts it again at the new level.";
+
+/// What switching a Task's Grant does, for the picker's footer.
+pub(crate) const GRANT_CHANGE_NOTE: &str =
+    "Switching one stops Claude in this Task; your next message starts it again with it.";
+
+/// Why something that widens a Task's reach can't be chosen while Claude
+/// uses the computer: its pointer could choose it.
+pub(crate) const HELD_BACK: &str = "Not while Claude is using your computer.";
+
+/// Whether moving from `from` to `to` lets a Task do more without asking.
+pub(crate) const fn widens_approval(from: ApprovalMode, to: ApprovalMode) -> bool {
+    matches!((from, to), (ApprovalMode::Ask, ApprovalMode::Auto))
+}
+
+/// Whether each Grant works on this machine, as the daemon last said.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct GrantStatuses {
+    /// `None` until the daemon answers.
+    statuses: Option<Vec<GrantStatus>>,
+}
+
+impl GrantStatuses {
+    /// What the daemon answered.
+    pub(crate) const fn new(statuses: Vec<GrantStatus>) -> Self {
+        Self {
+            statuses: Some(statuses),
+        }
+    }
+
+    /// Why `grant` can't work here, or `None` when it can or the daemon
+    /// hasn't said. A Grant the daemon didn't list is left for it to refuse.
+    pub(crate) fn unavailable(&self, grant: Grant) -> Option<&str> {
+        self.statuses
+            .iter()
+            .flatten()
+            .find(|status| status.grant == grant)
+            .and_then(|status| match &status.availability {
+                GrantAvailability::Available => None,
+                GrantAvailability::Unavailable { reason } => Some(reason.as_str()),
+            })
+    }
+}
+
+/// One Grant in a picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GrantItem {
+    pub(crate) grant: Grant,
+    /// The Grant is switched on.
+    pub(crate) on: bool,
+    /// The user can switch it. One that is on can always be switched off.
+    pub(crate) enabled: bool,
+    /// Why it can't be switched on, or what it does.
+    pub(crate) note: String,
+}
+
+/// The Grants a picker offers to something at `level` that holds `on`.
+pub(crate) fn grant_items(
+    level: AccessLevel,
+    on: &[Grant],
+    statuses: &GrantStatuses,
+) -> Vec<GrantItem> {
+    Grant::ALL
+        .into_iter()
+        .map(|grant| {
+            let held = on.contains(&grant);
+            let blocked = statuses.unavailable(grant).map(str::to_owned).or_else(|| {
+                (!level.permits(grant))
+                    .then(|| format!("Needs {} or higher.", grant.minimum_access_level()))
+            });
+            GrantItem {
+                grant,
+                on: held,
+                enabled: held || blocked.is_none(),
+                note: blocked.unwrap_or_else(|| describe_grant(grant).to_owned()),
+            }
+        })
+        .collect()
+}
+
+/// `items` while a Computer use session runs: a Grant that is off can't be
+/// switched on. Switching one off still can.
+pub(crate) fn hold_back_grants(items: Vec<GrantItem>) -> Vec<GrantItem> {
+    items
+        .into_iter()
+        .map(|item| {
+            if item.on {
+                item
+            } else {
+                GrantItem {
+                    enabled: false,
+                    note: HELD_BACK.to_owned(),
+                    ..item
+                }
+            }
+        })
+        .collect()
+}
+
+/// What `grant` lets Claude do.
+pub(crate) const fn describe_grant(grant: Grant) -> &'static str {
+    match grant {
+        Grant::BrowserControl => "Claude uses your real, logged-in browser.",
+        Grant::ComputerUse => {
+            "Claude sees the screen and drives the mouse and keyboard, after you allow it each turn."
+        }
+    }
+}
+
+/// One Access level in a picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AccessItem {
+    pub(crate) level: AccessLevel,
+    /// It is the current level.
+    pub(crate) current: bool,
+    /// What it allows.
+    pub(crate) note: &'static str,
+    /// The Grants held now that this level would switch off.
+    pub(crate) switches_off: Vec<Grant>,
+    /// It would widen the Task's reach while Claude uses the computer, so
+    /// it can't be chosen.
+    pub(crate) held_back: bool,
+}
+
+impl AccessItem {
+    /// The note, with the Grants it would switch off.
+    pub(crate) fn detail(&self) -> String {
+        if self.held_back {
+            return format!("{} {HELD_BACK}", self.note);
+        }
+        if self.switches_off.is_empty() {
+            return self.note.to_owned();
+        }
+        let grants: Vec<String> = self.switches_off.iter().map(ToString::to_string).collect();
+        format!("{} Switches off {}.", self.note, grants.join(" and "))
+    }
+}
+
+/// The Access levels a picker offers to something at `current` that holds
+/// `grants`. Every level is offered: the daemon refuses one this machine
+/// can't sandbox, and the picker shows why.
+pub(crate) fn access_items(current: AccessLevel, grants: &[Grant]) -> Vec<AccessItem> {
+    LEVELS
+        .into_iter()
+        .map(|level| AccessItem {
+            level,
+            current: level == current,
+            note: describe_level(level),
+            switches_off: grants
+                .iter()
+                .copied()
+                .filter(|grant| !level.permits(*grant))
+                .collect(),
+            held_back: false,
+        })
+        .collect()
+}
+
+/// `items` while a Computer use session runs: a level above the current
+/// one can't be chosen. A lower one still can.
+pub(crate) fn hold_back_levels(items: Vec<AccessItem>) -> Vec<AccessItem> {
+    let current = items
+        .iter()
+        .find(|item| item.current)
+        .map(|item| item.level);
+    items
+        .into_iter()
+        .map(|item| AccessItem {
+            held_back: current.is_some_and(|current| item.level > current),
+            ..item
+        })
+        .collect()
+}
+
+/// What `level` allows, from the glossary.
+pub(crate) const fn describe_level(level: AccessLevel) -> &'static str {
+    match level {
+        AccessLevel::Sandboxed => "No shell, files only in the Task's Scratch.",
+        AccessLevel::FolderAccess => "A contained shell and the attached Folders.",
+        AccessLevel::HomeAccess => "Your home directory except secrets, and open network.",
+        AccessLevel::FullAccess => "Acts as you, with no containment.",
+    }
+}
+
+/// A Grants button's label.
+pub(crate) fn grants_label(on: &[Grant]) -> String {
+    match on {
+        [] => "No Grants".to_owned(),
+        [grant] => grant.to_string(),
+        many => format!("{} Grants", many.len()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{GrantAvailability, GrantStatus};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant};
+
+    use super::{GrantStatuses, access_items, grant_items, grants_label};
+
+    fn available() -> GrantStatuses {
+        GrantStatuses::new(
+            Grant::ALL
+                .into_iter()
+                .map(|grant| GrantStatus {
+                    grant,
+                    availability: GrantAvailability::Available,
+                })
+                .collect(),
+        )
+    }
+
+    fn item(items: &[super::GrantItem], grant: Grant) -> &super::GrantItem {
+        items.iter().find(|item| item.grant == grant).unwrap()
+    }
+
+    #[test]
+    fn a_grant_below_its_floor_is_greyed_out_and_names_the_level_it_needs() {
+        let items = grant_items(AccessLevel::HomeAccess, &[], &available());
+
+        assert!(item(&items, Grant::BrowserControl).enabled);
+        let computer_use = item(&items, Grant::ComputerUse);
+        assert!(!computer_use.enabled);
+        assert_eq!(computer_use.note, "Needs Full access or higher.");
+    }
+
+    #[test]
+    fn a_grant_this_machine_cant_provide_is_greyed_out_with_the_daemons_reason() {
+        let statuses = GrantStatuses::new(vec![GrantStatus {
+            grant: Grant::ComputerUse,
+            availability: GrantAvailability::Unavailable {
+                reason: "This desktop has no RemoteDesktop portal.".to_owned(),
+            },
+        }]);
+
+        let items = grant_items(AccessLevel::FullAccess, &[], &statuses);
+
+        let computer_use = item(&items, Grant::ComputerUse);
+        assert!(!computer_use.enabled);
+        assert_eq!(
+            computer_use.note,
+            "This desktop has no RemoteDesktop portal."
+        );
+        assert!(item(&items, Grant::BrowserControl).enabled);
+    }
+
+    #[test]
+    fn a_grant_that_is_on_can_always_be_switched_off() {
+        let items = grant_items(
+            AccessLevel::Sandboxed,
+            &[Grant::BrowserControl],
+            &available(),
+        );
+
+        let browser = item(&items, Grant::BrowserControl);
+        assert!(browser.on && browser.enabled);
+    }
+
+    #[test]
+    fn before_the_daemon_answers_only_the_floor_greys_a_grant_out() {
+        let items = grant_items(AccessLevel::FullAccess, &[], &GrantStatuses::default());
+
+        assert!(items.iter().all(|item| item.enabled));
+    }
+
+    #[test]
+    fn a_lower_level_says_which_grants_it_switches_off() {
+        let items = access_items(
+            AccessLevel::FullAccess,
+            &[Grant::BrowserControl, Grant::ComputerUse],
+        );
+
+        let detail = |level| {
+            items
+                .iter()
+                .find(|item| item.level == level)
+                .unwrap()
+                .detail()
+        };
+        assert!(
+            detail(AccessLevel::Sandboxed)
+                .ends_with("Switches off Browser control and Computer use.")
+        );
+        assert!(detail(AccessLevel::HomeAccess).ends_with("Switches off Computer use."));
+        assert!(!detail(AccessLevel::FullAccess).contains("Switches off"));
+        assert_eq!(items.iter().filter(|item| item.current).count(), 1);
+    }
+
+    #[test]
+    fn the_grants_button_names_one_grant_and_counts_more() {
+        assert_eq!(grants_label(&[]), "No Grants");
+        assert_eq!(grants_label(&[Grant::ComputerUse]), "Computer use");
+        assert_eq!(
+            grants_label(&[Grant::ComputerUse, Grant::BrowserControl]),
+            "2 Grants"
+        );
+    }
+
+    #[test]
+    fn during_a_session_only_what_narrows_a_task_can_be_chosen() {
+        let grants = super::hold_back_grants(grant_items(
+            AccessLevel::FullAccess,
+            &[Grant::BrowserControl],
+            &available(),
+        ));
+        assert!(item(&grants, Grant::BrowserControl).enabled);
+        let computer_use = item(&grants, Grant::ComputerUse);
+        assert!(!computer_use.enabled);
+        assert_eq!(computer_use.note, super::HELD_BACK);
+
+        let levels = super::hold_back_levels(access_items(AccessLevel::FolderAccess, &[]));
+        let held: Vec<AccessLevel> = levels
+            .iter()
+            .filter(|item| item.held_back)
+            .map(|item| item.level)
+            .collect();
+        assert_eq!(held, [AccessLevel::HomeAccess, AccessLevel::FullAccess]);
+        assert!(levels[3].detail().ends_with(super::HELD_BACK));
+
+        assert!(super::widens_approval(
+            ApprovalMode::Ask,
+            ApprovalMode::Auto
+        ));
+        assert!(!super::widens_approval(
+            ApprovalMode::Auto,
+            ApprovalMode::Ask
+        ));
+    }
+}

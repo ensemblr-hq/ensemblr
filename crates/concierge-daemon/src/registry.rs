@@ -3,25 +3,33 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use concierge_claude::{CliBackend, LoginStatus};
-use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, ProjectId, Task, TaskId};
-use concierge_protocol::{
-    ClaudeStatus, EntryId, Failure, FailureKind, HistoryCursor, HistoryPage, OutputInfo, RequestId,
-    SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
+use concierge_claude::{CliBackend, LoginStatus, Session as _};
+use concierge_core::{
+    AccessLevel, ApprovalMode, ClaudeSessionId, Grant, ProjectId, RunId, Task, TaskId,
 };
-use concierge_store::{Event, MAX_PAGE, Reader, StoreError, TaskEvent};
+use concierge_protocol::{
+    ClaudeStatus, EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage,
+    OutputInfo, RequestId, SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
+};
+use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+use crate::admission::{Admissions, Admitted};
+use crate::automation::{Clock, TriggerBoard};
+use crate::computer_use::Broker;
+use crate::config::WarmSpareSetup;
 use crate::connection::{ConnectionId, Subscriber};
 use crate::folder;
+use crate::grants;
 use crate::layout::Layout;
 use crate::notify::Notifier;
+use crate::restart::Restart;
+use crate::spare::{Adoption, Reserve};
 use crate::store::{StoreFailure, StoreHandle};
-use crate::task::{self, Initial, Sandboxing, TaskHandle, record};
+use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
 
 /// What every Task's actor shares.
 pub(crate) struct Shared {
@@ -32,12 +40,24 @@ pub(crate) struct Shared {
     pub(crate) notifier: Arc<dyn Notifier>,
     /// What Tasks below Full access run in.
     pub(crate) sandboxing: Sandboxing,
+    /// The port of the local webhook server, which Automations' webhook
+    /// URLs point at.
+    pub(crate) webhook_port: u16,
+    /// The wall clock the trigger engine checks schedules against.
+    pub(crate) clock: Arc<dyn Clock>,
+    /// What the trigger engine knows about every Trigger.
+    pub(crate) triggers: TriggerBoard,
+    /// Every Task's Computer use.
+    pub(crate) computer_use: Arc<Broker>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
     statuses: Mutex<HashMap<TaskId, TaskStatus>>,
-    /// Set once the daemon starts stopping.
-    stopping: AtomicBool,
+    /// Whether the daemon still takes new turns and Runs, and those it is
+    /// taking in now. Closed once it starts stopping.
+    pub(crate) admissions: Admissions,
+    /// The restart a client asked for, if any.
+    pub(crate) restart: Restart,
 }
 
 impl Shared {
@@ -47,6 +67,8 @@ impl Shared {
         layout: Layout,
         notifier: Arc<dyn Notifier>,
         sandboxing: Sandboxing,
+        webhook_port: u16,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             store,
@@ -54,16 +76,41 @@ impl Shared {
             layout,
             notifier,
             sandboxing,
+            webhook_port,
+            clock,
+            triggers: TriggerBoard::default(),
+            computer_use: Arc::new(Broker::unavailable()),
             list: Mutex::default(),
             statuses: Mutex::default(),
-            stopping: AtomicBool::new(false),
+            admissions: Admissions::default(),
+            restart: Restart::new(),
+        }
+    }
+
+    /// This with `broker` holding every Task's Computer use.
+    #[must_use]
+    pub(crate) fn with_computer_use(self, broker: Arc<Broker>) -> Self {
+        Self {
+            computer_use: broker,
+            ..self
         }
     }
 
     /// Whether the daemon is stopping, so what waits is about to be
     /// withdrawn rather than worth a notification.
     pub(crate) fn is_stopping(&self) -> bool {
-        self.stopping.load(Ordering::Relaxed)
+        self.admissions.is_closed()
+    }
+
+    /// Lets a turn or a Run in, until its Task shows as working; refused
+    /// once the daemon stops or restarts.
+    pub(crate) fn admit(&self) -> Result<Admitted, Failure> {
+        self.admissions.admit().ok_or_else(|| {
+            Failure::new(
+                FailureKind::Internal,
+                "Concierge is restarting. Send it again in a moment.",
+            )
+        })
     }
 
     /// Tells the Task list's subscribers that `task` changed.
@@ -85,7 +132,16 @@ impl Shared {
         }
     }
 
-    fn status(&self, task: TaskId) -> TaskStatus {
+    /// How many Tasks are working or waiting for the user's answer: what a
+    /// restart that waits waits for.
+    pub(crate) fn busy_tasks(&self) -> usize {
+        lock(&self.statuses)
+            .values()
+            .filter(|status| matches!(status, TaskStatus::Working | TaskStatus::AwaitingApproval))
+            .count()
+    }
+
+    pub(crate) fn status(&self, task: TaskId) -> TaskStatus {
         lock(&self.statuses)
             .get(&task)
             .cloned()
@@ -114,6 +170,27 @@ pub(crate) struct Registry {
     /// Held while a Project changes, so a change is read and written as
     /// one step.
     pub(crate) projects: tokio::sync::Mutex<()>,
+    /// Held while an Automation changes, so a change is read and written
+    /// as one step.
+    pub(crate) automations: tokio::sync::Mutex<()>,
+    /// Held while a Run starts, from the check that its Automation isn't
+    /// still running to the Task having its prompt, so two Triggers that
+    /// fire together never start two Runs.
+    pub(crate) starting: tokio::sync::Mutex<()>,
+    /// The `claude` kept ready for the next plain Chat (ADR 0023).
+    reserve: Reserve,
+}
+
+/// What a new Task is recorded with beyond its own creation.
+#[derive(Debug, Default)]
+pub(crate) struct Beginning {
+    /// Events appended right after the Task's `Created`, in the same
+    /// transaction.
+    pub(crate) events: Vec<Event>,
+    /// Meta set in the same transaction.
+    pub(crate) meta: Vec<(String, String)>,
+    /// The Run the Task is, when an Automation started it.
+    pub(crate) run: Option<RunId>,
 }
 
 impl Registry {
@@ -122,7 +199,18 @@ impl Registry {
             shared: Arc::new(shared),
             tasks: tokio::sync::Mutex::default(),
             projects: tokio::sync::Mutex::default(),
+            automations: tokio::sync::Mutex::default(),
+            starting: tokio::sync::Mutex::default(),
+            reserve: Reserve::off(),
         }
+    }
+
+    /// This registry keeping a `claude` ready for the next plain Chat, as
+    /// `setup` says. Call it inside the runtime.
+    #[must_use]
+    pub(crate) fn with_warm_spare(self, setup: WarmSpareSetup) -> Self {
+        let reserve = Reserve::start(Arc::clone(&self.shared), setup);
+        Self { reserve, ..self }
     }
 
     /// Every Task, the most recently active first.
@@ -148,12 +236,14 @@ impl Registry {
         approval_mode: ApprovalMode,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
+        grants: &[Grant],
     ) -> Result<TaskInfo, Failure> {
-        self.shared.require_sandbox(access)?;
+        let access = grants::access_with(access, grants)?;
+        self.shared.require_sandbox(access.level())?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
-            Access::new(access),
+            access,
             approval_mode,
         );
         if let Some(project) = project {
@@ -163,12 +253,67 @@ impl Registry {
         for path in folders {
             task = task.with_folder(folder::resolve(&path).await?);
         }
+        // A plain Chat takes the `claude` started for it, with the ids and
+        // the Scratch it was started with (ADR 0023).
+        let adoption = self.reserve.adopt(&task).await;
+        let Some(Adoption {
+            task: reserved,
+            scratch,
+            warm,
+        }) = adoption
+        else {
+            let (info, _handle, _recorded) = self.start_task(task, Beginning::default()).await?;
+            return Ok(info);
+        };
+        let task = Task::new(
+            reserved,
+            warm.session.session_id(),
+            task.access(),
+            task.approval_mode(),
+        );
+        let started = self
+            .start_task_with(task, Beginning::default(), Some(warm))
+            .await;
+        match started {
+            Ok((info, _handle, _recorded)) => Ok(info),
+            Err(failure) => {
+                // The `claude` went with the failed start; its Scratch
+                // belongs to a Task that never existed.
+                if let Err(error) = tokio::fs::remove_dir_all(&scratch).await {
+                    tracing::warn!(%error, scratch = %scratch.display(), "couldn't remove the Scratch of a Chat that wasn't saved");
+                }
+                Err(failure)
+            }
+        }
+    }
+
+    /// Records `task` as created with what `beginning` adds in the same
+    /// transaction, starts its actor and tells the Task list. Its `claude`
+    /// starts with the first message.
+    pub(crate) async fn start_task(
+        &self,
+        task: Task,
+        beginning: Beginning,
+    ) -> Result<(TaskInfo, TaskHandle, Vec<Recorded>), Failure> {
+        self.start_task_with(task, beginning, None).await
+    }
+
+    /// [`Registry::start_task`] for a Task whose `claude` already runs:
+    /// its actor takes `warm` instead of starting one.
+    async fn start_task_with(
+        &self,
+        task: Task,
+        beginning: Beginning,
+        warm: Option<Warm>,
+    ) -> Result<(TaskInfo, TaskHandle, Vec<Recorded>), Failure> {
         let id = task.id();
+        let mut events: Vec<Event> = vec![TaskEvent::Created(task.clone()).into()];
+        events.extend(beginning.events);
         let mut tasks = self.tasks.lock().await;
         let recorded = self
             .shared
             .store
-            .append(vec![TaskEvent::Created(task.clone()).into()])
+            .append_with_meta(events, beginning.meta)
             .await
             .map_err(|error| internal(&error))?;
         let created = recorded
@@ -182,7 +327,8 @@ impl Registry {
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
             access: task.access().level(),
-            approval_mode,
+            grants: record::grant_list(task.access().grants()),
+            approval_mode: task.approval_mode(),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
@@ -195,11 +341,14 @@ impl Registry {
             last_activity: at,
             last_entry: record::entry(created).map(|entry| entry.id),
             resume: false,
+            run: beginning.run,
+            warm,
         };
-        tasks.insert(id, task::spawn(Arc::clone(&self.shared), initial));
+        let handle = task::spawn(Arc::clone(&self.shared), initial);
+        tasks.insert(id, handle.clone());
         self.shared.publish(&info);
         tracing::info!(task = %id, "created a task");
-        Ok(info)
+        Ok((info, handle, recorded))
     }
 
     /// The actor of `task`, started now if it hasn't been yet.
@@ -305,6 +454,16 @@ impl Registry {
         Ok(hits.into_iter().map(search_hit).collect())
     }
 
+    /// Whether each Grant can work on this machine. It never fails: what
+    /// can't be found out is reported as unavailable.
+    pub(crate) async fn check_grants(&self) -> Vec<GrantStatus> {
+        grants::check(
+            self.shared.backend.as_ref().map(CliBackend::cli),
+            &self.shared.computer_use,
+        )
+        .await
+    }
+
     /// Whether the user's `claude` can run Tasks. It never fails: a `claude`
     /// that won't say is [`ClaudeStatus::Unknown`].
     pub(crate) async fn check_claude(&self) -> ClaudeStatus {
@@ -333,11 +492,13 @@ impl Registry {
 
     /// Marks the daemon as stopping, before its connections close.
     pub(crate) fn begin_stop(&self) {
-        self.shared.stopping.store(true, Ordering::Relaxed);
+        self.shared.admissions.close();
     }
 
     /// Stops every Task's `claude`, all at once, and ends their actors.
     pub(crate) async fn stop(&self) {
+        // First, so no new spare starts while the Tasks stop.
+        self.reserve.stop().await;
         let handles: Vec<TaskHandle> = self
             .tasks
             .lock()
@@ -368,6 +529,8 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
         task: summary.task,
         last_entry,
         resume,
+        run: None,
+        warm: None,
     }))
 }
 

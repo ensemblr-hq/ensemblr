@@ -1,0 +1,455 @@
+//! The warm spare: one `claude` started ahead of the next Chat, so its first
+//! message skips the CLI's startup (ADR 0023).
+//!
+//! The daemon keeps one reservation for "the next Chat": a Task id and a
+//! Scratch made in advance, and a `claude` running with exactly what a
+//! plain new Chat with that id and Scratch starts with. Nothing is written
+//! to the history until a Chat adopts it, so an unused reservation never
+//! shows. A Chat that is not plain, or whose settings differ, starts its
+//! own `claude` as it always did.
+
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use chrono::{DateTime, TimeDelta, Utc};
+use concierge_claude::{Build, CliBackend, SpawnSettings, WarmSpare};
+use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep};
+use uuid::Uuid;
+
+use crate::config::WarmSpareSetup;
+use crate::describe::describe;
+use crate::registry::Shared;
+use crate::task::{Warm, launch};
+
+/// How long to wait before trying again after a spare couldn't be started.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// How much more time the wall clock may show passing than the monotonic
+/// clock before the machine counts as having slept: the monotonic clock
+/// stops while it is suspended.
+const SLEPT_GAP: Duration = Duration::from_mins(1);
+
+/// A Chat created from a spare: the Task it is, and its `claude`.
+#[derive(Debug)]
+pub(crate) struct Adoption {
+    /// The Task id the reservation held, which the Chat must use: its
+    /// Scratch and its `claude`'s prompt name it.
+    pub(crate) task: TaskId,
+    /// The Scratch made for the reservation.
+    pub(crate) scratch: PathBuf,
+    /// The running `claude`, whose Claude Code session is the Chat's.
+    pub(crate) warm: Warm,
+}
+
+/// The daemon's warm spare, or nothing when it is off.
+pub(crate) struct Reserve {
+    inner: Option<Arc<Inner>>,
+    keeper: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl fmt::Debug for Reserve {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reserve")
+            .field("on", &self.inner.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the spare was started for.
+#[derive(Debug, Clone)]
+struct Reservation {
+    task: TaskId,
+    scratch: PathBuf,
+    settings: SpawnSettings,
+    /// The `claude` binary it was started from.
+    build: Option<Build>,
+    /// When its `claude` was started, by the monotonic clock.
+    since: Instant,
+    /// The same moment by the wall clock, which keeps counting while the
+    /// machine sleeps.
+    since_wall: DateTime<Utc>,
+}
+
+struct Inner {
+    shared: Arc<Shared>,
+    setup: WarmSpareSetup,
+    spare: WarmSpare<CliBackend>,
+    reservation: Mutex<Option<Reservation>>,
+    /// Held while the reservation changes. An adoption that finds it held
+    /// starts its own `claude` rather than wait for one to start.
+    gate: tokio::sync::Mutex<()>,
+    /// Wakes the keeper: the spare was taken.
+    wake: Notify,
+}
+
+/// Why a reservation is replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    TooOld,
+    Slept,
+    Exited,
+    ClaudeChanged,
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TooOld => "it is too old",
+            Self::Slept => "the machine slept since it started",
+            Self::Exited => "it exited",
+            Self::ClaudeChanged => "claude was updated",
+        })
+    }
+}
+
+impl Reserve {
+    /// No spare, ever.
+    pub(crate) const fn off() -> Self {
+        Self {
+            inner: None,
+            keeper: Mutex::new(None),
+        }
+    }
+
+    /// Keeps a spare as `setup` says, from now on. Call it inside the
+    /// runtime. Nothing is kept when `setup` is off or there is no
+    /// `claude`.
+    pub(crate) fn start(shared: Arc<Shared>, setup: WarmSpareSetup) -> Self {
+        let Some(backend) = shared.backend.clone().filter(|_| setup.enabled) else {
+            return Self::off();
+        };
+        let inner = Arc::new(Inner {
+            shared,
+            setup,
+            spare: WarmSpare::new(Arc::new(backend)),
+            reservation: Mutex::new(None),
+            gate: tokio::sync::Mutex::new(()),
+            wake: Notify::new(),
+        });
+        let keeper = tokio::spawn(keep(Arc::clone(&inner)));
+        Self {
+            inner: Some(inner),
+            keeper: Mutex::new(Some(keeper)),
+        }
+    }
+
+    /// Takes the spare for `request`, when it is a plain Chat that would
+    /// start exactly as the spare did. A new spare is prepared afterwards.
+    pub(crate) async fn adopt(&self, request: &Task) -> Option<Adoption> {
+        self.inner.as_ref()?.adopt(request).await
+    }
+
+    /// Stops the spare's `claude` and removes its unused Scratch. Nothing
+    /// is kept afterwards.
+    pub(crate) async fn stop(&self) {
+        let Some(inner) = &self.inner else {
+            return;
+        };
+        let keeper = lock(&self.keeper).take();
+        if let Some(keeper) = keeper {
+            keeper.abort();
+            // Waits for the keeper to let go of whatever it was starting.
+            let _ended = keeper.await;
+        }
+        inner.forget().await;
+        // A start that was cut short may have made a Scratch no one knows.
+        inner.sweep().await;
+    }
+}
+
+impl Inner {
+    async fn adopt(&self, request: &Task) -> Option<Adoption> {
+        if self.shared.is_stopping() || !launch::is_plain_chat(request) {
+            return None;
+        }
+        let _gate = self.gate.try_lock().ok()?;
+        let reservation = lock(&self.reservation).take()?;
+        let adopted = self.take(&reservation, request).await;
+        if adopted.is_none() {
+            self.remove_scratch(&reservation.scratch).await;
+        }
+        self.wake.notify_one();
+        let session = adopted?;
+        tracing::info!(task = %reservation.task, "a new Chat took the warm spare");
+        Some(Adoption {
+            task: reservation.task,
+            scratch: reservation.scratch,
+            warm: Warm {
+                session,
+                working_directory: reservation.settings.working_directory,
+                unused_after: self.setup.unused_after,
+            },
+        })
+    }
+
+    /// The spare's `claude`, if the Chat `request` would start as it did
+    /// and it is still fit to use.
+    async fn take(
+        &self,
+        reservation: &Reservation,
+        request: &Task,
+    ) -> Option<concierge_claude::CliSession> {
+        let task = Task::new(
+            reservation.task,
+            request.claude_session(),
+            request.access(),
+            request.approval_mode(),
+        );
+        let planned =
+            launch::plain_chat_settings(&task, self.shared.layout.home(), &reservation.scratch);
+        if planned.as_ref() != Some(&reservation.settings) {
+            tracing::warn!("a plain Chat wouldn't start like the warm spare; starting its own");
+            self.discard_spare().await;
+            return None;
+        }
+        if let Some(reason) = self.stale(reservation).await {
+            tracing::info!(%reason, "the warm spare is stale; starting a Chat of its own");
+            self.discard_spare().await;
+            return None;
+        }
+        self.spare.take(&reservation.settings)
+    }
+
+    /// Why `reservation` should not be used any more, if it should not.
+    async fn stale(&self, reservation: &Reservation) -> Option<Reason> {
+        let wall = self.shared.clock.now() - reservation.since_wall;
+        if let Some(reason) = aged(wall, reservation.since.elapsed(), self.setup.max_age) {
+            return Some(reason);
+        }
+        if !self.spare.is_ready_for(&reservation.settings) {
+            return Some(Reason::Exited);
+        }
+        let backend = self.shared.backend.as_ref()?;
+        (backend.cli().build().await != reservation.build).then_some(Reason::ClaudeChanged)
+    }
+
+    /// Checks the reservation and starts a new one when there is none or
+    /// it is stale. Returns how long to wait before checking again.
+    async fn ensure(&self) -> Duration {
+        let _gate = self.gate.lock().await;
+        let current = lock(&self.reservation).clone();
+        if let Some(reservation) = current {
+            match self.stale(&reservation).await {
+                None => {
+                    return self
+                        .setup
+                        .max_age
+                        .saturating_sub(reservation.since.elapsed())
+                        .min(self.setup.check_every);
+                }
+                Some(reason) => {
+                    tracing::info!(%reason, "replacing the warm spare");
+                    self.forget().await;
+                }
+            }
+        }
+        match self.prepare().await {
+            Ok(()) => self.setup.check_every,
+            Err(error) => {
+                tracing::warn!(error = %describe(&error), "couldn't start a warm spare; trying again later");
+                RETRY_AFTER
+            }
+        }
+    }
+
+    /// Makes a Scratch and starts a `claude` for the next plain Chat.
+    async fn prepare(&self) -> Result<(), PrepareError> {
+        let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
+        let build = backend.cli().build().await;
+        let task = TaskId::from_uuid(Uuid::now_v7());
+        let scratch = self
+            .shared
+            .layout
+            .prepare_scratch(task)
+            .await
+            .map_err(PrepareError::Scratch)?;
+        let candidate = Task::new(
+            task,
+            ClaudeSessionId::from_uuid(Uuid::new_v4()),
+            Access::new(AccessLevel::FullAccess),
+            ApprovalMode::Ask,
+        );
+        let Some(settings) =
+            launch::plain_chat_settings(&candidate, self.shared.layout.home(), &scratch)
+        else {
+            self.remove_scratch(&scratch).await;
+            return Err(PrepareError::NotPlain);
+        };
+        // Recorded before `claude` starts, so a stop that interrupts the
+        // start still finds the Scratch to remove.
+        *lock(&self.reservation) = Some(Reservation {
+            task,
+            scratch: scratch.clone(),
+            settings: settings.clone(),
+            build,
+            since: Instant::now(),
+            since_wall: self.shared.clock.now(),
+        });
+        let started = Instant::now();
+        if let Err(error) = self.spare.prepare(settings).await {
+            self.forget().await;
+            return Err(PrepareError::Start(error));
+        }
+        if let Some(reservation) = lock(&self.reservation).as_mut() {
+            reservation.since = Instant::now();
+            reservation.since_wall = self.shared.clock.now();
+        }
+        tracing::info!(%task, started_in_ms = started.elapsed().as_millis(), "a warm spare is ready");
+        Ok(())
+    }
+
+    /// Stops the spare and removes the Scratch made for it.
+    async fn forget(&self) {
+        let reservation = lock(&self.reservation).take();
+        self.discard_spare().await;
+        if let Some(reservation) = reservation {
+            self.remove_scratch(&reservation.scratch).await;
+        }
+    }
+
+    async fn discard_spare(&self) {
+        if let Err(error) = self.spare.discard().await {
+            tracing::warn!(%error, "couldn't stop the warm spare cleanly");
+        }
+    }
+
+    async fn remove_scratch(&self, scratch: &std::path::Path) {
+        match tokio::fs::remove_dir_all(scratch).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(%error, scratch = %scratch.display(), "couldn't remove an unused Scratch");
+            }
+        }
+    }
+
+    /// Removes the empty Scratch directories no Task owns: what a daemon
+    /// that died with a spare running left behind.
+    async fn sweep(&self) {
+        let root = self.shared.layout.scratches();
+        let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
+            return;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            let Some(task) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<TaskId>().ok())
+            else {
+                continue;
+            };
+            if !is_empty(&path).await {
+                continue;
+            }
+            let known = self
+                .shared
+                .store
+                .read(move |reader| reader.task(task).map(|summary| summary.is_some()))
+                .await;
+            // A history that can't be read says nothing about the Scratch.
+            if matches!(known, Ok(false)) {
+                tracing::info!(%task, "removing the Scratch of a warm spare that never became a Chat");
+                self.remove_scratch(&path).await;
+            }
+        }
+    }
+}
+
+/// Why a spare whose `claude` started `wall` ago by the wall clock and
+/// `monotonic` ago by the monotonic clock should be replaced, if it should.
+///
+/// A wall clock far ahead of the monotonic one means the machine slept:
+/// whatever the spare's `claude` held open across the suspend (connections,
+/// MCP servers) is better started again. Otherwise the older of the two
+/// ages counts, so neither a suspend nor a clock set back keeps an old
+/// spare.
+fn aged(wall: TimeDelta, monotonic: Duration, max_age: Duration) -> Option<Reason> {
+    let wall = wall.to_std().unwrap_or(Duration::ZERO);
+    if wall > monotonic + SLEPT_GAP {
+        return Some(Reason::Slept);
+    }
+    (wall.max(monotonic) >= max_age).then_some(Reason::TooOld)
+}
+
+async fn is_empty(directory: &std::path::Path) -> bool {
+    match tokio::fs::read_dir(directory).await {
+        Ok(mut entries) => matches!(entries.next_entry().await, Ok(None)),
+        Err(_) => false,
+    }
+}
+
+/// Why a spare couldn't be prepared.
+#[derive(Debug, thiserror::Error)]
+enum PrepareError {
+    #[error("there is no claude")]
+    NoClaude,
+    #[error("couldn't make its Scratch")]
+    Scratch(#[source] io::Error),
+    #[error("a plain Chat has no settings")]
+    NotPlain,
+    #[error("claude didn't start")]
+    Start(#[source] concierge_claude::StartError),
+}
+
+/// Keeps the spare ready until the daemon stops.
+async fn keep(inner: Arc<Inner>) {
+    inner.sweep().await;
+    loop {
+        let pause = inner.ensure().await;
+        tokio::select! {
+            () = inner.wake.notified() => {}
+            () = sleep(pause) => {}
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAX_AGE: Duration = Duration::from_hours(4);
+
+    fn minutes(count: i64) -> TimeDelta {
+        TimeDelta::minutes(count)
+    }
+
+    #[test]
+    fn a_young_spare_is_kept() {
+        assert_eq!(aged(minutes(10), Duration::from_mins(10), MAX_AGE), None);
+    }
+
+    #[test]
+    fn a_spare_past_its_age_by_either_clock_is_too_old() {
+        let four_hours = Duration::from_hours(4);
+
+        assert_eq!(
+            aged(minutes(4 * 60), four_hours, MAX_AGE),
+            Some(Reason::TooOld)
+        );
+        // The wall clock was set back; the monotonic one still counts.
+        assert_eq!(
+            aged(minutes(-30), four_hours, MAX_AGE),
+            Some(Reason::TooOld)
+        );
+    }
+
+    #[test]
+    fn a_spare_the_machine_slept_through_is_replaced() {
+        assert_eq!(
+            aged(minutes(20), Duration::from_mins(5), MAX_AGE),
+            Some(Reason::Slept)
+        );
+        assert_eq!(aged(minutes(5), Duration::from_mins(5), MAX_AGE), None);
+    }
+}

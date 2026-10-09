@@ -41,8 +41,9 @@ mod task;
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use approval::{Action, ActionKind, ApprovalMode, Reach};
 pub use automation::{
-    Automation, BlankPrompt, NotHomeMachine, Run, RunCause, RunIds, Schedule, TaskDefinition,
-    Trigger, TriggerKind,
+    Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NotHomeMachine,
+    Run, RunCause, RunIds, RunOutcome, Schedule, TaskDefinition, Trigger, TriggerKind,
+    WebhookSecret,
 };
 pub use folder::{Folder, RelativePath, Scratch};
 pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId};

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the protocol this crate implements. Any change to a
 /// message after the handshake changes it. The daemon accepts only a client
 /// on the same version; both ship together (ADR 0003).
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -37,7 +37,10 @@ pub enum HelloReply {
     Welcome {
         /// The protocol version, the same as the client's.
         protocol: u32,
-        /// The daemon's own version, for the client's log.
+        /// The daemon's own version (`0.1.0`), for the client's log and its
+        /// skew check: a client newer or older than the running daemon says
+        /// so, because the protocol matching doesn't make the two the same
+        /// build (ADR 0025).
         daemon: String,
     },
     /// The daemon won't talk to this client. It closes the connection after

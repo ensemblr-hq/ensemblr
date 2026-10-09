@@ -1,6 +1,10 @@
 //! The daemon driven through `concierge-client`, with the fake `claude`
 //! from phase 2 playing each scenario.
 
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
 mod support;
 
 use std::cell::Cell;

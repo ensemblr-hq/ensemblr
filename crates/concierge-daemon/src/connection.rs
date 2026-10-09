@@ -22,7 +22,9 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::folder;
+use crate::peer;
 use crate::registry::Registry;
+use crate::restart::PendingRestart;
 use crate::task::{Pending, TaskHandle};
 
 /// How many frames may wait for a slow client before the daemon gives up
@@ -106,6 +108,11 @@ impl Subscriber {
         self.outbox.frames.is_closed()
     }
 
+    /// The connection it goes to.
+    pub(crate) const fn connection(&self) -> ConnectionId {
+        self.outbox.connection
+    }
+
     /// Whether this is `subscription` on `connection`.
     pub(crate) fn is(&self, connection: ConnectionId, subscription: RequestId) -> bool {
         self.outbox.connection == connection && self.subscription == subscription
@@ -124,6 +131,11 @@ pub(crate) async fn serve(
     connection: ConnectionId,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    // Who is on the other end, for the requests only a UI may make.
+    let peer = stream
+        .peer_cred()
+        .ok()
+        .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
     match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
         Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
@@ -150,6 +162,7 @@ pub(crate) async fn serve(
         outbox,
         subscriptions: Arc::default(),
         requests: JoinSet::new(),
+        peer,
     };
     // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
@@ -254,6 +267,8 @@ async fn send_frames(mut writer: OwnedWriteHalf, mut outgoing: mpsc::Receiver<Se
 enum Watched {
     Task(TaskHandle),
     List,
+    /// The client hosts Computer use's consent prompt and overlay.
+    ComputerUse,
 }
 
 /// A connected client, the subscriptions it holds and the requests it
@@ -265,6 +280,8 @@ struct Client {
     /// can take itself out.
     subscriptions: Arc<Mutex<HashMap<RequestId, Watched>>>,
     requests: JoinSet<()>,
+    /// The client's process id, when the kernel says it.
+    peer: Option<i32>,
 }
 
 impl Client {
@@ -291,6 +308,20 @@ impl Client {
         match request {
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),
+            Request::SubscribeComputerUse => {
+                peer::may_host(self.peer)?;
+                self.subscribe_computer_use(id)
+            }
+            // Answered in arrival order, so an overlay acknowledged before a
+            // later request counts before it.
+            computer_use @ (Request::AnswerComputerUseConsent { .. }
+            | Request::OverlayShown { .. }
+            | Request::StopComputerUse { .. }) => Ok(Box::pin(ready(answer_computer_use(
+                &self.registry,
+                self.outbox.connection,
+                self.peer,
+                computer_use,
+            )))),
             Request::Unsubscribe { subscription } => {
                 self.unsubscribe(subscription)?;
                 Ok(Box::pin(ready(Ok(Response::Done))))
@@ -300,6 +331,7 @@ impl Client {
             | Request::AnswerPermission { .. }
             | Request::SetApprovalMode { .. }
             | Request::SetAccessLevel { .. }
+            | Request::SetGrant { .. }
             | Request::Archive { .. }
             | Request::Unarchive { .. }
             | Request::AttachFolder { .. }
@@ -365,6 +397,21 @@ impl Client {
         }))
     }
 
+    fn subscribe_computer_use(&self, id: RequestId) -> Result<Answer, Failure> {
+        let state = {
+            let mut subscriptions = lock(&self.subscriptions);
+            check_new(&subscriptions, id)?;
+            subscriptions.insert(id, Watched::ComputerUse);
+            self.registry
+                .shared
+                .computer_use
+                .subscribe_host(Subscriber::new(id, self.outbox.clone()))
+        };
+        Ok(Box::pin(ready(Ok(Response::ComputerUseSubscribed {
+            state,
+        }))))
+    }
+
     fn unsubscribe(&self, subscription: RequestId) -> Result<(), Failure> {
         let watched = lock(&self.subscriptions)
             .remove(&subscription)
@@ -383,6 +430,11 @@ impl Client {
         match watched {
             Watched::Task(handle) => handle.unsubscribe(connection, subscription),
             Watched::List => self.registry.unsubscribe_list(connection, subscription),
+            Watched::ComputerUse => self
+                .registry
+                .shared
+                .computer_use
+                .unsubscribe_host(connection, subscription),
         }
     }
 
@@ -418,9 +470,10 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
             approval_mode,
             project,
             folders,
+            grants,
         } => Response::Task {
             task: registry
-                .create(access, approval_mode, project, folders)
+                .create(access, approval_mode, project, folders, &grants)
                 .await?,
         },
         Request::History {
@@ -439,7 +492,99 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::CheckClaude => Response::Claude {
             status: registry.check_claude().await,
         },
-        project => return answer_project(&registry, project).await,
+        Request::CheckGrants => Response::Grants {
+            statuses: registry.check_grants().await,
+        },
+        restart @ (Request::RestartWhenIdle { .. }
+        | Request::CancelRestart
+        | Request::RestartStatus) => answer_restart(&registry, &restart),
+        automation => return answer_automation(&registry, automation).await,
+    })
+}
+
+/// Answers a request about restarting the daemon (ADR 0025).
+fn answer_restart(registry: &Registry, request: &Request) -> Response {
+    let shared = &registry.shared;
+    let busy = || u32::try_from(shared.busy_tasks()).unwrap_or(u32::MAX);
+    match request {
+        &Request::RestartWhenIdle { now } => {
+            let waiting = if now { 0 } else { busy() };
+            tracing::info!(now, waiting, "a client asked the daemon to restart");
+            shared.restart.request(now);
+            Response::Restarting { waiting }
+        }
+        Request::CancelRestart => {
+            shared.restart.cancel();
+            Response::Done
+        }
+        // `RestartStatus`, the one request about restarting left.
+        _ => match shared.restart.pending() {
+            PendingRestart::None => Response::Done,
+            PendingRestart::Now => Response::Restarting { waiting: 0 },
+            PendingRestart::WhenIdle => Response::Restarting { waiting: busy() },
+        },
+    }
+}
+
+/// Answers an overlay host about Computer use.
+///
+/// Consent and the overlay's acknowledgement count only from a host on a
+/// process outside every Task (ADR 0022); stopping counts from anyone.
+fn answer_computer_use(
+    registry: &Registry,
+    from: ConnectionId,
+    peer: Option<i32>,
+    request: Request,
+) -> Result<Response, Failure> {
+    let broker = &registry.shared.computer_use;
+    match request {
+        Request::AnswerComputerUseConsent {
+            task,
+            request,
+            allow,
+        } => {
+            peer::may_host(peer)?;
+            broker.answer(from, task, &request, allow)?;
+        }
+        Request::OverlayShown { task } => {
+            peer::may_host(peer)?;
+            broker.overlay_shown(from, task)?;
+        }
+        Request::StopComputerUse { task } => broker.stop(task),
+        other => return Err(misrouted(&other)),
+    }
+    Ok(Response::Done)
+}
+
+/// Answers a request about Automations and their Runs.
+async fn answer_automation(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::ListAutomations => Response::Automations {
+            automations: registry.automations().await?,
+        },
+        Request::CreateAutomation { spec } => Response::Automation {
+            automation: Box::new(registry.create_automation(spec).await?),
+        },
+        Request::UpdateAutomation { automation, spec } => Response::Automation {
+            automation: Box::new(registry.update_automation(automation, spec).await?),
+        },
+        Request::DeleteAutomation { automation } => {
+            registry.delete_automation(automation).await?;
+            Response::Done
+        }
+        Request::RotateWebhookSecret { automation } => Response::Automation {
+            automation: Box::new(registry.rotate_webhook_secret(automation).await?),
+        },
+        Request::AutomationRuns { automation, limit } => Response::Runs {
+            runs: registry.automation_runs(automation, limit).await?,
+        },
+        Request::RunAutomationNow { automation } => Response::Run {
+            run: registry.run_automation_now(automation).await?,
+        },
+        Request::TriggerAutomation { automation } => Response::Run {
+            run: registry.trigger_automation(automation).await?,
+        },
+        project => return answer_project(registry, project).await,
     })
 }
 
@@ -477,6 +622,7 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         | Request::AnswerPermission { task, .. }
         | Request::SetApprovalMode { task, .. }
         | Request::SetAccessLevel { task, .. }
+        | Request::SetGrant { task, .. }
         | Request::Archive { task }
         | Request::Unarchive { task }
         | Request::AttachFolder { task, .. }
@@ -492,6 +638,7 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         } => handle.answer(request, answer),
         Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
         Request::SetAccessLevel { access, .. } => handle.set_access_level(access),
+        Request::SetGrant { grant, enabled, .. } => handle.set_grant(grant, enabled),
         Request::Archive { .. } => handle.archive(),
         Request::Unarchive { .. } => handle.unarchive(),
         Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),

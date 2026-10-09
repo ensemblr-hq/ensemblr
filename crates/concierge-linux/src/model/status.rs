@@ -1,7 +1,9 @@
-//! Where the UI stands with the daemon, `claude` and the tray, and the
-//! notices that tell the user what to do about it.
+//! Where the UI stands with the daemon, `claude`, the tray and the global
+//! hotkey, and the notices that tell the user what to do about it.
 
 use concierge_client::{ClaudeStatus, ClientError};
+
+use super::skew::incompatible_notice;
 
 /// The UI's connection to the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +28,8 @@ pub(crate) enum Connection {
     },
     /// The daemon speaks another protocol version. Waiting won't fix it.
     Incompatible {
+        /// The protocol version the daemon speaks.
+        daemon: u32,
         /// The daemon's explanation.
         reason: String,
     },
@@ -40,7 +44,8 @@ impl Connection {
     /// The state a failed attempt to reach the daemon leaves the UI in.
     pub(crate) fn failed(error: &ClientError) -> Self {
         match error {
-            ClientError::Incompatible { reason, .. } => Self::Incompatible {
+            ClientError::Incompatible { daemon, reason } => Self::Incompatible {
+                daemon: *daemon,
                 reason: reason.clone(),
             },
             // The notice's title already says the daemon isn't running.
@@ -77,6 +82,32 @@ pub(crate) enum Tray {
     },
 }
 
+/// Whether the global hotkey is bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Hotkey {
+    /// Still asking the portal.
+    Starting,
+    /// The desktop bound it.
+    Bound,
+    /// The desktop has no `GlobalShortcuts` portal, or it refused.
+    Unavailable {
+        /// Why, from the portal.
+        reason: String,
+    },
+    /// Turned off on purpose, with `CONCIERGE_NO_GLOBAL_SHORTCUTS`.
+    Off,
+}
+
+/// Whether the user can get back to Concierge once its last window is
+/// closed: a tray icon, a keyboard shortcut or a second launch reaches it. A
+/// way that is still being set up counts, so a window closed in the first
+/// moments doesn't end the app; the way failing is reported when it does.
+pub(crate) const fn can_return(tray: &Tray, hotkey: &Hotkey, single_instance: bool) -> bool {
+    single_instance
+        || !matches!(tray, Tray::Unavailable { .. })
+        || matches!(hotkey, Hotkey::Starting | Hotkey::Bound)
+}
+
 /// How much a notice matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Severity {
@@ -95,6 +126,17 @@ pub(crate) enum Remedy {
     Reconnect,
     /// Ask the daemon again whether `claude` is ready.
     CheckClaude,
+    /// The user read the hotkey notice; stop showing it.
+    HideHotkeyNotice,
+    /// Ask the daemon to restart once no Task is working.
+    RestartWhenIdle,
+    /// Ask the daemon to restart now, stopping the Tasks that work.
+    RestartNow,
+    /// Withdraw a restart that waits for Tasks to finish.
+    CancelRestart,
+    /// Restart the daemon's systemd user unit, for a daemon too old to be
+    /// asked.
+    RestartService,
 }
 
 /// A banner at the top of the Main window.
@@ -108,10 +150,12 @@ pub(crate) struct Notice {
     pub(crate) detail: Option<String>,
     /// The button that tries again, if one helps.
     pub(crate) remedy: Option<Remedy>,
+    /// A second button beside it, for a choice between two ways out.
+    pub(crate) also: Option<Remedy>,
 }
 
 impl Notice {
-    fn new(
+    pub(super) fn new(
         severity: Severity,
         title: &str,
         detail: Option<String>,
@@ -122,6 +166,15 @@ impl Notice {
             title: title.to_owned(),
             detail,
             remedy,
+            also: None,
+        }
+    }
+
+    /// This with a second button.
+    pub(super) fn also(self, remedy: Remedy) -> Self {
+        Self {
+            also: Some(remedy),
+            ..self
         }
     }
 }
@@ -131,6 +184,7 @@ pub(crate) fn notices(
     connection: &Connection,
     claude: Option<&ClaudeStatus>,
     tray: &Tray,
+    can_return: bool,
 ) -> Vec<Notice> {
     let mut notices = Vec::new();
     notices.extend(connection_notice(connection));
@@ -139,17 +193,40 @@ pub(crate) fn notices(
         notices.extend(claude.and_then(claude_notice));
     }
     if let Tray::Unavailable { reason } = tray {
+        let consequence = if can_return {
+            "Closing this window leaves Concierge running. Start Concierge again to open \
+             this window, and quit it with Ctrl+Q. On GNOME, install and turn on the \
+             AppIndicator extension to get a tray icon."
+        } else {
+            "Closing this window quits Concierge. On GNOME, install and turn on the \
+             AppIndicator extension, then start Concierge again."
+        };
         notices.push(Notice::new(
             Severity::Warning,
             "Concierge couldn't add its tray icon.",
-            Some(format!(
-                "Closing this window quits Concierge. On GNOME, install and turn on the \
-                 AppIndicator extension, then start Concierge again. ({reason})"
-            )),
+            Some(format!("{consequence} ({reason})")),
             None,
         ));
     }
     notices
+}
+
+/// What the Main window says when the global hotkey couldn't be bound: how
+/// to bind the fallback in the compositor instead.
+pub(crate) fn hotkey_notice(hotkey: &Hotkey) -> Option<Notice> {
+    let Hotkey::Unavailable { reason } = hotkey else {
+        return None;
+    };
+    Some(Notice::new(
+        Severity::Info,
+        "Concierge couldn't set up its keyboard shortcut.",
+        Some(format!(
+            "To open the Quick panel from the keyboard, bind \"concierge-linux --quick-panel\" \
+             to a key in your desktop's keyboard settings or your compositor's config. \
+             ({reason})"
+        )),
+        Some(Remedy::HideHotkeyNotice),
+    ))
 }
 
 fn connection_notice(connection: &Connection) -> Option<Notice> {
@@ -186,12 +263,7 @@ fn connection_notice(connection: &Connection) -> Option<Notice> {
             )),
             Some(Remedy::Reconnect),
         ),
-        Connection::Incompatible { reason } => Notice::new(
-            Severity::Error,
-            "This app and the Concierge daemon are different versions.",
-            Some(reason.clone()),
-            Some(Remedy::Reconnect),
-        ),
+        Connection::Incompatible { daemon, reason } => incompatible_notice(*daemon, reason),
         Connection::Failed { message } => Notice::new(
             Severity::Error,
             "Concierge can't talk to its daemon.",
@@ -243,9 +315,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use concierge_client::{ClaudeStatus, ClientError, SocketPathError};
+    use concierge_client::{ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError};
 
-    use super::{Connection, Remedy, Severity, Tray, notices};
+    use super::{Connection, Hotkey, Remedy, Severity, Tray, can_return, hotkey_notice, notices};
 
     fn unreachable() -> ClientError {
         ClientError::Unreachable {
@@ -268,7 +340,7 @@ mod tests {
         let connection = Connection::failed(&ClientError::Handshake("timed out".to_owned()));
 
         assert!(connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown);
+        let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(
             shown[0].title,
             "The Concierge daemon didn't answer properly."
@@ -280,7 +352,7 @@ mod tests {
         let connection = Connection::failed(&unreachable());
 
         assert!(connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown);
+        let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].severity, Severity::Error);
         assert_eq!(shown[0].remedy, Some(Remedy::Reconnect));
@@ -290,17 +362,17 @@ mod tests {
     }
 
     #[test]
-    fn a_version_mismatch_isnt_retried_and_shows_the_daemons_reason() {
+    fn a_version_mismatch_isnt_retried_and_says_which_side_is_older() {
         let connection = Connection::failed(&ClientError::Incompatible {
-            daemon: 9,
+            daemon: PROTOCOL_VERSION + 4,
             reason: "Update whichever is older.".to_owned(),
         });
 
         assert!(!connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown);
+        let shown = notices(&connection, None, &Tray::Shown, true);
         assert_eq!(
-            shown[0].detail.as_deref(),
-            Some("Update whichever is older.")
+            shown[0].title,
+            "This app is older than the Concierge daemon."
         );
     }
 
@@ -308,12 +380,17 @@ mod tests {
     fn a_claude_that_isnt_logged_in_says_so_once_the_daemon_answers() {
         let logged_out = ClaudeStatus::LoggedOut;
 
-        let ready = notices(&Connection::Ready, Some(&logged_out), &Tray::Shown);
+        let ready = notices(&Connection::Ready, Some(&logged_out), &Tray::Shown, true);
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].title, "Claude Code isn't logged in.");
         assert_eq!(ready[0].remedy, Some(Remedy::CheckClaude));
 
-        let connecting = notices(&Connection::Connecting, Some(&logged_out), &Tray::Shown);
+        let connecting = notices(
+            &Connection::Connecting,
+            Some(&logged_out),
+            &Tray::Shown,
+            true,
+        );
         assert!(
             connecting
                 .iter()
@@ -324,7 +401,12 @@ mod tests {
     #[test]
     fn a_ready_claude_and_a_shown_tray_leave_nothing_to_say() {
         assert_eq!(
-            notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &Tray::Shown),
+            notices(
+                &Connection::Ready,
+                Some(&ClaudeStatus::Ready),
+                &Tray::Shown,
+                true
+            ),
             []
         );
     }
@@ -335,9 +417,68 @@ mod tests {
             reason: "no StatusNotifierHost exists".to_owned(),
         };
 
-        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray);
+        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray, false);
 
         assert_eq!(shown.len(), 1);
-        assert!(shown[0].detail.as_deref().unwrap().contains("AppIndicator"));
+        let detail = shown[0].detail.as_deref().unwrap();
+        assert!(detail.contains("AppIndicator"));
+        assert!(detail.contains("quits Concierge"));
+    }
+
+    #[test]
+    fn a_missing_tray_says_the_app_keeps_running_when_something_else_reaches_it() {
+        let tray = Tray::Unavailable {
+            reason: "no StatusNotifierHost exists".to_owned(),
+        };
+
+        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray, true);
+
+        let detail = shown[0].detail.as_deref().unwrap();
+        assert!(detail.contains("leaves Concierge running"), "{detail}");
+        assert!(detail.contains("Ctrl+Q"), "{detail}");
+    }
+
+    #[test]
+    fn the_last_window_closing_ends_the_app_only_when_nothing_brings_it_back() {
+        let missing = Tray::Unavailable {
+            reason: String::new(),
+        };
+        let unavailable = Hotkey::Unavailable {
+            reason: String::new(),
+        };
+
+        assert!(!can_return(&missing, &unavailable, false));
+        assert!(!can_return(&missing, &Hotkey::Off, false));
+        // A second launch reaches it over D-Bus whatever else is missing.
+        assert!(can_return(&missing, &unavailable, true));
+        assert!(can_return(&missing, &Hotkey::Bound, false));
+        assert!(can_return(&Tray::Shown, &unavailable, false));
+        // Still setting up counts as a way back.
+        assert!(can_return(&Tray::Starting, &unavailable, false));
+        assert!(can_return(&missing, &Hotkey::Starting, false));
+    }
+
+    #[test]
+    fn a_missing_shortcut_portal_says_to_bind_the_fallback_command() {
+        let notice = hotkey_notice(&Hotkey::Unavailable {
+            reason: "the desktop has no GlobalShortcuts portal".to_owned(),
+        })
+        .unwrap();
+
+        assert!(
+            notice
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("concierge-linux --quick-panel")
+        );
+        assert_eq!(notice.remedy, Some(Remedy::HideHotkeyNotice));
+    }
+
+    #[test]
+    fn a_bound_or_switched_off_hotkey_says_nothing() {
+        for hotkey in [Hotkey::Starting, Hotkey::Bound, Hotkey::Off] {
+            assert_eq!(hotkey_notice(&hotkey), None);
+        }
     }
 }

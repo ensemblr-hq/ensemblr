@@ -12,7 +12,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use concierge_claude::{SpawnSettings, Wrapper};
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Grants};
 use concierge_sandbox::{
     Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
 };
@@ -51,6 +51,7 @@ impl Sandboxing {
 pub(crate) async fn enter(
     shared: &Shared,
     level: AccessLevel,
+    grants: Grants,
     places: Places,
     settings: &mut SpawnSettings,
 ) -> Result<Prepared, String> {
@@ -79,8 +80,9 @@ pub(crate) async fn enter(
     claim_scratch_configuration(&places.scratch)
         .await
         .map_err(|error| format!("Couldn't prepare the Task's Scratch: {error}."))?;
-    let reach =
-        Reach::new(level, &places, &config).ok_or_else(|| format!("{level} has no sandbox."))?;
+    let reach = Reach::new(level, &places, &config)
+        .ok_or_else(|| format!("{level} has no sandbox."))?
+        .with_grants(grants);
     let session = sandboxing
         .socket_directory
         .join("sandbox")

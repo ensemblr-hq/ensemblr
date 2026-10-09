@@ -31,6 +31,6 @@ pub use event::{
     Author, AutomationEvent, Event, EventId, ProjectEvent, Recorded, TaskActivity, TaskEvent,
 };
 pub use hlc::{Clock, Hlc, SystemClock};
-pub use query::{Cursor, HistoryPage, MAX_PAGE, SearchHit, SnippetPart, TaskSummary};
+pub use query::{Cursor, HistoryPage, MAX_PAGE, RunSummary, SearchHit, SnippetPart, TaskSummary};
 pub use reader::Reader;
 pub use store::Store;

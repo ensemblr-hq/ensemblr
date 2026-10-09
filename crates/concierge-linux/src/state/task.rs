@@ -4,15 +4,17 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use concierge_client::{
     Client, ClientError, Entry, PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update,
 };
-use concierge_core::{ApprovalMode, TaskId};
-use gpui::{Context, Entity, EventEmitter, Subscription, Task};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::latency;
+use crate::model::grants::{HELD_BACK, widens_approval};
 use crate::model::timeline::Timeline;
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::folder_chooser::choose_folder;
@@ -59,10 +61,17 @@ pub(crate) struct TaskModel {
     /// A request that failed, until the next one.
     error: Option<String>,
     sending: bool,
+    /// When the user's last message went out, until Claude's first token of
+    /// the turn arrives. For the latency log.
+    turn_started: Option<Instant>,
     /// Permission requests answered and not yet resolved by the daemon.
     answering: HashSet<String>,
     /// Folders asked to be detached and not yet answered by the daemon.
     detaching: HashSet<PathBuf>,
+    /// The Access level asked for and not yet answered by the daemon.
+    changing_access: Option<AccessLevel>,
+    /// Grants asked to be switched and not yet answered by the daemon.
+    switching: HashSet<Grant>,
     /// Following gave up; it starts again when the daemon next answers.
     stopped: bool,
     /// The app's connection generation when following last started.
@@ -91,8 +100,11 @@ impl TaskModel {
             rebuilds: 0,
             error: None,
             sending: false,
+            turn_started: None,
             answering: HashSet::new(),
             detaching: HashSet::new(),
+            changing_access: None,
+            switching: HashSet::new(),
             stopped: false,
             generation: 0,
             following: None,
@@ -146,6 +158,12 @@ impl TaskModel {
                     Update::PermissionResolved { request, .. } => {
                         self.answering.remove(request);
                     }
+                    Update::Text { .. } => {
+                        if let Some(sent) = self.turn_started.take() {
+                            latency::first_token(sent);
+                        }
+                    }
+                    Update::TurnFinished { .. } => self.turn_started = None,
                     _ => {}
                 }
                 self.timeline.apply(update);
@@ -166,6 +184,7 @@ impl TaskModel {
             return;
         }
         self.sending = true;
+        self.turn_started = Some(Instant::now());
         let task = self.id;
         self.request(
             cx,
@@ -191,7 +210,9 @@ impl TaskModel {
 
     /// Answers a permission request.
     pub(crate) fn answer(&mut self, request: String, allow: bool, cx: &mut Context<'_, Self>) {
-        if !self.answering.insert(request.clone()) {
+        if self.refuse_held_back(self.answers_held_back(cx), cx)
+            || !self.answering.insert(request.clone())
+        {
             return;
         }
         let task = self.id;
@@ -220,7 +241,12 @@ impl TaskModel {
         approval_mode: ApprovalMode,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.info.as_ref().map(|info| info.approval_mode) == Some(approval_mode) {
+        let current = self.info.as_ref().map(|info| info.approval_mode);
+        if current == Some(approval_mode) {
+            return;
+        }
+        let widens = current.is_some_and(|current| widens_approval(current, approval_mode));
+        if self.refuse_held_back(widens && self.held_back(cx), cx) {
             return;
         }
         let task = self.id;
@@ -229,6 +255,80 @@ impl TaskModel {
             move |client| async move { client.set_approval_mode(task, approval_mode).await },
             |_, _, _| {},
         );
+    }
+
+    /// Changes the Task's Access level. The daemon stops its `claude`,
+    /// switches off the Grants the new level doesn't permit, and says so in
+    /// the history; a level it can't provide here is refused, and the
+    /// refusal shows under the history.
+    pub(crate) fn set_access_level(&mut self, access: AccessLevel, cx: &mut Context<'_, Self>) {
+        let current = self.info.as_ref().map(|info| info.access);
+        if self.changing_access.is_some() || current == Some(access) {
+            return;
+        }
+        let widens = current.is_some_and(|current| access > current);
+        if self.refuse_held_back(widens && self.held_back(cx), cx) {
+            return;
+        }
+        self.changing_access = Some(access);
+        let task = self.id;
+        self.request_failing_with(
+            cx,
+            format!("Couldn't change the Access level to {access}"),
+            move |client| async move { client.set_access_level(task, access).await },
+            |this, _, _| this.changing_access = None,
+        );
+    }
+
+    /// Switches `grant` on or off for the Task. A Grant below its Access
+    /// level's floor, or one this machine can't provide, is refused by the
+    /// daemon, and the refusal shows under the history.
+    pub(crate) fn set_grant(&mut self, grant: Grant, enabled: bool, cx: &mut Context<'_, Self>) {
+        let held = self
+            .info
+            .as_ref()
+            .is_some_and(|info| info.grants.contains(&grant));
+        if held == enabled
+            || self.refuse_held_back(enabled && self.held_back(cx), cx)
+            || !self.switching.insert(grant)
+        {
+            return;
+        }
+        let task = self.id;
+        let verb = if enabled { "on" } else { "off" };
+        self.request_failing_with(
+            cx,
+            format!("Couldn't switch {grant} {verb}"),
+            move |client| async move { client.set_grant(task, grant, enabled).await },
+            move |this, _, _| {
+                this.switching.remove(&grant);
+            },
+        );
+    }
+
+    /// Whether a Computer use session holds back anything that widens this
+    /// Task: its pointer could choose it. The daemon refuses it too.
+    pub(crate) fn held_back(&self, cx: &App) -> bool {
+        self.app.read(cx).computer_use_session().is_some()
+    }
+
+    /// Whether this Task's permission requests can't be answered because
+    /// another Task is using the computer. The session's own Task can still
+    /// answer its own.
+    pub(crate) fn answers_held_back(&self, cx: &App) -> bool {
+        self.app
+            .read(cx)
+            .computer_use_session()
+            .is_some_and(|session| session != self.id)
+    }
+
+    /// Says why, and true, when `held_back`; the request doesn't go out.
+    fn refuse_held_back(&mut self, held_back: bool, cx: &mut Context<'_, Self>) -> bool {
+        if held_back {
+            self.error = Some(HELD_BACK.to_owned());
+            cx.notify();
+        }
+        held_back
     }
 
     /// Asks for a Folder, then attaches it to the Task.
@@ -303,19 +403,19 @@ impl TaskModel {
     fn request_failing_with<F>(
         &mut self,
         cx: &mut Context<'_, Self>,
-        failure: &'static str,
+        failure: impl Into<String>,
         call: impl FnOnce(Client) -> F,
         done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
     ) where
         F: Future<Output = Result<(), ClientError>> + Send + 'static,
     {
-        self.request_with(cx, Some(failure), call, done);
+        self.request_with(cx, Some(failure.into()), call, done);
     }
 
     fn request_with<F>(
         &mut self,
         cx: &mut Context<'_, Self>,
-        failure: Option<&'static str>,
+        failure: Option<String>,
         call: impl FnOnce(Client) -> F,
         done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
     ) where
@@ -391,6 +491,16 @@ impl TaskModel {
         self.answering.contains(request)
     }
 
+    /// Whether an Access level change is on its way.
+    pub(crate) const fn is_changing_access(&self) -> bool {
+        self.changing_access.is_some()
+    }
+
+    /// Whether `grant` is being switched.
+    pub(crate) fn is_switching(&self, grant: Grant) -> bool {
+        self.switching.contains(&grant)
+    }
+
     /// Whether the daemon is still detaching `folder`.
     pub(crate) fn is_detaching(&self, folder: &Path) -> bool {
         self.detaching.contains(folder)
@@ -445,7 +555,7 @@ async fn pump_task(client: &Client, task: TaskId, sender: &UnboundedSender<TaskF
 
 /// Runs `call` until it succeeds or fails in a way waiting won't fix,
 /// pausing longer each time, as the client's own subscriptions do.
-async fn retrying<T, F>(mut call: impl FnMut() -> F) -> Result<T, ClientError>
+pub(crate) async fn retrying<T, F>(mut call: impl FnMut() -> F) -> Result<T, ClientError>
 where
     F: Future<Output = Result<T, ClientError>>,
 {
@@ -463,343 +573,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use concierge_client::{
-        Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
-        TaskStatus, Update,
-    };
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
-    use gpui::{AppContext as _, Entity, TestAppContext};
-    use tokio::runtime::Runtime;
-
-    use super::{TaskFeed, TaskModel};
-    use crate::model::timeline::Item;
-    use crate::runtime::{self, Io};
-    use crate::state::app::{AppState, NOT_CONNECTED};
-
-    const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
-    const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
-
-    fn info(status: TaskStatus) -> TaskInfo {
-        TaskInfo {
-            id: TASK.parse::<TaskId>().unwrap(),
-            title: Some("Notes".to_owned()),
-            archived: false,
-            project: None,
-            folders: Vec::new(),
-            access: AccessLevel::FullAccess,
-            approval_mode: ApprovalMode::Ask,
-            status,
-            created: 0,
-            last_activity: 0,
-        }
-    }
-
-    fn message(sequence: u64, author: Author, text: &str) -> Entry {
-        Entry {
-            id: EntryId {
-                machine: MACHINE.parse::<MachineId>().unwrap(),
-                sequence,
-            },
-            at: sequence,
-            kind: EntryKind::Message {
-                author,
-                text: text.to_owned(),
-            },
-        }
-    }
-
-    fn prompt(request: &str) -> PermissionPrompt {
-        PermissionPrompt {
-            request: request.to_owned(),
-            tool: "Write".to_owned(),
-            display_name: None,
-            description: Some("Write notes.md".to_owned()),
-            input: "{}".to_owned(),
-            reason: None,
-            blocked_path: Some("/home/me/notes.md".to_owned()),
-        }
-    }
-
-    /// A Task model with no daemon behind it, already attached to a Task
-    /// whose history holds one message from the user.
-    fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
-        let app = cx.new(|_| AppState::new(io));
-        let id = TASK.parse::<TaskId>().unwrap();
-        let model = cx.new(|cx| TaskModel::new(id, app, cx));
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Attached {
-                    history: vec![message(1, Author::User, "Draft my notes")],
-                    state: Box::new(TaskState {
-                        task: info(TaskStatus::Working),
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                    }),
-                },
-                cx,
-            );
-        });
-        (model, runtime)
-    }
-
-    #[gpui::test]
-    fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Update(Update::Text {
-                    delta: "Sure".to_owned(),
-                }),
-                cx,
-            );
-        });
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.timeline().partial(), Some("Sure"));
-        });
-
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Update(Update::Entry {
-                    entry: message(2, Author::Claude, "Sure, here they are."),
-                }),
-                cx,
-            );
-            model.receive(
-                TaskFeed::Update(Update::Status {
-                    status: TaskStatus::Idle,
-                }),
-                cx,
-            );
-        });
-
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.timeline().partial(), None);
-            assert_eq!(
-                model.timeline().items().last(),
-                Some(&Item::Message {
-                    author: Author::Claude,
-                    text: "Sure, here they are.".to_owned(),
-                })
-            );
-            assert_eq!(
-                model.info().map(|info| &info.status),
-                Some(&TaskStatus::Idle)
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn a_permission_card_shows_until_the_request_is_answered(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Update(Update::PermissionRequested {
-                    prompt: prompt("r1"),
-                }),
-                cx,
-            );
-        });
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.timeline().prompts().len(), 1);
-        });
-
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Update(Update::PermissionResolved {
-                    request: "r1".to_owned(),
-                    resolution: Resolution::Allowed,
-                }),
-                cx,
-            );
-        });
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.timeline().prompts(), []);
-        });
-    }
-
-    #[gpui::test]
-    fn an_answer_stays_pending_until_the_daemon_resolves_the_request(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| {
-            model.answering.insert("r1".to_owned());
-            model.receive(
-                TaskFeed::Update(Update::PermissionResolved {
-                    request: "r1".to_owned(),
-                    resolution: Resolution::Allowed,
-                }),
-                cx,
-            );
-        });
-
-        model.read_with(cx, |model, _| assert!(!model.is_answering("r1")));
-    }
-
-    #[gpui::test]
-    fn an_answer_that_didnt_reach_the_daemon_can_be_given_again(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
-
-        model.read_with(cx, |model, _| {
-            assert!(!model.is_answering("r1"));
-            assert!(model.error().is_some());
-        });
-    }
-
-    #[gpui::test]
-    fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(
-        cx: &mut TestAppContext,
-    ) {
-        let (model, _runtime) = attached(cx);
-        let before = model.read_with(cx, |model, _| model.rebuilds());
-
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Attached {
-                    history: vec![message(1, Author::User, "Draft my notes")],
-                    state: Box::new(TaskState {
-                        task: info(TaskStatus::Idle),
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                    }),
-                },
-                cx,
-            );
-        });
-
-        assert_eq!(model.read_with(cx, |model, _| model.rebuilds()), before + 1);
-    }
-
-    #[gpui::test]
-    fn the_header_follows_the_tasks_title_and_approval_mode(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Update(Update::TaskChanged {
-                    task: TaskInfo {
-                        title: Some("Meeting notes".to_owned()),
-                        approval_mode: ApprovalMode::Auto,
-                        ..info(TaskStatus::Idle)
-                    },
-                }),
-                cx,
-            );
-        });
-
-        model.read_with(cx, |model, _| {
-            let info = model.info().unwrap();
-            assert_eq!(info.title.as_deref(), Some("Meeting notes"));
-            assert_eq!(info.approval_mode, ApprovalMode::Auto);
-        });
-    }
-
-    #[gpui::test]
-    fn sending_without_the_daemon_says_so_and_keeps_nothing_pending(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| model.send("Hello".to_owned(), cx));
-
-        model.read_with(cx, |model, _| {
-            assert!(!model.is_sending());
-            assert_eq!(model.error(), Some(NOT_CONNECTED));
-        });
-    }
-
-    #[gpui::test]
-    fn a_task_that_cant_be_followed_keeps_its_history_and_says_why(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, |model, cx| {
-            model.receive(TaskFeed::Failed("No Task has that id.".to_owned()), cx);
-        });
-
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.error(), Some("No Task has that id."));
-            assert_eq!(model.timeline().items().len(), 1);
-        });
-    }
-
-    #[gpui::test]
-    fn a_cancelled_folder_chooser_attaches_nothing_and_says_nothing(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, TaskModel::choose_and_attach);
-        cx.run_until_parked();
-        assert!(cx.did_prompt_for_paths());
-        cx.simulate_path_prompt_response(|options| {
-            assert!(options.directories && !options.files && !options.multiple);
-            None
-        });
-        cx.run_until_parked();
-
-        model.read_with(cx, |model, _| assert_eq!(model.error(), None));
-    }
-
-    #[gpui::test]
-    fn attaching_a_folder_without_the_daemon_opens_no_chooser_and_says_so(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, TaskModel::attach_folder);
-        cx.run_until_parked();
-
-        assert!(!cx.did_prompt_for_paths());
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.error(), Some(NOT_CONNECTED));
-        });
-    }
-
-    #[gpui::test]
-    fn a_folder_chosen_after_the_daemon_went_away_says_so(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-
-        model.update(cx, TaskModel::choose_and_attach);
-        cx.run_until_parked();
-        cx.simulate_path_prompt_response(|_| Some(vec!["/home/me/Invoices".into()]));
-        cx.run_until_parked();
-
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.error(), Some(NOT_CONNECTED));
-        });
-    }
-
-    #[gpui::test]
-    fn a_folder_already_being_detached_is_not_detached_again(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-        let folder = PathBuf::from("/home/me/Invoices");
-        model.update(cx, |model, _| {
-            model.detaching.insert(folder.clone());
-        });
-
-        model.update(cx, |model, cx| model.detach_folder(folder.clone(), cx));
-
-        // A second request would have reached for the missing daemon.
-        model.read_with(cx, |model, _| {
-            assert_eq!(model.error(), None);
-            assert!(model.is_detaching(&folder));
-        });
-    }
-
-    #[gpui::test]
-    fn a_detach_that_didnt_reach_the_daemon_can_be_asked_again(cx: &mut TestAppContext) {
-        let (model, _runtime) = attached(cx);
-        let folder = PathBuf::from("/home/me/Invoices");
-
-        model.update(cx, |model, cx| model.detach_folder(folder.clone(), cx));
-
-        model.read_with(cx, |model, _| {
-            assert!(!model.is_detaching(&folder));
-            assert_eq!(model.error(), Some(NOT_CONNECTED));
-        });
-    }
-}
+mod tests;

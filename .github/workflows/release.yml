@@ -1,0 +1,139 @@
+# Builds the AppImage and publishes it to GitHub Releases when a version tag
+# is pushed. The one workflow that compiles: CI never does (ADR 0019), and a
+# release builds outside Nix, on Ubuntu 24.04 with rustup (ADR 0024).
+#
+# To release: bump `version` in Cargo.toml, merge, run `just signoff` on that
+# commit, then tag it `v<version>` and push the tag. The workflow refuses a
+# commit without a passing `just check (Linux)` status.
+#
+# Three jobs, so the one that can write to the repository runs no build and no
+# third-party action: `signoff` checks the tag, `build` builds with a
+# read-only token and uploads the AppImage as an artifact, and `publish`
+# downloads it and creates the release.
+#
+# Actions are pinned to commit SHAs; the comment after each names its tag.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  signoff:
+    name: Tag and signoff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The commit statuses `just signoff` posts.
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag names the workspace version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(packaging/appimage/version.sh)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG, but Cargo.toml's version is $version."
+            exit 1
+          fi
+
+      - name: Check the commit passed just check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          CONTEXT: just check (Linux)
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+            --jq "[.statuses[] | select(.context == \"$CONTEXT\")][0].state // \"missing\"")
+          if [ "$state" != success ]; then
+            echo "::error::$SHA has no passing \"$CONTEXT\" status (it is $state). Run \`just signoff\` on it on Linux, then push the tag again."
+            exit 1
+          fi
+          echo "$SHA passed $CONTEXT."
+
+  build:
+    name: AppImage (x86_64)
+    needs: signoff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A release build of GPUI doesn't fit next to the runner's preinstalled
+      # toolchains (ADR 0019 has the history).
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - name: Install build dependencies
+        run: packaging/appimage/build-deps.sh
+
+      # Ubuntu's own just (1.21) can't read the justfile; this is the dev
+      # shell's version. The job's token can only read.
+      - uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just@1.58.0
+
+      - name: Build the AppImage
+        run: just appimage
+
+      - name: Write the checksums
+        working-directory: target/appimage
+        run: |
+          sha256sum Concierge-*.AppImage > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage
+          path: |
+            target/appimage/Concierge-*.AppImage
+            target/appimage/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # gh release create.
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage
+          path: release
+
+      - name: Check the checksums
+        working-directory: release
+        run: sha256sum --check SHA256SUMS
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        working-directory: release
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Concierge ${TAG#v}" --generate-notes \
+            Concierge-*.AppImage SHA256SUMS

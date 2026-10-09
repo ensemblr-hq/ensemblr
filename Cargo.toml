@@ -11,11 +11,14 @@ publish = false
 [workspace.dependencies]
 concierge-claude = { path = "crates/concierge-claude" }
 concierge-client = { path = "crates/concierge-client" }
+concierge-computer-use = { path = "crates/concierge-computer-use" }
 concierge-core = { path = "crates/concierge-core" }
 concierge-daemon = { path = "crates/concierge-daemon" }
 concierge-protocol = { path = "crates/concierge-protocol" }
 concierge-sandbox = { path = "crates/concierge-sandbox" }
 concierge-store = { path = "crates/concierge-store" }
+# Screenshots in Computer use's tool results and on its socket.
+base64 = "0.22.1"
 # Only what `concierge`'s subcommands and their help need.
 clap = { version = "4.6.7", default-features = false, features = [
   "derive",
@@ -25,6 +28,21 @@ clap = { version = "4.6.7", default-features = false, features = [
   "suggestions",
   "usage",
 ] }
+# Local time for a schedule's next run. `clock` reads the time zone; croner takes
+# chrono's `DateTime`.
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+# Parses the cron expression of an Automation's schedule and finds its next run.
+croner = "4.0.1"
+# The operating system's randomness, for webhook secrets.
+getrandom = "0.4.3"
+# Reads the request head of a call to an Automation's local webhook (ADR 0021).
+httparse = "1.10.1"
+# Watches the Folder of an Automation with a watched-Folder Trigger: inotify on
+# Linux. Default features, so macOS gets FSEvents; GPUI Component turns them on
+# anyway.
+notify = "8.2.0"
+# Compares a webhook's bearer secret in constant time.
+subtle = "2.6.1"
 # The Linux UI (ADR 0005, 0015). GPUI Kit pins the GPUI snapshot it was built
 # against exactly; it goes by `gpui` so GPUI's macros resolve through it. Bump
 # both together, on purpose, never with a plain `cargo update`.
@@ -32,6 +50,28 @@ gpui = { package = "gpui-kit", version = "=0.7.1" }
 gpui-component = "=0.7.1"
 # The tray icon, over StatusNotifierItem.
 ksni = "0.3.6"
+# The global hotkey, over the XDG GlobalShortcuts portal. `async-io`, not
+# `tokio`: GPUI's own copy turns on `async-io`, ashpd refuses both at once, and
+# zbus runs on tokio anyway when a tokio runtime is current (ADR 0020).
+#
+# Computer use (ADR 0022) also takes `screencast` and `remote_desktop`, for the
+# screen and the input, and the daemon binds its kill switch with
+# `global_shortcuts` too.
+ashpd = { version = "0.13.13", default-features = false, features = [
+  "async-io",
+  "global_shortcuts",
+  "remote_desktop",
+  "screencast",
+] }
+# Computer use's screenshots: one frame from the ScreenCast portal's PipeWire
+# stream. Links libpipewire-0.3; its bindings need libclang at build time.
+pipewire = "0.10.1"
+# Encodes those screenshots.
+png = "0.18.1"
+# `StreamExt`, for the portal's signal streams. ashpd already depends on it.
+futures-util = { version = "0.3.34", default-features = false }
+# The Linux UI's single-instance D-Bus name. tokio only; ksni already turns it on.
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 # Bundled SQLite, so FTS5 is always there whatever the system library has.
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 # Signals a process group and reads the user id without unsafe code.

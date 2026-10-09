@@ -1,5 +1,8 @@
-//! Renders the Main window in its main states to PNG files, offscreen on
-//! the GPU, for a person to look at. Ignored by default because it needs a
+//! Renders the Main window (with its Automation list, editor and Run
+//! history), the Quick panel, the Access level and Grant menus, and
+//! Computer use's consent prompt and overlay in their main states to PNG
+//! files, offscreen
+//! on the GPU, for a person to look at. Ignored by default because it needs a
 //! GPU; `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
 
 use std::fs;
@@ -8,17 +11,35 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, ClientError, Entry, EntryId, EntryKind, PermissionPrompt, ProjectInfo, TaskInfo,
-    TaskListEvent, TaskState, TaskStatus, Update,
+    Author, AutomationInfo, AutomationSpec, ClientError, ComputerUseState, ConsentRequest, Entry,
+    EntryId, EntryKind, GrantAvailability, GrantStatus, OverlayInfo, PermissionPrompt, ProjectInfo,
+    RunCause, RunInfo, RunOutcome, RunState, TaskInfo, TaskListEvent, TaskState, TaskStatus,
+    TriggerSpec, Update, WebhookInfo,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, ProjectId, TaskId};
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, OutputChange, ProjectId, TaskId,
+};
+use gpui::{
+    AppContext as _, Context, Entity, HeadlessAppContext, IntoElement, Render, Window, px, size,
+};
+use gpui_component::menu::PopupMenu;
 use gpui_component::{Theme, ThemeMode};
 
+use crate::model::grants::{
+    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, GrantStatuses, access_items, grant_items,
+    hold_back_grants, hold_back_levels,
+};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
-use crate::state::task::TaskFeed;
+use crate::state::computer_use::{ComputerUseHost, HostFeed};
+use crate::state::task::{TaskFeed, TaskModel};
+use crate::ui::access::{access_menu, grant_menu, preview};
+use crate::ui::computer_use::{
+    ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
+};
 use crate::ui::main_window::MainWindow;
+use crate::ui::parts::now_ms;
+use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -31,6 +52,164 @@ enum Scene {
     Task,
     /// The daemon isn't running.
     NoDaemon,
+    /// A schedule Automation open in the editor, with its Run history.
+    AutomationSchedule,
+    /// A webhook Automation open in the editor, with its URL and secret.
+    AutomationWebhook,
+}
+
+impl Scene {
+    /// How tall the window is. The editor scenes are taller so the Run
+    /// history shows under the form.
+    const fn height(self) -> f32 {
+        match self {
+            Self::AutomationSchedule | Self::AutomationWebhook => 1240.,
+            Self::Welcome | Self::Task | Self::NoDaemon => 820.,
+        }
+    }
+}
+
+fn automation_id(n: u8) -> AutomationId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
+        .parse()
+        .unwrap()
+}
+
+fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
+    AutomationInfo {
+        id: automation_id(n),
+        spec: AutomationSpec {
+            name: name.to_owned(),
+            prompt: "Go through the new files and write a one-page summary of what changed. \
+                     Flag anything that looks unusual."
+                .to_owned(),
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger,
+        },
+        home_machine: MACHINE.parse::<MachineId>().unwrap(),
+        armed: true,
+        problem: None,
+        next_run: None,
+        last_run: None,
+        webhook: None,
+    }
+}
+
+const HOUR: u64 = 60 * 60 * 1000;
+
+fn automations() -> Vec<AutomationInfo> {
+    let now = now_ms();
+    let mut receipts = automation(
+        1,
+        "Weekly receipts",
+        TriggerSpec::Schedule {
+            cron: "0 9 * * MON".to_owned(),
+        },
+    );
+    receipts.spec.project = Some(project_id(1));
+    receipts.spec.folders = vec!["/home/me/Documents/Receipts".into()];
+    receipts.spec.prompt =
+        "Sort the new receipts into one summary I can send to my accountant.".to_owned();
+    receipts.next_run = Some(now + 51 * HOUR);
+    receipts.last_run = Some(now - 5 * 60 * 1000);
+    let mut inbox = automation(
+        2,
+        "Inbox watcher",
+        TriggerSpec::WatchedFolder {
+            path: "/home/me/Downloads/Inbox".into(),
+        },
+    );
+    inbox.last_run = Some(now - 26 * HOUR);
+    let mut digest = automation(3, "Standup digest", TriggerSpec::LocalWebhook);
+    digest.webhook = Some(WebhookInfo {
+        url: "http://127.0.0.1:47831/hooks/0190f0e2-6c1e-7b1a-9f00-000000000203".to_owned(),
+        secret: "k3Rm0vQ9c2YtXb7LwHnE5sZaPdFuJ8gA".to_owned(),
+    });
+    digest.last_run = Some(now - 3 * HOUR);
+    let mut brief = automation(4, "Morning brief", TriggerSpec::LoginOrWake);
+    brief.armed = false;
+    brief.problem = Some("Concierge can't see wake-ups: logind isn't answering.".to_owned());
+    let backup = automation(5, "Backup check", TriggerSpec::TerminalCommand);
+    vec![receipts, inbox, digest, brief, backup]
+}
+
+fn run(
+    n: u8,
+    automation: u8,
+    task: u8,
+    ago: u64,
+    cause: RunCause,
+    outcome: Option<RunOutcome>,
+) -> RunInfo {
+    RunInfo {
+        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000003{n:02}")
+            .parse()
+            .unwrap(),
+        automation: automation_id(automation),
+        task: task_id(task),
+        cause,
+        started: now_ms() - ago,
+        title: None,
+        status: TaskStatus::Idle,
+        outcome,
+        state: RunState::resolve(outcome, &TaskStatus::Idle),
+    }
+}
+
+fn runs(automation: u8) -> Vec<RunInfo> {
+    match automation {
+        1 => vec![
+            run(1, 1, 2, 5 * 60 * 1000, RunCause::Schedule, None),
+            run(
+                2,
+                1,
+                3,
+                7 * 24 * HOUR,
+                RunCause::Schedule,
+                Some(RunOutcome::Completed),
+            ),
+            run(
+                3,
+                1,
+                4,
+                8 * 24 * HOUR,
+                RunCause::RunNow,
+                Some(RunOutcome::Failed),
+            ),
+            run(
+                4,
+                1,
+                6,
+                14 * 24 * HOUR,
+                RunCause::Schedule,
+                Some(RunOutcome::Interrupted),
+            ),
+            run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
+        ],
+        3 => vec![
+            run(
+                6,
+                3,
+                3,
+                3 * HOUR,
+                RunCause::LocalWebhook,
+                Some(RunOutcome::Completed),
+            ),
+            run(
+                7,
+                3,
+                4,
+                27 * HOUR,
+                RunCause::LocalWebhook,
+                Some(RunOutcome::Completed),
+            ),
+        ],
+        _ => Vec::new(),
+    }
 }
 
 fn task_id(n: u8) -> TaskId {
@@ -68,6 +247,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,
+        grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         status,
         created: 0,
@@ -209,18 +389,29 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 }),
                 cx,
             ),
-            Scene::Welcome | Scene::Task => {
+            Scene::Welcome | Scene::Task | Scene::AutomationSchedule | Scene::AutomationWebhook => {
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
                 app.projects_loaded(projects(), cx);
-                if matches!(scene, Scene::Task) {
-                    app.select(Some(task_id(1)), cx);
+                app.automations_loaded(automations(), cx);
+                match scene {
+                    Scene::Task => app.select(Some(task_id(1)), cx),
+                    Scene::AutomationSchedule | Scene::AutomationWebhook => {
+                        let open = if matches!(scene, Scene::AutomationSchedule) {
+                            1
+                        } else {
+                            3
+                        };
+                        app.runs_loaded(automation_id(open), runs(open), cx);
+                        app.select_automation(automation_id(open), cx);
+                    }
+                    Scene::Welcome | Scene::NoDaemon => {}
                 }
             }
         });
     });
     let mut main = None;
     let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
+        .open_window(size(px(1280.), px(scene.height())), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -262,6 +453,123 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
+/// What the Quick panel shows.
+#[derive(Clone, Copy)]
+enum Panel {
+    /// Just opened: the box.
+    Idle,
+    /// Claude answering, and asking to write a file.
+    Answering,
+}
+
+fn quick_history() -> Vec<Entry> {
+    vec![
+        entry(
+            1,
+            EntryKind::Message {
+                author: Author::User,
+                text: "What do I owe for March?".to_owned(),
+            },
+        ),
+        entry(
+            2,
+            EntryKind::ToolCall {
+                call: "c1".to_owned(),
+                tool: "Bash".to_owned(),
+                input: r#"{"command": "ls ~/Documents/Invoices/2026-03"}"#.to_owned(),
+            },
+        ),
+        entry(
+            3,
+            EntryKind::Message {
+                author: Author::Claude,
+                text: "Four invoices came in for March, **€1,419.12** in all. ACME GmbH is the \
+                       big one at €1,240.00."
+                    .to_owned(),
+            },
+        ),
+    ]
+}
+
+fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let text_system = gpui::platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system,
+        Arc::new(gpui::assets::Assets),
+        gpui::platform::current_headless_renderer,
+    );
+    cx.update(gpui_component::init);
+    let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
+        });
+    });
+    let height = match scene {
+        Panel::Idle => COMPACT_HEIGHT,
+        Panel::Answering => EXPANDED_HEIGHT,
+    };
+    let mut panel = None;
+    let window = cx
+        .open_window(size(px(WIDTH), px(height)), |window, cx| {
+            let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
+            panel = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let panel = panel.unwrap();
+    cx.update(|cx| Theme::change(mode, None, cx));
+    if matches!(scene, Panel::Answering) {
+        cx.update(|cx| {
+            let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
+            chat.update(cx, |chat, cx| {
+                chat.receive(
+                    TaskFeed::Attached {
+                        history: quick_history(),
+                        state: Box::new(TaskState {
+                            task: tasks().remove(1),
+                            last_entry: None,
+                            partial: None,
+                            prompts: vec![prompt()],
+                        }),
+                    },
+                    cx,
+                );
+                chat.receive(
+                    TaskFeed::Update(Update::Text {
+                        delta: "Want me to write them up for your accountant?".to_owned(),
+                    }),
+                    cx,
+                );
+            });
+            let state = panel.read(cx).state().clone();
+            state.update(cx, |state, cx| {
+                state.show("What do I owe for March?", chat, cx);
+            });
+        });
+    }
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_the_quick_panel() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    fs::create_dir_all(&directory).unwrap();
+    for (scene, name) in [
+        (Panel::Idle, "quick-idle"),
+        (Panel::Answering, "quick-answering"),
+    ] {
+        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            render_quick_panel(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
 fn render_the_main_window() {
@@ -271,9 +579,176 @@ fn render_the_main_window() {
         (Scene::Welcome, "welcome"),
         (Scene::Task, "task"),
         (Scene::NoDaemon, "no-daemon"),
+        (Scene::AutomationSchedule, "automation-schedule"),
+        (Scene::AutomationWebhook, "automation-webhook"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}
+
+/// A headless app with the sample Tasks listed.
+fn headless_app() -> (
+    HeadlessAppContext,
+    Entity<AppState>,
+    tokio::runtime::Runtime,
+) {
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let text_system = gpui::platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system,
+        Arc::new(gpui::assets::Assets),
+        gpui::platform::current_headless_renderer,
+    );
+    cx.update(gpui_component::init);
+    let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
+        });
+    });
+    (cx, app, runtime)
+}
+
+/// What a Computer use window shows.
+#[derive(Clone, Copy)]
+enum ComputerUse {
+    /// The consent prompt for "Plan the Lisbon trip".
+    Consent,
+    /// The overlay while that Task uses the computer.
+    Overlay,
+}
+
+fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    let host = cx.update(|cx| cx.new(|cx| ComputerUseHost::new(app.clone(), cx)));
+    cx.update(|cx| {
+        host.update(cx, |host, cx| {
+            host.receive(
+                HostFeed::Registered(ComputerUseState {
+                    consents: vec![ConsentRequest {
+                        task: task_id(2),
+                        request: "c1".to_owned(),
+                    }],
+                    overlays: vec![OverlayInfo {
+                        task: task_id(2),
+                        kill_switch: Some("Ctrl+Alt+Shift+Esc".to_owned()),
+                    }],
+                }),
+                cx,
+            );
+        });
+    });
+    cx.update(|cx| Theme::change(mode, None, cx));
+    let window: gpui::AnyWindowHandle = match scene {
+        ComputerUse::Consent => cx
+            .open_window(size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT)), |window, cx| {
+                let view =
+                    cx.new(|cx| ConsentPrompt::new(host.clone(), task_id(2), "c1".to_owned(), cx));
+                cx.new(|cx| gpui::base::Root::new(view, window, cx))
+            })
+            .unwrap()
+            .into(),
+        ComputerUse::Overlay => cx
+            .open_window(size(px(OVERLAY_WIDTH), px(OVERLAY_HEIGHT)), |window, cx| {
+                let view = cx.new(|cx| ComputerUseOverlay::new(host.clone(), task_id(2), cx));
+                cx.new(|cx| gpui::base::Root::new(view, window, cx))
+            })
+            .unwrap()
+            .into(),
+    };
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window).unwrap();
+    image.save(path).unwrap();
+}
+
+/// The Access level and Grant menus as they drop down for a Task at Home
+/// access holding Browser control: Computer use is greyed out with why.
+struct Pickers {
+    access: Entity<PopupMenu>,
+    grants: Entity<PopupMenu>,
+}
+
+impl Render for Pickers {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        preview(self.access.clone(), self.grants.clone(), cx)
+    }
+}
+
+/// `during_session`: as they show while Claude uses the computer.
+fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
+    let (mut cx, _app, _runtime) = headless_app();
+    let held = [Grant::BrowserControl];
+    let statuses = GrantStatuses::new(
+        Grant::ALL
+            .into_iter()
+            .map(|grant| GrantStatus {
+                grant,
+                availability: GrantAvailability::Available,
+            })
+            .collect(),
+    );
+    cx.update(|cx| Theme::change(mode, None, cx));
+    let window = cx
+        .open_window(size(px(780.), px(420.)), |window, cx| {
+            let access = PopupMenu::build(window, cx, |menu, _, _| {
+                access_menu(
+                    menu,
+                    if during_session {
+                        hold_back_levels(access_items(AccessLevel::HomeAccess, &held))
+                    } else {
+                        access_items(AccessLevel::HomeAccess, &held)
+                    },
+                    Some(ACCESS_CHANGE_NOTE),
+                    false,
+                    |_, _| {},
+                )
+            });
+            let grants = PopupMenu::build(window, cx, |menu, _, _| {
+                grant_menu(
+                    menu,
+                    if during_session {
+                        hold_back_grants(grant_items(AccessLevel::HomeAccess, &held, &statuses))
+                    } else {
+                        grant_items(AccessLevel::HomeAccess, &held, &statuses)
+                    },
+                    Some(GRANT_CHANGE_NOTE),
+                    |_| false,
+                    |_, _, _| {},
+                )
+            });
+            let view = cx.new(|_| Pickers { access, grants });
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_grants_and_computer_use() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    fs::create_dir_all(&directory).unwrap();
+    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        render_pickers(
+            mode,
+            false,
+            &directory.join(format!("grant-pickers-{suffix}.png")),
+        );
+        render_pickers(
+            mode,
+            true,
+            &directory.join(format!("grant-pickers-session-{suffix}.png")),
+        );
+        for (scene, name) in [
+            (ComputerUse::Consent, "computer-use-consent"),
+            (ComputerUse::Overlay, "computer-use-overlay"),
+        ] {
+            render_computer_use(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
         }
     }
 }

@@ -1,10 +1,5 @@
 //! Builders and a settable clock shared by the integration tests.
 
-#![allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 

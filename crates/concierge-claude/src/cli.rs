@@ -1,10 +1,12 @@
 //! The user's `claude` binary and what it says about itself.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use tokio::process::Command;
@@ -108,6 +110,16 @@ impl Cli {
             .find_map(|(name, value)| (name == "PATH").then_some(value))
     }
 
+    /// The `CLAUDE_CONFIG_DIR` the login shell gives its processes, where
+    /// Claude Code then keeps its settings and transcripts, or `None` when
+    /// the shell sets none.
+    #[must_use]
+    pub fn config_directory(&self) -> Option<&OsString> {
+        self.environment
+            .iter()
+            .find_map(|(name, value)| (name == "CLAUDE_CONFIG_DIR").then_some(value))
+    }
+
     /// A command that runs the binary with the right environment.
     pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
@@ -181,6 +193,38 @@ impl Cli {
         parse_auth_status(&output.stdout).ok_or_else(|| self.unexpected(&output))
     }
 
+    /// Whether this `claude` can drive the user's browser (`--chrome`),
+    /// from its `--help`. Browser control needs it (ADR 0022).
+    ///
+    /// The answer is kept for as long as the binary stays the same, so
+    /// asking again doesn't start `claude` again. An update changes the
+    /// binary the path leads to (its file, or the versioned file a symlink
+    /// points at), which asks again.
+    ///
+    /// # Errors
+    ///
+    /// A [`CliError`] when the binary can't be run or takes too long.
+    pub async fn supports_chrome(&self) -> Result<bool, CliError> {
+        let identity = BinaryIdentity::of(&self.program).await;
+        if let Some(known) = identity.as_ref().and_then(BinaryIdentity::known_chrome) {
+            return Ok(known);
+        }
+        let output = self.probe(&["--help"]).await?;
+        let supported = help_lists_chrome(&String::from_utf8_lossy(&output.stdout));
+        if let Some(identity) = identity {
+            identity.remember_chrome(supported);
+        }
+        Ok(supported)
+    }
+
+    /// Which build of the binary this is now, or `None` when it can't be
+    /// read. Two builds are equal when nothing about the file changed, so a
+    /// process started from the first is out of date once this is no
+    /// longer equal to what it was when the process started.
+    pub async fn build(&self) -> Option<Build> {
+        BinaryIdentity::of(&self.program).await.map(Build)
+    }
+
     async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
         let mut command = self.command();
         command
@@ -212,6 +256,66 @@ impl Cli {
     }
 }
 
+/// Which build of the `claude` binary a [`Cli`] runs, as [`Cli::build`]
+/// reads it: where it really is, and its size and modification time, which
+/// an update changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build(BinaryIdentity);
+
+/// Which build of a `claude` binary this is: where it really is, and its
+/// size and modification time, which an update changes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct BinaryIdentity {
+    path: PathBuf,
+    modified: SystemTime,
+    length: u64,
+}
+
+/// What `--help` said of each binary, by [`BinaryIdentity`].
+static CHROME_SUPPORT: OnceLock<Mutex<HashMap<BinaryIdentity, bool>>> = OnceLock::new();
+
+impl BinaryIdentity {
+    /// The identity of the binary at `program`, or `None` when it can't be
+    /// read, in which case nothing about it is kept.
+    async fn of(program: &Path) -> Option<Self> {
+        let path = tokio::fs::canonicalize(program).await.ok()?;
+        let metadata = tokio::fs::metadata(&path).await.ok()?;
+        Some(Self {
+            modified: metadata.modified().ok()?,
+            length: metadata.len(),
+            path,
+        })
+    }
+
+    fn known_chrome(&self) -> Option<bool> {
+        chrome_support()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(self)
+            .copied()
+    }
+
+    fn remember_chrome(self, supported: bool) {
+        let mut known = chrome_support()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // An update leaves the old build's entry behind; one per path is
+        // enough.
+        known.retain(|identity, _| identity.path != self.path);
+        known.insert(self, supported);
+    }
+}
+
+fn chrome_support() -> &'static Mutex<HashMap<BinaryIdentity, bool>> {
+    CHROME_SUPPORT.get_or_init(Mutex::default)
+}
+
+/// Whether `claude --help` lists the `--chrome` flag.
+fn help_lists_chrome(help: &str) -> bool {
+    help.lines()
+        .any(|line| line.trim_start().starts_with("--chrome"))
+}
+
 /// Reads `claude auth status --json`. It exits non-zero when logged out, so
 /// only its output counts.
 fn parse_auth_status(stdout: &[u8]) -> Option<LoginStatus> {
@@ -234,7 +338,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::{Cli, LoginStatus, parse_auth_status};
+    use super::{Cli, LoginStatus, help_lists_chrome, parse_auth_status};
     use crate::settings::Wrapper;
 
     fn cli_with(variables: &[(&str, &str)]) -> Cli {
@@ -243,6 +347,77 @@ mod tests {
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect();
         Cli::with_environment(PathBuf::from("/usr/bin/claude"), environment)
+    }
+
+    #[test]
+    fn the_help_text_says_whether_chrome_is_supported() {
+        let with = "  --bare   Minimal mode\n  --chrome                 Enable Claude in Chrome\n";
+        let without = "  --bare   Minimal mode\n  --no-chrome-ish   not it\n";
+
+        assert!(help_lists_chrome(with));
+        assert!(!help_lists_chrome(without));
+    }
+
+    /// A `claude` that counts how often `--help` runs in `directory/helps`.
+    fn counting_claude(directory: &std::path::Path, help: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let program = directory.join("claude");
+        let script = format!(
+            "#!/bin/sh\necho x >> '{}'\nprintf '%s\\n' '{help}'\n",
+            directory.join("helps").display()
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    fn helps(directory: &std::path::Path) -> usize {
+        std::fs::read_to_string(directory.join("helps")).map_or(0, |helps| helps.lines().count())
+    }
+
+    #[tokio::test]
+    async fn whether_chrome_is_supported_is_asked_once_until_the_binary_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = counting_claude(directory.path(), "  --chrome   Claude in Chrome");
+        let cli = Cli::at(&program);
+
+        let first = cli.supports_chrome().await.unwrap();
+        let second = cli.supports_chrome().await.unwrap();
+        let again = Cli::at(&program).supports_chrome().await.unwrap();
+
+        assert!(first && second && again);
+        assert_eq!(helps(directory.path()), 1);
+
+        // An update replaces the binary: a different build, a new question.
+        counting_claude(
+            directory.path(),
+            "  --bare   Minimal mode, no chrome flag here",
+        );
+        let updated = cli.supports_chrome().await.unwrap();
+
+        assert!(!updated);
+        assert_eq!(helps(directory.path()), 2);
+    }
+
+    #[tokio::test]
+    async fn the_build_changes_when_the_binary_is_replaced_and_is_unknown_when_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let program = counting_claude(directory.path(), "  --chrome   Claude in Chrome");
+        let cli = Cli::at(&program);
+
+        let before = cli.build().await;
+        let unchanged = cli.build().await;
+        counting_claude(
+            directory.path(),
+            "  --bare   a longer help text, a new build",
+        );
+        let after = cli.build().await;
+
+        assert!(before.is_some());
+        assert_eq!(before, unchanged);
+        assert_ne!(before, after);
+        assert_eq!(Cli::at(directory.path().join("nope")).build().await, None);
     }
 
     #[test]

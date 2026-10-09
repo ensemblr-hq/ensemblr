@@ -1,0 +1,492 @@
+use std::path::PathBuf;
+
+use concierge_client::{
+    Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
+    TaskStatus, Update,
+};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, TaskId};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::json;
+use tokio::runtime::Runtime;
+
+use super::{TaskFeed, TaskModel};
+use crate::model::grants::HELD_BACK;
+use crate::model::timeline::Item;
+use crate::runtime::{self, Io};
+use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+
+const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+
+fn info(status: TaskStatus) -> TaskInfo {
+    TaskInfo {
+        id: TASK.parse::<TaskId>().unwrap(),
+        title: Some("Notes".to_owned()),
+        archived: false,
+        project: None,
+        folders: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Ask,
+        status,
+        created: 0,
+        last_activity: 0,
+    }
+}
+
+fn message(sequence: u64, author: Author, text: &str) -> Entry {
+    Entry {
+        id: EntryId {
+            machine: MACHINE.parse::<MachineId>().unwrap(),
+            sequence,
+        },
+        at: sequence,
+        kind: EntryKind::Message {
+            author,
+            text: text.to_owned(),
+        },
+    }
+}
+
+fn prompt(request: &str) -> PermissionPrompt {
+    PermissionPrompt {
+        request: request.to_owned(),
+        tool: "Write".to_owned(),
+        display_name: None,
+        description: Some("Write notes.md".to_owned()),
+        input: "{}".to_owned(),
+        reason: None,
+        blocked_path: Some("/home/me/notes.md".to_owned()),
+    }
+}
+
+/// A Task model with no daemon behind it, already attached to a Task
+/// whose history holds one message from the user.
+fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|_| AppState::new(io));
+    let id = TASK.parse::<TaskId>().unwrap();
+    let model = cx.new(|cx| TaskModel::new(id, app, cx));
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Attached {
+                history: vec![message(1, Author::User, "Draft my notes")],
+                state: Box::new(TaskState {
+                    task: info(TaskStatus::Working),
+                    last_entry: None,
+                    partial: None,
+                    prompts: Vec::new(),
+                }),
+            },
+            cx,
+        );
+    });
+    (model, runtime)
+}
+
+#[gpui::test]
+fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::Text {
+                delta: "Sure".to_owned(),
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.timeline().partial(), Some("Sure"));
+    });
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::Entry {
+                entry: message(2, Author::Claude, "Sure, here they are."),
+            }),
+            cx,
+        );
+        model.receive(
+            TaskFeed::Update(Update::Status {
+                status: TaskStatus::Idle,
+            }),
+            cx,
+        );
+    });
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.timeline().partial(), None);
+        assert_eq!(
+            model.timeline().items().last(),
+            Some(&Item::Message {
+                author: Author::Claude,
+                text: "Sure, here they are.".to_owned(),
+            })
+        );
+        assert_eq!(
+            model.info().map(|info| &info.status),
+            Some(&TaskStatus::Idle)
+        );
+    });
+}
+
+#[gpui::test]
+fn a_permission_card_shows_until_the_request_is_answered(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::PermissionRequested {
+                prompt: prompt("r1"),
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.timeline().prompts().len(), 1);
+    });
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::PermissionResolved {
+                request: "r1".to_owned(),
+                resolution: Resolution::Allowed,
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.timeline().prompts(), []);
+    });
+}
+
+#[gpui::test]
+fn an_answer_stays_pending_until_the_daemon_resolves_the_request(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.answering.insert("r1".to_owned());
+        model.receive(
+            TaskFeed::Update(Update::PermissionResolved {
+                request: "r1".to_owned(),
+                resolution: Resolution::Allowed,
+            }),
+            cx,
+        );
+    });
+
+    model.read_with(cx, |model, _| assert!(!model.is_answering("r1")));
+}
+
+#[gpui::test]
+fn an_answer_that_didnt_reach_the_daemon_can_be_given_again(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
+
+    model.read_with(cx, |model, _| {
+        assert!(!model.is_answering("r1"));
+        assert!(model.error().is_some());
+    });
+}
+
+#[gpui::test]
+fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    let before = model.read_with(cx, |model, _| model.rebuilds());
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Attached {
+                history: vec![message(1, Author::User, "Draft my notes")],
+                state: Box::new(TaskState {
+                    task: info(TaskStatus::Idle),
+                    last_entry: None,
+                    partial: None,
+                    prompts: Vec::new(),
+                }),
+            },
+            cx,
+        );
+    });
+
+    assert_eq!(model.read_with(cx, |model, _| model.rebuilds()), before + 1);
+}
+
+#[gpui::test]
+fn the_header_follows_the_tasks_title_and_approval_mode(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::TaskChanged {
+                task: TaskInfo {
+                    title: Some("Meeting notes".to_owned()),
+                    approval_mode: ApprovalMode::Auto,
+                    ..info(TaskStatus::Idle)
+                },
+            }),
+            cx,
+        );
+    });
+
+    model.read_with(cx, |model, _| {
+        let info = model.info().unwrap();
+        assert_eq!(info.title.as_deref(), Some("Meeting notes"));
+        assert_eq!(info.approval_mode, ApprovalMode::Auto);
+    });
+}
+
+#[gpui::test]
+fn sending_without_the_daemon_says_so_and_keeps_nothing_pending(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| model.send("Hello".to_owned(), cx));
+
+    model.read_with(cx, |model, _| {
+        assert!(!model.is_sending());
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}
+
+#[gpui::test]
+fn a_task_that_cant_be_followed_keeps_its_history_and_says_why(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.receive(TaskFeed::Failed("No Task has that id.".to_owned()), cx);
+    });
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), Some("No Task has that id."));
+        assert_eq!(model.timeline().items().len(), 1);
+    });
+}
+
+#[gpui::test]
+fn a_cancelled_folder_chooser_attaches_nothing_and_says_nothing(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, TaskModel::choose_and_attach);
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple);
+        None
+    });
+    cx.run_until_parked();
+
+    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+}
+
+#[gpui::test]
+fn attaching_a_folder_without_the_daemon_opens_no_chooser_and_says_so(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, TaskModel::attach_folder);
+    cx.run_until_parked();
+
+    assert!(!cx.did_prompt_for_paths());
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}
+
+#[gpui::test]
+fn a_folder_chosen_after_the_daemon_went_away_says_so(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, TaskModel::choose_and_attach);
+    cx.run_until_parked();
+    cx.simulate_path_prompt_response(|_| Some(vec!["/home/me/Invoices".into()]));
+    cx.run_until_parked();
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}
+
+#[gpui::test]
+fn a_folder_already_being_detached_is_not_detached_again(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    let folder = PathBuf::from("/home/me/Invoices");
+    model.update(cx, |model, _| {
+        model.detaching.insert(folder.clone());
+    });
+
+    model.update(cx, |model, cx| model.detach_folder(folder.clone(), cx));
+
+    // A second request would have reached for the missing daemon.
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), None);
+        assert!(model.is_detaching(&folder));
+    });
+}
+
+#[gpui::test]
+fn a_detach_that_didnt_reach_the_daemon_can_be_asked_again(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    let folder = PathBuf::from("/home/me/Invoices");
+
+    model.update(cx, |model, cx| model.detach_folder(folder.clone(), cx));
+
+    model.read_with(cx, |model, _| {
+        assert!(!model.is_detaching(&folder));
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}
+
+/// A Task model whose app reached `fake`, attached to a Task at Home
+/// access with no Grants.
+fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|_| AppState::new(io));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let id = TASK.parse::<TaskId>().unwrap();
+    let model = cx.new(|cx| TaskModel::new(id, app, cx));
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Attached {
+                history: Vec::new(),
+                state: Box::new(TaskState {
+                    task: TaskInfo {
+                        access: AccessLevel::HomeAccess,
+                        ..info(TaskStatus::Idle)
+                    },
+                    last_entry: None,
+                    partial: None,
+                    prompts: Vec::new(),
+                }),
+            },
+            cx,
+        );
+    });
+    (model, runtime)
+}
+
+#[gpui::test]
+fn a_grant_the_daemon_refuses_says_why_and_can_be_asked_again(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_grant") => refused(
+            "grant_needs_higher_access",
+            "Computer use needs Full access or higher, and this Task has Home access",
+        ),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.set_grant(Grant::ComputerUse, true, cx);
+        model.set_grant(Grant::ComputerUse, true, cx);
+    });
+    model.read_with(cx, |model, _| {
+        assert!(model.is_switching(Grant::ComputerUse));
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.is_switching(Grant::ComputerUse))
+    });
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.error(),
+            Some(
+                "Couldn't switch Computer use on: Computer use needs Full access or higher, \
+                 and this Task has Home access"
+            )
+        );
+    });
+    assert_eq!(
+        fake.requests("set_grant"),
+        [json!({"type": "set_grant", "task": TASK, "grant": "computer_use", "enabled": true})]
+    );
+}
+
+#[gpui::test]
+fn a_new_access_level_goes_to_the_daemon_once(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_access_level") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.set_access_level(AccessLevel::HomeAccess, cx);
+        model.set_access_level(AccessLevel::FullAccess, cx);
+        model.set_access_level(AccessLevel::FullAccess, cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.is_changing_access())
+    });
+
+    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+    assert_eq!(
+        fake.requests("set_access_level"),
+        [json!({"type": "set_access_level", "task": TASK, "access": "full_access"})]
+    );
+}
+
+#[gpui::test]
+fn while_another_task_uses_the_computer_nothing_widens_and_its_requests_wait(
+    cx: &mut TestAppContext,
+) {
+    let (model, _runtime) = attached(cx);
+    let other = "0190f0e2-6c1e-7b1a-9f00-000000000002"
+        .parse::<TaskId>()
+        .unwrap();
+    let app = model.read_with(cx, |model, _| model.app().clone());
+    app.update(cx, |app, cx| app.set_computer_use_session(Some(other), cx));
+
+    model.update(cx, |model, cx| {
+        model.set_grant(Grant::BrowserControl, true, cx);
+    });
+    model.read_with(cx, |model, cx| {
+        assert!(model.held_back(cx) && model.answers_held_back(cx));
+        assert_eq!(model.error(), Some(HELD_BACK));
+        assert!(!model.is_switching(Grant::BrowserControl));
+    });
+    model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
+    model.read_with(cx, |model, _| {
+        assert!(!model.is_answering("r1"));
+        assert_eq!(model.error(), Some(HELD_BACK));
+    });
+
+    // Narrowing still goes out; with no daemon here it says so.
+    model.update(cx, |model, cx| {
+        model.set_approval_mode(ApprovalMode::Ask, cx);
+        model.set_access_level(AccessLevel::HomeAccess, cx);
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}
+
+#[gpui::test]
+fn the_task_using_the_computer_can_still_answer_its_own_requests(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    let own = TASK.parse::<TaskId>().unwrap();
+    let app = model.read_with(cx, |model, _| model.app().clone());
+    app.update(cx, |app, cx| app.set_computer_use_session(Some(own), cx));
+
+    model.read_with(cx, |model, cx| {
+        assert!(model.held_back(cx));
+        assert!(!model.answers_held_back(cx));
+    });
+    model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
+    // The answer went for the daemon, which isn't here.
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}
