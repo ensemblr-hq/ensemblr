@@ -1,0 +1,467 @@
+//! The sidebar's Task rows: the pinned Tasks, each Task's right-click
+//! menu, the box a Task is renamed in, and dragging a Task to pin it, order
+//! the pinned ones or move it into a Project.
+
+use std::rc::Rc;
+
+use concierge_client::TaskInfo;
+use concierge_core::{ProjectId, TaskId};
+use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
+};
+use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+
+use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
+use crate::model::tasks;
+use crate::state::app::AppState;
+
+/// A Task row the user is dragging, and what its preview shows.
+#[derive(Debug, Clone)]
+pub(super) struct DraggedTask {
+    id: TaskId,
+    title: SharedString,
+}
+
+impl DraggedTask {
+    /// The Task.
+    pub(super) const fn id(&self) -> TaskId {
+        self.id
+    }
+}
+
+impl Render for DraggedTask {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .max_w(px(220.))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .truncate()
+            .text_sm()
+            .bg(cx.theme().popover)
+            .text_color(cx.theme().popover_foreground)
+            .border_1()
+            .border_color(cx.theme().border)
+            .shadow_md()
+            .child(self.title.clone())
+    }
+}
+
+/// Where a Task row sits, which says how it's indented and what a Task
+/// dropped on it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RowPlace {
+    /// Among the pinned Tasks: a Task dropped on it is pinned above it.
+    Pinned,
+    /// Under a Project: a Task dropped on it moves into the Project.
+    InProject(ProjectId),
+    /// Among the Tasks that stand alone: the section takes what's dropped.
+    Standalone,
+}
+
+/// The box a Task is being renamed in, in place of its row.
+pub(super) struct Renaming {
+    task: TaskId,
+    /// The title the row showed, so an unchanged one sends nothing.
+    was: String,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
+/// The Projects a Task can move into, by name, as its menu lists them.
+/// Taken once each time the sidebar is drawn and shared by every row.
+pub(super) type MenuProjects = Rc<[(ProjectId, SharedString)]>;
+
+/// What a Task's right-click menu needs, taken when its row is drawn.
+#[derive(Clone)]
+struct MenuTarget {
+    task: TaskId,
+    pinned: bool,
+    project: Option<ProjectId>,
+    projects: MenuProjects,
+    app: Entity<AppState>,
+    view: WeakEntity<MainWindow>,
+}
+
+impl MainWindow {
+    /// Shows the box to rename `task` in place of its row, with its title
+    /// selected.
+    pub(crate) fn start_renaming(
+        &mut self,
+        task: TaskId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(was) = self
+            .app
+            .read(cx)
+            .tasks()
+            .get(task)
+            .map(|info| tasks::title(info).to_owned())
+        else {
+            return;
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |this, _, event: &InputEvent, _, cx| match event {
+                    // Clicking away keeps the title, as Enter does.
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => this.finish_renaming(cx),
+                    InputEvent::Change | InputEvent::Focus => {}
+                },
+            );
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        self.renaming = Some(Renaming {
+            task,
+            was,
+            input,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Sends the title the box holds. A blank or unchanged one sends
+    /// nothing, and the Task keeps its title.
+    pub(super) fn finish_renaming(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(renaming) = self.renaming.take() else {
+            return;
+        };
+        let title = renaming.input.read(cx).value().trim().to_owned();
+        if !title.is_empty() && title != renaming.was {
+            self.app
+                .update(cx, |app, cx| app.rename_task(renaming.task, title, cx));
+        }
+        cx.notify();
+    }
+
+    fn cancel_renaming(&mut self, cx: &mut Context<'_, Self>) {
+        if self.renaming.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The pinned Tasks, in their order, or nothing when none is pinned:
+    /// the first is pinned from its menu. A Task dropped on the section
+    /// goes below them all, one dropped on a row takes its place.
+    ///
+    /// The section doesn't appear for a drag, which would push every row
+    /// below it down under the pointer.
+    pub(super) fn pinned_section(
+        &self,
+        pinned: &[&TaskInfo],
+        selected: Option<TaskId>,
+        projects: &MenuProjects,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        if pinned.is_empty() {
+            return None;
+        }
+        let rows: Vec<AnyElement> = pinned
+            .iter()
+            .map(|task| {
+                let selected = selected == Some(task.id);
+                self.task_row(task, selected, RowPlace::Pinned, projects, cx)
+            })
+            .collect();
+        let app = self.app.clone();
+        Some(
+            drop_target(div().id("pinned"), cx)
+                .on_drop(move |dragged: &DraggedTask, _, cx| {
+                    app.update(cx, |app, cx| app.drop_on_pinned(dragged.id, None, cx));
+                })
+                .child(section("Pinned", None, rows, cx))
+                .into_any_element(),
+        )
+    }
+
+    /// The Tasks that stand alone. A Task dropped on the section leaves its
+    /// Project and is no longer pinned.
+    pub(super) fn tasks_section(
+        &self,
+        standalone: &[&TaskInfo],
+        selected: Option<TaskId>,
+        projects: &MenuProjects,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let rows: Vec<AnyElement> = if standalone.is_empty() {
+            vec![placeholder(IconName::Inbox, "Your Tasks show up here", cx)]
+        } else {
+            standalone
+                .iter()
+                .map(|task| {
+                    let selected = selected == Some(task.id);
+                    self.task_row(task, selected, RowPlace::Standalone, projects, cx)
+                })
+                .collect()
+        };
+        let app = self.app.clone();
+        drop_target(div().id("tasks"), cx)
+            .on_drop(move |dragged: &DraggedTask, _, cx| {
+                app.update(cx, |app, cx| app.drop_on_tasks(dragged.id, cx));
+            })
+            .child(section("Tasks", None, rows, cx))
+            .into_any_element()
+    }
+
+    /// A Task's row. Right-click opens its menu; dragging it pins it,
+    /// orders the pinned Tasks or moves it into a Project. While it's being
+    /// renamed, the box takes its place.
+    ///
+    /// The row is identified by its Task, not by its place in the list, so
+    /// its menu stays with the Task when the list changes.
+    pub(super) fn task_row(
+        &self,
+        task: &TaskInfo,
+        selected: bool,
+        place: RowPlace,
+        projects: &MenuProjects,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let nested = matches!(place, RowPlace::InProject(_));
+        if let Some(renaming) = self
+            .renaming
+            .as_ref()
+            .filter(|renaming| renaming.task == task.id)
+        {
+            return div()
+                .py_0p5()
+                .when(nested, |row| row.pl(px(NESTED_INDENT - 8.)))
+                .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
+                .child(Input::new(&renaming.input).small())
+                .into_any_element();
+        }
+        let id = task.id;
+        let title = tasks::title(task).to_owned();
+        let row_id = ElementId::from(SharedString::from(format!("task-{id}")));
+        let dragged = DraggedTask {
+            id,
+            title: title.clone().into(),
+        };
+        let target = MenuTarget {
+            task: id,
+            pinned: task.pinned.is_some(),
+            project: task.project,
+            projects: Rc::clone(projects),
+            app: self.app.clone(),
+            view: cx.entity().downgrade(),
+        };
+        let app = self.app.clone();
+        h_flex()
+            .id(row_id)
+            .h(px(ROW_HEIGHT))
+            .gap_2()
+            .px_2()
+            .when(nested, |row| row.pl(px(NESTED_INDENT)))
+            .rounded_md()
+            .cursor_pointer()
+            .text_sm()
+            .when(selected, |row| {
+                row.bg(cx.theme().sidebar_accent)
+                    .text_color(cx.theme().sidebar_accent_foreground)
+                    .font_weight(FontWeight::MEDIUM)
+            })
+            .when(!selected, |row| {
+                row.text_color(cx.theme().sidebar_foreground)
+                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.app.update(cx, |app, cx| app.select(Some(id), cx));
+            }))
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .map(|row| match place {
+                RowPlace::Pinned => row
+                    .drag_over::<DraggedTask>(|style, _, _, cx| {
+                        style.bg(cx.theme().sidebar_accent.opacity(0.6))
+                    })
+                    .on_drop(move |dragged: &DraggedTask, _, cx| {
+                        app.update(cx, |app, cx| app.drop_on_pinned(dragged.id, Some(id), cx));
+                    }),
+                RowPlace::InProject(project) => row
+                    .drag_over::<DraggedTask>(|style, _, _, cx| {
+                        style.bg(cx.theme().sidebar_accent.opacity(0.6))
+                    })
+                    .on_drop(move |dragged: &DraggedTask, _, cx| {
+                        app.update(cx, |app, cx| app.drop_on_project(dragged.id, project, cx));
+                    }),
+                RowPlace::Standalone => row,
+            })
+            .child(div().flex_1().min_w_0().truncate().child(title))
+            .children(status_mark(&task.status, cx))
+            .context_menu(move |menu, window, cx| task_menu(menu, &target, window, cx))
+            .into_any_element()
+    }
+
+    /// The Projects every Task's menu lists, by name.
+    pub(super) fn menu_projects(&self, cx: &Context<'_, Self>) -> MenuProjects {
+        self.app
+            .read(cx)
+            .projects()
+            .iter()
+            .map(|project| (project.id, SharedString::from(project.name.clone())))
+            .collect()
+    }
+}
+
+/// `element` lit up while a dragged Task is over it.
+fn drop_target<E: Styled + gpui::InteractiveElement>(element: E, cx: &App) -> E {
+    let lit = cx.theme().sidebar_accent.opacity(0.3);
+    element
+        .rounded_md()
+        .drag_over::<DraggedTask>(move |style, _, _, _| style.bg(lit))
+}
+
+/// A Task's right-click menu: rename it, pin or unpin it, and move it into
+/// a Project or out of one.
+fn task_menu(
+    menu: PopupMenu,
+    target: &MenuTarget,
+    window: &mut Window,
+    cx: &mut Context<'_, PopupMenu>,
+) -> PopupMenu {
+    let task = target.task;
+    let view = target.view.clone();
+    let rename =
+        PopupMenuItem::new("Rename")
+            .icon(Lucide::Pencil)
+            .on_click(move |_, window, cx| {
+                let view = view.clone();
+                // After the menu has closed and given focus back, so the box
+                // keeps it.
+                window.defer(cx, move |window, cx| {
+                    // The window is gone only when it closed.
+                    let _gone = view.update(cx, |this, cx| this.start_renaming(task, window, cx));
+                });
+            });
+    let app = target.app.clone();
+    let pin = if target.pinned {
+        PopupMenuItem::new("Unpin")
+            .icon(Lucide::PinOff)
+            .on_click(move |_, _, cx| app.update(cx, |app, cx| app.unpin_task(task, cx)))
+    } else {
+        PopupMenuItem::new("Pin")
+            .icon(Lucide::Pin)
+            .on_click(move |_, _, cx| app.update(cx, |app, cx| app.pin_task(task, None, cx)))
+    };
+    let moves = target.clone();
+    menu.item(rename).item(pin).separator().submenu_with_icon(
+        Some(Icon::new(Lucide::FolderInput)),
+        "Move to Project",
+        window,
+        cx,
+        move |menu, _, _| project_menu(menu, &moves),
+    )
+}
+
+/// The Projects a Task can move into, its own checked, and a way out of
+/// its Project when it's in one.
+fn project_menu(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
+    let task = target.task;
+    if target.projects.is_empty() {
+        return menu.item(PopupMenuItem::label("No Projects yet"));
+    }
+    for (project, name) in target.projects.iter() {
+        let project = *project;
+        let app = target.app.clone();
+        menu = menu.item(
+            PopupMenuItem::new(name.clone())
+                .icon(IconName::Folder)
+                .checked(target.project == Some(project))
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| app.move_task(task, Some(project), cx));
+                }),
+        );
+    }
+    if target.project.is_some() {
+        let app = target.app.clone();
+        menu = menu.separator().item(
+            PopupMenuItem::new("Remove from Project")
+                .on_click(move |_, _, cx| app.update(cx, |app, cx| app.move_task(task, None, cx))),
+        );
+    }
+    menu
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
+    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+    use gpui::{AppContext as _, Entity, TestAppContext};
+
+    use super::MainWindow;
+    use crate::runtime::{self, Io};
+    use crate::state::app::{AppState, ListFeed};
+
+    const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+
+    fn task() -> TaskInfo {
+        TaskInfo {
+            id: TASK.parse().unwrap(),
+            title: Some("Receipts".to_owned()),
+            archived: false,
+            pinned: None,
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FullAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Ask,
+            model: None,
+            status: TaskStatus::Idle,
+            created: 0,
+            last_activity: 0,
+        }
+    }
+
+    #[gpui::test]
+    fn a_blank_or_unchanged_title_sends_nothing_and_a_new_one_goes_out(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        cx.update(gpui_component::init);
+        let app = cx.new(|_| AppState::new(io));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Event(TaskListEvent::Resubscribed(vec![task()])),
+                cx,
+            );
+        });
+        let mut main: Option<Entity<MainWindow>> = None;
+        let (_root, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            gpui::base::Root::new(view, window, cx)
+        });
+        let main = main.unwrap();
+        let id: TaskId = TASK.parse().unwrap();
+        let rename = |value: &'static str, cx: &mut gpui::VisualTestContext| {
+            main.update_in(cx, |main, window, cx| main.start_renaming(id, window, cx));
+            let input = main.read_with(cx, |main, _| main.renaming.as_ref().unwrap().input.clone());
+            input.update_in(cx, |input, window, cx| input.set_value(value, window, cx));
+            main.update(cx, MainWindow::finish_renaming);
+            assert!(main.read_with(cx, |main, _| main.renaming.is_none()));
+        };
+
+        rename("   ", cx);
+        rename(" Receipts ", cx);
+        assert_eq!(
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            None
+        );
+
+        // The new title went to the daemon, which isn't there.
+        rename("Tax receipts", cx);
+        assert_eq!(
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            Some("Concierge isn't connected to its daemon.".to_owned())
+        );
+    }
+}

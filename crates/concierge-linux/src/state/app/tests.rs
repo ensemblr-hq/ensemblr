@@ -26,6 +26,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
             .unwrap(),
         title: Some(format!("Task {n}")),
         archived: false,
+        pinned: None,
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,

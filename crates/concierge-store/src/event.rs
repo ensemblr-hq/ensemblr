@@ -82,12 +82,33 @@ pub enum ProjectEvent {
 pub enum TaskEvent {
     /// The Task started.
     Created(Task),
-    /// The Task got a title.
+    /// The Task got a title: one Claude Code made for it, one taken from its
+    /// first message, or one the user chose.
     Renamed {
         /// The Task.
         task: TaskId,
         /// Its new title.
         title: Name,
+    },
+    /// The user pinned the Task, or moved it among the pinned Tasks.
+    Pinned {
+        /// The Task.
+        task: TaskId,
+        /// Where it sits among the pinned Tasks: the lowest rank first.
+        rank: i64,
+    },
+    /// The user unpinned the Task.
+    Unpinned {
+        /// The Task.
+        task: TaskId,
+    },
+    /// The Task moved into a Project, into another one, or out of its
+    /// Project. It runs in its new place from its next `claude` on.
+    Moved {
+        /// The Task.
+        task: TaskId,
+        /// Its Project from now on, or `None` for none.
+        project: Option<ProjectId>,
     },
     /// A Folder was attached to the Task.
     FolderAttached {
@@ -237,6 +258,28 @@ impl Event {
             Self::Project(_) | Self::Automation(_) => None,
         }
     }
+
+    /// Whether the event is activity in its Task, which moves the Task's
+    /// last activity to when it happened: work done in it, and changes to
+    /// how it works. Titling, pinning, moving and archiving a Task only
+    /// file it, so the most recently active Task stays the one last worked
+    /// in.
+    #[must_use]
+    pub const fn is_activity(&self) -> bool {
+        match self {
+            Self::Activity(_) => true,
+            Self::Task(event) => !matches!(
+                event,
+                TaskEvent::Renamed { .. }
+                    | TaskEvent::Pinned { .. }
+                    | TaskEvent::Unpinned { .. }
+                    | TaskEvent::Moved { .. }
+                    | TaskEvent::Archived { .. }
+                    | TaskEvent::Unarchived { .. }
+            ),
+            Self::Project(_) | Self::Automation(_) => false,
+        }
+    }
 }
 
 impl TaskEvent {
@@ -246,6 +289,9 @@ impl TaskEvent {
         match self {
             Self::Created(task) => task.id(),
             Self::Renamed { task, .. }
+            | Self::Pinned { task, .. }
+            | Self::Unpinned { task }
+            | Self::Moved { task, .. }
             | Self::FolderAttached { task, .. }
             | Self::FolderDetached { task, .. }
             | Self::AccessChanged { task, .. }

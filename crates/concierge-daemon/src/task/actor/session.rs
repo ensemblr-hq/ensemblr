@@ -184,7 +184,10 @@ impl Actor {
         self.unused_until = None;
         self.turn.waiting = self.turn.waiting.saturating_add(1);
         match session.send_user_message(text).await {
-            Ok(()) => self.resume = true,
+            Ok(()) => {
+                self.resume = true;
+                self.ask_for_title();
+            }
             // The process is gone; its exit arrives as the end of its
             // events and fails the Task there.
             Err(error) => {

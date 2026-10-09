@@ -32,6 +32,9 @@ pub struct TaskSummary {
     pub created: Hlc,
     /// When anything last happened in it.
     pub last_activity: Hlc,
+    /// Where it sits among the pinned Tasks, the lowest rank first, or
+    /// `None` when it isn't pinned.
+    pub pinned: Option<i64>,
 }
 
 /// A Run as the Automation's history lists it.
@@ -141,7 +144,7 @@ pub(crate) fn project(
 pub(crate) fn tasks(connection: &Connection) -> Result<Vec<TaskSummary>, StoreError> {
     collect(
         connection,
-        "SELECT record, title, archived, created, last_activity FROM tasks
+        "SELECT record, title, archived, created, last_activity, pinned FROM tasks
          ORDER BY last_activity DESC, id",
         [],
         task_summary,
@@ -153,7 +156,7 @@ pub(crate) fn task(
     task: TaskId,
 ) -> Result<Option<TaskSummary>, StoreError> {
     let mut statement = connection.prepare_cached(
-        "SELECT record, title, archived, created, last_activity FROM tasks WHERE id = ?1",
+        "SELECT record, title, archived, created, last_activity, pinned FROM tasks WHERE id = ?1",
     )?;
     let mut rows = statement.query(params![key(task.uuid())])?;
     rows.next()?.map(task_summary).transpose()
@@ -175,6 +178,7 @@ fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
         archived: row.get(2)?,
         created: hlc(row.get(3)?)?,
         last_activity: hlc(row.get(4)?)?,
+        pinned: row.get(5)?,
     })
 }
 

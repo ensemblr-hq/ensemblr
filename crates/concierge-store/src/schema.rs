@@ -91,6 +91,9 @@ const MIGRATIONS: &[&str] = &[
     // 3: the Machine that recorded the Run's start, so a daemon closes only
     // the Runs it started itself. Filled in when the projections rebuild.
     "ALTER TABLE runs ADD COLUMN machine BLOB;",
+    // 4: where a pinned Task sits among the pinned ones, NULL for a Task
+    // that isn't pinned.
+    "ALTER TABLE tasks ADD COLUMN pinned INTEGER;",
 ];
 
 /// The schema version this build writes.

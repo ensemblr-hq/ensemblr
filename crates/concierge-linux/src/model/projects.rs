@@ -1,8 +1,8 @@
-//! The Projects the sidebar shows, and how it groups the Task list under
-//! them.
+//! The Projects the sidebar shows, and how it groups the Task list: the
+//! pinned Tasks first, then each Project's, then the rest.
 
 use concierge_client::{ProjectInfo, TaskInfo};
-use concierge_core::ProjectId;
+use concierge_core::{ProjectId, TaskId};
 
 use crate::model::tasks::TaskList;
 
@@ -42,10 +42,14 @@ pub(crate) struct ProjectGroup<'a> {
     pub(crate) tasks: Vec<&'a TaskInfo>,
 }
 
-/// What the sidebar lists: the Projects with their Tasks, then the Tasks
-/// that stand alone.
+/// What the sidebar lists: the pinned Tasks, the Projects with their
+/// Tasks, then the Tasks that stand alone. A pinned Task shows only among
+/// the pinned ones.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Sidebar<'a> {
+    /// Unarchived pinned Tasks, in the order the user gave them, wherever
+    /// they belong.
+    pub(crate) pinned: Vec<&'a TaskInfo>,
     pub(crate) projects: Vec<ProjectGroup<'a>>,
     /// Unarchived Tasks without a Project, and those whose Project the list
     /// doesn't know yet, so no Task goes missing.
@@ -62,7 +66,12 @@ pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sid
         })
         .collect();
     let mut standalone = Vec::new();
+    let mut pinned = Vec::new();
     for task in tasks.unarchived() {
+        if task.pinned.is_some() {
+            pinned.push(task);
+            continue;
+        }
         let group = task
             .project
             .and_then(|id| groups.iter_mut().find(|group| group.project.id == id));
@@ -71,10 +80,40 @@ pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sid
             None => standalone.push(task),
         }
     }
+    // Stable, so pinned Tasks with the same rank keep the activity order.
+    pinned.sort_by_key(|task| task.pinned);
     Sidebar {
+        pinned,
         projects: groups,
         standalone,
     }
+}
+
+/// Where a Task dropped on a pinned Task goes among the pinned Tasks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PinPlace {
+    /// Just above this pinned Task.
+    Above(TaskId),
+    /// Below them all.
+    Last,
+}
+
+/// Where `dragged` goes when it is dropped on the pinned Task `target`,
+/// given the pinned Tasks in order. A pinned Task dragged down the list
+/// lands just below `target`; any other lands just above it. `None` when
+/// the drop changes nothing.
+pub(crate) fn pin_drop(pinned: &[TaskId], dragged: TaskId, target: TaskId) -> Option<PinPlace> {
+    if dragged == target {
+        return None;
+    }
+    let at = |task| pinned.iter().position(|pinned| *pinned == task);
+    let target_at = at(target)?;
+    Some(match at(dragged) {
+        Some(dragged_at) if dragged_at < target_at => pinned
+            .get(target_at + 1)
+            .map_or(PinPlace::Last, |below| PinPlace::Above(*below)),
+        _ => PinPlace::Above(target),
+    })
 }
 
 #[cfg(test)]
@@ -82,7 +121,7 @@ mod tests {
     use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 
-    use super::{ProjectGroup, ProjectList, sidebar};
+    use super::{PinPlace, ProjectGroup, ProjectList, pin_drop, sidebar};
     use crate::model::tasks::TaskList;
 
     fn project_id(n: u8) -> ProjectId {
@@ -106,6 +145,7 @@ mod tests {
                 .unwrap(),
             title: Some(format!("Task {n}")),
             archived: false,
+            pinned: None,
             project: project.map(project_id),
             folders: Vec::new(),
             access: AccessLevel::FullAccess,
@@ -168,6 +208,52 @@ mod tests {
         assert_eq!(sidebar.projects[1].project.name, "Taxes");
         assert_eq!(titles(&sidebar.projects[1].tasks), ["Task 3", "Task 1"]);
         assert_eq!(titles(&sidebar.standalone), ["Task 2", "Task 4"]);
+    }
+
+    #[test]
+    fn pinned_tasks_come_first_in_their_order_and_leave_their_groups() {
+        let mut projects = ProjectList::default();
+        projects.reset(vec![project(1, "Taxes")]);
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![
+            TaskInfo {
+                pinned: Some(20),
+                ..task(1, Some(1), 10)
+            },
+            task(2, None, 20),
+            TaskInfo {
+                pinned: Some(-5),
+                ..task(3, None, 30)
+            },
+            task(4, Some(1), 5),
+            TaskInfo {
+                pinned: Some(0),
+                archived: true,
+                ..task(5, None, 40)
+            },
+        ]);
+
+        let sidebar = sidebar(&tasks, &projects);
+
+        assert_eq!(titles(&sidebar.pinned), ["Task 3", "Task 1"]);
+        assert_eq!(titles(&sidebar.projects[0].tasks), ["Task 4"]);
+        assert_eq!(titles(&sidebar.standalone), ["Task 2"]);
+    }
+
+    #[test]
+    fn a_pinned_task_dragged_down_lands_below_its_target_and_up_above_it() {
+        let [a, b, c, d] = [1, 2, 3, 4].map(|n| task(n, None, 0).id);
+        let pinned = [a, b, c];
+
+        // Down: below the target, so the last place can be reached.
+        assert_eq!(pin_drop(&pinned, a, b), Some(PinPlace::Above(c)));
+        assert_eq!(pin_drop(&pinned, b, c), Some(PinPlace::Last));
+        // Up, or in from outside: above the target.
+        assert_eq!(pin_drop(&pinned, c, a), Some(PinPlace::Above(a)));
+        assert_eq!(pin_drop(&pinned, d, c), Some(PinPlace::Above(c)));
+        // On itself, or on a Task that isn't pinned: nothing.
+        assert_eq!(pin_drop(&pinned, b, b), None);
+        assert_eq!(pin_drop(&pinned, a, d), None);
     }
 
     #[test]

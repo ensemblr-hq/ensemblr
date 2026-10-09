@@ -32,7 +32,13 @@
 //! - A Task can belong to a Project. It then runs `claude` in the
 //!   Project's directory, whose `CLAUDE.md` is the Instructions and whose
 //!   Claude Code auto-memory is the Memory (ADR 0006). Every Folder comes
-//!   in with `--add-dir`.
+//!   in with `--add-dir`. A Task can move into a Project, to another or
+//!   out of one; like a change of level, its `claude` stops and resumes
+//!   the same session in its new place.
+//! - A Task's first message titles it from its first line, and asks
+//!   Claude Code for a title made the way it titles its own sessions,
+//!   which replaces the first line unless the user renamed the Task. The
+//!   user can pin Tasks and order the pinned ones (ADR 0028).
 //! - The daemon keeps one `claude` running for the next plain Chat (Full
 //!   access, no Project, Folders or Grants), with the Task id and Scratch
 //!   it will have. `Registry::create` hands it over, so that Chat's first
@@ -75,6 +81,7 @@ mod layout;
 mod notify;
 mod options;
 mod peer;
+mod pins;
 mod projects;
 mod registry;
 mod restart;

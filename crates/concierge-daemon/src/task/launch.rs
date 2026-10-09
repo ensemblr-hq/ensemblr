@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use concierge_claude::{PermissionMode, SpawnSettings};
 use concierge_core::{AccessLevel, Grant, Project, Task, WorkingDirectory};
 use concierge_sandbox::Prepared;
+use concierge_store::Reader;
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::registry::Shared;
@@ -88,7 +89,8 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
             notices,
         });
     }
-    let reachable = reachable(shared, task, &settings, scratch, project_directory);
+    let mut reachable = reachable(shared, task, &settings, scratch, project_directory);
+    reachable.earlier = other_projects(shared, task).await?;
     let prepared = sandbox::enter(
         shared,
         level,
@@ -132,7 +134,26 @@ fn reachable(
         working_directory: settings.working_directory.clone(),
         session: Some(task.claude_session().to_string()),
         scratch,
+        earlier: Vec::new(),
     }
+}
+
+/// The directories of every Project but `task`'s own. A Task that moved
+/// out of one may have its session's transcript there, since Claude Code
+/// keeps a transcript where the session started; its sandbox shows it
+/// that transcript and nothing else of theirs (ADR 0028).
+async fn other_projects(shared: &Shared, task: &Task) -> Result<Vec<PathBuf>, String> {
+    let own = task.project();
+    let projects = shared
+        .store
+        .read(Reader::projects)
+        .await
+        .map_err(|error| format!("Couldn't read the Projects: {error}"))?;
+    Ok(projects
+        .iter()
+        .filter(|project| Some(project.id()) != own)
+        .map(|project| shared.layout.project_directory(project))
+        .collect())
 }
 
 /// What `task`, in `project` if it is in one, reaches, as [`launch`]

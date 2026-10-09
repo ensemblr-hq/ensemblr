@@ -267,6 +267,50 @@ pub enum Request {
         /// Whether it is on from now on.
         enabled: bool,
     },
+    /// Gives a Task the title the user chose. A title Claude Code is still
+    /// making for it no longer replaces it. Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    RenameTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Its title from now on: at most 200 characters, not blank.
+        title: String,
+    },
+    /// Pins a Task, or moves a pinned one, so it sits just above `before`
+    /// among the pinned Tasks, or below all of them when `before` is
+    /// `None` or isn't pinned. Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    PinTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The pinned Task it goes above.
+        #[serde(default, with = "wire::optional_id")]
+        before: Option<TaskId>,
+    },
+    /// Unpins a Task. Answered with [`Response::Done`](crate::Response::Done),
+    /// whether or not it was pinned.
+    UnpinTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Moves a Task into a Project, into another one, or out of its Project
+    /// with `None`. Like an Access level change, its `claude` stops,
+    /// winding down a turn in progress, and the next message starts it
+    /// again in the new place, resuming the same Claude Code session. The
+    /// Task gets the new Project's Folders, Instructions and Memory and
+    /// keeps its own Folders. Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    MoveTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Its Project from now on.
+        #[serde(default, with = "wire::optional_id")]
+        project: Option<ProjectId>,
+    },
     /// Archives a Task, stopping its `claude` if it runs.
     Archive {
         /// The Task.

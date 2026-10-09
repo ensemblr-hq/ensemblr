@@ -21,6 +21,11 @@ pub struct TaskInfo {
     pub title: Option<String>,
     /// Whether the user archived it.
     pub archived: bool,
+    /// Where it sits among the pinned Tasks, the lowest first, or `None`
+    /// when it isn't pinned. Only the order means anything: a client sorts
+    /// pinned Tasks by it and shows them above the rest.
+    #[serde(default)]
+    pub pinned: Option<i64>,
     /// The Project it belongs to, if any.
     #[serde(with = "wire::optional_id")]
     pub project: Option<ProjectId>,

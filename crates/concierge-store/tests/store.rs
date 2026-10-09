@@ -220,6 +220,88 @@ fn archiving_does_not_count_as_activity() {
 }
 
 #[test]
+fn titling_pinning_and_moving_do_not_count_as_activity() {
+    let (_directory, mut store, _) = store();
+    store
+        .append(Event::Task(TaskEvent::Created(task(1))))
+        .unwrap();
+    let before = store
+        .reader()
+        .unwrap()
+        .task(task_id(1))
+        .unwrap()
+        .unwrap()
+        .last_activity;
+
+    let filed = [
+        Event::Task(TaskEvent::Renamed {
+            task: task_id(1),
+            title: name("Receipts"),
+        }),
+        Event::Task(TaskEvent::Pinned {
+            task: task_id(1),
+            rank: 7,
+        }),
+        Event::Task(TaskEvent::Moved {
+            task: task_id(1),
+            project: Some(project_id(1)),
+        }),
+    ];
+    for event in &filed {
+        assert!(!event.is_activity(), "{event:?}");
+    }
+    store.append_all(filed).unwrap();
+
+    let summary = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+    assert_eq!(summary.last_activity, before);
+    assert!(message(1, "work").is_activity());
+}
+
+#[test]
+fn a_task_pins_moves_and_unpins_and_survives_a_rebuild() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([
+            Event::Task(TaskEvent::Created(task(1).in_project(project_id(1)))),
+            Event::Task(TaskEvent::Created(task(2))),
+            Event::Task(TaskEvent::Pinned {
+                task: task_id(1),
+                rank: 20,
+            }),
+            Event::Task(TaskEvent::Pinned {
+                task: task_id(2),
+                rank: 10,
+            }),
+            Event::Task(TaskEvent::Pinned {
+                task: task_id(1),
+                rank: 5,
+            }),
+            Event::Task(TaskEvent::Unpinned { task: task_id(2) }),
+            Event::Task(TaskEvent::Moved {
+                task: task_id(1),
+                project: None,
+            }),
+            Event::Task(TaskEvent::Moved {
+                task: task_id(2),
+                project: Some(project_id(2)),
+            }),
+        ])
+        .unwrap();
+    let before = store.reader().unwrap().tasks().unwrap();
+
+    store.rebuild_projections().unwrap();
+
+    let reader = store.reader().unwrap();
+    let first = reader.task(task_id(1)).unwrap().unwrap();
+    let second = reader.task(task_id(2)).unwrap().unwrap();
+    assert_eq!(first.pinned, Some(5));
+    assert_eq!(first.task.project(), None);
+    assert_eq!(second.pinned, None);
+    assert_eq!(second.task.project(), Some(project_id(2)));
+    assert_eq!(reader.tasks().unwrap(), before);
+}
+
+#[test]
 fn a_project_shows_its_name_and_folders() {
     let (_directory, mut store, _) = store();
     store
@@ -607,7 +689,7 @@ fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
                 machine.uuid().into_bytes(),
                 i64::MAX >> 1,
                 task_id(1).uuid().into_bytes(),
-                r#"{"group":"task","kind":"pinned","task":"00000000-0000-0000-0000-000000000001"}"#,
+                r#"{"group":"task","kind":"tagged","task":"00000000-0000-0000-0000-000000000001"}"#,
             ],
         )
         .unwrap();

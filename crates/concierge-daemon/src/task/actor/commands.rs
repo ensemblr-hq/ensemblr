@@ -11,6 +11,7 @@ use concierge_protocol::{
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
 use tokio::time::timeout;
 
+use super::filing::Titling;
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::grants;
@@ -28,6 +29,19 @@ fn switched_off_notice(grants: Grants, level: AccessLevel) -> String {
         names.join(" and "),
         if names.len() == 1 { "it" } else { "them" },
     )
+}
+
+/// What the Task's first message is about, for its title: the text, or
+/// the names of its Attachments when it has none.
+fn describe_first(text: &str, attachments: &[PathBuf]) -> String {
+    if !text.is_empty() {
+        return text.to_owned();
+    }
+    attachments
+        .iter()
+        .filter_map(|attachment| attachment.file_name()?.to_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Actor {
@@ -87,16 +101,19 @@ impl Actor {
             }
             .into(),
         ];
-        let title = record::title_from(&text).or_else(|| {
-            let name = attachments.first()?.file_name()?.to_str()?;
-            record::title_from(name)
-        });
-        if self.title.is_none()
-            && let Some(title) = title
-        {
+        // The first line titles the Task until Claude Code's own title for
+        // it arrives (ADR 0028).
+        let wants_title = self.title.is_none() && matches!(self.titling, Titling::Settled);
+        let description = wants_title
+            .then(|| describe_first(&text, attachments))
+            .filter(|description| !description.is_empty());
+        if let Some(title) = description.as_deref().and_then(record::title_from) {
             events.push(TaskEvent::Renamed { task, title }.into());
         }
         self.record(events).await?;
+        if let Some(description) = description {
+            self.titling = Titling::Wanted(description);
+        }
 
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);

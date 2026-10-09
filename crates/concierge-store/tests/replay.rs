@@ -127,7 +127,7 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
 fn task_event(rng: &mut Rng) -> TaskEvent {
     let n = id(rng);
     let task = task_id(n);
-    match rng.below(9) {
+    match rng.below(12) {
         0 => {
             let created = Task::new(
                 task,
@@ -167,7 +167,16 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
             model: model(rng),
         },
         7 => TaskEvent::Archived { task },
-        _ => TaskEvent::Unarchived { task },
+        8 => TaskEvent::Unarchived { task },
+        9 => TaskEvent::Pinned {
+            task,
+            rank: i64::try_from(rng.below(100)).unwrap_or_default(),
+        },
+        10 => TaskEvent::Unpinned { task },
+        _ => TaskEvent::Moved {
+            task,
+            project: rng.chance().then(|| project_id(id(rng))),
+        },
     }
 }
 
@@ -367,36 +376,78 @@ fn replaying_the_log_reproduces_every_projection() {
     }
 }
 
+/// The seed whose log [`the_generated_logs_reach_every_projection`]
+/// checks: one that reaches every projection.
+const COVERING_SEED: u64 = 0;
+
+/// The first projection `seen` leaves empty, or `None` when it reaches
+/// every one.
+fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
+    let checks: [(&str, bool); 12] = [
+        ("project", !seen.projects.is_empty()),
+        ("title", seen.tasks.iter().any(|summary| summary.title.is_some())),
+        ("pin", seen.tasks.iter().any(|summary| summary.pinned.is_some())),
+        (
+            "move into a Project",
+            seen.histories.iter().flatten().any(|recorded| {
+                matches!(
+                    &recorded.event,
+                    Event::Task(TaskEvent::Moved {
+                        project: Some(_),
+                        ..
+                    })
+                )
+            }),
+        ),
+        (
+            "model",
+            seen.tasks
+                .iter()
+                .any(|summary| summary.task.model().is_some()),
+        ),
+        (
+            "attachment",
+            seen.histories.iter().flatten().any(|recorded| matches!(
+                &recorded.event,
+                Event::Activity(TaskActivity::Message { attachments, .. }) if !attachments.is_empty()
+            )),
+        ),
+        ("run", seen.runs.iter().any(|runs| !runs.is_empty())),
+        (
+            "run outcome",
+            seen.run_histories
+                .iter()
+                .flatten()
+                .any(|summary| summary.outcome.is_some()),
+        ),
+        ("output", seen.outputs.iter().any(|outputs| !outputs.is_empty())),
+        ("long history", seen.histories.iter().any(|history| history.len() > 7)),
+        ("search hit", seen.searches.iter().any(|hits| !hits.is_empty())),
+        ("automation", !seen.automations.is_empty()),
+    ];
+    checks
+        .into_iter()
+        .find_map(|(name, reached)| (!reached).then_some(name))
+}
+
+/// What a store holding 400 events of `seed` shows.
+fn covering_log(seed: u64) -> Snapshot {
+    let mut rng = Rng::seeded(seed);
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
+    store.append_all((0..400).map(|_| event(&mut rng))).unwrap();
+    snapshot(&store.reader().unwrap())
+}
+
 #[test]
 fn the_generated_logs_reach_every_projection() {
     // Guards the property above against logs that leave the projections
     // empty, where two equal snapshots would prove nothing.
-    let mut rng = Rng::seeded(1);
-    let directory = tempfile::tempdir().unwrap();
-    let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
-    store.append_all((0..400).map(|_| event(&mut rng))).unwrap();
+    let seen = covering_log(COVERING_SEED);
 
-    let seen = snapshot(&store.reader().unwrap());
-
-    assert_ne!(seen.projects, Vec::new());
-    assert!(seen.tasks.iter().any(|summary| summary.title.is_some()));
-    assert!(
-        seen.tasks
-            .iter()
-            .any(|summary| summary.task.model().is_some())
+    assert_eq!(
+        missing_projection(&seen),
+        None,
+        "seed {COVERING_SEED} reaches no"
     );
-    assert!(seen.histories.iter().flatten().any(|recorded| matches!(
-        &recorded.event,
-        Event::Activity(TaskActivity::Message { attachments, .. }) if !attachments.is_empty()
-    )));
-    assert!(seen.runs.iter().any(|runs| !runs.is_empty()));
-    assert!(
-        seen.run_histories
-            .iter()
-            .flatten()
-            .any(|summary| summary.outcome.is_some())
-    );
-    assert!(seen.outputs.iter().any(|outputs| !outputs.is_empty()));
-    assert!(seen.histories.iter().any(|history| history.len() > 7));
-    assert!(seen.searches.iter().any(|hits| !hits.is_empty()));
 }

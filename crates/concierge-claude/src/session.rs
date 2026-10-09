@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
 
-use crate::backend::{Backend, Exit, Session};
+use crate::backend::{Backend, Exit, PendingTitle, Session};
 use crate::cli::{Cli, LoginStatus};
 use crate::command;
 use crate::error::{SessionError, StartError};
@@ -33,6 +33,14 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long Claude Code gets to answer any other control request.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long Claude Code gets to title a session. It asks a model, so this
+/// is a round trip to the API.
+const TITLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The most characters of a description a title request sends: as much of
+/// the first prompt as Claude Code reads when it titles its own sessions.
+const TITLE_DESCRIPTION: usize = 1000;
 
 /// How long a stopping process gets to exit by itself before it's killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -211,6 +219,17 @@ impl CliSession {
         request: Request,
         timeout: Duration,
     ) -> Result<Value, SessionError> {
+        self.send_control(request, timeout)?.await
+    }
+
+    /// Sends a control request and returns the wait for its answer, up to
+    /// `timeout`. The wait doesn't borrow the session.
+    fn send_control(
+        &mut self,
+        request: Request,
+        timeout: Duration,
+    ) -> Result<impl Future<Output = Result<Value, SessionError>> + Send + 'static, SessionError>
+    {
         self.requests_sent += 1;
         let id = format!("concierge-{}", self.requests_sent);
         let (sender, answer) = oneshot::channel();
@@ -223,18 +242,21 @@ impl CliSession {
         }
         // Forgets the request however this ends, even when the caller gives
         // up waiting before `timeout` does.
-        let _forget = Forget {
+        let forget = Forget {
             pending: Arc::clone(&self.pending),
             id: id.clone(),
         };
         self.send(outgoing::control_request(&id, request))?;
-        match time::timeout(timeout, answer).await {
-            Ok(Ok(Ok(payload))) => Ok(payload),
-            Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
-            // The stdout reader dropped the sender: the process is gone.
-            Ok(Err(_)) => Err(SessionError::Exited),
-            Err(_) => Err(SessionError::Timeout(timeout)),
-        }
+        Ok(async move {
+            let _forget = forget;
+            match time::timeout(timeout, answer).await {
+                Ok(Ok(Ok(payload))) => Ok(payload),
+                Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
+                // The stdout reader dropped the sender: the process is gone.
+                Ok(Err(_)) => Err(SessionError::Exited),
+                Err(_) => Err(SessionError::Timeout(timeout)),
+            }
+        })
     }
 
     fn answer(
@@ -327,6 +349,21 @@ impl Session for CliSession {
 
     fn options(&self) -> &SessionOptions {
         self.options.options()
+    }
+
+    fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError> {
+        let description = description.chars().take(TITLE_DESCRIPTION).collect();
+        let answer = self.send_control(Request::GenerateTitle(description), TITLE_TIMEOUT)?;
+        Ok(Box::pin(async move {
+            answer.await.map(|payload| {
+                payload
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+                    .map(str::to_owned)
+            })
+        }))
     }
 
     /// Queues the answer; the stdin writer sends it.

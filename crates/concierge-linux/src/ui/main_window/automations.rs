@@ -247,6 +247,7 @@ mod tests {
             id: task_id(),
             title: Some("Sort the new receipts".to_owned()),
             archived: false,
+            pinned: None,
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FolderAccess,

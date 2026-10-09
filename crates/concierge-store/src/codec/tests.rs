@@ -1,7 +1,7 @@
 //! How events read and write as JSON, and what old or newer records read as.
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, ProjectId, Task, TaskId,
 };
 use uuid::Uuid;
 
@@ -112,9 +112,44 @@ fn a_model_change_survives_a_round_trip_and_a_bad_one_is_corrupt() {
 }
 
 #[test]
+fn pinning_and_moving_are_written_down_as_the_log_keeps_them() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let project = ProjectId::from_uuid(Uuid::from_u128(2));
+    let cases = [
+        (
+            TaskEvent::Pinned { task, rank: -7 },
+            r#"{"group":"task","kind":"pinned","task":"00000000-0000-0000-0000-000000000001","rank":-7}"#,
+        ),
+        (
+            TaskEvent::Unpinned { task },
+            r#"{"group":"task","kind":"unpinned","task":"00000000-0000-0000-0000-000000000001"}"#,
+        ),
+        (
+            TaskEvent::Moved {
+                task,
+                project: Some(project),
+            },
+            r#"{"group":"task","kind":"moved","task":"00000000-0000-0000-0000-000000000001","project":"00000000-0000-0000-0000-000000000002"}"#,
+        ),
+        (
+            TaskEvent::Moved {
+                task,
+                project: None,
+            },
+            r#"{"group":"task","kind":"moved","task":"00000000-0000-0000-0000-000000000001","project":null}"#,
+        ),
+    ];
+    for (event, json) in cases {
+        let event = Event::Task(event);
+        assert_eq!(to_json(&StoredEvent::from_event(&event)).unwrap(), json);
+        assert_eq!(round_trip(&event), Some(event));
+    }
+}
+
+#[test]
 fn a_group_or_kind_from_a_newer_version_reads_as_unknown() {
     let new_kind: StoredEvent =
-        from_json(r#"{"group":"task","kind":"pinned","task":"x"}"#).unwrap();
+        from_json(r#"{"group":"task","kind":"tagged","task":"x"}"#).unwrap();
     let new_group: StoredEvent = from_json(r#"{"group":"calendar","kind":"x"}"#).unwrap();
 
     assert_eq!(new_kind.to_event().unwrap(), None);

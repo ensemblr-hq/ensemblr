@@ -112,7 +112,7 @@ async fn a_plain_chat_takes_the_spare_with_its_task_id_and_scratch_and_starts_no
     let messages = harness.stdin();
     let wrote_hi = messages
         .iter()
-        .filter(|line| line.to_string().contains("\"hi\""))
+        .filter(|line| line["type"] == "user" && line.to_string().contains("\"hi\""))
         .count();
     assert_eq!(wrote_hi, 1, "{messages:?}");
 }

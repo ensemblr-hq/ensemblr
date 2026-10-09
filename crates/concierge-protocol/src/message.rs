@@ -480,6 +480,7 @@ mod tests {
             id: task(),
             title: Some("Hello".to_owned()),
             archived: false,
+            pinned: None,
             project: Some(project()),
             folders: vec!["/home/ada/Bank".into()],
             access: AccessLevel::FullAccess,

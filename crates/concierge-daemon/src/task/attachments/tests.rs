@@ -59,6 +59,7 @@ fn kept(places: &Places, data: &Path) -> Kept {
         programs: Vec::new(),
         working_directory: places.scratch.clone(),
         session: None,
+        earlier: Vec::new(),
     };
     let reach = Reach::for_listing(AccessLevel::HomeAccess, &reachable, &Config::default());
     Kept::new(reach, &[places.home.clone(), data.to_owned()])

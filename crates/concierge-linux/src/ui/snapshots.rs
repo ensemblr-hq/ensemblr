@@ -50,6 +50,8 @@ const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 enum Scene {
     /// Connected, no Task open.
     Welcome,
+    /// Connected, no Task open, a pinned Task being renamed in the sidebar.
+    Renaming,
     /// A Task mid-turn, waiting for the user to allow a write.
     Task,
     /// The same Task with the sidebar and its Outputs panel hidden.
@@ -68,7 +70,9 @@ impl Scene {
     const fn height(self) -> f32 {
         match self {
             Self::AutomationSchedule | Self::AutomationWebhook => 1080.,
-            Self::Welcome | Self::Task | Self::TaskCollapsed | Self::NoDaemon => 820.,
+            Self::Welcome | Self::Renaming | Self::Task | Self::TaskCollapsed | Self::NoDaemon => {
+                820.
+            }
         }
     }
 }
@@ -248,6 +252,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         id: task_id(n),
         title: Some(title.to_owned()),
         archived: false,
+        pinned: None,
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,
@@ -273,9 +278,13 @@ fn tasks() -> Vec<TaskInfo> {
             )
         },
         task(2, "Plan the Lisbon trip", TaskStatus::Working, 40),
-        task(3, "Summarise the board deck", TaskStatus::Idle, 30),
+        TaskInfo {
+            pinned: Some(0),
+            ..task(3, "Summarise the board deck", TaskStatus::Idle, 30)
+        },
         TaskInfo {
             project: Some(project_id(1)),
+            pinned: Some(10),
             ..task(6, "Compare the Q1 receipts", TaskStatus::Idle, 25)
         },
         task(4, "Draft the newsletter", TaskStatus::Idle, 20),
@@ -397,6 +406,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 cx,
             ),
             Scene::Welcome
+            | Scene::Renaming
             | Scene::Task
             | Scene::TaskCollapsed
             | Scene::AutomationSchedule
@@ -420,7 +430,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         app.runs_loaded(automation_id(open), runs(open), cx);
                         app.select_automation(automation_id(open), cx);
                     }
-                    Scene::Welcome | Scene::NoDaemon => {}
+                    Scene::Welcome | Scene::Renaming | Scene::NoDaemon => {}
                 }
             }
         });
@@ -438,35 +448,14 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
     });
+    if matches!(scene, Scene::Renaming) {
+        cx.update_window(window.into(), |_, window, cx| {
+            main.update(cx, |main, cx| main.start_renaming(task_id(3), window, cx));
+        })
+        .unwrap();
+    }
     if matches!(scene, Scene::Task | Scene::TaskCollapsed) {
-        cx.update(|cx| {
-            let model = main
-                .read(cx)
-                .task_view()
-                .map(|view| view.read(cx).model().clone())
-                .unwrap();
-            model.update(cx, |model, cx| {
-                model.receive(
-                    TaskFeed::Attached {
-                        history: history(),
-                        state: Box::new(TaskState {
-                            task: tasks().remove(0),
-                            last_entry: None,
-                            partial: None,
-                            prompts: vec![prompt()],
-                            options: concierge_client::ClaudeOptions::default(),
-                        }),
-                    },
-                    cx,
-                );
-                model.receive(
-                    TaskFeed::Update(Update::Text {
-                        delta: "While you look at that, I'll check the".to_owned(),
-                    }),
-                    cx,
-                );
-            });
-        });
+        show_the_open_task(&main, &mut cx);
     }
     // A headless window draws again only when a view it shows notifies, so
     // a scene that changes nothing after the theme keeps its first, light
@@ -475,6 +464,39 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
+}
+
+/// Fills the open Task's view: its history, a waiting write and the answer
+/// Claude is writing.
+fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
+    cx.update(|cx| {
+        let model = main
+            .read(cx)
+            .task_view()
+            .map(|view| view.read(cx).model().clone())
+            .unwrap();
+        model.update(cx, |model, cx| {
+            model.receive(
+                TaskFeed::Attached {
+                    history: history(),
+                    state: Box::new(TaskState {
+                        task: tasks().remove(0),
+                        last_entry: None,
+                        partial: None,
+                        prompts: vec![prompt()],
+                        options: concierge_client::ClaudeOptions::default(),
+                    }),
+                },
+                cx,
+            );
+            model.receive(
+                TaskFeed::Update(Update::Text {
+                    delta: "While you look at that, I'll check the".to_owned(),
+                }),
+                cx,
+            );
+        });
+    });
 }
 
 /// What the Quick panel shows.
@@ -607,6 +629,7 @@ fn render_the_main_window() {
     fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Scene::Welcome, "welcome"),
+        (Scene::Renaming, "renaming"),
         (Scene::Task, "task"),
         (Scene::TaskCollapsed, "task-collapsed"),
         (Scene::NoDaemon, "no-daemon"),

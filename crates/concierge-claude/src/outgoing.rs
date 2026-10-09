@@ -1,6 +1,8 @@
 //! The lines a session writes to `claude`'s stdin, in the shapes the
 //! TypeScript Agent SDK 0.3.293 writes them. A test checks each against a
-//! line Claude Code 2.1.292 accepted in a live session.
+//! line Claude Code 2.1.292 accepted in a live session, except the title
+//! request, whose shape is read from that version's handler and which the
+//! live smoke test sends.
 
 use serde_json::{Map, Value, json};
 
@@ -19,6 +21,9 @@ pub(crate) enum Request {
     /// Switches the model from the next turn on; `None` goes back to the
     /// default.
     SetModel(Option<String>),
+    /// Asks for the session's title, made from this description by the
+    /// small model Claude Code titles its own sessions with.
+    GenerateTitle(String),
 }
 
 /// What the session remembers about a permission request until the user
@@ -55,6 +60,15 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         // TypeScript Agent SDK's `setModel(undefined)` leaves it out too.
         Request::SetModel(Some(model)) => json!({"subtype": "set_model", "model": model}),
         Request::SetModel(None) => json!({"subtype": "set_model"}),
+        // `persist` keeps the title in the session's transcript, as Claude
+        // Code does for its own sessions, and joins the title Claude Code
+        // is already making from the first message instead of making a
+        // second one.
+        Request::GenerateTitle(description) => json!({
+            "subtype": "generate_session_title",
+            "description": description,
+            "persist": true,
+        }),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
 }
@@ -195,6 +209,26 @@ mod tests {
         assert_eq!(
             default["request"],
             serde_json::json!({"subtype": "set_model"})
+        );
+    }
+
+    /// Claude Code 2.1.292 takes `description` as a string and `persist` as
+    /// an optional boolean, and turns down anything else.
+    #[test]
+    fn a_title_request_describes_the_session_and_keeps_the_title() {
+        let request: Value = serde_json::from_str(&control_request(
+            "concierge-2",
+            Request::GenerateTitle("Sort the receipts".to_owned()),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            request["request"],
+            serde_json::json!({
+                "subtype": "generate_session_title",
+                "description": "Sort the receipts",
+                "persist": true,
+            })
         );
     }
 

@@ -73,6 +73,24 @@ what a Task needs to be driven without the terminal:
   `Reach` (ADR 0026).
 - Dictation with whisper.cpp in the Linux UI, on the device, with the speech
   model downloaded on first use (ADR 0027).
+- The Model picker lists Claude Code's pick and the newest model of each
+  family, not every older version (ADR 0029).
+
+## Filing Tasks
+
+The sidebar also grew, after the phase closed, the ways to keep a long list
+of Tasks in order (ADR 0028):
+
+- Claude Code titles each Task after its first message. The first line
+  stands in until its title arrives, and stays when none does.
+- Right-clicking a Task opens Rename, Pin or Unpin, and Move to Project.
+  Rename edits the title in place.
+- Pinned Tasks have a section above the Projects, in the order the user
+  gives them.
+- Dragging a Task onto a pinned Task pins it in that place, onto a Project
+  moves it in, and onto the Tasks section takes it out of its Project. A
+  Task that leaves the pinned ones by a drag is unpinned. A moved Task
+  resumes its conversation in its new place.
 
 ## Done when
 

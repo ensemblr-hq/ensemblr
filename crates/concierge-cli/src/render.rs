@@ -408,6 +408,7 @@ mod tests {
             id: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
             title: Some("Tidy the invoices".to_owned()),
             archived: true,
+            pinned: None,
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FullAccess,

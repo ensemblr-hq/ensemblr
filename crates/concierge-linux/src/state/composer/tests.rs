@@ -53,6 +53,7 @@ fn info() -> TaskInfo {
         id: TASK.parse::<TaskId>().unwrap(),
         title: Some("Notes".to_owned()),
         archived: false,
+        pinned: None,
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,
