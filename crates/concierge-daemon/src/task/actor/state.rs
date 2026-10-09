@@ -25,7 +25,9 @@ impl Actor {
         })?;
         let mut renamed = false;
         for recorded in &recorded {
-            self.last_activity = recorded.at.wall_millis();
+            if recorded.event.is_activity() {
+                self.last_activity = recorded.at.wall_millis();
+            }
             if let Event::Task(TaskEvent::Renamed { title, .. }) = &recorded.event {
                 self.title = Some(title.to_string());
                 renamed = true;
@@ -212,6 +214,7 @@ impl Actor {
             id: self.task.id(),
             title: self.title.clone(),
             archived: self.archived,
+            pinned: self.pinned,
             project: self.task.project(),
             folders: record::folder_paths(self.task.own_folders()),
             access: self.task.access().level(),

@@ -90,10 +90,16 @@ impl Task {
     /// This Task in `project`. It now runs in the Project's directory.
     #[must_use]
     pub fn in_project(self, project: ProjectId) -> Self {
-        Self {
-            project: Some(project),
-            ..self
-        }
+        self.moved_to(Some(project))
+    }
+
+    /// This Task moved into `project`, or out of every Project with `None`.
+    /// Its own Folders stay attached. Like an Access level change, a move
+    /// takes a restart, which the caller owns: the working directory is
+    /// fixed when `claude` starts.
+    #[must_use]
+    pub fn moved_to(self, project: Option<ProjectId>) -> Self {
+        Self { project, ..self }
     }
 
     /// This Task with `folder` attached. Attaching a Folder twice changes
@@ -450,6 +456,23 @@ mod tests {
         let task = task_at(AccessLevel::FolderAccess).in_project(project.id());
 
         assert_eq!(task.kind(Some(&project)), Ok(TaskKind::Chat));
+    }
+
+    #[test]
+    fn a_task_that_moves_runs_in_its_new_place_and_keeps_its_own_folders() {
+        let task = task_at(AccessLevel::FolderAccess)
+            .with_folder(folder("/home/ada/Taxes"))
+            .moved_to(Some(project(9).id()));
+
+        assert_eq!(
+            task.working_directory(),
+            WorkingDirectory::Project(project(9).id())
+        );
+        assert_eq!(task.own_folders(), [folder("/home/ada/Taxes")]);
+
+        let left = task.moved_to(None);
+        assert_eq!(left.project(), None);
+        assert_eq!(left.working_directory(), WorkingDirectory::Scratch);
     }
 
     #[test]

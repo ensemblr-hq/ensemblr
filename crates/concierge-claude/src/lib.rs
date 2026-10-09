@@ -39,7 +39,7 @@ mod settings;
 mod spare;
 mod version;
 
-pub use backend::{Backend, Exit, Session};
+pub use backend::{Backend, Exit, PendingTitle, Session};
 pub use cli::{Build, Cli, LoginStatus};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{

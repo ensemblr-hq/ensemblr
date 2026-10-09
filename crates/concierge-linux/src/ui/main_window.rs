@@ -4,11 +4,12 @@
 
 mod automations;
 mod projects;
+mod task_rows;
 mod title_bar;
 
 use std::time::Duration;
 
-use concierge_client::{SearchHit, TaskInfo, TaskStatus};
+use concierge_client::{SearchHit, TaskStatus};
 use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -39,6 +40,7 @@ use crate::ui::parts::{brand, brand_mark, heading, muted, no_text_selection};
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
 use projects::{Naming, start_menu};
+use task_rows::Renaming;
 
 actions!(
     concierge,
@@ -118,6 +120,8 @@ pub(crate) struct MainWindow {
     searching: Option<Task<()>>,
     /// The box a new Project is being named in.
     naming: Option<Naming>,
+    /// The box a Task is being renamed in.
+    renaming: Option<Renaming>,
     /// The title bar was pressed; moving the pointer now moves the window.
     moving_window: bool,
     _subscriptions: Vec<Subscription>,
@@ -170,6 +174,7 @@ impl MainWindow {
             results: Search::Idle,
             searching: None,
             naming: None,
+            renaming: None,
             moving_window: false,
             _subscriptions: subscriptions,
         };
@@ -375,75 +380,19 @@ impl MainWindow {
             ))
     }
 
+    /// The pinned Tasks, the Projects with theirs, the Tasks that stand
+    /// alone, and the Automations.
     fn sections(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let selected = app.selected();
         let sidebar = sidebar(app.tasks(), app.projects());
-        let mut next_row = 0;
-        let projects = self.projects_section(&sidebar.projects, selected, &mut next_row, cx);
-        let rows: Vec<AnyElement> = sidebar
-            .standalone
-            .iter()
-            .map(|task| {
-                next_row += 1;
-                Self::task_row(next_row, task, selected == Some(task.id), false, cx)
-            })
-            .collect();
+        let projects = self.menu_projects(cx);
         v_flex()
             .gap_3()
-            .child(projects)
-            .child(section(
-                "Tasks",
-                None,
-                if rows.is_empty() {
-                    vec![placeholder(IconName::Inbox, "Your Tasks show up here", cx)]
-                } else {
-                    rows
-                },
-                cx,
-            ))
+            .children(self.pinned_section(&sidebar.pinned, selected, &projects, cx))
+            .child(self.projects_section(&sidebar.projects, selected, &projects, cx))
+            .child(self.tasks_section(&sidebar.standalone, selected, &projects, cx))
             .child(self.automations_section(cx))
-    }
-
-    /// A Task's row; `nested` when it sits under a Project.
-    fn task_row(
-        index: usize,
-        task: &TaskInfo,
-        selected: bool,
-        nested: bool,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
-        let id = task.id;
-        h_flex()
-            .id(("task", index))
-            .h(px(ROW_HEIGHT))
-            .gap_2()
-            .px_2()
-            .when(nested, |row| row.pl(px(NESTED_INDENT)))
-            .rounded_md()
-            .cursor_pointer()
-            .text_sm()
-            .when(selected, |row| {
-                row.bg(cx.theme().sidebar_accent)
-                    .text_color(cx.theme().sidebar_accent_foreground)
-                    .font_weight(FontWeight::MEDIUM)
-            })
-            .when(!selected, |row| {
-                row.text_color(cx.theme().sidebar_foreground)
-                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.app.update(cx, |app, cx| app.select(Some(id), cx));
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(tasks::title(task).to_owned()),
-            )
-            .children(status_mark(&task.status, cx))
-            .into_any_element()
     }
 
     fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {
@@ -721,7 +670,7 @@ fn section(
         .children(rows)
 }
 
-fn placeholder(icon: IconName, text: &'static str, cx: &App) -> AnyElement {
+fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -> AnyElement {
     h_flex()
         .h(px(ROW_HEIGHT))
         .gap_2()

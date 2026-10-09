@@ -15,6 +15,7 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
+use super::task_rows::{DraggedTask, MenuProjects, RowPlace};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::projects::ProjectGroup;
 use crate::state::app::AppState;
@@ -72,13 +73,13 @@ impl MainWindow {
         }
     }
 
-    /// The Projects section. `next_row` numbers the Task rows across the
-    /// whole sidebar.
+    /// The Projects section, each Project with its Tasks under it. A Task
+    /// dropped on a Project, or on one of its Tasks, moves into it.
     pub(super) fn projects_section(
         &self,
         groups: &[ProjectGroup<'_>],
         selected: Option<TaskId>,
-        next_row: &mut usize,
+        projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let mut rows: Vec<AnyElement> = self
@@ -90,10 +91,12 @@ impl MainWindow {
         for group in groups {
             let holds_selected = group.tasks.iter().any(|task| Some(task.id) == selected);
             rows.push(self.project_row(group.project, holds_selected, cx));
-            rows.extend(group.tasks.iter().map(|task| {
-                *next_row += 1;
-                Self::task_row(*next_row, task, selected == Some(task.id), true, cx)
-            }));
+            let place = RowPlace::InProject(group.project.id);
+            rows.extend(
+                group.tasks.iter().map(|task| {
+                    self.task_row(task, selected == Some(task.id), place, projects, cx)
+                }),
+            );
         }
         if rows.is_empty() {
             rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
@@ -145,9 +148,16 @@ impl MainWindow {
         let row_id = ElementId::from(SharedString::from(format!("project-{id}")));
         let busy = self.app.read(cx).is_busy();
         let tooltip = project_tooltip(project);
+        let app = self.app.clone();
         h_flex()
             .id(row_id.clone())
             .group(ROW_GROUP)
+            .drag_over::<DraggedTask>(|style, _, _, cx| {
+                style.bg(cx.theme().sidebar_accent.opacity(0.6))
+            })
+            .on_drop(move |dragged: &DraggedTask, _, cx| {
+                app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
+            })
             .h(px(ROW_HEIGHT))
             .gap_2()
             .px_2()

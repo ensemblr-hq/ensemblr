@@ -5,6 +5,7 @@
 //! the daemon knowing which one runs.
 
 use std::future::Future;
+use std::pin::Pin;
 
 use concierge_core::ClaudeSessionId;
 
@@ -76,6 +77,17 @@ pub trait Session: Send + Sized {
     /// last reported them: its handshake, then what each turn adds.
     fn options(&self) -> &SessionOptions;
 
+    /// Asks Claude Code to title the session after `description`, the
+    /// user's first message, the way it titles its own sessions. Returns at
+    /// once with the wait for the title. The wait doesn't hold the session,
+    /// so events keep arriving while Claude Code works on it, and dropping
+    /// it forgets the request.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Exited`] when the process has already gone.
+    fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError>;
+
     /// Answers an [`Event::PermissionRequest`].
     fn answer_permission(
         &mut self,
@@ -90,6 +102,10 @@ pub trait Session: Send + Sized {
     /// quickly, and kills it otherwise.
     fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
 }
+
+/// The title Claude Code is making for a session: the title, or `None`
+/// when it made none, as for a slash command.
+pub type PendingTitle = Pin<Box<dyn Future<Output = Result<Option<String>, SessionError>> + Send>>;
 
 /// How a session's process ended.
 #[derive(Debug, Clone, PartialEq, Eq)]

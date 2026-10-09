@@ -23,6 +23,11 @@
 # With FAKE_CLAUDE_REPLAY=1 it echoes every user message it reads, the way
 # --replay-user-messages makes Claude Code do: a `user` line with
 # "isReplay": true and the message it read, written as soon as it reads it.
+#
+# A `generate_session_title` request is answered as soon as it is read,
+# whichever step reads it, and the step goes on to read the next line: with
+# the title in FAKE_CLAUDE_TITLE, or turned down like a claude that has no
+# such request when that is unset.
 
 set -u
 
@@ -65,13 +70,29 @@ done
 
 request_id=""
 read_line() {
-	IFS= read -r line || exit 0
-	if [ -n "${FAKE_CLAUDE_STDIN:-}" ]; then
-		printf '%s\n' "$line" >>"$FAKE_CLAUDE_STDIN"
-	fi
-	request_id=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+	while :; do
+		IFS= read -r line || exit 0
+		if [ -n "${FAKE_CLAUDE_STDIN:-}" ]; then
+			printf '%s\n' "$line" >>"$FAKE_CLAUDE_STDIN"
+		fi
+		request_id=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+		case "$line" in
+		*'"subtype":"generate_session_title"'*) answer_title ;;
+		*) break ;;
+		esac
+	done
 	if [ "${FAKE_CLAUDE_REPLAY:-0}" = 1 ]; then
 		replay
+	fi
+}
+
+answer_title() {
+	if [ -n "${FAKE_CLAUDE_TITLE:-}" ]; then
+		printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"title":"%s"}}}\n' \
+			"$request_id" "$FAKE_CLAUDE_TITLE"
+	else
+		printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Unsupported control request subtype: generate_session_title"}}\n' \
+			"$request_id"
 	fi
 }
 

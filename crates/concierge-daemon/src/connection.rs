@@ -28,7 +28,7 @@ use crate::options;
 use crate::peer;
 use crate::registry::Registry;
 use crate::restart::PendingRestart;
-use crate::task::{self, Pending, TaskHandle, attachments};
+use crate::task::{self, Pending, TaskHandle, attachments, record};
 use order::Line;
 
 mod order;
@@ -345,6 +345,8 @@ impl Client {
             | Request::SetApprovalMode { .. }
             | Request::SetAccessLevel { .. }
             | Request::SetGrant { .. }
+            | Request::RenameTask { .. }
+            | Request::MoveTask { .. }
             | Request::Archive { .. }
             | Request::Unarchive { .. }
             | Request::AttachFolder { .. }
@@ -645,9 +647,21 @@ async fn answer_project(registry: &Registry, request: Request) -> Result<Respons
         Request::DetachProjectFolder { project, path } => {
             registry.detach_project_folder(project, &path).await?
         }
-        other => return Err(misrouted(&other)),
+        pins => return answer_pins(registry, pins).await,
     };
     Ok(Response::Project { project })
+}
+
+/// Answers a request that pins or unpins a Task (ADR 0028). Pins take their
+/// turn with each other, not with the Task's other requests: placing one
+/// reads where every pinned Task sits.
+async fn answer_pins(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::PinTask { task, before } => registry.pin(task, before).await?,
+        Request::UnpinTask { task } => registry.unpin(task).await?,
+        other => return Err(misrouted(&other)),
+    }
+    Ok(Response::Done)
 }
 
 /// The Task a request that tells one Task to do something is for.
@@ -660,6 +674,8 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::SetApprovalMode { task, .. }
         | Request::SetAccessLevel { task, .. }
         | Request::SetGrant { task, .. }
+        | Request::RenameTask { task, .. }
+        | Request::MoveTask { task, .. }
         | Request::Archive { task }
         | Request::Unarchive { task }
         | Request::AttachFolder { task, .. }
@@ -691,12 +707,32 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
         Request::Unarchive { .. } => handle.unarchive(),
         Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),
         Request::DetachFolder { path, .. } => handle.detach_folder(folder::candidates(&path).await),
-        other => return Err(misrouted(&other)),
+        filing => file(registry, &handle, filing).await?,
     };
     Ok(Box::pin(async move {
         pending.reply().await?;
         Ok(Response::Done)
     }))
+}
+
+/// Queues a request that renames a Task or moves it between Projects
+/// (ADR 0028).
+async fn file(
+    registry: &Registry,
+    handle: &TaskHandle,
+    request: Request,
+) -> Result<Pending<()>, Failure> {
+    match request {
+        Request::RenameTask { title, .. } => Ok(handle.rename(record::chosen_title(&title)?)),
+        Request::MoveTask { project, .. } => {
+            if let Some(project) = project {
+                // Fails for a Project the store doesn't know.
+                registry.project(project).await?;
+            }
+            Ok(handle.move_to(project))
+        }
+        other => Err(misrouted(&other)),
+    }
 }
 
 /// The answer to a message. A Task whose actor ended before it took the

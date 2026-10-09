@@ -415,6 +415,49 @@ async fn set_model_asks_the_cli_and_refuses_a_name_that_isnt_a_model() {
 }
 
 #[tokio::test]
+async fn a_title_arrives_without_holding_the_session() {
+    let fake = Fake::with_environment(
+        &format!(
+            "{HANDSHAKE}<\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}}\n{}\n",
+            result_line()
+        ),
+        &[("FAKE_CLAUDE_TITLE", "Sorting the receipts")],
+    );
+    let mut session = fake.start().await;
+
+    let title = session.request_title("Sort my receipts").unwrap();
+    session.send_user_message("Sort my receipts").await.unwrap();
+    // The session goes on reading while the title is on its way.
+    assert!(matches!(next(&mut session).await, Some(Event::Init(_))));
+    let title = timeout(PATIENCE, title).await.expect("a title in time");
+    session.stop().await.unwrap();
+
+    assert_eq!(title.unwrap().as_deref(), Some("Sorting the receipts"));
+    assert_eq!(
+        fake.stdin()[1]["request"],
+        json!({
+            "subtype": "generate_session_title",
+            "description": "Sort my receipts",
+            "persist": true,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_claude_without_titles_turns_the_request_down() {
+    let fake = Fake::new(HANDSHAKE);
+    let mut session = fake.start().await;
+
+    let title = session.request_title("Sort my receipts").unwrap().await;
+    session.stop().await.unwrap();
+
+    assert!(
+        matches!(title, Err(SessionError::Refused(ref message)) if message.contains("generate_session_title")),
+        "{title:?}"
+    );
+}
+
+#[tokio::test]
 async fn events_keep_arriving_while_an_interrupt_waits_for_its_answer() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<

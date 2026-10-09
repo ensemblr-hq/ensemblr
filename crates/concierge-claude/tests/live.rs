@@ -87,14 +87,12 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     let mut session = backend.start(&settings, start).await.unwrap();
     assert_eq!(session.session_id(), start.session_id());
 
-    // A prompt whose tool call needs permission, approved.
-    session
-        .send_user_message(
-            "Use the Write tool to create a file named note.txt containing the single line: \
-             hello from concierge. Use no other tool. After writing it, reply with exactly: done",
-        )
-        .await
-        .unwrap();
+    // A prompt whose tool call needs permission, approved, and the title
+    // Claude Code makes for the session from it.
+    let first = "Use the Write tool to create a file named note.txt containing the single line: \
+                 hello from concierge. Use no other tool. After writing it, reply with exactly: done";
+    session.send_user_message(first).await.unwrap();
+    let title = session.request_title(first).unwrap();
     let mut asked = Vec::new();
     let result = finish_turn(&mut session, |request| {
         asked.push(request.tool_name.clone());
@@ -103,6 +101,11 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     .await;
     assert!(!result.is_error, "{result:?}");
     assert_eq!(asked, ["Write"]);
+    let title = timeout(TURN_TIMEOUT, title)
+        .await
+        .expect("a title in time")
+        .unwrap();
+    assert!(title.is_some_and(|title| !title.is_empty()));
     let note = std::fs::read_to_string(directory.path().join("note.txt")).unwrap();
     assert_eq!(note.trim(), "hello from concierge");
 

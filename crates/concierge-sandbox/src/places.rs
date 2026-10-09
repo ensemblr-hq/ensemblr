@@ -32,6 +32,10 @@ pub struct Places {
     /// a Task whose level moved its working directory keeps its
     /// conversation. Anything but letters, digits, `-` and `_` is ignored.
     pub session: Option<String>,
+    /// Other directories the Task may have run in before: those of Projects
+    /// it may have moved out of. Its session's transcript is writable in
+    /// their entries too, and nothing else of theirs.
+    pub earlier: Vec<PathBuf>,
 }
 
 /// Where Claude Code keeps the transcripts and memory of sessions that run

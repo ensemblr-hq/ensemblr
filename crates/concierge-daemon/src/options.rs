@@ -5,7 +5,7 @@
 //! then it shows the latest any `claude` reported, which the warm spare's
 //! handshake usually supplies before the first message.
 
-use concierge_claude::SessionOptions;
+use concierge_claude::{ModelOption as SessionModel, SessionOptions};
 use concierge_core::Model;
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
 use tokio::sync::watch;
@@ -60,12 +60,12 @@ pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failu
         .transpose()
 }
 
-/// What a session offers, as clients see it.
+/// What a session offers, as clients see it: Claude Code's own pick and
+/// the newest model of each family, not every older version it lists.
 pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
     ClaudeOptions {
-        models: options
-            .models
-            .iter()
+        models: newest_of_each_family(&options.models)
+            .into_iter()
             .map(|model| ModelOption {
                 value: model.value.clone(),
                 display_name: model.display_name.clone(),
@@ -84,11 +84,127 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
     }
 }
 
+/// `models` without the older versions of a family: the first model
+/// listed for each family with the highest version, in Claude Code's
+/// order. A model's version is the dotted number that is the second word
+/// of its name, 5.5 in "Opus 5.5", and its family the rest of the name, so
+/// "Opus 5.5 (1M context)" is a family of its own. Claude Code's own pick,
+/// and a model whose name has no version there, always stay.
+fn newest_of_each_family(models: &[SessionModel]) -> Vec<&SessionModel> {
+    let mut newest: Vec<(String, Vec<u32>)> = Vec::new();
+    for model in models {
+        if model.value == DEFAULT_MODEL {
+            continue;
+        }
+        let Some((family, version)) = family_and_version(&model.display_name) else {
+            continue;
+        };
+        match newest.iter_mut().find(|(known, _)| *known == family) {
+            Some((_, highest)) if version > *highest => *highest = version,
+            Some(_) => {}
+            None => newest.push((family, version)),
+        }
+    }
+    let mut kept: Vec<String> = Vec::new();
+    models
+        .iter()
+        .filter(|model| {
+            if model.value == DEFAULT_MODEL {
+                return true;
+            }
+            let Some((family, version)) = family_and_version(&model.display_name) else {
+                return true;
+            };
+            let is_newest = newest
+                .iter()
+                .any(|(known, highest)| *known == family && *highest == version);
+            if !is_newest || kept.contains(&family) {
+                return false;
+            }
+            kept.push(family);
+            true
+        })
+        .collect()
+}
+
+/// "Opus" and `[5, 5]` from "Opus 5.5", "Opus (1M context)" and `[5, 5]`
+/// from "Opus 5.5 (1M context)".
+fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
+    let mut words = name.split_whitespace();
+    let first = words.next()?;
+    let version = words
+        .next()?
+        .split('.')
+        .map(|part| part.parse().ok())
+        .collect::<Option<Vec<u32>>>()?;
+    let family = std::iter::once(first)
+        .chain(words)
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some((family, version))
+}
+
 #[cfg(test)]
 mod tests {
+    use concierge_claude::ModelOption as SessionModel;
     use concierge_protocol::{ClaudeOptions, FailureKind, ModelOption};
+    use serde_json::Map;
 
-    use super::{Offered, chosen_model};
+    use super::{Offered, chosen_model, newest_of_each_family};
+
+    fn listed(value: &str, display_name: &str) -> SessionModel {
+        SessionModel {
+            value: value.to_owned(),
+            display_name: display_name.to_owned(),
+            description: String::new(),
+            extra: Map::new(),
+        }
+    }
+
+    /// What Claude Code 2.1.292 lists for a Max subscription.
+    #[test]
+    fn only_the_default_and_the_newest_of_each_family_are_offered() {
+        let models = [
+            listed("default", "Default (recommended)"),
+            listed("opus", "Opus 5.5"),
+            listed("fable", "Fable 5.1"),
+            listed("sonnet", "Sonnet 5.5"),
+            listed("haiku", "Haiku 4.5"),
+            listed("claude-sonnet-5", "Sonnet 5"),
+            listed("claude-opus-5", "Opus 5"),
+            listed("claude-fable-5", "Fable 5"),
+            listed("claude-opus-4-8", "Opus 4.8"),
+            listed("claude-opus-4-6", "Opus 4.6"),
+            listed("claude-sonnet-4-6", "Sonnet 4.6"),
+            listed("claude-opus-5-5", "Opus 5.5"),
+        ];
+
+        let offered: Vec<&str> = newest_of_each_family(&models)
+            .iter()
+            .map(|model| model.value.as_str())
+            .collect();
+
+        assert_eq!(offered, ["default", "opus", "fable", "sonnet", "haiku"]);
+    }
+
+    #[test]
+    fn a_version_is_compared_by_number_and_an_unknown_name_stays() {
+        let models = [
+            listed("claude-opus-4-9", "Opus 4.9"),
+            listed("claude-opus-4-10", "Opus 4.10"),
+            listed("opus[1m]", "Opus 4.10 (1M context)"),
+            listed("claude-opus-4-9[1m]", "Opus 4.9 (1M context)"),
+            listed("custom", "My proxy model"),
+            listed("bare", ""),
+        ];
+
+        let offered: Vec<&str> = newest_of_each_family(&models)
+            .iter()
+            .map(|model| model.value.as_str())
+            .collect();
+
+        assert_eq!(offered, ["claude-opus-4-10", "opus[1m]", "custom", "bare"]);
+    }
 
     fn with_model(value: &str) -> ClaudeOptions {
         ClaudeOptions {

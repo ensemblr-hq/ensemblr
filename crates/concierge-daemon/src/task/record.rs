@@ -8,8 +8,8 @@ use std::str::Chars;
 use concierge_claude::{AssistantMessage, ContentBlock, PermissionRequest, UserMessage};
 use concierge_core::{Folder, Grant, Grants, Name, TaskId};
 use concierge_protocol::{
-    Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionPrompt, TaskInfo,
-    TaskStatus,
+    Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
+    PermissionPrompt, TaskInfo, TaskStatus,
 };
 use concierge_store::{
     Cursor, Event, EventId, HistoryPage as StorePage, Hlc, Recorded, TaskActivity, TaskEvent,
@@ -17,8 +17,12 @@ use concierge_store::{
 };
 use serde_json::Value;
 
-/// The most characters of a first message that make a Task's title.
+/// The most characters of a title made from a first message, or taken
+/// from Claude Code.
 const TITLE_LENGTH: usize = 60;
+
+/// The most characters a title the user chooses may have.
+const CHOSEN_TITLE_LENGTH: usize = 200;
 
 /// The most bytes of one text field of an entry a client gets. Escaped
 /// for JSON, an entry stays well under the frame limit.
@@ -164,8 +168,9 @@ fn skip_escape(chars: &mut Peekable<Chars<'_>>) {
     }
 }
 
-/// A title from the first message: its first line that has text, cut at
-/// [`TITLE_LENGTH`] characters.
+/// A title from `message`, the first message or the title Claude Code
+/// made: its first line that has text, cut at [`TITLE_LENGTH`] characters,
+/// without escape sequences or control characters.
 pub(crate) fn title_from(message: &str) -> Option<Name> {
     let line = message
         .lines()
@@ -178,6 +183,23 @@ pub(crate) fn title_from(message: &str) -> Option<Name> {
         line.to_owned()
     };
     Name::new(sanitize(&title)).ok()
+}
+
+/// A title the user chose for a Task, on one line: escape sequences and
+/// control characters removed, and each run of whitespace one space.
+pub(crate) fn chosen_title(title: &str) -> Result<Name, Failure> {
+    let title = sanitize(title)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if title.chars().count() > CHOSEN_TITLE_LENGTH {
+        return Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!("A title can't be longer than {CHOSEN_TITLE_LENGTH} characters."),
+        ));
+    }
+    Name::new(title)
+        .map_err(|_| Failure::new(FailureKind::InvalidRequest, "A title can't be blank."))
 }
 
 /// A history entry as clients see it, or `None` for an event clients have
@@ -342,6 +364,7 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         id: summary.task.id(),
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
+        pinned: summary.pinned,
         project: summary.task.project(),
         folders: folder_paths(summary.task.own_folders()),
         access: summary.task.access().level(),
@@ -392,8 +415,8 @@ mod tests {
     use serde_json::{Map, json};
 
     use super::{
-        FIELD_LIMIT, assistant_activities, capped, cursor_token, entry, page, parse_cursor,
-        prompt_input, sanitize, title_from, tool_output, user_activities,
+        FIELD_LIMIT, assistant_activities, capped, chosen_title, cursor_token, entry, page,
+        parse_cursor, prompt_input, sanitize, title_from, tool_output, user_activities,
     };
 
     fn machine() -> MachineId {
@@ -526,6 +549,20 @@ mod tests {
         assert_eq!(title.as_str().chars().count(), 60);
         assert!(title.as_str().ends_with('…'));
         assert!(title_from(" \n ").is_none());
+    }
+
+    #[test]
+    fn a_chosen_title_is_one_tidy_line_and_never_blank_or_too_long() {
+        assert_eq!(
+            chosen_title("  Taxes\n 2026\t\u{1b}[1mreturn ")
+                .unwrap()
+                .as_str(),
+            "Taxes 2026 return"
+        );
+        assert!(chosen_title(" \n\t ").is_err());
+        assert!(chosen_title(&"x".repeat(200)).is_ok());
+        let long = chosen_title(&"x".repeat(201)).unwrap_err();
+        assert_eq!(long.kind, concierge_protocol::FailureKind::InvalidRequest);
     }
 
     #[test]

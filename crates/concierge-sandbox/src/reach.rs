@@ -489,8 +489,12 @@ impl Builder {
 
     /// `~/.claude/projects` is fresh, except for the working directory's
     /// own entry, and the Task's session wherever an earlier working
-    /// directory left it: the Scratch, the Project directory or the home
-    /// directory.
+    /// directory left it: the Scratch, the Project directory, the home
+    /// directory or a Project the Task moved out of.
+    ///
+    /// Every Task that runs in a directory can write its entry, so another
+    /// Task may have put a link where this Task's session would be. A link
+    /// there is left out, so it can't make whatever it points at writable.
     fn transcripts(&mut self, places: &Places) {
         self.cover(&self.home.join(".claude/projects"), Show::Empty);
         let here = claude_projects_entry(&self.home, &places.working_directory);
@@ -500,12 +504,18 @@ impl Builder {
         };
         let earlier = iter::once(&places.scratch)
             .chain(&places.project)
-            .chain(iter::once(&places.home));
+            .chain(iter::once(&places.home))
+            .chain(&places.earlier);
         for directory in earlier {
             let entry = claude_projects_entry(&self.home, directory);
             if entry != here {
-                self.show(&entry.join(format!("{session}.jsonl")), Show::Write);
-                self.show(&entry.join(session), Show::Write);
+                for path in [entry.join(format!("{session}.jsonl")), entry.join(session)] {
+                    let link = fs::symlink_metadata(&path)
+                        .is_ok_and(|metadata| metadata.file_type().is_symlink());
+                    if !link {
+                        self.show(&path, Show::Write);
+                    }
+                }
             }
         }
     }

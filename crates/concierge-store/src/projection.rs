@@ -24,7 +24,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 4;
+const FOLD_VERSION: i64 = 5;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -135,7 +135,15 @@ fn apply_task(
 ) -> Result<(), StoreError> {
     match event {
         StoredTaskEvent::Created { task } => create_task(transaction, task, at),
-        StoredTaskEvent::Renamed { task, title } => rename_task(transaction, *task, at, title),
+        StoredTaskEvent::Renamed { task, title } => rename_task(transaction, *task, title),
+        StoredTaskEvent::Pinned { task, rank } => set_pinned(transaction, *task, Some(*rank)),
+        StoredTaskEvent::Unpinned { task } => set_pinned(transaction, *task, None),
+        StoredTaskEvent::Moved { task, project } => {
+            rewrite_task(transaction, *task, |stored| StoredTask {
+                project: *project,
+                ..stored
+            })
+        }
         StoredTaskEvent::FolderAttached { task, folder } => {
             change_task(transaction, *task, at, |stored| StoredTask {
                 folders: attach(&stored.folders, folder.clone()),
@@ -218,17 +226,27 @@ fn apply_automation(
     }
 }
 
-fn rename_task(
-    transaction: &Transaction<'_>,
-    task: Uuid,
-    at: Hlc,
-    title: &str,
-) -> Result<(), StoreError> {
+/// Gives `task` its title. A title isn't activity: see
+/// [`Event::is_activity`](crate::Event::is_activity).
+fn rename_task(transaction: &Transaction<'_>, task: Uuid, title: &str) -> Result<(), StoreError> {
     transaction.execute(
         "UPDATE tasks SET title = ?2 WHERE id = ?1",
         params![key(task), title],
     )?;
-    touch(transaction, task, at)
+    Ok(())
+}
+
+/// Pins `task` at `rank`, or unpins it with `None`.
+fn set_pinned(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    rank: Option<i64>,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE tasks SET pinned = ?2 WHERE id = ?1",
+        params![key(task), rank],
+    )?;
+    Ok(())
 }
 
 fn create_project(
@@ -248,8 +266,8 @@ fn create_task(
     at: Hlc,
 ) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT OR REPLACE INTO tasks (id, title, archived, created, last_activity, record)
-         VALUES (?1, NULL, 0, ?2, ?2, ?3)",
+        "INSERT OR REPLACE INTO tasks (id, title, archived, created, last_activity, record, pinned)
+         VALUES (?1, NULL, 0, ?2, ?2, ?3, NULL)",
         params![key(task.id), at.to_sql(), json(task)?],
     )?;
     Ok(())
@@ -355,10 +373,21 @@ fn change_project(
     Ok(())
 }
 
+/// Changes `task`'s record through `change`, which is activity in it.
 fn change_task(
     transaction: &Transaction<'_>,
     task: Uuid,
     at: Hlc,
+    change: impl FnOnce(StoredTask) -> StoredTask,
+) -> Result<(), StoreError> {
+    rewrite_task(transaction, task, change)?;
+    touch(transaction, task, at)
+}
+
+/// Changes `task`'s record through `change` without marking it active.
+fn rewrite_task(
+    transaction: &Transaction<'_>,
+    task: Uuid,
     change: impl FnOnce(StoredTask) -> StoredTask,
 ) -> Result<(), StoreError> {
     change_record(
@@ -368,7 +397,7 @@ fn change_task(
         task,
         change,
     )?;
-    touch(transaction, task, at)
+    Ok(())
 }
 
 /// Marks `task` as active at `at`.

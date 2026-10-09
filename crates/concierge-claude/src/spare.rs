@@ -235,7 +235,7 @@ mod tests {
     use concierge_core::ClaudeSessionId;
 
     use super::WarmSpare;
-    use crate::backend::{Backend, Exit, Session};
+    use crate::backend::{Backend, Exit, PendingTitle, Session};
     use crate::error::{SessionError, StartError};
     use crate::event::Event;
     use crate::options::SessionOptions;
@@ -317,6 +317,10 @@ mod tests {
 
         fn options(&self) -> &SessionOptions {
             &self.options
+        }
+
+        fn request_title(&mut self, _description: &str) -> Result<PendingTitle, SessionError> {
+            Ok(Box::pin(ready(Ok(None))))
         }
 
         fn answer_permission(

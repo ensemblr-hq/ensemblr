@@ -62,6 +62,7 @@ impl Fixture {
             programs: Vec::new(),
             working_directory: self.project.clone(),
             session: session.map(str::to_owned),
+            earlier: vec![self.home.join("left")],
         }
     }
 
@@ -113,11 +114,14 @@ fn only_the_working_directorys_entry_and_the_tasks_session_are_writable() {
     let home = Fixture::new(&[]);
     let entry = |directory: &Path| claude_projects_entry(&home.home, directory);
     let earlier = entry(&home.home);
+    let left = entry(&home.home.join("left"));
     for path in [
         entry(&home.project).join("memory/MEMORY.md"),
         earlier.join(format!("{session}.jsonl")),
         earlier.join(format!("{session}/agent.jsonl")),
         earlier.join("someone-else.jsonl"),
+        left.join(format!("{session}.jsonl")),
+        left.join("memory/MEMORY.md"),
     ] {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "").unwrap();
@@ -129,6 +133,9 @@ fn only_the_working_directorys_entry_and_the_tasks_session_are_writable() {
     assert_eq!(show(earlier.join(format!("{session}.jsonl"))), Show::Write);
     assert_eq!(show(earlier.join(session)), Show::Write);
     assert_eq!(show(earlier.join("someone-else.jsonl")), Show::Omit);
+    // A Project the Task left keeps only its transcript in reach.
+    assert_eq!(show(left.join(format!("{session}.jsonl"))), Show::Write);
+    assert_eq!(show(left.join("memory/MEMORY.md")), Show::Omit);
 
     let unsafe_session = home.reach(AccessLevel::FolderAccess, Some("../x"));
     assert_eq!(
@@ -137,6 +144,26 @@ fn only_the_working_directorys_entry_and_the_tasks_session_are_writable() {
             .get(&earlier.join(format!("{session}.jsonl"))),
         Show::Omit
     );
+}
+
+#[test]
+fn a_link_where_the_tasks_session_would_be_is_left_out() {
+    let session = "s-1";
+    let home = Fixture::new(&[".bashrc", ".ssh/id_ed25519"]);
+    let left = claude_projects_entry(&home.home, &home.home.join("left"));
+    fs::create_dir_all(&left).unwrap();
+    // Planted by another Task of the Project this one left.
+    symlink(
+        home.home.join(".bashrc"),
+        left.join(format!("{session}.jsonl")),
+    )
+    .unwrap();
+    symlink(home.home.join(".ssh"), left.join(session)).unwrap();
+
+    let reach = home.reach(AccessLevel::Sandboxed, Some(session));
+
+    assert_eq!(home.shown(&reach, ".bashrc"), Show::Omit);
+    assert_eq!(home.shown(&reach, ".ssh/id_ed25519"), Show::Omit);
 }
 
 #[test]

@@ -2,11 +2,13 @@
 //!
 //! [`Actor::run`] takes commands and what `claude` says, one at a time. The
 //! methods live by what they handle: `commands` answers clients, `folders`
-//! changes the Folders, `session` starts and stops `claude`, `events` reads
-//! what it says, and `state` records it and tells subscribers.
+//! changes the Folders, `filing` titles, pins and moves the Task, `session`
+//! starts and stops `claude`, `events` reads what it says, and `state`
+//! records it and tells subscribers.
 
 mod commands;
 mod events;
+mod filing;
 mod folders;
 mod model;
 mod session;
@@ -32,6 +34,7 @@ use crate::connection::Subscriber;
 use crate::describe::describe;
 use crate::options;
 use crate::registry::Shared;
+use filing::{Titling, next_title};
 
 /// Where a Task stands when its actor starts.
 #[derive(Debug)]
@@ -39,6 +42,8 @@ pub(crate) struct Initial {
     pub(crate) task: Task,
     pub(crate) title: Option<String>,
     pub(crate) archived: bool,
+    /// Where it sits among the pinned Tasks, if it's pinned.
+    pub(crate) pinned: Option<i64>,
     pub(crate) created: u64,
     pub(crate) last_activity: u64,
     /// The newest entry in its history.
@@ -89,7 +94,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         shared,
         task: initial.task,
         title: initial.title,
+        titling: Titling::Settled,
         archived: initial.archived,
+        pinned: initial.pinned,
         created: initial.created,
         last_activity: initial.last_activity,
         last_entry: initial.last_entry,
@@ -222,7 +229,10 @@ struct Actor {
     shared: Arc<Shared>,
     task: Task,
     title: Option<String>,
+    /// The title Claude Code makes for the Task after its first message.
+    titling: Titling,
     archived: bool,
+    pinned: Option<i64>,
     created: u64,
     last_activity: u64,
     last_entry: Option<EntryId>,
@@ -281,6 +291,7 @@ impl Actor {
                     None => break,
                 },
                 () = unused(self.unused_until) => self.release_unused().await,
+                title = next_title(&mut self.titling) => self.titled(title).await,
                 Ok(()) = self.offered.changed() => self.offered_changed(),
                 signal = next_signal(&mut self.session) => match signal {
                     Signal::Started(started) => self.started(started).await,
@@ -334,6 +345,9 @@ impl Actor {
                 reply,
             } => {
                 let _gone = reply.send(self.set_grant(grant, enabled).await);
+            }
+            Command::File { change, reply } => {
+                let _gone = reply.send(self.file(change).await);
             }
             Command::Archive { reply } => {
                 let _gone = reply.send(self.archive().await);

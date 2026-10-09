@@ -124,6 +124,10 @@ pub(crate) struct Fake<'a> {
     pub(crate) computer_use: Option<ComputerUseSetup>,
     /// The daemon keeps a warm spare as this says, when not off.
     pub(crate) warm_spare: Option<WarmSpareSetup>,
+    /// The title it makes for a session when asked, without single
+    /// quotes. Without one it turns the request down, like a `claude` that
+    /// can't make titles.
+    pub(crate) title: Option<&'a str>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -181,6 +185,13 @@ impl Harness {
             ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
         ] {
             writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+        }
+        if let Some(title) = fake.title {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_TITLE='{title}'; export FAKE_CLAUDE_TITLE"
+            )
+            .unwrap();
         }
         if fake.no_sessions {
             wrapper.push_str(

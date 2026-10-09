@@ -84,6 +84,18 @@ pub(crate) enum StoredTaskEvent {
         task: Uuid,
         title: String,
     },
+    Pinned {
+        task: Uuid,
+        rank: i64,
+    },
+    Unpinned {
+        task: Uuid,
+    },
+    Moved {
+        task: Uuid,
+        /// `null` for a Task that left its Project.
+        project: Option<Uuid>,
+    },
     FolderAttached {
         task: Uuid,
         folder: PathBuf,
@@ -305,6 +317,15 @@ impl StoredTaskEvent {
                 task: id,
                 title: title.as_str().to_owned(),
             },
+            TaskEvent::Pinned { rank, .. } => Self::Pinned {
+                task: id,
+                rank: *rank,
+            },
+            TaskEvent::Unpinned { .. } => Self::Unpinned { task: id },
+            TaskEvent::Moved { project, .. } => Self::Moved {
+                task: id,
+                project: project.map(ProjectId::uuid),
+            },
             TaskEvent::FolderAttached { folder, .. } => Self::FolderAttached {
                 task: id,
                 folder: folder.path().to_owned(),
@@ -337,6 +358,15 @@ impl StoredTaskEvent {
             Self::Renamed { task: id, title } => to_name(title).map(|title| TaskEvent::Renamed {
                 task: task(id),
                 title,
+            }),
+            Self::Pinned { task: id, rank } => Ok(TaskEvent::Pinned {
+                task: task(id),
+                rank: *rank,
+            }),
+            Self::Unpinned { task: id } => Ok(TaskEvent::Unpinned { task: task(id) }),
+            Self::Moved { task: id, project } => Ok(TaskEvent::Moved {
+                task: task(id),
+                project: project.map(ProjectId::from_uuid),
             }),
             Self::FolderAttached { task: id, folder } => {
                 to_folder(folder).map(|folder| TaskEvent::FolderAttached {

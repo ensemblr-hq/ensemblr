@@ -3,7 +3,7 @@
 //! `assets/icons/LICENSE-LUCIDE`).
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
-//! icons; the app needs thirteen more than the default bundle has.
+//! icons; the app needs nineteen more than the default bundle has.
 
 use std::borrow::Cow;
 
@@ -11,7 +11,7 @@ use gpui::{AssetSource, Result, SharedString};
 
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
-const EXTRA: [(&str, &[u8]); 15] = [
+const EXTRA: [(&str, &[u8]); 19] = [
     (
         "icons/file-archive.svg",
         include_bytes!("../../assets/icons/file-archive.svg"),
@@ -71,6 +71,22 @@ const EXTRA: [(&str, &[u8]); 15] = [
     (
         "icons/presentation.svg",
         include_bytes!("../../assets/icons/presentation.svg"),
+    ),
+    (
+        "icons/pin.svg",
+        include_bytes!("../../assets/icons/pin.svg"),
+    ),
+    (
+        "icons/pin-off.svg",
+        include_bytes!("../../assets/icons/pin-off.svg"),
+    ),
+    (
+        "icons/pencil.svg",
+        include_bytes!("../../assets/icons/pencil.svg"),
+    ),
+    (
+        "icons/folder-input.svg",
+        include_bytes!("../../assets/icons/folder-input.svg"),
     ),
 ];
 

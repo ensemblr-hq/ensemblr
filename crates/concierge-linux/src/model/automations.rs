@@ -952,6 +952,7 @@ mod tests {
             id: task_id(n),
             title: None,
             archived: false,
+            pinned: None,
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FullAccess,

@@ -54,6 +54,14 @@ _Avoid_: Reference, Tag, Link
 The Claude model a Task runs on. A Task uses Claude Code's default until the user picks another for it.
 _Avoid_: Engine, LLM
 
+**Title**:
+The name a Task goes by. Claude makes it from the first message, and the user can change it.
+_Avoid_: Name, Subject, Label
+
+**Pinned Task**:
+A Task the user keeps above the others, in an order they choose, wherever it belongs.
+_Avoid_: Favorite, Starred Task, Bookmark
+
 ### Access
 
 **Access level**:

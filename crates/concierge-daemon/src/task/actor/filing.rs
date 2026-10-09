@@ -1,0 +1,178 @@
+//! How the Task is filed: its title, its place among the pinned Tasks and
+//! the Project it is in (ADR 0028).
+//!
+//! The first message gives the Task a title from its first line at once,
+//! and asks Claude Code for a better one, made the way Claude Code titles
+//! its own sessions. That one replaces the first line when it arrives,
+//! unless the user named the Task in the meantime.
+
+use std::fmt;
+use std::future::pending;
+use std::mem;
+
+use concierge_claude::{PendingTitle, Session, SessionError};
+use concierge_core::{Name, ProjectId};
+use concierge_protocol::Failure;
+use concierge_store::TaskEvent;
+
+use super::{Actor, Slot, describe};
+use crate::task::{Filing, record};
+
+/// Where the Task stands with the title Claude Code makes for it.
+#[derive(Default)]
+pub(super) enum Titling {
+    /// It wants none: it has the title it keeps, or no message yet.
+    #[default]
+    Settled,
+    /// Its first message is in: the running `claude` is asked for a title
+    /// after this description as soon as there is one.
+    Wanted(String),
+    /// Claude Code is making the title after this description.
+    Waiting {
+        title: PendingTitle,
+        description: String,
+    },
+}
+
+impl fmt::Debug for Titling {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Settled => f.write_str("Settled"),
+            Self::Wanted(description) => f.debug_tuple("Wanted").field(description).finish(),
+            Self::Waiting { description, .. } => f
+                .debug_struct("Waiting")
+                .field("description", description)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+/// The title Claude Code is making, once it's ready. Cancel safe, so the
+/// actor can wait on it beside everything else.
+pub(super) async fn next_title(titling: &mut Titling) -> Result<Option<String>, SessionError> {
+    match titling {
+        Titling::Waiting { title, .. } => title.await,
+        Titling::Settled | Titling::Wanted(_) => pending().await,
+    }
+}
+
+impl Actor {
+    /// Files the Task as `change` says.
+    pub(super) async fn file(&mut self, change: Filing) -> Result<(), Failure> {
+        match change {
+            Filing::Rename(title) => self.rename(title).await,
+            Filing::Pin(rank) => self.set_pinned(rank).await,
+            Filing::Move(project) => self.move_to(project).await,
+        }
+    }
+
+    /// Gives the Task the title the user chose. A title Claude Code is
+    /// still making for it is dropped.
+    async fn rename(&mut self, title: Name) -> Result<(), Failure> {
+        self.titling = Titling::Settled;
+        if self.title.as_deref() == Some(title.as_str()) {
+            return Ok(());
+        }
+        let task = self.task.id();
+        self.record(vec![TaskEvent::Renamed { task, title }.into()])
+            .await
+    }
+
+    /// Asks the running `claude` for a title, if the Task wants one and a
+    /// `claude` runs.
+    pub(super) fn ask_for_title(&mut self) {
+        let Titling::Wanted(description) = &mut self.titling else {
+            return;
+        };
+        let Slot::Running(session) = &mut self.session else {
+            return;
+        };
+        match session.request_title(description) {
+            Ok(title) => {
+                let description = mem::take(description);
+                self.titling = Titling::Waiting { title, description };
+            }
+            // It has exited, which arrives as the end of its events. The
+            // Task still wants a title from the next `claude`.
+            Err(error) => {
+                tracing::debug!(task = %self.task.id(), error = %describe(&error), "couldn't ask claude for a title");
+            }
+        }
+    }
+
+    /// Takes the title Claude Code made. Without one, the Task keeps the
+    /// title from its first message. A `claude` that stopped before it
+    /// answered, because the Task moved or changed level, say, leaves the
+    /// question to the next one.
+    pub(super) async fn titled(&mut self, title: Result<Option<String>, SessionError>) {
+        let titling = mem::take(&mut self.titling);
+        let title = match title {
+            Ok(title) => title,
+            Err(SessionError::Exited) => {
+                if let Titling::Waiting { description, .. } = titling {
+                    self.titling = Titling::Wanted(description);
+                    // A message may already have reached the next one.
+                    self.ask_for_title();
+                }
+                return;
+            }
+            Err(error) => {
+                tracing::info!(task = %self.task.id(), error = %describe(&error), "Claude Code made no title; keeping the first line");
+                None
+            }
+        };
+        let Some(title) = title.as_deref().and_then(record::title_from) else {
+            return;
+        };
+        if self.title.as_deref() == Some(title.as_str()) {
+            return;
+        }
+        let task = self.task.id();
+        if let Err(failure) = self
+            .record(vec![TaskEvent::Renamed { task, title }.into()])
+            .await
+        {
+            tracing::error!(task = %task, %failure, "the Task's title wasn't saved");
+        }
+    }
+
+    /// Pins the Task at `rank`, or unpins it with `None`.
+    async fn set_pinned(&mut self, rank: Option<i64>) -> Result<(), Failure> {
+        if self.pinned == rank {
+            return Ok(());
+        }
+        let task = self.task.id();
+        let event = match rank {
+            Some(rank) => TaskEvent::Pinned { task, rank },
+            None => TaskEvent::Unpinned { task },
+        };
+        self.record(vec![event.into()]).await?;
+        self.pinned = rank;
+        self.changed();
+        Ok(())
+    }
+
+    /// Moves the Task into `project`, or out of its Project with `None`.
+    /// Like an Access level change, a running `claude` stops, and the next
+    /// message starts it again in its new place, resuming the session.
+    async fn move_to(&mut self, project: Option<ProjectId>) -> Result<(), Failure> {
+        if self.task.project() == project {
+            return Ok(());
+        }
+        // A Project's Folders widen what the Task reaches.
+        if project.is_some() {
+            self.shared.computer_use.refuse_widening()?;
+        }
+        // The old `claude` winds down where it was, so what it says until
+        // it ends is recorded before the move.
+        if !matches!(self.session, Slot::Stopped) {
+            self.stop_session().await;
+        }
+        let task = self.task.id();
+        self.record(vec![TaskEvent::Moved { task, project }.into()])
+            .await?;
+        self.task = self.task.clone().moved_to(project);
+        self.changed();
+        Ok(())
+    }
+}

@@ -17,7 +17,7 @@ mod sandbox;
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -63,6 +63,11 @@ enum Command {
         enabled: bool,
         reply: Reply<()>,
     },
+    /// Titles, pins or moves the Task.
+    File {
+        change: Filing,
+        reply: Reply<()>,
+    },
     Archive {
         reply: Reply<()>,
     },
@@ -100,6 +105,17 @@ enum Command {
     Stop {
         reply: oneshot::Sender<()>,
     },
+}
+
+/// How the user files a Task (ADR 0028).
+#[derive(Debug)]
+enum Filing {
+    /// Gives it the title the user chose.
+    Rename(Name),
+    /// Pins it at a rank among the pinned Tasks, or unpins it with `None`.
+    Pin(Option<i64>),
+    /// Moves it into a Project, or out of its Project with `None`.
+    Move(Option<ProjectId>),
 }
 
 /// Talks to one Task's actor. Cheap to clone.
@@ -160,6 +176,33 @@ impl TaskHandle {
         self.enqueue(|reply| Command::SetGrant {
             grant,
             enabled,
+            reply,
+        })
+    }
+
+    /// Gives the Task the title the user chose.
+    pub(crate) fn rename(&self, title: Name) -> Pending<()> {
+        self.enqueue(|reply| Command::File {
+            change: Filing::Rename(title),
+            reply,
+        })
+    }
+
+    /// Pins the Task at `rank` among the pinned Tasks, or unpins it with
+    /// `None`.
+    pub(crate) fn set_pinned(&self, rank: Option<i64>) -> Pending<()> {
+        self.enqueue(|reply| Command::File {
+            change: Filing::Pin(rank),
+            reply,
+        })
+    }
+
+    /// Moves the Task into `project`, or out of its Project with `None`.
+    /// The Task's `claude` stops and starts again in its new place with the
+    /// next message.
+    pub(crate) fn move_to(&self, project: Option<ProjectId>) -> Pending<()> {
+        self.enqueue(|reply| Command::File {
+            change: Filing::Move(project),
             reply,
         })
     }

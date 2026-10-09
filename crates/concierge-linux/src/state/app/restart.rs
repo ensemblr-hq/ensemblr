@@ -252,6 +252,7 @@ mod tests {
                 .unwrap(),
             title: Some(format!("Task {n}")),
             archived: false,
+            pinned: None,
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FullAccess,

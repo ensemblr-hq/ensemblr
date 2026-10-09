@@ -245,6 +245,7 @@ impl World {
             programs: vec![tests],
             working_directory: self.scratch.clone(),
             session: Some(SESSION.to_owned()),
+            earlier: Vec::new(),
         }
     }
 

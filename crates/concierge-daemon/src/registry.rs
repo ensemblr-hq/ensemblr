@@ -174,6 +174,9 @@ pub(crate) struct Registry {
     /// Held while a Project changes, so a change is read and written as
     /// one step.
     pub(crate) projects: tokio::sync::Mutex<()>,
+    /// Held while a Task is pinned, from reading the other pinned Tasks'
+    /// ranks to recording the new ones.
+    pub(crate) pins: tokio::sync::Mutex<()>,
     /// Held while an Automation changes, so a change is read and written
     /// as one step.
     pub(crate) automations: tokio::sync::Mutex<()>,
@@ -203,6 +206,7 @@ impl Registry {
             shared: Arc::new(shared),
             tasks: tokio::sync::Mutex::default(),
             projects: tokio::sync::Mutex::default(),
+            pins: tokio::sync::Mutex::default(),
             automations: tokio::sync::Mutex::default(),
             starting: tokio::sync::Mutex::default(),
             reserve: Reserve::off(),
@@ -328,6 +332,7 @@ impl Registry {
             id,
             title: None,
             archived: false,
+            pinned: None,
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
             access: task.access().level(),
@@ -342,6 +347,7 @@ impl Registry {
             task,
             title: None,
             archived: false,
+            pinned: None,
             created: at,
             last_activity: at,
             last_entry: record::entry(created).map(|entry| entry.id),
@@ -529,6 +535,7 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
     Ok(Some(Initial {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
+        pinned: summary.pinned,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),
         task: summary.task,
