@@ -37,7 +37,7 @@ use crate::ui::access::{access_menu, grant_menu, preview};
 use crate::ui::computer_use::{
     ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
 };
-use crate::ui::main_window::MainWindow;
+use crate::ui::main_window::{MainWindow, confirm_delete};
 use crate::ui::parts::now_ms;
 use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
 
@@ -52,6 +52,8 @@ enum Scene {
     Welcome,
     /// Connected, no Task open, a pinned Task being renamed in the sidebar.
     Renaming,
+    /// Connected, no Task open, asking whether to delete a Task.
+    Deleting,
     /// A Task mid-turn, waiting for the user to allow a write.
     Task,
     /// The same Task with the sidebar and its Outputs panel hidden.
@@ -70,9 +72,12 @@ impl Scene {
     const fn height(self) -> f32 {
         match self {
             Self::AutomationSchedule | Self::AutomationWebhook => 1080.,
-            Self::Welcome | Self::Renaming | Self::Task | Self::TaskCollapsed | Self::NoDaemon => {
-                820.
-            }
+            Self::Welcome
+            | Self::Renaming
+            | Self::Deleting
+            | Self::Task
+            | Self::TaskCollapsed
+            | Self::NoDaemon => 820.,
         }
     }
 }
@@ -408,6 +413,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             ),
             Scene::Welcome
             | Scene::Renaming
+            | Scene::Deleting
             | Scene::Task
             | Scene::TaskCollapsed
             | Scene::AutomationSchedule
@@ -431,7 +437,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         app.runs_loaded(automation_id(open), runs(open), cx);
                         app.select_automation(automation_id(open), cx);
                     }
-                    Scene::Welcome | Scene::Renaming | Scene::NoDaemon => {}
+                    Scene::Welcome | Scene::Renaming | Scene::Deleting | Scene::NoDaemon => {}
                 }
             }
         });
@@ -457,6 +463,20 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     if matches!(scene, Scene::Task | Scene::TaskCollapsed) {
         show_the_open_task(&main, &mut cx);
+    }
+    if matches!(scene, Scene::Deleting) {
+        cx.update_window(window.into(), |_, window, cx| {
+            confirm_delete(
+                "Delete “Plan the Lisbon trip”?".into(),
+                "Its conversation goes, and so do the files Claude made in its Scratch. \
+                 Files it changed in your Folders stay."
+                    .into(),
+                |_| {},
+                window,
+                cx,
+            );
+        })
+        .unwrap();
     }
     // A headless window draws again only when a view it shows notifies, so
     // a scene that changes nothing after the theme keeps its first, light
@@ -631,6 +651,7 @@ fn render_the_main_window() {
     for (scene, name) in [
         (Scene::Welcome, "welcome"),
         (Scene::Renaming, "renaming"),
+        (Scene::Deleting, "deleting"),
         (Scene::Task, "task"),
         (Scene::TaskCollapsed, "task-collapsed"),
         (Scene::NoDaemon, "no-daemon"),

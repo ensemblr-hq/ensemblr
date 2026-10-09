@@ -8,6 +8,9 @@ mod projects;
 mod task_rows;
 mod title_bar;
 
+#[cfg(test)]
+pub(crate) use confirm::confirm_delete;
+
 use std::time::Duration;
 
 use concierge_client::{SearchHit, TaskStatus};

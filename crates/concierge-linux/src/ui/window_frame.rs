@@ -19,6 +19,10 @@
 //! sees it; [`Frame`], registered after, drops `window_border`'s wrapper and
 //! gives the surface that look instead. Every other window keeps
 //! `window_border`.
+//!
+//! An open dialog dims the window. gpui-component's backdrop would cover the
+//! whole surface, shadow and corners included, so the theme leaves it
+//! transparent and [`Frame`]'s layer dims the window's own shape instead.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -30,7 +34,7 @@ use gpui::{
     Point, Render, ResizeEdge, Size, Stateful, Styled, Tiling, Window, WindowId, div, hsla, point,
     px, relative, size,
 };
-use gpui_component::ActiveTheme as _;
+use gpui_component::{ActiveTheme as _, WindowExt as _};
 
 use crate::ui::background_blur::{self, Blur};
 use crate::ui::parts::no_text_selection;
@@ -202,8 +206,10 @@ impl Frame {
 }
 
 impl Render for Frame {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        gpui::Empty
+    // The Root's layers render once the Root itself has, so unlike the hooks
+    // below this can read the window's dialogs.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        dialog_dim(window, cx)
     }
 }
 
@@ -277,6 +283,50 @@ fn corners(tiling: Tiling) -> Corners<Pixels> {
         top_right: corner(tiling.top || tiling.right),
         bottom_right: corner(tiling.bottom || tiling.right),
         bottom_left: corner(tiling.bottom || tiling.left),
+    }
+}
+
+/// While a dialog is open, the window's shape, dimmed: over the view, and
+/// under the dialog, which GPUI draws after everything else. Nothing for a
+/// window without a look of its own, or with no dialog open.
+fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
+    let Some(look) = look(window, cx).filter(|_| window.has_active_dialog(cx)) else {
+        return gpui::Empty.into_any_element();
+    };
+    let radii = layer_corners(look, window.window_decorations(), window.scale_factor());
+    div()
+        .debug_selector(|| "dialog-dim".to_owned())
+        .absolute()
+        .inset_0()
+        .bg(dim(cx.theme().is_dark(), cx.theme().foreground))
+        .rounded_tl(radii.top_left)
+        .rounded_tr(radii.top_right)
+        .rounded_bl(radii.bottom_left)
+        .rounded_br(radii.bottom_right)
+        .into_any_element()
+}
+
+/// The corners of the box the Root's layers fill, at `scale`: a bare
+/// window's card, the whole surface of a window the desktop decorates, or
+/// the frame inside its hairline border.
+fn layer_corners(look: Look, decorations: Decorations, scale: f32) -> Corners<Pixels> {
+    match (look, decorations) {
+        (Look::Bare, _) => Corners::all(RADIUS),
+        (Look::Rounded, Decorations::Server) => Corners::all(px(0.)),
+        (Look::Rounded, Decorations::Client { tiling }) => {
+            let hairline = px(1. / scale);
+            corners(tiling).map(|radius| (*radius - hairline).max(px(0.)))
+        }
+    }
+}
+
+/// What an open dialog dims the window with: the theme's `ink`, faintly, in
+/// light mode, and black in dark mode, where the ink is light.
+fn dim(dark: bool, ink: Hsla) -> Hsla {
+    if dark {
+        hsla(0., 0., 0., 0.55)
+    } else {
+        ink.opacity(0.15)
     }
 }
 
@@ -549,9 +599,56 @@ fn side(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Tiling, hsla, point, px, size};
+    use gpui::base::Root;
+    use gpui::{
+        AppContext as _, Bounds, Context, Corners, Decorations, IntoElement, Point, Render,
+        Styled as _, TestAppContext, Tiling, VisualTestContext, Window, div, hsla, point, px, size,
+    };
+    use gpui_component::WindowExt;
 
-    use super::{ResizeEdge, SHADOW_INSET, resize_edge, see_through_when};
+    use super::{
+        Look, RADIUS, ResizeEdge, SHADOW_INSET, layer_corners, resize_edge, see_through_when,
+    };
+
+    /// A view with nothing in it, for a window to frame.
+    struct Blank;
+
+    impl Render for Blank {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div().size_full()
+        }
+    }
+
+    /// Draws the window, then returns where the dialog dim lies, if anywhere.
+    fn dim_after_drawing(cx: &mut VisualTestContext) -> Option<Bounds<gpui::Pixels>> {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        cx.debug_bounds("dialog-dim")
+    }
+
+    #[gpui::test]
+    fn an_open_dialog_dims_the_framed_window_until_it_closes(cx: &mut TestAppContext) {
+        cx.update(crate::ui::theme::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            super::round(window, cx);
+            let view = cx.new(|_| Blank);
+            Root::new(view, window, cx)
+        });
+        assert_eq!(dim_after_drawing(cx), None);
+
+        cx.update(|window, cx| {
+            window.open_alert_dialog(cx, |alert, _, _| alert.title("Delete “New Task”?"));
+        });
+        // The test window is decorated by the desktop, so the dim is the
+        // whole surface.
+        let surface = cx.update(|window, _| Bounds::new(Point::default(), window.viewport_size()));
+        assert_eq!(dim_after_drawing(cx), Some(surface));
+
+        cx.update(WindowExt::close_dialog);
+        assert_eq!(dim_after_drawing(cx), None);
+    }
 
     #[test]
     fn translucent_chrome_turns_opaque_where_nothing_blurs_behind_it() {
@@ -600,5 +697,39 @@ mod tests {
         let window = size(px(800.), px(600.));
         assert_eq!(resize_edge(point(px(0.), px(300.)), window, tiled), None);
         assert_eq!(resize_edge(point(px(1.), px(300.)), window, tiled), None);
+    }
+
+    #[test]
+    fn a_dialog_dims_the_frame_with_corners_that_follow_its_border() {
+        let free = Decorations::Client { tiling: FREE };
+        let inside = RADIUS - px(0.5);
+        assert_eq!(
+            layer_corners(Look::Rounded, free, 2.),
+            Corners {
+                top_left: inside,
+                top_right: inside,
+                bottom_right: inside,
+                bottom_left: inside,
+            }
+        );
+    }
+
+    #[test]
+    fn a_dialog_dims_square_corners_where_the_frame_has_them() {
+        let tiled = Decorations::Client {
+            tiling: Tiling { left: true, ..FREE },
+        };
+        let corners = layer_corners(Look::Rounded, tiled, 1.);
+        assert_eq!(corners.top_left, px(0.));
+        assert_eq!(corners.bottom_left, px(0.));
+        assert_eq!(corners.top_right, RADIUS - px(1.));
+        assert_eq!(
+            layer_corners(Look::Rounded, Decorations::Server, 1.),
+            Corners::all(px(0.))
+        );
+        assert_eq!(
+            layer_corners(Look::Bare, Decorations::Server, 1.),
+            Corners::all(RADIUS)
+        );
     }
 }
