@@ -5,18 +5,25 @@
 use concierge_core::{AccessLevel, Grant};
 use gpui::{App, FontWeight, ParentElement as _, SharedString, Styled as _, div, px};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::grants::{AccessItem, GrantItem};
 
 /// How wide the menus are, so a reason wraps instead of stretching them.
 const MENU_WIDTH: f32 = 340.;
 
+/// How wide the check column is: an extra-small icon.
+const CHECK_WIDTH: f32 = 12.;
+
+/// The space between the check and an item's text.
+const CHECK_GAP: f32 = 8.;
+
 /// How wide an item's text gets: the menu less its check column and padding.
-const TEXT_WIDTH: f32 = MENU_WIDTH - 56.;
+const TEXT_WIDTH: f32 = MENU_WIDTH - 40. - CHECK_WIDTH - CHECK_GAP;
 
 /// A menu item: its name, and a line under it saying what it does or why it
-/// can't be chosen.
+/// can't be chosen. The item draws its own check, beside the name: the menu's
+/// check centres on the whole item, between the two lines.
 fn choice(
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
@@ -25,31 +32,41 @@ fn choice(
 ) -> PopupMenuItem {
     let (title, detail) = (title.into(), detail.into());
     PopupMenuItem::element(move |_, cx| {
+        let check = if checked {
+            Icon::new(IconName::Check)
+        } else {
+            Icon::empty()
+        };
         v_flex()
-            .w(px(TEXT_WIDTH))
             .py_0p5()
             .gap_0p5()
             .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(title.clone()),
+                h_flex().gap(px(CHECK_GAP)).child(check.xsmall()).child(
+                    div()
+                        .w(px(TEXT_WIDTH))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title.clone()),
+                ),
             )
             .child(
                 div()
+                    .ml(px(CHECK_WIDTH + CHECK_GAP))
+                    .w(px(TEXT_WIDTH))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(detail.clone()),
             )
     })
-    .checked(checked)
     .disabled(disabled)
 }
 
-/// A line of small print under the items, wrapped to the menu's width.
+/// A line of small print under the items, wrapped to the menu's width and
+/// lined up with the items' text.
 fn note_item(note: &'static str) -> PopupMenuItem {
     PopupMenuItem::element(move |_, cx| {
         div()
+            .ml(px(CHECK_WIDTH + CHECK_GAP))
             .w(px(TEXT_WIDTH))
             .text_xs()
             .text_color(cx.theme().muted_foreground)
@@ -128,7 +145,7 @@ pub(crate) fn preview(
     grants: gpui::Entity<PopupMenu>,
     cx: &App,
 ) -> impl gpui::IntoElement {
-    gpui_component::h_flex()
+    h_flex()
         .size_full()
         .items_start()
         .gap_6()

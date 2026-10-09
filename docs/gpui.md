@@ -210,6 +210,14 @@ close to two thousand. `crates/concierge-linux/src/ui/assets.rs` instead
 serves the few extra icons the app uses and falls back to `Assets`; add an
 icon's SVG there when you use a new one.
 
+## Menus
+
+A `PopupMenu` item's `.checked(true)` draws the check centred on the whole
+item, 4 px from its content. On an element item with a second line, that
+puts the check between the two lines. `crates/concierge-linux/src/ui/access.rs`
+leaves `checked` unset and draws the check beside the item's name itself.
+`checked` only draws the icon; it sets nothing for accessibility.
+
 ## Checking the look
 
 `just ui-snapshots` renders the Main window, Quick panel and Computer use
