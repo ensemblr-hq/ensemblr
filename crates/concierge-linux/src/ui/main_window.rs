@@ -368,7 +368,7 @@ impl MainWindow {
                             .into_any_element(),
                     }),
             )
-            .child(connection_footer(
+            .children(connection_footer(
                 app.connection(),
                 !matches!(app.tray(), Tray::Shown),
                 cx,
@@ -764,28 +764,44 @@ fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     }
 }
 
-/// The line at the foot of the sidebar that says whether the daemon is
-/// there.
-fn connection_footer(connection: &Connection, show_quit: bool, cx: &App) -> impl IntoElement {
-    let (color, text) = match connection {
-        Connection::Ready => (cx.theme().success, "Connected to the daemon"),
-        Connection::Connecting => (cx.theme().muted_foreground, "Connecting…"),
-        Connection::Reconnecting => (cx.theme().warning, "Reconnecting…"),
-        Connection::Unreachable { .. } => (cx.theme().danger, "The daemon isn't running"),
-        Connection::Unanswered { .. } => (cx.theme().warning, "The daemon isn't answering"),
+/// The warning or error the foot of the sidebar shows while the daemon isn't
+/// there. Being connected needs no line, and connecting has its banner.
+fn connection_problem(connection: &Connection, cx: &App) -> Option<(Hsla, &'static str)> {
+    match connection {
+        Connection::Ready | Connection::Connecting => None,
+        Connection::Reconnecting => Some((cx.theme().warning, "Reconnecting…")),
+        Connection::Unreachable { .. } => Some((cx.theme().danger, "The daemon isn't running")),
+        Connection::Unanswered { .. } => Some((cx.theme().warning, "The daemon isn't answering")),
         Connection::Incompatible { .. } | Connection::Failed { .. } => {
-            (cx.theme().danger, "Can't talk to the daemon")
+            Some((cx.theme().danger, "Can't talk to the daemon"))
         }
-    };
-    h_flex()
+    }
+}
+
+/// The foot of the sidebar: a connection problem, if there is one, and the
+/// Quit button, if the app has no tray icon. Nothing when it has neither.
+fn connection_footer(
+    connection: &Connection,
+    show_quit: bool,
+    cx: &App,
+) -> Option<impl IntoElement> {
+    let problem = connection_problem(connection, cx);
+    if problem.is_none() && !show_quit {
+        return None;
+    }
+    let footer = h_flex()
         .h(px(34.))
         .flex_none()
+        .justify_end()
         .gap_2()
         .px_4()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        .child(div().size(px(6.)).rounded_full().bg(color))
-        .child(div().flex_1().min_w_0().truncate().child(text))
+        .when_some(problem, |footer, (color, text)| {
+            footer
+                .child(div().size(px(6.)).rounded_full().bg(color))
+                .child(div().flex_1().min_w_0().truncate().child(text))
+        })
         // Without a tray icon the window is the only way to end the app.
         .when(show_quit, |footer| {
             footer.child(
@@ -796,7 +812,8 @@ fn connection_footer(connection: &Connection, show_quit: bool, cx: &App) -> impl
                     .tooltip("Quit Concierge (Ctrl+Q)")
                     .on_click(|_, _, cx| cx.quit()),
             )
-        })
+        });
+    Some(footer)
 }
 
 fn notice_banner(
