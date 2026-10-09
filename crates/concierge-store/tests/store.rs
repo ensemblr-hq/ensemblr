@@ -17,7 +17,7 @@ use std::os::unix::ffi::OsStrExt;
 use common::{TestClock, folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, MachineId, Output,
-    OutputChange, Run, RunCause, RunId, TaskDefinition, Trigger, TriggerKind,
+    OutputChange, Project, Run, RunCause, RunId, TaskDefinition, Trigger, TriggerKind,
 };
 use concierge_store::{
     Author, AutomationEvent, Event, Hlc, ProjectEvent, SnippetPart, Store, StoreError,
@@ -819,4 +819,154 @@ fn tool_output_holding_the_snippet_markers_still_splits_cleanly() {
         .filter(|part| matches!(part, SnippetPart::Match(_)))
         .collect();
     assert_eq!(matches, [&SnippetPart::Match("budget".to_owned())]);
+}
+
+#[test]
+fn a_task_is_placed_by_its_start_its_users_messages_and_where_it_was_dragged() {
+    let (_directory, mut store, _) = store();
+    let created = store
+        .append(Event::Task(TaskEvent::Created(task(1))))
+        .unwrap();
+    let place = |store: &Store| {
+        store
+            .reader()
+            .unwrap()
+            .task(task_id(1))
+            .unwrap()
+            .unwrap()
+            .place
+    };
+    assert_eq!(
+        Event::Task(TaskEvent::Created(task(1))).place(created.at),
+        Some(place(&store))
+    );
+
+    let placed = Event::Task(TaskEvent::Placed {
+        task: task_id(1),
+        place: 3,
+    });
+    assert!(!placed.is_activity());
+    store.append(placed).unwrap();
+    assert_eq!(place(&store), 3);
+
+    // Claude's work doesn't move it; the user writing in it does.
+    store
+        .append(Event::Activity(TaskActivity::Message {
+            task: task_id(1),
+            author: Author::Claude,
+            text: "Done".to_owned(),
+            attachments: Vec::new(),
+        }))
+        .unwrap();
+    assert_eq!(place(&store), 3);
+    let written = store.append(message(1, "again")).unwrap();
+    assert_eq!(message(1, "again").place(written.at), Some(place(&store)));
+    assert!(place(&store) > 3);
+
+    let before = store.reader().unwrap().tasks().unwrap();
+    store.rebuild_projections().unwrap();
+    assert_eq!(store.reader().unwrap().tasks().unwrap(), before);
+}
+
+#[test]
+fn a_deleted_task_leaves_every_projection_but_the_log_and_stays_gone() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Task(TaskEvent::Created(task(2))),
+            message(1, "the invoice from Basel"),
+            message(2, "the invoice from Bern"),
+            Event::Activity(TaskActivity::OutputRecorded {
+                task: task_id(1),
+                output: Output::new("/home/me/out.md", OutputChange::Created).unwrap(),
+            }),
+        ])
+        .unwrap();
+    let deleted = Event::Task(TaskEvent::Deleted { task: task_id(1) });
+    assert!(!deleted.is_activity());
+    assert_eq!(deleted.task(), Some(task_id(1)));
+
+    store.append(deleted).unwrap();
+
+    let check = |store: &Store| {
+        let reader = store.reader().unwrap();
+        assert_eq!(reader.task(task_id(1)).unwrap(), None);
+        let listed: Vec<_> = reader
+            .tasks()
+            .unwrap()
+            .iter()
+            .map(|summary| summary.task.id())
+            .collect();
+        assert_eq!(listed, [task_id(2)]);
+        assert_eq!(reader.outputs(task_id(1)).unwrap(), Vec::new());
+        let hits: Vec<_> = reader
+            .search("invoice", 10)
+            .unwrap()
+            .iter()
+            .map(|hit| hit.task)
+            .collect();
+        assert_eq!(hits, [task_id(2)]);
+    };
+    check(&store);
+    store.rebuild_projections().unwrap();
+    check(&store);
+}
+
+#[test]
+fn projects_go_by_the_users_order_then_by_name_and_a_deleted_one_leaves_the_list() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([
+            Event::Project(ProjectEvent::Created(project(1, "Garden"))),
+            Event::Project(ProjectEvent::Created(project(2, "accounts"))),
+            Event::Project(ProjectEvent::Created(project(3, "Trip"))),
+            Event::Project(ProjectEvent::Created(project(4, "Budget"))),
+        ])
+        .unwrap();
+    let ranks = |store: &Store| store.reader().unwrap().project_ranks().unwrap();
+    assert_eq!(
+        ranks(&store),
+        [
+            (project_id(2), None),
+            (project_id(4), None),
+            (project_id(1), None),
+            (project_id(3), None)
+        ]
+    );
+
+    store
+        .append_all([
+            Event::Project(ProjectEvent::Placed {
+                project: project_id(3),
+                rank: 0,
+            }),
+            Event::Project(ProjectEvent::Placed {
+                project: project_id(1),
+                rank: -5,
+            }),
+            Event::Project(ProjectEvent::Deleted {
+                project: project_id(4),
+            }),
+        ])
+        .unwrap();
+
+    let check = |store: &Store| {
+        let reader = store.reader().unwrap();
+        assert_eq!(
+            ranks(store),
+            [
+                (project_id(1), Some(-5)),
+                (project_id(3), Some(0)),
+                (project_id(2), None)
+            ]
+        );
+        let listed: Vec<_> = reader.projects().unwrap().iter().map(Project::id).collect();
+        assert_eq!(listed, [project_id(1), project_id(3), project_id(2)]);
+        assert_eq!(reader.project(project_id(4)).unwrap(), None);
+        assert_eq!(reader.every_project().unwrap().len(), 4);
+    };
+    check(&store);
+    store.rebuild_projections().unwrap();
+    check(&store);
 }

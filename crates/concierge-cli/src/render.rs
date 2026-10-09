@@ -418,6 +418,7 @@ mod tests {
             status: TaskStatus::AwaitingApproval,
             created: 0,
             last_activity: 1_000,
+            place: 1_000,
         };
 
         let table = task_table(&[task], 1_000 + 3 * 60_000);

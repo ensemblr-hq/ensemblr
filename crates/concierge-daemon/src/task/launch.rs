@@ -144,9 +144,10 @@ fn reachable(
 /// that transcript and nothing else of theirs (ADR 0028).
 async fn other_projects(shared: &Shared, task: &Task) -> Result<Vec<PathBuf>, String> {
     let own = task.project();
+    // Deleted ones too: the Task may have left one before it went.
     let projects = shared
         .store
-        .read(Reader::projects)
+        .read(Reader::every_project)
         .await
         .map_err(|error| format!("Couldn't read the Projects: {error}"))?;
     Ok(projects

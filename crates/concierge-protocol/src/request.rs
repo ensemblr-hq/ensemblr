@@ -93,6 +93,29 @@ pub enum Request {
         /// Its new name.
         name: String,
     },
+    /// Puts a Project just above `before` in the list of Projects, or below
+    /// all of them when `before` is `None` or isn't a Project. Answered
+    /// with [`Response::Done`](crate::Response::Done); the next
+    /// [`Request::ListProjects`] lists them in the new order.
+    PlaceProject {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+        /// The Project it goes above.
+        #[serde(default, with = "wire::optional_id")]
+        before: Option<ProjectId>,
+    },
+    /// Deletes a Project. Every Task in it, archived ones too, leaves it
+    /// first, as [`Request::MoveTask`] to no Project would, and stays. Its
+    /// directory goes, and its Instructions with it. Refused with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// while an Automation runs in the Project. Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    DeleteProject {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+    },
     /// Attaches a Folder to a Project, so every Task in it gets the Folder.
     /// Answered with [`Response::Project`](crate::Response::Project).
     AttachProjectFolder {
@@ -296,6 +319,22 @@ pub enum Request {
         #[serde(with = "wire::id")]
         task: TaskId,
     },
+    /// Puts an unpinned Task just above `next_to` among the unpinned Tasks
+    /// of `next_to`'s list, or just below it with `below`. The list is the
+    /// Tasks of `next_to`'s Project, or those in none; a Task in another
+    /// list keeps its own Project, so a client moves it first. Answered
+    /// with [`Response::Done`](crate::Response::Done).
+    PlaceTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The unpinned Task it goes next to.
+        #[serde(with = "wire::id")]
+        next_to: TaskId,
+        /// Whether it goes below `next_to` rather than above.
+        #[serde(default)]
+        below: bool,
+    },
     /// Moves a Task into a Project, into another one, or out of its Project
     /// with `None`. Like an Access level change, its `claude` stops,
     /// winding down a turn in progress, and the next message starts it
@@ -319,6 +358,16 @@ pub enum Request {
     },
     /// Brings a Task back from the archive.
     Unarchive {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Deletes a Task, stopping its `claude` if it runs. It leaves the Task
+    /// list, search and every other answer, and its Scratch goes with it.
+    /// Its subscribers and the Task list's get
+    /// [`Update::TaskDeleted`](crate::Update::TaskDeleted). Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    DeleteTask {
         /// The Task.
         #[serde(with = "wire::id")]
         task: TaskId,

@@ -36,6 +36,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         status: TaskStatus::Idle,
         created: 0,
         last_activity,
+        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
     }
 }
 

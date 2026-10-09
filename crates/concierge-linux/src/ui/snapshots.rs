@@ -262,6 +262,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         status,
         created: 0,
         last_activity,
+        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
     }
 }
 

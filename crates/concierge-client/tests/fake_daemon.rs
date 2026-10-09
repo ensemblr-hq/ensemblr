@@ -99,6 +99,7 @@ fn task_info(title: &str) -> TaskInfo {
         title: Some(title.to_owned()),
         archived: false,
         pinned: None,
+        place: 0,
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,

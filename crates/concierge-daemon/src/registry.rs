@@ -124,6 +124,12 @@ impl Shared {
             .retain(|subscriber| subscriber.send(Update::TaskChanged { task: task.clone() }));
     }
 
+    /// Tells the Task list's subscribers that `task` was deleted.
+    pub(crate) fn publish_deleted(&self, task: TaskId) {
+        lock(&self.statuses).remove(&task);
+        lock(&self.list).retain(|subscriber| subscriber.send(Update::TaskDeleted { task }));
+    }
+
     /// Whether a Task can run at `level`: below Full access it needs a
     /// sandbox.
     pub(crate) fn require_sandbox(&self, level: AccessLevel) -> Result<(), Failure> {
@@ -174,8 +180,8 @@ pub(crate) struct Registry {
     /// Held while a Project changes, so a change is read and written as
     /// one step.
     pub(crate) projects: tokio::sync::Mutex<()>,
-    /// Held while a Task is pinned, from reading the other pinned Tasks'
-    /// ranks to recording the new ones.
+    /// Held while a Task is pinned or placed in its list, from reading the
+    /// other Tasks' ranks or places to recording the new ones.
     pub(crate) pins: tokio::sync::Mutex<()>,
     /// Held while an Automation changes, so a change is read and written
     /// as one step.
@@ -328,11 +334,18 @@ impl Registry {
             .first()
             .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Task wasn't saved."))?;
         let at = created.at.wall_millis();
+        // The first message, when the Task starts with one, places it.
+        let place = recorded
+            .iter()
+            .filter_map(|recorded| recorded.event.place(recorded.at))
+            .next_back()
+            .unwrap_or_default();
         let info = TaskInfo {
             id,
             title: None,
             archived: false,
             pinned: None,
+            place,
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
             access: task.access().level(),
@@ -348,6 +361,7 @@ impl Registry {
             title: None,
             archived: false,
             pinned: None,
+            place,
             created: at,
             last_activity: at,
             last_entry: record::entry(created).map(|entry| entry.id),
@@ -362,11 +376,16 @@ impl Registry {
         Ok((info, handle, recorded))
     }
 
-    /// The actor of `task`, started now if it hasn't been yet.
+    /// The actor of `task`, started now if it hasn't been yet. An actor
+    /// that ended, because its Task was deleted, is let go, and the store
+    /// says whether the Task is still there.
     pub(crate) async fn task(&self, task: TaskId) -> Result<TaskHandle, Failure> {
         let mut tasks = self.tasks.lock().await;
         if let Some(handle) = tasks.get(&task) {
-            return Ok(handle.clone());
+            if !handle.has_ended() {
+                return Ok(handle.clone());
+            }
+            tasks.remove(&task);
         }
         let initial = self
             .shared
@@ -378,6 +397,24 @@ impl Registry {
         let handle = task::spawn(Arc::clone(&self.shared), initial);
         tasks.insert(task, handle.clone());
         Ok(handle)
+    }
+
+    /// Deletes `task`. Its actor stops its `claude` and records the
+    /// deletion, then ends; its Scratch, and the files Claude made there,
+    /// go too.
+    pub(crate) async fn delete_task(&self, task: TaskId) -> Result<(), Failure> {
+        let handle = self.task(task).await?;
+        handle.delete().reply().await?;
+        self.tasks.lock().await.remove(&task);
+        let scratch = self.shared.layout.scratch(task);
+        match tokio::fs::remove_dir_all(&scratch).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(task = %task, scratch = %scratch.display(), %error, "couldn't remove a deleted Task's Scratch");
+            }
+        }
+        Ok(())
     }
 
     /// The files `task` created or changed, by path.
@@ -536,6 +573,7 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
         pinned: summary.pinned,
+        place: summary.place,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),
         task: summary.task,

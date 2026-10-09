@@ -218,6 +218,20 @@ puts the check between the two lines. `crates/concierge-linux/src/ui/access.rs`
 leaves `checked` unset and draws the check beside the item's name itself.
 `checked` only draws the icon; it sets nothing for accessibility.
 
+## Clicks and drags
+
+A click on a `Button` inside a row that has its own `on_click` runs both
+handlers: the button's first, then the row's. gpui-component's `Button`
+doesn't stop the click, and neither does a `dropdown_menu` trigger. A
+Project row in `crates/concierge-linux/src/ui/main_window/projects.rs` folds
+on click, so the box around its buttons takes the click with
+`on_click(|_, _, cx| cx.stop_propagation())`.
+
+Dragging a row and clicking it don't clash on one element: once the pointer
+passes the drag threshold the drag starts and the click is dropped. Several
+drop targets can nest, a row inside a section: the innermost one under the
+pointer takes the drop, because the first `on_drop` to run takes the drag.
+
 ## Text fields
 
 `TextareaState` handles Up, Down, Enter, Tab and Escape itself, through the

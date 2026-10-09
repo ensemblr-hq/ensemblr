@@ -1,5 +1,6 @@
 //! How the Main window is laid out between runs: whether the sidebar is
-//! hidden, and which Tasks have their Outputs panel hidden.
+//! hidden, which Tasks have their Outputs panel hidden, and which Projects
+//! are collapsed in the sidebar.
 //!
 //! The layout is the UI's own state, not the daemon's: it changes nothing a
 //! Task does, and the Mac app keeps its own the way SwiftUI scenes do. It
@@ -14,7 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use concierge_core::TaskId;
+use concierge_core::{ProjectId, TaskId};
 use serde_json::{Map, Value};
 
 /// The file, under the XDG state directory.
@@ -26,12 +27,17 @@ const SIDEBAR_HIDDEN: &str = "sidebar_hidden";
 /// The key that lists the Tasks whose Outputs panel is hidden.
 const OUTPUTS_HIDDEN: &str = "outputs_hidden";
 
+/// The key that lists the Projects collapsed in the sidebar.
+const PROJECTS_COLLAPSED: &str = "projects_collapsed";
+
 /// How the Main window is laid out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Layout {
     sidebar_hidden: bool,
     /// The Tasks whose Outputs panel the user hid.
     outputs_hidden: BTreeSet<TaskId>,
+    /// The Projects whose Tasks the user folded away in the sidebar.
+    projects_collapsed: BTreeSet<ProjectId>,
 }
 
 impl Layout {
@@ -45,13 +51,18 @@ impl Layout {
         self.outputs_hidden.contains(&task)
     }
 
+    /// `project` is collapsed in the sidebar.
+    pub(crate) fn project_collapsed(&self, project: ProjectId) -> bool {
+        self.projects_collapsed.contains(&project)
+    }
+
     /// This layout with the sidebar shown if it was hidden, and hidden if
     /// it was shown.
     #[must_use]
     pub(crate) fn toggle_sidebar(&self) -> Self {
         Self {
             sidebar_hidden: !self.sidebar_hidden,
-            outputs_hidden: self.outputs_hidden.clone(),
+            ..self.clone()
         }
     }
 
@@ -59,59 +70,72 @@ impl Layout {
     /// hidden if it was shown. Other Tasks keep theirs.
     #[must_use]
     pub(crate) fn toggle_outputs(&self, task: TaskId) -> Self {
-        let outputs_hidden = if self.outputs_hidden(task) {
-            self.outputs_hidden
-                .iter()
-                .copied()
-                .filter(|hidden| *hidden != task)
-                .collect()
-        } else {
-            self.outputs_hidden.iter().copied().chain([task]).collect()
-        };
         Self {
-            sidebar_hidden: self.sidebar_hidden,
-            outputs_hidden,
+            outputs_hidden: toggled(&self.outputs_hidden, task),
+            ..self.clone()
+        }
+    }
+
+    /// This layout with `project` expanded if it was collapsed, and
+    /// collapsed if it was expanded. Other Projects keep theirs.
+    #[must_use]
+    pub(crate) fn toggle_project(&self, project: ProjectId) -> Self {
+        Self {
+            projects_collapsed: toggled(&self.projects_collapsed, project),
+            ..self.clone()
         }
     }
 
     fn to_json(&self) -> String {
         let mut saved = Map::new();
         saved.insert(SIDEBAR_HIDDEN.to_owned(), Value::Bool(self.sidebar_hidden));
-        saved.insert(
-            OUTPUTS_HIDDEN.to_owned(),
-            self.outputs_hidden
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-        );
+        saved.insert(OUTPUTS_HIDDEN.to_owned(), ids(&self.outputs_hidden));
+        saved.insert(PROJECTS_COLLAPSED.to_owned(), ids(&self.projects_collapsed));
         Value::Object(saved).to_string()
     }
 
     /// The layout `text` holds. A key that is missing or holds something
-    /// else keeps its default, and a Task id that doesn't parse is left
-    /// out, so a file from another version still opens.
+    /// else keeps its default, and an id that doesn't parse is left out,
+    /// so a file from another version still opens.
     fn from_json(text: &str) -> Result<Self, serde_json::Error> {
         let saved: Value = serde_json::from_str(text)?;
         let sidebar_hidden = saved
             .get(SIDEBAR_HIDDEN)
             .and_then(Value::as_bool)
             .unwrap_or_default();
-        let outputs_hidden = saved
-            .get(OUTPUTS_HIDDEN)
-            .and_then(Value::as_array)
-            .map(|tasks| {
-                tasks
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter_map(|task| task.parse().ok())
-                    .collect()
-            })
-            .unwrap_or_default();
         Ok(Self {
             sidebar_hidden,
-            outputs_hidden,
+            outputs_hidden: parsed_ids(saved.get(OUTPUTS_HIDDEN)),
+            projects_collapsed: parsed_ids(saved.get(PROJECTS_COLLAPSED)),
         })
     }
+}
+
+/// `set` with `id` taken out if it was in, and put in if it wasn't.
+fn toggled<T: Ord + Copy>(set: &BTreeSet<T>, id: T) -> BTreeSet<T> {
+    if set.contains(&id) {
+        set.iter().copied().filter(|kept| *kept != id).collect()
+    } else {
+        set.iter().copied().chain([id]).collect()
+    }
+}
+
+/// `set` as a JSON array of ids.
+fn ids<T: ToString>(set: &BTreeSet<T>) -> Value {
+    set.iter().map(ToString::to_string).collect()
+}
+
+/// The ids a JSON array holds, leaving out whatever doesn't parse as one.
+fn parsed_ids<T: Ord + std::str::FromStr>(value: Option<&Value>) -> BTreeSet<T> {
+    value
+        .and_then(Value::as_array)
+        .map(|ids| {
+            ids.iter()
+                .filter_map(Value::as_str)
+                .filter_map(|id| id.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The file the layout is kept in.
@@ -186,12 +210,18 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use concierge_core::TaskId;
+    use concierge_core::{ProjectId, TaskId};
 
     use super::{Layout, LayoutFile};
 
     fn task(n: u8) -> TaskId {
         format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02x}")
+            .parse()
+            .unwrap()
+    }
+
+    fn project(n: u8) -> ProjectId {
+        format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02x}")
             .parse()
             .unwrap()
     }
@@ -222,6 +252,16 @@ mod tests {
     }
 
     #[test]
+    fn each_project_collapses_on_its_own_and_expands_again() {
+        let layout = Layout::default().toggle_project(project(1));
+        assert!(layout.project_collapsed(project(1)));
+        assert!(!layout.project_collapsed(project(2)));
+
+        let layout = layout.toggle_project(project(1));
+        assert_eq!(layout, Layout::default());
+    }
+
+    #[test]
     fn toggling_leaves_the_layout_it_started_from_alone() {
         let before = Layout::default();
         let _after = before.toggle_sidebar().toggle_outputs(task(1));
@@ -233,7 +273,8 @@ mod tests {
         let layout = Layout::default()
             .toggle_sidebar()
             .toggle_outputs(task(1))
-            .toggle_outputs(task(2));
+            .toggle_outputs(task(2))
+            .toggle_project(project(1));
         assert_eq!(Layout::from_json(&layout.to_json()).unwrap(), layout);
     }
 

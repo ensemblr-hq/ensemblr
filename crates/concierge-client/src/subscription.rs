@@ -139,6 +139,8 @@ impl TaskSubscription {
 pub enum TaskListEvent {
     /// A Task was created or changed.
     Changed(TaskInfo),
+    /// A Task was deleted.
+    Deleted(TaskId),
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`TaskListSubscription::next`] subscribes
     /// again.
@@ -188,8 +190,10 @@ impl TaskListSubscription {
     pub async fn next(&mut self) -> Result<TaskListEvent, ClientError> {
         if let Some(live) = &mut self.live {
             while let Some(update) = live.updates.recv().await {
-                if let Update::TaskChanged { task } = update {
-                    return Ok(TaskListEvent::Changed(task));
+                match update {
+                    Update::TaskChanged { task } => return Ok(TaskListEvent::Changed(task)),
+                    Update::TaskDeleted { task } => return Ok(TaskListEvent::Deleted(task)),
+                    _ => {}
                 }
             }
             self.live = None;

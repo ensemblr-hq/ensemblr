@@ -63,7 +63,7 @@ enum Command {
         enabled: bool,
         reply: Reply<()>,
     },
-    /// Titles, pins or moves the Task.
+    /// Titles, pins, places or moves the Task.
     File {
         change: Filing,
         reply: Reply<()>,
@@ -72,6 +72,11 @@ enum Command {
         reply: Reply<()>,
     },
     Unarchive {
+        reply: Reply<()>,
+    },
+    /// Stops the Task's `claude`, if it runs, records that the Task is
+    /// deleted and ends the actor.
+    Delete {
         reply: Reply<()>,
     },
     AttachFolder {
@@ -114,6 +119,8 @@ enum Filing {
     Rename(Name),
     /// Pins it at a rank among the pinned Tasks, or unpins it with `None`.
     Pin(Option<i64>),
+    /// Puts it at a place among the unpinned Tasks of its list (ADR 0030).
+    Place(i64),
     /// Moves it into a Project, or out of its Project with `None`.
     Move(Option<ProjectId>),
 }
@@ -197,6 +204,14 @@ impl TaskHandle {
         })
     }
 
+    /// Puts the Task at `place` among the unpinned Tasks of its list.
+    pub(crate) fn set_place(&self, place: i64) -> Pending<()> {
+        self.enqueue(|reply| Command::File {
+            change: Filing::Place(place),
+            reply,
+        })
+    }
+
     /// Moves the Task into `project`, or out of its Project with `None`.
     /// The Task's `claude` stops and starts again in its new place with the
     /// next message.
@@ -215,6 +230,18 @@ impl TaskHandle {
     /// Brings the Task back from the archive.
     pub(crate) fn unarchive(&self) -> Pending<()> {
         self.enqueue(|reply| Command::Unarchive { reply })
+    }
+
+    /// Deletes the Task, stopping its `claude`. The actor ends once the
+    /// deletion is recorded.
+    pub(crate) fn delete(&self) -> Pending<()> {
+        self.enqueue(|reply| Command::Delete { reply })
+    }
+
+    /// Whether the actor has ended: its Task was deleted, or the daemon is
+    /// stopping.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.commands.is_closed()
     }
 
     /// Attaches `folder` to the Task.

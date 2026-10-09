@@ -15,7 +15,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    Client, ClientError, FailureKind, PermissionAnswer, TaskStatus, TurnOutcome, Update,
+    AutomationSpec, Client, ClientError, FailureKind, PermissionAnswer, TaskStatus, TriggerSpec,
+    TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use support::{HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
@@ -408,4 +409,115 @@ async fn a_project_and_its_folders_survive_a_daemon_restart() {
 
     assert!(harness.project_directory(project.id).is_dir());
     assert_eq!(client.list_projects().await.unwrap(), [project]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn projects_keep_the_order_they_are_given() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let mut made = Vec::new();
+    for name in ["Gamma", "alpha", "Beta"] {
+        made.push(client.create_project(name, Vec::new()).await.unwrap().id);
+    }
+    let [gamma, alpha, beta] = made[..] else {
+        unreachable!("three Projects were made")
+    };
+    let order = async || {
+        client
+            .list_projects()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|project| project.id)
+            .collect::<Vec<_>>()
+    };
+    // Never placed: by name.
+    assert_eq!(order().await, [alpha, beta, gamma]);
+
+    client.place_project(gamma, Some(alpha)).await.unwrap();
+    assert_eq!(order().await, [gamma, alpha, beta]);
+    client.place_project(gamma, None).await.unwrap();
+    assert_eq!(order().await, [alpha, beta, gamma]);
+    client.place_project(beta, Some(alpha)).await.unwrap();
+    assert_eq!(order().await, [beta, alpha, gamma]);
+
+    // A new Project comes after the ones the user placed.
+    let delta = client.create_project("Delta", Vec::new()).await.unwrap().id;
+    assert_eq!(order().await, [beta, alpha, gamma, delta]);
+    client.place_project(delta, Some(beta)).await.unwrap();
+    assert_eq!(order().await, [delta, beta, alpha, gamma]);
+
+    let unknown = "0190f0e2-6c1e-7b1a-9f00-00000000beef".parse().unwrap();
+    let refused = client.place_project(unknown, None).await.unwrap_err();
+    assert!(refused_as(&refused, FailureKind::UnknownProject));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let kept = client.create_project("Garden", Vec::new()).await.unwrap();
+    let task = client
+        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+        .await
+        .unwrap()
+        .id;
+    let archived = client
+        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+        .await
+        .unwrap()
+        .id;
+    client.archive(archived).await.unwrap();
+    turn(&client, task, "first").await;
+    assert_eq!(
+        harness.working_directory(),
+        harness.project_directory(project.id)
+    );
+    let automation = client
+        .create_automation(AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the receipts".to_owned(),
+            project: Some(project.id),
+            folders: Vec::new(),
+            access: AccessLevel::FullAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger: TriggerSpec::TerminalCommand,
+        })
+        .await
+        .unwrap();
+
+    // An Automation that runs in it would lose its place.
+    let refused = client.delete_project(project.id).await.unwrap_err();
+    assert!(
+        refused_as(&refused, FailureKind::InvalidRequest),
+        "{refused}"
+    );
+    client.delete_automation(automation.id).await.unwrap();
+    client.delete_project(project.id).await.unwrap();
+
+    assert_eq!(client.list_projects().await.unwrap(), [kept]);
+    assert!(!harness.project_directory(project.id).exists());
+    for gone in [task, archived] {
+        let info = client
+            .list_tasks(true)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|info| info.id == gone)
+            .expect("the Task stays");
+        assert_eq!(info.project, None);
+    }
+    // The Task carries on outside any Project, in the same conversation.
+    turn(&client, task, "second").await;
+    assert_eq!(harness.working_directory(), harness.home());
+
+    let refused = client.delete_project(project.id).await.unwrap_err();
+    assert!(refused_as(&refused, FailureKind::UnknownProject));
+    let refused = client
+        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
+        .await
+        .unwrap_err();
+    assert!(refused_as(&refused, FailureKind::UnknownProject));
 }

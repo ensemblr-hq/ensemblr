@@ -180,6 +180,12 @@ impl<'a> Follow<'a> {
                     return Some(ExitCode::FAILURE);
                 }
             }
+            // Nothing more comes for a Task that's gone, whatever `until` is.
+            Update::TaskDeleted { .. } => {
+                self.end_line();
+                eprintln!("The Task was deleted.");
+                return Some(ExitCode::FAILURE);
+            }
             // Computer use reaches only an overlay host's subscription.
             Update::Status { .. }
             | Update::TaskChanged { .. }

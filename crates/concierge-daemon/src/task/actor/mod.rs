@@ -15,6 +15,7 @@ mod session;
 mod state;
 
 use std::future::pending;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,6 +45,8 @@ pub(crate) struct Initial {
     pub(crate) archived: bool,
     /// Where it sits among the pinned Tasks, if it's pinned.
     pub(crate) pinned: Option<i64>,
+    /// Where it sits among the unpinned Tasks of its list.
+    pub(crate) place: i64,
     pub(crate) created: u64,
     pub(crate) last_activity: u64,
     /// The newest entry in its history.
@@ -97,6 +100,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         titling: Titling::Settled,
         archived: initial.archived,
         pinned: initial.pinned,
+        place: initial.place,
         created: initial.created,
         last_activity: initial.last_activity,
         last_entry: initial.last_entry,
@@ -233,6 +237,7 @@ struct Actor {
     titling: Titling,
     archived: bool,
     pinned: Option<i64>,
+    place: i64,
     created: u64,
     last_activity: u64,
     last_entry: Option<EntryId>,
@@ -287,7 +292,11 @@ impl Actor {
                         let _gone = reply.send(());
                         return;
                     }
-                    Some(command) => self.handle(command).await,
+                    Some(command) => {
+                        if self.handle(command).await.is_break() {
+                            return;
+                        }
+                    }
                     None => break,
                 },
                 () = unused(self.unused_until) => self.release_unused().await,
@@ -310,7 +319,9 @@ impl Actor {
         self.stop_session().await;
     }
 
-    async fn handle(&mut self, command: Command) {
+    /// Carries out `command`. Breaks when the actor ends: its Task was
+    /// deleted.
+    async fn handle(&mut self, command: Command) -> ControlFlow<()> {
         // A client that hung up before its answer doesn't need it.
         match command {
             Command::Send {
@@ -373,11 +384,20 @@ impl Actor {
                 connection,
                 subscription,
             } => self.unsubscribe(connection, subscription),
+            Command::Delete { reply } => {
+                let deleted = self.delete().await;
+                let gone = deleted.is_ok();
+                let _gone = reply.send(deleted);
+                if gone {
+                    return ControlFlow::Break(());
+                }
+            }
             // `run` handles it before it gets here.
             Command::Stop { reply } => {
                 let _gone = reply.send(());
             }
         }
+        ControlFlow::Continue(())
     }
 }
 

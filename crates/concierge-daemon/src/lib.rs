@@ -80,6 +80,7 @@ mod grants;
 mod layout;
 mod notify;
 mod options;
+mod order;
 mod peer;
 mod pins;
 mod projects;

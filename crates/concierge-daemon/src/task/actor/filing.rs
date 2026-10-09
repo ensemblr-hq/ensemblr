@@ -1,5 +1,5 @@
-//! How the Task is filed: its title, its place among the pinned Tasks and
-//! the Project it is in (ADR 0028).
+//! How the Task is filed: its title, its place among the pinned Tasks or
+//! in its list, and the Project it is in (ADR 0028, 0030).
 //!
 //! The first message gives the Task a title from its first line at once,
 //! and asks Claude Code for a better one, made the way Claude Code titles
@@ -62,6 +62,7 @@ impl Actor {
         match change {
             Filing::Rename(title) => self.rename(title).await,
             Filing::Pin(rank) => self.set_pinned(rank).await,
+            Filing::Place(place) => self.set_place(place).await,
             Filing::Move(project) => self.move_to(project).await,
         }
     }
@@ -150,6 +151,17 @@ impl Actor {
         self.pinned = rank;
         self.changed();
         Ok(())
+    }
+
+    /// Puts the Task at `place` among the unpinned Tasks of its list.
+    async fn set_place(&mut self, place: i64) -> Result<(), Failure> {
+        if self.place == place {
+            return Ok(());
+        }
+        let task = self.task.id();
+        // Recording it sets the place and tells the Task list.
+        self.record(vec![TaskEvent::Placed { task, place }.into()])
+            .await
     }
 
     /// Moves the Task into `project`, or out of its Project with `None`.

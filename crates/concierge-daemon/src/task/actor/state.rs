@@ -28,6 +28,9 @@ impl Actor {
             if recorded.event.is_activity() {
                 self.last_activity = recorded.at.wall_millis();
             }
+            if let Some(place) = recorded.event.place(recorded.at) {
+                self.place = place;
+            }
             if let Event::Task(TaskEvent::Renamed { title, .. }) = &recorded.event {
                 self.title = Some(title.to_string());
                 renamed = true;
@@ -215,6 +218,7 @@ impl Actor {
             title: self.title.clone(),
             archived: self.archived,
             pinned: self.pinned,
+            place: self.place,
             project: self.task.project(),
             folders: record::folder_paths(self.task.own_folders()),
             access: self.task.access().level(),

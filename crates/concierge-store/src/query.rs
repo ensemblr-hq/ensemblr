@@ -35,6 +35,10 @@ pub struct TaskSummary {
     /// Where it sits among the pinned Tasks, the lowest rank first, or
     /// `None` when it isn't pinned.
     pub pinned: Option<i64>,
+    /// Where it sits among the unpinned Tasks of its list, the highest
+    /// first: when it started or when the user last wrote in it, or where
+    /// the user dragged it since, whichever came last.
+    pub place: i64,
 }
 
 /// A Run as the Automation's history lists it.
@@ -121,10 +125,37 @@ fn record<T: for<'de> serde::Deserialize<'de>>(row: &Row<'_>) -> Result<T, Store
     Ok(from_json(&row.get::<_, String>(0)?)?)
 }
 
+/// The order the sidebar lists Projects in: the ones the user placed by
+/// rank, then the rest by name.
+const PROJECT_ORDER: &str = "rank IS NULL, rank, name COLLATE NOCASE, id";
+
 pub(crate) fn projects(connection: &Connection) -> Result<Vec<Project>, StoreError> {
     collect(
         connection,
-        "SELECT record FROM projects ORDER BY name COLLATE NOCASE, id",
+        &format!("SELECT record FROM projects WHERE deleted = 0 ORDER BY {PROJECT_ORDER}"),
+        [],
+        |row| Ok(record::<StoredProject>(row)?.to_project()?),
+    )
+}
+
+pub(crate) fn project_ranks(
+    connection: &Connection,
+) -> Result<Vec<(ProjectId, Option<i64>)>, StoreError> {
+    collect(
+        connection,
+        &format!("SELECT id, rank FROM projects WHERE deleted = 0 ORDER BY {PROJECT_ORDER}"),
+        [],
+        |row| {
+            let id = Uuid::from_bytes(row.get(0)?);
+            Ok((ProjectId::from_uuid(id), row.get(1)?))
+        },
+    )
+}
+
+pub(crate) fn every_project(connection: &Connection) -> Result<Vec<Project>, StoreError> {
+    collect(
+        connection,
+        "SELECT record FROM projects ORDER BY id",
         [],
         |row| Ok(record::<StoredProject>(row)?.to_project()?),
     )
@@ -134,7 +165,8 @@ pub(crate) fn project(
     connection: &Connection,
     project: ProjectId,
 ) -> Result<Option<Project>, StoreError> {
-    let mut statement = connection.prepare_cached("SELECT record FROM projects WHERE id = ?1")?;
+    let mut statement =
+        connection.prepare_cached("SELECT record FROM projects WHERE id = ?1 AND deleted = 0")?;
     let mut rows = statement.query(params![key(project.uuid())])?;
     rows.next()?
         .map(|row| Ok(record::<StoredProject>(row)?.to_project()?))
@@ -144,7 +176,7 @@ pub(crate) fn project(
 pub(crate) fn tasks(connection: &Connection) -> Result<Vec<TaskSummary>, StoreError> {
     collect(
         connection,
-        "SELECT record, title, archived, created, last_activity, pinned FROM tasks
+        "SELECT record, title, archived, created, last_activity, pinned, place FROM tasks
          ORDER BY last_activity DESC, id",
         [],
         task_summary,
@@ -156,7 +188,8 @@ pub(crate) fn task(
     task: TaskId,
 ) -> Result<Option<TaskSummary>, StoreError> {
     let mut statement = connection.prepare_cached(
-        "SELECT record, title, archived, created, last_activity, pinned FROM tasks WHERE id = ?1",
+        "SELECT record, title, archived, created, last_activity, pinned, place FROM tasks
+         WHERE id = ?1",
     )?;
     let mut rows = statement.query(params![key(task.uuid())])?;
     rows.next()?.map(task_summary).transpose()
@@ -179,6 +212,7 @@ fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
         created: hlc(row.get(3)?)?,
         last_activity: hlc(row.get(4)?)?,
         pinned: row.get(5)?,
+        place: row.get(6)?,
     })
 }
 

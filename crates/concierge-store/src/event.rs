@@ -74,6 +74,20 @@ pub enum ProjectEvent {
         /// The Folder.
         folder: Folder,
     },
+    /// The user put the Project somewhere else in the list.
+    Placed {
+        /// The Project.
+        project: ProjectId,
+        /// Where it sits among the Projects the user placed: the lowest
+        /// rank first, and every one of them above the Projects never
+        /// placed.
+        rank: i64,
+    },
+    /// The user deleted the Project. Its Tasks left it first.
+    Deleted {
+        /// The Project.
+        project: ProjectId,
+    },
 }
 
 /// A change to a Task's settings.
@@ -101,6 +115,17 @@ pub enum TaskEvent {
     Unpinned {
         /// The Task.
         task: TaskId,
+    },
+    /// The user dragged the Task to another place among the unpinned
+    /// Tasks of its list.
+    Placed {
+        /// The Task.
+        task: TaskId,
+        /// Its place from now on: the highest first. A Task's place is
+        /// otherwise when it started or when the user last wrote in it,
+        /// as an [`Hlc`] reading, and a drag gives it one between its new
+        /// neighbours'.
+        place: i64,
     },
     /// The Task moved into a Project, into another one, or out of its
     /// Project. It runs in its new place from its next `claude` on.
@@ -152,6 +177,13 @@ pub enum TaskEvent {
     },
     /// The user brought the archived Task back.
     Unarchived {
+        /// The Task.
+        task: TaskId,
+    },
+    /// The user deleted the Task. It leaves every projection, its
+    /// Outputs and the search index; its events stay in the log, which
+    /// never changes (ADR 0011, 0030).
+    Deleted {
         /// The Task.
         task: TaskId,
     },
@@ -261,9 +293,9 @@ impl Event {
 
     /// Whether the event is activity in its Task, which moves the Task's
     /// last activity to when it happened: work done in it, and changes to
-    /// how it works. Titling, pinning, moving and archiving a Task only
-    /// file it, so the most recently active Task stays the one last worked
-    /// in.
+    /// how it works. Titling, pinning, placing, moving, archiving and
+    /// deleting a Task only file it, so the most recently active Task stays
+    /// the one last worked in.
     #[must_use]
     pub const fn is_activity(&self) -> bool {
         match self {
@@ -273,11 +305,29 @@ impl Event {
                 TaskEvent::Renamed { .. }
                     | TaskEvent::Pinned { .. }
                     | TaskEvent::Unpinned { .. }
+                    | TaskEvent::Placed { .. }
                     | TaskEvent::Moved { .. }
                     | TaskEvent::Archived { .. }
                     | TaskEvent::Unarchived { .. }
+                    | TaskEvent::Deleted { .. }
             ),
             Self::Project(_) | Self::Automation(_) => false,
+        }
+    }
+
+    /// The place in its list the event, recorded `at`, gives its Task:
+    /// when the Task started or the user wrote in it, or where the user
+    /// dragged it. `None` for an event that leaves the place alone.
+    #[must_use]
+    pub fn place(&self, at: Hlc) -> Option<i64> {
+        match self {
+            Self::Task(TaskEvent::Created(_))
+            | Self::Activity(TaskActivity::Message {
+                author: Author::User,
+                ..
+            }) => Some(at.to_sql()),
+            Self::Task(TaskEvent::Placed { place, .. }) => Some(*place),
+            _ => None,
         }
     }
 }
@@ -291,6 +341,7 @@ impl TaskEvent {
             Self::Renamed { task, .. }
             | Self::Pinned { task, .. }
             | Self::Unpinned { task }
+            | Self::Placed { task, .. }
             | Self::Moved { task, .. }
             | Self::FolderAttached { task, .. }
             | Self::FolderDetached { task, .. }
@@ -298,7 +349,8 @@ impl TaskEvent {
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
             | Self::Archived { task }
-            | Self::Unarchived { task } => *task,
+            | Self::Unarchived { task }
+            | Self::Deleted { task } => *task,
         }
     }
 }

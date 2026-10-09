@@ -173,6 +173,7 @@ mod tests {
                 status: TaskStatus::Working,
                 created: 0,
                 last_activity: 0,
+                place: 0,
             },
             partial: partial.map(str::to_owned),
             prompts,

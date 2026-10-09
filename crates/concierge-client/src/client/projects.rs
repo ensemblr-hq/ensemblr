@@ -93,6 +93,31 @@ impl Client {
         .await
     }
 
+    /// Puts `project` just above `before` in the list of Projects, or below
+    /// all of them with `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn place_project(
+        &self,
+        project: ProjectId,
+        before: Option<ProjectId>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::PlaceProject { project, before }).await
+    }
+
+    /// Deletes `project`. Its Tasks leave it and stay; its directory and
+    /// Instructions go.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because an Automation runs in the Project.
+    pub async fn delete_project(&self, project: ProjectId) -> Result<(), ClientError> {
+        self.done(Request::DeleteProject { project }).await
+    }
+
     /// Attaches the Folder at `path` to `project`, for every Task in it.
     ///
     /// # Errors

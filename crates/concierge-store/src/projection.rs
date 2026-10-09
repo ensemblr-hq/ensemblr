@@ -12,9 +12,9 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::codec::{
-    StoredActivity, StoredAutomation, StoredAutomationEvent, StoredEvent, StoredOutputChange,
-    StoredProject, StoredProjectEvent, StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent,
-    attach, detach, from_json, to_json,
+    StoredActivity, StoredAuthor, StoredAutomation, StoredAutomationEvent, StoredEvent,
+    StoredOutputChange, StoredProject, StoredProjectEvent, StoredRun, StoredRunOutcome, StoredTask,
+    StoredTaskEvent, attach, detach, from_json, to_json,
 };
 use crate::error::StoreError;
 use crate::hlc::Hlc;
@@ -24,7 +24,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 5;
+const FOLD_VERSION: i64 = 6;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -124,6 +124,20 @@ fn apply_project(
                 ..stored
             })
         }
+        StoredProjectEvent::Placed { project, rank } => {
+            transaction.execute(
+                "UPDATE projects SET rank = ?2 WHERE id = ?1",
+                params![key(*project), rank],
+            )?;
+            Ok(())
+        }
+        StoredProjectEvent::Deleted { project } => {
+            transaction.execute(
+                "UPDATE projects SET deleted = 1 WHERE id = ?1",
+                params![key(*project)],
+            )?;
+            Ok(())
+        }
         StoredProjectEvent::Unknown => Ok(()),
     }
 }
@@ -138,6 +152,7 @@ fn apply_task(
         StoredTaskEvent::Renamed { task, title } => rename_task(transaction, *task, title),
         StoredTaskEvent::Pinned { task, rank } => set_pinned(transaction, *task, Some(*rank)),
         StoredTaskEvent::Unpinned { task } => set_pinned(transaction, *task, None),
+        StoredTaskEvent::Placed { task, place } => set_place(transaction, *task, *place),
         StoredTaskEvent::Moved { task, project } => {
             rewrite_task(transaction, *task, |stored| StoredTask {
                 project: *project,
@@ -177,6 +192,7 @@ fn apply_task(
         }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
+        StoredTaskEvent::Deleted { task } => delete_task(transaction, *task),
         StoredTaskEvent::Unknown => Ok(()),
     }
 }
@@ -188,7 +204,15 @@ fn apply_activity(
     activity: &StoredActivity,
 ) -> Result<(), StoreError> {
     let (task, searchable) = match activity {
-        StoredActivity::Message { task, text, .. } => (task, Some(text)),
+        StoredActivity::Message {
+            task, author, text, ..
+        } => {
+            // The user writing in a Task brings it to the top of its list.
+            if *author == StoredAuthor::User {
+                set_place(transaction, *task, at.to_sql())?;
+            }
+            (task, Some(text))
+        }
         StoredActivity::ToolFinished { task, output, .. } => (task, Some(output)),
         StoredActivity::ToolCalled { task, .. } | StoredActivity::Notice { task, .. } => {
             (task, None)
@@ -249,6 +273,29 @@ fn set_pinned(
     Ok(())
 }
 
+/// Puts `task` at `place` in its list, the highest first. Placing isn't
+/// activity: see [`Event::is_activity`](crate::Event::is_activity).
+fn set_place(transaction: &Transaction<'_>, task: Uuid, place: i64) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE tasks SET place = ?2 WHERE id = ?1",
+        params![key(task), place],
+    )?;
+    Ok(())
+}
+
+/// Forgets `task` everywhere but the log: its row, its Outputs and what
+/// search finds of it (ADR 0030).
+fn delete_task(transaction: &Transaction<'_>, task: Uuid) -> Result<(), StoreError> {
+    let task = key(task);
+    transaction.execute(
+        "DELETE FROM search WHERE rowid IN (SELECT position FROM events WHERE task = ?1)",
+        params![task],
+    )?;
+    transaction.execute("DELETE FROM outputs WHERE task = ?1", params![task])?;
+    transaction.execute("DELETE FROM tasks WHERE id = ?1", params![task])?;
+    Ok(())
+}
+
 fn create_project(
     transaction: &Transaction<'_>,
     project: &StoredProject,
@@ -266,8 +313,9 @@ fn create_task(
     at: Hlc,
 ) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT OR REPLACE INTO tasks (id, title, archived, created, last_activity, record, pinned)
-         VALUES (?1, NULL, 0, ?2, ?2, ?3, NULL)",
+        "INSERT OR REPLACE INTO tasks
+         (id, title, archived, created, last_activity, record, pinned, place)
+         VALUES (?1, NULL, 0, ?2, ?2, ?3, NULL, ?2)",
         params![key(task.id), at.to_sql(), json(task)?],
     )?;
     Ok(())
