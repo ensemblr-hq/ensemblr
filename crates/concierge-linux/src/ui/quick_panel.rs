@@ -21,6 +21,8 @@ use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::ui::overlay::{self, Fallback, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
+use crate::ui::task_view::CHAT_TEXT_SIZE;
+use crate::ui::window_frame;
 
 /// The panel's width.
 pub(crate) const WIDTH: f32 = 680.;
@@ -160,7 +162,11 @@ impl QuickPanel {
                     .child(question.to_owned())
             }))
             .when(!answer.text.is_empty(), |column| {
-                column.child(TextView::markdown("quick-answer-text", answer.text.clone()))
+                column.child(
+                    div()
+                        .text_size(px(CHAT_TEXT_SIZE))
+                        .child(TextView::markdown("quick-answer-text", answer.text.clone())),
+                )
             })
             .when(thinking || answer.streaming, |column| {
                 column.child(
@@ -220,9 +226,9 @@ impl Render for QuickPanel {
             .size_full()
             .p_3()
             .gap_2()
-            .rounded_xl()
+            .rounded(window_frame::RADIUS)
             .border_1()
-            .border_color(cx.theme().border)
+            .border_color(cx.theme().window_border)
             .bg(cx.theme().background.opacity(BACKGROUND_OPACITY))
             .text_color(cx.theme().foreground)
             .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {

@@ -30,6 +30,7 @@ use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::parts::{brand, file_name, muted, now_ms};
+use crate::ui::task_view::HEADER_HEIGHT;
 
 /// How wide the form gets, so lines stay readable.
 const FORM_WIDTH: f32 = 760.;
@@ -167,17 +168,18 @@ impl AutomationView {
         let (save, run) = (self.model.clone(), self.model.clone());
         h_flex()
             .id("automation-header")
-            .h(px(52.))
+            .h(px(HEADER_HEIGHT))
             .flex_none()
-            .gap_3()
-            .px_5()
+            .gap_2()
+            .pl_4()
+            .pr_2()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_3()
+                    .gap_2()
                     .child(
                         div()
                             .min_w_0()
@@ -500,8 +502,9 @@ impl Render for AutomationView {
         let form = v_flex()
             .w_full()
             .max_w(px(FORM_WIDTH))
-            .gap_5()
-            .p_6()
+            .gap_4()
+            .px_5()
+            .py_5()
             .children(self.message(cx))
             .children(self.problem(cx))
             .child(field(

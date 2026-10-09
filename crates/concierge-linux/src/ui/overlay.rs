@@ -19,6 +19,7 @@ use gpui::{
 };
 
 use crate::app::APP_ID;
+use crate::ui::window_frame;
 
 /// The name GPUI gives the Wayland backend.
 const WAYLAND: &str = "Wayland";
@@ -78,8 +79,13 @@ pub(crate) fn open<V: Render + 'static>(
     cx: &mut App,
     build: impl Fn(&mut Window, &mut App) -> Entity<V>,
 ) -> gpui::Result<(AnyWindowHandle, Entity<V>, Surface)> {
+    // Every overlay is a card that paints its own rounded background.
+    let build = |window: &mut Window, cx: &mut App| {
+        window_frame::bare(window, cx);
+        build(window, cx)
+    };
     if cx.compositor_name() == WAYLAND {
-        match gpui::open_window(layer_shell_options(overlay), cx, &build) {
+        match gpui::open_window(layer_shell_options(overlay), cx, build) {
             Ok((window, view)) => return Ok((window, view, Surface::LayerShell)),
             Err(error) if error.is::<LayerShellNotSupportedError>() => {
                 tracing::debug!("no layer shell here; the overlay is a normal window");
@@ -89,7 +95,7 @@ pub(crate) fn open<V: Render + 'static>(
     }
     let display = cx.primary_display().map(|display| display.bounds());
     let options = window_options(overlay, display);
-    gpui::open_window(options, cx, &build).map(|(window, view)| (window, view, Surface::Window))
+    gpui::open_window(options, cx, build).map(|(window, view)| (window, view, Surface::Window))
 }
 
 fn layer_shell_options(overlay: &Overlay) -> WindowOptions {

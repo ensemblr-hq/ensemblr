@@ -1,0 +1,207 @@
+# GPUI notes
+
+Quirks of GPUI and gpui-component met while building the Linux UI, and how
+the code works around them. Versions: `gpui-kit` and `gpui-component` 0.7.1
+on the `gpui-pre` 0.3.8 snapshot (ADR 0015), on KWin 6.7.5 under Wayland.
+Recheck an entry when either is bumped; most of them are details of one
+release.
+
+## Windows and the root
+
+`gpui::open_window` (gpui-kit's, not GPUI's own `App::open_window`) wraps the
+view in `gpui::base::Root`. Every Root plugin registered at that point
+joins in. gpui-component registers one in `gpui_component::init`, and it:
+
+- sets the window's rem size to `Theme::font_size`,
+- sets the root surface's font, text colour and an opaque
+  `tokens.background`,
+- wraps the surface in `window_border()` when the window draws its own
+  decorations.
+
+`window_border` is square: its radius is a constant 0 and its border colour
+is fixed. On Linux it adds a 20 px padding for its shadow. With an opaque
+window background that padding shows as a black band around the window.
+
+Plugins run in the order they were registered, and the registry is never
+reset. `crates/concierge-linux/src/ui/window_frame.rs` uses that to replace
+the border: a plugin registered before `gpui_component::init` takes the
+surface of a window that asked for it, and one registered after it drops
+`window_border`'s wrapper and draws its own frame. A plugin can't be
+unregistered, and gpui-component's plugin type is private.
+
+Inside `RootPlugin::render` and its hooks you can't read the `Root` entity:
+it is being updated. Decide per window from state you set beforehand. The
+frame keys a global on the window id, set while the view is built.
+
+## Rounded corners
+
+Content masks are rectangles. `rounded_*` plus `overflow_hidden` rounds the
+element's own background and border, but its children still paint into the
+corners. Anything that touches a rounded corner must be transparent or
+round its own corners. The Main window keeps the title bar and sidebar
+transparent and insets the content panel, so only the frame paints at the
+window's corners. Zed rounds its windows the same way.
+
+## Shadows
+
+A drop shadow (`BoxShadow { inset: false }`) reaches 3 × `blur_radius` past
+its rectangle: the shader treats the blur as a standard deviation. GPUI
+doesn't paint past the window surface, so a shadow that reaches further
+than the client inset ends in a hard line. Keep
+`3 × blur + offset + spread` inside the inset.
+
+A drop shadow also fills the area under its element. Behind an opaque
+background you never see that. Behind a translucent one it darkens
+everything.
+
+Inset shadows paint after the background, and with `blur_radius: 0` they
+draw a crisp ring with antialiased, concentric corners. The frame uses one
+as a 1 px rim inside its edge.
+
+## Borders
+
+`border_1`, `border_t_1` and the like only come in whole logical pixels,
+and `Styled` has no method for any other width. At a fractional scale a
+1 px border lands across two device pixels and looks soft and heavy. For a
+hairline, set `style().border_widths` to `px(1. / window.scale_factor())`.
+
+## Wayland and KWin
+
+With `WindowDecorations::Client` the surface has an alpha channel whatever
+`window_background` says, so transparent pixels show the desktop.
+
+`window.set_client_inset(px)` sets the xdg window geometry: the compositor
+treats the inset as shadow, not window. gpui-component's dialogs and sheets
+read it back with `window.client_inset()`. Keep calling it while the window
+is tiled: clearing it makes the first resize after a restore count the
+shadow twice.
+
+`WindowBackgroundAppearance::Blurred` only speaks KDE's
+`org_kde_kwin_blur`, and KWin 6.7 no longer offers it, so it does nothing
+there. KWin offers `ext_background_effect_manager_v1` instead.
+`crates/concierge-linux/src/ui/background_blur.rs` binds it on GPUI's own
+`wl_display` through `wayland-backend`'s guest mode and attaches the effect
+to GPUI's `wl_surface`. Things that matter:
+
+- GPUI's inherent `Window::window_handle()` returns its own
+  `AnyWindowHandle` and hides the `raw_window_handle` trait method. Call
+  `HasWindowHandle::window_handle(window)` for the raw surface.
+- The protocol says the blur region is in surface coordinates. KWin reads
+  it from the window geometry's corner, so with a client inset the region
+  starts at the frame, not at the surface's origin.
+- A region is whole logical pixels. At a fractional scale its edge can't
+  follow a rounded corner smoothly: rows that reach past the curve blur a
+  staircase of desktop outside the window, and rows inside it leave a
+  staircase of sharp desktop inside. Keep the rows inside the curve and
+  cover the edge with something nearly opaque.
+- Setting a blur region on a destroyed surface is a protocol error, which
+  ends GPUI's connection too. Only touch the effect while the window draws.
+
+`WAYLAND_DEBUG=1` traces every request. Run the binary inside
+`nix develop`: GPUI loads libwayland with `dlopen`, and outside the shell it
+panics with "The wayland library could not be loaded".
+
+## Title bar
+
+gpui-component's `TitleBar` draws square, full-height window controls you
+can't restyle, and blends `title_bar` with `background` in a gradient even
+when `title_bar` is transparent; override that with `.bg(...)`. The Main
+window draws its own title bar
+(`crates/concierge-linux/src/ui/main_window/title_bar.rs`), which has to:
+
+- start a move on the first mouse move after a press, not on the press, or
+  a double click never arrives,
+- maximize on `ClickEvent::click_count() == 2`,
+- open the desktop's menu with `window.show_window_menu` on a right press,
+- stop a control's press from reaching the bar (`prevent_default` and
+  `stop_propagation` on mouse down),
+- offer only what `window.window_controls()` says the desktop supports, and
+  no controls at all under server-side decorations.
+
+## Text selection
+
+gpui-component selects text across the whole window, the way a web page
+does. A left press that no control claims starts a selection, and moving
+the pointer carries it to the nearest selectable text, even text far from
+the press. Buttons and inputs claim their presses with
+`GlobalState::suppress_text_selection` in their mouse-down handler; a plain
+`div` with `on_click` doesn't. Without a claim, a click on a sidebar row that
+moves a pixel selects part of the Task's history.
+
+A window move or resize makes it worse: the compositor keeps the release,
+so a selection the press started never ends and follows the pointer until
+the next click.
+
+`no_text_selection` in `crates/concierge-linux/src/ui/parts.rs` claims every
+press on an element and its children. The title bar, the sidebar, the
+notices, the Task's header and footer, the Outputs panel and the frame's
+resize bands use it, so only the history starts a selection.
+
+The claim has to run before the selection's own listener, which sits on the
+`Root` under the view. Listeners fire children first, so a claim works on
+anything inside the view or painted over it, and does nothing on a
+`RootPlugin::decorate` wrapper such as the frame's outer `div`.
+
+## Theme
+
+`ThemeConfig` JSON keys don't always match the field names: `link`,
+`link.hover`, `link.active`, `drag.border`, `progress.bar.background`,
+`slider.background` and `description_list.label.*`. Unknown keys are
+ignored without a warning, so check new keys against the `rename`
+attributes in gpui-component's `theme/schema.rs`. Colours a config leaves
+out fall back to gpui-component's defaults for its mode.
+
+To use your own themes, set `Theme::light_theme` and `Theme::dark_theme`,
+then call `Theme::change(mode)`. `Theme::update` alone doesn't reload when
+the mode is unchanged. `Theme::sync_system_appearance` goes through
+`change`, so it picks them up.
+
+A config without `highlight` keeps whatever syntax theme the last config
+had, so switching modes can leave light syntax colours in dark mode. Copy
+the registry default's `highlight` into each config.
+
+## Type and sizes
+
+`text_sm`, `text_xs`, `size_4`, `rounded_xl` and the rest are rems, and the
+rem is `Theme::font_size`. At 15 px, `text_sm` is 13.1 px and `text_xs` is
+11.25 px. Changing the base size moves every one of them.
+
+GPUI's default line height is the golden ratio, 1.618, which makes body
+text look stretched. Set `style.text.line_height` on the root.
+
+A button's icon follows the button's size: `.large()` gives 1.5 rem icons
+next to 1 rem labels. Small and medium buttons both use `text_sm`; small
+buttons and inputs are 1.5 rem tall, medium ones 2 rem.
+
+A `Button` draws a border only for the default and outline variants. A
+custom variant (`ButtonCustomVariant`) draws none, and mixes its normal
+colour towards black, so it comes out darker than the colour you gave it.
+Styles set on the button itself (`.bg`, `.border_1`, `.border_color`) apply
+over the variant's normal state, while hover and press still take the
+variant's colours.
+
+`TextView` takes its font size from the surrounding text style. Set
+`text_size` on a wrapper to size markdown.
+
+Fonts load with `cx.text_system().add_fonts(...)` and are named by their
+typographic family. Static TTFs are what is known to work. An element's
+`font_family("monospace")` goes through fontconfig; use
+`cx.theme().mono_font_family` to get the bundled mono.
+
+## Icons
+
+`gpui::assets::IconName` names the whole Lucide catalog, but
+`gpui::assets::Assets` only embeds the icons gpui-component's own
+`IconName` uses. An `Icon` built from any other name finds no file and draws
+nothing, without an error. `gpui::assets::AllAssets` embeds all of them,
+close to two thousand. `crates/concierge-linux/src/ui/assets.rs` instead
+serves the few extra icons the app uses and falls back to `Assets`; add an
+icon's SVG there when you use a new one.
+
+## Checking the look
+
+`just ui-snapshots` renders the Main window, Quick panel and Computer use
+windows offscreen at 2× in both modes to `target/ui-snapshots/`. It takes
+about 15 seconds and needs no running daemon. Headless windows report
+server-side decorations, so snapshots show neither the rounded frame nor
+the window controls, and no blur.

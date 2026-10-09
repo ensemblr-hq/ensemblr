@@ -50,6 +50,14 @@ gpui = { package = "gpui-kit", version = "=0.7.1" }
 gpui-component = "=0.7.1"
 # The tray icon, over StatusNotifierItem.
 ksni = "0.3.6"
+# Blur behind the Linux UI's translucent windows, over ext-background-effect-v1,
+# which GPUI doesn't speak yet. A second handle on GPUI's own Wayland display:
+# `client_system` and `dlopen` as GPUI has them, so libwayland stays a runtime
+# dependency. GPUI already pulls in all of these.
+raw-window-handle = "0.6.2"
+wayland-backend = { version = "0.3.17", features = ["client_system", "dlopen"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 # The global hotkey, over the XDG GlobalShortcuts portal. `async-io`, not
 # `tokio`: GPUI's own copy turns on `async-io`, ashpd refuses both at once, and
 # zbus runs on tokio anyway when a tokio runtime is current (ADR 0020).

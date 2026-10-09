@@ -1,17 +1,21 @@
 //! Small pieces the views share: the brand mark, headings, muted text, the
-//! icon for each tool and Trigger, a path's file name and the time now.
+//! icon for each tool, Trigger and kind of file, a path's file name, the
+//! time now, and chrome that keeps its presses from selecting text.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gpui::assets::IconName as Lucide;
 use gpui::{
-    App, Bounds, FontWeight, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels,
-    SharedString, Styled as _, canvas, div, hsla, point, px,
+    App, Bounds, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement as _, PathBuilder, Pixels, SharedString, Styled as _, canvas, div, hsla, point,
+    px,
 };
-use gpui_component::{ActiveTheme as _, IconName};
+use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName};
 
 use crate::mark;
 use crate::model::automations::TriggerKind;
+use crate::model::files::FileKind;
 
 /// Concierge's accent: the warm orange of the mark's amber disc.
 pub(crate) fn brand() -> Hsla {
@@ -69,14 +73,13 @@ fn mark_path(
     path.build()
 }
 
-/// A small upper-case label over a group of rows.
+/// A small label over a group of rows.
 pub(crate) fn heading(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
-    let text: SharedString = text.into();
     div()
         .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
-        .child(text.to_uppercase())
+        .child(text.into())
 }
 
 /// Secondary text.
@@ -99,6 +102,26 @@ pub(crate) fn tool_icon(tool: &str) -> IconName {
         tool if tool.starts_with("mcp__") => IconName::Cpu,
         _ => IconName::Asterisk,
     }
+}
+
+/// The icon for the file at `path`: one glyph per kind of file, as Zed's
+/// file icons have, drawn from the Lucide set Zed's icons come from.
+pub(crate) fn file_icon(path: &Path) -> Icon {
+    Icon::new(match FileKind::of(path) {
+        FileKind::Image => Lucide::FileImage,
+        FileKind::Audio => Lucide::FileMusic,
+        FileKind::Video => Lucide::FileVideoCamera,
+        FileKind::Pdf => Lucide::FileScan,
+        FileKind::Document => Lucide::FilePen,
+        FileKind::Spreadsheet => Lucide::FileSpreadsheet,
+        FileKind::Presentation => Lucide::Presentation,
+        FileKind::Archive => Lucide::FileArchive,
+        FileKind::Code => Lucide::FileCode,
+        FileKind::Data => Lucide::FileBraces,
+        FileKind::Font => Lucide::FileType,
+        FileKind::Text => Lucide::FileText,
+        FileKind::Other => Lucide::File,
+    })
 }
 
 /// The last part of `path`, or all of it when it has none, as `/` has.
@@ -128,4 +151,101 @@ pub(crate) fn now_ms() -> u64 {
         .map_or(0, |since| {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
+}
+
+/// `element`, its presses kept from selecting text, as gpui-component's
+/// buttons and inputs keep theirs.
+///
+/// A window selects text the way a web page does: a press no control claims
+/// starts a selection, and moving the pointer carries it to the nearest
+/// text, which is the Task's history. Chrome claims its presses, so a click
+/// in the sidebar that moves a pixel, or a window move whose release the
+/// compositor keeps, leaves the history alone.
+pub(crate) fn no_text_selection<E: InteractiveElement>(element: E) -> E {
+    element.on_mouse_down(MouseButton::Left, |_, _, cx| {
+        GlobalState::suppress_text_selection(cx);
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::base::{Root, TextSelection};
+    use gpui::{
+        AppContext as _, Context, Entity, IntoElement, Modifiers, MouseButton, ParentElement as _,
+        Render, Styled as _, TestAppContext, Window, div, point, px,
+    };
+    use gpui_component::text::{TextView, TextViewState};
+    use gpui_component::v_flex;
+
+    use super::no_text_selection;
+
+    /// A strip of chrome over a line of selectable text, as the Task's
+    /// header sits over its history.
+    struct Chrome {
+        claims_presses: bool,
+        history: Entity<TextViewState>,
+    }
+
+    impl Render for Chrome {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            let strip = div().h(px(40.)).w_full();
+            let strip = if self.claims_presses {
+                no_text_selection(strip)
+            } else {
+                strip
+            };
+            v_flex().size_full().child(strip).child(
+                div()
+                    .h(px(40.))
+                    .child(TextView::new(&self.history).selectable(true)),
+            )
+        }
+    }
+
+    /// Presses the strip, drags past the end of the text and lets go, then
+    /// returns what the window has selected.
+    fn drag_from_the_strip_into_the_text(claims_presses: bool, cx: &mut TestAppContext) -> String {
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let history = cx.new(|cx| TextViewState::markdown("Hello from the history", cx));
+            let view = cx.new(|_| Chrome {
+                claims_presses,
+                history,
+            });
+            Root::new(view, window, cx)
+        });
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                let _drawn = window.draw(cx);
+            });
+        };
+        cx.run_until_parked();
+        draw(cx);
+        cx.simulate_mouse_down(
+            point(px(10.), px(10.)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        draw(cx);
+        // Into the text, then past its end.
+        let end = point(px(300.), px(60.));
+        for to in [point(px(20.), px(60.)), end] {
+            cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+            draw(cx);
+        }
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        draw(cx);
+        cx.update(TextSelection::selected_text)
+    }
+
+    #[gpui::test]
+    fn a_drag_from_unclaimed_space_selects_the_text_below(cx: &mut TestAppContext) {
+        let selected = drag_from_the_strip_into_the_text(false, cx);
+        assert!(selected.contains("Hello"), "selected {selected:?}");
+    }
+
+    #[gpui::test]
+    fn a_drag_from_chrome_that_claims_its_presses_selects_nothing(cx: &mut TestAppContext) {
+        assert_eq!(drag_from_the_strip_into_the_text(true, cx), "");
+    }
 }

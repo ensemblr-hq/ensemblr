@@ -3,6 +3,7 @@
 
 pub(crate) mod automations;
 pub(crate) mod computer_use;
+pub(crate) mod files;
 pub(crate) mod grants;
 pub(crate) mod projects;
 pub(crate) mod quick;

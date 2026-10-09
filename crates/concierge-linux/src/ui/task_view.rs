@@ -34,16 +34,23 @@ use crate::state::task::{Sent, TaskModel};
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::outputs::outputs_panel;
-use crate::ui::parts::{brand, file_name, heading, muted, tool_icon};
+use crate::ui::parts::{brand, file_icon, file_name, heading, muted, no_text_selection, tool_icon};
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
 
 /// How wide the Task's history gets, so lines stay readable.
-const READING_WIDTH: f32 = 760.;
+const READING_WIDTH: f32 = 720.;
+
+/// The size of the history's text: Claude's answers and the user's
+/// messages, a step under the UI's base size.
+pub(crate) const CHAT_TEXT_SIZE: f32 = 14.;
 
 /// The space between two rows of the history.
-const ROW_GAP: f32 = 14.;
+const ROW_GAP: f32 = 12.;
+
+/// The height of the Task's header, and of the Outputs panel's beside it.
+pub(crate) const HEADER_HEIGHT: f32 = 44.;
 
 /// How many rows at the end can change in place: the answer streaming in,
 /// and the tool calls whose results just arrived.
@@ -159,7 +166,7 @@ impl TaskView {
         let project = info
             .and_then(|info| info.project)
             .and_then(|id| self.model.read(cx).app().read(cx).projects().get(id));
-        v_flex()
+        no_text_selection(v_flex())
             .flex_none()
             .child(self.title_row(info, cx))
             .children(info.and_then(|info| folder_strip(&self.model, &info.folders, project, cx)))
@@ -170,17 +177,18 @@ impl TaskView {
         let title = info.map_or(tasks::UNTITLED, tasks::title).to_owned();
         h_flex()
             .id("task-header")
-            .h(px(52.))
+            .h(px(HEADER_HEIGHT))
             .flex_none()
-            .gap_3()
-            .px_5()
+            .gap_1()
+            .pl_4()
+            .pr_2()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_3()
+                    .gap_2()
                     .child(
                         div()
                             .min_w_0()
@@ -264,13 +272,13 @@ impl TaskView {
         let error = stopped.into_iter().chain(model.error().map(str::to_owned));
         let view = cx.entity().downgrade();
         let task = self.model.clone();
-        v_flex()
+        no_text_selection(v_flex())
             .flex_none()
             .w_full()
-            .px_6()
-            .pb_5()
-            .pt_2()
-            .gap_3()
+            .px_5()
+            .pb_4()
+            .pt_1()
+            .gap_2p5()
             .items_center()
             .children(prompts.iter().map(|prompt| {
                 readable(permission_card(
@@ -293,23 +301,23 @@ impl TaskView {
             }))
             .child(readable(
                 v_flex()
-                    .rounded_2xl()
+                    .rounded_xl()
                     .border_1()
-                    .border_color(cx.theme().border)
+                    .border_color(cx.theme().input)
                     .bg(cx.theme().background)
-                    .shadow_md()
-                    .p_2()
+                    .shadow_sm()
+                    .p_1p5()
                     .gap_1()
-                    .child(Textarea::new(&self.composer).appearance(false).h(px(64.)))
+                    .child(Textarea::new(&self.composer).appearance(false).h(px(56.)))
                     .child(
                         h_flex()
-                            .gap_2()
+                            .gap_1p5()
                             .pl_2()
                             .child(
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
+                                    .text_color(cx.theme().muted_foreground.opacity(0.8))
                                     .child("Enter sends · Shift+Enter adds a line"),
                             )
                             .when(working, |row| {
@@ -432,8 +440,9 @@ fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App) -> AnyEle
     h_flex()
         .w_full()
         .justify_center()
-        .px_6()
-        .when(index == 0, Styled::pt_6)
+        .px_5()
+        .when(index == 0, Styled::pt_5)
+        .text_size(px(CHAT_TEXT_SIZE))
         .child(readable(row))
         .into_any_element()
 }
@@ -442,13 +451,13 @@ fn message(index: usize, author: Author, text: &str, cx: &App) -> AnyElement {
     match author {
         Author::User => h_flex()
             .justify_end()
-            .pt_2()
+            .pt_1()
             .child(
                 div()
                     .max_w(px(READING_WIDTH * 0.8))
-                    .px_4()
-                    .py_2p5()
-                    .rounded_2xl()
+                    .px_3p5()
+                    .py_2()
+                    .rounded_xl()
                     .bg(cx.theme().secondary)
                     .text_color(cx.theme().secondary_foreground)
                     .child(text.to_owned()),
@@ -484,17 +493,17 @@ fn tool_row(
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.4))
+        .bg(cx.theme().muted.opacity(0.35))
         .text_sm()
         .child(
             h_flex()
                 .id(("tool", index))
-                .h(px(34.))
+                .h(px(30.))
                 .gap_2()
-                .px_3()
+                .px_2p5()
                 .cursor_pointer()
                 .rounded_lg()
-                .hover(|style| style.bg(cx.theme().muted))
+                .hover(|style| style.bg(cx.theme().muted.opacity(0.8)))
                 .on_click(move |_, _, cx| {
                     let _gone = view.update(cx, |view, cx| view.toggle(&call, index, cx));
                 })
@@ -513,7 +522,7 @@ fn tool_row(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .font_family("monospace")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(tool.summary()),
@@ -533,8 +542,9 @@ fn tool_row(
             row.child(
                 v_flex()
                     .gap_2()
-                    .px_3()
-                    .pb_3()
+                    .px_2p5()
+                    .pt_0p5()
+                    .pb_2p5()
                     .child(code_block("Input", &tool.input, cx))
                     .children(
                         tool.result
@@ -549,12 +559,13 @@ fn tool_row(
 fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
     v_flex().gap_1().child(heading(label, cx)).child(
         div()
-            .p_3()
+            .px_2p5()
+            .py_2()
             .rounded_md()
             .bg(cx.theme().background)
             .border_1()
             .border_color(cx.theme().border)
-            .font_family("monospace")
+            .font_family(cx.theme().mono_font_family.clone())
             .text_xs()
             .child(shortened(text)),
     )
@@ -574,7 +585,7 @@ fn output_row(index: usize, path: &Path, change: OutputChange, cx: &App) -> AnyE
         .cursor_pointer()
         .hover(|style| style.text_color(cx.theme().foreground))
         .on_click(move |_, _, cx| cx.open_with_system(&opened))
-        .child(Icon::new(IconName::File).small().text_color(brand()))
+        .child(file_icon(path).small().text_color(brand()))
         .child(format!("{verb} {}", file_name(path)))
         .into_any_element()
 }
@@ -604,12 +615,12 @@ fn permission_card(
     let allow = (model.clone(), prompt.request.clone());
     let deny = allow.clone();
     v_flex()
-        .gap_3()
-        .p_4()
+        .gap_2p5()
+        .p_3()
         .rounded_xl()
         .border_1()
-        .border_color(brand().opacity(0.6))
-        .bg(brand().opacity(0.08))
+        .border_color(brand().opacity(0.45))
+        .bg(brand().opacity(0.07))
         .child(
             h_flex()
                 .gap_2()
@@ -671,12 +682,13 @@ fn permission_card(
             div()
                 .id("permission-input")
                 .max_h(px(120.))
-                .p_3()
+                .px_2p5()
+                .py_2()
                 .rounded_md()
                 .bg(cx.theme().background)
                 .border_1()
                 .border_color(cx.theme().border)
-                .font_family("monospace")
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_xs()
                 .overflow_y_scrollbar()
                 .child(shortened(&prompt.input)),

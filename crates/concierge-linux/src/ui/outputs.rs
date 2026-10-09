@@ -10,26 +10,26 @@ use gpui::{
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
-use crate::ui::parts::{brand, file_name, heading};
+use crate::ui::parts::{file_icon, file_name, heading, no_text_selection};
+use crate::ui::task_view::HEADER_HEIGHT;
 
 /// The Outputs panel's width.
-const OUTPUTS_WIDTH: f32 = 248.;
+const OUTPUTS_WIDTH: f32 = 232.;
 
-/// The panel listing `outputs`.
+/// The panel listing `outputs`. It has no background of its own: it sits on
+/// the content panel, whose rounded corners it would cover.
 pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
-    v_flex()
-        .id("outputs")
+    no_text_selection(v_flex().id("outputs"))
         .w(px(OUTPUTS_WIDTH))
         .h_full()
         .flex_none()
         .border_l_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().sidebar)
         .child(
             h_flex()
-                .h(px(52.))
+                .h(px(HEADER_HEIGHT))
                 .flex_none()
                 .px_4()
                 .gap_2()
@@ -48,8 +48,8 @@ pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
                 .id("output-list")
                 .flex_1()
                 .min_h_0()
-                .p_2()
-                .gap_0p5()
+                .p_1p5()
+                .gap_px()
                 .overflow_y_scrollbar()
                 .children(outputs.iter().enumerate().map(|(index, path)| {
                     let opened = path.clone();
@@ -62,15 +62,19 @@ pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
                         .id(("output", index))
                         .gap_2()
                         .px_2()
-                        .py_1p5()
+                        .py_1()
                         .rounded_md()
                         .cursor_pointer()
-                        .hover(|style| style.bg(cx.theme().sidebar_accent))
+                        .hover(|style| style.bg(cx.theme().muted))
                         .tooltip(move |window, cx| {
                             Tooltip::new(full_path.clone()).build(window, cx)
                         })
                         .on_click(move |_, _, cx| cx.open_with_system(&opened))
-                        .child(Icon::new(IconName::FileText).small().text_color(brand()))
+                        .child(
+                            file_icon(path)
+                                .small()
+                                .text_color(cx.theme().muted_foreground),
+                        )
                         .child(
                             v_flex()
                                 .min_w_0()

@@ -1,0 +1,108 @@
+//! The look every window shares: the bundled fonts, Concierge's light and
+//! dark palettes and the Main window's rounded frame.
+//!
+//! One accent, the amber of the mark, on warm greys. The chrome (title bar
+//! and sidebar) is translucent, so the compositor's blur shows through it
+//! where there is one; what the user reads sits on an opaque panel.
+
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use gpui::App;
+use gpui_component::{Theme, ThemeConfig, ThemeRegistry, ThemeSet};
+
+use crate::ui::window_frame;
+
+/// Concierge's light and dark themes, in gpui-component's theme format.
+const THEMES: &str = include_str!("theme.json");
+
+/// The family the UI is set in, one of [`FONTS`].
+const SANS: &str = "Geist";
+
+/// The family code and paths are set in, one of [`FONTS`].
+const MONO: &str = "JetBrains Mono";
+
+/// [`SANS`] and [`MONO`], in the weights the views use. Each family's licence
+/// (SIL Open Font License 1.1) sits beside it under `assets/fonts/`.
+const FONTS: [&[u8]; 9] = [
+    include_bytes!("../../assets/fonts/geist/Geist-Regular.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-Italic.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-Medium.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-Bold.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"),
+];
+
+/// Sets up gpui-component with Concierge's fonts, themes and window frame.
+/// Call it where `gpui_component::init` would go; follow the desktop's light
+/// or dark with `Theme::sync_system_appearance` as before.
+pub(crate) fn init(cx: &mut App) {
+    window_frame::register_capture(cx);
+    gpui_component::init(cx);
+    window_frame::register_frame(cx);
+    let fonts = cx
+        .text_system()
+        .add_fonts(FONTS.iter().map(|font| Cow::Borrowed(*font)).collect());
+    if let Err(error) = &fonts {
+        tracing::warn!(%error, "couldn't load the bundled fonts; using the system's");
+    }
+    match serde_json::from_str::<ThemeSet>(THEMES) {
+        Ok(set) => install(set, fonts.is_ok(), cx),
+        Err(error) => tracing::error!(%error, "couldn't read Concierge's themes"),
+    }
+}
+
+/// Makes `set`'s themes the ones light and dark switch between, in the
+/// bundled fonts, and applies the current one. Without the bundled fonts,
+/// the themes keep the system's.
+fn install(set: ThemeSet, fonts: bool, cx: &mut App) {
+    let registry = ThemeRegistry::global(cx);
+    let highlight = |dark: bool| {
+        if dark {
+            registry.default_dark_theme().highlight.clone()
+        } else {
+            registry.default_light_theme().highlight.clone()
+        }
+    };
+    let configs: Vec<ThemeConfig> = set
+        .themes
+        .into_iter()
+        .map(|config| ThemeConfig {
+            // Code keeps gpui-component's syntax colours for its mode.
+            highlight: config
+                .highlight
+                .or_else(|| highlight(config.mode.is_dark())),
+            font_family: fonts.then(|| SANS.into()),
+            mono_font_family: fonts.then(|| MONO.into()),
+            ..config
+        })
+        .collect();
+    let mode = Theme::global(cx).mode;
+    Theme::update(cx, |theme| {
+        for config in configs {
+            if config.mode.is_dark() {
+                theme.dark_theme = Rc::new(config);
+            } else {
+                theme.light_theme = Rc::new(config);
+            }
+        }
+    });
+    Theme::change(mode, None, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_component::{ThemeMode, ThemeSet};
+
+    use super::THEMES;
+
+    #[test]
+    fn there_is_one_light_and_one_dark_theme() {
+        let set: ThemeSet = serde_json::from_str(THEMES).unwrap();
+        let modes: Vec<ThemeMode> = set.themes.iter().map(|theme| theme.mode).collect();
+        assert_eq!(modes, [ThemeMode::Light, ThemeMode::Dark]);
+    }
+}

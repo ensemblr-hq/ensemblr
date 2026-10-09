@@ -11,12 +11,12 @@ use concierge_client::{SearchHit, TaskInfo, TaskStatus};
 use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task, WeakEntity,
-    Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
+    InteractiveElement, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, WeakEntity, Window,
+    div, hsla, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
@@ -34,8 +34,9 @@ use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
-use crate::ui::parts::{brand, brand_mark, heading, muted};
+use crate::ui::parts::{brand, brand_mark, heading, muted, no_text_selection};
 use crate::ui::task_view::TaskView;
+use crate::ui::window_frame;
 use projects::{Naming, start_menu};
 
 /// How long typing must pause before the search runs.
@@ -45,11 +46,28 @@ const SEARCH_PAUSE: Duration = Duration::from_millis(200);
 const SEARCH_LIMIT: u32 = 50;
 
 /// The sidebar's width.
-const SIDEBAR_WIDTH: f32 = 280.;
+const SIDEBAR_WIDTH: f32 = 252.;
+
+/// The height of a sidebar row.
+pub(super) const ROW_HEIGHT: f32 = 28.;
 
 /// How far a Task row under a Project is indented, so its title lines up
 /// with the Project's name.
-const NESTED_INDENT: f32 = 32.;
+const NESTED_INDENT: f32 = 30.;
+
+/// The gap between the content panel and the frame's right and bottom
+/// edges, so the panel's corners clear the frame's.
+const PANEL_INSET: f32 = 6.;
+
+/// How round the content panel's corners are.
+const PANEL_RADIUS: f32 = 9.;
+
+/// How opaque the content panel is. It lets a little of the blurred desktop
+/// through the chrome; the composer and code blocks on it stay solid.
+const PANEL_OPACITY: f32 = 0.78;
+
+/// How wide the welcome line runs before it wraps, centred.
+const WELCOME_TEXT_WIDTH: f32 = 420.;
 
 /// What the search box has found.
 enum Search {
@@ -74,6 +92,8 @@ pub(crate) struct MainWindow {
     searching: Option<Task<()>>,
     /// The box a new Project is being named in.
     naming: Option<Naming>,
+    /// The title bar was pressed; moving the pointer now moves the window.
+    moving_window: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -111,6 +131,7 @@ impl MainWindow {
             }),
         ];
         Theme::sync_system_appearance(Some(window), cx);
+        window_frame::round(window, cx);
         // Closing the window from the desktop asks first while the editor
         // holds unsaved edits; the title bar's own button does the same.
         let closing = app.clone();
@@ -123,6 +144,7 @@ impl MainWindow {
             results: Search::Idle,
             searching: None,
             naming: None,
+            moving_window: false,
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
@@ -249,23 +271,22 @@ impl MainWindow {
         let app = self.app.read(cx);
         let connected = *app.connection() == Connection::Ready;
         let busy = app.is_busy();
-        v_flex()
+        // No background of its own: the sidebar is the frame's chrome.
+        no_text_selection(v_flex())
             .w(px(SIDEBAR_WIDTH))
             .h_full()
             .flex_none()
-            .bg(cx.theme().sidebar)
-            .border_r_1()
-            .border_color(cx.theme().sidebar_border)
             .child(
                 v_flex()
                     .gap_2()
-                    .p_3()
+                    .px_2p5()
+                    .pt_1()
+                    .pb_2()
                     .child(
                         h_flex()
                             .gap_1()
                             .child(
-                                Button::new("new-chat")
-                                    .primary()
+                                raised(Button::new("new-chat"), cx)
                                     .flex_1()
                                     .icon(IconName::Plus)
                                     .label("New Chat")
@@ -275,11 +296,12 @@ impl MainWindow {
                                         this.app.update(cx, AppState::new_chat);
                                     })),
                             )
-                            .child(new_menu(cx.entity().downgrade(), &self.app, connected)),
+                            .child(new_menu(cx.entity().downgrade(), &self.app, connected, cx)),
                     )
                     .child(
                         Input::new(&self.search)
-                            .small()
+                            .bg(raised_fill_color(cx))
+                            .border_color(raised_edge(cx))
                             .cleanable(true)
                             .disabled(!connected)
                             .prefix(Icon::new(IconName::Search).small()),
@@ -290,8 +312,8 @@ impl MainWindow {
                     .id("sidebar-list")
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .pb_3()
+                    .px_1p5()
+                    .pb_2()
                     .overflow_y_scrollbar()
                     .child(match &self.results {
                         Search::Idle => self.sections(cx).into_any_element(),
@@ -329,7 +351,7 @@ impl MainWindow {
             })
             .collect();
         v_flex()
-            .gap_4()
+            .gap_3()
             .child(projects)
             .child(section(
                 "Tasks",
@@ -355,7 +377,7 @@ impl MainWindow {
         let id = task.id;
         h_flex()
             .id(("task", index))
-            .h(px(32.))
+            .h(px(ROW_HEIGHT))
             .gap_2()
             .px_2()
             .when(nested, |row| row.pl(px(NESTED_INDENT)))
@@ -406,9 +428,9 @@ impl MainWindow {
                 let task = hit.task;
                 v_flex()
                     .id(("hit", index))
-                    .gap_1()
+                    .gap_0p5()
                     .px_2()
-                    .py_2()
+                    .py_1p5()
                     .rounded_md()
                     .cursor_pointer()
                     .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.6)))
@@ -477,22 +499,27 @@ impl MainWindow {
             .items_center()
             .gap_5()
             .p_8()
-            .child(brand_mark(px(56.)))
+            .child(brand_mark(px(44.)))
             .child(
                 v_flex()
                     .items_center()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
                         div()
-                            .text_2xl()
+                            .text_xl()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("What should Claude work on?"),
                     )
-                    .child(muted(
-                        "Start a Chat, work in one of your Folders, or pick up a Task \
+                    .child(
+                        div()
+                            .max_w(px(WELCOME_TEXT_WIDTH))
+                            .text_center()
+                            .child(muted(
+                                "Start a Chat, work in one of your Folders, or pick up a Task \
                          from the sidebar.",
-                        cx,
-                    )),
+                                cx,
+                            )),
+                    ),
             )
             .child(
                 h_flex()
@@ -500,7 +527,6 @@ impl MainWindow {
                     .child(
                         Button::new("welcome-new-chat")
                             .primary()
-                            .large()
                             .icon(IconName::Plus)
                             .label("New Chat")
                             .disabled(!connected || busy)
@@ -512,7 +538,6 @@ impl MainWindow {
                     .child(
                         Button::new("welcome-new-cowork-task")
                             .outline()
-                            .large()
                             .icon(IconName::FolderOpen)
                             .label("New Cowork task")
                             .disabled(!connected || busy)
@@ -525,12 +550,13 @@ impl MainWindow {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // The frame paints the chrome behind the title bar and the sidebar;
+        // the open Task or Automation sits on an opaque panel inset from it.
         v_flex()
             .size_full()
-            .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.title_bar(cx))
+            .child(self.title_bar(window, cx))
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
             .child(
@@ -539,11 +565,24 @@ impl Render for MainWindow {
                         .flex_1()
                         .h_full()
                         .min_w_0()
-                        .child(match (&self.automation, &self.task) {
-                            (Some((_, automation)), _) => automation.clone().into_any_element(),
-                            (None, Some(task)) => task.clone().into_any_element(),
-                            (None, None) => self.welcome(cx).into_any_element(),
-                        }),
+                        .pr(px(PANEL_INSET))
+                        .pb(px(PANEL_INSET))
+                        .child(
+                            div()
+                                .size_full()
+                                .overflow_hidden()
+                                .rounded(px(PANEL_RADIUS))
+                                .border_1()
+                                .border_color(cx.theme().sidebar_border)
+                                .bg(cx.theme().background.opacity(PANEL_OPACITY))
+                                .child(match (&self.automation, &self.task) {
+                                    (Some((_, automation)), _) => {
+                                        automation.clone().into_any_element()
+                                    }
+                                    (None, Some(task)) => task.clone().into_any_element(),
+                                    (None, None) => self.welcome(cx).into_any_element(),
+                                }),
+                        ),
                 ),
             )
     }
@@ -554,14 +593,60 @@ fn new_menu(
     view: WeakEntity<MainWindow>,
     app: &Entity<AppState>,
     connected: bool,
+    cx: &App,
 ) -> impl IntoElement {
     let app = app.clone();
-    Button::new("new-menu")
+    raised(Button::new("new-menu"), cx)
         .icon(IconName::ChevronDown)
-        .outline()
         .tooltip("More ways to start")
         .disabled(!connected)
         .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
+}
+
+/// The fill of a control that sits on the translucent chrome, such as New
+/// Chat and the search box: lighter than the chrome in both modes, so it
+/// stands out whatever the blur behind it shows.
+fn raised_fill_color(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        hsla(0., 0., 1., 0.08)
+    } else {
+        hsla(0., 0., 1., 0.62)
+    }
+}
+
+/// `button` raised off the chrome like the search box: the same fill and
+/// edge, lighter under the pointer and when pressed.
+///
+/// The fill and the border are set on the button itself: a custom variant
+/// mixes its colour towards black and draws no border.
+fn raised(button: Button, cx: &App) -> Button {
+    let fill = raised_fill_color(cx);
+    let step = if cx.theme().is_dark() { 0.05 } else { 0.2 };
+    let variant = ButtonCustomVariant::new(cx)
+        .color(fill)
+        .hover(Hsla {
+            a: fill.a + step,
+            ..fill
+        })
+        .active(Hsla {
+            a: fill.a + 2. * step,
+            ..fill
+        })
+        .foreground(cx.theme().sidebar_foreground);
+    button
+        .custom(variant)
+        .bg(fill)
+        .border_1()
+        .border_color(raised_edge(cx))
+}
+
+/// The edge of a raised control: a clear line against the chrome.
+fn raised_edge(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        hsla(0., 0., 1., 0.13)
+    } else {
+        hsla(0., 0., 0., 0.12)
+    }
 }
 
 /// A group of sidebar rows under a heading, with an optional `action` at
@@ -576,10 +661,9 @@ fn section(
         .gap_0p5()
         .child(
             h_flex()
-                .h(px(26.))
+                .h(px(24.))
                 .pl_2()
-                .pr_1()
-                .pt_1()
+                .pr_0p5()
                 .justify_between()
                 .child(heading(title, cx))
                 .children(action),
@@ -589,7 +673,7 @@ fn section(
 
 fn placeholder(icon: IconName, text: &'static str, cx: &App) -> AnyElement {
     h_flex()
-        .h(px(32.))
+        .h(px(ROW_HEIGHT))
         .gap_2()
         .px_2()
         .text_sm()
@@ -597,6 +681,20 @@ fn placeholder(icon: IconName, text: &'static str, cx: &App) -> AnyElement {
         .child(Icon::new(icon).small())
         .child(text)
         .into_any_element()
+}
+
+/// A notice in the chrome over the panel, tinted with `color`.
+pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -> E {
+    no_text_selection(element)
+        .gap_3()
+        .mx(px(PANEL_INSET))
+        .mb(px(PANEL_INSET))
+        .px_3()
+        .py_2()
+        .rounded(px(PANEL_RADIUS))
+        .bg(color.opacity(0.1))
+        .border_1()
+        .border_color(color.opacity(0.28))
 }
 
 /// What the sidebar shows next to a Task that needs attention.
@@ -630,11 +728,10 @@ fn connection_footer(connection: &Connection, show_quit: bool, cx: &App) -> impl
         }
     };
     h_flex()
+        .h(px(34.))
+        .flex_none()
         .gap_2()
         .px_4()
-        .py_2()
-        .border_t_1()
-        .border_color(cx.theme().sidebar_border)
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(div().size(px(6.)).rounded_full().bg(color))
@@ -663,14 +760,7 @@ fn notice_banner(
         Severity::Warning => (cx.theme().warning, IconName::TriangleAlert),
         Severity::Error => (cx.theme().danger, IconName::CircleAlert),
     };
-    h_flex()
-        .id(("notice", index))
-        .gap_3()
-        .px_4()
-        .py_2p5()
-        .bg(color.opacity(0.12))
-        .border_b_1()
-        .border_color(color.opacity(0.3))
+    callout(h_flex().id(("notice", index)), color)
         .child(Icon::new(icon).text_color(color))
         .child(
             v_flex()

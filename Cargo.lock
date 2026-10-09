@@ -1187,12 +1187,16 @@ dependencies = [
  "gpui-component",
  "gpui-kit",
  "ksni",
+ "raw-window-handle",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "zbus",
 ]
 
