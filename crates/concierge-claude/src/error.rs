@@ -78,6 +78,10 @@ pub enum SessionError {
     /// Waiting for the process to exit failed.
     #[error("couldn't wait for claude to exit")]
     Wait(#[source] io::Error),
+    /// A model name that can't be one: empty, too long, or with whitespace
+    /// or control characters in it.
+    #[error("{0:?} isn't a model name")]
+    InvalidModel(String),
 }
 
 /// Why [`Cli::locate`](crate::Cli::locate) found no `claude`.

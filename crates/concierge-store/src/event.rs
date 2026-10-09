@@ -2,10 +2,11 @@
 //! (ADR 0011).
 
 use std::fmt;
+use std::path::PathBuf;
 
 use concierge_core::{
-    Access, ApprovalMode, Automation, AutomationId, Folder, MachineId, Name, Output, Project,
-    ProjectId, Run, RunId, RunOutcome, Task, TaskId,
+    Access, ApprovalMode, Automation, AutomationId, Folder, MachineId, Model, Name, Output,
+    Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId,
 };
 
 use crate::hlc::Hlc;
@@ -116,6 +117,13 @@ pub enum TaskEvent {
         /// Its Approval mode from now on.
         approval_mode: ApprovalMode,
     },
+    /// The user picked another model for the Task.
+    ModelChanged {
+        /// The Task.
+        task: TaskId,
+        /// Its model from now on, or `None` for Claude Code's default.
+        model: Option<Model>,
+    },
     /// The user archived the Task.
     Archived {
         /// The Task.
@@ -141,6 +149,9 @@ pub enum TaskActivity {
         author: Author,
         /// What it says.
         text: String,
+        /// The files the user attached to it, as copied into the Task's
+        /// Scratch. Empty for Claude's messages.
+        attachments: Vec<PathBuf>,
     },
     /// Claude called a tool.
     ToolCalled {
@@ -239,6 +250,7 @@ impl TaskEvent {
             | Self::FolderDetached { task, .. }
             | Self::AccessChanged { task, .. }
             | Self::ApprovalModeChanged { task, .. }
+            | Self::ModelChanged { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task } => *task,
         }

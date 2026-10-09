@@ -30,6 +30,7 @@ fn message(n: u128, text: &str) -> Event {
         task: task_id(n),
         author: Author::User,
         text: text.to_owned(),
+        attachments: Vec::new(),
     })
 }
 

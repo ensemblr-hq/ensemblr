@@ -3,6 +3,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::io::{self, IsTerminal};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use concierge_client::{
@@ -182,6 +183,7 @@ impl<'a> Follow<'a> {
             // Computer use reaches only an overlay host's subscription.
             Update::Status { .. }
             | Update::TaskChanged { .. }
+            | Update::OptionsChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. } => {}
@@ -197,25 +199,13 @@ impl<'a> Follow<'a> {
             EntryKind::Message {
                 author: Author::User,
                 text,
-            } => {
-                if self.quote_user {
-                    self.end_line();
-                    out(&format!("{}\n\n", render::user_message(text)));
-                }
-            }
+                attachments,
+            } => self.show_user_message(text, attachments),
             EntryKind::Message {
                 author: Author::Claude,
                 text,
-            } => {
-                if self.streamed {
-                    self.streamed = false;
-                } else {
-                    self.end_line();
-                    out(&render::visible(text));
-                    self.mid_line = !text.ends_with('\n');
-                }
-                self.end_line();
-            }
+                ..
+            } => self.show_claude_message(text),
             EntryKind::ToolCall { tool, input, .. } => {
                 self.end_line();
                 eprintln!("{}", render::tool_call(tool, input));
@@ -223,12 +213,43 @@ impl<'a> Follow<'a> {
             EntryKind::ToolResult { output, failed, .. } => {
                 eprintln!("{}", render::tool_result(output, *failed));
             }
+            kind => self.show_change(kind),
+        }
+    }
+
+    fn show_user_message(&mut self, text: &str, attachments: &[PathBuf]) {
+        if self.quote_user {
+            self.end_line();
+            out(&format!("{}\n\n", render::user_message(text, attachments)));
+        }
+    }
+
+    fn show_claude_message(&mut self, text: &str) {
+        if self.streamed {
+            self.streamed = false;
+        } else {
+            self.end_line();
+            out(&render::visible(text));
+            self.mid_line = !text.ends_with('\n');
+        }
+        self.end_line();
+    }
+
+    /// The entries that say something about the Task rather than the
+    /// conversation: a setting changed, a note, a folder or Output.
+    fn show_change(&mut self, kind: &EntryKind) {
+        match kind {
             EntryKind::ApprovalModeChanged { approval_mode } => {
                 let mode = match approval_mode {
                     ApprovalMode::Ask => "Ask",
                     ApprovalMode::Auto => "Auto",
                 };
                 eprintln!("(Approval mode is now {mode})");
+            }
+            EntryKind::ModelChanged { model } => {
+                self.end_line();
+                let model = model.as_deref().unwrap_or("Claude Code's default");
+                eprintln!("(Model is now {})", render::visible(model));
             }
             EntryKind::AccessChanged { access, grants } => {
                 self.end_line();
@@ -246,24 +267,23 @@ impl<'a> Follow<'a> {
                 self.end_line();
                 eprintln!("  {}", project::output_line(path, *change));
             }
-            EntryKind::FolderAttached { path } => {
-                self.end_line();
-                eprintln!(
-                    "(attached {})",
-                    render::visible(&path.display().to_string())
-                );
-            }
-            EntryKind::FolderDetached { path } => {
-                self.end_line();
-                eprintln!(
-                    "(detached {})",
-                    render::visible(&path.display().to_string())
-                );
+            EntryKind::FolderAttached { .. } | EntryKind::FolderDetached { .. } => {
+                self.show_folder(kind);
             }
             EntryKind::Archived => eprintln!("(archived)"),
             EntryKind::Unarchived => eprintln!("(back from the archive)"),
             _ => {}
         }
+    }
+
+    fn show_folder(&mut self, kind: &EntryKind) {
+        let (verb, path) = match kind {
+            EntryKind::FolderAttached { path } => ("attached", path),
+            EntryKind::FolderDetached { path } => ("detached", path),
+            _ => return,
+        };
+        self.end_line();
+        eprintln!("({verb} {})", render::visible(&path.display().to_string()));
     }
 
     fn text(&mut self, text: &str) {

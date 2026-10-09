@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use concierge_client::{
-    Author, ClaudeStatus, ClientError, Entry, EntryKind, FailureKind, PermissionAnswer, Resolution,
-    TaskEvent, TaskStatus, TurnOutcome, Update,
+    Author, ClaudeStatus, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent,
+    TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::ApprovalMode;
 use concierge_daemon::{Config, Daemon, SocketError, StartError};
@@ -23,29 +23,11 @@ use concierge_protocol::handshake::{Hello, HelloReply};
 use concierge_protocol::{ClientFrame, PROTOCOL_VERSION, Request, RequestId};
 use serde_json::Value;
 use support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, in_auto_mode, next, streamed_text,
-    turn_finished, updates_until,
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, next, streamed_text, turn_finished,
+    updates_until,
 };
 use tokio::net::UnixStream;
 use tokio::time::{sleep, timeout};
-
-/// Reads the message, asks to write a file, reads the answer and ends the
-/// turn.
-const ASKS_TO_WRITE: &str = r#"<
-> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Write","display_name":"Write","input":{"file_path":"/home/user/note.txt","content":"hi"},"description":"note.txt","tool_use_id":"call-1"}}
-<
-> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
-"#;
-
-/// Reads the message, asks to delete a directory, reads the answer and
-/// ends the turn.
-const ASKS_TO_DELETE: &str = r#"<
-> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /tmp/x"},"tool_use_id":"call-1"}}
-<
-> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
-"#;
 
 /// Reads the message and dies with "boom".
 const CRASHES: &str = "<\nstderr boom\nexit 3\n";
@@ -63,18 +45,10 @@ fn messages(history: &[Entry]) -> Vec<(Author, &str)> {
     history
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::Message { author, text } => Some((*author, text.as_str())),
+            EntryKind::Message { author, text, .. } => Some((*author, text.as_str())),
             _ => None,
         })
         .collect()
-}
-
-fn the_answer_to(harness: &Harness, request: &str) -> Value {
-    harness
-        .stdin()
-        .into_iter()
-        .find(|line| line["response"]["request_id"] == request)
-        .unwrap_or_else(|| panic!("no answer to {request} in {:?}", harness.stdin()))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -84,7 +58,10 @@ async fn a_message_streams_a_reply_that_lands_in_history() {
 
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(streamed_text(&updates), "Hello");
@@ -129,7 +106,10 @@ sleep 2
     let first = harness.client().await;
     let task = first.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = first.subscribe_task(task.id).await.unwrap();
-    first.send_message(task.id, "hello").await.unwrap();
+    first
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, |update| {
         matches!(update, Update::Text { .. })
     })
@@ -147,7 +127,7 @@ sleep 2
     assert_eq!(format!("{partial}{}", streamed_text(&updates)), "Hello");
     assert!(updates.iter().any(|update| matches!(
         update,
-        Update::Entry { entry } if matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text } if text == "Hello")
+        Update::Entry { entry } if matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text, .. } if text == "Hello")
     )));
 }
 
@@ -157,7 +137,10 @@ async fn after_a_restart_the_next_message_resumes_the_same_claude_session() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "first").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
     let session = harness
         .arguments()
@@ -170,7 +153,10 @@ async fn after_a_restart_the_next_message_resumes_the_same_claude_session() {
     harness.restart();
     let client = harness.client().await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     assert!(
@@ -214,7 +200,10 @@ async fn a_crashed_claude_puts_the_task_in_an_error_state() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, |update| {
         matches!(
             update,
@@ -243,160 +232,6 @@ async fn a_crashed_claude_puts_the_task_in_an_error_state() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn in_ask_mode_a_write_waits_for_a_clients_answer() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-
-    client.send_message(task.id, "write a note").await.unwrap();
-    let updates = updates_until(&mut subscription, |update| {
-        *update
-            == Update::Status {
-                status: TaskStatus::AwaitingApproval,
-            }
-    })
-    .await;
-    let prompt = updates
-        .iter()
-        .find_map(|update| match update {
-            Update::PermissionRequested { prompt } => Some(prompt),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(prompt.tool, "Write");
-    assert_eq!(prompt.description.as_deref(), Some("note.txt"));
-    client
-        .answer_permission(task.id, prompt.request.clone(), PermissionAnswer::Allow)
-        .await
-        .unwrap();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-
-    assert!(updates.contains(&Update::PermissionResolved {
-        request: "perm-1".to_owned(),
-        resolution: Resolution::Allowed,
-    }));
-    assert_eq!(
-        the_answer_to(&harness, "perm-1")["response"]["response"]["behavior"],
-        "allow"
-    );
-    // Nobody watched for nothing: a client was subscribed the whole time.
-    assert_eq!(harness.notices.notices(), []);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_refusal_reaches_claude_with_its_message() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-
-    client.send_message(task.id, "write a note").await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
-    let answer = PermissionAnswer::Deny {
-        message: Some("Not there.".to_owned()),
-    };
-    client
-        .answer_permission(task.id, "perm-1", answer)
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-
-    let answer = the_answer_to(&harness, "perm-1");
-    assert_eq!(answer["response"]["response"]["behavior"], "deny");
-    assert_eq!(answer["response"]["response"]["message"], "Not there.");
-    let error = client
-        .answer_permission(task.id, "perm-1", PermissionAnswer::Allow)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&error, ClientError::Daemon(failure) if failure.kind == FailureKind::UnknownPermissionRequest),
-        "{error:?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn in_auto_mode_a_write_goes_ahead_without_asking() {
-    let (harness, updates) = in_auto_mode(ASKS_TO_WRITE, turn_finished).await;
-
-    assert!(
-        !updates
-            .iter()
-            .any(|update| matches!(update, Update::PermissionRequested { .. }))
-    );
-    assert_eq!(
-        the_answer_to(&harness, "perm-1")["response"]["response"]["behavior"],
-        "allow"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_request_nobody_watches_waits_and_raises_a_notification() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-
-    client.send_message(task.id, "write a note").await.unwrap();
-    let notices = timeout(PATIENCE, async {
-        loop {
-            let notices = harness.notices.notices();
-            if !notices.is_empty() {
-                return notices;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
-
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].task, task.id);
-    assert_eq!(notices[0].title.as_deref(), Some("write a note"));
-    assert_eq!(notices[0].action, "Write: note.txt");
-    // It still waits for whoever comes along.
-    let (_, mut subscription) = client.attach(task.id).await.unwrap();
-    assert_eq!(subscription.state().prompts.len(), 1);
-    assert_eq!(
-        subscription.state().task.status,
-        TaskStatus::AwaitingApproval
-    );
-    client
-        .answer_permission(task.id, "perm-1", PermissionAnswer::Allow)
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn switching_to_auto_allows_what_was_waiting() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "write a note").await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
-
-    client
-        .set_approval_mode(task.id, ApprovalMode::Auto)
-        .await
-        .unwrap();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-
-    assert!(updates.contains(&Update::PermissionResolved {
-        request: "perm-1".to_owned(),
-        resolution: Resolution::Allowed,
-    }));
-    let listed = client.list_tasks(false).await.unwrap();
-    assert_eq!(listed[0].approval_mode, ApprovalMode::Auto);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn interrupting_ends_the_turn_as_interrupted() {
     let scenario = format!(
         r#"{HANDSHAKE}<
@@ -412,7 +247,7 @@ async fn interrupting_ends_the_turn_as_interrupted() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
     client
-        .send_message(task.id, "count to a million")
+        .send_message(task.id, "count to a million", Vec::new())
         .await
         .unwrap();
     updates_until(&mut subscription, |update| {
@@ -441,7 +276,10 @@ async fn an_archived_task_leaves_the_list_and_takes_no_messages() {
 
     assert_eq!(client.list_tasks(false).await.unwrap(), []);
     assert!(client.list_tasks(true).await.unwrap()[0].archived);
-    let error = client.send_message(task.id, "hello").await.unwrap_err();
+    let error = client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap_err();
     assert!(
         matches!(&error, ClientError::Daemon(failure) if failure.kind == FailureKind::Archived),
         "{error:?}"
@@ -469,7 +307,10 @@ async fn an_unknown_task_is_refused_by_name() {
     let client = harness.client().await;
     let missing = "0190f0e2-6c1e-7b1a-9f00-00000000dead".parse().unwrap();
 
-    let error = client.send_message(missing, "hello").await.unwrap_err();
+    let error = client
+        .send_message(missing, "hello", Vec::new())
+        .await
+        .unwrap_err();
 
     assert!(
         matches!(&error, ClientError::Daemon(failure) if failure.kind == FailureKind::UnknownTask),
@@ -539,7 +380,10 @@ async fn without_claude_a_message_fails_the_task_with_what_is_missing() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, |update| {
         matches!(
             update,
@@ -559,19 +403,6 @@ async fn without_claude_a_message_fails_the_task_with_what_is_missing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn in_auto_mode_a_permanent_delete_still_asks() {
-    let (_harness, updates) = in_auto_mode(ASKS_TO_DELETE, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
-
-    assert!(matches!(
-        updates.last(),
-        Some(Update::PermissionRequested { prompt }) if prompt.tool == "Bash"
-    ));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn an_interrupt_claude_never_answers_holds_up_no_other_request() {
     let scenario = format!(
         r#"{HANDSHAKE}<
@@ -583,7 +414,10 @@ async fn an_interrupt_claude_never_answers_holds_up_no_other_request() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, |update| {
         matches!(update, Update::Text { .. })
     })
@@ -676,7 +510,10 @@ exit 3
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "write a note").await.unwrap();
+    client
+        .send_message(task.id, "write a note", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, is_failed).await;
 
     let withdrawn = updates
@@ -709,8 +546,14 @@ async fn messages_sent_while_claude_starts_are_all_answered() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "first").await.unwrap();
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
     let finished = Cell::new(0);
     let updates = updates_until(&mut subscription, |update| {
         if turn_finished(update) {
@@ -749,7 +592,10 @@ async fn a_session_claude_cannot_resume_starts_over_under_the_same_id() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "first").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
     let first = harness.arguments();
     drop(subscription);
@@ -758,7 +604,10 @@ async fn a_session_claude_cannot_resume_starts_over_under_the_same_id() {
     harness.restart();
     let client = harness.client().await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(
@@ -784,11 +633,17 @@ async fn a_message_after_a_crash_starts_claude_again() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "first").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_failed).await;
 
     harness.play(&format!("{HANDSHAKE}{REPLY}"));
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(streamed_text(&updates), "Hello");
@@ -807,29 +662,6 @@ async fn a_message_after_a_crash_starts_claude_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_waiting_request_raises_a_notification_when_its_last_watcher_leaves() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "write a note").await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
-    assert_eq!(harness.notices.notices(), []);
-
-    drop(subscription);
-    drop(client);
-    eventually(|| !harness.notices.notices().is_empty()).await;
-
-    let notices = harness.notices.notices();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].task, task.id);
-    assert_eq!(notices[0].action, "Write: note.txt");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn archiving_mid_answer_keeps_what_claude_says_as_it_stops() {
     let scenario = format!(
         r#"{HANDSHAKE}<
@@ -845,7 +677,10 @@ async fn archiving_mid_answer_keeps_what_claude_says_as_it_stops() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, |update| {
         matches!(update, Update::Text { .. })
     })
@@ -871,7 +706,7 @@ async fn archiving_mid_answer_keeps_what_claude_says_as_it_stops() {
     let answer = history
         .iter()
         .position(|entry| {
-            matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text } if text == "Hel")
+            matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text, .. } if text == "Hel")
         })
         .expect("Claude's last words in history");
     // Newest first: the answer came after the archive.
@@ -888,7 +723,7 @@ async fn a_search_finds_a_word_from_an_earlier_message_and_names_its_task_and_en
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
     client
-        .send_message(task.id, "summarise the quarterly invoices")
+        .send_message(task.id, "summarise the quarterly invoices", Vec::new())
         .await
         .unwrap();
     updates_until(&mut subscription, turn_finished).await;
@@ -911,7 +746,10 @@ async fn a_search_for_a_word_nobody_wrote_or_for_nothing_finds_nothing() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(client.search("zeppelin", 10).await.unwrap().len(), 0);

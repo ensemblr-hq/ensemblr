@@ -218,6 +218,27 @@ puts the check between the two lines. `crates/concierge-linux/src/ui/access.rs`
 leaves `checked` unset and draws the check beside the item's name itself.
 `checked` only draws the icon; it sets nothing for accessibility.
 
+## Text fields
+
+`TextareaState` handles Up, Down, Enter, Tab and Escape itself, through the
+`Input` key context's actions (`MoveUp`, `MoveDown`, `Enter`,
+`IndentInline`, `Escape`). To take one of those keys while a popup is open,
+register `capture_action` for it on an element around the `Textarea` and
+call `cx.stop_propagation()`. Capture listeners run from the root down, so
+they get the key before the field does. When the popup is closed, leave the
+action alone and the field gets it as before.
+`crates/concierge-linux/src/ui/composer.rs` does this for the "/" and "@"
+popup and for a recording.
+
+`InputEvent::Change` fires only when the text changes, not when the cursor
+moves. To follow the cursor, `cx.observe` the state entity, which notifies
+on every move, and read `cursor()`, a byte offset.
+
+`set_value` on a multi-line field puts the cursor at the start and clears
+undo. `replace_all` keeps undo but also puts the cursor at the start, so
+call `set_cursor_position` after it. Its `Position` counts lines and
+characters, not bytes. `insert` types at the cursor and keeps undo.
+
 ## Checking the look
 
 `just ui-snapshots` renders the Main window, Quick panel and Computer use
@@ -225,3 +246,10 @@ windows offscreen at 2× in both modes to `target/ui-snapshots/`. It takes
 about 15 seconds and needs no running daemon. Headless windows report
 server-side decorations, so snapshots show neither the rounded frame nor
 the window controls, and no blur.
+
+A headless window draws again only when a view in it notifies.
+`Theme::change(mode, None, cx)` and `cx.refresh_windows()` don't draw it on
+their own, so a scene that changes nothing after switching to dark keeps its
+first, light frame. Notify the window's root view after the switch, as
+`crates/concierge-linux/src/ui/snapshots.rs` does. The automation scenes were
+captured light in both modes until that was added.

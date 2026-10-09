@@ -1,9 +1,9 @@
 //! Renders the Main window (with its Automation list, editor and Run
-//! history), the Quick panel, the Access level and Grant menus, and
-//! Computer use's consent prompt and overlay in their main states to PNG
-//! files, offscreen
-//! on the GPU, for a person to look at. Ignored by default because it needs a
-//! GPU; `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
+//! history, and the composer's popups and dictation), the Quick panel, the
+//! Access level and Grant menus, and Computer use's consent prompt and
+//! overlay in their main states to PNG files, offscreen on the GPU, for a
+//! person to look at. Ignored by default because it needs a GPU;
+//! `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
 
 use std::fs;
 use std::io;
@@ -41,6 +41,8 @@ use crate::ui::main_window::MainWindow;
 use crate::ui::parts::now_ms;
 use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
 
+mod composer;
+
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
 /// What the window shows.
@@ -65,7 +67,7 @@ impl Scene {
     /// history shows under the form.
     const fn height(self) -> f32 {
         match self {
-            Self::AutomationSchedule | Self::AutomationWebhook => 1240.,
+            Self::AutomationSchedule | Self::AutomationWebhook => 1080.,
             Self::Welcome | Self::Task | Self::TaskCollapsed | Self::NoDaemon => 820.,
         }
     }
@@ -251,6 +253,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
+        model: None,
         status,
         created: 0,
         last_activity,
@@ -329,6 +332,7 @@ fn history() -> Vec<Entry> {
                 author: Author::User,
                 text: "Sort the March invoices into one summary I can send to my accountant."
                     .to_owned(),
+                attachments: Vec::new(),
             },
         ),
         tool(2, "c1", "Bash", r#"{"command": "ls ~/Documents/Invoices/2026-03"}"#),
@@ -341,6 +345,7 @@ fn history() -> Vec<Entry> {
                 author: Author::Claude,
                 text: "I found **four invoices** for March:\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n| Figma | €45.00 |\n| Hetzner | €38.12 |\n| Linear | €96.00 |\n\nI'll put them in `march-summary.md` next to the PDFs."
                     .to_owned(),
+                attachments: Vec::new(),
             },
         ),
         entry(
@@ -429,7 +434,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         })
         .unwrap();
     let main = main.unwrap();
-    cx.update(|cx| Theme::change(mode, None, cx));
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
     if matches!(scene, Scene::Task | Scene::TaskCollapsed) {
         cx.update(|cx| {
             let model = main
@@ -446,6 +454,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                             last_entry: None,
                             partial: None,
                             prompts: vec![prompt()],
+                            options: concierge_client::ClaudeOptions::default(),
                         }),
                     },
                     cx,
@@ -459,6 +468,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             });
         });
     }
+    // A headless window draws again only when a view it shows notifies, so
+    // a scene that changes nothing after the theme keeps its first, light
+    // frame without this.
+    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
@@ -480,6 +493,7 @@ fn quick_history() -> Vec<Entry> {
             EntryKind::Message {
                 author: Author::User,
                 text: "What do I owe for March?".to_owned(),
+                attachments: Vec::new(),
             },
         ),
         entry(
@@ -497,6 +511,7 @@ fn quick_history() -> Vec<Entry> {
                 text: "Four invoices came in for March, **€1,419.12** in all. ACME GmbH is the \
                        big one at €1,240.00."
                     .to_owned(),
+                attachments: Vec::new(),
             },
         ),
     ]
@@ -531,7 +546,10 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
         })
         .unwrap();
     let panel = panel.unwrap();
-    cx.update(|cx| Theme::change(mode, None, cx));
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
     if matches!(scene, Panel::Answering) {
         cx.update(|cx| {
             let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
@@ -544,6 +562,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
                             last_entry: None,
                             partial: None,
                             prompts: vec![prompt()],
+                            options: concierge_client::ClaudeOptions::default(),
                         }),
                     },
                     cx,
@@ -653,7 +672,10 @@ fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
             );
         });
     });
-    cx.update(|cx| Theme::change(mode, None, cx));
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
     let window: gpui::AnyWindowHandle = match scene {
         ComputerUse::Consent => cx
             .open_window(size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT)), |window, cx| {
@@ -702,7 +724,10 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
             })
             .collect(),
     );
-    cx.update(|cx| Theme::change(mode, None, cx));
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
     let window = cx
         .open_window(size(px(780.), px(420.)), |window, cx| {
             let access = PopupMenu::build(window, cx, |menu, _, _| {

@@ -8,6 +8,7 @@ use crate::access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 use crate::approval::ApprovalMode;
 use crate::folder::Folder;
 use crate::id::{ClaudeSessionId, ProjectId, TaskId};
+use crate::model::Model;
 use crate::project::Project;
 
 /// One piece of work given to Claude: a conversation and whatever it
@@ -23,6 +24,7 @@ pub struct Task {
     folders: Vec<Folder>,
     access: Access,
     approval_mode: ApprovalMode,
+    model: Option<Model>,
 }
 
 /// Whether a Task works with Folders.
@@ -81,6 +83,7 @@ impl Task {
             folders: Vec::new(),
             access,
             approval_mode,
+            model: None,
         }
     }
 
@@ -119,6 +122,14 @@ impl Task {
             approval_mode,
             ..self
         }
+    }
+
+    /// This Task on `model`, or on Claude Code's default with `None`. Like
+    /// the Approval mode, the model changes without a restart: it applies
+    /// from the next turn.
+    #[must_use]
+    pub fn with_model(self, model: Option<Model>) -> Self {
+        Self { model, ..self }
     }
 
     /// This Task with `grant` switched on. Like an Access level change, a
@@ -180,6 +191,13 @@ impl Task {
     #[must_use]
     pub const fn approval_mode(&self) -> ApprovalMode {
         self.approval_mode
+    }
+
+    /// The model the user picked for the Task, or `None` for Claude Code's
+    /// default.
+    #[must_use]
+    pub const fn model(&self) -> Option<&Model> {
+        self.model.as_ref()
     }
 
     /// Every Folder the Task reaches: its Project's first, then its own, each
@@ -636,5 +654,18 @@ mod tests {
 
         assert_eq!(task.approval_mode(), ApprovalMode::Auto);
         assert_eq!(task.access().level(), AccessLevel::HomeAccess);
+    }
+
+    #[test]
+    fn a_new_task_runs_on_the_default_model_until_one_is_picked() {
+        let task = task_at(AccessLevel::FolderAccess);
+        let opus = crate::Model::new("opus").unwrap();
+
+        let picked = task.clone().with_model(Some(opus.clone()));
+
+        assert_eq!(task.model(), None);
+        assert_eq!(picked.model(), Some(&opus));
+        assert_eq!(picked.clone().with_model(None).model(), None);
+        assert_eq!(picked.access(), task.access());
     }
 }

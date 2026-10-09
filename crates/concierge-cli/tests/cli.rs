@@ -154,9 +154,22 @@ async fn task_with_message(
     text: &str,
     stop: impl Fn(&Update) -> bool,
 ) -> (TaskId, TaskSubscription) {
+    task_with_attachments(client, text, Vec::new(), stop).await
+}
+
+/// [`task_with_message`] with `attachments` on the message.
+async fn task_with_attachments(
+    client: &Client,
+    text: &str,
+    attachments: Vec<PathBuf>,
+    stop: impl Fn(&Update) -> bool,
+) -> (TaskId, TaskSubscription) {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, text).await.unwrap();
+    client
+        .send_message(task.id, text, attachments)
+        .await
+        .unwrap();
     loop {
         let event = timeout(PATIENCE, subscription.next())
             .await
@@ -228,6 +241,53 @@ async fn attach_to_an_idle_task_prints_its_history_and_exits() {
 
     assert!(output.status.success(), "{output:?}");
     assert_eq!(text(&output.stdout), "> hello\n\nHello\n");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_quotes_a_users_attachments_after_the_message() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let receipt = harness.directory.path().join("receipt.pdf");
+    fs::write(&receipt, "%PDF").unwrap();
+    let (task, _subscription) =
+        task_with_attachments(&client, "File this", vec![receipt], |update| {
+            matches!(update, Update::TurnFinished { .. })
+        })
+        .await;
+
+    let output = harness.concierge(&["attach", &task.to_string()]).await;
+
+    let stdout = text(&output.stdout);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stdout.starts_with("> File this\n> (attachment /"),
+        "{stdout:?}"
+    );
+    assert!(stdout.contains("receipt.pdf)\n\nHello\n"), "{stdout:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_says_which_model_a_task_moved_to() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    client
+        .set_model(task.id, Some("opus".to_owned()))
+        .await
+        .unwrap();
+    client.set_model(task.id, None).await.unwrap();
+
+    let output = harness.concierge(&["attach", &task.id.to_string()]).await;
+
+    let stderr = text(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert!(stderr.contains("(Model is now opus)\n"), "{stderr:?}");
+    assert!(
+        stderr.contains("(Model is now Claude Code's default)\n"),
+        "{stderr:?}"
+    );
     harness.stop().await;
 }
 

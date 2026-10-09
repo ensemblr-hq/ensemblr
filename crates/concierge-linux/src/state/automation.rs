@@ -390,6 +390,7 @@ mod tests {
             access: AccessLevel::FolderAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
+            model: None,
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,

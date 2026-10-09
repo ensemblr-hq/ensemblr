@@ -173,10 +173,16 @@ impl Actor {
         if interrupted && result.is_error {
             self.turn.waiting = 0;
         }
+        // Messages held for a `claude` on the Task's model wait behind this
+        // turn, so an interrupt ends them with it.
+        if interrupted {
+            self.queued.clear();
+        }
         // A request still waiting belongs to the turn that just ended.
         self.withdraw_prompts();
         self.finish_turn(outcome).await;
         self.settle_status();
+        self.restart_for_model().await;
     }
 
     pub(super) async fn on_permission(&mut self, request: PermissionRequest) {

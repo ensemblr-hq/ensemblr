@@ -1,0 +1,489 @@
+//! [`ComposerState`]: what the Task view's composer holds beside its text:
+//! the Attachments waiting to go with the next message, and the "/" and "@"
+//! popup with the file search behind it.
+//!
+//! The text field itself is a GPUI view, so the composer's view tells this
+//! state what the text and cursor are after every change, and applies the
+//! [`Edit`] a pick returns.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use concierge_client::{CommandOption, FileMatch};
+use gpui::{AppContext as _, Context, Entity, Subscription, Task};
+
+use crate::model::composer::{
+    Edit, MAX_ATTACHMENTS, Trigger, TriggerKind, can_send, complete, matching_commands, trigger_at,
+};
+use crate::state::app::NOT_CONNECTED;
+use crate::state::folder_chooser::choose_files;
+use crate::state::task::{Sent, TaskModel};
+
+/// How long typing after "@" pauses before the daemon is asked for files.
+pub(crate) const SEARCH_DELAY: Duration = Duration::from_millis(120);
+
+/// How many files the "@" popup lists.
+const FILE_LIMIT: u32 = 20;
+
+/// What the user hears when they drop a directory on the composer.
+const NO_FOLDERS: &str = "A Folder can't go with a message. Attach it to the Task with the \
+     Folder button at the top instead.";
+
+/// What the popup offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Suggestions {
+    /// The slash commands matching what was typed after "/", best first.
+    Commands(Vec<CommandOption>),
+    /// The files matching what was typed after "@", best first.
+    Files {
+        files: Vec<FileMatch>,
+        /// Whether the daemon is still looking for what was last typed.
+        searching: bool,
+        /// Why the last search failed.
+        failed: Option<String>,
+    },
+}
+
+impl Suggestions {
+    /// How many items can be picked.
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Commands(commands) => commands.len(),
+            Self::Files { files, .. } => files.len(),
+        }
+    }
+}
+
+/// The open popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Popup {
+    trigger: Trigger,
+    suggestions: Suggestions,
+    selected: usize,
+}
+
+impl Popup {
+    pub(crate) const fn suggestions(&self) -> &Suggestions {
+        &self.suggestions
+    }
+
+    /// The item Enter or Tab picks.
+    pub(crate) const fn selected(&self) -> usize {
+        self.selected
+    }
+
+    /// Whether it lists anything to pick.
+    pub(crate) fn has_items(&self) -> bool {
+        self.suggestions.len() > 0
+    }
+}
+
+/// The composer of one Task.
+pub(crate) struct ComposerState {
+    task: Entity<TaskModel>,
+    attachments: Vec<PathBuf>,
+    /// The Attachments of the message on its way, which leave the composer
+    /// once it is in the history. Ones added meanwhile stay for the next.
+    in_flight: Vec<PathBuf>,
+    /// Why an Attachment was turned away, until the next change to them.
+    problem: Option<String>,
+    text: String,
+    cursor: usize,
+    popup: Option<Popup>,
+    /// The trigger the user closed the popup on, which stays closed until
+    /// the cursor leaves it.
+    dismissed: Option<(TriggerKind, usize)>,
+    /// What the latest file search asked for.
+    searched: Option<String>,
+    /// Counts searches, so an answer to an older one is dropped.
+    generation: u64,
+    searching: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl ComposerState {
+    pub(crate) fn new(task: Entity<TaskModel>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![
+            // New slash commands, say once `claude` started.
+            cx.observe(&task, |this, _, cx| this.update_popup(cx)),
+            cx.subscribe(&task, |this, _, _: &Sent, cx| this.sent(cx)),
+        ];
+        Self {
+            task,
+            attachments: Vec::new(),
+            in_flight: Vec::new(),
+            problem: None,
+            text: String::new(),
+            cursor: 0,
+            popup: None,
+            dismissed: None,
+            searched: None,
+            generation: 0,
+            searching: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The Task this composer writes to.
+    pub(crate) const fn task(&self) -> &Entity<TaskModel> {
+        &self.task
+    }
+
+    /// Takes in the text and the cursor after the user changed either.
+    pub(crate) fn edited(&mut self, text: &str, cursor: usize, cx: &mut Context<'_, Self>) {
+        if self.text == text && self.cursor == cursor {
+            return;
+        }
+        text.clone_into(&mut self.text);
+        self.cursor = cursor;
+        self.update_popup(cx);
+    }
+
+    /// Opens, refreshes or closes the popup for the text and cursor.
+    fn update_popup(&mut self, cx: &mut Context<'_, Self>) {
+        let trigger = trigger_at(&self.text, self.cursor);
+        let key = trigger
+            .as_ref()
+            .map(|trigger| (trigger.kind, trigger.start));
+        if key != self.dismissed {
+            self.dismissed = None;
+        }
+        let trigger = trigger.filter(|_| self.dismissed.is_none());
+        let previous = self.popup.take();
+        self.popup = match trigger {
+            Some(trigger) if trigger.kind == TriggerKind::Mention => {
+                Some(self.file_popup(trigger, previous, cx))
+            }
+            Some(trigger) => {
+                self.stop_search();
+                self.command_popup(trigger, previous, cx)
+            }
+            None => {
+                self.stop_search();
+                None
+            }
+        };
+        cx.notify();
+    }
+
+    /// The slash commands matching `trigger`; none when nothing matches.
+    fn command_popup(
+        &self,
+        trigger: Trigger,
+        previous: Option<Popup>,
+        cx: &Context<'_, Self>,
+    ) -> Option<Popup> {
+        let commands: Vec<CommandOption> =
+            matching_commands(&self.task.read(cx).options().commands, &trigger.query)
+                .into_iter()
+                .cloned()
+                .collect();
+        if commands.is_empty() {
+            return None;
+        }
+        let selected = previous
+            .filter(|previous| previous.trigger == trigger)
+            .map_or(0, |previous| previous.selected.min(commands.len() - 1));
+        Some(Popup {
+            trigger,
+            suggestions: Suggestions::Commands(commands),
+            selected,
+        })
+    }
+
+    /// The files for `trigger`: the last search's while it still matches,
+    /// or a new search, keeping the old files on show until it answers.
+    fn file_popup(
+        &mut self,
+        trigger: Trigger,
+        previous: Option<Popup>,
+        cx: &mut Context<'_, Self>,
+    ) -> Popup {
+        let previous = previous.filter(|previous| {
+            previous.trigger.kind == TriggerKind::Mention && previous.trigger.start == trigger.start
+        });
+        if let Some(previous) = previous
+            .as_ref()
+            .filter(|_| self.searched.as_deref() == Some(trigger.query.as_str()))
+        {
+            return Popup {
+                trigger,
+                ..previous.clone()
+            };
+        }
+        self.search(trigger.query.clone(), cx);
+        let files = match previous.map(|previous| previous.suggestions) {
+            Some(Suggestions::Files { files, .. }) => files,
+            _ => Vec::new(),
+        };
+        Popup {
+            trigger,
+            suggestions: Suggestions::Files {
+                files,
+                searching: true,
+                failed: None,
+            },
+            selected: 0,
+        }
+    }
+
+    /// Asks the daemon for files matching `query` once typing pauses for
+    /// [`SEARCH_DELAY`]. A newer search drops this one, or its answer.
+    fn search(&mut self, query: String, cx: &mut Context<'_, Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        self.searched = Some(query.clone());
+        self.searching = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_DELAY).await;
+            let Ok(request) = this.update(cx, |this, cx| {
+                let task = this.task.read(cx);
+                let id = task.id();
+                let app = task.app().read(cx);
+                app.client().cloned().map(|client| {
+                    app.io()
+                        .run(async move { client.find_files(id, query, FILE_LIMIT).await })
+                })
+            }) else {
+                return;
+            };
+            let found = match request {
+                Some(request) => match request.await {
+                    Some(Ok(files)) => Ok(files),
+                    Some(Err(error)) => Err(format!("Couldn't look for files: {error}")),
+                    // The runtime is shutting down with the app.
+                    None => return,
+                },
+                None => Err(NOT_CONNECTED.to_owned()),
+            };
+            let _gone = this.update(cx, |this, cx| this.found(generation, found, cx));
+        }));
+    }
+
+    /// Shows the files search `generation` found, unless a newer one went
+    /// out since.
+    fn found(
+        &mut self,
+        generation: u64,
+        found: Result<Vec<FileMatch>, String>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if generation != self.generation {
+            return;
+        }
+        self.searching = None;
+        if let Some(popup) = &mut self.popup {
+            let (files, failed) = match found {
+                Ok(files) => (files, None),
+                Err(failed) => (Vec::new(), Some(failed)),
+            };
+            popup.selected = 0;
+            popup.suggestions = Suggestions::Files {
+                files,
+                searching: false,
+                failed,
+            };
+        }
+        cx.notify();
+    }
+
+    fn stop_search(&mut self) {
+        self.generation += 1;
+        self.searching = None;
+        self.searched = None;
+    }
+
+    /// Moves the popup's selection by `delta`, wrapping around its ends.
+    pub(crate) fn move_selection(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
+        let Some(popup) = &mut self.popup else {
+            return;
+        };
+        let Ok(len) = isize::try_from(popup.suggestions.len()) else {
+            return;
+        };
+        if len == 0 {
+            return;
+        }
+        let selected = isize::try_from(popup.selected).unwrap_or(0);
+        popup.selected = usize::try_from((selected + delta).rem_euclid(len)).unwrap_or(0);
+        cx.notify();
+    }
+
+    /// Picks the selected item; see [`ComposerState::pick`].
+    pub(crate) fn pick_selected(&mut self, cx: &mut Context<'_, Self>) -> Option<Edit> {
+        let selected = self.popup.as_ref()?.selected;
+        self.pick(selected, cx)
+    }
+
+    /// Picks item `index` of the popup and closes it. Returns the text with
+    /// the trigger's word replaced by the command or the mention, for the
+    /// view to put in the text field.
+    pub(crate) fn pick(&mut self, index: usize, cx: &mut Context<'_, Self>) -> Option<Edit> {
+        let popup = self.popup.as_ref()?;
+        let insert = match &popup.suggestions {
+            Suggestions::Commands(commands) => format!("/{}", commands.get(index)?.name),
+            Suggestions::Files { files, .. } => format!("@{}", files.get(index)?.mention),
+        };
+        let edit = complete(&self.text, &popup.trigger, &insert);
+        self.popup = None;
+        self.stop_search();
+        self.text.clone_from(&edit.text);
+        self.cursor = edit.cursor;
+        cx.notify();
+        Some(edit)
+    }
+
+    /// Closes the popup until the cursor leaves its trigger. Returns
+    /// whether one was open.
+    pub(crate) fn dismiss(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let Some(popup) = self.popup.take() else {
+            return false;
+        };
+        self.dismissed = Some((popup.trigger.kind, popup.trigger.start));
+        self.stop_search();
+        cx.notify();
+        true
+    }
+
+    /// Adds files to go with the next message: each once, no directories,
+    /// and no more than the daemon takes. Which paths are directories is
+    /// looked up off the UI thread, since a path on a stalled network mount
+    /// can take its time to answer.
+    #[expect(
+        clippy::unused_self,
+        reason = "runs through `Entity::update`, which hands it the state"
+    )]
+    pub(crate) fn add_attachments(
+        &mut self,
+        paths: impl IntoIterator<Item = PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let paths: Vec<PathBuf> = paths.into_iter().collect();
+        let looked_up = cx.background_spawn(async move {
+            paths
+                .into_iter()
+                .map(|path| (path.is_dir(), path))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let looked_up = looked_up.await;
+            let _gone = this.update(cx, |this, cx| this.attach(looked_up, cx));
+        })
+        .detach();
+    }
+
+    /// Adds the files of `paths`, each with whether it is a directory.
+    fn attach(&mut self, paths: Vec<(bool, PathBuf)>, cx: &mut Context<'_, Self>) {
+        self.problem = None;
+        for (is_dir, path) in paths {
+            if is_dir {
+                self.problem = Some(NO_FOLDERS.to_owned());
+            } else if self.attachments.len() >= MAX_ATTACHMENTS {
+                self.problem = Some(format!(
+                    "A message takes at most {MAX_ATTACHMENTS} Attachments."
+                ));
+                break;
+            } else if !self.attachments.contains(&path) {
+                self.attachments.push(path);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes Attachment `index` off the next message. One the message on
+    /// its way carries no longer leaves with it, so the same file added
+    /// again stays for the next.
+    pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if index < self.attachments.len() {
+            let removed = self.attachments.remove(index);
+            self.in_flight.retain(|path| *path != removed);
+            self.problem = None;
+            cx.notify();
+        }
+    }
+
+    /// Asks for files through the desktop's file chooser and adds them.
+    #[expect(
+        clippy::unused_self,
+        reason = "runs through `Entity::update`, which hands it the state"
+    )]
+    pub(crate) fn choose_attachments(&mut self, cx: &mut Context<'_, Self>) {
+        let chosen = choose_files(cx);
+        cx.spawn(async move |this, cx| {
+            let chosen = chosen.await;
+            let _gone = this.update(cx, |this, cx| match chosen {
+                Ok(paths) => this.add_attachments(paths, cx),
+                Err(problem) => {
+                    this.problem = Some(problem);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Sends `text` with the Attachments. Both stay until the message is in
+    /// the history, so a message the daemon refused can go again.
+    pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        let attachments = self.attachments.clone();
+        let sending = attachments.clone();
+        if self
+            .task
+            .update(cx, |task, cx| task.send(text, attachments, cx))
+        {
+            self.in_flight = sending;
+        }
+    }
+
+    /// The message is in the history: its Attachments leave the composer,
+    /// and ones added since stay for the next message.
+    fn sent(&mut self, cx: &mut Context<'_, Self>) {
+        let sent = std::mem::take(&mut self.in_flight);
+        self.attachments.retain(|path| !sent.contains(path));
+        self.problem = None;
+        self.popup = None;
+        self.dismissed = None;
+        self.stop_search();
+        cx.notify();
+    }
+
+    /// Picks the model the Task runs on: `None` for Claude Code's default.
+    pub(crate) fn set_model(&mut self, model: Option<String>, cx: &mut Context<'_, Self>) {
+        self.task.update(cx, |task, cx| task.set_model(model, cx));
+    }
+
+    /// Whether Send would send something now.
+    pub(crate) fn can_send(&self, cx: &gpui::App) -> bool {
+        can_send(
+            &self.text,
+            self.attachments.len(),
+            self.task.read(cx).is_sending(),
+        )
+    }
+
+    pub(crate) fn attachments(&self) -> &[PathBuf] {
+        &self.attachments
+    }
+
+    pub(crate) fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    pub(crate) const fn popup(&self) -> Option<&Popup> {
+        self.popup.as_ref()
+    }
+
+    /// Shows `files` in the open "@" popup as if the daemon found them, for
+    /// the snapshots.
+    #[cfg(test)]
+    pub(crate) fn show_files(&mut self, files: Vec<FileMatch>, cx: &mut Context<'_, Self>) {
+        self.found(self.generation, Ok(files), cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+#[cfg(test)]
+mod tests;

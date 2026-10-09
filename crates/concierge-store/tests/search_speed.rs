@@ -98,6 +98,7 @@ fn a_search_over_100_000_events_returns_in_under_100_ms() {
                             Author::Claude
                         },
                         text: words.sentence(),
+                        attachments: Vec::new(),
                     })
                 }
             })

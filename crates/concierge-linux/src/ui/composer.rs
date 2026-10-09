@@ -1,0 +1,447 @@
+//! The composer under a Task's history: the Attachments, the text field
+//! with its "/" and "@" popup, dictation's status, and the row of buttons
+//! under them (attach, model, microphone, Stop, Send).
+//!
+//! What the composer decides lives in `state::composer` and
+//! `state::dictation`; this view renders them, hands them the text field's
+//! text and cursor, and puts what they return back in the field. The keys
+//! the popup and a recording take are caught before the text field sees
+//! them.
+
+use concierge_client::TaskStatus;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, Styled as _, Subscription, Window, div,
+    px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{
+    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Position, Textarea, TextareaState,
+};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
+
+use crate::model::composer::{
+    Edit, is_current_model, model_choice, model_label, position_of, shown_name, spaced_insert,
+};
+use crate::state::composer::{ComposerState, Popup};
+use crate::state::dictation::{self, Dictated, DictationModel};
+use crate::state::task::{Sent, TaskModel};
+use crate::ui::access::{MENU_WIDTH, choice};
+use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::parts::brand;
+
+mod popup;
+mod voice;
+
+/// The muted hint in the button row.
+const HINT: &str = "/ for commands · @ for files";
+
+/// The text field's height.
+const FIELD_HEIGHT: f32 = 56.;
+
+/// The composer of one Task.
+pub(crate) struct Composer {
+    task: Entity<TaskModel>,
+    state: Entity<ComposerState>,
+    input: Entity<TextareaState>,
+    dictation: Option<Entity<DictationModel>>,
+    /// Keeps the popup's selected item in view.
+    popup_scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Composer {
+    pub(crate) fn new(
+        task: Entity<TaskModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder("Ask Claude anything…")
+                .submit_on_enter(true)
+        });
+        let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
+        let dictation = dictation::dictation(cx);
+        let mut subscriptions = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&task, |_, _, cx| cx.notify()),
+            // Every change to the text or the cursor, for the popup.
+            cx.observe(&input, |this, _, cx| this.sync(cx)),
+            // The box clears once the message is in the history, so a
+            // message the daemon refused is still there to send again.
+            cx.subscribe_in(&task, window, |this, _, _: &Sent, window, cx| {
+                this.input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+            }),
+            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    this.send(cx);
+                }
+            }),
+        ];
+        if let Some(dictation) = &dictation {
+            // A recording outlives no composer: switching Task closes this
+            // one, and what it started stops with it.
+            let owner = cx.entity_id();
+            let released = dictation.clone();
+            subscriptions.push(cx.on_release(move |_, cx| {
+                released.update(cx, |dictation, cx| dictation.release(owner, cx));
+            }));
+            subscriptions.push(cx.observe(dictation, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.subscribe_in(
+                dictation,
+                window,
+                |this, _, dictated: &Dictated, window, cx| this.dictated(dictated, window, cx),
+            ));
+        }
+        Self {
+            task,
+            state,
+            input,
+            dictation,
+            popup_scroll: ScrollHandle::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Puts the cursor in the text field.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Types `text` into the field, with the cursor at its end, for the
+    /// snapshots.
+    #[cfg(test)]
+    pub(crate) fn type_text(&self, text: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.apply(
+            Edit {
+                text: text.to_owned(),
+                cursor: text.len(),
+            },
+            window,
+            cx,
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn state(&self) -> &Entity<ComposerState> {
+        &self.state
+    }
+
+    /// Tells the state what the text and cursor are now.
+    fn sync(&self, cx: &mut Context<'_, Self>) {
+        let input = self.input.read(cx);
+        let (text, cursor) = (input.value(), input.cursor());
+        self.state
+            .update(cx, |state, cx| state.edited(&text, cursor, cx));
+    }
+
+    fn send(&self, cx: &mut Context<'_, Self>) {
+        let text = self.input.read(cx).value().to_string();
+        self.state.update(cx, |state, cx| state.send(text, cx));
+    }
+
+    /// Puts a pick's text in the field, with the cursor after it.
+    fn apply(&self, edit: Edit, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (line, character) = position_of(&edit.text, edit.cursor);
+        self.input.update(cx, |input, cx| {
+            input.replace_all(edit.text, window, cx);
+            input.set_cursor_position(Position::new(line, character), window, cx);
+        });
+    }
+
+    fn pick(&self, index: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(edit) = self.state.update(cx, |state, cx| state.pick(index, cx)) {
+            self.apply(edit, window, cx);
+        }
+    }
+
+    /// Words a dictation this composer started, at the cursor.
+    fn dictated(&self, dictated: &Dictated, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if dictated.owner != cx.entity_id() {
+            return;
+        }
+        let input = self.input.read(cx);
+        let words = spaced_insert(&input.value(), input.cursor(), &dictated.text);
+        self.input.update(cx, |input, cx| {
+            input.insert(words, window, cx);
+            input.focus(window, cx);
+        });
+    }
+
+    fn popup_has_items(&self, cx: &App) -> bool {
+        self.state.read(cx).popup().is_some_and(Popup::has_items)
+    }
+
+    fn move_selection(&self, delta: isize, cx: &mut Context<'_, Self>) {
+        if !self.popup_has_items(cx) {
+            return;
+        }
+        self.state
+            .update(cx, |state, cx| state.move_selection(delta, cx));
+        if let Some(popup) = self.state.read(cx).popup() {
+            self.popup_scroll.scroll_to_item(popup.selected());
+        }
+        cx.stop_propagation();
+    }
+
+    fn on_up(&mut self, _: &MoveUp, _: &mut Window, cx: &mut Context<'_, Self>) {
+        self.move_selection(-1, cx);
+    }
+
+    fn on_down(&mut self, _: &MoveDown, _: &mut Window, cx: &mut Context<'_, Self>) {
+        self.move_selection(1, cx);
+    }
+
+    /// Enter finishes this composer's recording, or picks from the popup
+    /// instead of sending.
+    fn on_enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if enter.shift || enter.secondary {
+            return;
+        }
+        let owner = cx.entity_id();
+        if let Some(dictation) = self
+            .dictation
+            .as_ref()
+            .filter(|dictation| dictation.read(cx).is_recording_for(owner))
+        {
+            dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
+            cx.stop_propagation();
+        } else {
+            self.on_tab(&IndentInline, window, cx);
+        }
+    }
+
+    fn on_tab(&mut self, _: &IndentInline, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.popup_has_items(cx) {
+            return;
+        }
+        if let Some(edit) = self.state.update(cx, ComposerState::pick_selected) {
+            self.apply(edit, window, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    /// Escape throws this composer's recording away or stops its
+    /// microphone starting, or closes the popup.
+    fn on_escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let owner = cx.entity_id();
+        if let Some(dictation) = self
+            .dictation
+            .as_ref()
+            .filter(|dictation| dictation.read(cx).is_listening_for(owner))
+        {
+            dictation.update(cx, |dictation, cx| dictation.cancel(owner, cx));
+            cx.stop_propagation();
+        } else if self.state.update(cx, ComposerState::dismiss) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// The box: Attachments, the text field, a problem or dictation's
+    /// status, and the buttons.
+    fn field_box(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let view = cx.entity().downgrade();
+        let chips: Vec<AnyElement> = state
+            .attachments()
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let view = view.clone();
+                let remove = ChipAction::Remove(Box::new(move |_, _, cx| {
+                    let _gone = view.update(cx, |this, cx| {
+                        this.state
+                            .update(cx, |state, cx| state.remove_attachment(index, cx));
+                    });
+                }));
+                attachment_chip(("attachment", index), path, remove, cx)
+            })
+            .collect();
+        let problem = state.problem().map(str::to_owned);
+        let owner = cx.entity_id();
+        let voice = self
+            .dictation
+            .as_ref()
+            .and_then(|dictation| voice::status(dictation, owner, cx));
+        v_flex()
+            .id("composer")
+            .rounded_xl()
+            .border_1()
+            .border_color(cx.theme().input)
+            .bg(cx.theme().background)
+            .shadow_sm()
+            .p_1p5()
+            .gap_1()
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                let paths = paths.paths().to_vec();
+                this.state
+                    .update(cx, |state, cx| state.add_attachments(paths, cx));
+            }))
+            .when(!chips.is_empty(), |field| {
+                field.child(h_flex().flex_wrap().gap_1p5().p_0p5().children(chips))
+            })
+            .child(
+                Textarea::new(&self.input)
+                    .appearance(false)
+                    .h(px(FIELD_HEIGHT)),
+            )
+            .children(problem.map(|problem| {
+                h_flex()
+                    .gap_2()
+                    .px_2()
+                    .text_sm()
+                    .text_color(cx.theme().danger)
+                    .child(Icon::new(IconName::CircleAlert).small())
+                    .child(div().flex_1().child(problem))
+            }))
+            .children(voice)
+            .child(self.buttons(cx))
+    }
+
+    /// Attach, the model, the hint, the microphone, Stop and Send.
+    fn buttons(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let task = self.task.read(cx);
+        let working = task
+            .info()
+            .is_some_and(|info| info.status == TaskStatus::Working);
+        let sending = task.is_sending();
+        let can_send = self.state.read(cx).can_send(cx);
+        let state = self.state.clone();
+        let stopping = self.task.clone();
+        let view = cx.entity().downgrade();
+        h_flex()
+            .gap_1()
+            .child(
+                Button::new("attach-files")
+                    .small()
+                    .ghost()
+                    .icon(gpui::assets::IconName::Paperclip)
+                    .tooltip("Attach files")
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, ComposerState::choose_attachments);
+                    }),
+            )
+            .child(self.model_picker(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .pl_1()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground.opacity(0.8))
+                    .child(HINT),
+            )
+            .children(
+                self.dictation
+                    .as_ref()
+                    .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
+            )
+            .when(working, |row| {
+                row.child(
+                    Button::new("stop")
+                        .small()
+                        .outline()
+                        .icon(IconName::Square)
+                        .label("Stop")
+                        .on_click(move |_, _, cx| {
+                            stopping.update(cx, TaskModel::interrupt);
+                        }),
+                )
+            })
+            .child(
+                Button::new("send")
+                    .small()
+                    .primary()
+                    .icon(IconName::ArrowUp)
+                    .label("Send")
+                    .loading(sending)
+                    .disabled(!can_send && !sending)
+                    .on_click(move |_, _, cx| {
+                        // The view is gone only when its window closed.
+                        let _gone = view.update(cx, |this, cx| this.send(cx));
+                    }),
+            )
+    }
+
+    /// The model the Task runs on, and the menu that changes it.
+    fn model_picker(&self, cx: &App) -> impl IntoElement {
+        let task = self.task.read(cx);
+        let models = &task.options().models;
+        let current = task.info().and_then(|info| info.model.as_deref());
+        let empty = models.is_empty();
+        let state = self.state.clone();
+        Button::new("model")
+            .small()
+            .ghost()
+            .label(model_label(models, current))
+            .dropdown_caret(true)
+            .loading(task.is_changing_model())
+            .disabled(empty)
+            .tooltip(if empty {
+                "The models show up once Claude has started"
+            } else {
+                "The model this Task runs on, from its next message"
+            })
+            .dropdown_menu(move |menu, _, cx| model_menu(menu, &state, cx))
+    }
+}
+
+/// The models Claude offers, each with its line, the current one checked.
+fn model_menu(menu: PopupMenu, state: &Entity<ComposerState>, cx: &App) -> PopupMenu {
+    let task = state.read(cx).task().read(cx);
+    let current = task.info().and_then(|info| info.model.clone());
+    task.options().models.iter().fold(
+        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
+        |menu, model| {
+            let checked = is_current_model(model, current.as_deref());
+            let picked = model_choice(model);
+            let state = state.clone();
+            menu.item(
+                choice(
+                    shown_name(model).to_owned(),
+                    model.description.clone(),
+                    checked,
+                    false,
+                )
+                .on_click(move |_, _, cx| {
+                    if !checked {
+                        let picked = picked.clone();
+                        state.update(cx, |state, cx| state.set_model(picked, cx));
+                    }
+                }),
+            )
+        },
+    )
+}
+
+impl Render for Composer {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let popup = self.state.read(cx).popup().map(|popup| {
+            popup::popup(popup, &self.popup_scroll, cx, move |index, window, cx| {
+                let _gone = view.update(cx, |this, cx| this.pick(index, window, cx));
+            })
+        });
+        v_flex()
+            .relative()
+            .w_full()
+            .capture_action(cx.listener(Self::on_up))
+            .capture_action(cx.listener(Self::on_down))
+            .capture_action(cx.listener(Self::on_enter))
+            .capture_action(cx.listener(Self::on_tab))
+            .capture_action(cx.listener(Self::on_escape))
+            .children(popup)
+            .child(self.field_box(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests;

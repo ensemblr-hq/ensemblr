@@ -8,6 +8,7 @@ use tokio::task::JoinHandle;
 
 use crate::backend::{Backend, Exit, Session};
 use crate::error::{SessionError, StartError};
+use crate::options::SessionOptions;
 use crate::settings::{SessionStart, SpawnSettings};
 
 /// One session started ahead of time, for the next new Task whose
@@ -148,6 +149,16 @@ where
             .is_some_and(|spare| spare.settings == *settings && !spare.session.has_exited())
     }
 
+    /// The models and slash commands the spare's session offers, if a
+    /// spare is kept: its handshake says, before any Task takes it.
+    #[must_use]
+    pub fn options(&self) -> Option<SessionOptions> {
+        lock(&self.slot)
+            .spare
+            .as_ref()
+            .map(|spare| spare.session.options().clone())
+    }
+
     /// Stops the spare, if there is one, and says how it exited. A
     /// replacement still starting in the background is abandoned, so none
     /// turns up afterwards.
@@ -227,6 +238,7 @@ mod tests {
     use crate::backend::{Backend, Exit, Session};
     use crate::error::{SessionError, StartError};
     use crate::event::Event;
+    use crate::options::SessionOptions;
     use crate::permission::{PermissionDecision, PermissionRequestId};
     use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 
@@ -246,6 +258,7 @@ mod tests {
     struct FakeSession {
         id: ClaudeSessionId,
         exited: bool,
+        options: SessionOptions,
     }
 
     impl Backend for FakeBackend {
@@ -263,6 +276,7 @@ mod tests {
             ready(Ok(FakeSession {
                 id,
                 exited: self.sessions_exit.load(Ordering::SeqCst),
+                options: SessionOptions::default(),
             }))
         }
     }
@@ -292,6 +306,17 @@ mod tests {
             _mode: PermissionMode,
         ) -> impl Future<Output = Result<(), SessionError>> + Send {
             ready(Ok(()))
+        }
+
+        fn set_model(
+            &mut self,
+            _model: Option<&str>,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
+        fn options(&self) -> &SessionOptions {
+            &self.options
         }
 
         fn answer_permission(

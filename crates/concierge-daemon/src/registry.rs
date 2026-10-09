@@ -26,6 +26,7 @@ use crate::folder;
 use crate::grants;
 use crate::layout::Layout;
 use crate::notify::Notifier;
+use crate::options::Offered;
 use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
 use crate::store::{StoreFailure, StoreHandle};
@@ -58,6 +59,8 @@ pub(crate) struct Shared {
     pub(crate) admissions: Admissions,
     /// The restart a client asked for, if any.
     pub(crate) restart: Restart,
+    /// The models and slash commands the latest `claude` offered.
+    pub(crate) offered: Offered,
 }
 
 impl Shared {
@@ -84,6 +87,7 @@ impl Shared {
             statuses: Mutex::default(),
             admissions: Admissions::default(),
             restart: Restart::new(),
+            offered: Offered::default(),
         }
     }
 
@@ -329,6 +333,7 @@ impl Registry {
             access: task.access().level(),
             grants: record::grant_list(task.access().grants()),
             approval_mode: task.approval_mode(),
+            model: task.model().map(ToString::to_string),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
@@ -573,7 +578,7 @@ fn search_hit(hit: concierge_store::SearchHit) -> SearchHit {
     }
 }
 
-fn unknown_task(task: TaskId) -> Failure {
+pub(crate) fn unknown_task(task: TaskId) -> Failure {
     Failure::new(FailureKind::UnknownTask, format!("There's no Task {task}."))
 }
 

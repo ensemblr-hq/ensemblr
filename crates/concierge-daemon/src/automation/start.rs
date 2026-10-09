@@ -233,7 +233,7 @@ impl Registry {
             .map(|recorded| recorded.at)
             .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Run wasn't saved."))?;
         if let Err(failure) = handle
-            .send(automation.definition().prompt().to_owned())
+            .send(automation.definition().prompt().to_owned(), Vec::new())
             .reply()
             .await
         {
@@ -361,6 +361,7 @@ mod tests {
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
+            model: None,
             status,
             created: 0,
             last_activity: 0,

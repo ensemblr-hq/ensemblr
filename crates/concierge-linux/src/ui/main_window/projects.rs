@@ -163,7 +163,7 @@ impl MainWindow {
                     IconName::Folder
                 })
                 .small()
-                .text_color(brand()),
+                .text_color(cx.theme().muted_foreground),
             )
             .child(
                 div()

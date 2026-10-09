@@ -9,8 +9,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Name, Output, OutputChange,
-    Project, ProjectId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Model, Name, Output,
+    OutputChange, Project, ProjectId, Task, TaskId,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -100,6 +100,12 @@ pub(crate) enum StoredTaskEvent {
         task: Uuid,
         approval_mode: StoredApprovalMode,
     },
+    ModelChanged {
+        task: Uuid,
+        /// Absent or `null` for Claude Code's default.
+        #[serde(default)]
+        model: Option<String>,
+    },
     Archived {
         task: Uuid,
     },
@@ -117,6 +123,10 @@ pub(crate) enum StoredActivity {
         task: Uuid,
         author: StoredAuthor,
         text: String,
+        /// Absent from messages without attachments, and from every
+        /// message written before Attachments existed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<PathBuf>,
     },
     ToolCalled {
         task: Uuid,
@@ -158,6 +168,10 @@ pub(crate) struct StoredTask {
     pub(crate) folders: Vec<PathBuf>,
     pub(crate) access: StoredAccess,
     pub(crate) approval_mode: StoredApprovalMode,
+    /// Absent from a Task on Claude Code's default, and from every Task
+    /// recorded before models could be picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -307,6 +321,10 @@ impl StoredTaskEvent {
                 task: id,
                 approval_mode: StoredApprovalMode::from_mode(*approval_mode),
             },
+            TaskEvent::ModelChanged { model, .. } => Self::ModelChanged {
+                task: id,
+                model: model.as_ref().map(|model| model.as_str().to_owned()),
+            },
             TaskEvent::Archived { .. } => Self::Archived { task: id },
             TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
         }
@@ -345,6 +363,12 @@ impl StoredTaskEvent {
                 task: task(id),
                 approval_mode: approval_mode.to_mode(),
             }),
+            Self::ModelChanged { task: id, model } => {
+                to_model(model.as_deref()).map(|model| TaskEvent::ModelChanged {
+                    task: task(id),
+                    model,
+                })
+            }
             Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
             Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
             Self::Unknown => return Ok(None),
@@ -357,10 +381,16 @@ impl StoredActivity {
     fn from_activity(activity: &TaskActivity) -> Self {
         let task = activity.task().uuid();
         match activity {
-            TaskActivity::Message { author, text, .. } => Self::Message {
+            TaskActivity::Message {
+                author,
+                text,
+                attachments,
+                ..
+            } => Self::Message {
                 task,
                 author: StoredAuthor::from_author(*author),
                 text: text.clone(),
+                attachments: attachments.clone(),
             },
             TaskActivity::ToolCalled {
                 call, tool, input, ..
@@ -400,10 +430,12 @@ impl StoredActivity {
                 task: id,
                 author,
                 text,
+                attachments,
             } => TaskActivity::Message {
                 task: task(id),
                 author: author.to_author(),
                 text: text.clone(),
+                attachments: attachments.clone(),
             },
             Self::ToolCalled {
                 task: id,
@@ -462,6 +494,10 @@ impl StoredAuthor {
 
 fn to_name(name: &str) -> Result<Name, Corrupt> {
     Name::new(name).map_err(corrupt)
+}
+
+fn to_model(model: Option<&str>) -> Result<Option<Model>, Corrupt> {
+    model.map(Model::new).transpose().map_err(corrupt)
 }
 
 fn to_folder(path: &Path) -> Result<Folder, Corrupt> {
@@ -523,6 +559,7 @@ impl StoredTask {
             folders: folder_paths(task.own_folders()),
             access: StoredAccess::from_access(task.access()),
             approval_mode: StoredApprovalMode::from_mode(task.approval_mode()),
+            model: task.model().map(|model| model.as_str().to_owned()),
         }
     }
 
@@ -536,7 +573,8 @@ impl StoredTask {
         let task = match self.project {
             Some(project) => task.in_project(ProjectId::from_uuid(project)),
             None => task,
-        };
+        }
+        .with_model(to_model(self.model.as_deref())?);
         Ok(to_folders(&self.folders)?
             .into_iter()
             .fold(task, Task::with_folder))
@@ -634,95 +672,4 @@ impl StoredOutputChange {
 }
 
 #[cfg(test)]
-mod tests {
-    use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Task, TaskId,
-    };
-    use uuid::Uuid;
-
-    use super::{StoredEvent, from_json, to_json};
-    use crate::event::{Event, TaskActivity, TaskEvent};
-
-    fn task() -> Task {
-        let access = Access::new(AccessLevel::FullAccess)
-            .with_grant(Grant::ComputerUse)
-            .unwrap();
-        Task::new(
-            TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
-            access,
-            ApprovalMode::Auto,
-        )
-        .with_folder(Folder::new("/home/me/notes").unwrap())
-    }
-
-    fn round_trip(event: &Event) -> Option<Event> {
-        let json = to_json(&StoredEvent::from_event(event)).unwrap();
-        from_json::<StoredEvent>(&json).unwrap().to_event().unwrap()
-    }
-
-    #[test]
-    fn an_event_survives_a_round_trip_through_json() {
-        let event = Event::Task(TaskEvent::Created(task()));
-
-        assert_eq!(round_trip(&event), Some(event));
-    }
-
-    #[test]
-    fn a_notice_survives_a_round_trip_through_json() {
-        let event = Event::Activity(TaskActivity::Notice {
-            task: TaskId::from_uuid(Uuid::from_u128(1)),
-            text: "MCP server ledger did not start".to_owned(),
-        });
-
-        assert_eq!(round_trip(&event), Some(event));
-    }
-
-    #[test]
-    fn the_json_names_the_group_and_the_kind_of_event() {
-        let event = Event::Task(TaskEvent::Archived {
-            task: TaskId::from_uuid(Uuid::from_u128(1)),
-        });
-
-        let json = to_json(&StoredEvent::from_event(&event)).unwrap();
-
-        assert_eq!(
-            json,
-            r#"{"group":"task","kind":"archived","task":"00000000-0000-0000-0000-000000000001"}"#
-        );
-    }
-
-    #[test]
-    fn a_webhook_without_a_secret_is_corrupt() {
-        let json = r#"{"group":"automation","kind":"saved","automation":{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"p","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"ask","trigger":{"kind":"local_webhook"},"home_machine":"00000000-0000-0000-0000-000000000002"}}"#;
-        let back: StoredEvent = from_json(json).unwrap();
-
-        assert!(back.to_event().is_err());
-    }
-
-    #[test]
-    fn a_run_outcome_from_a_newer_version_reads_as_unknown() {
-        let json = r#"{"group":"automation","kind":"run_ended","run":"00000000-0000-0000-0000-000000000001","outcome":"timed_out"}"#;
-        let back: StoredEvent = from_json(json).unwrap();
-
-        assert_eq!(back.to_event().unwrap(), None);
-    }
-
-    #[test]
-    fn a_group_or_kind_from_a_newer_version_reads_as_unknown() {
-        let new_kind: StoredEvent =
-            from_json(r#"{"group":"task","kind":"pinned","task":"x"}"#).unwrap();
-        let new_group: StoredEvent = from_json(r#"{"group":"calendar","kind":"x"}"#).unwrap();
-
-        assert_eq!(new_kind.to_event().unwrap(), None);
-        assert_eq!(new_group.to_event().unwrap(), None);
-    }
-
-    #[test]
-    fn a_value_the_domain_refuses_is_corrupt() {
-        let json = r#"{"group":"task","kind":"renamed","task":"00000000-0000-0000-0000-000000000001","title":"  "}"#;
-        let back: StoredEvent = from_json(json).unwrap();
-
-        assert!(back.to_event().is_err());
-    }
-}
+mod tests;

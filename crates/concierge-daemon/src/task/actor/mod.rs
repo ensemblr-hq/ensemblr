@@ -8,6 +8,7 @@
 mod commands;
 mod events;
 mod folders;
+mod model;
 mod session;
 mod state;
 
@@ -18,9 +19,9 @@ use std::time::Duration;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
 use concierge_core::{ActionKind, RunId, Task};
-use concierge_protocol::{EntryId, PermissionPrompt, TaskStatus};
+use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, TaskStatus};
 use concierge_sandbox::Prepared;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
@@ -29,6 +30,7 @@ use super::{Command, TaskHandle};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::describe::describe;
+use crate::options;
 use crate::registry::Shared;
 
 /// Where a Task stands when its actor starts.
@@ -68,6 +70,10 @@ pub(crate) struct Warm {
 pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let (commands, received) = mpsc::unbounded_channel();
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
+    let own_options = initial
+        .warm
+        .as_ref()
+        .map(|warm| options::from_session(warm.session.options()));
     let (session, working_directory, unused_until) = match initial.warm {
         Some(warm) => (
             Slot::Running(Box::new(warm.session)),
@@ -76,7 +82,10 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         ),
         None => (Slot::Stopped, None, None),
     };
+    let offered = shared.offered.watch();
     let actor = Actor {
+        offered,
+        options: own_options,
         shared,
         task: initial.task,
         title: initial.title,
@@ -93,7 +102,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         sandbox: None,
         computer_use: None,
         failed_servers: Vec::new(),
-        stale: false,
+        stale: Stale::default(),
+        launched_model: None,
         outputs,
         queued: Vec::new(),
         turn: Turn::default(),
@@ -149,6 +159,8 @@ struct Started {
     sandbox: Option<Prepared>,
     computer_use: Option<Registration>,
     notices: Vec<String>,
+    /// The model it was started with, `None` for the default.
+    model: Option<String>,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -172,6 +184,27 @@ impl Turn {
     /// Whether Claude is working on a turn, or has messages to start one.
     const fn is_running(&self) -> bool {
         self.waiting > 0 || self.started
+    }
+}
+
+/// Why the Task's `claude` is out of date and starts again before the next
+/// message.
+#[derive(Debug, Default, Clone, Copy)]
+struct Stale {
+    /// The Folders changed since it started. A turn still running keeps
+    /// the ones it has, and so does a message sent while it runs.
+    folders: bool,
+    /// It may be on another model than the Task's: it went back to the
+    /// default from `--model`, or didn't take a switch. A message sent
+    /// while a turn runs waits in `queued` for the one that starts once
+    /// the turn ends.
+    model: bool,
+}
+
+impl Stale {
+    /// Whether it is out of date at all.
+    const fn any(self) -> bool {
+        self.folders || self.model
     }
 }
 
@@ -213,17 +246,25 @@ struct Actor {
     /// The MCP servers the running `claude` reported failed, each told to
     /// the user once.
     failed_servers: Vec<String>,
-    /// The Folders changed since `claude` started, so it starts again
-    /// before the next message.
-    stale: bool,
+    /// Why the running or starting `claude` is out of date, so it starts
+    /// again before the next message.
+    stale: Stale,
+    /// The model the running `claude` was started with, `None` for the
+    /// default. A warm spare is always started for the default.
+    launched_model: Option<String>,
     outputs: Outputs,
-    /// Messages for a `claude` that is still starting.
+    /// Messages for a `claude` that is still starting, or for the one that
+    /// replaces a `claude` on the wrong model once its turn ends.
     queued: Vec<String>,
     turn: Turn,
     /// The text of the answer being streamed.
     partial: String,
     prompts: Vec<Waiting>,
     subscribers: Vec<Subscriber>,
+    /// What the Task's own `claude` offers, once one ran in this daemon.
+    options: Option<ClaudeOptions>,
+    /// The latest any `claude` offered, for until the Task's own runs.
+    offered: watch::Receiver<ClaudeOptions>,
 }
 impl Actor {
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
@@ -240,9 +281,17 @@ impl Actor {
                     None => break,
                 },
                 () = unused(self.unused_until) => self.release_unused().await,
+                Ok(()) = self.offered.changed() => self.offered_changed(),
                 signal = next_signal(&mut self.session) => match signal {
                     Signal::Started(started) => self.started(started).await,
-                    Signal::Event(Some(event)) => self.on_event(event).await,
+                    Signal::Event(Some(event)) => {
+                        let reports_options =
+                            matches!(event, ClaudeEvent::Init(_) | ClaudeEvent::System(_));
+                        self.on_event(event).await;
+                        if reports_options {
+                            self.refresh_options();
+                        }
+                    }
                     Signal::Event(None) => self.exited().await,
                 },
             }
@@ -253,8 +302,12 @@ impl Actor {
     async fn handle(&mut self, command: Command) {
         // A client that hung up before its answer doesn't need it.
         match command {
-            Command::Send { text, reply } => {
-                let _gone = reply.send(self.send(text).await);
+            Command::Send {
+                text,
+                attachments,
+                reply,
+            } => {
+                let _gone = reply.send(self.send(text, attachments).await);
             }
             Command::Interrupt { reply } => {
                 let _gone = reply.send(self.interrupt().await);
@@ -268,6 +321,9 @@ impl Actor {
             }
             Command::SetApprovalMode { mode, reply } => {
                 let _gone = reply.send(self.set_approval_mode(mode).await);
+            }
+            Command::SetModel { model, reply } => {
+                let _gone = reply.send(self.set_model(model).await);
             }
             Command::SetAccessLevel { level, reply } => {
                 let _gone = reply.send(self.set_access_level(level).await);

@@ -1,5 +1,6 @@
 //! The Task view: the open Task's history, the answer Claude is writing,
-//! its permission requests, its Outputs, and the box the user writes in.
+//! its permission requests, its Outputs, and the composer the user writes
+//! in (`ui::composer`).
 //! The user can hide the Outputs panel; each Task remembers whether it is
 //! hidden.
 
@@ -15,16 +16,12 @@ use gpui::{
     StyleRefinement, Styled, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::text::TextView;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::grants::{
     ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, grant_items, grants_label,
@@ -32,14 +29,20 @@ use crate::model::grants::{
 };
 use crate::model::tasks;
 use crate::model::timeline::{Item, ToolCall};
-use crate::state::task::{Sent, TaskModel};
+use crate::state::task::TaskModel;
 use crate::ui::access::{access_menu, grant_menu};
+use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::composer::Composer;
 use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
 use crate::ui::parts::{
     OUTPUTS_GLYPH, brand, file_icon, file_name, heading, muted, no_text_selection, tool_icon,
 };
+
+mod permission;
+
+use self::permission::permission_card;
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
@@ -64,7 +67,7 @@ const LIVE_ROWS: usize = 4;
 /// The open Task.
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
-    composer: Entity<TextareaState>,
+    composer: Entity<Composer>,
     rows: Entity<MessageScrollerState>,
     /// The model's rebuild count the rows were laid out for.
     rebuilds: u64,
@@ -79,11 +82,7 @@ impl TaskView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("Ask Claude anything…")
-                .submit_on_enter(true)
-        });
+        let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
         let rows = cx.new(|cx| MessageScrollerState::new(row_count(model.read(cx)), cx));
         let rebuilds = model.read(cx).rebuilds();
         let app = model.read(cx).app().clone();
@@ -94,17 +93,6 @@ impl TaskView {
             cx.observe(&model, |this, model, cx| {
                 this.lay_out(&model, cx);
                 cx.notify();
-            }),
-            // The box clears once the message is in the history, so a
-            // message the daemon refused is still there to send again.
-            cx.subscribe_in(&model, window, |this, _, _: &Sent, window, cx| {
-                this.composer
-                    .update(cx, |composer, cx| composer.set_value("", window, cx));
-            }),
-            cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    this.send(cx);
-                }
             }),
         ];
         Self {
@@ -143,18 +131,16 @@ impl TaskView {
         &self.model
     }
 
+    /// The composer under the history.
+    #[cfg(test)]
+    pub(crate) const fn composer(&self) -> &Entity<Composer> {
+        &self.composer
+    }
+
     /// Puts the cursor in the message box.
     pub(crate) fn focus_composer(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.composer
             .update(cx, |composer, cx| composer.focus(window, cx));
-    }
-
-    fn send(&mut self, cx: &mut Context<'_, Self>) {
-        let text = self.composer.read(cx).value().to_string();
-        if text.trim().is_empty() || self.model.read(cx).is_sending() {
-            return;
-        }
-        self.model.update(cx, |model, cx| model.send(text, cx));
     }
 
     /// Shows the Task's Outputs panel if it is hidden, and hides it if it
@@ -276,14 +262,9 @@ impl TaskView {
         .size_full()
     }
 
-    fn footer(
-        &self,
-        prompts: &[PermissionPrompt],
-        working: bool,
-        cx: &Context<'_, Self>,
-    ) -> impl IntoElement {
+    /// The permission requests, what went wrong, and the composer.
+    fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
-        let sending = model.is_sending();
         // Why Claude stopped, then whatever request of the user's failed.
         let stopped = match model.info().map(|info| &info.status) {
             Some(TaskStatus::Failed { message }) => Some(format!(
@@ -293,8 +274,6 @@ impl TaskView {
             _ => None,
         };
         let error = stopped.into_iter().chain(model.error().map(str::to_owned));
-        let view = cx.entity().downgrade();
-        let task = self.model.clone();
         no_text_selection(v_flex())
             .flex_none()
             .w_full()
@@ -322,53 +301,7 @@ impl TaskView {
                         .child(error),
                 )
             }))
-            .child(readable(
-                v_flex()
-                    .rounded_xl()
-                    .border_1()
-                    .border_color(cx.theme().input)
-                    .bg(cx.theme().background)
-                    .shadow_sm()
-                    .p_1p5()
-                    .gap_1()
-                    .child(Textarea::new(&self.composer).appearance(false).h(px(56.)))
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .pl_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground.opacity(0.8))
-                                    .child("Enter sends · Shift+Enter adds a line"),
-                            )
-                            .when(working, |row| {
-                                row.child(
-                                    Button::new("stop")
-                                        .small()
-                                        .outline()
-                                        .icon(IconName::Square)
-                                        .label("Stop")
-                                        .on_click(move |_, _, cx| {
-                                            task.update(cx, TaskModel::interrupt);
-                                        }),
-                                )
-                            })
-                            .child(
-                                Button::new("send")
-                                    .small()
-                                    .primary()
-                                    .icon(IconName::ArrowUp)
-                                    .label("Send")
-                                    .loading(sending)
-                                    .on_click(move |_, _, cx| {
-                                        // The view is gone only when its window closed.
-                                        let _gone = view.update(cx, TaskView::send);
-                                    }),
-                            ),
-                    ),
-            ))
+            .child(readable(self.composer.clone()))
     }
 }
 
@@ -378,9 +311,6 @@ impl Render for TaskView {
         let info = model.info().cloned();
         let attached = model.is_attached();
         let empty = row_count(model) == 0;
-        let working = info
-            .as_ref()
-            .is_some_and(|info| info.status == TaskStatus::Working);
         let prompts = model.timeline().prompts().to_vec();
         let outputs: Vec<PathBuf> = model.timeline().outputs().into_iter().cloned().collect();
         let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
@@ -414,7 +344,7 @@ impl Render for TaskView {
                     } else {
                         self.history(cx).into_any_element()
                     }))
-                    .child(self.footer(&prompts, working, cx)),
+                    .child(self.footer(&prompts, cx)),
             )
             .when(!outputs.is_empty() && !outputs_hidden, |view| {
                 view.child(outputs_panel(&outputs, cx))
@@ -480,7 +410,11 @@ fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App) -> AnyEle
     let this = view.read(cx);
     let timeline = this.model.read(cx).timeline();
     let row = match timeline.items().get(index) {
-        Some(Item::Message { author, text }) => message(index, *author, text, cx),
+        Some(Item::Message {
+            author,
+            text,
+            attachments,
+        }) => message(index, *author, text, attachments, cx),
         Some(Item::Tool(tool)) => {
             let expanded = this.expanded.contains(&tool.call);
             tool_row(&view, index, tool, expanded, cx)
@@ -491,7 +425,7 @@ fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App) -> AnyEle
             Some(partial) => v_flex()
                 .gap_2()
                 .child(TextView::markdown(("partial", index), partial.to_owned()))
-                .child(Spinner::new().xsmall().color(brand()))
+                .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
                 .into_any_element(),
             None => div().into_any_element(),
         },
@@ -506,21 +440,47 @@ fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App) -> AnyEle
         .into_any_element()
 }
 
-fn message(index: usize, author: Author, text: &str, cx: &App) -> AnyElement {
+fn message(
+    index: usize,
+    author: Author,
+    text: &str,
+    attachments: &[PathBuf],
+    cx: &App,
+) -> AnyElement {
     match author {
-        Author::User => h_flex()
-            .justify_end()
+        Author::User => v_flex()
+            .items_end()
+            .gap_1p5()
             .pt_1()
-            .child(
-                div()
-                    .max_w(px(READING_WIDTH * 0.8))
-                    .px_3p5()
-                    .py_2()
-                    .rounded_xl()
-                    .bg(cx.theme().secondary)
-                    .text_color(cx.theme().secondary_foreground)
-                    .child(text.to_owned()),
-            )
+            .when(!text.is_empty(), |message| {
+                message.child(
+                    div()
+                        .max_w(px(READING_WIDTH * 0.8))
+                        .px_3p5()
+                        .py_2()
+                        .rounded_xl()
+                        .bg(cx.theme().secondary)
+                        .text_color(cx.theme().secondary_foreground)
+                        .child(text.to_owned()),
+                )
+            })
+            .when(!attachments.is_empty(), |message| {
+                message.child(
+                    h_flex()
+                        .max_w(px(READING_WIDTH * 0.8))
+                        .flex_wrap()
+                        .justify_end()
+                        .gap_1p5()
+                        .children(attachments.iter().enumerate().map(|(n, path)| {
+                            attachment_chip(
+                                SharedString::from(format!("sent-{index}-{n}")),
+                                path,
+                                ChipAction::Open,
+                                cx,
+                            )
+                        })),
+                )
+            })
             .into_any_element(),
         Author::Claude => TextView::markdown(("message", index), text.to_owned())
             .selectable(true)
@@ -550,9 +510,7 @@ fn tool_row(
     let view = view.downgrade();
     v_flex()
         .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.35))
+        .bg(cx.theme().muted.opacity(0.5))
         .text_sm()
         .child(
             h_flex()
@@ -644,7 +602,11 @@ fn output_row(index: usize, path: &Path, change: OutputChange, cx: &App) -> AnyE
         .cursor_pointer()
         .hover(|style| style.text_color(cx.theme().foreground))
         .on_click(move |_, _, cx| cx.open_with_system(&opened))
-        .child(file_icon(path).small().text_color(brand()))
+        .child(
+            file_icon(path)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
         .child(format!("{verb} {}", file_name(path)))
         .into_any_element()
 }
@@ -658,100 +620,6 @@ fn notice_row(text: &str, cx: &App) -> AnyElement {
         .child(text.to_owned())
         .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
         .into_any_element()
-}
-
-fn permission_card(
-    model: &Entity<TaskModel>,
-    prompt: &PermissionPrompt,
-    answering: bool,
-    held_back: bool,
-    cx: &App,
-) -> impl IntoElement {
-    let tool = prompt
-        .display_name
-        .clone()
-        .unwrap_or_else(|| prompt.tool.clone());
-    let allow = (model.clone(), prompt.request.clone());
-    let deny = allow.clone();
-    v_flex()
-        .gap_2p5()
-        .p_3()
-        .rounded_xl()
-        .border_1()
-        .border_color(brand().opacity(0.45))
-        .bg(brand().opacity(0.07))
-        .child(
-            h_flex()
-                .gap_2()
-                .child(Icon::new(tool_icon(&prompt.tool)).text_color(brand()))
-                .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("Claude wants to use {tool}")),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("deny-{}", prompt.request)))
-                        .small()
-                        .outline()
-                        .label("Deny")
-                        .disabled(answering || held_back)
-                        .on_click(move |_, _, cx| {
-                            let (model, request) = deny.clone();
-                            model.update(cx, |model, cx| model.answer(request, false, cx));
-                        }),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("allow-{}", prompt.request)))
-                        .small()
-                        .primary()
-                        .label("Allow")
-                        .loading(answering)
-                        .disabled(held_back)
-                        .on_click(move |_, _, cx| {
-                            let (model, request) = allow.clone();
-                            model.update(cx, |model, cx| model.answer(request, true, cx));
-                        }),
-                ),
-        )
-        .children(
-            prompt
-                .description
-                .clone()
-                .map(|text| div().text_sm().child(text)),
-        )
-        .children(prompt.reason.clone().map(|reason| {
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(reason)
-        }))
-        .children(held_back.then(|| {
-            h_flex()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Eye).small())
-                .child(format!(
-                    "{} Answer it once the session ends.",
-                    HELD_BACK.trim_end_matches('.')
-                ))
-        }))
-        .child(
-            div()
-                .id("permission-input")
-                .max_h(px(120.))
-                .px_2p5()
-                .py_2()
-                .rounded_md()
-                .bg(cx.theme().background)
-                .border_1()
-                .border_color(cx.theme().border)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
-                .overflow_y_scrollbar()
-                .child(shortened(&prompt.input)),
-        )
 }
 
 fn status_tag(status: &TaskStatus) -> impl IntoElement {

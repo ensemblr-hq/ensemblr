@@ -12,6 +12,7 @@ publish.workspace = true
 ashpd.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
+concierge-dictation.workspace = true
 futures-util.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true

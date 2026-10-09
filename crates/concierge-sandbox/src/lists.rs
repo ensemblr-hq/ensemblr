@@ -132,6 +132,12 @@ pub(crate) const CLAUDE_HISTORY: &str = "history.jsonl";
 /// Scratch, those of the Task's later sessions.
 pub(crate) const PROJECT_CONFIGURATION: &[&str] = &[".claude", ".mcp.json"];
 
+/// The directory at the top of a Scratch the daemon copies the user's
+/// Attachments into (ADR 0026). It is read-only below Full access: a
+/// sandbox that could swap it for a link would have the daemon, which runs
+/// outside the sandbox, write the next Attachment wherever the link points.
+pub const ATTACHMENTS: &str = "attachments";
+
 /// Entries at the top of a Folder, or of the Project directory, that run
 /// code later outside the sandbox: Git's hooks and configuration, editor
 /// tasks, direnv, and Claude Code's project settings and MCP servers. A

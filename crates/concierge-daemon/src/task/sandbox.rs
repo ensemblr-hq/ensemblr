@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 use concierge_claude::{SpawnSettings, Wrapper};
 use concierge_core::{AccessLevel, Grants};
 use concierge_sandbox::{
-    Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
+    ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
 };
-use tokio::fs::{DirBuilder, OpenOptions};
+use tokio::fs::{self, DirBuilder, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
@@ -105,7 +105,12 @@ pub(crate) async fn enter(
 /// Chat below Home access runs in its Scratch, and settings a sandbox
 /// wrote there would let a later `claude` skip the Approval mode
 /// (ADR 0018). What's already there stays.
+///
+/// Makes the Attachments directory too, which the sandbox shows read-only
+/// so it can't swap it for a link the daemon would then write through
+/// (ADR 0026).
 async fn claim_scratch_configuration(scratch: &Path) -> std::io::Result<()> {
+    claim_attachments(&scratch.join(ATTACHMENTS)).await?;
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -121,6 +126,24 @@ async fn claim_scratch_configuration(scratch: &Path) -> std::io::Result<()> {
         Ok(mut file) => file.write_all(b"{\"mcpServers\":{}}\n").await,
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),
+    }
+}
+
+/// Makes `directory` for Attachments. A link left in its place, by a
+/// sandbox from before it was protected, is replaced: no sandbox of the
+/// Task runs while this one is prepared. Anything else that isn't a
+/// directory stays, and copying an Attachment refuses it.
+async fn claim_attachments(directory: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(directory)
+        .await
+        .is_ok_and(|metadata| metadata.is_symlink())
+    {
+        tracing::warn!(directory = %directory.display(), "replacing a link left where the Attachments go");
+        fs::remove_file(directory).await?;
+    }
+    match DirBuilder::new().mode(0o700).create(directory).await {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(()),
     }
 }
 

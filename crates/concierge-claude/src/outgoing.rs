@@ -8,7 +8,7 @@ use crate::permission::PermissionDecision;
 use crate::settings::PermissionMode;
 
 /// A control request the session sends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Request {
     /// Starts the control protocol. Sent once, before anything else.
     Initialize,
@@ -16,6 +16,9 @@ pub(crate) enum Request {
     Interrupt,
     /// Switches the permission mode for the rest of the session.
     SetPermissionMode(PermissionMode),
+    /// Switches the model from the next turn on; `None` goes back to the
+    /// default.
+    SetModel(Option<String>),
 }
 
 /// What the session remembers about a permission request until the user
@@ -47,6 +50,11 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         Request::SetPermissionMode(mode) => {
             json!({"subtype": "set_permission_mode", "mode": mode.as_str()})
         }
+        // Claude Code 2.1.292 reads `model` as an optional, nullable
+        // string, and an absent one as "back to the default"; the
+        // TypeScript Agent SDK's `setModel(undefined)` leaves it out too.
+        Request::SetModel(Some(model)) => json!({"subtype": "set_model", "model": model}),
+        Request::SetModel(None) => json!({"subtype": "set_model"}),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
 }
@@ -164,6 +172,30 @@ mod tests {
             lines += 1;
         }
         assert_eq!(lines, 11);
+    }
+
+    #[test]
+    fn set_model_names_the_model_or_leaves_it_out_for_the_default() {
+        let chosen: Value = serde_json::from_str(&control_request(
+            "concierge-4",
+            Request::SetModel(Some("opus".to_owned())),
+        ))
+        .unwrap();
+        let default: Value =
+            serde_json::from_str(&control_request("concierge-5", Request::SetModel(None))).unwrap();
+
+        assert_eq!(
+            chosen,
+            serde_json::json!({
+                "type": "control_request",
+                "request_id": "concierge-4",
+                "request": {"subtype": "set_model", "model": "opus"},
+            })
+        );
+        assert_eq!(
+            default["request"],
+            serde_json::json!({"subtype": "set_model"})
+        );
     }
 
     #[test]

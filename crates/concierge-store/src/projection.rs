@@ -24,7 +24,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 3;
+const FOLD_VERSION: i64 = 4;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -161,6 +161,12 @@ fn apply_task(
             approval_mode: *approval_mode,
             ..stored
         }),
+        StoredTaskEvent::ModelChanged { task, model } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                model: model.clone(),
+                ..stored
+            })
+        }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
         StoredTaskEvent::Unknown => Ok(()),

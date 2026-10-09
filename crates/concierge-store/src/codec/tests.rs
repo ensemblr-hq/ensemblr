@@ -1,0 +1,130 @@
+//! How events read and write as JSON, and what old or newer records read as.
+
+use concierge_core::{
+    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Task, TaskId,
+};
+use uuid::Uuid;
+
+use super::{StoredEvent, from_json, to_json};
+use crate::event::{Event, TaskActivity, TaskEvent};
+
+fn task() -> Task {
+    let access = Access::new(AccessLevel::FullAccess)
+        .with_grant(Grant::ComputerUse)
+        .unwrap();
+    Task::new(
+        TaskId::from_uuid(Uuid::from_u128(1)),
+        ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        access,
+        ApprovalMode::Auto,
+    )
+    .with_folder(Folder::new("/home/me/notes").unwrap())
+}
+
+fn round_trip(event: &Event) -> Option<Event> {
+    let json = to_json(&StoredEvent::from_event(event)).unwrap();
+    from_json::<StoredEvent>(&json).unwrap().to_event().unwrap()
+}
+
+#[test]
+fn an_event_survives_a_round_trip_through_json() {
+    let event = Event::Task(TaskEvent::Created(task()));
+
+    assert_eq!(round_trip(&event), Some(event));
+}
+
+#[test]
+fn a_notice_survives_a_round_trip_through_json() {
+    let event = Event::Activity(TaskActivity::Notice {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        text: "MCP server ledger did not start".to_owned(),
+    });
+
+    assert_eq!(round_trip(&event), Some(event));
+}
+
+#[test]
+fn the_json_names_the_group_and_the_kind_of_event() {
+    let event = Event::Task(TaskEvent::Archived {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+    });
+
+    let json = to_json(&StoredEvent::from_event(&event)).unwrap();
+
+    assert_eq!(
+        json,
+        r#"{"group":"task","kind":"archived","task":"00000000-0000-0000-0000-000000000001"}"#
+    );
+}
+
+#[test]
+fn a_webhook_without_a_secret_is_corrupt() {
+    let json = r#"{"group":"automation","kind":"saved","automation":{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"p","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"ask","trigger":{"kind":"local_webhook"},"home_machine":"00000000-0000-0000-0000-000000000002"}}"#;
+    let back: StoredEvent = from_json(json).unwrap();
+
+    assert!(back.to_event().is_err());
+}
+
+#[test]
+fn a_run_outcome_from_a_newer_version_reads_as_unknown() {
+    let json = r#"{"group":"automation","kind":"run_ended","run":"00000000-0000-0000-0000-000000000001","outcome":"timed_out"}"#;
+    let back: StoredEvent = from_json(json).unwrap();
+
+    assert_eq!(back.to_event().unwrap(), None);
+}
+
+#[test]
+fn records_from_before_models_and_attachments_read_without_them() {
+    let message: StoredEvent = from_json(
+        r#"{"group":"activity","kind":"message","task":"00000000-0000-0000-0000-000000000001","author":"user","text":"hi"}"#,
+    )
+    .unwrap();
+    let created: StoredEvent = from_json(
+        r#"{"group":"task","kind":"created","task":{"id":"00000000-0000-0000-0000-000000000001","claude_session":"00000000-0000-0000-0000-000000000002","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"ask"}}"#,
+    )
+    .unwrap();
+
+    let Some(Event::Activity(TaskActivity::Message { attachments, .. })) =
+        message.to_event().unwrap()
+    else {
+        panic!("not a message");
+    };
+    let Some(Event::Task(TaskEvent::Created(task))) = created.to_event().unwrap() else {
+        panic!("not a task");
+    };
+    assert_eq!(attachments, Vec::<std::path::PathBuf>::new());
+    assert_eq!(task.model(), None);
+}
+
+#[test]
+fn a_model_change_survives_a_round_trip_and_a_bad_one_is_corrupt() {
+    let event = Event::Task(TaskEvent::ModelChanged {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        model: Some(concierge_core::Model::new("opus").unwrap()),
+    });
+    let bad: StoredEvent = from_json(
+        r#"{"group":"task","kind":"model_changed","task":"00000000-0000-0000-0000-000000000001","model":"--bare"}"#,
+    )
+    .unwrap();
+
+    assert_eq!(round_trip(&event), Some(event));
+    assert!(bad.to_event().is_err());
+}
+
+#[test]
+fn a_group_or_kind_from_a_newer_version_reads_as_unknown() {
+    let new_kind: StoredEvent =
+        from_json(r#"{"group":"task","kind":"pinned","task":"x"}"#).unwrap();
+    let new_group: StoredEvent = from_json(r#"{"group":"calendar","kind":"x"}"#).unwrap();
+
+    assert_eq!(new_kind.to_event().unwrap(), None);
+    assert_eq!(new_group.to_event().unwrap(), None);
+}
+
+#[test]
+fn a_value_the_domain_refuses_is_corrupt() {
+    let json = r#"{"group":"task","kind":"renamed","task":"00000000-0000-0000-0000-000000000001","title":"  "}"#;
+    let back: StoredEvent = from_json(json).unwrap();
+
+    assert!(back.to_event().is_err());
+}

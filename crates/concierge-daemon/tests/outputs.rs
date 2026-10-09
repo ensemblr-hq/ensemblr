@@ -146,7 +146,10 @@ async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the
     harness.play(&scenario);
 
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "write it up").await.unwrap();
+    client
+        .send_message(task.id, "write it up", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     let outputs = client.outputs(task.id).await.unwrap();
@@ -192,9 +195,15 @@ async fn a_file_left_alone_by_a_later_turn_isnt_an_output_of_it_again() {
     harness.play(&format!("{HANDSHAKE}{}{}", turn(&first), turn(&second)));
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "one").await.unwrap();
+    client
+        .send_message(task.id, "one", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
-    client.send_message(task.id, "two").await.unwrap();
+    client
+        .send_message(task.id, "two", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(streamed_outputs(&updates), [second.as_path()]);
@@ -235,7 +244,10 @@ async fn a_subagents_file_tools_make_outputs_without_entering_history() {
     ));
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "summarise").await.unwrap();
+    client
+        .send_message(task.id, "summarise", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     // Nothing makes the fake wait for the daemon to read the call before it
@@ -266,7 +278,10 @@ async fn files_written_before_claude_crashed_are_still_outputs() {
     ));
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "export").await.unwrap();
+    client
+        .send_message(task.id, "export", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
 
     assert!(

@@ -15,11 +15,13 @@
 )]
 mod common;
 
+use std::path::PathBuf;
+
 use common::{Rng, TestClock, folder, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Grant, MachineId,
-    Output, OutputChange, Project, Run, RunCause, RunId, RunOutcome, Task, TaskDefinition, Trigger,
-    TriggerKind, WebhookSecret,
+    Model, Output, OutputChange, Project, Run, RunCause, RunId, RunOutcome, Task, TaskDefinition,
+    Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_store::{
     Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, RunSummary, SearchHit, Store,
@@ -81,6 +83,20 @@ fn approval_mode(rng: &mut Rng) -> ApprovalMode {
     }
 }
 
+/// A model half the time, Claude Code's default otherwise.
+fn model(rng: &mut Rng) -> Option<Model> {
+    rng.chance()
+        .then(|| Model::new(*rng.pick(&["opus", "sonnet"])).unwrap())
+}
+
+/// The Attachments on a user's message: none half the time.
+fn attachments(rng: &mut Rng) -> Vec<PathBuf> {
+    let count = rng.below(3);
+    (0..count)
+        .map(|_| PathBuf::from(format!("{}/attachments/{}.pdf", path(rng), label(rng))))
+        .collect()
+}
+
 fn project_event(rng: &mut Rng) -> ProjectEvent {
     let project = project_id(id(rng));
     match rng.below(4) {
@@ -111,14 +127,15 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
 fn task_event(rng: &mut Rng) -> TaskEvent {
     let n = id(rng);
     let task = task_id(n);
-    match rng.below(8) {
+    match rng.below(9) {
         0 => {
             let created = Task::new(
                 task,
                 ClaudeSessionId::from_uuid(Uuid::from_u128(0x200 + n)),
                 access(rng),
                 approval_mode(rng),
-            );
+            )
+            .with_model(model(rng));
             TaskEvent::Created(if rng.chance() {
                 created.in_project(project_id(id(rng)))
             } else {
@@ -145,7 +162,11 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
             task,
             approval_mode: approval_mode(rng),
         },
-        6 => TaskEvent::Archived { task },
+        6 => TaskEvent::ModelChanged {
+            task,
+            model: model(rng),
+        },
+        7 => TaskEvent::Archived { task },
         _ => TaskEvent::Unarchived { task },
     }
 }
@@ -154,14 +175,17 @@ fn activity(rng: &mut Rng) -> TaskActivity {
     let n = id(rng);
     let task = task_id(n);
     match rng.below(4) {
+        0 if rng.chance() => TaskActivity::Message {
+            task,
+            author: Author::User,
+            text: text(rng),
+            attachments: attachments(rng),
+        },
         0 => TaskActivity::Message {
             task,
-            author: if rng.chance() {
-                Author::User
-            } else {
-                Author::Claude
-            },
+            author: Author::Claude,
             text: text(rng),
+            attachments: Vec::new(),
         },
         1 => TaskActivity::ToolCalled {
             task,
@@ -356,6 +380,15 @@ fn the_generated_logs_reach_every_projection() {
 
     assert_ne!(seen.projects, Vec::new());
     assert!(seen.tasks.iter().any(|summary| summary.title.is_some()));
+    assert!(
+        seen.tasks
+            .iter()
+            .any(|summary| summary.task.model().is_some())
+    );
+    assert!(seen.histories.iter().flatten().any(|recorded| matches!(
+        &recorded.event,
+        Event::Activity(TaskActivity::Message { attachments, .. }) if !attachments.is_empty()
+    )));
     assert!(seen.runs.iter().any(|runs| !runs.is_empty()));
     assert!(
         seen.run_histories

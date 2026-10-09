@@ -20,9 +20,13 @@ use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::ui::overlay::{self, Fallback, Overlay};
-use crate::ui::parts::{brand, brand_mark, muted};
+use crate::ui::parts::{brand_mark, muted};
 use crate::ui::task_view::CHAT_TEXT_SIZE;
 use crate::ui::window_frame;
+
+/// How far the mark sits below the top of the field, so it centres on the
+/// field's first line of text.
+const MARK_TOP: f32 = 6.;
 
 /// The panel's width.
 pub(crate) const WIDTH: f32 = 680.;
@@ -174,7 +178,7 @@ impl QuickPanel {
                 column.child(
                     h_flex()
                         .gap_2()
-                        .child(Spinner::new().xsmall().color(brand()))
+                        .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
                         .when(answer.text.is_empty(), |row| {
                             row.child(muted("Claude is thinking…", cx))
                         }),
@@ -243,10 +247,12 @@ impl Render for QuickPanel {
                 }
             }))
             .child(
+                // The mark lines up with the text's first line, not with the
+                // middle of the taller field, and sits close to the text.
                 h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(brand_mark(px(24.)))
+                    .gap_2()
+                    .items_start()
+                    .child(div().pt(px(MARK_TOP)).child(brand_mark(px(24.))))
                     .child(
                         div()
                             .flex_1()
@@ -268,7 +274,7 @@ impl Render for QuickPanel {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Enter asks · Esc closes · Pop out opens it in the Main window"),
+                            .child("Enter asks · Esc closes"),
                     )
             })
     }

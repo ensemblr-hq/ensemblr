@@ -1,0 +1,229 @@
+//! What the composer offers beside the message: the models and slash
+//! commands a Task's `claude` has, and the files "@" can mention.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// What a Task's `claude` offers: the models the user can switch to and the
+/// slash commands it runs. Claude Code reports both when it starts, so the
+/// lists come from the Task's own `claude` once it ran in this daemon, and
+/// from the latest one any Task started otherwise. Both are empty when no
+/// `claude` has started yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeOptions {
+    /// The models, in Claude Code's order. The first is usually `default`,
+    /// Claude Code's own pick.
+    #[serde(default)]
+    pub models: Vec<ModelOption>,
+    /// The slash commands and skills, each once.
+    #[serde(default)]
+    pub commands: Vec<CommandOption>,
+}
+
+/// A model the user can pick for a Task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelOption {
+    /// What [`Request::SetModel`](crate::Request::SetModel) takes, such as
+    /// `opus`. `default` stands for Claude Code's own pick, the same as no
+    /// model.
+    pub value: String,
+    /// The name to show. Empty when Claude Code gave none; show `value`.
+    #[serde(default)]
+    pub display_name: String,
+    /// A line about what it's for. May be empty.
+    #[serde(default)]
+    pub description: String,
+}
+
+/// A slash command or skill the user can run by typing `/` and its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandOption {
+    /// Its name, without the slash.
+    pub name: String,
+    /// What it does. Empty for a built-in Claude Code doesn't describe.
+    #[serde(default)]
+    pub description: String,
+    /// What to type after it, such as `<file>`. Empty when it takes
+    /// nothing or Claude Code didn't say.
+    #[serde(default)]
+    pub argument_hint: String,
+}
+
+/// Where a [`FileMatch`] was found: one of the places the Task reaches at
+/// its Access level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// A Folder attached to the Task or its Project.
+    Folder,
+    /// The directory the daemon keeps for the Task's Project.
+    Project,
+    /// The Task's Scratch.
+    Scratch,
+    /// One of the Task's Outputs.
+    Output,
+    /// The home directory, at Home access and Full access.
+    Home,
+}
+
+/// A file "@" can mention.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileMatch {
+    /// The file, as an absolute path.
+    pub path: PathBuf,
+    /// Where it was found.
+    pub place: Place,
+    /// A short form to show: its path relative to the place it was found
+    /// in.
+    pub shown: String,
+    /// The text to insert after "@": the path relative to the Task's
+    /// working directory when it is inside it, the absolute path otherwise,
+    /// in double quotes when it has whitespace.
+    pub mention: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
+    use crate::message::{RequestId, ServerFrame, Update};
+    use crate::request::Request;
+    use crate::response::Response;
+    use crate::task::{Author, EntryKind, TaskState};
+
+    const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+
+    fn round_trip<T>(value: &T) -> Value
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_value(value).unwrap();
+        let back: T = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(&back, value);
+        json
+    }
+
+    fn options() -> ClaudeOptions {
+        ClaudeOptions {
+            models: vec![ModelOption {
+                value: "opus".to_owned(),
+                display_name: "Opus 5.5".to_owned(),
+                description: "For complex work".to_owned(),
+            }],
+            commands: vec![CommandOption {
+                name: "compact".to_owned(),
+                description: String::new(),
+                argument_hint: String::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn set_model_names_the_model_or_null_for_the_default() {
+        let task = TASK.parse().unwrap();
+        let picked = round_trip(&Request::SetModel {
+            task,
+            model: Some("opus".to_owned()),
+        });
+        let default = round_trip(&Request::SetModel { task, model: None });
+
+        assert_eq!(
+            picked,
+            json!({"type": "set_model", "task": TASK, "model": "opus"})
+        );
+        assert_eq!(default["model"], Value::Null);
+    }
+
+    #[test]
+    fn a_message_without_attachments_reads_as_having_none() {
+        let request: Request =
+            serde_json::from_value(json!({"type": "send_message", "task": TASK, "text": "hi"}))
+                .unwrap();
+        let with = round_trip(&Request::SendMessage {
+            task: TASK.parse().unwrap(),
+            text: "hi".to_owned(),
+            attachments: vec!["/home/me/a.pdf".into()],
+        });
+
+        assert!(
+            matches!(request, Request::SendMessage { ref attachments, .. } if attachments.is_empty())
+        );
+        assert_eq!(with["attachments"], json!(["/home/me/a.pdf"]));
+    }
+
+    #[test]
+    fn find_files_and_its_answer_round_trip() {
+        let request = round_trip(&Request::FindFiles {
+            task: TASK.parse().unwrap(),
+            query: "rec".to_owned(),
+            limit: 20,
+        });
+        let answer = round_trip(&Response::Files {
+            files: vec![FileMatch {
+                path: "/home/me/Taxes/receipt 1.pdf".into(),
+                place: Place::Folder,
+                shown: "receipt 1.pdf".to_owned(),
+                mention: "\"/home/me/Taxes/receipt 1.pdf\"".to_owned(),
+            }],
+        });
+
+        assert_eq!(request["type"], "find_files");
+        assert_eq!(answer["files"][0]["place"], "folder");
+    }
+
+    #[test]
+    fn options_arrive_as_an_update() {
+        let update = round_trip(&ServerFrame::Update {
+            subscription: RequestId(3),
+            update: Update::OptionsChanged { options: options() },
+        });
+
+        assert_eq!(update["update"]["type"], "options_changed");
+        assert_eq!(update["update"]["options"]["models"][0]["value"], "opus");
+    }
+
+    #[test]
+    fn a_task_state_without_options_reads_as_offering_nothing() {
+        let state = json!({
+            "task": {
+                "id": TASK, "title": null, "archived": false, "project": null,
+                "folders": [], "access": "full_access", "approval_mode": "ask",
+                "status": {"state": "idle"}, "created": 1, "last_activity": 1,
+            },
+            "last_entry": null, "partial": null, "prompts": [],
+        });
+
+        let state: TaskState = serde_json::from_value(state).unwrap();
+
+        assert_eq!(state.options, ClaudeOptions::default());
+        assert_eq!(state.task.model, None);
+    }
+
+    #[test]
+    fn a_user_message_lists_its_attachments_and_leaves_them_out_when_none() {
+        let with = round_trip(&EntryKind::Message {
+            author: Author::User,
+            text: "File these".to_owned(),
+            attachments: vec!["/scratch/attachments/a.pdf".into()],
+        });
+        let without = round_trip(&EntryKind::Message {
+            author: Author::Claude,
+            text: "Done".to_owned(),
+            attachments: Vec::new(),
+        });
+
+        assert_eq!(with["attachments"], json!(["/scratch/attachments/a.pdf"]));
+        assert!(without.get("attachments").is_none());
+    }
+
+    #[test]
+    fn a_model_change_is_a_history_entry() {
+        let json = round_trip(&EntryKind::ModelChanged {
+            model: Some("opus".to_owned()),
+        });
+
+        assert_eq!(json, json!({"type": "model_changed", "model": "opus"}));
+    }
+}

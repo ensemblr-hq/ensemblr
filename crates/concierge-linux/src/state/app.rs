@@ -596,7 +596,7 @@ impl AppState {
 fn ask_unwatched(app: &Entity<AppState>, chat: TaskId, question: String, cx: &mut AsyncApp) {
     cx.update(|cx| {
         let model = cx.new(|cx| TaskModel::new(chat, app.clone(), cx));
-        model.update(cx, |model, cx| model.send(question, cx));
+        model.update(cx, |model, cx| model.send(question, Vec::new(), cx));
     });
 }
 

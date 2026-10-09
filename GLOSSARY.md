@@ -40,7 +40,19 @@ _Avoid_: Temp dir, Sandbox, Outputs folder
 
 **Output**:
 A file that a Task created or changed. It shows up in the Task's file list.
-_Avoid_: Artifact, Deliverable, Attachment, Result
+_Avoid_: Artifact, Deliverable, Result
+
+**Attachment**:
+A file the user added to one message. Claude gets a copy in the Task's Scratch, so it can read it at every Access level. An Attachment isn't an Output.
+_Avoid_: Upload, Enclosure
+
+**Mention**:
+A file named in a message with "@", picked from what the Task can reach: its Folders, its Project's directory, its Scratch and its Outputs, and the home directory at Home access and Full access.
+_Avoid_: Reference, Tag, Link
+
+**Model**:
+The Claude model a Task runs on. A Task uses Claude Code's default until the user picks another for it.
+_Avoid_: Engine, LLM
 
 ### Access
 
@@ -125,3 +137,11 @@ _Avoid_: Popover, Launcher, Spotlight, HUD
 **Main window**:
 The full window with the Task sidebar. A Task popped out of the Quick panel moves here.
 _Avoid_: Full window, App window, Task window
+
+**Composer**:
+The box at the bottom of a Task where the user writes the next message, with its Attachments, Mentions and Model.
+_Avoid_: Input, Prompt box, Chat box
+
+**Dictation**:
+Speaking a message into the Composer instead of typing it. The user's own Machine turns the speech into text, and the audio stays on it.
+_Avoid_: Voice mode, Voice input, Speech to text

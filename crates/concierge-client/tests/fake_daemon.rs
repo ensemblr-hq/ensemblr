@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{
-    AutomationInfo, AutomationSpec, ClaudeStatus, Client, ClientError, Entry, EntryId, EntryKind,
-    HistoryCursor, HistoryPage, RunCause, RunInfo, RunState, SearchHit, SnippetPart, TaskEvent,
-    TaskInfo, TaskState, TaskStatus, TriggerSpec, Update,
+    AutomationInfo, AutomationSpec, ClaudeOptions, ClaudeStatus, Client, ClientError, Entry,
+    EntryId, EntryKind, FileMatch, HistoryCursor, HistoryPage, Place, RunCause, RunInfo, RunState,
+    SearchHit, SnippetPart, TaskEvent, TaskInfo, TaskState, TaskStatus, TriggerSpec, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
 use concierge_protocol::frame::{read_message, write_message};
@@ -103,6 +103,7 @@ fn task_info(title: &str) -> TaskInfo {
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
+        model: None,
         status: TaskStatus::Idle,
         created: 0,
         last_activity: 0,
@@ -115,6 +116,7 @@ fn task_state(title: &str) -> TaskState {
         last_entry: None,
         partial: None,
         prompts: Vec::new(),
+        options: ClaudeOptions::default(),
     }
 }
 
@@ -150,7 +152,7 @@ async fn updates_that_arrive_before_the_subscribe_response_are_delivered() {
         peer.respond(
             frame.id,
             Response::TaskSubscribed {
-                state: task_state("t"),
+                state: Box::new(task_state("t")),
             },
         )
         .await;
@@ -280,7 +282,7 @@ async fn a_dropped_connection_is_reported_and_then_the_subscription_comes_back()
             peer.respond(
                 frame.id,
                 Response::TaskSubscribed {
-                    state: task_state(title),
+                    state: Box::new(task_state(title)),
                 },
             )
             .await;
@@ -316,7 +318,7 @@ async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() 
         peer.respond(
             frame.id,
             Response::TaskSubscribed {
-                state: task_state("t"),
+                state: Box::new(task_state("t")),
             },
         )
         .await;
@@ -350,7 +352,7 @@ async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() 
         peer.respond(
             frame.id,
             Response::TaskSubscribed {
-                state: task_state("again"),
+                state: Box::new(task_state("again")),
             },
         )
         .await;
@@ -395,6 +397,83 @@ async fn a_search_returns_the_hits_the_daemon_answers_with() {
     let (_peer, hits) = within(async { tokio::join!(server, client) }).await;
 
     assert_eq!(hits.unwrap(), vec![hit]);
+}
+
+#[tokio::test]
+async fn find_files_returns_the_matches_the_daemon_answers_with() {
+    let daemon = FakeDaemon::bind();
+    let found = FileMatch {
+        path: "/home/me/Taxes/receipt.pdf".into(),
+        place: Place::Folder,
+        shown: "receipt.pdf".to_owned(),
+        mention: "/home/me/Taxes/receipt.pdf".to_owned(),
+    };
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        assert_eq!(
+            frame.request,
+            Request::FindFiles {
+                task: task_id(),
+                query: "rec".to_owned(),
+                limit: 10,
+            }
+        );
+        let files = vec![found.clone()];
+        peer.respond(frame.id, Response::Files { files }).await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.find_files(task_id(), "rec", 10).await
+    };
+
+    let (_peer, files) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(files.unwrap(), vec![found]);
+}
+
+#[tokio::test]
+async fn a_model_and_attachments_reach_the_daemon_as_asked() {
+    let daemon = FakeDaemon::bind();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let mut requests = Vec::new();
+        for _ in 0..2 {
+            let frame = peer.request().await;
+            requests.push(frame.request);
+            peer.respond(frame.id, Response::Done).await;
+        }
+        (peer, requests)
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client
+            .set_model(task_id(), Some("opus".to_owned()))
+            .await
+            .unwrap();
+        client
+            .send_message(task_id(), "File this", vec!["/home/me/a.pdf".into()])
+            .await
+            .unwrap();
+    };
+
+    let ((_peer, requests), ()) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(
+        requests,
+        [
+            Request::SetModel {
+                task: task_id(),
+                model: Some("opus".to_owned()),
+            },
+            Request::SendMessage {
+                task: task_id(),
+                text: "File this".to_owned(),
+                attachments: vec!["/home/me/a.pdf".into()],
+            },
+        ]
+    );
 }
 
 #[tokio::test]

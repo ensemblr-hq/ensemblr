@@ -1,0 +1,126 @@
+//! The model a Task runs on, and what its `claude` offers the composer
+//! (ADR 0026).
+
+use std::mem;
+
+use concierge_claude::Session;
+use concierge_core::Model;
+use concierge_protocol::{ClaudeOptions, Failure, Update};
+use concierge_store::TaskEvent;
+use tokio::time::timeout;
+
+use super::session::WIND_DOWN;
+use super::{Actor, Slot, describe};
+use crate::options;
+
+impl Actor {
+    /// Picks the model the Task runs on, or Claude Code's default with
+    /// `None`. A running `claude` switches from its next turn; one started
+    /// later gets it with `--model`. Going back to the default restarts a
+    /// `claude` that was started with `--model` before the next message:
+    /// for that process Claude Code's "default" is the model it started
+    /// on.
+    pub(super) async fn set_model(&mut self, model: Option<Model>) -> Result<(), Failure> {
+        if model.as_ref() == self.task.model() {
+            return Ok(());
+        }
+        let task = self.task.id();
+        self.record(vec![
+            TaskEvent::ModelChanged {
+                task,
+                model: model.clone(),
+            }
+            .into(),
+        ])
+        .await?;
+        self.task = self.task.clone().with_model(model);
+        self.changed();
+        self.send_model().await;
+        Ok(())
+    }
+
+    /// Tells the running `claude` the Task's model. One that doesn't take
+    /// it, or that was started with `--model` and should go back to the
+    /// default, starts again before the next message.
+    pub(super) async fn send_model(&mut self) {
+        // A `claude` that is starting gets it once it has started, and none
+        // running gets it as it starts.
+        let Slot::Running(session) = &mut self.session else {
+            return;
+        };
+        let model = self.task.model().map(Model::as_str);
+        if model.is_none() && self.launched_model.is_some() {
+            tracing::info!(task = %self.task.id(), "claude was started on another model; it starts again on the default before the next message");
+            self.stale.model = true;
+            return;
+        }
+        let failed = match timeout(WIND_DOWN, session.set_model(model)).await {
+            Ok(Ok(())) => {
+                // It runs the Task's model now, so what waited for a fresh
+                // `claude` goes to this one.
+                if mem::take(&mut self.stale.model) {
+                    for text in mem::take(&mut self.queued) {
+                        self.write_message(&text).await;
+                    }
+                }
+                return;
+            }
+            Ok(Err(error)) => describe(&error),
+            Err(_) => format!("no answer within {} seconds", WIND_DOWN.as_secs()),
+        };
+        tracing::warn!(task = %self.task.id(), error = %failed, "claude didn't switch models; it starts again before the next message");
+        self.stale.model = true;
+    }
+
+    /// A turn ended on a `claude` that may be on another model than the
+    /// Task's, and messages wait for one that isn't: it starts now, and they
+    /// go to it. Messages it took before the model changed are its own to
+    /// answer first.
+    pub(super) async fn restart_for_model(&mut self) {
+        if !self.stale.model || self.queued.is_empty() || self.turn.is_running() {
+            return;
+        }
+        tracing::info!(task = %self.task.id(), "the turn on the old model ended; claude starts again on the Task's model");
+        self.stop_running().await;
+        self.working_directory = None;
+        self.sandbox = None;
+        self.computer_use = None;
+        self.start_session().await;
+    }
+
+    /// What the composer is offered now: what the Task's own `claude`
+    /// offers once one ran, the latest any `claude` offered until then.
+    pub(super) fn current_options(&self) -> ClaudeOptions {
+        self.options
+            .clone()
+            .unwrap_or_else(|| self.offered.borrow().clone())
+    }
+
+    /// Takes in what the running `claude` offers now, and tells
+    /// subscribers when that changed.
+    pub(super) fn refresh_options(&mut self) {
+        let Slot::Running(session) = &self.session else {
+            return;
+        };
+        let now = options::from_session(session.options());
+        if self.options.as_ref() == Some(&now) {
+            return;
+        }
+        let seen = self.current_options();
+        self.shared.offered.report(&now);
+        self.options = Some(now.clone());
+        if seen != now {
+            self.broadcast(&Update::OptionsChanged { options: now });
+        }
+    }
+
+    /// The latest any `claude` offered changed. Until the Task's own ran,
+    /// that is what its subscribers see.
+    pub(super) fn offered_changed(&mut self) {
+        if self.options.is_some() {
+            return;
+        }
+        let options = self.offered.borrow_and_update().clone();
+        self.broadcast(&Update::OptionsChanged { options });
+    }
+}

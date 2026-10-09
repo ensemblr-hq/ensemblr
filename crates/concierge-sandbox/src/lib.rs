@@ -38,8 +38,9 @@ mod platform;
 mod platform;
 
 pub use config::{Config, ConfigError, ServerException};
+pub use lists::ATTACHMENTS;
 pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
 pub use places::{Places, claude_projects_entry};
 pub use proxy::{Proxy, ProxyError};
-pub use reach::{BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, FOLDER_ACCESS_HOSTS, Reach};
+pub use reach::{BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, FOLDER_ACCESS_HOSTS, Reach, Root, RootKind};
 pub use sandbox::{PROXY_PORT, Prepared, Sandbox, SandboxError, Unavailable, candidates};

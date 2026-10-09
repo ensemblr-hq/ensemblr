@@ -1,5 +1,6 @@
 //! What clients ask a Task to do.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use concierge_claude::{PermissionDecision, Session, SessionError};
@@ -13,7 +14,7 @@ use tokio::time::timeout;
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::grants;
-use crate::task::{approval, record};
+use crate::task::{approval, attachments as task_attachments, record};
 
 /// What Claude is told when a client refuses a tool without saying why.
 const DEFAULT_REFUSAL: &str = "The user refused to let Claude use this tool.";
@@ -30,7 +31,21 @@ fn switched_off_notice(grants: Grants, level: AccessLevel) -> String {
 }
 
 impl Actor {
-    pub(super) async fn send(&mut self, text: String) -> Result<(), Failure> {
+    /// Sends the user's message with `attachments`, the copies in the
+    /// Scratch. A message that isn't sent removes them.
+    pub(super) async fn send(
+        &mut self,
+        text: String,
+        attachments: Vec<PathBuf>,
+    ) -> Result<(), Failure> {
+        let sent = self.send_message(text, &attachments).await;
+        if sent.is_err() {
+            task_attachments::remove(&attachments).await;
+        }
+        sent
+    }
+
+    async fn send_message(&mut self, text: String, attachments: &[PathBuf]) -> Result<(), Failure> {
         if self.archived {
             return Err(Failure::new(
                 FailureKind::Archived,
@@ -38,7 +53,7 @@ impl Actor {
             ));
         }
         let text = text.trim().to_owned();
-        if text.is_empty() {
+        if text.is_empty() && attachments.is_empty() {
             return Err(Failure::new(
                 FailureKind::InvalidRequest,
                 "A message can't be empty.",
@@ -56,9 +71,10 @@ impl Actor {
         {
             self.drain_exited().await;
         }
-        // Folders changed since this `claude` started; the next one gets
-        // them. A turn still running keeps the one it has.
-        if self.stale && !self.is_working() {
+        // Folders changed since this `claude` started, or it may be on
+        // another model than the Task's; the next one starts right. For
+        // Folders, a turn still running keeps the one it has.
+        if self.stale.any() && !self.is_working() {
             self.stop_session().await;
         }
         let task = self.task.id();
@@ -67,18 +83,26 @@ impl Actor {
                 task,
                 author: Author::User,
                 text: text.clone(),
+                attachments: attachments.to_vec(),
             }
             .into(),
         ];
+        let title = record::title_from(&text).or_else(|| {
+            let name = attachments.first()?.file_name()?.to_str()?;
+            record::title_from(name)
+        });
         if self.title.is_none()
-            && let Some(title) = record::title_from(&text)
+            && let Some(title) = title
         {
             events.push(TaskEvent::Renamed { task, title }.into());
         }
         self.record(events).await?;
 
         self.outputs.begin().await;
-        if matches!(self.session, Slot::Running(_)) {
+        let text = task_attachments::message_for_claude(&text, attachments);
+        // A `claude` on the wrong model would merge it into its next turn;
+        // it waits for the one that starts once the running turn ends.
+        if matches!(self.session, Slot::Running(_)) && !self.stale.model {
             self.write_message(&text).await;
         } else {
             self.queued.push(text);

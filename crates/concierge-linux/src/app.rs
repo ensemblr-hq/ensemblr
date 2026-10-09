@@ -39,6 +39,7 @@ use crate::layout::LayoutFile;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
+use crate::state::dictation;
 use crate::tray::{self, TrayEvent};
 use crate::ui::computer_use;
 use crate::ui::main_window::{self, MainWindow, ToggleOutputs, ToggleSidebar};
@@ -175,6 +176,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     // Computer use refuses to start while no UI hosts its consent prompts
     // and overlays, so the app hosts them for as long as it runs.
     computer_use::start(&app, cx);
+    // The composer's microphone, where this machine can dictate.
+    dictation::start(cx);
     cx.set_global(Concierge {
         app,
         main_window: None,

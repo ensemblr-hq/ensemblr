@@ -131,7 +131,7 @@ impl QuickPanelState {
             return;
         };
         self.number = questions(chat.read(cx).timeline()) + 1;
-        chat.update(cx, |chat, cx| chat.send(question, cx));
+        chat.update(cx, |chat, cx| chat.send(question, Vec::new(), cx));
         self.refresh(cx);
     }
 

@@ -9,6 +9,7 @@
 
 mod actor;
 mod approval;
+pub(crate) mod attachments;
 pub(crate) mod launch;
 mod outputs;
 pub(crate) mod record;
@@ -16,7 +17,7 @@ mod sandbox;
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, ProjectId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -33,6 +34,8 @@ type Reply<T> = oneshot::Sender<Result<T, Failure>>;
 enum Command {
     Send {
         text: String,
+        /// The Attachments, already copied into the Task's Scratch.
+        attachments: Vec<PathBuf>,
         reply: Reply<()>,
     },
     Interrupt {
@@ -45,6 +48,10 @@ enum Command {
     },
     SetApprovalMode {
         mode: ApprovalMode,
+        reply: Reply<()>,
+    },
+    SetModel {
+        model: Option<Model>,
         reply: Reply<()>,
     },
     SetAccessLevel {
@@ -106,9 +113,14 @@ pub(crate) struct TaskHandle {
 }
 
 impl TaskHandle {
-    /// Sends the user's next message.
-    pub(crate) fn send(&self, text: String) -> Pending<()> {
-        self.enqueue(|reply| Command::Send { text, reply })
+    /// Sends the user's next message, with `attachments` already copied
+    /// into the Task's Scratch.
+    pub(crate) fn send(&self, text: String, attachments: Vec<PathBuf>) -> Pending<()> {
+        self.enqueue(|reply| Command::Send {
+            text,
+            attachments,
+            reply,
+        })
     }
 
     /// Stops the turn in progress.
@@ -128,6 +140,12 @@ impl TaskHandle {
     /// Changes the Approval mode.
     pub(crate) fn set_approval_mode(&self, mode: ApprovalMode) -> Pending<()> {
         self.enqueue(|reply| Command::SetApprovalMode { mode, reply })
+    }
+
+    /// Picks the model the Task runs on from its next turn, or Claude
+    /// Code's default with `None`.
+    pub(crate) fn set_model(&self, model: Option<Model>) -> Pending<()> {
+        self.enqueue(|reply| Command::SetModel { model, reply })
     }
 
     /// Changes the Access level. The Task's `claude` stops and starts again
@@ -220,12 +238,26 @@ pub(crate) struct Pending<T> {
 impl<T> Pending<T> {
     /// Waits for the actor's answer.
     pub(crate) async fn reply(self) -> Result<T, Failure> {
-        let answer = self.answer.ok_or_else(stopped)?;
-        answer.await.map_err(|_| stopped())?
+        self.answer().await.unwrap_or_else(|| Err(stopped()))
+    }
+
+    /// Waits for the actor's answer: `None` when the actor ended before it
+    /// took the command, so the command never ran.
+    pub(crate) async fn answer(self) -> Option<Result<T, Failure>> {
+        self.answer?.await.ok()
     }
 }
 
-fn stopped() -> Failure {
+#[cfg(test)]
+impl<T> Pending<T> {
+    /// The answer to a command for an actor that had already ended.
+    pub(crate) const fn ended() -> Self {
+        Self { answer: None }
+    }
+}
+
+/// What a command that never reached the actor fails with.
+pub(crate) fn stopped() -> Failure {
     Failure::new(
         FailureKind::Internal,
         "The Task has stopped because the daemon is shutting down.",

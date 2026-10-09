@@ -50,7 +50,7 @@ fn refused_for_access(error: &ClientError) -> bool {
 async fn run_a_turn(harness: &Harness, task: TaskId) -> Vec<String> {
     let client = harness.client().await;
     let mut subscription: TaskSubscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, "go").await.unwrap();
+    client.send_message(task, "go", Vec::new()).await.unwrap();
     updates_until(&mut subscription, turn_finished).await;
     harness.arguments()
 }

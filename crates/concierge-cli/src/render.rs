@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use concierge_client::{GrantAvailability, GrantStatus, PermissionPrompt, TaskInfo, TaskStatus};
@@ -230,11 +231,17 @@ fn indented(text: &str, width: usize) -> String {
     text.replace('\n', &format!("\n{}", " ".repeat(width)))
 }
 
-/// A message the user wrote, quoted.
-pub(crate) fn user_message(text: &str) -> String {
+/// A message the user wrote, quoted, with a line for each of its
+/// Attachments after the text.
+pub(crate) fn user_message(text: &str, attachments: &[PathBuf]) -> String {
     visible(text)
         .lines()
         .map(|line| format!("> {line}"))
+        .chain(
+            attachments
+                .iter()
+                .map(|path| format!("> (attachment {})", visible(&path.display().to_string()))),
+        )
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -406,6 +413,7 @@ mod tests {
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
+            model: None,
             status: TaskStatus::AwaitingApproval,
             created: 0,
             last_activity: 1_000,
@@ -429,8 +437,22 @@ mod tests {
 
     #[test]
     fn a_users_message_is_quoted_line_by_line() {
-        assert_eq!(user_message("one\ntwo"), "> one\n> two");
-        assert_eq!(user_message("\u{1b}[2J"), "> \\u{1b}[2J");
+        assert_eq!(user_message("one\ntwo", &[]), "> one\n> two");
+        assert_eq!(user_message("\u{1b}[2J", &[]), "> \\u{1b}[2J");
+    }
+
+    #[test]
+    fn a_users_attachments_follow_the_quote_one_line_each() {
+        let attachments = ["/s/attachments/a.pdf".into(), "/s/b\u{1b}.txt".into()];
+
+        assert_eq!(
+            user_message("File these", &attachments),
+            "> File these\n> (attachment /s/attachments/a.pdf)\n> (attachment /s/b\\u{1b}.txt)"
+        );
+        assert_eq!(
+            user_message("", &attachments[..1]),
+            "> (attachment /s/attachments/a.pdf)"
+        );
     }
 
     #[test]

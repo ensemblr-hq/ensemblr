@@ -59,6 +59,7 @@ matter:
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
 | `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
+| `just test-live-dictation` | Linux: `concierge-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |
@@ -105,6 +106,7 @@ crates/
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
   concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022)
+  concierge-dictation/    the Linux UI's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)

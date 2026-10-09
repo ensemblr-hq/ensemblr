@@ -81,6 +81,7 @@ impl Answer {
                 Item::Message {
                     author: Author::Claude,
                     text,
+                    ..
                 } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
                 Item::Notice(text) => answer.notice = Some(text.clone()),
@@ -149,6 +150,7 @@ mod tests {
             EntryKind::Message {
                 author,
                 text: text.to_owned(),
+                attachments: Vec::new(),
             },
         )
     }
@@ -166,6 +168,7 @@ mod tests {
                 access: AccessLevel::FullAccess,
                 grants: Vec::new(),
                 approval_mode: ApprovalMode::Ask,
+                model: None,
                 status: TaskStatus::Working,
                 created: 0,
                 last_activity: 0,
@@ -173,6 +176,7 @@ mod tests {
             partial: partial.map(str::to_owned),
             prompts,
             last_entry: None,
+            options: concierge_client::ClaudeOptions::default(),
         }
     }
 

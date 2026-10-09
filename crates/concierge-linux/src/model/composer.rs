@@ -1,0 +1,420 @@
+//! The composer's rules, as plain data: when "/" or "@" opens a popup and
+//! what it searches for, which slash commands match, what picking one does
+//! to the text, what the model picker says and when Send is enabled.
+//!
+//! Offsets are byte offsets into the text, the way the text field counts
+//! its cursor. Each function takes the text and cursor as they are and
+//! never panics on an offset that isn't on a character boundary.
+
+use concierge_client::{CommandOption, ModelOption, Place};
+
+/// The most Attachments one message takes; the daemon refuses more.
+pub(crate) const MAX_ATTACHMENTS: usize = 20;
+
+/// The value Claude Code lists for its own pick of model.
+const DEFAULT_MODEL: &str = "default";
+
+/// What the model picker says when the Task runs on Claude Code's default.
+pub(crate) const DEFAULT_MODEL_LABEL: &str = "Default";
+
+/// What opened the popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TriggerKind {
+    /// "/" at the start of the message: a slash command.
+    Command,
+    /// "@" at the start or after whitespace: a file to mention.
+    Mention,
+}
+
+/// A "/" or "@" the cursor is in, and what was typed after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Trigger {
+    pub(crate) kind: TriggerKind,
+    /// Where the "/" or "@" is.
+    pub(crate) start: usize,
+    /// What lies between it and the cursor.
+    pub(crate) query: String,
+}
+
+/// The text after a pick, and where the cursor goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Edit {
+    pub(crate) text: String,
+    pub(crate) cursor: usize,
+}
+
+/// The trigger the cursor at `cursor` is in, if any.
+///
+/// - A message starting with "/" is a slash command while the cursor is in
+///   its first word.
+/// - "@" at the start of the text or after whitespace mentions a file while
+///   the cursor is in the word it starts.
+pub(crate) fn trigger_at(text: &str, cursor: usize) -> Option<Trigger> {
+    let before = text.get(..cursor)?;
+    if let Some(query) = before
+        .strip_prefix('/')
+        .filter(|query| !query.contains(char::is_whitespace))
+    {
+        return Some(Trigger {
+            kind: TriggerKind::Command,
+            start: 0,
+            query: query.to_owned(),
+        });
+    }
+    let word = before.rsplit(char::is_whitespace).next().unwrap_or(before);
+    let word_start = before.len() - word.len();
+    let query = word.strip_prefix('@')?;
+    Some(Trigger {
+        kind: TriggerKind::Mention,
+        start: word_start,
+        query: query.to_owned(),
+    })
+}
+
+/// Replaces the word `trigger` starts, up to the next whitespace, with
+/// `insert`, and puts the cursor after a single space behind it.
+pub(crate) fn complete(text: &str, trigger: &Trigger, insert: &str) -> Edit {
+    let start = trigger.start.min(text.len());
+    let Some((head, after)) = text.split_at_checked(start) else {
+        return Edit {
+            text: text.to_owned(),
+            cursor: text.len(),
+        };
+    };
+    let rest = after.trim_start_matches(|c: char| !c.is_whitespace());
+    let spaced = rest.starts_with(char::is_whitespace);
+    let mut out = String::with_capacity(text.len() + insert.len() + 1);
+    out.push_str(head);
+    out.push_str(insert);
+    if !spaced {
+        out.push(' ');
+    }
+    let cursor = out.len()
+        + rest
+            .chars()
+            .next()
+            .filter(|_| spaced)
+            .map_or(0, char::len_utf8);
+    out.push_str(rest);
+    Edit { text: out, cursor }
+}
+
+/// The slash commands whose name matches `query`, best first: names that
+/// start with it, then names that hold its letters in order. Case is
+/// ignored.
+pub(crate) fn matching_commands<'a>(
+    commands: &'a [CommandOption],
+    query: &str,
+) -> Vec<&'a CommandOption> {
+    let query = query.to_lowercase();
+    let mut prefixed = Vec::new();
+    let mut scattered = Vec::new();
+    for command in commands {
+        let name = command.name.to_lowercase();
+        if name.starts_with(&query) {
+            prefixed.push(command);
+        } else if let Some(span) = subsequence_span(&name, &query) {
+            scattered.push((span, command));
+        }
+    }
+    prefixed.sort_by(|a, b| a.name.cmp(&b.name));
+    scattered.sort_by(|(a_span, a), (b_span, b)| a_span.cmp(b_span).then(a.name.cmp(&b.name)));
+    prefixed
+        .into_iter()
+        .chain(scattered.into_iter().map(|(_, command)| command))
+        .collect()
+}
+
+/// How many characters of `name` the letters of `query` span, in order;
+/// `None` when they aren't all there.
+fn subsequence_span(name: &str, query: &str) -> Option<usize> {
+    let mut wanted = query.chars().peekable();
+    let mut first = None;
+    for (index, c) in name.chars().enumerate() {
+        if wanted.peek() == Some(&c) {
+            wanted.next();
+            first.get_or_insert(index);
+            if wanted.peek().is_none() {
+                return Some(index + 1 - first.unwrap_or(index));
+            }
+        }
+    }
+    wanted.peek().is_none().then_some(0)
+}
+
+/// What the model picker says for `current`: its display name, the value
+/// itself when Claude Code doesn't list it, and [`DEFAULT_MODEL_LABEL`]
+/// when the Task runs on Claude Code's default.
+pub(crate) fn model_label(models: &[ModelOption], current: Option<&str>) -> String {
+    let Some(current) = current.filter(|value| *value != DEFAULT_MODEL) else {
+        return DEFAULT_MODEL_LABEL.to_owned();
+    };
+    models
+        .iter()
+        .find(|model| model.value == current)
+        .map_or_else(|| current.to_owned(), |model| shown_name(model).to_owned())
+}
+
+/// The name to show for `model`.
+pub(crate) fn shown_name(model: &ModelOption) -> &str {
+    if model.display_name.is_empty() {
+        &model.value
+    } else {
+        &model.display_name
+    }
+}
+
+/// Whether `model` is the one the Task runs on.
+pub(crate) fn is_current_model(model: &ModelOption, current: Option<&str>) -> bool {
+    match current {
+        Some(current) => model.value == current,
+        None => model.value == DEFAULT_MODEL,
+    }
+}
+
+/// What picking `model` asks the daemon for: `None` for Claude Code's
+/// default.
+pub(crate) fn model_choice(model: &ModelOption) -> Option<String> {
+    (model.value != DEFAULT_MODEL).then(|| model.value.clone())
+}
+
+/// Whether Send goes out: something to send, and nothing on its way.
+pub(crate) fn can_send(text: &str, attachments: usize, sending: bool) -> bool {
+    !sending && (!text.trim().is_empty() || attachments > 0)
+}
+
+/// `words` as they go in at `cursor`, with a space on each side where the
+/// text beside it isn't already whitespace.
+pub(crate) fn spaced_insert(text: &str, cursor: usize, words: &str) -> String {
+    let before = text.get(..cursor).and_then(|text| text.chars().next_back());
+    let after = text.get(cursor..).and_then(|text| text.chars().next());
+    let needs = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
+    let mut out = String::with_capacity(words.len() + 2);
+    if needs(before) {
+        out.push(' ');
+    }
+    out.push_str(words);
+    if needs(after) {
+        out.push(' ');
+    }
+    out
+}
+
+/// The line and character `offset` is at, both from 0, the way the text
+/// field places its cursor.
+pub(crate) fn position_of(text: &str, offset: usize) -> (u32, u32) {
+    let before = text.get(..offset).unwrap_or(text);
+    let line = before.matches('\n').count();
+    let column = before.rsplit('\n').next().unwrap_or(before).chars().count();
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
+}
+
+/// What the "@" popup calls where a file was found.
+pub(crate) const fn place_label(place: Place) -> &'static str {
+    match place {
+        Place::Folder => "Folder",
+        Place::Project => "Project",
+        Place::Scratch => "Scratch",
+        Place::Output => "Output",
+        Place::Home => "Home",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(name: &str) -> CommandOption {
+        CommandOption {
+            name: name.to_owned(),
+            description: String::new(),
+            argument_hint: String::new(),
+        }
+    }
+
+    fn model(value: &str, display_name: &str) -> ModelOption {
+        ModelOption {
+            value: value.to_owned(),
+            display_name: display_name.to_owned(),
+            description: String::new(),
+        }
+    }
+
+    fn names(commands: &[&CommandOption]) -> Vec<String> {
+        commands
+            .iter()
+            .map(|command| command.name.clone())
+            .collect()
+    }
+
+    fn mention(start: usize, query: &str) -> Trigger {
+        Trigger {
+            kind: TriggerKind::Mention,
+            start,
+            query: query.to_owned(),
+        }
+    }
+
+    fn command_trigger(query: &str) -> Trigger {
+        Trigger {
+            kind: TriggerKind::Command,
+            start: 0,
+            query: query.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_slash_at_the_start_opens_commands_while_the_cursor_is_in_the_first_word() {
+        assert_eq!(trigger_at("/", 1), Some(command_trigger("")));
+        assert_eq!(trigger_at("/com", 4), Some(command_trigger("com")));
+        assert_eq!(trigger_at("/compact now", 3), Some(command_trigger("co")));
+        assert_eq!(trigger_at("/compact now", 9), None);
+        assert_eq!(trigger_at("/compact", 0), None);
+    }
+
+    #[test]
+    fn a_slash_anywhere_else_is_just_text() {
+        assert_eq!(trigger_at(" /com", 5), None);
+        assert_eq!(trigger_at("and/or", 6), None);
+        assert_eq!(trigger_at("see /usr", 8), None);
+    }
+
+    #[test]
+    fn an_at_sign_opens_files_at_the_start_or_after_whitespace() {
+        assert_eq!(trigger_at("@", 1), Some(mention(0, "")));
+        assert_eq!(trigger_at("read @inv", 9), Some(mention(5, "inv")));
+        assert_eq!(trigger_at("read\n@inv", 9), Some(mention(5, "inv")));
+        assert_eq!(trigger_at("read @invoices now", 8), Some(mention(5, "in")));
+        assert_eq!(trigger_at("read @inv now", 13), None);
+        assert_eq!(trigger_at("me@example.com", 14), None);
+    }
+
+    #[test]
+    fn multibyte_text_keeps_triggers_on_character_boundaries() {
+        let text = "Grüße @Bü";
+        assert_eq!(trigger_at(text, text.len()), Some(mention(8, "Bü")));
+        // Inside the "ü" of "Grüße": not a boundary, so nothing opens.
+        assert_eq!(trigger_at(text, 3), None);
+        assert_eq!(trigger_at("/ü", 3), Some(command_trigger("ü")));
+        assert_eq!(
+            trigger_at("日本 @文", "日本 @文".len()),
+            Some(mention(7, "文"))
+        );
+        assert_eq!(trigger_at("x", 10), None);
+    }
+
+    #[test]
+    fn picking_a_command_replaces_the_first_word_and_adds_a_space() {
+        let trigger = trigger_at("/com", 4).unwrap();
+        assert_eq!(
+            complete("/com", &trigger, "/compact"),
+            Edit {
+                text: "/compact ".to_owned(),
+                cursor: 9
+            }
+        );
+        let trigger = trigger_at("/co keep this", 2).unwrap();
+        assert_eq!(
+            complete("/co keep this", &trigger, "/compact"),
+            Edit {
+                text: "/compact keep this".to_owned(),
+                cursor: 9
+            }
+        );
+    }
+
+    #[test]
+    fn picking_a_file_replaces_the_mention_and_keeps_the_rest() {
+        let text = "sum up @inv please";
+        let trigger = trigger_at(text, 10).unwrap();
+        let edit = complete(text, &trigger, "@Invoices/march.pdf");
+        assert_eq!(edit.text, "sum up @Invoices/march.pdf please");
+        assert_eq!(&edit.text[edit.cursor..], "please");
+
+        let text = "Grüße @Bü";
+        let trigger = trigger_at(text, text.len()).unwrap();
+        let edit = complete(text, &trigger, "@\"Büro Notizen.md\"");
+        assert_eq!(edit.text, "Grüße @\"Büro Notizen.md\" ");
+        assert_eq!(edit.cursor, edit.text.len());
+    }
+
+    #[test]
+    fn commands_that_start_with_the_query_come_before_scattered_ones() {
+        let commands = [
+            command("context"),
+            command("compact"),
+            command("cost"),
+            command("doctor"),
+            command("Clear"),
+        ];
+        assert_eq!(
+            names(&matching_commands(&commands, "co")),
+            ["compact", "context", "cost", "doctor"]
+        );
+        assert_eq!(names(&matching_commands(&commands, "CL")), ["Clear"]);
+        // The tighter the letters sit, the higher the command.
+        assert_eq!(
+            names(&matching_commands(&commands, "ct")),
+            ["doctor", "context", "cost", "compact"]
+        );
+        assert_eq!(matching_commands(&commands, "").len(), 5);
+        assert_eq!(
+            matching_commands(&commands, "zz"),
+            Vec::<&CommandOption>::new()
+        );
+    }
+
+    #[test]
+    fn the_model_label_names_the_current_model() {
+        let models = [
+            model("default", "Default (recommended)"),
+            model("opus", "Opus"),
+            model("haiku", ""),
+        ];
+        assert_eq!(model_label(&models, None), "Default");
+        assert_eq!(model_label(&models, Some("default")), "Default");
+        assert_eq!(model_label(&models, Some("opus")), "Opus");
+        assert_eq!(model_label(&models, Some("haiku")), "haiku");
+        assert_eq!(model_label(&models, Some("claude-x-1")), "claude-x-1");
+        assert_eq!(model_label(&[], Some("opus")), "opus");
+    }
+
+    #[test]
+    fn the_default_model_is_current_when_the_task_has_none() {
+        let default = model("default", "Default");
+        let opus = model("opus", "Opus");
+        assert!(is_current_model(&default, None));
+        assert!(!is_current_model(&opus, None));
+        assert!(is_current_model(&opus, Some("opus")));
+        assert_eq!(model_choice(&default), None);
+        assert_eq!(model_choice(&opus), Some("opus".to_owned()));
+    }
+
+    #[test]
+    fn send_needs_text_or_an_attachment_and_nothing_on_its_way() {
+        assert!(!can_send("  \n", 0, false));
+        assert!(can_send("hi", 0, false));
+        assert!(can_send("", 1, false));
+        assert!(!can_send("hi", 1, true));
+    }
+
+    #[test]
+    fn dictated_words_are_spaced_from_the_text_around_them() {
+        assert_eq!(spaced_insert("", 0, "hello"), "hello");
+        assert_eq!(spaced_insert("Say", 3, "hello"), " hello");
+        assert_eq!(spaced_insert("Say ", 4, "hello"), "hello");
+        assert_eq!(spaced_insert("Say there", 3, "hello"), " hello");
+        assert_eq!(spaced_insert("Saythere", 3, "hello"), " hello ");
+        assert_eq!(spaced_insert("Grüße", "Grü".len(), "x"), " x ");
+    }
+
+    #[test]
+    fn positions_count_lines_and_characters() {
+        assert_eq!(position_of("", 0), (0, 0));
+        assert_eq!(position_of("ab\ncd", 4), (1, 1));
+        assert_eq!(position_of("ü\nüx", "ü\nüx".len()), (1, 2));
+    }
+}

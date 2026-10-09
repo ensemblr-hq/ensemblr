@@ -8,11 +8,12 @@ use concierge_claude::{
     Backend, CliBackend, CliSession, Event as ClaudeEvent, Exit, Session, SessionStart,
     SpawnSettings, StartError,
 };
+use concierge_core::Model;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Slot, Started, Starting, Turn, describe};
+use super::{Actor, Slot, Stale, Started, Starting, Turn, describe};
 use crate::task::launch::{self, Launch};
 use crate::task::record;
 
@@ -62,13 +63,14 @@ impl Actor {
                         sandbox,
                         computer_use,
                         notices,
+                        model: settings.model,
                     }),
                 Err(message) => Err(message),
             };
             // If the actor stopped waiting, dropping the session ends it.
             let _gone = sender.send(started);
         });
-        self.stale = false;
+        self.stale = Stale::default();
         self.session = Slot::Starting(Starting { receiver, task });
     }
 
@@ -90,9 +92,45 @@ impl Actor {
                 sandbox,
                 computer_use,
                 notices,
+                model,
             }) => {
+                // Back to the default while it started on another model:
+                // `set_model` can't promise the real default to a `claude`
+                // started with `--model`, so a fresh one starts instead.
+                // The messages waiting for it keep waiting.
+                if model.is_some() && self.task.model().is_none() {
+                    tracing::info!(task = %self.task.id(), "the model went back to the default while claude started; starting it again");
+                    drop(session);
+                    drop(sandbox);
+                    drop(computer_use);
+                    self.start_session().await;
+                    return;
+                }
                 tracing::info!(task = %self.task.id(), level = %self.task.access().level(), "claude started");
                 self.session = Slot::Running(session);
+                self.launched_model.clone_from(&model);
+                self.refresh_options();
+                // The model changed while it started; it gets the new one
+                // before the messages that waited for it.
+                if model.as_deref() != self.task.model().map(Model::as_str) {
+                    self.send_model().await;
+                }
+                // It didn't take the model, or the Folders changed while it
+                // started: a fresh one starts, and the messages waiting for
+                // it keep waiting for that one.
+                if self.stale.any() {
+                    tracing::info!(
+                        task = %self.task.id(),
+                        folders = self.stale.folders,
+                        model = self.stale.model,
+                        "claude is out of date as it starts; starting it again"
+                    );
+                    self.stop_running().await;
+                    drop(sandbox);
+                    drop(computer_use);
+                    self.start_session().await;
+                    return;
+                }
                 self.working_directory = Some(working_directory);
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
@@ -109,6 +147,16 @@ impl Actor {
                 self.session = Slot::Stopped;
                 self.start_failed(message).await;
             }
+        }
+    }
+
+    /// Stops the running `claude` and nothing else: the turn, the messages
+    /// waiting and the status stay for the one that starts next.
+    pub(super) async fn stop_running(&mut self) {
+        if let Slot::Running(session) = mem::replace(&mut self.session, Slot::Stopped)
+            && let Err(error) = (*session).stop().await
+        {
+            tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
         }
     }
 
@@ -162,6 +210,9 @@ impl Actor {
         self.sandbox = None;
         self.computer_use = None;
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
+        // Messages held for a `claude` on the Task's model end with the
+        // turn they waited behind, as they would have inside `claude`.
+        self.queued.clear();
         self.withdraw_prompts();
         if self.turn.is_running() {
             self.settle_outputs().await;

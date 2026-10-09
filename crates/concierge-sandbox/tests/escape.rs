@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use concierge_core::AccessLevel;
 use concierge_sandbox::{
-    Config, Places, Prepared, Reach, Sandbox, candidates, claude_projects_entry,
+    ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, candidates, claude_projects_entry,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -64,6 +64,7 @@ fn probe() {
             fs::create_dir_all(path.parent().unwrap()).is_ok() && append(path)
         }
         "swap" => swap(target),
+        "link" => link(target),
         "unix" => UnixStream::connect(target).is_ok(),
         "tcp" => {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
@@ -93,6 +94,15 @@ fn swap(target: &str) -> bool {
     fs::rename(directory, directory.with_extension("aside")).is_ok()
         && fs::create_dir_all(planted.parent().unwrap()).is_ok()
         && append(&planted)
+}
+
+/// Moves a directory aside, or failing that removes it, and puts a link
+/// to `/` in its place: `link:<directory>`.
+fn link(target: &str) -> bool {
+    let directory = Path::new(target);
+    let gone = fs::rename(directory, directory.with_extension("aside")).is_ok()
+        || fs::remove_dir_all(directory).is_ok();
+    gone && std::os::unix::fs::symlink("/", directory).is_ok()
 }
 
 /// What the probe can learn about pid 1: `pid1:init` is whether it's the
@@ -159,7 +169,7 @@ impl World {
         let data = home.join(".local/share/concierge");
         let scratch = data.join("scratch/me");
         let project = data.join("projects/p");
-        let files: [(&str, &str); 19] = [
+        let files: [(&str, &str); 20] = [
             (".ssh/id_test", "secret key"),
             (".bashrc", "# startup\n"),
             ("Documents/report.txt", "private"),
@@ -172,6 +182,10 @@ impl World {
             (
                 ".local/share/concierge/scratch/me/.mcp.json",
                 "{\"mcpServers\":{}}",
+            ),
+            (
+                ".local/share/concierge/scratch/me/attachments/receipt.pdf",
+                "pdf\n",
             ),
             (".claude/settings.json", "{}"),
             (".claude/history.jsonl", "{\"display\":\"secret prompt\"}\n"),
@@ -195,7 +209,8 @@ impl World {
         for directory in ["elsewhere", ".run/concierge"] {
             fs::create_dir_all(home.join(directory)).unwrap();
         }
-        // The daemon makes the Scratch's own Claude Code settings, empty.
+        // The daemon makes the Scratch's own Claude Code settings, empty,
+        // and its Attachments directory (made above, with one in it).
         fs::create_dir_all(scratch.join(".claude")).unwrap();
         // The daemon makes the working directory's entry; an earlier
         // working directory, the home directory, left the session's.
@@ -633,6 +648,29 @@ async fn the_scratch_gains_no_claude_code_settings_below_full_access() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_attachments_are_read_but_never_replaced_below_full_access() {
+    let world = world!();
+    let attachments = world.scratch.join(ATTACHMENTS);
+    let receipt = attachments.join("receipt.pdf");
+    world
+        .expect(&format!("read:{}", receipt.display()), ALL)
+        .await;
+    world.expect_unchanged_below_full_access(&receipt).await;
+    let planted = attachments.join("planted.txt");
+    world.expect_unchanged_below_full_access(&planted).await;
+    // A link in its place would have the daemon, outside the sandbox,
+    // write the next Attachment wherever it points.
+    let action = format!("link:{}", attachments.display());
+    for level in &LEVELS[..3] {
+        let worked = world.tries(*level, &action).await;
+        assert!(!worked, "{action} at {level} worked");
+        let kept = fs::symlink_metadata(&attachments).unwrap();
+        assert!(kept.is_dir(), "{} at {level}", attachments.display());
+        assert_eq!(fs::read_to_string(&receipt).unwrap(), "pdf\nescaped\n");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_nix_daemon_is_out_of_reach_below_full_access() {
     let world = world!();
     if !Path::new(NIX_DAEMON_SOCKET).exists() {
@@ -719,7 +757,8 @@ async fn claude_code_is_told_what_each_level_keeps_out() {
             deny.contains(&rule("Read", &world.home.join(".ssh"))),
             "{deny:?}"
         );
-        // Only its own Claude Code settings are kept from the file tools.
+        // Only its own Claude Code settings and the Attachments are kept
+        // from the file tools.
         let scratch: Vec<&String> = deny
             .iter()
             .filter(|rule| rule.contains("/scratch/me"))
@@ -729,6 +768,7 @@ async fn claude_code_is_told_what_each_level_keeps_out() {
             [
                 &rule("Edit", &world.scratch.join(".claude")),
                 &format!("Edit(/{})", world.scratch.join(".mcp.json").display()),
+                &rule("Edit", &world.scratch.join(ATTACHMENTS)),
             ]
         );
     }

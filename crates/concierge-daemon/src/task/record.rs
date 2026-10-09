@@ -41,6 +41,7 @@ pub(crate) fn assistant_activities(task: TaskId, message: &AssistantMessage) -> 
                     task,
                     author: concierge_store::Author::Claude,
                     text: text.clone(),
+                    attachments: Vec::new(),
                 })
             }
             ContentBlock::ToolUse {
@@ -255,12 +256,18 @@ fn entry_kind(event: &Event) -> Option<EntryKind> {
 
 fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
     Some(match activity {
-        TaskActivity::Message { author, text, .. } => EntryKind::Message {
+        TaskActivity::Message {
+            author,
+            text,
+            attachments,
+            ..
+        } => EntryKind::Message {
             author: match author {
                 concierge_store::Author::User => Author::User,
                 concierge_store::Author::Claude => Author::Claude,
             },
             text: capped(text),
+            attachments: attachments.clone(),
         },
         TaskActivity::ToolCalled {
             call, tool, input, ..
@@ -307,6 +314,9 @@ fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
         TaskEvent::ApprovalModeChanged { approval_mode, .. } => EntryKind::ApprovalModeChanged {
             approval_mode: *approval_mode,
         },
+        TaskEvent::ModelChanged { model, .. } => EntryKind::ModelChanged {
+            model: model.as_ref().map(ToString::to_string),
+        },
         TaskEvent::Archived { .. } => EntryKind::Archived,
         TaskEvent::Unarchived { .. } => EntryKind::Unarchived,
         _ => return None,
@@ -337,6 +347,7 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         access: summary.task.access().level(),
         grants: grant_list(summary.task.access().grants()),
         approval_mode: summary.task.approval_mode(),
+        model: summary.task.model().map(ToString::to_string),
         status,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),
@@ -401,6 +412,7 @@ mod tests {
                 task: task(),
                 author: Author::User,
                 text: text.to_owned(),
+                attachments: Vec::new(),
             }),
         }
     }

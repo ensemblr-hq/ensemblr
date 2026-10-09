@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::ClaudeSessionId;
+use concierge_core::{ClaudeSessionId, Model};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::Value;
 use tokio::process::Child;
@@ -21,6 +21,7 @@ use crate::cli::{Cli, LoginStatus};
 use crate::command;
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
+use crate::options::{SessionOptions, Tracker};
 use crate::outgoing::{self, Request};
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
@@ -129,7 +130,10 @@ async fn start_session(
         Err(error) => tracing::warn!(%error, "couldn't check the Claude Code login; going ahead"),
     }
     match handshake {
-        Ok(_) => Ok(session),
+        Ok(answer) => {
+            session.options = Tracker::from_handshake(&answer);
+            Ok(session)
+        }
         Err(SessionError::Exited) => match session.stop().await {
             Ok(Exit { code, stderr }) => Err(StartError::Exited { code, stderr }),
             Err(error) => Err(StartError::Handshake(error)),
@@ -155,6 +159,8 @@ pub struct CliSession {
     stdout_reader: JoinHandle<()>,
     stderr_reader: JoinHandle<()>,
     requests_sent: u64,
+    /// The models and slash commands it offers.
+    options: Tracker,
 }
 
 impl CliSession {
@@ -186,6 +192,7 @@ impl CliSession {
             pending,
             stderr: tail,
             requests_sent: 0,
+            options: Tracker::default(),
         })
     }
 
@@ -214,19 +221,19 @@ impl CliSession {
             }
             pending.controls.insert(id.clone(), sender);
         }
-        if let Err(error) = self.send(outgoing::control_request(&id, request)) {
-            lock(&self.pending).controls.remove(&id);
-            return Err(error);
-        }
+        // Forgets the request however this ends, even when the caller gives
+        // up waiting before `timeout` does.
+        let _forget = Forget {
+            pending: Arc::clone(&self.pending),
+            id: id.clone(),
+        };
+        self.send(outgoing::control_request(&id, request))?;
         match time::timeout(timeout, answer).await {
             Ok(Ok(Ok(payload))) => Ok(payload),
             Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
             // The stdout reader dropped the sender: the process is gone.
             Ok(Err(_)) => Err(SessionError::Exited),
-            Err(_) => {
-                lock(&self.pending).controls.remove(&id);
-                Err(SessionError::Timeout(timeout))
-            }
+            Err(_) => Err(SessionError::Timeout(timeout)),
         }
     }
 
@@ -280,7 +287,9 @@ impl Session for CliSession {
     }
 
     async fn next_event(&mut self) -> Option<Event> {
-        self.events.recv().await
+        let event = self.events.recv().await?;
+        self.options.observe(&event);
+        Some(event)
     }
 
     /// Queues the message; the stdin writer sends it.
@@ -301,6 +310,23 @@ impl Session for CliSession {
         self.control(Request::SetPermissionMode(mode), CONTROL_TIMEOUT)
             .await
             .map(drop)
+    }
+
+    async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError> {
+        let model = model
+            .map(|name| {
+                Model::new(name)
+                    .map(|model| model.as_str().to_owned())
+                    .map_err(|invalid| SessionError::InvalidModel(invalid.0))
+            })
+            .transpose()?;
+        self.control(Request::SetModel(model), CONTROL_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    fn options(&self) -> &SessionOptions {
+        self.options.options()
     }
 
     /// Queues the answer; the stdin writer sends it.
@@ -350,5 +376,18 @@ impl Drop for CliSession {
         self.stdin_writer.abort();
         self.stdout_reader.abort();
         self.stderr_reader.abort();
+    }
+}
+
+/// A control request the session waits on, forgotten when the wait ends.
+/// An answer that arrives later has nobody to go to and is dropped.
+struct Forget {
+    pending: Arc<Mutex<Pending>>,
+    id: String,
+}
+
+impl Drop for Forget {
+    fn drop(&mut self) {
+        lock(&self.pending).controls.remove(&self.id);
     }
 }
