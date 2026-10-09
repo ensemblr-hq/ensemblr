@@ -4,7 +4,7 @@ use concierge_client::{
     Author, Entry, EntryId, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState,
     TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -489,4 +489,49 @@ fn the_task_using_the_computer_can_still_answer_its_own_requests(cx: &mut TestAp
     model.read_with(cx, |model, _| {
         assert_eq!(model.error(), Some(NOT_CONNECTED));
     });
+}
+
+/// Whether the app has the Task's Outputs panel hidden.
+fn outputs_hidden(model: &Entity<TaskModel>, cx: &mut TestAppContext) -> bool {
+    model.read_with(cx, |model, cx| {
+        model.app().read(cx).layout().outputs_hidden(model.id())
+    })
+}
+
+#[gpui::test]
+fn a_task_without_outputs_keeps_its_panel_shown(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, TaskModel::toggle_outputs);
+
+    assert!(!outputs_hidden(&model, cx));
+}
+
+#[gpui::test]
+fn a_task_with_outputs_hides_its_panel_and_shows_it_again(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::Entry {
+                entry: Entry {
+                    id: EntryId {
+                        machine: MACHINE.parse::<MachineId>().unwrap(),
+                        sequence: 2,
+                    },
+                    at: 2,
+                    kind: EntryKind::Output {
+                        path: PathBuf::from("notes.md"),
+                        change: OutputChange::Created,
+                    },
+                },
+            }),
+            cx,
+        );
+    });
+
+    model.update(cx, TaskModel::toggle_outputs);
+    assert!(outputs_hidden(&model, cx));
+
+    model.update(cx, TaskModel::toggle_outputs);
+    assert!(!outputs_hidden(&model, cx));
 }

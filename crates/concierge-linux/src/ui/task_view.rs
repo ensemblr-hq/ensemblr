@@ -158,15 +158,9 @@ impl TaskView {
     }
 
     /// Shows the Task's Outputs panel if it is hidden, and hides it if it
-    /// is shown. Nothing happens while the Task has no Outputs, so a panel
-    /// isn't hidden before the user has seen it.
+    /// is shown.
     pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
-        let model = self.model.read(cx);
-        if model.timeline().outputs().is_empty() {
-            return;
-        }
-        let (task, app) = (model.id(), model.app().clone());
-        app.update(cx, |app, cx| app.toggle_outputs(task, cx));
+        self.model.update(cx, TaskModel::toggle_outputs);
     }
 
     fn toggle(&mut self, call: &str, row: usize, cx: &mut Context<'_, Self>) {
