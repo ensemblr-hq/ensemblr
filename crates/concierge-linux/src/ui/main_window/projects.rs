@@ -8,7 +8,7 @@ use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -151,13 +151,16 @@ impl MainWindow {
     }
 
     /// Sends the name the box holds. A blank or unchanged one sends
-    /// nothing, and the Project keeps its name.
+    /// nothing, and the Project keeps its name; so does a Project deleted
+    /// meanwhile.
     pub(super) fn finish_renaming_project(&mut self, cx: &mut Context<'_, Self>) {
         let Some(renaming) = self.renaming_project.take() else {
             return;
         };
         let typed = renaming.input.read(cx).value().trim().to_owned();
-        if typed != renaming.was
+        let known = self.app.read(cx).projects().contains(renaming.project);
+        if known
+            && typed != renaming.was
             && let Ok(name) = Name::new(typed)
         {
             self.app
@@ -191,19 +194,12 @@ impl MainWindow {
             .collect();
         let layout = self.app.read(cx).layout();
         for group in groups {
-            let holds_selected = group.tasks.iter().any(|task| Some(task.id) == selected);
             let collapsed = layout.project_collapsed(group.project.id);
-            rows.push(self.project_row(group.project, holds_selected, collapsed, cx));
-            rows.extend(
-                group
-                    .tasks
-                    .iter()
-                    .filter(|task| !collapsed || Some(task.id) == selected)
-                    .map(|task| {
-                        let selected = selected == Some(task.id);
-                        self.task_row(task, selected, RowPlace::InProject, projects, cx)
-                    }),
-            );
+            rows.push(self.project_row(group.project, group.holds(selected), collapsed, cx));
+            rows.extend(group.shown(collapsed, selected).map(|task| {
+                let selected = selected == Some(task.id);
+                self.task_row(task, selected, RowPlace::InProject, projects, cx)
+            }));
         }
         if rows.is_empty() {
             rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
@@ -319,7 +315,9 @@ impl MainWindow {
                     .when(!holds_selected, |actions| {
                         actions.invisible().group_hover(ROW_GROUP, Styled::visible)
                     })
-                    // A click on an action is the action's, not the row's.
+                    // A press or a click on an action is the action's, not
+                    // the row's: it neither folds the row nor drags it.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         Button::new((row_id.clone(), "new-task"))

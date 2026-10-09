@@ -164,30 +164,19 @@ impl Registry {
     /// left it may have its transcript in its directory's entry under
     /// `~/.claude/projects`, which its sandbox still shows it.
     pub(crate) async fn delete_project(&self, project: ProjectId) -> Result<(), Failure> {
-        let _changing = self.projects.lock().await;
         let current = self.project(project).await?;
-        let automations = self
-            .shared
-            .store
-            .read(Reader::automations)
-            .await
-            .map_err(|error| internal(&error))?;
-        if let Some(automation) = automations
-            .iter()
-            .find(|automation| automation.definition().project() == Some(project))
-        {
-            return Err(Failure::new(
-                FailureKind::InvalidRequest,
-                format!(
-                    "The Automation “{}” runs in this Project. Change it to run \
-                     elsewhere, or delete it, then delete the Project.",
-                    automation.name()
-                ),
-            ));
-        }
+        self.refuse_if_automated(project).await?;
+        // Most Tasks leave before it goes, each winding down its turn,
+        // without holding up the other Projects.
         self.empty_project(project).await?;
-        self.save(ProjectEvent::Deleted { project }).await?;
-        // A Task started in it meanwhile leaves it too.
+        {
+            let _changing = self.projects.lock().await;
+            let _deleting = self.shared.project_deletions.write().await;
+            self.project(project).await?;
+            self.refuse_if_automated(project).await?;
+            self.save(ProjectEvent::Deleted { project }).await?;
+        }
+        // A Task that went in meanwhile leaves it too; nothing goes in now.
         self.empty_project(project).await?;
         let directory = self.shared.layout.project_directory(&current);
         match tokio::fs::remove_dir_all(&directory).await {
@@ -201,7 +190,32 @@ impl Registry {
         Ok(())
     }
 
-    /// Moves every Task in `project` out of it.
+    /// Refuses to delete `project` while an Automation runs in it.
+    async fn refuse_if_automated(&self, project: ProjectId) -> Result<(), Failure> {
+        let automations = self
+            .shared
+            .store
+            .read(Reader::automations)
+            .await
+            .map_err(|error| internal(&error))?;
+        match automations
+            .iter()
+            .find(|automation| automation.definition().project() == Some(project))
+        {
+            Some(automation) => Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!(
+                    "The Automation “{}” runs in this Project. Change it to run \
+                     elsewhere, or delete it, then delete the Project.",
+                    automation.name()
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Moves every Task in `project` out of it. One deleted meanwhile is
+    /// gone already.
     async fn empty_project(&self, project: ProjectId) -> Result<(), Failure> {
         let inside: Vec<TaskId> = self
             .shared
@@ -214,7 +228,14 @@ impl Registry {
             .map(|summary| summary.task.id())
             .collect();
         for task in inside {
-            self.task(task).await?.move_to(None).reply().await?;
+            let moved = match self.task(task).await {
+                Ok(handle) => handle.move_to(None).reply().await,
+                Err(failure) => Err(failure),
+            };
+            match moved {
+                Err(failure) if failure.kind != FailureKind::UnknownTask => return Err(failure),
+                Ok(()) | Err(_) => {}
+            }
         }
         Ok(())
     }
@@ -243,7 +264,7 @@ fn project_name(name: String) -> Result<Name, Failure> {
         .map_err(|_| Failure::new(FailureKind::InvalidRequest, "A Project needs a name."))
 }
 
-fn unknown_project(project: ProjectId) -> Failure {
+pub(crate) fn unknown_project(project: ProjectId) -> Failure {
     Failure::new(
         FailureKind::UnknownProject,
         format!("There's no Project {project}."),

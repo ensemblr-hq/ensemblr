@@ -319,11 +319,14 @@ pub enum Request {
         #[serde(with = "wire::id")]
         task: TaskId,
     },
-    /// Puts an unpinned Task just above `next_to` among the unpinned Tasks
-    /// of `next_to`'s list, or just below it with `below`. The list is the
-    /// Tasks of `next_to`'s Project, or those in none; a Task in another
-    /// list keeps its own Project, so a client moves it first. Answered
-    /// with [`Response::Done`](crate::Response::Done).
+    /// Puts a Task just above `next_to` among the unpinned Tasks of
+    /// `next_to`'s list, or just below it with `below`. The list is the
+    /// Tasks of `next_to`'s Project, or those in none. On the way the Task
+    /// is unpinned, and moves into `next_to`'s Project or out of its own
+    /// as [`Request::MoveTask`] would. Refused with
+    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// when `next_to` is pinned or archived. Answered with
+    /// [`Response::Done`](crate::Response::Done).
     PlaceTask {
         /// The Task.
         #[serde(with = "wire::id")]

@@ -83,7 +83,13 @@ impl AppState {
         self.request(
             "Couldn't delete the Project",
             move |client| async move { client.delete_project(project).await },
-            |this, (), cx| this.load_projects(cx),
+            move |this, (), cx| {
+                // A deleted Project has nothing left to fold.
+                if this.layout.project_collapsed(project) {
+                    this.toggle_project(project, cx);
+                }
+                this.load_projects(cx);
+            },
             |_| {},
             cx,
         );

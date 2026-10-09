@@ -46,6 +46,26 @@ pub(crate) struct ProjectGroup<'a> {
     pub(crate) tasks: Vec<&'a TaskInfo>,
 }
 
+impl<'a> ProjectGroup<'a> {
+    /// Whether the open Task is one of its Tasks.
+    pub(crate) fn holds(&self, selected: Option<TaskId>) -> bool {
+        self.tasks.iter().any(|task| Some(task.id) == selected)
+    }
+
+    /// The Tasks the sidebar shows under it: all of them, or only the open
+    /// one while the user has it collapsed.
+    pub(crate) fn shown(
+        &self,
+        collapsed: bool,
+        selected: Option<TaskId>,
+    ) -> impl Iterator<Item = &'a TaskInfo> + '_ {
+        self.tasks
+            .iter()
+            .copied()
+            .filter(move |task| !collapsed || Some(task.id) == selected)
+    }
+}
+
 /// What the sidebar lists: the pinned Tasks, the Projects with their
 /// Tasks, then the Tasks that stand alone. A pinned Task shows only among
 /// the pinned ones.
@@ -61,19 +81,28 @@ pub(crate) struct Sidebar<'a> {
 }
 
 impl Sidebar<'_> {
-    /// The unpinned Tasks of the list `task` shows in, in order: its
-    /// Project's, or the ones that stand alone. Empty for a pinned Task or
-    /// one the sidebar doesn't show.
+    /// The unpinned Tasks of `task`'s list, in order: those of its
+    /// Project, or those in none, as the daemon places them. Empty for a
+    /// pinned Task or one the sidebar doesn't show.
+    ///
+    /// The Tasks that stand alone include those of a Project the list
+    /// doesn't know yet, which belong to another list.
     pub(crate) fn list_of(&self, task: TaskId) -> Vec<TaskId> {
-        let holds = |tasks: &[&TaskInfo]| tasks.iter().any(|shown| shown.id == task);
-        let list = self
+        let lists = self
             .projects
             .iter()
             .map(|group| group.tasks.as_slice())
-            .chain([self.standalone.as_slice()])
-            .find(|tasks| holds(tasks))
-            .unwrap_or_default();
-        list.iter().map(|shown| shown.id).collect()
+            .chain([self.standalone.as_slice()]);
+        for tasks in lists {
+            if let Some(target) = tasks.iter().find(|shown| shown.id == task) {
+                return tasks
+                    .iter()
+                    .filter(|shown| shown.project == target.project)
+                    .map(|shown| shown.id)
+                    .collect();
+            }
+        }
+        Vec::new()
     }
 }
 
@@ -321,6 +350,45 @@ mod tests {
         assert_eq!(sidebar.list_of(one), [two, one]);
         assert_eq!(sidebar.list_of(three), [four, three]);
         assert_eq!(sidebar.list_of(task(9, None, 0).id), Vec::<TaskId>::new());
+    }
+
+    #[test]
+    fn a_task_of_a_project_not_loaded_yet_is_in_its_own_list() {
+        let projects = ProjectList::default();
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![
+            task(1, None, 30),
+            task(2, Some(7), 20),
+            task(3, None, 10),
+        ]);
+
+        let sidebar = sidebar(&tasks, &projects);
+
+        assert_eq!(titles(&sidebar.standalone), ["Task 1", "Task 2", "Task 3"]);
+        let [one, two, three] = [1, 2, 3].map(|n| task(n, None, 0).id);
+        assert_eq!(sidebar.list_of(one), [one, three]);
+        assert_eq!(sidebar.list_of(two), [two]);
+    }
+
+    #[test]
+    fn a_collapsed_project_shows_only_the_open_task() {
+        let mut projects = ProjectList::default();
+        projects.reset(vec![project(1, "Taxes")]);
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![task(1, Some(1), 20), task(2, Some(1), 10)]);
+        let sidebar = sidebar(&tasks, &projects);
+        let group = &sidebar.projects[0];
+        let [one, two] = [1, 2].map(|n| task(n, None, 0).id);
+        let shown = |collapsed, selected| {
+            let shown: Vec<&TaskInfo> = group.shown(collapsed, selected).collect();
+            titles(&shown)
+        };
+
+        assert_eq!(shown(false, Some(two)), ["Task 1", "Task 2"]);
+        assert_eq!(shown(true, Some(two)), ["Task 2"]);
+        assert_eq!(shown(true, None), Vec::<String>::new());
+        assert!(group.holds(Some(one)));
+        assert!(!group.holds(None));
     }
 
     #[test]

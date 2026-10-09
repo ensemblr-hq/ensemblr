@@ -16,12 +16,15 @@ pub(crate) mod record;
 mod sandbox;
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId};
+use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId, TaskId};
 use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
+use crate::registry::unknown_task;
 
 pub(crate) use actor::{Initial, Warm, spawn};
 pub(crate) use sandbox::Sandboxing;
@@ -133,6 +136,26 @@ enum Filing {
 #[derive(Debug, Clone)]
 pub(crate) struct TaskHandle {
     commands: mpsc::UnboundedSender<Command>,
+    gone: Gone,
+}
+
+/// What a command fails with when the actor ended without answering it:
+/// the Task was deleted, or the daemon is stopping.
+#[derive(Debug, Clone)]
+struct Gone {
+    task: TaskId,
+    /// Set by the actor once the deletion is recorded, before it answers.
+    deleted: Arc<AtomicBool>,
+}
+
+impl Gone {
+    fn failure(&self) -> Failure {
+        if self.deleted.load(Ordering::Acquire) {
+            unknown_task(self.task)
+        } else {
+            stopped()
+        }
+    }
 }
 
 impl TaskHandle {
@@ -238,10 +261,10 @@ impl TaskHandle {
         self.enqueue(|reply| Command::Delete { reply })
     }
 
-    /// Whether the actor has ended: its Task was deleted, or the daemon is
-    /// stopping.
+    /// Whether the actor has ended, or is about to: its Task was deleted,
+    /// or the daemon is stopping.
     pub(crate) fn has_ended(&self) -> bool {
-        self.commands.is_closed()
+        self.commands.is_closed() || self.gone.deleted.load(Ordering::Acquire)
     }
 
     /// Attaches `folder` to the Task.
@@ -294,7 +317,10 @@ impl TaskHandle {
     fn enqueue<T>(&self, command: impl FnOnce(Reply<T>) -> Command) -> Pending<T> {
         let (reply, answer) = oneshot::channel();
         let answer = self.commands.send(command(reply)).is_ok().then_some(answer);
-        Pending { answer }
+        Pending {
+            answer,
+            gone: self.gone.clone(),
+        }
     }
 }
 
@@ -303,12 +329,20 @@ impl TaskHandle {
 pub(crate) struct Pending<T> {
     /// `None` when the actor had already ended.
     answer: Option<oneshot::Receiver<Result<T, Failure>>>,
+    gone: Gone,
 }
 
 impl<T> Pending<T> {
     /// Waits for the actor's answer.
     pub(crate) async fn reply(self) -> Result<T, Failure> {
-        self.answer().await.unwrap_or_else(|| Err(stopped()))
+        let gone = self.ended();
+        self.answer().await.unwrap_or_else(|| Err(gone))
+    }
+
+    /// What the command fails with if the actor ends without answering it:
+    /// [`unknown_task`] once the Task is deleted, [`stopped`] otherwise.
+    pub(crate) fn ended(&self) -> Failure {
+        self.gone.failure()
     }
 
     /// Waits for the actor's answer: `None` when the actor ended before it
@@ -320,9 +354,16 @@ impl<T> Pending<T> {
 
 #[cfg(test)]
 impl<T> Pending<T> {
-    /// The answer to a command for an actor that had already ended.
-    pub(crate) const fn ended() -> Self {
-        Self { answer: None }
+    /// The answer to a command for an actor that had already ended because
+    /// the daemon is stopping.
+    pub(crate) fn never_taken() -> Self {
+        Self {
+            answer: None,
+            gone: Gone {
+                task: TaskId::from_uuid(uuid::Uuid::nil()),
+                deleted: Arc::default(),
+            },
+        }
     }
 }
 

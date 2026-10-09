@@ -50,8 +50,9 @@ impl AppState {
         );
     }
 
-    /// Puts the unpinned `task` just above `next_to`, or just below it with
-    /// `below`, in `next_to`'s list.
+    /// Puts `task` just above `next_to`, or just below it with `below`, in
+    /// `next_to`'s list. The daemon unpins it and moves it into that list's
+    /// Project on the way.
     pub(crate) fn place_task(
         &mut self,
         task: TaskId,
@@ -132,22 +133,12 @@ impl AppState {
         target: TaskId,
         cx: &mut Context<'_, Self>,
     ) {
-        let (Some(info), Some(beside)) = (self.tasks.get(task), self.tasks.get(target)) else {
-            return;
-        };
-        let (pinned, from, to) = (info.pinned.is_some(), info.project, beside.project);
         let list = sidebar(&self.tasks, &self.projects).list_of(target);
         let (next_to, below) = match drop_place(&list, task, target) {
             Some(DropPlace::Above(next_to)) => (next_to, false),
             Some(DropPlace::Last) => (target, true),
             None => return,
         };
-        if pinned {
-            self.unpin_task(task, cx);
-        }
-        if from != to {
-            self.move_task(task, to, cx);
-        }
         self.place_task(task, next_to, below, cx);
     }
 
@@ -283,7 +274,7 @@ mod tests {
     #[gpui::test]
     fn a_task_dropped_on_another_takes_its_place_in_that_list(cx: &mut TestAppContext) {
         let fake = FakeDaemon::start(|request| match request["type"].as_str() {
-            Some("place_task" | "unpin_task" | "move_task" | "delete_task") => done(),
+            Some("place_task" | "delete_task") => done(),
             _ => refused("unsupported", "not in this test"),
         });
         let runtime = runtime::start().unwrap();
@@ -312,15 +303,13 @@ mod tests {
             app.drop_on_task(loose, loose, cx);
             // Down its own list onto the last Task: below it.
             app.drop_on_task(loose, other, cx);
-            // In from the pinned Tasks and another Project: above it.
+            // In from the pinned Tasks and another Project: above it. The
+            // daemon unpins and moves it on the way.
             app.drop_on_task(pinned, loose, cx);
             app.delete_task(other, cx);
         });
         wait_until(cx, |_| {
-            fake.requests("place_task").len() == 2
-                && fake.requests("unpin_task").len() == 1
-                && fake.requests("move_task").len() == 1
-                && fake.requests("delete_task").len() == 1
+            fake.requests("place_task").len() == 2 && fake.requests("delete_task").len() == 1
         });
         // Long enough for a request that shouldn't have gone out to arrive.
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -335,12 +324,8 @@ mod tests {
             &json!({"type": "place_task", "task": PINNED, "next_to": LOOSE, "below": false})
         ));
         assert_eq!(
-            fake.requests("unpin_task"),
-            [json!({"type": "unpin_task", "task": PINNED})]
-        );
-        assert_eq!(
-            fake.requests("move_task"),
-            [json!({"type": "move_task", "task": PINNED, "project": null})]
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            None
         );
         assert_eq!(
             fake.requests("delete_task"),

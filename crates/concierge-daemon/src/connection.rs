@@ -28,7 +28,7 @@ use crate::options;
 use crate::peer;
 use crate::registry::Registry;
 use crate::restart::PendingRestart;
-use crate::task::{self, Pending, TaskHandle, attachments, record};
+use crate::task::{Pending, TaskHandle, attachments, record};
 use order::Line;
 
 mod order;
@@ -763,9 +763,10 @@ async fn file(
 /// the actor removes them itself when it refuses the message.
 fn sent(pending: Pending<()>, copies: Vec<PathBuf>) -> Answer {
     Box::pin(async move {
+        let ended = pending.ended();
         let Some(answer) = pending.answer().await else {
             attachments::remove(&copies).await;
-            return Err(task::stopped());
+            return Err(ended);
         };
         answer.map(|()| Response::Done)
     })
@@ -794,7 +795,7 @@ mod tests {
         let copy = directory.path().join("receipt.pdf");
         fs::write(&copy, "pdf").unwrap();
 
-        let answer = sent(Pending::ended(), vec![copy.clone()]).await;
+        let answer = sent(Pending::never_taken(), vec![copy.clone()]).await;
 
         assert!(answer.unwrap_err().message.contains("stopped"));
         assert!(!copy.exists());

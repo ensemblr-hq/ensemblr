@@ -299,14 +299,14 @@ async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
     let [first, second, third] = tasks[..] else {
         unreachable!("three Tasks were made")
     };
-    // The list the sidebar shows: the highest place first.
+    // The list of Tasks outside any Project: the highest place first.
     let order = async || {
         let mut listed: Vec<(i64, TaskId)> = client
             .list_tasks(false)
             .await
             .unwrap()
             .into_iter()
-            .filter(|info| info.pinned.is_none())
+            .filter(|info| info.pinned.is_none() && info.project.is_none())
             .map(|info| (-info.place, info.id))
             .collect();
         listed.sort_unstable();
@@ -333,6 +333,16 @@ async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
     client.pin_task(first, None).await.unwrap();
     let refused = client.place_task(second, first, false).await.unwrap_err();
     assert!(refused_as(&refused, FailureKind::InvalidRequest));
+
+    // A pinned Task, or one in another Project, joins the list on the way.
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap().id;
+    client.move_task(second, Some(project)).await.unwrap();
+    assert_eq!(order().await, [third]);
+    client.place_task(first, third, true).await.unwrap();
+    client.place_task(second, third, false).await.unwrap();
+    assert_eq!(order().await, [second, third, first]);
+    assert_eq!(info(&client, first).await.pinned, None);
+    assert_eq!(info(&client, second).await.project, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -141,13 +141,15 @@ impl MainWindow {
     }
 
     /// Sends the title the box holds. A blank or unchanged one sends
-    /// nothing, and the Task keeps its title.
+    /// nothing, and the Task keeps its title; so does a Task deleted
+    /// meanwhile.
     pub(super) fn finish_renaming(&mut self, cx: &mut Context<'_, Self>) {
         let Some(renaming) = self.renaming.take() else {
             return;
         };
         let title = renaming.input.read(cx).value().trim().to_owned();
-        if !title.is_empty() && title != renaming.was {
+        let known = self.app.read(cx).tasks().get(renaming.task).is_some();
+        if known && !title.is_empty() && title != renaming.was {
             self.app
                 .update(cx, |app, cx| app.rename_task(renaming.task, title, cx));
         }

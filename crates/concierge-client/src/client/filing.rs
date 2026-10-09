@@ -38,9 +38,10 @@ impl Client {
         self.done(Request::UnpinTask { task }).await
     }
 
-    /// Puts the unpinned `task` just above `next_to`, or just below it with
-    /// `below`, among the unpinned Tasks of `next_to`'s list. It keeps its
-    /// own Project: move it first to put it in another list.
+    /// Puts `task` just above `next_to`, or just below it with `below`,
+    /// among the unpinned Tasks of `next_to`'s list. On the way it's
+    /// unpinned and moves into `next_to`'s Project, or out of its own, as
+    /// [`Client::move_task`] would.
     ///
     /// # Errors
     ///

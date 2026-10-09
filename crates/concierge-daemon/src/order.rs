@@ -15,9 +15,11 @@ use crate::pins;
 use crate::registry::{Registry, internal, unknown_task};
 
 impl Registry {
-    /// Puts the unpinned Task `task` just above `next_to`, or just below it
-    /// with `below`, among the unpinned Tasks of `next_to`'s list: the
-    /// Tasks of its Project, or those in none.
+    /// Puts `task` just above `next_to`, or just below it with `below`,
+    /// among the unpinned Tasks of `next_to`'s list: the Tasks of its
+    /// Project, or those in none. On the way it leaves the pinned Tasks,
+    /// and moves into `next_to`'s Project or out of its own, as a move
+    /// does.
     pub(crate) async fn place_task(
         &self,
         task: TaskId,
@@ -27,26 +29,20 @@ impl Registry {
         if task == next_to {
             return Ok(());
         }
-        let _order = self.pins.lock().await;
         // Fails for a Task the store doesn't know.
         let handle = self.task(task).await?;
+        let project = self.list_of(next_to).await?;
+        // A move winds down a turn in progress, so it goes first, without
+        // holding up the other pins and places.
+        handle.move_to(project).reply().await?;
+        let _order = self.pins.lock().await;
+        handle.set_pinned(None).reply().await?;
         let summaries = self
             .shared
             .store
             .read(Reader::tasks)
             .await
             .map_err(|error| internal(&error))?;
-        let target = summaries
-            .iter()
-            .find(|summary| summary.task.id() == next_to)
-            .ok_or_else(|| unknown_task(next_to))?;
-        if target.pinned.is_some() || target.archived {
-            return Err(Failure::new(
-                FailureKind::InvalidRequest,
-                "A Task goes next to an unpinned Task in the list, not a pinned or archived one.",
-            ));
-        }
-        let project = target.task.project();
         // Ranked the way `pins::place` reads them: the highest place first.
         let mut list: Vec<(TaskId, i64)> = summaries
             .iter()
@@ -83,6 +79,25 @@ impl Registry {
             }
         }
         failed.map_or(Ok(()), Err)
+    }
+
+    /// The Project of the list `next_to` is in, refusing a Task that's in
+    /// no list: a pinned or an archived one.
+    async fn list_of(&self, next_to: TaskId) -> Result<Option<ProjectId>, Failure> {
+        let target = self
+            .shared
+            .store
+            .read(move |reader| reader.task(next_to))
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_task(next_to))?;
+        if target.pinned.is_some() || target.archived {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                "A Task goes next to an unpinned Task in the list, not a pinned or archived one.",
+            ));
+        }
+        Ok(target.task.project())
     }
 
     /// Puts `project` just above `before` among the Projects, or below them

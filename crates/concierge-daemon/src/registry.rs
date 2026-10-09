@@ -61,6 +61,10 @@ pub(crate) struct Shared {
     pub(crate) restart: Restart,
     /// The models and slash commands the latest `claude` offered.
     pub(crate) offered: Offered,
+    /// Read while a Task or an Automation is recorded in a Project, and
+    /// written while a Project's deletion is, so nothing lands in a Project
+    /// after it's deleted.
+    pub(crate) project_deletions: tokio::sync::RwLock<()>,
 }
 
 impl Shared {
@@ -88,6 +92,7 @@ impl Shared {
             admissions: Admissions::default(),
             restart: Restart::new(),
             offered: Offered::default(),
+            project_deletions: tokio::sync::RwLock::default(),
         }
     }
 
@@ -323,6 +328,11 @@ impl Registry {
         let id = task.id();
         let mut events: Vec<Event> = vec![TaskEvent::Created(task.clone()).into()];
         events.extend(beginning.events);
+        // Its Project, checked again where no deletion can slip in.
+        let _alive = self.shared.project_deletions.read().await;
+        if let Some(project) = task.project() {
+            self.project(project).await?;
+        }
         let mut tasks = self.tasks.lock().await;
         let recorded = self
             .shared

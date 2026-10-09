@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use concierge_claude::{PermissionDecision, Session, SessionError};
 use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, Grant, Grants, Task};
@@ -353,6 +354,7 @@ impl Actor {
                     format!("Couldn't save to the history store: {}", describe(&error)),
                 )
             })?;
+        self.deleted.store(true, Ordering::Release);
         self.broadcast(&Update::TaskDeleted { task });
         self.subscribers.clear();
         self.shared.publish_deleted(task);

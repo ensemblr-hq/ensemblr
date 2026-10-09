@@ -18,6 +18,7 @@ use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
@@ -29,7 +30,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
 use super::outputs::Outputs;
-use super::{Command, TaskHandle};
+use super::{Command, Gone, TaskHandle};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::describe::describe;
@@ -77,6 +78,10 @@ pub(crate) struct Warm {
 /// Starts the actor for a Task.
 pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let (commands, received) = mpsc::unbounded_channel();
+    let gone = Gone {
+        task: initial.task.id(),
+        deleted: Arc::default(),
+    };
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
     let own_options = initial
         .warm
@@ -92,6 +97,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     };
     let offered = shared.offered.watch();
     let actor = Actor {
+        deleted: Arc::clone(&gone.deleted),
         offered,
         options: own_options,
         shared,
@@ -123,7 +129,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         subscribers: Vec::new(),
     };
     tokio::spawn(actor.run(received));
-    TaskHandle { commands }
+    TaskHandle { commands, gone }
 }
 
 /// The Task's `claude`.
@@ -231,6 +237,9 @@ struct Waiting {
 #[derive(Debug)]
 struct Actor {
     shared: Arc<Shared>,
+    /// Shared with every [`TaskHandle`]: set once the Task is deleted, so
+    /// what reaches the actor too late fails as for an unknown Task.
+    deleted: Arc<AtomicBool>,
     task: Task,
     title: Option<String>,
     /// The title Claude Code makes for the Task after its first message.
@@ -286,12 +295,8 @@ impl Actor {
         loop {
             tokio::select! {
                 command = commands.recv() => match command {
-                    Some(Command::Stop { reply }) => {
-                        self.stop_session().await;
-                        // The caller may have given up waiting.
-                        let _gone = reply.send(());
-                        return;
-                    }
+                    // What's still queued is dropped with the receiver, and
+                    // fails as `Gone` says.
                     Some(command) => {
                         if self.handle(command).await.is_break() {
                             return;
@@ -384,20 +389,36 @@ impl Actor {
                 connection,
                 subscription,
             } => self.unsubscribe(connection, subscription),
-            Command::Delete { reply } => {
-                let deleted = self.delete().await;
-                let gone = deleted.is_ok();
-                let _gone = reply.send(deleted);
-                if gone {
-                    return ControlFlow::Break(());
-                }
-            }
-            // `run` handles it before it gets here.
-            Command::Stop { reply } => {
-                let _gone = reply.send(());
+            ending @ (Command::Delete { .. } | Command::Stop { .. }) => {
+                return self.end(ending).await;
             }
         }
         ControlFlow::Continue(())
+    }
+
+    /// Ends the actor on `command`: a Stop stops its `claude`, a Delete
+    /// deletes the Task. A Delete that fails leaves the actor running.
+    async fn end(&mut self, command: Command) -> ControlFlow<()> {
+        match command {
+            Command::Stop { reply } => {
+                self.stop_session().await;
+                // The caller may have given up waiting.
+                let _gone = reply.send(());
+                ControlFlow::Break(())
+            }
+            Command::Delete { reply } => {
+                let deleted = self.delete().await;
+                let flow = if deleted.is_ok() {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                };
+                let _gone = reply.send(deleted);
+                flow
+            }
+            // `handle` sends nothing else here.
+            _ => ControlFlow::Continue(()),
+        }
     }
 }
 

@@ -9,6 +9,7 @@
 use std::fmt;
 use std::future::pending;
 use std::mem;
+use std::sync::Arc;
 
 use concierge_claude::{PendingTitle, Session, SessionError};
 use concierge_core::{Name, ProjectId};
@@ -16,6 +17,8 @@ use concierge_protocol::Failure;
 use concierge_store::TaskEvent;
 
 use super::{Actor, Slot, describe};
+use crate::projects::unknown_project;
+use crate::registry::internal;
 use crate::task::{Filing, record};
 
 /// Where the Task stands with the title Claude Code makes for it.
@@ -179,6 +182,19 @@ impl Actor {
         // it ends is recorded before the move.
         if !matches!(self.session, Slot::Stopped) {
             self.stop_session().await;
+        }
+        // The Project, checked again where no deletion can slip in.
+        let shared = Arc::clone(&self.shared);
+        let _alive = shared.project_deletions.read().await;
+        if let Some(project) = project {
+            let known = shared
+                .store
+                .read(move |reader| reader.project(project))
+                .await
+                .map_err(|error| internal(&error))?;
+            if known.is_none() {
+                return Err(unknown_project(project));
+            }
         }
         let task = self.task.id();
         self.record(vec![TaskEvent::Moved { task, project }.into()])
