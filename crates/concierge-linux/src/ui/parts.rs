@@ -104,6 +104,14 @@ pub(crate) fn tool_icon(tool: &str) -> IconName {
     }
 }
 
+/// The glyph of the button that shows or hides the Main window's sidebar.
+/// Its SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
+pub(crate) const SIDEBAR_GLYPH: Lucide = Lucide::PanelLeft;
+
+/// The glyph of the button that shows or hides a Task's Outputs panel. Its
+/// SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
+pub(crate) const OUTPUTS_GLYPH: Lucide = Lucide::PanelRight;
+
 /// The icon for the file at `path`: one glyph per kind of file, as Zed's
 /// file icons have, drawn from the Lucide set Zed's icons come from.
 pub(crate) fn file_icon(path: &Path) -> Icon {
@@ -183,9 +191,17 @@ mod tests {
     use gpui_component::text::{TextView, TextViewState};
     use gpui_component::v_flex;
 
-    use super::{file_glyph, no_text_selection};
+    use super::{OUTPUTS_GLYPH, SIDEBAR_GLYPH, file_glyph, no_text_selection};
     use crate::model::files::FileKind;
     use crate::ui::assets::Assets;
+
+    #[test]
+    fn the_panel_toggles_have_icons_the_app_serves() {
+        for glyph in [SIDEBAR_GLYPH, OUTPUTS_GLYPH] {
+            let path = glyph.path();
+            assert!(Assets.load(&path).is_ok_and(|svg| svg.is_some()), "{path}");
+        }
+    }
 
     #[test]
     fn every_kind_of_file_has_an_icon_the_app_serves() {

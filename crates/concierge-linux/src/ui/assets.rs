@@ -1,8 +1,9 @@
 //! The icons the views draw: gpui-kit's default bundle, plus the Lucide
-//! file icons it leaves out (ISC licence, `assets/icons/LICENSE-LUCIDE`).
+//! file and panel icons it leaves out (ISC licence,
+//! `assets/icons/LICENSE-LUCIDE`).
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
-//! icons; the app needs eleven more than the default bundle has.
+//! icons; the app needs thirteen more than the default bundle has.
 
 use std::borrow::Cow;
 
@@ -10,7 +11,7 @@ use gpui::{AssetSource, Result, SharedString};
 
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
-const EXTRA: [(&str, &[u8]); 11] = [
+const EXTRA: [(&str, &[u8]); 13] = [
     (
         "icons/file-archive.svg",
         include_bytes!("../../assets/icons/file-archive.svg"),
@@ -50,6 +51,14 @@ const EXTRA: [(&str, &[u8]); 11] = [
     (
         "icons/file-video-camera.svg",
         include_bytes!("../../assets/icons/file-video-camera.svg"),
+    ),
+    (
+        "icons/panel-left.svg",
+        include_bytes!("../../assets/icons/panel-left.svg"),
+    ),
+    (
+        "icons/panel-right.svg",
+        include_bytes!("../../assets/icons/panel-right.svg"),
     ),
     (
         "icons/presentation.svg",

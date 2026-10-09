@@ -4,6 +4,7 @@
 
 mod automations;
 mod grants;
+mod layout;
 mod projects;
 mod reads;
 mod restart;
@@ -11,6 +12,7 @@ mod selection;
 
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
@@ -20,6 +22,7 @@ use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
 use crate::model::grants::GrantStatuses;
 use crate::model::projects::ProjectList;
@@ -123,6 +126,12 @@ pub(crate) struct AppState {
     /// The Task list changed while the Runs were being read, so they are
     /// read again once that read is in.
     runs_stale: bool,
+    /// How the Main window is laid out.
+    layout: Layout,
+    /// Where the layout is kept between runs, once restored from there.
+    layout_file: Option<Arc<LayoutFile>>,
+    /// How many times the user changed the layout.
+    layout_changes: u64,
 }
 
 impl AppState {
@@ -163,6 +172,9 @@ impl AppState {
             loading_automations: None,
             loading_runs: None,
             runs_stale: false,
+            layout: Layout::default(),
+            layout_file: None,
+            layout_changes: 0,
         }
     }
 

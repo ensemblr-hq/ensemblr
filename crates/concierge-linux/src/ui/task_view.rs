@@ -1,5 +1,7 @@
 //! The Task view: the open Task's history, the answer Claude is writing,
 //! its permission requests, its Outputs, and the box the user writes in.
+//! The user can hide the Outputs panel; each Task remembers whether it is
+//! hidden.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -33,8 +35,11 @@ use crate::model::timeline::{Item, ToolCall};
 use crate::state::task::{Sent, TaskModel};
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::folders::{attach_button, folder_strip};
+use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
-use crate::ui::parts::{brand, file_icon, file_name, heading, muted, no_text_selection, tool_icon};
+use crate::ui::parts::{
+    OUTPUTS_GLYPH, brand, file_icon, file_name, heading, muted, no_text_selection, tool_icon,
+};
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
@@ -152,6 +157,18 @@ impl TaskView {
         self.model.update(cx, |model, cx| model.send(text, cx));
     }
 
+    /// Shows the Task's Outputs panel if it is hidden, and hides it if it
+    /// is shown. Nothing happens while the Task has no Outputs, so a panel
+    /// isn't hidden before the user has seen it.
+    pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        if model.timeline().outputs().is_empty() {
+            return;
+        }
+        let (task, app) = (model.id(), model.app().clone());
+        app.update(cx, |app, cx| app.toggle_outputs(task, cx));
+    }
+
     fn toggle(&mut self, call: &str, row: usize, cx: &mut Context<'_, Self>) {
         if !self.expanded.remove(call) {
             self.expanded.insert(call.to_owned());
@@ -162,18 +179,29 @@ impl TaskView {
         cx.notify();
     }
 
-    fn header(&self, info: Option<&TaskInfo>, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn header(
+        &self,
+        info: Option<&TaskInfo>,
+        outputs: Option<Outputs>,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
         let project = info
             .and_then(|info| info.project)
             .and_then(|id| self.model.read(cx).app().read(cx).projects().get(id));
         no_text_selection(v_flex())
             .flex_none()
-            .child(self.title_row(info, cx))
+            .child(self.title_row(info, outputs, cx))
             .children(info.and_then(|info| folder_strip(&self.model, &info.folders, project, cx)))
     }
 
-    /// The Task's title, its status and its pickers.
-    fn title_row(&self, info: Option<&TaskInfo>, cx: &Context<'_, Self>) -> impl IntoElement {
+    /// The Task's title, its status, its pickers and, once it has Outputs,
+    /// the button that shows or hides their panel.
+    fn title_row(
+        &self,
+        info: Option<&TaskInfo>,
+        outputs: Option<Outputs>,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
         let title = info.map_or(tasks::UNTITLED, tasks::title).to_owned();
         h_flex()
             .id("task-header")
@@ -205,6 +233,7 @@ impl TaskView {
                 access_picker(&self.model, info, self.model.read(cx).is_changing_access())
             }))
             .children(info.map(|info| grants_picker(&self.model, info)))
+            .children(outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)))
     }
 
     fn approval_picker(&self, current: ApprovalMode) -> impl IntoElement {
@@ -360,6 +389,11 @@ impl Render for TaskView {
             .is_some_and(|info| info.status == TaskStatus::Working);
         let prompts = model.timeline().prompts().to_vec();
         let outputs: Vec<PathBuf> = model.timeline().outputs().into_iter().cloned().collect();
+        let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
+        let toggle = (!outputs.is_empty()).then_some(Outputs {
+            count: outputs.len(),
+            hidden: outputs_hidden,
+        });
         h_flex()
             .size_full()
             .child(
@@ -367,7 +401,7 @@ impl Render for TaskView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.header(info.as_ref(), cx))
+                    .child(self.header(info.as_ref(), toggle, cx))
                     .child(div().flex_1().min_h_0().child(if !attached {
                         centered(Spinner::new().into_any_element()).into_any_element()
                     } else if empty {
@@ -388,10 +422,41 @@ impl Render for TaskView {
                     }))
                     .child(self.footer(&prompts, working, cx)),
             )
-            .when(!outputs.is_empty(), |view| {
+            .when(!outputs.is_empty() && !outputs_hidden, |view| {
                 view.child(outputs_panel(&outputs, cx))
             })
     }
+}
+
+/// What the header's Outputs button knows: how many Outputs the Task has,
+/// and whether their panel is hidden.
+#[derive(Clone, Copy)]
+struct Outputs {
+    count: usize,
+    hidden: bool,
+}
+
+/// The button that shows or hides the Outputs panel. While the panel is
+/// hidden it also says how many Outputs there are, so they aren't lost
+/// from sight.
+fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElement {
+    let tooltip = if outputs.hidden {
+        "Show Outputs"
+    } else {
+        "Hide Outputs"
+    };
+    Button::new("toggle-outputs")
+        .small()
+        .ghost()
+        .icon(OUTPUTS_GLYPH)
+        .when(outputs.hidden, |button| {
+            button.label(outputs.count.to_string())
+        })
+        .tooltip_with_action(tooltip, &ToggleOutputs, None)
+        .on_click(move |_, _, cx| {
+            // The view is gone only when its window closed.
+            let _gone = view.update(cx, TaskView::toggle_outputs);
+        })
 }
 
 /// How many rows the timeline has: its items, then the answer Claude is

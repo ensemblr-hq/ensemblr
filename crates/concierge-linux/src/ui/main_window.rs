@@ -1,5 +1,6 @@
 //! The Main window: its own title bar, the notices, the sidebar with search,
-//! and the open Task or Automation.
+//! and the open Task or Automation. The sidebar, and each Task's Outputs
+//! panel, can be hidden; the layout is kept between runs.
 
 mod automations;
 mod projects;
@@ -12,9 +13,9 @@ use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement, IntoElement, ParentElement as _, Render, SharedString,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, WeakEntity, Window,
-    div, hsla, px,
+    actions, div, hsla, px,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -38,6 +39,31 @@ use crate::ui::parts::{brand, brand_mark, heading, muted, no_text_selection};
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
 use projects::{Naming, start_menu};
+
+actions!(
+    concierge,
+    [
+        /// Shows the Main window's sidebar, or hides it.
+        ToggleSidebar,
+        /// Shows the open Task's Outputs panel, or hides it.
+        ToggleOutputs
+    ]
+);
+
+/// The key that shows or hides the sidebar.
+const TOGGLE_SIDEBAR_KEY: &str = "ctrl-b";
+
+/// The key that shows or hides the open Task's Outputs panel.
+const TOGGLE_OUTPUTS_KEY: &str = "ctrl-alt-b";
+
+/// The Main window's shortcuts. The app acts on them only while the Main
+/// window is the one the user is in.
+pub(crate) fn key_bindings() -> [KeyBinding; 2] {
+    [
+        KeyBinding::new(TOGGLE_SIDEBAR_KEY, ToggleSidebar, None),
+        KeyBinding::new(TOGGLE_OUTPUTS_KEY, ToggleOutputs, None),
+    ]
+}
 
 /// How long typing must pause before the search runs.
 const SEARCH_PAUSE: Duration = Duration::from_millis(200);
@@ -161,6 +187,19 @@ impl MainWindow {
     #[cfg(test)]
     pub(crate) fn automation_view(&self) -> Option<&Entity<AutomationView>> {
         self.automation.as_ref().map(|(_, view)| view)
+    }
+
+    /// Shows the sidebar if it is hidden, and hides it if it is shown.
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, AppState::toggle_sidebar);
+    }
+
+    /// Shows the open Task's Outputs panel if it is hidden, and hides it if
+    /// it is shown. Nothing happens while no Task with Outputs is open.
+    pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(task) = &self.task {
+            task.update(cx, TaskView::toggle_outputs);
+        }
     }
 
     /// Opens the Task or Automation the app has selected, unless it is
@@ -547,10 +586,40 @@ impl MainWindow {
                     ),
             )
     }
+
+    /// The panel the open Task or Automation sits on. With no sidebar
+    /// beside it, it clears the frame's left edge as it clears the right.
+    fn content(&self, sidebar_hidden: bool, cx: &Context<'_, Self>) -> impl IntoElement {
+        div()
+            .flex_1()
+            .h_full()
+            .min_w_0()
+            .when(sidebar_hidden, |panel| panel.pl(px(PANEL_INSET)))
+            .pr(px(PANEL_INSET))
+            .pb(px(PANEL_INSET))
+            .child(
+                div()
+                    .size_full()
+                    .overflow_hidden()
+                    .rounded(px(PANEL_RADIUS))
+                    .border_1()
+                    .border_color(cx.theme().sidebar_border)
+                    .bg(window_frame::see_through(
+                        cx.theme().background.opacity(PANEL_OPACITY),
+                        cx,
+                    ))
+                    .child(match (&self.automation, &self.task) {
+                        (Some((_, automation)), _) => automation.clone().into_any_element(),
+                        (None, Some(task)) => task.clone().into_any_element(),
+                        (None, None) => self.welcome(cx).into_any_element(),
+                    }),
+            )
+    }
 }
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let sidebar_hidden = self.app.read(cx).layout().sidebar_hidden();
         // The frame paints the chrome behind the title bar and the sidebar;
         // the open Task or Automation sits on an opaque panel inset from it.
         v_flex()
@@ -560,33 +629,11 @@ impl Render for MainWindow {
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
             .child(
-                h_flex().flex_1().min_h_0().child(self.sidebar(cx)).child(
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .min_w_0()
-                        .pr(px(PANEL_INSET))
-                        .pb(px(PANEL_INSET))
-                        .child(
-                            div()
-                                .size_full()
-                                .overflow_hidden()
-                                .rounded(px(PANEL_RADIUS))
-                                .border_1()
-                                .border_color(cx.theme().sidebar_border)
-                                .bg(window_frame::see_through(
-                                    cx.theme().background.opacity(PANEL_OPACITY),
-                                    cx,
-                                ))
-                                .child(match (&self.automation, &self.task) {
-                                    (Some((_, automation)), _) => {
-                                        automation.clone().into_any_element()
-                                    }
-                                    (None, Some(task)) => task.clone().into_any_element(),
-                                    (None, None) => self.welcome(cx).into_any_element(),
-                                }),
-                        ),
-                ),
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(!sidebar_hidden, |row| row.child(self.sidebar(cx)))
+                    .child(self.content(sidebar_hidden, cx)),
             )
     }
 }

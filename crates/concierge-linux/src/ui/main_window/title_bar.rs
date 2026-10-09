@@ -1,6 +1,6 @@
-//! The Main window's own title bar: where the user is, the window's
-//! controls, and the close button that asks first while the editor holds
-//! unsaved edits.
+//! The Main window's own title bar: the button that shows or hides the
+//! sidebar, where the user is, the window's controls, and the close button
+//! that asks first while the editor holds unsaved edits.
 //!
 //! The app draws it rather than gpui-component's `TitleBar`, whose square,
 //! full-height controls run into the frame's rounded corner. It moves the
@@ -9,15 +9,16 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, Context, Decorations, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
-use super::MainWindow;
+use super::{MainWindow, ToggleSidebar};
 use crate::model::tasks;
 use crate::state::app::AppState;
-use crate::ui::parts::{brand_mark, no_text_selection};
+use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
 
 /// The title bar's height.
 const HEIGHT: f32 = 36.;
@@ -26,8 +27,9 @@ const HEIGHT: f32 = 36.;
 const CONTROL_SIZE: f32 = 24.;
 
 impl MainWindow {
-    /// The title bar: the brand, then the open Automation or the open
-    /// Task's Project and title, then the window's controls.
+    /// The title bar: the sidebar's button, the brand, then the open
+    /// Automation or the open Task's Project and title, then the window's
+    /// controls.
     pub(super) fn title_bar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
         // A move hands the press's release to the compositor, so a text
@@ -63,8 +65,31 @@ impl MainWindow {
                     window.show_window_menu(event.position);
                 })
             })
+            .child(self.sidebar_toggle(cx))
             .child(self.breadcrumb(cx))
             .when(decorated, |bar| bar.child(self.window_controls(window, cx)))
+    }
+
+    /// The button that shows the sidebar, or hides it.
+    fn sidebar_toggle(&self, cx: &App) -> impl IntoElement {
+        let app = self.app.clone();
+        let tooltip = if app.read(cx).layout().sidebar_hidden() {
+            "Show sidebar"
+        } else {
+            "Hide sidebar"
+        };
+        control(
+            "toggle-sidebar",
+            SIDEBAR_GLYPH,
+            false,
+            move |_, cx| app.update(cx, AppState::toggle_sidebar),
+            cx,
+        )
+        .tooltip(move |window, cx| {
+            Tooltip::new(tooltip)
+                .action(&ToggleSidebar, None)
+                .build(window, cx)
+        })
     }
 
     /// The brand, then where the user is.
@@ -171,15 +196,15 @@ impl MainWindow {
     }
 }
 
-/// A round window control that runs `press`. Close turns red under the
+/// A round title bar control that runs `press`. Close turns red under the
 /// pointer; the others only light up.
 fn control(
     id: &'static str,
-    icon: IconName,
+    icon: impl Into<Icon>,
     close: bool,
     press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
-) -> AnyElement {
+) -> Stateful<Div> {
     let theme = cx.theme();
     let (hover, hover_text) = if close {
         (theme.danger, theme.danger_foreground)
@@ -206,5 +231,4 @@ fn control(
             press(window, cx);
         })
         .child(Icon::new(icon).xsmall())
-        .into_any_element()
 }
