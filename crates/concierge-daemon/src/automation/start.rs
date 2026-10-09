@@ -357,6 +357,7 @@ mod tests {
             title: None,
             archived: false,
             pinned: None,
+            place: 0,
             project: None,
             folders: Vec::new(),
             access: AccessLevel::FullAccess,

@@ -962,6 +962,7 @@ mod tests {
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,
+            place: 0,
         }
     }
 }

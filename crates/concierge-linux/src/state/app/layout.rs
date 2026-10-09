@@ -1,9 +1,10 @@
 //! How [`AppState`] lays out the Main window: the sidebar and each Task's
-//! Outputs panel, shown or hidden, and kept in the layout file between runs.
+//! Outputs panel, shown or hidden, and each Project collapsed or expanded,
+//! kept in the layout file between runs.
 
 use std::sync::Arc;
 
-use concierge_core::TaskId;
+use concierge_core::{ProjectId, TaskId};
 use gpui::{AppContext as _, Context};
 
 use super::AppState;
@@ -40,6 +41,12 @@ impl AppState {
     /// shown.
     pub(crate) fn toggle_outputs(&mut self, task: TaskId, cx: &mut Context<'_, Self>) {
         self.change_layout(self.layout.toggle_outputs(task), cx);
+    }
+
+    /// Expands `project` in the sidebar if it is collapsed, and collapses it
+    /// if it is expanded.
+    pub(crate) fn toggle_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        self.change_layout(self.layout.toggle_project(project), cx);
     }
 
     /// Takes `layout` and writes it to the layout file, off the UI thread.

@@ -3,6 +3,7 @@
 //! panel, can be hidden; the layout is kept between runs.
 
 mod automations;
+mod confirm;
 mod projects;
 mod task_rows;
 mod title_bar;
@@ -39,7 +40,7 @@ use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, brand_mark, heading, muted, no_text_selection};
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
-use projects::{Naming, start_menu};
+use projects::{Naming, ProjectRenaming, start_menu};
 use task_rows::Renaming;
 
 actions!(
@@ -122,6 +123,8 @@ pub(crate) struct MainWindow {
     naming: Option<Naming>,
     /// The box a Task is being renamed in.
     renaming: Option<Renaming>,
+    /// The box a Project is being renamed in.
+    renaming_project: Option<ProjectRenaming>,
     /// The title bar was pressed; moving the pointer now moves the window.
     moving_window: bool,
     _subscriptions: Vec<Subscription>,
@@ -175,6 +178,7 @@ impl MainWindow {
             searching: None,
             naming: None,
             renaming: None,
+            renaming_project: None,
             moving_window: false,
             _subscriptions: subscriptions,
         };

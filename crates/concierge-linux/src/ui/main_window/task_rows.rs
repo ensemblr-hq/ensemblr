@@ -1,6 +1,6 @@
 //! The sidebar's Task rows: the pinned Tasks, each Task's right-click
 //! menu, the box a Task is renamed in, and dragging a Task to pin it, order
-//! the pinned ones or move it into a Project.
+//! a list or move it into a Project.
 
 use std::rc::Rc;
 
@@ -17,6 +17,7 @@ use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
+use super::confirm::confirm_delete;
 use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
 use crate::model::tasks;
 use crate::state::app::AppState;
@@ -37,31 +38,38 @@ impl DraggedTask {
 
 impl Render for DraggedTask {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-            .max_w(px(220.))
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .truncate()
-            .text_sm()
-            .bg(cx.theme().popover)
-            .text_color(cx.theme().popover_foreground)
-            .border_1()
-            .border_color(cx.theme().border)
-            .shadow_md()
-            .child(self.title.clone())
+        drag_preview(self.title.clone(), cx)
     }
+}
+
+/// What follows the pointer while a sidebar row is dragged: its title.
+pub(super) fn drag_preview(title: SharedString, cx: &App) -> impl IntoElement {
+    div()
+        .max_w(px(220.))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .truncate()
+        .text_sm()
+        .bg(cx.theme().popover)
+        .text_color(cx.theme().popover_foreground)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .child(title)
 }
 
 /// Where a Task row sits, which says how it's indented and what a Task
 /// dropped on it does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowPlace {
-    /// Among the pinned Tasks: a Task dropped on it is pinned above it.
+    /// Among the pinned Tasks: a Task dropped on it is pinned in its place.
     Pinned,
-    /// Under a Project: a Task dropped on it moves into the Project.
-    InProject(ProjectId),
-    /// Among the Tasks that stand alone: the section takes what's dropped.
+    /// Under a Project: a Task dropped on it moves into the Project, in its
+    /// place.
+    InProject,
+    /// Among the Tasks that stand alone: a Task dropped on it leaves its
+    /// Project, in its place.
     Standalone,
 }
 
@@ -82,6 +90,7 @@ pub(super) type MenuProjects = Rc<[(ProjectId, SharedString)]>;
 #[derive(Clone)]
 struct MenuTarget {
     task: TaskId,
+    title: SharedString,
     pinned: bool,
     project: Option<ProjectId>,
     projects: MenuProjects,
@@ -132,13 +141,15 @@ impl MainWindow {
     }
 
     /// Sends the title the box holds. A blank or unchanged one sends
-    /// nothing, and the Task keeps its title.
+    /// nothing, and the Task keeps its title; so does a Task deleted
+    /// meanwhile.
     pub(super) fn finish_renaming(&mut self, cx: &mut Context<'_, Self>) {
         let Some(renaming) = self.renaming.take() else {
             return;
         };
         let title = renaming.input.read(cx).value().trim().to_owned();
-        if !title.is_empty() && title != renaming.was {
+        let known = self.app.read(cx).tasks().get(renaming.task).is_some();
+        if known && !title.is_empty() && title != renaming.was {
             self.app
                 .update(cx, |app, cx| app.rename_task(renaming.task, title, cx));
         }
@@ -215,8 +226,8 @@ impl MainWindow {
     }
 
     /// A Task's row. Right-click opens its menu; dragging it pins it,
-    /// orders the pinned Tasks or moves it into a Project. While it's being
-    /// renamed, the box takes its place.
+    /// orders a list or moves it into a Project. While it's being renamed,
+    /// the box takes its place.
     ///
     /// The row is identified by its Task, not by its place in the list, so
     /// its menu stays with the Task when the list changes.
@@ -228,7 +239,7 @@ impl MainWindow {
         projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let nested = matches!(place, RowPlace::InProject(_));
+        let nested = place == RowPlace::InProject;
         if let Some(renaming) = self
             .renaming
             .as_ref()
@@ -250,6 +261,7 @@ impl MainWindow {
         };
         let target = MenuTarget {
             task: id,
+            title: title.clone().into(),
             pinned: task.pinned.is_some(),
             project: task.project,
             projects: Rc::clone(projects),
@@ -279,22 +291,16 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select(Some(id), cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .map(|row| match place {
-                RowPlace::Pinned => row
-                    .drag_over::<DraggedTask>(|style, _, _, cx| {
-                        style.bg(cx.theme().sidebar_accent.opacity(0.6))
-                    })
-                    .on_drop(move |dragged: &DraggedTask, _, cx| {
-                        app.update(cx, |app, cx| app.drop_on_pinned(dragged.id, Some(id), cx));
-                    }),
-                RowPlace::InProject(project) => row
-                    .drag_over::<DraggedTask>(|style, _, _, cx| {
-                        style.bg(cx.theme().sidebar_accent.opacity(0.6))
-                    })
-                    .on_drop(move |dragged: &DraggedTask, _, cx| {
-                        app.update(cx, |app, cx| app.drop_on_project(dragged.id, project, cx));
-                    }),
-                RowPlace::Standalone => row,
+            .drag_over::<DraggedTask>(|style, _, _, cx| {
+                style.bg(cx.theme().sidebar_accent.opacity(0.6))
+            })
+            .on_drop(move |dragged: &DraggedTask, _, cx| {
+                app.update(cx, |app, cx| match place {
+                    RowPlace::Pinned => app.drop_on_pinned(dragged.id, Some(id), cx),
+                    RowPlace::InProject | RowPlace::Standalone => {
+                        app.drop_on_task(dragged.id, id, cx);
+                    }
+                });
             })
             .child(div().flex_1().min_w_0().truncate().child(title))
             .children(status_mark(&task.status, cx))
@@ -321,8 +327,8 @@ fn drop_target<E: Styled + gpui::InteractiveElement>(element: E, cx: &App) -> E 
         .drag_over::<DraggedTask>(move |style, _, _, _| style.bg(lit))
 }
 
-/// A Task's right-click menu: rename it, pin or unpin it, and move it into
-/// a Project or out of one.
+/// A Task's right-click menu: rename it, pin or unpin it, move it into a
+/// Project or out of one, and delete it.
 fn task_menu(
     menu: PopupMenu,
     target: &MenuTarget,
@@ -354,13 +360,37 @@ fn task_menu(
             .on_click(move |_, _, cx| app.update(cx, |app, cx| app.pin_task(task, None, cx)))
     };
     let moves = target.clone();
-    menu.item(rename).item(pin).separator().submenu_with_icon(
-        Some(Icon::new(Lucide::FolderInput)),
-        "Move to Project",
-        window,
-        cx,
-        move |menu, _, _| project_menu(menu, &moves),
-    )
+    let (app, title) = (target.app.clone(), target.title.clone());
+    let delete =
+        PopupMenuItem::new("Delete…")
+            .icon(Lucide::Trash)
+            .on_click(move |_, window, cx| {
+                let (app, title) = (app.clone(), title.clone());
+                // After the menu has closed, so the question takes the focus.
+                window.defer(cx, move |window, cx| {
+                    confirm_delete(
+                        format!("Delete “{title}”?").into(),
+                        "Its conversation goes, and so do the files Claude made in its Scratch. \
+                     Files it changed in your Folders stay."
+                            .into(),
+                        move |cx| app.update(cx, |app, cx| app.delete_task(task, cx)),
+                        window,
+                        cx,
+                    );
+                });
+            });
+    menu.item(rename)
+        .item(pin)
+        .separator()
+        .submenu_with_icon(
+            Some(Icon::new(Lucide::FolderInput)),
+            "Move to Project",
+            window,
+            cx,
+            move |menu, _, _| project_menu(menu, &moves),
+        )
+        .separator()
+        .item(delete)
 }
 
 /// The Projects a Task can move into, its own checked, and a way out of
@@ -419,6 +449,7 @@ mod tests {
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,
+            place: 0,
         }
     }
 

@@ -175,10 +175,12 @@ impl Timeline {
                     }
                 }
             }
-            // The Task view reads these from the Task itself; Computer use
-            // reaches only an overlay host's subscription.
+            // The Task view reads these from the Task itself, and the app
+            // closes a deleted Task when the Task list says it's gone;
+            // Computer use reaches only an overlay host's subscription.
             Update::Status { .. }
             | Update::TaskChanged { .. }
+            | Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
@@ -317,6 +319,7 @@ mod tests {
                 status: TaskStatus::Idle,
                 created: 0,
                 last_activity: 0,
+                place: 0,
             },
             last_entry: None,
             partial: partial.map(str::to_owned),

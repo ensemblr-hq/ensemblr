@@ -70,6 +70,13 @@ pub(crate) enum StoredProjectEvent {
         project: Uuid,
         folder: PathBuf,
     },
+    Placed {
+        project: Uuid,
+        rank: i64,
+    },
+    Deleted {
+        project: Uuid,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -90,6 +97,10 @@ pub(crate) enum StoredTaskEvent {
     },
     Unpinned {
         task: Uuid,
+    },
+    Placed {
+        task: Uuid,
+        place: i64,
     },
     Moved {
         task: Uuid,
@@ -122,6 +133,9 @@ pub(crate) enum StoredTaskEvent {
         task: Uuid,
     },
     Unarchived {
+        task: Uuid,
+    },
+    Deleted {
         task: Uuid,
     },
     #[serde(other)]
@@ -273,6 +287,13 @@ impl StoredProjectEvent {
                 project: project.uuid(),
                 folder: folder.path().to_owned(),
             },
+            ProjectEvent::Placed { project, rank } => Self::Placed {
+                project: project.uuid(),
+                rank: *rank,
+            },
+            ProjectEvent::Deleted { project } => Self::Deleted {
+                project: project.uuid(),
+            },
         }
     }
 
@@ -300,6 +321,13 @@ impl StoredProjectEvent {
                 project: project(id),
                 folder,
             }),
+            Self::Placed { project: id, rank } => Ok(ProjectEvent::Placed {
+                project: project(id),
+                rank: *rank,
+            }),
+            Self::Deleted { project: id } => Ok(ProjectEvent::Deleted {
+                project: project(id),
+            }),
             Self::Unknown => return Ok(None),
         }
         .map(Some)
@@ -322,6 +350,10 @@ impl StoredTaskEvent {
                 rank: *rank,
             },
             TaskEvent::Unpinned { .. } => Self::Unpinned { task: id },
+            TaskEvent::Placed { place, .. } => Self::Placed {
+                task: id,
+                place: *place,
+            },
             TaskEvent::Moved { project, .. } => Self::Moved {
                 task: id,
                 project: project.map(ProjectId::uuid),
@@ -348,6 +380,7 @@ impl StoredTaskEvent {
             },
             TaskEvent::Archived { .. } => Self::Archived { task: id },
             TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
+            TaskEvent::Deleted { .. } => Self::Deleted { task: id },
         }
     }
 
@@ -364,6 +397,10 @@ impl StoredTaskEvent {
                 rank: *rank,
             }),
             Self::Unpinned { task: id } => Ok(TaskEvent::Unpinned { task: task(id) }),
+            Self::Placed { task: id, place } => Ok(TaskEvent::Placed {
+                task: task(id),
+                place: *place,
+            }),
             Self::Moved { task: id, project } => Ok(TaskEvent::Moved {
                 task: task(id),
                 project: project.map(ProjectId::from_uuid),
@@ -401,6 +438,7 @@ impl StoredTaskEvent {
             }
             Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
             Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
+            Self::Deleted { task: id } => Ok(TaskEvent::Deleted { task: task(id) }),
             Self::Unknown => return Ok(None),
         }
         .map(Some)

@@ -140,6 +140,12 @@ enum Command {
         /// The Task: its id, or the start of it.
         task: TaskRef,
     },
+    /// Delete a Task, stopping its `claude` if it runs. Its history and
+    /// the files it made in its Scratch go with it.
+    Delete {
+        /// The Task: its id, or the start of it.
+        task: TaskRef,
+    },
     /// List the files a Task created or changed.
     Outputs {
         /// The Task: its id, or the start of it.
@@ -382,8 +388,21 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
                 render::access_level(level)
             );
         }
+        command
+        @ (Command::Archive { .. } | Command::Unarchive { .. } | Command::Delete { .. }) => {
+            file(client, command).await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Archives a Task, brings it back, or deletes it.
+async fn file(client: &Client, command: Command) -> Result<(), CliError> {
+    match command {
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
+        Command::Delete { task } => client.delete_task(task.resolve(client).await?).await?,
         _ => {}
     }
     Ok(())

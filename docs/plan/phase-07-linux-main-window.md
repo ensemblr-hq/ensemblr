@@ -92,6 +92,23 @@ of Tasks in order (ADR 0028):
   Task that leaves the pinned ones by a drag is unpinned. A moved Task
   resumes its conversation in its new place.
 
+Then came deleting, and an order the user gives every list (ADR 0030):
+
+- Right-clicking a Task also opens Delete. After a confirmation, the Task
+  leaves the list and search, and its Scratch goes with it.
+- Right-clicking a Project, or its ⋯ button, opens Rename, Instructions,
+  Attach Folder and Delete. Rename edits the name in place. Deleting a
+  Project, after a confirmation, moves its Tasks out of it and removes its
+  Instructions; a Project an Automation runs in can't be deleted.
+- Dragging a Task onto an unpinned Task puts it in that place, in that
+  Task's list. Writing in a Task brings it back to the top; Claude's own
+  work doesn't move it.
+- Dragging a Project onto another orders the Projects. Projects never
+  placed follow the placed ones by name.
+- Clicking a Project folds its Tasks away or brings them back, and the
+  window remembers which are folded. A folded Project still shows the open
+  Task.
+
 ## Done when
 
 - On KDE Plasma and Hyprland a user can start a Chat and a Cowork task,

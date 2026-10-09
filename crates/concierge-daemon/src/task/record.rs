@@ -365,6 +365,7 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
         pinned: summary.pinned,
+        place: summary.place,
         project: summary.task.project(),
         folders: folder_paths(summary.task.own_folders()),
         access: summary.task.access().level(),

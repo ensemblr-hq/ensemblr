@@ -1,21 +1,24 @@
 //! The sidebar's Projects: each Project with its Tasks under it, its
-//! actions, and the box a new Project is named in.
+//! actions and right-click menu, the box a Project is named or renamed in,
+//! and dragging a Project to order them or folding one away.
 
 use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId, TaskId};
+use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
-use super::task_rows::{DraggedTask, MenuProjects, RowPlace};
+use super::confirm::confirm_delete;
+use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::projects::ProjectGroup;
 use crate::state::app::AppState;
@@ -25,10 +28,41 @@ use crate::ui::parts::brand;
 /// while the pointer is over it.
 const ROW_GROUP: &str = "project-row";
 
+/// A Project row the user is dragging, and what its preview shows.
+#[derive(Debug, Clone)]
+pub(super) struct DraggedProject {
+    id: ProjectId,
+    name: SharedString,
+}
+
+impl Render for DraggedProject {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        drag_preview(self.name.clone(), cx)
+    }
+}
+
 /// The box a new Project is being named in.
 pub(super) struct Naming {
     input: Entity<InputState>,
     _events: Subscription,
+}
+
+/// The box a Project is being renamed in, in place of its row.
+pub(super) struct ProjectRenaming {
+    project: ProjectId,
+    /// The name the row showed, so an unchanged one sends nothing.
+    was: String,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
+/// What a Project's menus need, taken when its row is drawn.
+#[derive(Clone)]
+struct ProjectTarget {
+    project: ProjectId,
+    name: SharedString,
+    app: Entity<AppState>,
+    view: WeakEntity<MainWindow>,
 }
 
 impl MainWindow {
@@ -73,8 +107,78 @@ impl MainWindow {
         }
     }
 
-    /// The Projects section, each Project with its Tasks under it. A Task
-    /// dropped on a Project, or on one of its Tasks, moves into it.
+    /// Shows the box to rename `project` in place of its row, with its
+    /// name selected.
+    pub(crate) fn start_renaming_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(was) = self
+            .app
+            .read(cx)
+            .projects()
+            .get(project)
+            .map(|info| info.name.clone())
+        else {
+            return;
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |this, _, event: &InputEvent, _, cx| match event {
+                    // Clicking away keeps the name, as Enter does.
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                        this.finish_renaming_project(cx);
+                    }
+                    InputEvent::Change | InputEvent::Focus => {}
+                },
+            );
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        self.renaming_project = Some(ProjectRenaming {
+            project,
+            was,
+            input,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Sends the name the box holds. A blank or unchanged one sends
+    /// nothing, and the Project keeps its name; so does a Project deleted
+    /// meanwhile.
+    pub(super) fn finish_renaming_project(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(renaming) = self.renaming_project.take() else {
+            return;
+        };
+        let typed = renaming.input.read(cx).value().trim().to_owned();
+        let known = self.app.read(cx).projects().contains(renaming.project);
+        if known
+            && typed != renaming.was
+            && let Ok(name) = Name::new(typed)
+        {
+            self.app
+                .update(cx, |app, cx| app.rename_project(renaming.project, name, cx));
+        }
+        cx.notify();
+    }
+
+    fn cancel_renaming_project(&mut self, cx: &mut Context<'_, Self>) {
+        if self.renaming_project.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The Projects section, each Project with its Tasks under it, unless
+    /// the user collapsed it: then only the open Task shows under it, if
+    /// it's there. A Task dropped on a Project, or on one of its Tasks,
+    /// moves into it; a Project dropped on another takes its place.
     pub(super) fn projects_section(
         &self,
         groups: &[ProjectGroup<'_>],
@@ -88,15 +192,14 @@ impl MainWindow {
             .map(|naming| Self::naming_row(naming, cx))
             .into_iter()
             .collect();
+        let layout = self.app.read(cx).layout();
         for group in groups {
-            let holds_selected = group.tasks.iter().any(|task| Some(task.id) == selected);
-            rows.push(self.project_row(group.project, holds_selected, cx));
-            let place = RowPlace::InProject(group.project.id);
-            rows.extend(
-                group.tasks.iter().map(|task| {
-                    self.task_row(task, selected == Some(task.id), place, projects, cx)
-                }),
-            );
+            let collapsed = layout.project_collapsed(group.project.id);
+            rows.push(self.project_row(group.project, group.holds(selected), collapsed, cx));
+            rows.extend(group.shown(collapsed, selected).map(|task| {
+                let selected = selected == Some(task.id);
+                self.task_row(task, selected, RowPlace::InProject, projects, cx)
+            }));
         }
         if rows.is_empty() {
             rows.push(placeholder(IconName::Folder, "No Projects yet", cx));
@@ -121,19 +224,15 @@ impl MainWindow {
     }
 
     fn naming_row(naming: &Naming, cx: &Context<'_, Self>) -> AnyElement {
-        div()
-            .py_0p5()
+        name_box(&naming.input)
             .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_naming(cx)))
-            .child(
-                Input::new(&naming.input)
-                    .small()
-                    .prefix(Icon::new(IconName::Folder).small().text_color(brand())),
-            )
             .into_any_element()
     }
 
-    /// A Project's row. Its actions show on hover, and always while it
-    /// holds the open Task.
+    /// A Project's row. Clicking it folds its Tasks away or brings them
+    /// back; right-click, or the button that shows on hover and while it
+    /// holds the open Task, opens its menu. Dragging it orders the
+    /// Projects. While it's being renamed, the box takes its place.
     ///
     /// The row and what hangs off it are identified by the Project, not by
     /// its place in the list, so hover and menu state stay with the Project
@@ -142,39 +241,64 @@ impl MainWindow {
         &self,
         project: &ProjectInfo,
         holds_selected: bool,
+        collapsed: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let id = project.id;
+        if let Some(renaming) = self
+            .renaming_project
+            .as_ref()
+            .filter(|renaming| renaming.project == id)
+        {
+            return name_box(&renaming.input)
+                .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_project(cx)))
+                .into_any_element();
+        }
         let row_id = ElementId::from(SharedString::from(format!("project-{id}")));
         let busy = self.app.read(cx).is_busy();
         let tooltip = project_tooltip(project);
-        let app = self.app.clone();
+        let name = SharedString::from(project.name.clone());
+        let target = ProjectTarget {
+            project: id,
+            name: name.clone(),
+            app: self.app.clone(),
+            view: cx.entity().downgrade(),
+        };
+        let menu_target = target.clone();
+        let dragged = DraggedProject {
+            id,
+            name: name.clone(),
+        };
+        let (tasks_app, projects_app) = (self.app.clone(), self.app.clone());
         h_flex()
             .id(row_id.clone())
             .group(ROW_GROUP)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.app.update(cx, |app, cx| app.toggle_project(id, cx));
+            }))
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .drag_over::<DraggedTask>(|style, _, _, cx| {
                 style.bg(cx.theme().sidebar_accent.opacity(0.6))
             })
+            .drag_over::<DraggedProject>(|style, _, _, cx| {
+                style.bg(cx.theme().sidebar_accent.opacity(0.6))
+            })
             .on_drop(move |dragged: &DraggedTask, _, cx| {
-                app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
+                tasks_app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
+            })
+            .on_drop(move |dragged: &DraggedProject, _, cx| {
+                projects_app.update(cx, |app, cx| app.drop_project(dragged.id, id, cx));
             })
             .h(px(ROW_HEIGHT))
             .gap_2()
             .px_2()
             .rounded_md()
+            .cursor_pointer()
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().sidebar_foreground)
             .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.4)))
-            .child(
-                Icon::new(if holds_selected {
-                    IconName::FolderOpen
-                } else {
-                    IconName::Folder
-                })
-                .small()
-                .text_color(cx.theme().muted_foreground),
-            )
+            .child(disclosure(collapsed, cx))
             .child(
                 div()
                     .id((row_id.clone(), "name"))
@@ -182,14 +306,19 @@ impl MainWindow {
                     .min_w_0()
                     .truncate()
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .child(project.name.clone()),
+                    .child(name),
             )
             .child(
                 h_flex()
+                    .id((row_id.clone(), "actions"))
                     .gap_0p5()
                     .when(!holds_selected, |actions| {
                         actions.invisible().group_hover(ROW_GROUP, Styled::visible)
                     })
+                    // A press or a click on an action is the action's, not
+                    // the row's: it neither folds the row nor drags it.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         Button::new((row_id.clone(), "new-task"))
                             .ghost()
@@ -201,37 +330,115 @@ impl MainWindow {
                                 this.app.update(cx, |app, cx| app.new_project_task(id, cx));
                             })),
                     )
-                    .child(self.project_menu((row_id, "menu").into(), id)),
+                    .child(
+                        Button::new((row_id, "menu"))
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Ellipsis)
+                            .tooltip("Project actions")
+                            .dropdown_menu(move |menu, _, _| project_menu(menu, &menu_target)),
+                    ),
             )
+            .context_menu(move |menu, _, _| project_menu(menu, &target))
             .into_any_element()
     }
+}
 
-    fn project_menu(&self, button: ElementId, project: ProjectId) -> impl IntoElement {
-        let app = self.app.clone();
-        Button::new(button)
-            .ghost()
-            .xsmall()
-            .icon(IconName::Ellipsis)
-            .tooltip("Project actions")
-            .dropdown_menu(move |menu, _, _| {
-                let instructions = app.clone();
-                let folder = app.clone();
-                menu.item(
-                    PopupMenuItem::new("Instructions")
-                        .icon(IconName::BookOpen)
-                        .on_click(move |_, _, cx| {
-                            instructions.update(cx, |app, cx| app.open_instructions(project, cx));
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new("Attach Folder")
-                        .icon(IconName::FolderOpen)
-                        .on_click(move |_, _, cx| {
-                            folder.update(cx, |app, cx| app.attach_project_folder(project, cx));
-                        }),
-                )
-            })
-    }
+/// The box a Project's name is typed in, with the Project's icon.
+fn name_box(input: &Entity<InputState>) -> gpui::Div {
+    div().py_0p5().child(
+        Input::new(input)
+            .small()
+            .prefix(Icon::new(IconName::Folder).small().text_color(brand())),
+    )
+}
+
+/// The icon at the start of a Project's row: an open folder while its
+/// Tasks show, a closed one while they're folded away, and under the
+/// pointer the chevron that says what a click does.
+fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
+    let (folder, chevron) = if collapsed {
+        (IconName::Folder, IconName::ChevronRight)
+    } else {
+        (IconName::FolderOpen, IconName::ChevronDown)
+    };
+    let color = cx.theme().muted_foreground;
+    div()
+        .relative()
+        .flex_none()
+        .child(
+            div()
+                .group_hover(ROW_GROUP, Styled::invisible)
+                .child(Icon::new(folder).small().text_color(color)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .invisible()
+                .group_hover(ROW_GROUP, Styled::visible)
+                .child(Icon::new(chevron).small().text_color(color)),
+        )
+}
+
+/// A Project's menu, from right-clicking its row or its actions button:
+/// rename it, open its Instructions, attach a Folder, and delete it.
+fn project_menu(menu: PopupMenu, target: &ProjectTarget) -> PopupMenu {
+    let project = target.project;
+    let view = target.view.clone();
+    let rename =
+        PopupMenuItem::new("Rename")
+            .icon(Lucide::Pencil)
+            .on_click(move |_, window, cx| {
+                let view = view.clone();
+                // After the menu has closed and given focus back, so the box
+                // keeps it.
+                window.defer(cx, move |window, cx| {
+                    // The window is gone only when it closed.
+                    let _gone = view.update(cx, |this, cx| {
+                        this.start_renaming_project(project, window, cx);
+                    });
+                });
+            });
+    let instructions = target.app.clone();
+    let folder = target.app.clone();
+    let (app, name) = (target.app.clone(), target.name.clone());
+    let delete =
+        PopupMenuItem::new("Delete…")
+            .icon(Lucide::Trash)
+            .on_click(move |_, window, cx| {
+                let (app, name) = (app.clone(), name.clone());
+                // After the menu has closed, so the question takes the focus.
+                window.defer(cx, move |window, cx| {
+                    confirm_delete(
+                        format!("Delete the Project “{name}”?").into(),
+                        "Its Tasks stay, among the Tasks outside any Project. Its Instructions \
+                     go."
+                        .into(),
+                        move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
+                        window,
+                        cx,
+                    );
+                });
+            });
+    menu.item(rename)
+        .item(
+            PopupMenuItem::new("Instructions")
+                .icon(IconName::BookOpen)
+                .on_click(move |_, _, cx| {
+                    instructions.update(cx, |app, cx| app.open_instructions(project, cx));
+                }),
+        )
+        .item(
+            PopupMenuItem::new("Attach Folder")
+                .icon(IconName::FolderOpen)
+                .on_click(move |_, _, cx| {
+                    folder.update(cx, |app, cx| app.attach_project_folder(project, cx));
+                }),
+        )
+        .separator()
+        .item(delete)
 }
 
 /// The Project's name, then the Folders every Task in it gets.
@@ -276,25 +483,35 @@ pub(super) fn start_menu(
 
 #[cfg(test)]
 mod tests {
+    use concierge_client::ProjectInfo;
+    use concierge_core::ProjectId;
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use super::MainWindow;
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
 
-    #[gpui::test]
-    fn a_blank_project_name_sends_nothing_and_keeps_the_box_open(cx: &mut TestAppContext) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
+    const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
+
+    fn window<'a>(
+        app: &Entity<AppState>,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<MainWindow>, &'a mut gpui::VisualTestContext) {
         cx.update(gpui_component::init);
-        let app = cx.new(|_| AppState::new(io));
         let mut main: Option<Entity<MainWindow>> = None;
         let (_root, cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             gpui::base::Root::new(view, window, cx)
         });
-        let main = main.unwrap();
+        (main.unwrap(), cx)
+    }
+
+    #[gpui::test]
+    fn a_blank_project_name_sends_nothing_and_keeps_the_box_open(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let (main, cx) = window(&app, cx);
 
         main.update_in(cx, MainWindow::start_naming);
         let input = main.read_with(cx, |main, _| main.naming.as_ref().unwrap().input.clone());
@@ -312,6 +529,51 @@ mod tests {
 
         // The name went to the daemon, which isn't there.
         assert!(main.read_with(cx, |main, _| main.naming.is_none()));
+        assert_eq!(
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            Some("Concierge isn't connected to its daemon.".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let id: ProjectId = PROJECT.parse().unwrap();
+        app.update(cx, |app, cx| {
+            app.projects_loaded(
+                vec![ProjectInfo {
+                    id,
+                    name: "Taxes".to_owned(),
+                    folders: Vec::new(),
+                }],
+                cx,
+            );
+        });
+        let (main, cx) = window(&app, cx);
+        let rename = |value: &'static str, cx: &mut gpui::VisualTestContext| {
+            main.update_in(cx, |main, window, cx| {
+                main.start_renaming_project(id, window, cx);
+            });
+            let input = main.read_with(cx, |main, _| {
+                main.renaming_project.as_ref().unwrap().input.clone()
+            });
+            input.update_in(cx, |input, window, cx| input.set_value(value, window, cx));
+            main.update(cx, MainWindow::finish_renaming_project);
+            assert!(main.read_with(cx, |main, _| main.renaming_project.is_none()));
+        };
+
+        rename("   ", cx);
+        rename(" Taxes ", cx);
+        assert_eq!(
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            None
+        );
+
+        // The new name went to the daemon, which isn't there.
+        rename("Taxes 2026", cx);
         assert_eq!(
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
             Some("Concierge isn't connected to its daemon.".to_owned())

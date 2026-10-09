@@ -1,4 +1,5 @@
-//! Filing a Task: its title, pinning it and the Project it is in.
+//! Filing a Task: its title, pinning it, its place in its list, the
+//! Project it is in, and deleting it.
 
 use concierge_core::{ProjectId, TaskId};
 use concierge_protocol::Request;
@@ -35,6 +36,39 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn unpin_task(&self, task: TaskId) -> Result<(), ClientError> {
         self.done(Request::UnpinTask { task }).await
+    }
+
+    /// Puts `task` just above `next_to`, or just below it with `below`,
+    /// among the unpinned Tasks of `next_to`'s list. On the way it's
+    /// unpinned and moves into `next_to`'s Project, or out of its own, as
+    /// [`Client::move_task`] would.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because `next_to` is pinned.
+    pub async fn place_task(
+        &self,
+        task: TaskId,
+        next_to: TaskId,
+        below: bool,
+    ) -> Result<(), ClientError> {
+        self.done(Request::PlaceTask {
+            task,
+            next_to,
+            below,
+        })
+        .await
+    }
+
+    /// Deletes `task`, stopping its `claude`. It leaves the Task list and
+    /// search, and its Scratch goes with it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn delete_task(&self, task: TaskId) -> Result<(), ClientError> {
+        self.done(Request::DeleteTask { task }).await
     }
 
     /// Moves `task` into `project`, or out of its Project with `None`. Its

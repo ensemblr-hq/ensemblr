@@ -94,6 +94,16 @@ const MIGRATIONS: &[&str] = &[
     // 4: where a pinned Task sits among the pinned ones, NULL for a Task
     // that isn't pinned.
     "ALTER TABLE tasks ADD COLUMN pinned INTEGER;",
+    // 5: where an unpinned Task sits in its list, the highest first; where
+    // the user placed a Project, NULL for one never placed; and whether the
+    // Project was deleted, which keeps it known for the transcripts its
+    // Tasks left in its directory's entry. Filled in when the projections
+    // rebuild.
+    r"
+    ALTER TABLE tasks ADD COLUMN place INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE projects ADD COLUMN rank INTEGER;
+    ALTER TABLE projects ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes.

@@ -20,8 +20,8 @@ use std::path::PathBuf;
 use common::{Rng, TestClock, folder, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Grant, MachineId,
-    Model, Output, OutputChange, Project, Run, RunCause, RunId, RunOutcome, Task, TaskDefinition,
-    Trigger, TriggerKind, WebhookSecret,
+    Model, Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, Task,
+    TaskDefinition, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_store::{
     Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, RunSummary, SearchHit, Store,
@@ -99,7 +99,7 @@ fn attachments(rng: &mut Rng) -> Vec<PathBuf> {
 
 fn project_event(rng: &mut Rng) -> ProjectEvent {
     let project = project_id(id(rng));
-    match rng.below(4) {
+    match rng.below(6) {
         0 => {
             let created = Project::new(project, name(label(rng)));
             let folders = rng.below(3);
@@ -117,17 +117,22 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
             project,
             folder: folder(path(rng)),
         },
-        _ => ProjectEvent::FolderDetached {
+        3 => ProjectEvent::FolderDetached {
             project,
             folder: folder(path(rng)),
         },
+        4 => ProjectEvent::Placed {
+            project,
+            rank: i64::try_from(rng.below(100)).unwrap_or_default(),
+        },
+        _ => ProjectEvent::Deleted { project },
     }
 }
 
 fn task_event(rng: &mut Rng) -> TaskEvent {
     let n = id(rng);
     let task = task_id(n);
-    match rng.below(12) {
+    match rng.below(14) {
         0 => {
             let created = Task::new(
                 task,
@@ -173,6 +178,11 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
             rank: i64::try_from(rng.below(100)).unwrap_or_default(),
         },
         10 => TaskEvent::Unpinned { task },
+        11 => TaskEvent::Placed {
+            task,
+            place: i64::try_from(rng.below(100)).unwrap_or_default(),
+        },
+        12 => TaskEvent::Deleted { task },
         _ => TaskEvent::Moved {
             task,
             project: rng.chance().then(|| project_id(id(rng))),
@@ -281,6 +291,8 @@ fn event(rng: &mut Rng) -> Event {
 #[derive(Debug, PartialEq, Eq)]
 struct Snapshot {
     projects: Vec<Project>,
+    project_ranks: Vec<(ProjectId, Option<i64>)>,
+    every_project: Vec<Project>,
     tasks: Vec<TaskSummary>,
     automations: Vec<Automation>,
     runs: Vec<Vec<Run>>,
@@ -307,6 +319,8 @@ fn snapshot(reader: &Reader) -> Snapshot {
     let ids = 0..u128::try_from(IDS).unwrap();
     Snapshot {
         projects: reader.projects().unwrap(),
+        project_ranks: reader.project_ranks().unwrap(),
+        every_project: reader.every_project().unwrap(),
         tasks: reader.tasks().unwrap(),
         automations: reader.automations().unwrap(),
         runs: ids
@@ -378,13 +392,21 @@ fn replaying_the_log_reproduces_every_projection() {
 
 /// The seed whose log [`the_generated_logs_reach_every_projection`]
 /// checks: one that reaches every projection.
-const COVERING_SEED: u64 = 0;
+const COVERING_SEED: u64 = 37;
 
 /// The first projection `seen` leaves empty, or `None` when it reaches
 /// every one.
 fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
-    let checks: [(&str, bool); 12] = [
+    let checks: [(&str, bool); 14] = [
         ("project", !seen.projects.is_empty()),
+        (
+            "placed project",
+            seen.project_ranks.iter().any(|(_, rank)| rank.is_some()),
+        ),
+        (
+            "deleted project",
+            seen.every_project.len() > seen.projects.len(),
+        ),
         ("title", seen.tasks.iter().any(|summary| summary.title.is_some())),
         ("pin", seen.tasks.iter().any(|summary| summary.pinned.is_some())),
         (

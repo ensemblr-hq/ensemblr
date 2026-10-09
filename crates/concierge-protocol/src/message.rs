@@ -109,6 +109,14 @@ pub enum Update {
         /// The Task as it is now.
         task: TaskInfo,
     },
+    /// A Task was deleted. A Task list subscription gets this for every
+    /// Task, a Task subscription for its own, after which nothing more
+    /// comes for it.
+    TaskDeleted {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
     /// The models or slash commands the Task's `claude` offers changed.
     OptionsChanged {
         /// What it offers now.
@@ -390,6 +398,17 @@ mod tests {
             },
             Request::Archive { task: task() },
             Request::Unarchive { task: task() },
+            Request::DeleteTask { task: task() },
+            Request::PlaceTask {
+                task: task(),
+                next_to: task(),
+                below: true,
+            },
+            Request::PlaceProject {
+                project: project(),
+                before: None,
+            },
+            Request::DeleteProject { project: project() },
             Request::History {
                 task: task(),
                 before: None,
@@ -492,6 +511,7 @@ mod tests {
             },
             created: 1,
             last_activity: 2,
+            place: 7,
         };
         let entry = |sequence, kind| Entry {
             id: EntryId {
@@ -536,6 +556,7 @@ mod tests {
                 outcome: TurnOutcome::Interrupted,
             },
             Update::TaskChanged { task: info },
+            Update::TaskDeleted { task: task() },
         ];
         for update in updates {
             round_trip(&ServerFrame::Update {

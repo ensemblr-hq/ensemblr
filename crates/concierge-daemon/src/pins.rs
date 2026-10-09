@@ -1,4 +1,5 @@
-//! Where a pinned Task sits among the others (ADR 0028).
+//! Where a pinned Task sits among the others (ADR 0028), and the ranks
+//! Projects and unpinned Tasks are placed by too (ADR 0030).
 //!
 //! Each pinned Task has a rank, and the lowest comes first. A Task placed
 //! between two neighbours takes the rank halfway between theirs, so moving
@@ -15,26 +16,26 @@ use crate::registry::{Registry, internal};
 /// neighbours sixteen times before they need new ranks.
 const GAP: i64 = 1 << 16;
 
-/// The ranks that put `task` just above `before` among `pinned`, the other
-/// pinned Tasks with their ranks, lowest first. Without `before`, or with
-/// one that isn't among them, `task` goes below every one.
+/// The ranks that put `item` just above `before` among `ranked`, the
+/// others with their ranks, lowest first. Without `before`, or with one
+/// that isn't among them, `item` goes below every one.
 ///
-/// Usually that's one rank, for `task`. When its neighbours have no room
-/// between them, it's a new rank for every pinned Task, `task` included,
-/// in their order.
-pub(crate) fn place(
-    pinned: &[(TaskId, i64)],
-    task: TaskId,
-    before: Option<TaskId>,
-) -> Vec<(TaskId, i64)> {
+/// Usually that's one rank, for `item`. When its neighbours have no room
+/// between them, it's a new rank for every one, `item` included, in their
+/// order. Pinned Tasks and Projects are ranked this way (ADR 0028, 0030).
+pub(crate) fn place<Id: Copy + PartialEq>(
+    ranked: &[(Id, i64)],
+    item: Id,
+    before: Option<Id>,
+) -> Vec<(Id, i64)> {
     let index = before
-        .and_then(|before| pinned.iter().position(|(id, _)| *id == before))
-        .unwrap_or(pinned.len());
+        .and_then(|before| ranked.iter().position(|(id, _)| *id == before))
+        .unwrap_or(ranked.len());
     let above = index
         .checked_sub(1)
-        .and_then(|above| pinned.get(above))
+        .and_then(|above| ranked.get(above))
         .map(|(_, rank)| *rank);
-    let below = pinned.get(index).map(|(_, rank)| *rank);
+    let below = ranked.get(index).map(|(_, rank)| *rank);
     let rank = match (above, below) {
         (None, None) => Some(0),
         (Some(above), None) => above.checked_add(GAP),
@@ -45,10 +46,20 @@ pub(crate) fn place(
             .map(|room| above + room / 2),
     };
     if let Some(rank) = rank {
-        return vec![(task, rank)];
+        return vec![(item, rank)];
     }
-    let mut order: Vec<TaskId> = pinned.iter().map(|(id, _)| *id).collect();
-    order.insert(index, task);
+    renumber(ranked.iter().map(|(id, _)| *id), item, index)
+}
+
+/// New ranks, spaced [`GAP`] apart from 0, for `order` with `item`
+/// inserted at `index`.
+pub(crate) fn renumber<Id>(
+    order: impl IntoIterator<Item = Id>,
+    item: Id,
+    index: usize,
+) -> Vec<(Id, i64)> {
+    let mut order: Vec<Id> = order.into_iter().collect();
+    order.insert(index.min(order.len()), item);
     order
         .into_iter()
         .zip((0_i64..).map(|place| place * GAP))

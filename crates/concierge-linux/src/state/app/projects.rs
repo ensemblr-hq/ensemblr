@@ -1,5 +1,6 @@
 //! What [`AppState`] does with Projects: reading them from the daemon,
-//! creating one, attaching a Folder and opening its Instructions.
+//! creating, renaming, ordering and deleting one, attaching a Folder and
+//! opening its Instructions.
 
 use std::path::PathBuf;
 
@@ -8,6 +9,7 @@ use concierge_core::{Name, ProjectId};
 use gpui::Context;
 
 use super::AppState;
+use crate::model::projects::{DropPlace, drop_place};
 use crate::state::folder_chooser::choose_folder;
 
 impl AppState {
@@ -54,6 +56,63 @@ impl AppState {
             "Couldn't create the Project",
             move |client| async move { client.create_project(name.as_str(), Vec::new()).await },
             |this, _created, cx| this.load_projects(cx),
+            |_| {},
+            cx,
+        );
+    }
+
+    /// Gives `project` the name the user typed.
+    pub(crate) fn rename_project(
+        &mut self,
+        project: ProjectId,
+        name: Name,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.request(
+            "Couldn't rename the Project",
+            move |client| async move { client.rename_project(project, name.as_str()).await },
+            |this, _renamed, cx| this.load_projects(cx),
+            |_| {},
+            cx,
+        );
+    }
+
+    /// Deletes `project`. Its Tasks leave it and show among the Tasks that
+    /// stand alone, as the Task list reports them moving.
+    pub(crate) fn delete_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        self.request(
+            "Couldn't delete the Project",
+            move |client| async move { client.delete_project(project).await },
+            move |this, (), cx| {
+                // A deleted Project has nothing left to fold.
+                if this.layout.project_collapsed(project) {
+                    this.toggle_project(project, cx);
+                }
+                this.load_projects(cx);
+            },
+            |_| {},
+            cx,
+        );
+    }
+
+    /// The Project `project` was dropped on the Project `target`: it takes
+    /// that place among the Projects (see [`drop_place`]).
+    pub(crate) fn drop_project(
+        &mut self,
+        project: ProjectId,
+        target: ProjectId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let order: Vec<ProjectId> = self.projects.iter().map(|shown| shown.id).collect();
+        let before = match drop_place(&order, project, target) {
+            Some(DropPlace::Above(before)) => Some(before),
+            Some(DropPlace::Last) => None,
+            None => return,
+        };
+        self.request(
+            "Couldn't move the Project",
+            move |client| async move { client.place_project(project, before).await },
+            |this, (), cx| this.load_projects(cx),
             |_| {},
             cx,
         );

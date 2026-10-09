@@ -1,12 +1,16 @@
 //! The Projects the sidebar shows, and how it groups the Task list: the
-//! pinned Tasks first, then each Project's, then the rest.
+//! pinned Tasks first, then each Project's, then the rest. Also where a
+//! row dropped on another one goes.
+
+use std::cmp::Reverse;
 
 use concierge_client::{ProjectInfo, TaskInfo};
 use concierge_core::{ProjectId, TaskId};
 
 use crate::model::tasks::TaskList;
 
-/// Every Project the daemon reported, in the order it listed them: by name.
+/// Every Project the daemon reported, in the order it listed them: those
+/// the user placed, then the rest by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProjectList {
     projects: Vec<ProjectInfo>,
@@ -38,8 +42,28 @@ impl ProjectList {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ProjectGroup<'a> {
     pub(crate) project: &'a ProjectInfo,
-    /// Its unarchived Tasks, the most recently active first.
+    /// Its unarchived, unpinned Tasks, by place: the highest first.
     pub(crate) tasks: Vec<&'a TaskInfo>,
+}
+
+impl<'a> ProjectGroup<'a> {
+    /// Whether the open Task is one of its Tasks.
+    pub(crate) fn holds(&self, selected: Option<TaskId>) -> bool {
+        self.tasks.iter().any(|task| Some(task.id) == selected)
+    }
+
+    /// The Tasks the sidebar shows under it: all of them, or only the open
+    /// one while the user has it collapsed.
+    pub(crate) fn shown(
+        &self,
+        collapsed: bool,
+        selected: Option<TaskId>,
+    ) -> impl Iterator<Item = &'a TaskInfo> + '_ {
+        self.tasks
+            .iter()
+            .copied()
+            .filter(move |task| !collapsed || Some(task.id) == selected)
+    }
 }
 
 /// What the sidebar lists: the pinned Tasks, the Projects with their
@@ -52,8 +76,34 @@ pub(crate) struct Sidebar<'a> {
     pub(crate) pinned: Vec<&'a TaskInfo>,
     pub(crate) projects: Vec<ProjectGroup<'a>>,
     /// Unarchived Tasks without a Project, and those whose Project the list
-    /// doesn't know yet, so no Task goes missing.
+    /// doesn't know yet, so no Task goes missing, by place.
     pub(crate) standalone: Vec<&'a TaskInfo>,
+}
+
+impl Sidebar<'_> {
+    /// The unpinned Tasks of `task`'s list, in order: those of its
+    /// Project, or those in none, as the daemon places them. Empty for a
+    /// pinned Task or one the sidebar doesn't show.
+    ///
+    /// The Tasks that stand alone include those of a Project the list
+    /// doesn't know yet, which belong to another list.
+    pub(crate) fn list_of(&self, task: TaskId) -> Vec<TaskId> {
+        let lists = self
+            .projects
+            .iter()
+            .map(|group| group.tasks.as_slice())
+            .chain([self.standalone.as_slice()]);
+        for tasks in lists {
+            if let Some(target) = tasks.iter().find(|shown| shown.id == task) {
+                return tasks
+                    .iter()
+                    .filter(|shown| shown.project == target.project)
+                    .map(|shown| shown.id)
+                    .collect();
+            }
+        }
+        Vec::new()
+    }
 }
 
 /// Groups the unarchived Tasks under their Projects.
@@ -82,6 +132,12 @@ pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sid
     }
     // Stable, so pinned Tasks with the same rank keep the activity order.
     pinned.sort_by_key(|task| task.pinned);
+    // As the daemon orders a list when it places a Task in it.
+    let by_place = |task: &&TaskInfo| (Reverse(task.place), task.id);
+    for group in &mut groups {
+        group.tasks.sort_by_key(by_place);
+    }
+    standalone.sort_by_key(by_place);
     Sidebar {
         pinned,
         projects: groups,
@@ -89,30 +145,35 @@ pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sid
     }
 }
 
-/// Where a Task dropped on a pinned Task goes among the pinned Tasks.
+/// Where a row dropped on another row of the same kind goes in that row's
+/// list: pinned Tasks, a list of unpinned Tasks, or the Projects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PinPlace {
-    /// Just above this pinned Task.
-    Above(TaskId),
+pub(crate) enum DropPlace<Id> {
+    /// Just above this one.
+    Above(Id),
     /// Below them all.
     Last,
 }
 
-/// Where `dragged` goes when it is dropped on the pinned Task `target`,
-/// given the pinned Tasks in order. A pinned Task dragged down the list
-/// lands just below `target`; any other lands just above it. `None` when
-/// the drop changes nothing.
-pub(crate) fn pin_drop(pinned: &[TaskId], dragged: TaskId, target: TaskId) -> Option<PinPlace> {
+/// Where `dragged` goes when it is dropped on `target`, given `target`'s
+/// list in order. A row of that list dragged down it lands just below
+/// `target`; any other lands just above it. `None` when the drop changes
+/// nothing.
+pub(crate) fn drop_place<Id: Copy + PartialEq>(
+    list: &[Id],
+    dragged: Id,
+    target: Id,
+) -> Option<DropPlace<Id>> {
     if dragged == target {
         return None;
     }
-    let at = |task| pinned.iter().position(|pinned| *pinned == task);
+    let at = |id| list.iter().position(|listed| *listed == id);
     let target_at = at(target)?;
     Some(match at(dragged) {
-        Some(dragged_at) if dragged_at < target_at => pinned
+        Some(dragged_at) if dragged_at < target_at => list
             .get(target_at + 1)
-            .map_or(PinPlace::Last, |below| PinPlace::Above(*below)),
-        _ => PinPlace::Above(target),
+            .map_or(DropPlace::Last, |below| DropPlace::Above(*below)),
+        _ => DropPlace::Above(target),
     })
 }
 
@@ -121,7 +182,7 @@ mod tests {
     use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 
-    use super::{PinPlace, ProjectGroup, ProjectList, pin_drop, sidebar};
+    use super::{DropPlace, ProjectGroup, ProjectList, drop_place, sidebar};
     use crate::model::tasks::TaskList;
 
     fn project_id(n: u8) -> ProjectId {
@@ -155,6 +216,7 @@ mod tests {
             status: TaskStatus::Idle,
             created: 0,
             last_activity,
+            place: i64::try_from(last_activity).unwrap_or(i64::MAX),
         }
     }
 
@@ -241,19 +303,92 @@ mod tests {
     }
 
     #[test]
-    fn a_pinned_task_dragged_down_lands_below_its_target_and_up_above_it() {
+    fn a_row_dragged_down_lands_below_its_target_and_up_above_it() {
         let [a, b, c, d] = [1, 2, 3, 4].map(|n| task(n, None, 0).id);
-        let pinned = [a, b, c];
+        let list = [a, b, c];
 
         // Down: below the target, so the last place can be reached.
-        assert_eq!(pin_drop(&pinned, a, b), Some(PinPlace::Above(c)));
-        assert_eq!(pin_drop(&pinned, b, c), Some(PinPlace::Last));
+        assert_eq!(drop_place(&list, a, b), Some(DropPlace::Above(c)));
+        assert_eq!(drop_place(&list, b, c), Some(DropPlace::Last));
         // Up, or in from outside: above the target.
-        assert_eq!(pin_drop(&pinned, c, a), Some(PinPlace::Above(a)));
-        assert_eq!(pin_drop(&pinned, d, c), Some(PinPlace::Above(c)));
-        // On itself, or on a Task that isn't pinned: nothing.
-        assert_eq!(pin_drop(&pinned, b, b), None);
-        assert_eq!(pin_drop(&pinned, a, d), None);
+        assert_eq!(drop_place(&list, c, a), Some(DropPlace::Above(a)));
+        assert_eq!(drop_place(&list, d, c), Some(DropPlace::Above(c)));
+        // On itself, or on a row that isn't in the list: nothing.
+        assert_eq!(drop_place(&list, b, b), None);
+        assert_eq!(drop_place(&list, a, d), None);
+    }
+
+    #[test]
+    fn unpinned_tasks_go_by_place_not_by_activity() {
+        let mut projects = ProjectList::default();
+        projects.reset(vec![project(1, "Taxes")]);
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![
+            TaskInfo {
+                place: 5,
+                ..task(1, None, 30)
+            },
+            TaskInfo {
+                place: 50,
+                ..task(2, None, 10)
+            },
+            TaskInfo {
+                place: 7,
+                ..task(3, Some(1), 30)
+            },
+            TaskInfo {
+                place: 9,
+                ..task(4, Some(1), 20)
+            },
+        ]);
+
+        let sidebar = sidebar(&tasks, &projects);
+
+        assert_eq!(titles(&sidebar.standalone), ["Task 2", "Task 1"]);
+        assert_eq!(titles(&sidebar.projects[0].tasks), ["Task 4", "Task 3"]);
+        let [one, two, three, four] = [1, 2, 3, 4].map(|n| task(n, None, 0).id);
+        assert_eq!(sidebar.list_of(one), [two, one]);
+        assert_eq!(sidebar.list_of(three), [four, three]);
+        assert_eq!(sidebar.list_of(task(9, None, 0).id), Vec::<TaskId>::new());
+    }
+
+    #[test]
+    fn a_task_of_a_project_not_loaded_yet_is_in_its_own_list() {
+        let projects = ProjectList::default();
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![
+            task(1, None, 30),
+            task(2, Some(7), 20),
+            task(3, None, 10),
+        ]);
+
+        let sidebar = sidebar(&tasks, &projects);
+
+        assert_eq!(titles(&sidebar.standalone), ["Task 1", "Task 2", "Task 3"]);
+        let [one, two, three] = [1, 2, 3].map(|n| task(n, None, 0).id);
+        assert_eq!(sidebar.list_of(one), [one, three]);
+        assert_eq!(sidebar.list_of(two), [two]);
+    }
+
+    #[test]
+    fn a_collapsed_project_shows_only_the_open_task() {
+        let mut projects = ProjectList::default();
+        projects.reset(vec![project(1, "Taxes")]);
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![task(1, Some(1), 20), task(2, Some(1), 10)]);
+        let sidebar = sidebar(&tasks, &projects);
+        let group = &sidebar.projects[0];
+        let [one, two] = [1, 2].map(|n| task(n, None, 0).id);
+        let shown = |collapsed, selected| {
+            let shown: Vec<&TaskInfo> = group.shown(collapsed, selected).collect();
+            titles(&shown)
+        };
+
+        assert_eq!(shown(false, Some(two)), ["Task 1", "Task 2"]);
+        assert_eq!(shown(true, Some(two)), ["Task 2"]);
+        assert_eq!(shown(true, None), Vec::<String>::new());
+        assert!(group.holds(Some(one)));
+        assert!(!group.holds(None));
     }
 
     #[test]

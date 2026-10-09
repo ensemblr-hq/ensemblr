@@ -33,7 +33,8 @@ impl Reader {
         Ok(Self { connection })
     }
 
-    /// Every Project, by name.
+    /// Every Project but the deleted ones, in the user's order: those the
+    /// user placed by rank, then the rest by name.
     ///
     /// # Errors
     ///
@@ -42,7 +43,28 @@ impl Reader {
         query::projects(&self.connection)
     }
 
-    /// The Project `project`, or `None` if the store doesn't know it.
+    /// Each Project of [`Reader::projects`], in the same order, with the
+    /// rank the user placed it at, or `None` for one never placed.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn project_ranks(&self) -> Result<Vec<(ProjectId, Option<i64>)>, StoreError> {
+        query::project_ranks(&self.connection)
+    }
+
+    /// Every Project there has been, deleted ones too: the places a Task's
+    /// transcript may have been left in.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn every_project(&self) -> Result<Vec<Project>, StoreError> {
+        query::every_project(&self.connection)
+    }
+
+    /// The Project `project`, or `None` if the store doesn't know it or it
+    /// was deleted.
     ///
     /// # Errors
     ///
@@ -60,7 +82,8 @@ impl Reader {
         query::tasks(&self.connection)
     }
 
-    /// The Task `task`, or `None` if the store doesn't know it.
+    /// The Task `task`, or `None` if the store doesn't know it or it was
+    /// deleted.
     ///
     /// # Errors
     ///

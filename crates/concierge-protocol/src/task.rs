@@ -26,6 +26,12 @@ pub struct TaskInfo {
     /// pinned Tasks by it and shows them above the rest.
     #[serde(default)]
     pub pinned: Option<i64>,
+    /// Where it sits among the unpinned Tasks of its list, the highest
+    /// first: when it started or when the user last wrote in it, or where
+    /// the user dragged it since, whichever came last. Only the order
+    /// means anything.
+    #[serde(default)]
+    pub place: i64,
     /// The Project it belongs to, if any.
     #[serde(with = "wire::optional_id")]
     pub project: Option<ProjectId>,

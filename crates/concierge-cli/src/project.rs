@@ -33,6 +33,11 @@ pub(crate) enum ProjectCommand {
         /// Its new name.
         name: String,
     },
+    /// Delete a Project. Its Tasks leave it and stay; its Instructions go.
+    Delete {
+        /// The Project: its name, its id, or the start of its id.
+        project: ProjectRef,
+    },
     /// Attach a Folder to a Project, for every Task in it.
     Attach {
         /// The Project: its name, its id, or the start of its id.
@@ -98,6 +103,11 @@ pub(crate) async fn project(client: &Client, command: ProjectCommand) -> Result<
         }
         ProjectCommand::Instructions { project, print } => {
             return instructions(client, &project, print).await;
+        }
+        ProjectCommand::Delete { project } => {
+            let project = project.resolve(client).await?;
+            client.delete_project(project).await?;
+            return Ok(());
         }
     };
     out(&project_table(&[changed]));

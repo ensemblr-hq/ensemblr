@@ -228,6 +228,13 @@ impl AppState {
                 // A Run is a Task, so a Run starting or ending shows up here.
                 self.refresh_runs_for(id, new, cx);
             }
+            ListFeed::Event(TaskListEvent::Deleted(id)) => {
+                self.tasks.deleted(id);
+                // The window shows the welcome in its place.
+                if self.selection == Some(Selection::Task(id)) {
+                    self.open(None, cx);
+                }
+            }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
             }

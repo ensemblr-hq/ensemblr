@@ -1,5 +1,5 @@
-//! How the Task is filed: its title, its place among the pinned Tasks and
-//! the Project it is in (ADR 0028).
+//! How the Task is filed: its title, its place among the pinned Tasks or
+//! in its list, and the Project it is in (ADR 0028, 0030).
 //!
 //! The first message gives the Task a title from its first line at once,
 //! and asks Claude Code for a better one, made the way Claude Code titles
@@ -9,6 +9,7 @@
 use std::fmt;
 use std::future::pending;
 use std::mem;
+use std::sync::Arc;
 
 use concierge_claude::{PendingTitle, Session, SessionError};
 use concierge_core::{Name, ProjectId};
@@ -16,6 +17,8 @@ use concierge_protocol::Failure;
 use concierge_store::TaskEvent;
 
 use super::{Actor, Slot, describe};
+use crate::projects::unknown_project;
+use crate::registry::internal;
 use crate::task::{Filing, record};
 
 /// Where the Task stands with the title Claude Code makes for it.
@@ -62,6 +65,7 @@ impl Actor {
         match change {
             Filing::Rename(title) => self.rename(title).await,
             Filing::Pin(rank) => self.set_pinned(rank).await,
+            Filing::Place(place) => self.set_place(place).await,
             Filing::Move(project) => self.move_to(project).await,
         }
     }
@@ -152,6 +156,17 @@ impl Actor {
         Ok(())
     }
 
+    /// Puts the Task at `place` among the unpinned Tasks of its list.
+    async fn set_place(&mut self, place: i64) -> Result<(), Failure> {
+        if self.place == place {
+            return Ok(());
+        }
+        let task = self.task.id();
+        // Recording it sets the place and tells the Task list.
+        self.record(vec![TaskEvent::Placed { task, place }.into()])
+            .await
+    }
+
     /// Moves the Task into `project`, or out of its Project with `None`.
     /// Like an Access level change, a running `claude` stops, and the next
     /// message starts it again in its new place, resuming the session.
@@ -167,6 +182,19 @@ impl Actor {
         // it ends is recorded before the move.
         if !matches!(self.session, Slot::Stopped) {
             self.stop_session().await;
+        }
+        // The Project, checked again where no deletion can slip in.
+        let shared = Arc::clone(&self.shared);
+        let _alive = shared.project_deletions.read().await;
+        if let Some(project) = project {
+            let known = shared
+                .store
+                .read(move |reader| reader.project(project))
+                .await
+                .map_err(|error| internal(&error))?;
+            if known.is_none() {
+                return Err(unknown_project(project));
+            }
         }
         let task = self.task.id();
         self.record(vec![TaskEvent::Moved { task, project }.into()])

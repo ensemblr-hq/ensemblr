@@ -28,7 +28,7 @@ use crate::options;
 use crate::peer;
 use crate::registry::Registry;
 use crate::restart::PendingRestart;
-use crate::task::{self, Pending, TaskHandle, attachments, record};
+use crate::task::{Pending, TaskHandle, attachments, record};
 use order::Line;
 
 mod order;
@@ -349,6 +349,7 @@ impl Client {
             | Request::MoveTask { .. }
             | Request::Archive { .. }
             | Request::Unarchive { .. }
+            | Request::DeleteTask { .. }
             | Request::AttachFolder { .. }
             | Request::DetachFolder { .. }) => self.act_in_order(command).await,
             // A Project's Tasks hear that its Folders changed before any later
@@ -366,10 +367,18 @@ impl Client {
     /// for that Task. Copying a message's Attachments happens off the read
     /// loop: until that message is queued, later requests for the same Task
     /// wait their turn with it, and other Tasks' requests don't wait.
-    /// Stopping or archiving the Task waits for no copy: it stops the
-    /// messages still on their way, whose copies are removed.
+    /// Stopping, archiving or deleting the Task waits for no copy: it
+    /// stops the messages still on their way, whose copies are removed.
     async fn act_in_order(&mut self, request: Request) -> Result<Answer, Failure> {
         let task = task_of(&request)?;
+        if let Request::DeleteTask { .. } = request {
+            self.line.stop(task);
+            let registry = Arc::clone(&self.registry);
+            return Ok(Box::pin(async move {
+                registry.delete_task(task).await?;
+                Ok(Response::Done)
+            }));
+        }
         if matches!(request, Request::Interrupt { .. } | Request::Archive { .. }) {
             self.line.stop(task);
             return act(&self.registry, task, request).await;
@@ -639,6 +648,10 @@ async fn answer_project(registry: &Registry, request: Request) -> Result<Respons
                 path: registry.open_instructions(project).await?,
             });
         }
+        Request::DeleteProject { project } => {
+            registry.delete_project(project).await?;
+            return Ok(Response::Done);
+        }
         Request::CreateProject { name, folders } => registry.create_project(name, folders).await?,
         Request::RenameProject { project, name } => registry.rename_project(project, name).await?,
         Request::AttachProjectFolder { project, path } => {
@@ -647,18 +660,27 @@ async fn answer_project(registry: &Registry, request: Request) -> Result<Respons
         Request::DetachProjectFolder { project, path } => {
             registry.detach_project_folder(project, &path).await?
         }
-        pins => return answer_pins(registry, pins).await,
+        order => return answer_order(registry, order).await,
     };
     Ok(Response::Project { project })
 }
 
-/// Answers a request that pins or unpins a Task (ADR 0028). Pins take their
-/// turn with each other, not with the Task's other requests: placing one
-/// reads where every pinned Task sits.
-async fn answer_pins(registry: &Registry, request: Request) -> Result<Response, Failure> {
+/// Answers a request that pins or unpins a Task, or places a Task or a
+/// Project in its list (ADR 0028, 0030). These take their turn with each
+/// other, not with the Task's other requests: placing one reads where the
+/// others sit.
+async fn answer_order(registry: &Registry, request: Request) -> Result<Response, Failure> {
     match request {
         Request::PinTask { task, before } => registry.pin(task, before).await?,
         Request::UnpinTask { task } => registry.unpin(task).await?,
+        Request::PlaceTask {
+            task,
+            next_to,
+            below,
+        } => registry.place_task(task, next_to, below).await?,
+        Request::PlaceProject { project, before } => {
+            registry.place_project(project, before).await?;
+        }
         other => return Err(misrouted(&other)),
     }
     Ok(Response::Done)
@@ -678,6 +700,7 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::MoveTask { task, .. }
         | Request::Archive { task }
         | Request::Unarchive { task }
+        | Request::DeleteTask { task }
         | Request::AttachFolder { task, .. }
         | Request::DetachFolder { task, .. } => Ok(*task),
         other => Err(misrouted(other)),
@@ -740,9 +763,10 @@ async fn file(
 /// the actor removes them itself when it refuses the message.
 fn sent(pending: Pending<()>, copies: Vec<PathBuf>) -> Answer {
     Box::pin(async move {
+        let ended = pending.ended();
         let Some(answer) = pending.answer().await else {
             attachments::remove(&copies).await;
-            return Err(task::stopped());
+            return Err(ended);
         };
         answer.map(|()| Response::Done)
     })
@@ -771,7 +795,7 @@ mod tests {
         let copy = directory.path().join("receipt.pdf");
         fs::write(&copy, "pdf").unwrap();
 
-        let answer = sent(Pending::ended(), vec![copy.clone()]).await;
+        let answer = sent(Pending::never_taken(), vec![copy.clone()]).await;
 
         assert!(answer.unwrap_err().message.contains("stopped"));
         assert!(!copy.exists());

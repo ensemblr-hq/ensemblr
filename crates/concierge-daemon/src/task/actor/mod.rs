@@ -15,8 +15,10 @@ mod session;
 mod state;
 
 use std::future::pending;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
@@ -28,7 +30,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
 use super::outputs::Outputs;
-use super::{Command, TaskHandle};
+use super::{Command, Gone, TaskHandle};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::describe::describe;
@@ -44,6 +46,8 @@ pub(crate) struct Initial {
     pub(crate) archived: bool,
     /// Where it sits among the pinned Tasks, if it's pinned.
     pub(crate) pinned: Option<i64>,
+    /// Where it sits among the unpinned Tasks of its list.
+    pub(crate) place: i64,
     pub(crate) created: u64,
     pub(crate) last_activity: u64,
     /// The newest entry in its history.
@@ -74,6 +78,10 @@ pub(crate) struct Warm {
 /// Starts the actor for a Task.
 pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let (commands, received) = mpsc::unbounded_channel();
+    let gone = Gone {
+        task: initial.task.id(),
+        deleted: Arc::default(),
+    };
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
     let own_options = initial
         .warm
@@ -89,6 +97,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     };
     let offered = shared.offered.watch();
     let actor = Actor {
+        deleted: Arc::clone(&gone.deleted),
         offered,
         options: own_options,
         shared,
@@ -97,6 +106,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         titling: Titling::Settled,
         archived: initial.archived,
         pinned: initial.pinned,
+        place: initial.place,
         created: initial.created,
         last_activity: initial.last_activity,
         last_entry: initial.last_entry,
@@ -119,7 +129,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         subscribers: Vec::new(),
     };
     tokio::spawn(actor.run(received));
-    TaskHandle { commands }
+    TaskHandle { commands, gone }
 }
 
 /// The Task's `claude`.
@@ -227,12 +237,16 @@ struct Waiting {
 #[derive(Debug)]
 struct Actor {
     shared: Arc<Shared>,
+    /// Shared with every [`TaskHandle`]: set once the Task is deleted, so
+    /// what reaches the actor too late fails as for an unknown Task.
+    deleted: Arc<AtomicBool>,
     task: Task,
     title: Option<String>,
     /// The title Claude Code makes for the Task after its first message.
     titling: Titling,
     archived: bool,
     pinned: Option<i64>,
+    place: i64,
     created: u64,
     last_activity: u64,
     last_entry: Option<EntryId>,
@@ -281,13 +295,13 @@ impl Actor {
         loop {
             tokio::select! {
                 command = commands.recv() => match command {
-                    Some(Command::Stop { reply }) => {
-                        self.stop_session().await;
-                        // The caller may have given up waiting.
-                        let _gone = reply.send(());
-                        return;
+                    // What's still queued is dropped with the receiver, and
+                    // fails as `Gone` says.
+                    Some(command) => {
+                        if self.handle(command).await.is_break() {
+                            return;
+                        }
                     }
-                    Some(command) => self.handle(command).await,
                     None => break,
                 },
                 () = unused(self.unused_until) => self.release_unused().await,
@@ -310,7 +324,9 @@ impl Actor {
         self.stop_session().await;
     }
 
-    async fn handle(&mut self, command: Command) {
+    /// Carries out `command`. Breaks when the actor ends: its Task was
+    /// deleted.
+    async fn handle(&mut self, command: Command) -> ControlFlow<()> {
         // A client that hung up before its answer doesn't need it.
         match command {
             Command::Send {
@@ -373,10 +389,35 @@ impl Actor {
                 connection,
                 subscription,
             } => self.unsubscribe(connection, subscription),
-            // `run` handles it before it gets here.
-            Command::Stop { reply } => {
-                let _gone = reply.send(());
+            ending @ (Command::Delete { .. } | Command::Stop { .. }) => {
+                return self.end(ending).await;
             }
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Ends the actor on `command`: a Stop stops its `claude`, a Delete
+    /// deletes the Task. A Delete that fails leaves the actor running.
+    async fn end(&mut self, command: Command) -> ControlFlow<()> {
+        match command {
+            Command::Stop { reply } => {
+                self.stop_session().await;
+                // The caller may have given up waiting.
+                let _gone = reply.send(());
+                ControlFlow::Break(())
+            }
+            Command::Delete { reply } => {
+                let deleted = self.delete().await;
+                let flow = if deleted.is_ok() {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                };
+                let _gone = reply.send(deleted);
+                flow
+            }
+            // `handle` sends nothing else here.
+            _ => ControlFlow::Continue(()),
         }
     }
 }

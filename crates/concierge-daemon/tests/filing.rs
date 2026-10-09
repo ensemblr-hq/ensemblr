@@ -1,5 +1,6 @@
 //! Filing Tasks through `concierge-client`: the title Claude Code makes or
-//! the user gives, pinning, and moving a Task between Projects.
+//! the user gives, pinning, placing a Task in its list, moving it between
+//! Projects, and deleting it.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -14,7 +15,7 @@ mod support;
 
 use std::time::Duration;
 
-use concierge_client::{Client, ClientError, FailureKind, TaskInfo, Update};
+use concierge_client::{Client, ClientError, FailureKind, TaskInfo, TaskListEvent, Update};
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use serde_json::Value;
 use support::{
@@ -285,4 +286,131 @@ async fn a_task_that_moves_resumes_its_session_in_its_new_place() {
     let unknown: ProjectId = "0190f0e2-6c1e-7b1a-9f00-00000000beef".parse().unwrap();
     let refused = client.move_task(task.id, Some(unknown)).await.unwrap_err();
     assert!(refused_as(&refused, FailureKind::UnknownProject));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let mut tasks = Vec::new();
+    for _ in 0..3 {
+        tasks.push(client.create_task(ApprovalMode::Ask).await.unwrap().id);
+    }
+    let [first, second, third] = tasks[..] else {
+        unreachable!("three Tasks were made")
+    };
+    // The list of Tasks outside any Project: the highest place first.
+    let order = async || {
+        let mut listed: Vec<(i64, TaskId)> = client
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|info| info.pinned.is_none() && info.project.is_none())
+            .map(|info| (-info.place, info.id))
+            .collect();
+        listed.sort_unstable();
+        listed.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    // The newest starts on top.
+    assert_eq!(order().await, [third, second, first]);
+    let activity = info(&client, first).await.last_activity;
+
+    client.place_task(first, third, false).await.unwrap();
+    assert_eq!(order().await, [first, third, second]);
+    client.place_task(third, second, true).await.unwrap();
+    assert_eq!(order().await, [first, second, third]);
+    // Next to itself, a Task stays where it is.
+    client.place_task(second, second, true).await.unwrap();
+    assert_eq!(order().await, [first, second, third]);
+    assert_eq!(info(&client, first).await.last_activity, activity);
+
+    // Writing in a Task brings it back to the top.
+    turn(&client, third, "hello").await;
+    assert_eq!(order().await, [third, first, second]);
+
+    // A pinned Task isn't in the list.
+    client.pin_task(first, None).await.unwrap();
+    let refused = client.place_task(second, first, false).await.unwrap_err();
+    assert!(refused_as(&refused, FailureKind::InvalidRequest));
+
+    // A pinned Task, or one in another Project, joins the list on the way.
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap().id;
+    client.move_task(second, Some(project)).await.unwrap();
+    assert_eq!(order().await, [third]);
+    client.place_task(first, third, true).await.unwrap();
+    client.place_task(second, third, false).await.unwrap();
+    assert_eq!(order().await, [second, third, first]);
+    assert_eq!(info(&client, first).await.pinned, None);
+    assert_eq!(info(&client, second).await.project, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_task_is_gone_from_the_list_search_and_disk() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let kept = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    turn(&client, task, "the invoice from Basel").await;
+    assert_eq!(client.search("Basel", 10).await.unwrap().len(), 1);
+    let scratch = harness.scratch(task);
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::fs::write(scratch.join("notes.md"), "Basel").unwrap();
+    let mut list = client.subscribe_task_list().await.unwrap();
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+
+    client.delete_task(task).await.unwrap();
+
+    let listed: Vec<TaskId> = client
+        .list_tasks(true)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|info| info.id)
+        .collect();
+    assert_eq!(listed, [kept]);
+    assert_eq!(client.search("Basel", 10).await.unwrap(), Vec::new());
+    assert!(!scratch.exists());
+    let deleted = timeout(PATIENCE, async {
+        loop {
+            if let TaskListEvent::Deleted(gone) = list.next().await.unwrap() {
+                return gone;
+            }
+        }
+    })
+    .await
+    .expect("the Task list to hear of the deletion");
+    assert_eq!(deleted, task);
+    let told = updates_until(&mut subscription, |update| {
+        matches!(update, Update::TaskDeleted { .. })
+    })
+    .await;
+    assert_eq!(told.last(), Some(&Update::TaskDeleted { task }));
+
+    for refused in [
+        client.history(task, None, 10).await.unwrap_err(),
+        client
+            .send_message(task, "again", Vec::new())
+            .await
+            .unwrap_err(),
+        client.delete_task(task).await.unwrap_err(),
+    ] {
+        assert!(refused_as(&refused, FailureKind::UnknownTask), "{refused}");
+    }
+
+    // It stays deleted after the daemon restarts and rebuilds what it shows.
+    drop((list, subscription, client));
+    let mut harness = harness;
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    let listed: Vec<TaskId> = client
+        .list_tasks(true)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|info| info.id)
+        .collect();
+    assert_eq!(listed, [kept]);
+    assert_eq!(client.search("Basel", 10).await.unwrap(), Vec::new());
 }

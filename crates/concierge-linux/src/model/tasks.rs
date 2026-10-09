@@ -29,6 +29,11 @@ impl TaskList {
         self.sort();
     }
 
+    /// Lets go of a Task that was deleted.
+    pub(crate) fn deleted(&mut self, id: TaskId) {
+        self.tasks.retain(|task| task.id != id);
+    }
+
     /// The Tasks the sidebar lists: everything not archived.
     pub(crate) fn unarchived(&self) -> impl Iterator<Item = &TaskInfo> {
         self.tasks.iter().filter(|task| !task.archived)
@@ -82,6 +87,7 @@ mod tests {
             status: TaskStatus::Idle,
             created: 0,
             last_activity,
+            place: i64::try_from(last_activity).unwrap_or(i64::MAX),
         }
     }
 

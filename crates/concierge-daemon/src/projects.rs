@@ -1,5 +1,6 @@
 //! Projects: making them, renaming them, attaching and detaching their
-//! Folders, and finding their Instructions (ADR 0006).
+//! Folders, finding their Instructions (ADR 0006), and deleting them
+//! (ADR 0030).
 //!
 //! A Project's directory is named by its id and made when the Project is.
 //! Renaming the Project never moves it, which is what keeps Claude Code's
@@ -7,11 +8,12 @@
 //! the daemon makes the file when a client wants to open it and never
 //! writes to it.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Name, Project, ProjectId};
+use concierge_core::{Name, Project, ProjectId, TaskId};
 use concierge_protocol::{Failure, FailureKind, ProjectInfo};
-use concierge_store::{Event, ProjectEvent};
+use concierge_store::{Event, ProjectEvent, Reader};
 use uuid::Uuid;
 
 use crate::folder;
@@ -19,12 +21,13 @@ use crate::registry::{Registry, internal};
 use crate::task::record::folder_paths;
 
 impl Registry {
-    /// Every Project, by name.
+    /// Every Project, in the user's order: those the user placed, then the
+    /// rest by name.
     pub(crate) async fn projects(&self) -> Result<Vec<ProjectInfo>, Failure> {
         let projects = self
             .shared
             .store
-            .read(concierge_store::Reader::projects)
+            .read(Reader::projects)
             .await
             .map_err(|error| internal(&error))?;
         Ok(projects.iter().map(info).collect())
@@ -153,6 +156,90 @@ impl Registry {
             })
     }
 
+    /// Deletes `project`. Its Tasks, archived ones too, leave it first and
+    /// stay; then its directory goes, and its Instructions with it. Refused
+    /// while an Automation runs in it, whose Runs would have nowhere to go.
+    ///
+    /// The store keeps the Project, marked deleted, because a Task that
+    /// left it may have its transcript in its directory's entry under
+    /// `~/.claude/projects`, which its sandbox still shows it.
+    pub(crate) async fn delete_project(&self, project: ProjectId) -> Result<(), Failure> {
+        let current = self.project(project).await?;
+        self.refuse_if_automated(project).await?;
+        // Most Tasks leave before it goes, each winding down its turn,
+        // without holding up the other Projects.
+        self.empty_project(project).await?;
+        {
+            let _changing = self.projects.lock().await;
+            let _deleting = self.shared.project_deletions.write().await;
+            self.project(project).await?;
+            self.refuse_if_automated(project).await?;
+            self.save(ProjectEvent::Deleted { project }).await?;
+        }
+        // A Task that went in meanwhile leaves it too; nothing goes in now.
+        self.empty_project(project).await?;
+        let directory = self.shared.layout.project_directory(&current);
+        match tokio::fs::remove_dir_all(&directory).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(project = %project, directory = %directory.display(), %error, "couldn't remove a deleted Project's directory");
+            }
+        }
+        tracing::info!(project = %project, "deleted a project");
+        Ok(())
+    }
+
+    /// Refuses to delete `project` while an Automation runs in it.
+    async fn refuse_if_automated(&self, project: ProjectId) -> Result<(), Failure> {
+        let automations = self
+            .shared
+            .store
+            .read(Reader::automations)
+            .await
+            .map_err(|error| internal(&error))?;
+        match automations
+            .iter()
+            .find(|automation| automation.definition().project() == Some(project))
+        {
+            Some(automation) => Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!(
+                    "The Automation “{}” runs in this Project. Change it to run \
+                     elsewhere, or delete it, then delete the Project.",
+                    automation.name()
+                ),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Moves every Task in `project` out of it. One deleted meanwhile is
+    /// gone already.
+    async fn empty_project(&self, project: ProjectId) -> Result<(), Failure> {
+        let inside: Vec<TaskId> = self
+            .shared
+            .store
+            .read(Reader::tasks)
+            .await
+            .map_err(|error| internal(&error))?
+            .iter()
+            .filter(|summary| summary.task.project() == Some(project))
+            .map(|summary| summary.task.id())
+            .collect();
+        for task in inside {
+            let moved = match self.task(task).await {
+                Ok(handle) => handle.move_to(None).reply().await,
+                Err(failure) => Err(failure),
+            };
+            match moved {
+                Err(failure) if failure.kind != FailureKind::UnknownTask => return Err(failure),
+                Ok(()) | Err(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     async fn save(&self, event: ProjectEvent) -> Result<(), Failure> {
         self.shared
             .store
@@ -177,7 +264,7 @@ fn project_name(name: String) -> Result<Name, Failure> {
         .map_err(|_| Failure::new(FailureKind::InvalidRequest, "A Project needs a name."))
 }
 
-fn unknown_project(project: ProjectId) -> Failure {
+pub(crate) fn unknown_project(project: ProjectId) -> Failure {
     Failure::new(
         FailureKind::UnknownProject,
         format!("There's no Project {project}."),

@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use concierge_claude::{PermissionDecision, Session, SessionError};
 use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, Grant, Grants, Task};
 use concierge_protocol::{
-    Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome,
+    Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome, Update,
 };
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
 use tokio::time::timeout;
@@ -334,6 +335,31 @@ impl Actor {
 
     pub(super) async fn unarchive(&mut self) -> Result<(), Failure> {
         self.mark_archived(false).await.map(drop)
+    }
+
+    /// Deletes the Task: its `claude` stops, winding down a turn in
+    /// progress, and then the deletion is recorded, so nothing Claude says
+    /// lands after it. Its subscribers and the Task list hear it's gone;
+    /// the actor ends once this returns `Ok`.
+    pub(super) async fn delete(&mut self) -> Result<(), Failure> {
+        self.stop_session().await;
+        let task = self.task.id();
+        self.shared
+            .store
+            .append(vec![TaskEvent::Deleted { task }.into()])
+            .await
+            .map_err(|error| {
+                Failure::new(
+                    FailureKind::Internal,
+                    format!("Couldn't save to the history store: {}", describe(&error)),
+                )
+            })?;
+        self.deleted.store(true, Ordering::Release);
+        self.broadcast(&Update::TaskDeleted { task });
+        self.subscribers.clear();
+        self.shared.publish_deleted(task);
+        tracing::info!(task = %task, "deleted a task");
+        Ok(())
     }
 
     /// Records that the Task is `archived` now. Returns whether that's a

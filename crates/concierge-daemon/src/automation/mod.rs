@@ -192,6 +192,11 @@ impl Registry {
     /// It waits for a Run being started, which writes the checkpoint too,
     /// so that Run can't put an older one back on top of this one.
     async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
+        // Its Project, checked again where no deletion can slip in.
+        let _alive = self.shared.project_deletions.read().await;
+        if let Some(project) = automation.definition().project() {
+            self.project(project).await?;
+        }
         let now = self.shared.clock.now();
         let checkpoint = match automation.trigger() {
             Trigger::Schedule(_) => engine::checkpoint(automation.id(), now),
