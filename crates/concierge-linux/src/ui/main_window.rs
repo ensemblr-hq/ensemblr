@@ -574,7 +574,10 @@ impl Render for MainWindow {
                                 .rounded(px(PANEL_RADIUS))
                                 .border_1()
                                 .border_color(cx.theme().sidebar_border)
-                                .bg(cx.theme().background.opacity(PANEL_OPACITY))
+                                .bg(window_frame::see_through(
+                                    cx.theme().background.opacity(PANEL_OPACITY),
+                                    cx,
+                                ))
                                 .child(match (&self.automation, &self.task) {
                                     (Some((_, automation)), _) => {
                                         automation.clone().into_any_element()

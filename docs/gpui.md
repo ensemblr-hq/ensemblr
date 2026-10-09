@@ -96,6 +96,18 @@ to GPUI's `wl_surface`. Things that matter:
   cover the edge with something nearly opaque.
 - Setting a blur region on a destroyed surface is a protocol error, which
   ends GPUI's connection too. Only touch the effect while the window draws.
+- Join once per app. A join binds a `wl_registry` and a `wl_compositor`,
+  neither of which can be destroyed, so a join per window would leave two
+  objects on GPUI's connection every time a window opens.
+- The manager reports its `capabilities` when bound and whenever they
+  change; KWin drops `blur` while its Blur effect is off.
+  `background_blur::available` follows them, and
+  `window_frame::see_through` paints the chrome opaque when nothing blurs,
+  which is also the case wherever the protocol is missing (GNOME, Sway,
+  X11).
+- Keep `window_background` at `Transparent`. GPUI's `Blurred` sets
+  `org_kde_kwin_blur` with no region, which blurs the whole square surface
+  on a KWin that still offers that protocol.
 
 `WAYLAND_DEBUG=1` traces every request. Run the binary inside
 `nix develop`: GPUI loads libwayland with `dlopen`, and outside the shell it

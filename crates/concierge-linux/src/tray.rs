@@ -35,6 +35,14 @@ const ICON_SIZES: [u16; 6] = [16, 22, 24, 32, 48, 64];
 /// How much of the icon's side the mark leaves clear on every side.
 const ICON_MARGIN: f64 = 1. / 16.;
 
+/// The settings portal's namespace and key for Plasma's global theme.
+const KDE_GLOBALS: &str = "org.kde.kdeglobals.KDE";
+const LOOK_AND_FEEL: &str = "LookAndFeelPackage";
+
+/// Plasma's Breeze Twilight: light apps, so the portal says light, on a
+/// dark panel.
+const TWILIGHT: &str = "org.kde.breezetwilight.desktop";
+
 /// The colour the tray draws the mark in, one that reads on the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Glyph {
@@ -46,13 +54,15 @@ enum Glyph {
 
 impl Glyph {
     /// Picks the colour for the panel of `desktop`, the value of
-    /// `XDG_CURRENT_DESKTOP`, when it prefers `scheme`. Panels are dark
-    /// unless the desktop asks for light, and GNOME's top bar is dark
-    /// whatever it asks for.
-    fn for_panel(scheme: ColorScheme, desktop: &str) -> Self {
+    /// `XDG_CURRENT_DESKTOP`, when it prefers `scheme` and Plasma's global
+    /// theme is `look_and_feel` (empty elsewhere). Panels are dark unless
+    /// the desktop asks for light. GNOME's top bar is dark whatever it asks
+    /// for, and so is Breeze Twilight's panel.
+    fn for_panel(scheme: ColorScheme, desktop: &str, look_and_feel: &str) -> Self {
         let gnome = desktop.split(':').any(|name| name == "GNOME");
+        let twilight = look_and_feel == TWILIGHT;
         match scheme {
-            ColorScheme::PreferLight if !gnome => Self::Dark,
+            ColorScheme::PreferLight if !gnome && !twilight => Self::Dark,
             _ => Self::Light,
         }
     }
@@ -153,7 +163,7 @@ pub(crate) async fn run(events: UnboundedSender<TrayEvent>) {
     for attempt in 1..=ATTEMPTS {
         let tray = ConciergeTray {
             events: events.clone(),
-            glyph: Glyph::for_panel(ColorScheme::NoPreference, &desktop),
+            glyph: Glyph::for_panel(ColorScheme::NoPreference, &desktop, ""),
         };
         match tray.spawn().await {
             Ok(handle) => {
@@ -178,6 +188,12 @@ pub(crate) async fn run(events: UnboundedSender<TrayEvent>) {
     }
 }
 
+/// A setting the icon's colour follows.
+enum Change {
+    Scheme(ColorScheme),
+    LookAndFeel(String),
+}
+
 /// Keeps the icon in a colour that reads on the panel as the desktop
 /// switches between light and dark, for as long as the settings portal
 /// reports it. Returns when the portal can't be asked.
@@ -189,15 +205,30 @@ async fn follow_appearance(
     let connection = zbus::Connection::session().await?;
     let settings = Settings::with_connection(connection).await?;
     // Subscribed before reading, so a switch in between isn't missed.
-    let mut changes = pin!(settings.receive_color_scheme_changed().await?);
+    let schemes = settings
+        .receive_color_scheme_changed()
+        .await?
+        .map(Change::Scheme);
+    let looks = settings
+        .receive_setting_changed_with_args::<String>(KDE_GLOBALS, LOOK_AND_FEEL)
+        .await?
+        .filter_map(|look| std::future::ready(look.ok()))
+        .map(Change::LookAndFeel);
+    let mut changes = pin!(futures_util::stream::select(schemes, looks));
     let mut scheme = settings.color_scheme().await?;
+    // Only Plasma has a global theme; elsewhere the portal has no such key.
+    let mut look_and_feel = settings
+        .read::<String>(KDE_GLOBALS, LOOK_AND_FEEL)
+        .await
+        .unwrap_or_default();
     loop {
-        let glyph = Glyph::for_panel(scheme, desktop);
+        let glyph = Glyph::for_panel(scheme, desktop, &look_and_feel);
         let _gone = tray.update(|item| item.glyph = glyph).await;
-        let Some(next) = changes.next().await else {
-            return Ok(());
-        };
-        scheme = next;
+        match changes.next().await {
+            Some(Change::Scheme(next)) => scheme = next,
+            Some(Change::LookAndFeel(next)) => look_and_feel = next,
+            None => return Ok(()),
+        }
     }
 }
 
@@ -222,16 +253,17 @@ mod tests {
 
     #[test]
     fn the_mark_is_light_unless_the_desktop_prefers_light() {
+        let breeze = "org.kde.breeze.desktop";
         assert_eq!(
-            Glyph::for_panel(ColorScheme::PreferDark, "KDE"),
+            Glyph::for_panel(ColorScheme::PreferDark, "KDE", breeze),
             Glyph::Light
         );
         assert_eq!(
-            Glyph::for_panel(ColorScheme::NoPreference, "KDE"),
+            Glyph::for_panel(ColorScheme::NoPreference, "KDE", breeze),
             Glyph::Light
         );
         assert_eq!(
-            Glyph::for_panel(ColorScheme::PreferLight, "KDE"),
+            Glyph::for_panel(ColorScheme::PreferLight, "KDE", breeze),
             Glyph::Dark
         );
     }
@@ -239,7 +271,15 @@ mod tests {
     #[test]
     fn the_mark_stays_light_on_gnomes_top_bar() {
         assert_eq!(
-            Glyph::for_panel(ColorScheme::PreferLight, "ubuntu:GNOME"),
+            Glyph::for_panel(ColorScheme::PreferLight, "ubuntu:GNOME", ""),
+            Glyph::Light
+        );
+    }
+
+    #[test]
+    fn the_mark_stays_light_on_breeze_twilights_dark_panel() {
+        assert_eq!(
+            Glyph::for_panel(ColorScheme::PreferLight, "KDE", TWILIGHT),
             Glyph::Light
         );
     }

@@ -32,7 +32,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 
-use crate::ui::background_blur::Blur;
+use crate::ui::background_blur::{self, Blur};
 use crate::ui::parts::no_text_selection;
 
 /// How far the visible frame sits inside the window's surface, leaving room
@@ -100,7 +100,24 @@ pub(crate) fn bare(window: &Window, cx: &mut App) {
     set_look(window, Look::Bare, cx);
 }
 
+/// `color` as translucent chrome paints it: as it is where the compositor
+/// blurs what shows through, and opaque where it doesn't, so text on the
+/// chrome stays readable whatever is behind the window.
+pub(crate) fn see_through(color: Hsla, cx: &App) -> Hsla {
+    see_through_when(color, background_blur::available(cx))
+}
+
+fn see_through_when(color: Hsla, blurred: bool) -> Hsla {
+    if blurred {
+        color
+    } else {
+        Hsla { a: 1., ..color }
+    }
+}
+
 fn set_look(window: &Window, look: Look, cx: &mut App) {
+    // Joined now, so `see_through` knows before the first frame.
+    background_blur::connect(window, cx);
     cx.default_global::<Looks>()
         .0
         .insert(window.window_handle().window_id(), look);
@@ -168,13 +185,18 @@ impl Frame {
 
     /// Blurs behind `look`'s shape on `window`, attaching the blur the first
     /// time.
-    fn blur(&self, look: Look, window: &Window) {
+    fn blur(&self, look: Look, window: &mut Window, cx: &mut App) {
+        if background_blur::refresh(cx) {
+            // The compositor started or stopped blurring; `see_through`
+            // changes with it.
+            window.request_animation_frame();
+        }
         if !self.tried_blur.replace(true) {
-            self.blur.replace(Blur::attach(window));
+            self.blur.replace(Blur::attach(window, cx));
         }
         if let Some(blur) = self.blur.borrow_mut().as_mut() {
             let (bounds, radii) = shape(look, window);
-            blur.set(bounds, radii);
+            blur.set(bounds, radii, cx);
         }
     }
 }
@@ -210,7 +232,7 @@ impl RootPlugin for Frame {
         let (Some(content), Some(look)) = (captured, look(window, cx)) else {
             return surface;
         };
-        self.blur(look, window);
+        self.blur(look, window, cx);
         match look {
             Look::Rounded => frame(content, window, cx),
             Look::Bare => content,
@@ -224,8 +246,11 @@ impl RootPlugin for Frame {
 /// Measured from the window geometry's corner, which is where `KWin` reads a
 /// blur region from, though the protocol says the surface's: for a framed
 /// window that is the frame's corner, past the shadow.
+///
+/// The size is the surface's now: `window_bounds` gives a maximized
+/// window's size from before it was maximized.
 fn shape(look: Look, window: &Window) -> (Bounds<Pixels>, Corners<Pixels>) {
-    let surface = window.window_bounds().get_bounds().size;
+    let surface = window.viewport_size();
     let whole = Bounds::new(Point::default(), surface);
     match (look, window.window_decorations()) {
         (Look::Bare, _) => (whole, Corners::all(RADIUS)),
@@ -258,7 +283,7 @@ fn corners(tiling: Tiling) -> Corners<Pixels> {
 /// `content` in the frame: inset for the shadow on every side that isn't
 /// tiled, with a border and rounded corners where it floats free.
 fn frame(content: AnyElement, window: &mut Window, cx: &App) -> AnyElement {
-    let chrome = cx.theme().sidebar;
+    let chrome = see_through(cx.theme().sidebar, cx);
     let Decorations::Client { tiling } = window.window_decorations() else {
         return div()
             .size_full()
@@ -271,7 +296,7 @@ fn frame(content: AnyElement, window: &mut Window, cx: &App) -> AnyElement {
     window.set_client_inset(SHADOW_INSET);
     let insets = insets(tiling);
     let corners = corners(tiling);
-    let size = window.window_bounds().get_bounds().size;
+    let size = window.viewport_size();
     let shadows = shadows(
         chrome,
         cx.theme().is_dark(),
@@ -289,7 +314,7 @@ fn frame(content: AnyElement, window: &mut Window, cx: &App) -> AnyElement {
             let Decorations::Client { tiling } = window.window_decorations() else {
                 return;
             };
-            let size = window.window_bounds().get_bounds().size;
+            let size = window.viewport_size();
             if let Some(edge) = resize_edge(window.mouse_position(), size, tiling) {
                 window.start_window_resize(edge);
             }
@@ -524,9 +549,18 @@ fn side(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Tiling, point, px, size};
+    use gpui::{Tiling, hsla, point, px, size};
 
-    use super::{ResizeEdge, SHADOW_INSET, resize_edge};
+    use super::{ResizeEdge, SHADOW_INSET, resize_edge, see_through_when};
+
+    #[test]
+    fn translucent_chrome_turns_opaque_where_nothing_blurs_behind_it() {
+        let chrome = hsla(0.1, 0.05, 0.94, 0.7);
+        assert!((see_through_when(chrome, true).a - 0.7).abs() < f32::EPSILON);
+        let opaque = see_through_when(chrome, false);
+        assert!((opaque.a - 1.).abs() < f32::EPSILON);
+        assert!((opaque.l - chrome.l).abs() < f32::EPSILON);
+    }
 
     const FREE: Tiling = Tiling {
         top: false,

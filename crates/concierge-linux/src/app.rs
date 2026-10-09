@@ -351,8 +351,10 @@ fn show_main_window(cx: &mut App) {
     }
     let app = cx.global::<Concierge>().app.clone();
     // The window draws its own title bar and rounded frame, so it looks the
-    // same on every desktop, GNOME included, which draws none for us. KWin
-    // blurs what is behind its translucent chrome.
+    // same on every desktop, GNOME included, which draws none for us. The
+    // frame asks for blur behind its rounded shape itself: GPUI's `Blurred`
+    // would blur the whole, square surface on a KWin that still offers
+    // `org_kde_kwin_blur`.
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -364,7 +366,7 @@ fn show_main_window(cx: &mut App) {
             ..TitleBar::title_bar_options()
         }),
         window_decorations: Some(WindowDecorations::Client),
-        window_background: WindowBackgroundAppearance::Blurred,
+        window_background: WindowBackgroundAppearance::Transparent,
         app_id: Some(APP_ID.to_owned()),
         window_min_size: Some(size(px(760.), px(520.))),
         ..TitleBar::window_options()

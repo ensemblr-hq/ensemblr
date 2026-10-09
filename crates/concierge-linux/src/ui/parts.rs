@@ -107,7 +107,13 @@ pub(crate) fn tool_icon(tool: &str) -> IconName {
 /// The icon for the file at `path`: one glyph per kind of file, as Zed's
 /// file icons have, drawn from the Lucide set Zed's icons come from.
 pub(crate) fn file_icon(path: &Path) -> Icon {
-    Icon::new(match FileKind::of(path) {
+    Icon::new(file_glyph(FileKind::of(path)))
+}
+
+/// The glyph for `kind`. Its SVG must be one `crate::ui::assets` serves, or
+/// the icon draws nothing.
+const fn file_glyph(kind: FileKind) -> Lucide {
+    match kind {
         FileKind::Image => Lucide::FileImage,
         FileKind::Audio => Lucide::FileMusic,
         FileKind::Video => Lucide::FileVideoCamera,
@@ -121,7 +127,7 @@ pub(crate) fn file_icon(path: &Path) -> Icon {
         FileKind::Font => Lucide::FileType,
         FileKind::Text => Lucide::FileText,
         FileKind::Other => Lucide::File,
-    })
+    }
 }
 
 /// The last part of `path`, or all of it when it has none, as `/` has.
@@ -171,13 +177,40 @@ pub(crate) fn no_text_selection<E: InteractiveElement>(element: E) -> E {
 mod tests {
     use gpui::base::{Root, TextSelection};
     use gpui::{
-        AppContext as _, Context, Entity, IntoElement, Modifiers, MouseButton, ParentElement as _,
-        Render, Styled as _, TestAppContext, Window, div, point, px,
+        AppContext as _, AssetSource as _, Context, Entity, IntoElement, Modifiers, MouseButton,
+        ParentElement as _, Render, Styled as _, TestAppContext, Window, div, point, px,
     };
     use gpui_component::text::{TextView, TextViewState};
     use gpui_component::v_flex;
 
-    use super::no_text_selection;
+    use super::{file_glyph, no_text_selection};
+    use crate::model::files::FileKind;
+    use crate::ui::assets::Assets;
+
+    #[test]
+    fn every_kind_of_file_has_an_icon_the_app_serves() {
+        for kind in [
+            FileKind::Image,
+            FileKind::Audio,
+            FileKind::Video,
+            FileKind::Pdf,
+            FileKind::Document,
+            FileKind::Spreadsheet,
+            FileKind::Presentation,
+            FileKind::Archive,
+            FileKind::Code,
+            FileKind::Data,
+            FileKind::Font,
+            FileKind::Text,
+            FileKind::Other,
+        ] {
+            let path = file_glyph(kind).path();
+            assert!(
+                Assets.load(&path).is_ok_and(|svg| svg.is_some()),
+                "{kind:?}: {path}"
+            );
+        }
+    }
 
     /// A strip of chrome over a line of selectable text, as the Task's
     /// header sits over its history.

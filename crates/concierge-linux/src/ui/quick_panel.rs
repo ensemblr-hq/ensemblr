@@ -77,7 +77,9 @@ impl QuickPanel {
             top: overlay::below_top(cx, TOP_FRACTION, px(TOP_FALLBACK)),
             size: size(px(WIDTH), px(COMPACT_HEIGHT)),
             keyboard: KeyboardInteractivity::Exclusive,
-            background: WindowBackgroundAppearance::Blurred,
+            // Blurred behind its rounded card by `background_blur`, not by
+            // GPUI, whose blur takes the whole, square surface.
+            background: WindowBackgroundAppearance::Transparent,
             fallback: Fallback::Window,
         }
     }
@@ -229,7 +231,10 @@ impl Render for QuickPanel {
             .rounded(window_frame::RADIUS)
             .border_1()
             .border_color(cx.theme().window_border)
-            .bg(cx.theme().background.opacity(BACKGROUND_OPACITY))
+            .bg(window_frame::see_through(
+                cx.theme().background.opacity(BACKGROUND_OPACITY),
+                cx,
+            ))
             .text_color(cx.theme().foreground)
             .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
