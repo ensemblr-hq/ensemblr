@@ -353,6 +353,68 @@ async fn interrupts_and_mode_switches_wait_for_the_clis_answer() {
 }
 
 #[tokio::test]
+async fn the_handshake_says_which_models_and_commands_the_session_offers() {
+    let fake = Fake::new(
+        r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{"commands":[{"name":"review","description":"Review a change","argumentHint":"<pr>"}],"models":[{"value":"default","displayName":"Default"},{"value":"opus","displayName":"Opus","description":"For complex work"}]}}}
+<
+> {"type":"system","subtype":"init","session_id":"s","slash_commands":["compact","review"]}
+"#,
+    );
+    let mut session = fake.start().await;
+    let offered = session.options().clone();
+    session.send_user_message("hi").await.unwrap();
+    assert!(matches!(next(&mut session).await, Some(Event::Init(_))));
+    let after_init = session.options().clone();
+    session.stop().await.unwrap();
+
+    let models: Vec<&str> = offered.models.iter().map(|m| m.value.as_str()).collect();
+    assert_eq!(models, ["default", "opus"]);
+    assert_eq!(offered.models[1].description, "For complex work");
+    assert_eq!(offered.commands.len(), 1);
+    assert_eq!(offered.commands[0].argument_hint, "<pr>");
+    let commands: Vec<&str> = after_init
+        .commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(commands, ["review", "compact"]);
+}
+
+#[tokio::test]
+async fn set_model_asks_the_cli_and_refuses_a_name_that_isnt_a_model() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+"#
+    ));
+    let mut session = fake.start().await;
+
+    session.set_model(Some("opus")).await.unwrap();
+    let refused = session.set_model(Some("--bare")).await;
+    session.set_model(None).await.unwrap();
+    session.stop().await.unwrap();
+
+    assert!(
+        matches!(refused, Err(SessionError::InvalidModel(ref name)) if name == "--bare"),
+        "{refused:?}"
+    );
+    let requests: Vec<_> = fake.stdin()[1..]
+        .iter()
+        .map(|line| line["request"].clone())
+        .collect();
+    assert_eq!(
+        requests,
+        [
+            json!({"subtype": "set_model", "model": "opus"}),
+            json!({"subtype": "set_model"}),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn events_keep_arriving_while_an_interrupt_waits_for_its_answer() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<

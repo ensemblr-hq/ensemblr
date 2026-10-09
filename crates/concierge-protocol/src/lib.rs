@@ -24,6 +24,7 @@
 
 mod automation;
 mod claude;
+mod composer;
 mod computer_use;
 mod failure;
 pub mod frame;
@@ -43,6 +44,7 @@ pub use automation::{
     WebhookInfo,
 };
 pub use claude::ClaudeStatus;
+pub use composer::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;

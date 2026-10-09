@@ -150,9 +150,9 @@ impl MainWindow {
                 Icon::new(trigger_icon(kind))
                     .small()
                     .text_color(if info.armed {
-                        brand()
+                        cx.theme().sidebar_foreground
                     } else {
-                        cx.theme().muted_foreground
+                        cx.theme().muted_foreground.opacity(0.6)
                     }),
             )
             .child(
@@ -252,6 +252,7 @@ mod tests {
             access: AccessLevel::FolderAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
+            model: None,
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,

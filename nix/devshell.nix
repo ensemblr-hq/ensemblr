@@ -19,6 +19,7 @@
   nixfmt,
   # Linux
   bubblewrap,
+  cmake,
   dbus,
   pkg-config,
   fontconfig,
@@ -67,13 +68,17 @@ let
       # `concierge-linux`'s D-Bus tests run a private `dbus-daemon`.
       dbus
       # Sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS for the PipeWire
-      # bindings that Computer use's screen capture builds (ADR 0022).
+      # bindings that Computer use's screen capture builds (ADR 0022), and
+      # for whisper.cpp's, which dictation builds (ADR 0027).
       rustPlatform.bindgenHook
+      # whisper-rs-sys builds whisper.cpp from source with CMake.
+      cmake
     ];
     buildInputs = [
       fontconfig
       freetype
-      # Computer use's screen capture links libpipewire-0.3.
+      # Computer use's screen capture and dictation's microphone link
+      # libpipewire-0.3.
       pipewire
     ]
     ++ gpuiRuntimeLibraries;

@@ -3,8 +3,10 @@
 
 mod access;
 pub(crate) mod assets;
+mod attachments;
 pub(crate) mod automation_view;
 mod background_blur;
+mod composer;
 pub(crate) mod computer_use;
 mod folders;
 pub(crate) mod main_window;

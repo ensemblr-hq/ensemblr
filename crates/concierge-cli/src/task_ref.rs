@@ -72,6 +72,7 @@ mod tests {
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
+            model: None,
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeStatus;
+use crate::composer::FileMatch;
 use crate::computer_use::ComputerUseState;
 use crate::grant::GrantStatus;
 use crate::project::{OutputInfo, ProjectInfo};
@@ -35,8 +36,9 @@ pub enum Response {
     },
     /// A Task subscription is open.
     TaskSubscribed {
-        /// The Task's state as the subscription starts.
-        state: TaskState,
+        /// The Task's state as the subscription starts. Boxed: it is among
+        /// the largest answers.
+        state: Box<TaskState>,
     },
     /// A Task list subscription is open.
     TaskListSubscribed {
@@ -104,6 +106,11 @@ pub enum Response {
     Run {
         /// The Run.
         run: RunInfo,
+    },
+    /// Files a Task reaches, the best matches first.
+    Files {
+        /// The matches.
+        files: Vec<FileMatch>,
     },
     /// Where a Project's Instructions are.
     Instructions {

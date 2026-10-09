@@ -2,3 +2,26 @@
 # Rust code that ships inside the Mac app targets the app's minimum macOS
 # (ADR 0002). Ignored on every other platform.
 MACOSX_DEPLOYMENT_TARGET = "15.0"
+# whisper.cpp's GGML, for dictation (ADR 0027). whisper-rs-sys passes every
+# GGML_* variable to CMake. Left alone, GGML builds for the build machine's
+# own CPU (-march=native), and a release built on a newer machine crashes on
+# an older one. Instead it targets AVX2, FMA and F16C, which every x86-64
+# laptop and desktop since about 2015 has, and concierge-dictation refuses to
+# transcribe on a processor without them: keep `check_support` in
+# crates/concierge-dictation/src/linux/mod.rs in step. Other architectures
+# ignore the x86 flags.
+#
+# Every instruction-set flag is pinned, SSE 4.2 and BMI2 included: GGML
+# defaults those two by whether SOURCE_DATE_EPOCH is set, so Nix and the
+# AppImage would otherwise build different code. AVX implies SSE 4.2 on every
+# real processor; BMI2 stays off because `check_support` doesn't ask for it.
+# `force` keeps a GGML_* variable in the caller's environment from overriding
+# these. whisper-rs-sys doesn't rebuild when they change: after editing them,
+# run `cargo clean -p whisper-rs-sys` in an existing target directory.
+GGML_NATIVE = { value = "OFF", force = true }
+GGML_SSE42 = { value = "ON", force = true }
+GGML_AVX = { value = "ON", force = true }
+GGML_AVX2 = { value = "ON", force = true }
+GGML_FMA = { value = "ON", force = true }
+GGML_F16C = { value = "ON", force = true }
+GGML_BMI2 = { value = "OFF", force = true }

@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use concierge_client::{
-    Client, ClientError, Entry, PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update,
+    ClaudeOptions, Client, ClientError, Entry, PermissionAnswer, TaskEvent, TaskInfo, TaskState,
+    Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::latency;
+use crate::model::composer::can_send;
 use crate::model::grants::{HELD_BACK, widens_approval};
 use crate::model::timeline::Timeline;
 use crate::state::app::{AppState, NOT_CONNECTED};
@@ -49,11 +51,17 @@ pub(crate) enum TaskFeed {
 pub(crate) struct Sent;
 
 /// One Task as the Task view shows it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag follows a different request, and they change independently"
+)]
 pub(crate) struct TaskModel {
     id: TaskId,
     app: Entity<AppState>,
     info: Option<TaskInfo>,
     timeline: Timeline,
+    /// The models and slash commands the Task's `claude` offers.
+    options: ClaudeOptions,
     attached: bool,
     /// How many times the history was read afresh, so the view knows to
     /// lay every row out again.
@@ -70,6 +78,8 @@ pub(crate) struct TaskModel {
     detaching: HashSet<PathBuf>,
     /// The Access level asked for and not yet answered by the daemon.
     changing_access: Option<AccessLevel>,
+    /// Whether a model change is on its way.
+    changing_model: bool,
     /// Grants asked to be switched and not yet answered by the daemon.
     switching: HashSet<Grant>,
     /// Following gave up; it starts again when the daemon next answers.
@@ -96,6 +106,7 @@ impl TaskModel {
             app,
             info,
             timeline: Timeline::default(),
+            options: ClaudeOptions::default(),
             attached: false,
             rebuilds: 0,
             error: None,
@@ -104,6 +115,7 @@ impl TaskModel {
             answering: HashSet::new(),
             detaching: HashSet::new(),
             changing_access: None,
+            changing_model: false,
             switching: HashSet::new(),
             stopped: false,
             generation: 0,
@@ -142,6 +154,7 @@ impl TaskModel {
         match feed {
             TaskFeed::Attached { history, state } => {
                 self.timeline = Timeline::new(history, &state);
+                self.options = state.options.clone();
                 self.info = Some(state.task);
                 self.attached = true;
                 self.rebuilds += 1;
@@ -164,6 +177,7 @@ impl TaskModel {
                         }
                     }
                     Update::TurnFinished { .. } => self.turn_started = None,
+                    Update::OptionsChanged { options } => self.options = options.clone(),
                     _ => {}
                 }
                 self.timeline.apply(update);
@@ -178,17 +192,25 @@ impl TaskModel {
         cx.notify();
     }
 
-    /// Sends the user's next message.
-    pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
-        if text.trim().is_empty() || self.sending {
-            return;
+    /// Sends the user's next message, with `attachments`, which the daemon
+    /// copies into the Task's Scratch. The text may be empty when there are
+    /// Attachments. Returns whether the message went out: not while another
+    /// is on its way, nor with nothing in it.
+    pub(crate) fn send(
+        &mut self,
+        text: String,
+        attachments: Vec<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if !can_send(&text, attachments.len(), self.sending) {
+            return false;
         }
         self.sending = true;
         self.turn_started = Some(Instant::now());
         let task = self.id;
         self.request(
             cx,
-            move |client| async move { client.send_message(task, text).await },
+            move |client| async move { client.send_message(task, text, attachments).await },
             |this, sent, cx| {
                 this.sending = false;
                 if sent {
@@ -196,6 +218,7 @@ impl TaskModel {
                 }
             },
         );
+        true
     }
 
     /// Stops the turn Claude is working on.
@@ -254,6 +277,23 @@ impl TaskModel {
             cx,
             move |client| async move { client.set_approval_mode(task, approval_mode).await },
             |_, _, _| {},
+        );
+    }
+
+    /// Picks the model the Task runs on from its next turn: `None` for
+    /// Claude Code's default. The daemon reports the Task again with it.
+    pub(crate) fn set_model(&mut self, model: Option<String>, cx: &mut Context<'_, Self>) {
+        let current = self.info.as_ref().and_then(|info| info.model.clone());
+        if self.changing_model || current == model {
+            return;
+        }
+        self.changing_model = true;
+        let task = self.id;
+        self.request_failing_with(
+            cx,
+            "Couldn't change the model",
+            move |client| async move { client.set_model(task, model).await },
+            |this, _, _| this.changing_model = false,
         );
     }
 
@@ -479,6 +519,11 @@ impl TaskModel {
         &self.timeline
     }
 
+    /// The models and slash commands the Task's `claude` offers.
+    pub(crate) const fn options(&self) -> &ClaudeOptions {
+        &self.options
+    }
+
     /// Whether the history has been read.
     pub(crate) const fn is_attached(&self) -> bool {
         self.attached
@@ -505,6 +550,11 @@ impl TaskModel {
     /// Whether an Access level change is on its way.
     pub(crate) const fn is_changing_access(&self) -> bool {
         self.changing_access.is_some()
+    }
+
+    /// Whether a model change is on its way.
+    pub(crate) const fn is_changing_model(&self) -> bool {
+        self.changing_model
     }
 
     /// Whether `grant` is being switched.

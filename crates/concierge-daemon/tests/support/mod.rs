@@ -307,9 +307,12 @@ impl Harness {
             .unwrap()
     }
 
-    /// Makes every `claude` from now on play `scenario`.
+    /// Makes every `claude` from now on play `scenario`. One already
+    /// playing the old scenario keeps it to the end.
     pub(crate) fn play(&self, scenario: &str) {
-        fs::write(self.directory.path().join("scenario"), scenario).unwrap();
+        let next = self.directory.path().join("scenario.next");
+        fs::write(&next, scenario).unwrap();
+        fs::rename(next, self.directory.path().join("scenario")).unwrap();
     }
 
     /// The arguments the last `claude` started with.
@@ -448,7 +451,10 @@ pub(crate) async fn in_auto_mode(
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "go ahead").await.unwrap();
+    client
+        .send_message(task.id, "go ahead", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, stop).await;
     (harness, updates)
 }

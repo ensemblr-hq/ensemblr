@@ -181,6 +181,23 @@ pub(crate) fn refused(kind: &str, message: &str) -> Value {
     json!({"err": {"kind": kind, "message": message}})
 }
 
+/// The outcome of a `find_files` request that found `found`, each a path
+/// in the Task's Scratch, shown and mentioned as it is given.
+pub(crate) fn files(found: &[&str]) -> Value {
+    let files: Vec<Value> = found
+        .iter()
+        .map(|file| {
+            json!({
+                "path": format!("/scratch/{file}"),
+                "place": "scratch",
+                "shown": file,
+                "mention": file,
+            })
+        })
+        .collect();
+    json!({"ok": {"type": "files", "files": files}})
+}
+
 /// Welcomes one client, then answers its requests until it goes.
 fn serve(
     mut stream: UnixStream,

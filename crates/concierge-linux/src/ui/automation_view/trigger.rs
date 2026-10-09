@@ -87,12 +87,9 @@ impl AutomationView {
             v_flex()
                 .gap_1p5()
                 .child(Input::new(&self.schedule).disabled(!self.model.read(cx).is_editable()))
-                .children(next.map(|next| {
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(next)
-                }))
+                .children(
+                    next.map(|next| div().text_xs().font_weight(FontWeight::MEDIUM).child(next)),
+                )
                 .into_any_element(),
             cx,
         )

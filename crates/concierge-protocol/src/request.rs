@@ -183,6 +183,38 @@ pub enum Request {
         task: TaskId,
         /// The message.
         text: String,
+        /// Files to attach, as absolute paths to regular files. The daemon
+        /// copies each into the Task's Scratch, so Claude can read it at
+        /// every Access level, and tells Claude where the copies are. At
+        /// most 20, each at most 50 MB; a file that can't be copied fails
+        /// the request and sends nothing.
+        #[serde(default)]
+        attachments: Vec<PathBuf>,
+    },
+    /// Picks the model a Task runs on from its next turn, or Claude Code's
+    /// default with `None`. Answered with [`Response::Done`](crate::Response::Done).
+    SetModel {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// A [`ModelOption::value`](crate::ModelOption::value), or `None`
+        /// for the default.
+        model: Option<String>,
+    },
+    /// The files a Task reaches whose path matches `query`, for "@".
+    /// Answered with [`Response::Files`](crate::Response::Files).
+    ///
+    /// Matching is fuzzy: the query's characters in order, file names
+    /// first. An empty query lists the Task's Outputs, newest first, then
+    /// what is near the top of the places it reaches.
+    FindFiles {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// What the user typed after "@".
+        query: String,
+        /// The most matches to return. The daemon caps it.
+        limit: u32,
     },
     /// Stops the turn a Task is working on.
     Interrupt {

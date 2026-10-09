@@ -23,6 +23,9 @@ pub(crate) enum Item {
         author: Author,
         /// What it says.
         text: String,
+        /// The files the user sent with it, as the daemon copied them into
+        /// the Task's Scratch.
+        attachments: Vec<PathBuf>,
     },
     /// A tool Claude called, with its result once it has one.
     Tool(ToolCall),
@@ -176,6 +179,7 @@ impl Timeline {
             // reaches only an overlay host's subscription.
             Update::Status { .. }
             | Update::TaskChanged { .. }
+            | Update::OptionsChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. } => {}
@@ -187,12 +191,20 @@ impl Timeline {
             return;
         }
         match entry.kind {
-            EntryKind::Message { author, text } => {
+            EntryKind::Message {
+                author,
+                text,
+                attachments,
+            } => {
                 // Claude's finished message replaces what streamed in.
                 if author == Author::Claude {
                     self.partial = None;
                 }
-                self.items.push(Item::Message { author, text });
+                self.items.push(Item::Message {
+                    author,
+                    text,
+                    attachments,
+                });
             }
             EntryKind::ToolCall { call, tool, input } => {
                 self.items.push(Item::Tool(ToolCall {
@@ -211,6 +223,10 @@ impl Timeline {
             EntryKind::Created | EntryKind::Renamed { .. } => {}
             EntryKind::ApprovalModeChanged { approval_mode } => {
                 self.notice(format!("Approval mode changed to {approval_mode}."));
+            }
+            EntryKind::ModelChanged { model } => {
+                let model = model.as_deref().unwrap_or("Claude Code's default");
+                self.notice(format!("Model changed to {model}."));
             }
             EntryKind::AccessChanged { access, .. } => {
                 self.notice(format!("Access level changed to {access}."));
@@ -280,6 +296,7 @@ mod tests {
             EntryKind::Message {
                 author,
                 text: text.to_owned(),
+                attachments: Vec::new(),
             },
         )
     }
@@ -295,6 +312,7 @@ mod tests {
                 access: AccessLevel::FullAccess,
                 grants: Vec::new(),
                 approval_mode: ApprovalMode::Ask,
+                model: None,
                 status: TaskStatus::Idle,
                 created: 0,
                 last_activity: 0,
@@ -302,6 +320,7 @@ mod tests {
             last_entry: None,
             partial: partial.map(str::to_owned),
             prompts,
+            options: concierge_client::ClaudeOptions::default(),
         }
     }
 

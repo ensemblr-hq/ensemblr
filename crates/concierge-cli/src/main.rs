@@ -487,7 +487,7 @@ async fn chat(
     };
     let subscription = client.subscribe_task(task).await?;
     refuse_busy(subscription.state())?;
-    client.send_message(task, message).await?;
+    client.send_message(task, message, Vec::new()).await?;
     Follow::new(client, subscription).run(Until::TurnEnds).await
 }
 

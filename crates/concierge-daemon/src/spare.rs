@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::config::WarmSpareSetup;
 use crate::describe::describe;
+use crate::options;
 use crate::registry::Shared;
 use crate::task::{Warm, launch};
 
@@ -200,7 +201,8 @@ impl Inner {
             request.claude_session(),
             request.access(),
             request.approval_mode(),
-        );
+        )
+        .with_model(request.model().cloned());
         let planned =
             launch::plain_chat_settings(&task, self.shared.layout.home(), &reservation.scratch);
         if planned.as_ref() != Some(&reservation.settings) {
@@ -295,6 +297,10 @@ impl Inner {
         if let Err(error) = self.spare.prepare(settings).await {
             self.forget().await;
             return Err(PrepareError::Start(error));
+        }
+        // Its handshake says what the next Chat's composer can offer.
+        if let Some(options) = self.spare.options() {
+            self.shared.offered.report(&options::from_session(&options));
         }
         if let Some(reservation) = lock(&self.reservation).as_mut() {
             reservation.since = Instant::now();

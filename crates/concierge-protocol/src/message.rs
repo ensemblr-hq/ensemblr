@@ -7,6 +7,7 @@ use std::fmt;
 use concierge_core::TaskId;
 use serde::{Deserialize, Serialize};
 
+use crate::composer::ClaudeOptions;
 pub use crate::failure::{Failure, FailureKind};
 use crate::request::Request;
 use crate::response::Response;
@@ -107,6 +108,11 @@ pub enum Update {
     TaskChanged {
         /// The Task as it is now.
         task: TaskInfo,
+    },
+    /// The models or slash commands the Task's `claude` offers changed.
+    OptionsChanged {
+        /// What it offers now.
+        options: ClaudeOptions,
     },
     /// A Task asks to use Computer use this turn.
     ComputerUseConsent {
@@ -354,31 +360,23 @@ mod tests {
                 path: "/home/ada/Receipts".into(),
             },
             Request::OpenInstructions { project: project() },
-            Request::ListAutomations,
-            Request::CreateAutomation { spec: spec() },
-            Request::UpdateAutomation {
-                automation: automation(),
-                spec: spec(),
-            },
-            Request::DeleteAutomation {
-                automation: automation(),
-            },
-            Request::RotateWebhookSecret {
-                automation: automation(),
-            },
-            Request::AutomationRuns {
-                automation: automation(),
-                limit: 20,
-            },
-            Request::RunAutomationNow {
-                automation: automation(),
-            },
-            Request::TriggerAutomation {
-                automation: automation(),
-            },
             Request::SendMessage {
                 task: task(),
                 text: "hello".to_owned(),
+                attachments: vec!["/home/ada/a.pdf".into()],
+            },
+            Request::SetModel {
+                task: task(),
+                model: Some("opus".to_owned()),
+            },
+            Request::SetModel {
+                task: task(),
+                model: None,
+            },
+            Request::FindFiles {
+                task: task(),
+                query: "rec".to_owned(),
+                limit: 20,
             },
             Request::Interrupt { task: task() },
             Request::AnswerPermission {
@@ -408,12 +406,40 @@ mod tests {
                 subscription: RequestId(1),
             },
         ];
-        for request in requests {
+        for request in requests.into_iter().chain(automation_requests()) {
             round_trip(&ClientFrame {
                 id: RequestId(1),
                 request,
             });
         }
+    }
+
+    /// The Automation requests, for [`every_request_survives_the_wire`].
+    fn automation_requests() -> [Request; 8] {
+        [
+            Request::ListAutomations,
+            Request::CreateAutomation { spec: spec() },
+            Request::UpdateAutomation {
+                automation: automation(),
+                spec: spec(),
+            },
+            Request::DeleteAutomation {
+                automation: automation(),
+            },
+            Request::RotateWebhookSecret {
+                automation: automation(),
+            },
+            Request::AutomationRuns {
+                automation: automation(),
+                limit: 20,
+            },
+            Request::RunAutomationNow {
+                automation: automation(),
+            },
+            Request::TriggerAutomation {
+                automation: automation(),
+            },
+        ]
     }
 
     #[test]
@@ -459,6 +485,7 @@ mod tests {
             access: AccessLevel::FullAccess,
             grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Ask,
+            model: Some("opus".to_owned()),
             status: TaskStatus::Failed {
                 message: "claude exited".to_owned(),
             },
@@ -480,6 +507,7 @@ mod tests {
                     EntryKind::Message {
                         author: Author::Claude,
                         text: "Hi".to_owned(),
+                        attachments: Vec::new(),
                     },
                 ),
             },

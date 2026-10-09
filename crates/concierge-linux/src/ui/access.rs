@@ -10,7 +10,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use crate::model::grants::{AccessItem, GrantItem};
 
 /// How wide the menus are, so a reason wraps instead of stretching them.
-const MENU_WIDTH: f32 = 340.;
+pub(crate) const MENU_WIDTH: f32 = 340.;
 
 /// How wide the check column is: an extra-small icon.
 const CHECK_WIDTH: f32 = 12.;
@@ -24,7 +24,7 @@ const TEXT_WIDTH: f32 = MENU_WIDTH - 40. - CHECK_WIDTH - CHECK_GAP;
 /// A menu item: its name, and a line under it saying what it does or why it
 /// can't be chosen. The item draws its own check, beside the name: the menu's
 /// check centres on the whole item, between the two lines.
-fn choice(
+pub(crate) fn choice(
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
     checked: bool,

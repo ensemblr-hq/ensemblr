@@ -10,6 +10,7 @@
   rustPlatform,
   pkg-config,
   makeBinaryWrapper,
+  cmake,
   desktop-file-utils,
   bubblewrap,
   fontconfig,
@@ -94,14 +95,22 @@ rustPlatform.buildRustPackage {
     pkg-config
     makeBinaryWrapper
     desktop-file-utils
-    # The PipeWire bindings behind Computer use's screen capture.
+    # The PipeWire bindings behind Computer use's screen capture, and
+    # whisper.cpp's behind dictation (ADR 0027).
     rustPlatform.bindgenHook
+    # whisper-rs-sys builds whisper.cpp with CMake from its build script.
+    cmake
   ];
+
+  # cmake's setup hook would configure the source tree as a CMake project;
+  # only whisper-rs-sys's build script runs it.
+  dontUseCmakeConfigure = true;
 
   buildInputs = [
     fontconfig
     freetype
-    # The daemon links libpipewire-0.3 for Computer use's screen capture.
+    # The daemon links libpipewire-0.3 for Computer use's screen capture,
+    # and the app for dictation's microphone.
     pipewire
   ]
   ++ gpuiRuntimeLibraries;

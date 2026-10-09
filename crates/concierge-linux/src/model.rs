@@ -2,7 +2,9 @@
 //! `state` hold these and the views render them.
 
 pub(crate) mod automations;
+pub(crate) mod composer;
 pub(crate) mod computer_use;
+pub(crate) mod dictation;
 pub(crate) mod files;
 pub(crate) mod grants;
 pub(crate) mod projects;

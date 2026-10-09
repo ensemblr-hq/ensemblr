@@ -125,7 +125,10 @@ impl Rig {
     /// if it wasn't running.
     async fn run_a_turn(&self, task: TaskId) {
         let mut subscription = self.client.subscribe_task(task).await.unwrap();
-        self.client.send_message(task, "go").await.unwrap();
+        self.client
+            .send_message(task, "go", Vec::new())
+            .await
+            .unwrap();
         updates_until(&mut subscription, turn_finished).await;
     }
 
@@ -532,7 +535,7 @@ async fn the_kill_switch_fails_the_call_in_flight_closes_the_session_and_interru
     let mut host = rig.client.subscribe_computer_use().await.unwrap();
     let mut subscription = rig.client.subscribe_task(task).await.unwrap();
     rig.client
-        .send_message(task, "use the screen")
+        .send_message(task, "use the screen", Vec::new())
         .await
         .unwrap();
     updates_until(&mut subscription, |update| {
@@ -672,7 +675,7 @@ async fn interrupting_while_consent_waits_withdraws_the_question() {
     let mut host = rig.client.subscribe_computer_use().await.unwrap();
     let mut subscription = rig.client.subscribe_task(task).await.unwrap();
     rig.client
-        .send_message(task, "use the screen")
+        .send_message(task, "use the screen", Vec::new())
         .await
         .unwrap();
     updates_until(&mut subscription, |update| {
@@ -707,7 +710,7 @@ async fn a_lost_kill_switch_stops_the_session_and_the_turn() {
     let mut host = rig.client.subscribe_computer_use().await.unwrap();
     let mut subscription = rig.client.subscribe_task(task).await.unwrap();
     rig.client
-        .send_message(task, "use the screen")
+        .send_message(task, "use the screen", Vec::new())
         .await
         .unwrap();
     updates_until(&mut subscription, |update| {

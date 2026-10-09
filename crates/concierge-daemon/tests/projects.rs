@@ -32,7 +32,7 @@ const ASKS_TO_WRITE: &str = r#"<
 /// Sends `text` to `task` and waits for the turn to end.
 async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
     let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text).await.unwrap();
+    client.send_message(task, text, Vec::new()).await.unwrap();
     updates_until(&mut subscription, turn_finished).await
 }
 
@@ -231,7 +231,10 @@ async fn a_folder_attached_mid_turn_waits_for_the_turn_to_end_before_claude_star
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "first").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, |update| {
         matches!(update, Update::PermissionRequested { .. })
     })
@@ -244,7 +247,10 @@ async fn a_folder_attached_mid_turn_waits_for_the_turn_to_end_before_claude_star
         .unwrap();
     let finished = updates_until(&mut subscription, turn_finished).await;
     let during = harness.arguments();
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
 
     assert!(finished.contains(&Update::TurnFinished {
         outcome: TurnOutcome::Completed

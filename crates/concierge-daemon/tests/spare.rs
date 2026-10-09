@@ -95,7 +95,10 @@ async fn a_plain_chat_takes_the_spare_with_its_task_id_and_scratch_and_starts_no
 
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hi").await.unwrap();
+    client
+        .send_message(task.id, "hi", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(reserved, vec![task.id.to_string()]);
@@ -150,7 +153,7 @@ async fn a_task_that_is_not_a_plain_chat_starts_its_own_claude_and_leaves_the_sp
         .unwrap();
     let mut subscription = client.subscribe_task(cowork.id).await.unwrap();
     client
-        .send_message(cowork.id, "read the notes")
+        .send_message(cowork.id, "read the notes", Vec::new())
         .await
         .unwrap();
     updates_until(&mut subscription, turn_finished).await;
@@ -180,7 +183,10 @@ async fn a_spare_that_died_is_replaced_and_its_scratch_removed() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hi").await.unwrap();
+    client
+        .send_message(task.id, "hi", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
     assert!(!before.contains(&task.id.to_string()));
 }
@@ -240,7 +246,10 @@ async fn a_chat_nobody_writes_to_lets_go_of_the_spare_and_still_answers_later() 
 
     eventually(|| !alive(pid)).await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hi").await.unwrap();
+    client
+        .send_message(task.id, "hi", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 }
 
@@ -282,7 +291,10 @@ async fn a_chat_that_took_the_spare_resumes_under_the_same_session_after_a_resta
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hi").await.unwrap();
+    client
+        .send_message(task.id, "hi", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
     drop(subscription);
     drop(client);
@@ -291,7 +303,10 @@ async fn a_chat_that_took_the_spare_resumes_under_the_same_session_after_a_resta
     harness.restart();
     let client = harness.client().await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "again").await.unwrap();
+    client
+        .send_message(task.id, "again", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     let resumed = format!("--resume={session}");

@@ -134,6 +134,12 @@ test:
 test-live-claude:
     CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p concierge-claude --locked --test live --no-capture
 
+# Needs a microphone and downloads the speech model, so `check` and CI never
+# run it. Record five seconds of speech and transcribe it with whisper.cpp.
+[linux]
+test-live-dictation:
+    CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p concierge-dictation --locked --test live --no-capture
+
 # --- Swift (macOS only) -----------------------------------------------------
 
 # Swift formatting, SwiftLint, a build of the app and Periphery.

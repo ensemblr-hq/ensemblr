@@ -95,12 +95,12 @@ impl<T: Copy + PartialEq> Rules<T> {
     }
 
     /// What `path` gets from the rules above it, leaving out its own.
+    /// The deepest rule above is the nearest ancestor that has one.
     fn above(&self, path: &Path) -> T {
-        self.by_path
-            .iter()
-            .filter(|(rule, _)| rule.as_path() != path && path.starts_with(rule))
-            .max_by_key(|(rule, _)| rule.components().count())
-            .map_or(self.default, |(_, value)| (self.inherit)(*value))
+        path.ancestors()
+            .skip(1)
+            .find_map(|ancestor| self.by_path.get(ancestor))
+            .map_or(self.default, |value| (self.inherit)(*value))
     }
 
     /// Whether a rule under `path` changes what its part of the tree gets.

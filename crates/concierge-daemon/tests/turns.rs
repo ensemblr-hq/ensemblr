@@ -44,11 +44,20 @@ async fn messages_claude_merges_into_the_turn_it_is_on_leave_the_task_idle_after
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "first").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
 
-    client.send_message(task.id, "second").await.unwrap();
-    client.send_message(task.id, "third").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
+    client
+        .send_message(task.id, "third", Vec::new())
+        .await
+        .unwrap();
     let updates = updates_until(&mut subscription, is_idle).await;
 
     assert!(
@@ -71,10 +80,16 @@ async fn a_message_claude_has_not_taken_keeps_the_task_working_until_its_own_res
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "first").await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
 
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
     let second_turn = updates_until(&mut subscription, turn_finished).await;
     let after = updates_until(&mut subscription, is_idle).await;
@@ -94,7 +109,10 @@ async fn an_interrupt_claude_never_acknowledges_fails_and_leaves_the_task_answer
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
 
     let interrupted = timeout(PATIENCE, client.interrupt(task.id))

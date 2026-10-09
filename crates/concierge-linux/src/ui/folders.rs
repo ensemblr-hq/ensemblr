@@ -13,7 +13,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::state::task::TaskModel;
-use crate::ui::parts::{brand, file_name};
+use crate::ui::parts::file_name;
 
 /// A chip's height.
 const CHIP_HEIGHT: f32 = 24.;
@@ -106,11 +106,7 @@ fn chip(
                 IconName::FolderClosed
             })
             .xsmall()
-            .text_color(if removable {
-                brand()
-            } else {
-                cx.theme().muted_foreground
-            }),
+            .text_color(cx.theme().muted_foreground),
         )
         .child(file_name(folder))
         .children(detach.map(|model| {

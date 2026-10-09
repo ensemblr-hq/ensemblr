@@ -10,6 +10,7 @@ use concierge_core::ClaudeSessionId;
 
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
+use crate::options::SessionOptions;
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 
@@ -58,6 +59,22 @@ pub trait Session: Send + Sized {
         &mut self,
         mode: PermissionMode,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Switches the model from the next turn on. `None` goes back to
+    /// Claude Code's default.
+    ///
+    /// The model is a value from [`SessionOptions::models`] or any other
+    /// name `--model` takes; one that is empty, too long, or holds
+    /// whitespace or control characters fails with
+    /// [`SessionError::InvalidModel`] before anything is sent.
+    fn set_model(
+        &mut self,
+        model: Option<&str>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// The models and slash commands the session offers, as Claude Code
+    /// last reported them: its handshake, then what each turn adds.
+    fn options(&self) -> &SessionOptions;
 
     /// Answers an [`Event::PermissionRequest`].
     fn answer_permission(

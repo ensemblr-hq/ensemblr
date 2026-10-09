@@ -153,7 +153,10 @@ async fn changing_the_level_stops_a_claude_that_is_working() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "start").await.unwrap();
+    client
+        .send_message(task.id, "start", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, |update| {
         matches!(update, Update::Text { .. })
     })

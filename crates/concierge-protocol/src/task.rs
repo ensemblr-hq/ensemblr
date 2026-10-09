@@ -8,6 +8,7 @@ use concierge_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::composer::ClaudeOptions;
 use crate::wire;
 
 /// A Task as a list shows it.
@@ -35,6 +36,9 @@ pub struct TaskInfo {
     /// Its Approval mode.
     #[serde(with = "wire::approval_mode")]
     pub approval_mode: ApprovalMode,
+    /// The model picked for it, or `None` for Claude Code's default.
+    #[serde(default)]
+    pub model: Option<String>,
     /// What it's doing now.
     pub status: TaskStatus,
     /// When it started, in milliseconds since the Unix epoch.
@@ -77,6 +81,11 @@ pub struct TaskState {
     pub partial: Option<String>,
     /// The permission requests waiting for an answer, oldest first.
     pub prompts: Vec<PermissionPrompt>,
+    /// The models and slash commands the Task's `claude` offers. Later
+    /// [`Update::OptionsChanged`](crate::Update::OptionsChanged) updates
+    /// replace it.
+    #[serde(default)]
+    pub options: ClaudeOptions,
 }
 
 /// Identifies an entry in a Task's history: the Machine that wrote it and
@@ -111,6 +120,10 @@ pub enum EntryKind {
         author: Author,
         /// What it says.
         text: String,
+        /// The files the user attached, as copied into the Task's Scratch.
+        /// Left out when there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<PathBuf>,
     },
     /// Claude called a tool.
     ToolCall {
@@ -150,6 +163,11 @@ pub enum EntryKind {
         /// Its Approval mode from now on.
         #[serde(with = "wire::approval_mode")]
         approval_mode: ApprovalMode,
+    },
+    /// The user picked another model for the Task.
+    ModelChanged {
+        /// Its model from now on, or `None` for Claude Code's default.
+        model: Option<String>,
     },
     /// The Task's Access level changed.
     AccessChanged {

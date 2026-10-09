@@ -29,6 +29,7 @@ fn info(status: TaskStatus) -> TaskInfo {
         access: AccessLevel::FullAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
+        model: None,
         status,
         created: 0,
         last_activity: 0,
@@ -45,6 +46,7 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
         kind: EntryKind::Message {
             author,
             text: text.to_owned(),
+            attachments: Vec::new(),
         },
     }
 }
@@ -78,6 +80,7 @@ fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
+                    options: concierge_client::ClaudeOptions::default(),
                 }),
             },
             cx,
@@ -124,6 +127,7 @@ fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext
             Some(&Item::Message {
                 author: Author::Claude,
                 text: "Sure, here they are.".to_owned(),
+                attachments: Vec::new(),
             })
         );
         assert_eq!(
@@ -207,6 +211,7 @@ fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut 
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
+                    options: concierge_client::ClaudeOptions::default(),
                 }),
             },
             cx,
@@ -244,7 +249,9 @@ fn the_header_follows_the_tasks_title_and_approval_mode(cx: &mut TestAppContext)
 fn sending_without_the_daemon_says_so_and_keeps_nothing_pending(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 
-    model.update(cx, |model, cx| model.send("Hello".to_owned(), cx));
+    model.update(cx, |model, cx| {
+        model.send("Hello".to_owned(), Vec::new(), cx);
+    });
 
     model.read_with(cx, |model, _| {
         assert!(!model.is_sending());
@@ -369,6 +376,7 @@ fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<TaskModel>, 
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
+                    options: concierge_client::ClaudeOptions::default(),
                 }),
             },
             cx,

@@ -1,0 +1,204 @@
+//! The popup over the composer: the slash commands matching what follows
+//! "/", or the files matching what follows "@".
+
+use std::rc::Rc;
+
+use concierge_client::{CommandOption, FileMatch};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, relative,
+};
+use gpui_component::spinner::Spinner;
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use crate::model::composer::place_label;
+use crate::state::composer::{Popup, Suggestions};
+use crate::ui::parts::file_icon;
+
+/// The tallest the popup gets before it scrolls.
+const MAX_HEIGHT: f32 = 280.;
+
+/// The space between the popup and the composer under it.
+const GAP: f32 = 6.;
+
+/// What picking item `index` does.
+type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// The popup, standing on the composer's top edge.
+pub(super) fn popup(
+    popup: &Popup,
+    scroll: &ScrollHandle,
+    cx: &App,
+    pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let pick: Pick = Rc::new(pick);
+    let selected = popup.selected();
+    let rows: Vec<AnyElement> = match popup.suggestions() {
+        Suggestions::Commands(commands) => commands
+            .iter()
+            .enumerate()
+            .map(|(index, command)| {
+                let row = command_row(command, cx);
+                item(index, index == selected, row, &pick, cx)
+            })
+            .collect(),
+        Suggestions::Files {
+            files,
+            searching,
+            failed,
+        } => {
+            if files.is_empty() {
+                vec![empty_row(*searching, failed.as_deref(), cx)]
+            } else {
+                files
+                    .iter()
+                    .enumerate()
+                    .map(|(index, file)| {
+                        let row = file_row(file, cx);
+                        item(index, index == selected, row, &pick, cx)
+                    })
+                    .collect()
+            }
+        }
+    };
+    v_flex()
+        .id("composer-popup")
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(relative(1.))
+        .mb(px(GAP))
+        .max_h(px(MAX_HEIGHT))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .p_1()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .text_color(cx.theme().popover_foreground)
+        .shadow_md()
+        .occlude()
+        .children(rows)
+        .into_any_element()
+}
+
+/// One item, highlighted while selected. A press picks it without taking
+/// focus from the text field.
+fn item(
+    index: usize,
+    selected: bool,
+    content: impl IntoElement,
+    pick: &Pick,
+    cx: &App,
+) -> AnyElement {
+    let pick = Rc::clone(pick);
+    h_flex()
+        .id(("suggestion", index))
+        .w_full()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .when(selected, |row| row.bg(cx.theme().accent))
+        .hover(|style| style.bg(cx.theme().list_hover))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.prevent_default();
+            pick(index, window, cx);
+        })
+        .child(content)
+        .into_any_element()
+}
+
+/// A slash command: its name, what it takes, and what it does.
+fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .text_sm()
+        .child(
+            Icon::new(IconName::SquareTerminal)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::MEDIUM)
+                .child(format!("/{}", command.name)),
+        )
+        .when(!command.argument_hint.is_empty(), |row| {
+            row.child(
+                div()
+                    .flex_none()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(command.argument_hint.clone()),
+            )
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(command.description.clone()),
+        )
+}
+
+/// A file: its icon, where it is relative to its place, and the place.
+fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .text_sm()
+        .child(
+            file_icon(&file.path)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(file.shown.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(place_label(file.place)),
+        )
+}
+
+/// What the file popup shows with nothing to pick: a spinner while the
+/// first search runs, why it failed, or that nothing matched.
+fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
+    let row = h_flex()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground);
+    match (searching, failed) {
+        (true, _) => row
+            .child(Spinner::new().xsmall())
+            .child("Looking for files…"),
+        (false, Some(failed)) => row
+            .text_color(cx.theme().danger)
+            .child(Icon::new(IconName::CircleAlert).small())
+            .child(div().flex_1().child(failed.to_owned())),
+        (false, None) => row.child("No files"),
+    }
+    .into_any_element()
+}

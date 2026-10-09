@@ -20,7 +20,7 @@ use concierge_core::{AccessLevel, Grant, Grants};
 
 use crate::config::Config;
 use crate::lists::{
-    CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, GIT, PRIVATE_SYSTEM,
+    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, GIT, PRIVATE_SYSTEM,
     PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
@@ -118,9 +118,52 @@ impl Reach {
     /// entries of `~/.claude`.
     #[must_use]
     pub fn new(level: AccessLevel, places: &Places, config: &Config) -> Option<Self> {
-        if level == AccessLevel::FullAccess {
-            return None;
-        }
+        (level != AccessLevel::FullAccess).then(|| Self::build(level, places, config))
+    }
+
+    /// What a list of the files a Task at `level` reaches may show, such as
+    /// the one "@" offers in the composer: what its sandbox shows, and at
+    /// Full access, which has no sandbox, what Home access shows. Either
+    /// way secrets, the daemon's own files and other Tasks' Scratch stay
+    /// out of the list. Ask [`Reach::shows`] about each path.
+    #[must_use]
+    pub fn for_listing(level: AccessLevel, places: &Places, config: &Config) -> Self {
+        Self::build(level.min(AccessLevel::HomeAccess), places, config)
+    }
+
+    /// The directories a Task at `level` reaches whole, at every level
+    /// including Full access: its Scratch, its Project directory, from
+    /// Folder access its Folders, and from Home access the home directory.
+    /// The first three are the ones its sandbox makes writable.
+    #[must_use]
+    pub fn roots(level: AccessLevel, places: &Places) -> Vec<Root> {
+        let folders = places
+            .folders
+            .iter()
+            .filter(|_| level.reaches_folders())
+            .map(|path| Root::new(RootKind::Folder, path));
+        let home =
+            (level >= AccessLevel::HomeAccess).then(|| Root::new(RootKind::Home, &places.home));
+        iter::once(Root::new(RootKind::Scratch, &places.scratch))
+            .chain(
+                places
+                    .project
+                    .iter()
+                    .map(|path| Root::new(RootKind::Project, path)),
+            )
+            .chain(folders)
+            .chain(home)
+            .collect()
+    }
+
+    /// Whether the sandbox shows `path` and what is in it, read-only or
+    /// writable. `path` is taken as it is: resolve its links first.
+    #[must_use]
+    pub fn shows(&self, path: &Path) -> bool {
+        matches!(self.shown.get(path), Show::Read | Show::Write | Show::Cache)
+    }
+
+    fn build(level: AccessLevel, places: &Places, config: &Config) -> Self {
         let mut builder = Builder::new(&places.home);
         builder.system();
         builder.home(level);
@@ -134,14 +177,14 @@ impl Reach {
         builder.workspace(level, places);
         builder.exceptions(config);
         builder.protect(level, places);
-        Some(Self {
+        Self {
             level,
             shown: builder.shown,
             editable: builder.editable,
             exceptions: builder.exceptions,
             protected: builder.protected,
             network: network(level, config),
-        })
+        }
     }
 
     /// This reach for a Task that holds `grants`. Browser control adds
@@ -228,16 +271,45 @@ fn network(level: AccessLevel, config: &Config) -> NetworkPolicy {
     }
 }
 
+/// A directory a Task reaches whole, and what it is to the Task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    /// What it is.
+    pub kind: RootKind,
+    /// Where it is, as the daemon knows it.
+    pub path: PathBuf,
+}
+
+impl Root {
+    fn new(kind: RootKind, path: &Path) -> Self {
+        Self {
+            kind,
+            path: path.to_owned(),
+        }
+    }
+}
+
+/// What a [`Root`] is to the Task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RootKind {
+    /// Its Scratch.
+    Scratch,
+    /// Its Project's directory.
+    Project,
+    /// One of its Folders, its Project's or its own.
+    Folder,
+    /// The home directory.
+    Home,
+}
+
 /// The directories `level` writes whole: the Scratch, the Project directory
-/// and, from Folder access, the Folders.
-fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = &PathBuf> {
-    let folders = places
-        .folders
-        .iter()
-        .filter(move |_| level.reaches_folders());
-    iter::once(&places.scratch)
-        .chain(&places.project)
-        .chain(folders)
+/// and, from Folder access, the Folders. Home access writes the home
+/// directory too, which [`Builder::home`] shows on its own.
+fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = PathBuf> {
+    Reach::roots(level, places)
+        .into_iter()
+        .filter(|root| root.kind != RootKind::Home)
+        .map(|root| root.path)
 }
 
 /// Builds a [`Reach`] rule by rule. A later rule for the same path wins.
@@ -440,8 +512,8 @@ impl Builder {
 
     fn workspace(&mut self, level: AccessLevel, places: &Places) {
         for path in workspace_roots(level, places) {
-            self.show(path, Show::Write);
-            if let Some(real) = self.real(path) {
+            self.show(&path, Show::Write);
+            if let Some(real) = self.real(&path) {
                 self.editable.set(real, true);
             }
         }
@@ -472,8 +544,8 @@ impl Builder {
 
     /// Protects the entries of [`PROTECTED`] at the top of each writable
     /// Folder and of the Project directory, a [`GIT`] there that's a file,
-    /// and the Scratch's own Claude Code settings, which the daemon makes
-    /// before the sandbox starts.
+    /// and the Scratch's own Claude Code settings and its [`ATTACHMENTS`],
+    /// which the daemon makes before the sandbox starts.
     fn protect(&mut self, level: AccessLevel, places: &Places) {
         let folders = places.folders.iter().filter(|_| level.reaches_folders());
         for root in places.project.iter().chain(folders) {
@@ -489,7 +561,7 @@ impl Builder {
             }
         }
         if let Ok(scratch) = fs::canonicalize(&places.scratch) {
-            for name in PROJECT_CONFIGURATION {
+            for name in PROJECT_CONFIGURATION.iter().chain([&ATTACHMENTS]) {
                 self.protect_entry(scratch.join(name));
             }
         }
@@ -509,285 +581,4 @@ impl Builder {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::os::unix::fs::symlink;
-    use std::path::{Path, PathBuf};
-
-    use concierge_core::{AccessLevel, Grant, Grants};
-    use tempfile::TempDir;
-
-    use super::{BROWSER_CONTROL_HOSTS, Reach, Show};
-    use crate::config::Config;
-    use crate::network::NetworkPolicy;
-    use crate::places::{Places, claude_projects_entry};
-
-    struct Fixture {
-        _root: TempDir,
-        home: PathBuf,
-        project: PathBuf,
-        folder: PathBuf,
-    }
-
-    impl Fixture {
-        fn new(files: &[&str]) -> Self {
-            let root = tempfile::tempdir().unwrap();
-            let home = fs::canonicalize(root.path()).unwrap().join("home");
-            for file in files {
-                let path = home.join(file);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, "").unwrap();
-            }
-            for directory in ["project", "folder", "scratch"] {
-                fs::create_dir_all(home.join(directory)).unwrap();
-            }
-            Self {
-                project: home.join("project"),
-                folder: home.join("folder"),
-                home,
-                _root: root,
-            }
-        }
-
-        fn reach(&self, level: AccessLevel, session: Option<&str>) -> Reach {
-            self.build(level, session, vec![self.folder.clone()])
-        }
-
-        fn reach_with(&self, level: AccessLevel, folders: Vec<PathBuf>) -> Reach {
-            self.build(level, None, folders)
-        }
-
-        fn build(&self, level: AccessLevel, session: Option<&str>, folders: Vec<PathBuf>) -> Reach {
-            let places = Places {
-                home: self.home.clone(),
-                scratch: self.home.join("scratch"),
-                project: Some(self.project.clone()),
-                folders,
-                private: Vec::new(),
-                programs: Vec::new(),
-                working_directory: self.project.clone(),
-                session: session.map(str::to_owned),
-            };
-            Reach::new(level, &places, &Config::default()).unwrap()
-        }
-
-        fn shown(&self, reach: &Reach, relative: &str) -> Show {
-            reach.shown().get(&self.home.join(relative))
-        }
-    }
-
-    #[test]
-    fn of_nix_only_the_store_and_the_profiles_are_shown() {
-        let home = Fixture::new(&[]);
-        let reach = home.reach(AccessLevel::HomeAccess, None);
-
-        assert_eq!(reach.shown().get(Path::new("/nix/store/x")), Show::Read);
-        let socket = Path::new("/nix/var/nix/daemon-socket/socket");
-        assert_eq!(reach.shown().get(socket), Show::Omit);
-    }
-
-    #[test]
-    fn claude_code_keeps_its_configuration_and_gets_fresh_records() {
-        let home = Fixture::new(&[
-            ".claude/settings.json",
-            ".claude/history.jsonl",
-            ".claude/shell-snapshots/a.sh",
-            ".claude/.credentials.json",
-            ".claude/plugin-state/x",
-        ]);
-        let reach = home.reach(AccessLevel::Sandboxed, None);
-
-        let cases = [
-            (".claude/settings.json", Show::Read),
-            (".claude/history.jsonl", Show::Omit),
-            (".claude/shell-snapshots", Show::Empty),
-            (".claude/shell-snapshots/a.sh", Show::Omit),
-            (".claude/.credentials.json", Show::Write),
-            (".claude/plugin-state/x", Show::Write),
-            // Missing, so made in the sandbox's own tmpfs.
-            (".claude/hooks", Show::Omit),
-            (".claude/todos", Show::Omit),
-        ];
-        for (path, show) in cases {
-            assert_eq!(home.shown(&reach, path), show, "{path}");
-        }
-    }
-
-    #[test]
-    fn only_the_working_directorys_entry_and_the_tasks_session_are_writable() {
-        let session = "s-1";
-        let home = Fixture::new(&[]);
-        let entry = |directory: &Path| claude_projects_entry(&home.home, directory);
-        let earlier = entry(&home.home);
-        for path in [
-            entry(&home.project).join("memory/MEMORY.md"),
-            earlier.join(format!("{session}.jsonl")),
-            earlier.join(format!("{session}/agent.jsonl")),
-            earlier.join("someone-else.jsonl"),
-        ] {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "").unwrap();
-        }
-        let reach = home.reach(AccessLevel::FolderAccess, Some(session));
-        let show = |path: PathBuf| reach.shown().get(&path);
-
-        assert_eq!(show(entry(&home.project)), Show::Write);
-        assert_eq!(show(earlier.join(format!("{session}.jsonl"))), Show::Write);
-        assert_eq!(show(earlier.join(session)), Show::Write);
-        assert_eq!(show(earlier.join("someone-else.jsonl")), Show::Omit);
-
-        let unsafe_session = home.reach(AccessLevel::FolderAccess, Some("../x"));
-        assert_eq!(
-            unsafe_session
-                .shown()
-                .get(&earlier.join(format!("{session}.jsonl"))),
-            Show::Omit
-        );
-    }
-
-    #[test]
-    fn the_project_directory_cannot_gain_configuration() {
-        let home = Fixture::new(&["project/.claude/settings.json", "project/CLAUDE.md"]);
-        let reach = home.reach(AccessLevel::Sandboxed, None);
-
-        assert_eq!(home.shown(&reach, "project/CLAUDE.md"), Show::Write);
-        assert_eq!(home.shown(&reach, "project/.claude"), Show::Read);
-        assert_eq!(home.shown(&reach, "project/.mcp.json"), Show::Omit);
-    }
-
-    #[test]
-    fn existing_unlinked_folder_configuration_is_protected_without_splitting_the_folder() {
-        let home = Fixture::new(&[
-            "folder/.git/hooks/pre-commit",
-            "folder/.git/HEAD",
-            "elsewhere/.envrc",
-        ]);
-        symlink(
-            home.home.join("elsewhere/.envrc"),
-            home.folder.join(".envrc"),
-        )
-        .unwrap();
-        let reach = home.reach(AccessLevel::FolderAccess, None);
-
-        assert_eq!(reach.protected(), [home.folder.join(".git/hooks")]);
-        assert_eq!(home.shown(&reach, "folder/.git/hooks"), Show::Write);
-        assert!(!reach.shown().has(&home.folder.join(".git/hooks")));
-        assert!(!reach.editable().get(&home.folder.join(".git/hooks/x")));
-        assert!(reach.editable().get(&home.folder.join(".git/HEAD")));
-
-        let sandboxed = home.reach(AccessLevel::Sandboxed, None);
-        assert!(sandboxed.protected().is_empty(), "the Folder isn't shown");
-    }
-
-    #[test]
-    fn missing_startup_entries_cannot_be_made_at_home_access() {
-        let home = Fixture::new(&[".config/app.conf", ".bashrc"]);
-        let reach = home.reach(AccessLevel::HomeAccess, None);
-
-        assert_eq!(home.shown(&reach, ".bashrc"), Show::Read);
-        assert_eq!(home.shown(&reach, ".config/systemd"), Show::Omit);
-        assert_eq!(
-            home.shown(&reach, ".config/systemd/user/x.service"),
-            Show::Omit
-        );
-        assert_eq!(home.shown(&reach, ".config/app.conf"), Show::Write);
-    }
-
-    #[test]
-    fn caches_take_the_sandboxs_writes_in_a_layer_of_its_own_at_every_level() {
-        let home = Fixture::new(&[".cargo/registry/src/x/build.rs", ".cache/nix/x"]);
-        for level in [AccessLevel::Sandboxed, AccessLevel::HomeAccess] {
-            let reach = home.reach(level, None);
-            let build = home.home.join(".cargo/registry/src/x/build.rs");
-
-            assert_eq!(reach.shown().get(&build), Show::Cache, "at {level}");
-            assert_eq!(home.shown(&reach, ".cache/nix/x"), Show::Cache);
-            assert_eq!(home.shown(&reach, ".cargo/bin"), Show::Read);
-            assert!(!reach.editable().get(&build), "at {level}");
-        }
-        let whole = home.reach(AccessLevel::HomeAccess, None);
-        assert_eq!(home.shown(&whole, "go"), Show::Omit, "a missing cache");
-    }
-
-    #[test]
-    fn a_folder_that_is_the_home_directory_keeps_startup_files_read_only() {
-        let home = Fixture::new(&[".bashrc", "Documents/report.txt"]);
-        let reach = home.reach_with(AccessLevel::FolderAccess, vec![home.home.clone()]);
-
-        assert_eq!(home.shown(&reach, ".bashrc"), Show::Read);
-        assert_eq!(home.shown(&reach, ".config/systemd"), Show::Omit);
-        assert_eq!(home.shown(&reach, "Documents/report.txt"), Show::Write);
-        assert!(!reach.editable().get(&home.home.join(".bashrc")));
-
-        let elsewhere = home.reach(AccessLevel::FolderAccess, None);
-        assert_eq!(home.shown(&elsewhere, ".bashrc"), Show::Omit);
-    }
-
-    #[test]
-    fn a_git_file_is_protected_and_a_git_directory_stays_writable() {
-        let home = Fixture::new(&["folder/.git", "project/.git/HEAD"]);
-        let reach = home.reach(AccessLevel::FolderAccess, None);
-
-        assert_eq!(reach.protected(), [home.folder.join(".git")]);
-        assert!(reach.editable().get(&home.project.join(".git/HEAD")));
-    }
-
-    #[test]
-    fn the_scratchs_claude_code_settings_are_protected_without_splitting_it() {
-        let home = Fixture::new(&["scratch/.mcp.json"]);
-        let scratch = home.home.join("scratch");
-        fs::create_dir(scratch.join(".claude")).unwrap();
-        let reach = home.reach(AccessLevel::Sandboxed, None);
-
-        assert_eq!(
-            reach.protected(),
-            [scratch.join(".claude"), scratch.join(".mcp.json")]
-        );
-        assert!(!reach.shown().has(&scratch.join(".claude")));
-        assert!(!reach.editable().get(&scratch.join(".claude/settings.json")));
-        assert!(reach.editable().get(&scratch.join("out.txt")));
-    }
-
-    #[test]
-    fn browser_control_adds_the_bridge_to_a_folder_access_allowlist_and_nothing_else() {
-        let home = Fixture::new(&[]);
-        let bridge = BROWSER_CONTROL_HOSTS[0];
-        let held: Grants = [Grant::BrowserControl].into_iter().collect();
-
-        let without = home.reach(AccessLevel::FolderAccess, None);
-        let with = home
-            .reach(AccessLevel::FolderAccess, None)
-            .with_grants(held);
-        let off = home
-            .reach(AccessLevel::FolderAccess, None)
-            .with_grants(Grants::NONE);
-
-        assert!(!without.network().allows(bridge));
-        assert!(with.network().allows(bridge));
-        assert!(with.network().allows("github.com"));
-        assert!(!with.network().allows("example.com"));
-        assert_eq!(off.network(), without.network());
-    }
-
-    #[test]
-    fn a_sandboxed_reach_never_gains_the_bridge() {
-        let home = Fixture::new(&[]);
-        let held: Grants = [Grant::BrowserControl].into_iter().collect();
-
-        let without = home.reach(AccessLevel::Sandboxed, None);
-        let with = home.reach(AccessLevel::Sandboxed, None).with_grants(held);
-
-        assert!(!with.network().allows(BROWSER_CONTROL_HOSTS[0]));
-        assert_eq!(with.network(), without.network());
-    }
-
-    #[test]
-    fn a_level_with_open_network_keeps_it_when_a_grant_is_held() {
-        let home = Fixture::new(&[]);
-        let held: Grants = [Grant::BrowserControl].into_iter().collect();
-
-        let reach = home.reach(AccessLevel::HomeAccess, None).with_grants(held);
-
-        assert_eq!(reach.network(), &NetworkPolicy::Open);
-    }
-}
+mod tests;

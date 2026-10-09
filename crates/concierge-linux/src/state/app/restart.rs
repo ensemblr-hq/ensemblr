@@ -257,6 +257,7 @@ mod tests {
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
+            model: None,
             status,
             created: 0,
             last_activity: u64::from(n),

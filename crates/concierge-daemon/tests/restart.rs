@@ -58,7 +58,10 @@ async fn a_restart_waits_until_the_task_that_works_is_idle() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
 
     let waiting = client.restart_daemon(false).await.unwrap();
@@ -83,7 +86,7 @@ async fn once_a_restart_is_due_no_new_turn_starts_to_be_cut_off() {
     timeout(PATIENCE, harness.daemon().restart_due())
         .await
         .expect("a restart nothing holds up");
-    let refused = client.send_message(task.id, "too late").await;
+    let refused = client.send_message(task.id, "too late", Vec::new()).await;
 
     assert!(refused.is_err(), "a turn started after the restart was due");
     let listed = client.list_tasks(false).await.unwrap();
@@ -97,7 +100,10 @@ async fn a_client_that_connects_while_a_restart_waits_sees_it() {
     assert_eq!(client.daemon_restart_status().await.unwrap(), None);
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
     client.restart_daemon(false).await.unwrap();
 
@@ -115,7 +121,10 @@ async fn a_cancelled_restart_never_comes() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
     client.restart_daemon(false).await.unwrap();
 
@@ -140,7 +149,10 @@ async fn a_restart_now_doesnt_wait_and_the_task_resumes_afterwards() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, is_text).await;
     let session = harness
         .arguments()
@@ -157,7 +169,10 @@ async fn a_restart_now_doesnt_wait_and_the_task_resumes_afterwards() {
     harness.restart();
     let client = harness.client().await;
     let listed = client.list_tasks(false).await.unwrap();
-    client.send_message(task.id, "second").await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
 
     assert_eq!(waiting, 0);
     assert_eq!(listed[0].status, TaskStatus::Idle);

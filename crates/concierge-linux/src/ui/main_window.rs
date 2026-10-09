@@ -808,6 +808,7 @@ fn connection_footer(
                 Button::new("quit")
                     .xsmall()
                     .ghost()
+                    .text_color(cx.theme().muted_foreground)
                     .label("Quit")
                     .tooltip("Quit Concierge (Ctrl+Q)")
                     .on_click(|_, _, cx| cx.quit()),

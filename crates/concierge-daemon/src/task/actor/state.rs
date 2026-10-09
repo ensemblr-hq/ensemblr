@@ -217,6 +217,7 @@ impl Actor {
             access: self.task.access().level(),
             grants: record::grant_list(self.task.access().grants()),
             approval_mode: self.task.approval_mode(),
+            model: self.task.model().map(ToString::to_string),
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,
@@ -233,6 +234,7 @@ impl Actor {
                 .iter()
                 .map(|waiting| waiting.prompt.clone())
                 .collect(),
+            options: self.current_options(),
         }
     }
 }

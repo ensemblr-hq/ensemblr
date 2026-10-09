@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::future::{Future, ready};
 use std::mem;
+use std::path::PathBuf;
 use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -21,11 +22,16 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::files;
 use crate::folder;
+use crate::options;
 use crate::peer;
 use crate::registry::Registry;
 use crate::restart::PendingRestart;
-use crate::task::{Pending, TaskHandle};
+use crate::task::{self, Pending, TaskHandle, attachments};
+use order::Line;
+
+mod order;
 
 /// How many frames may wait for a slow client before the daemon gives up
 /// on it. A client that falls this far behind is disconnected; when it
@@ -122,9 +128,11 @@ impl Subscriber {
 /// Serves one client until it hangs up, falls too far behind, or the
 /// daemon stops.
 ///
-/// The read loop never waits on a Task or on the client: each request is
-/// queued with its Task in the order it arrived, and its answer is waited
-/// for and sent from a task of its own.
+/// The read loop never waits on a Task, on the client or on a copy: each
+/// request is queued with its Task in the order it arrived, and its answer
+/// is waited for and sent from a task of its own. A message's Attachments
+/// are copied from that task too, and the requests after it for the same
+/// Task wait for it there.
 pub(crate) async fn serve(
     stream: UnixStream,
     registry: Arc<Registry>,
@@ -162,6 +170,7 @@ pub(crate) async fn serve(
         outbox,
         subscriptions: Arc::default(),
         requests: JoinSet::new(),
+        line: Line::default(),
         peer,
     };
     // Kept across turns of the loop: a frame half read stays half read.
@@ -280,6 +289,9 @@ struct Client {
     /// can take itself out.
     subscriptions: Arc<Mutex<HashMap<RequestId, Watched>>>,
     requests: JoinSet<()>,
+    /// The requests for each Task still on their way to it off the read
+    /// loop.
+    line: Line,
     /// The client's process id, when the kernel says it.
     peer: Option<i32>,
 }
@@ -327,6 +339,7 @@ impl Client {
                 Ok(Box::pin(ready(Ok(Response::Done))))
             }
             command @ (Request::SendMessage { .. }
+            | Request::SetModel { .. }
             | Request::Interrupt { .. }
             | Request::AnswerPermission { .. }
             | Request::SetApprovalMode { .. }
@@ -335,13 +348,7 @@ impl Client {
             | Request::Archive { .. }
             | Request::Unarchive { .. }
             | Request::AttachFolder { .. }
-            | Request::DetachFolder { .. }) => {
-                let pending = act(&self.registry, command).await?;
-                Ok(Box::pin(async move {
-                    pending.reply().await?;
-                    Ok(Response::Done)
-                }))
-            }
+            | Request::DetachFolder { .. }) => self.act_in_order(command).await,
             // A Project's Tasks hear that its Folders changed before any later
             // request on this connection reaches them.
             change
@@ -351,6 +358,30 @@ impl Client {
             }
             query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
+    }
+
+    /// Queues a request for one Task, after the ones that came before it
+    /// for that Task. Copying a message's Attachments happens off the read
+    /// loop: until that message is queued, later requests for the same Task
+    /// wait their turn with it, and other Tasks' requests don't wait.
+    /// Stopping or archiving the Task waits for no copy: it stops the
+    /// messages still on their way, whose copies are removed.
+    async fn act_in_order(&mut self, request: Request) -> Result<Answer, Failure> {
+        let task = task_of(&request)?;
+        if matches!(request, Request::Interrupt { .. } | Request::Archive { .. }) {
+            self.line.stop(task);
+            return act(&self.registry, task, request).await;
+        }
+        let message = matches!(request, Request::SendMessage { .. });
+        let copies =
+            matches!(&request, Request::SendMessage { attachments, .. } if !attachments.is_empty());
+        let Some(place) = self.line.join(task, message, copies) else {
+            return act(&self.registry, task, request).await;
+        };
+        let registry = Arc::clone(&self.registry);
+        Ok(Box::pin(async move {
+            place.run(act(&registry, task, request)).await?.await
+        }))
     }
 
     async fn subscribe_task(&self, id: RequestId, task: TaskId) -> Result<Answer, Failure> {
@@ -365,7 +396,9 @@ impl Client {
         let subscriptions = Arc::clone(&self.subscriptions);
         Ok(Box::pin(async move {
             match pending.reply().await {
-                Ok(state) => Ok(Response::TaskSubscribed { state }),
+                Ok(state) => Ok(Response::TaskSubscribed {
+                    state: Box::new(state),
+                }),
                 Err(failure) => {
                     lock(&subscriptions).remove(&id);
                     Err(failure)
@@ -485,6 +518,9 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         },
         Request::Outputs { task } => Response::Outputs {
             outputs: registry.outputs(task).await?,
+        },
+        Request::FindFiles { task, query, limit } => Response::Files {
+            files: files::find(&registry, task, &query, limit).await?,
         },
         Request::Search { query, limit } => Response::SearchResults {
             hits: registry.search(query, limit).await?,
@@ -614,10 +650,11 @@ async fn answer_project(registry: &Registry, request: Request) -> Result<Respons
     Ok(Response::Project { project })
 }
 
-/// Queues a request that tells one Task to do something.
-async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failure> {
-    let task = match &request {
+/// The Task a request that tells one Task to do something is for.
+fn task_of(request: &Request) -> Result<TaskId, Failure> {
+    match request {
         Request::SendMessage { task, .. }
+        | Request::SetModel { task, .. }
         | Request::Interrupt { task }
         | Request::AnswerPermission { task, .. }
         | Request::SetApprovalMode { task, .. }
@@ -626,12 +663,23 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         | Request::Archive { task }
         | Request::Unarchive { task }
         | Request::AttachFolder { task, .. }
-        | Request::DetachFolder { task, .. } => *task,
-        other => return Err(misrouted(other)),
-    };
+        | Request::DetachFolder { task, .. } => Ok(*task),
+        other => Err(misrouted(other)),
+    }
+}
+
+/// Queues a request that tells `task` to do something, a message once its
+/// Attachments are copied. Returns the wait for the Task's answer.
+async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answer, Failure> {
     let handle = registry.task(task).await?;
-    Ok(match request {
-        Request::SendMessage { text, .. } => handle.send(text),
+    let pending = match request {
+        Request::SendMessage {
+            text, attachments, ..
+        } => {
+            let copies = attachments::copy_in(registry, task, &attachments).await?;
+            return Ok(sent(handle.send(text, copies.clone()), copies));
+        }
+        Request::SetModel { model, .. } => handle.set_model(options::chosen_model(model)?),
         Request::Interrupt { .. } => handle.interrupt(),
         Request::AnswerPermission {
             request, answer, ..
@@ -644,6 +692,23 @@ async fn act(registry: &Registry, request: Request) -> Result<Pending<()>, Failu
         Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),
         Request::DetachFolder { path, .. } => handle.detach_folder(folder::candidates(&path).await),
         other => return Err(misrouted(&other)),
+    };
+    Ok(Box::pin(async move {
+        pending.reply().await?;
+        Ok(Response::Done)
+    }))
+}
+
+/// The answer to a message. A Task whose actor ended before it took the
+/// message never will, so the copies of its Attachments are removed here;
+/// the actor removes them itself when it refuses the message.
+fn sent(pending: Pending<()>, copies: Vec<PathBuf>) -> Answer {
+    Box::pin(async move {
+        let Some(answer) = pending.answer().await else {
+            attachments::remove(&copies).await;
+            return Err(task::stopped());
+        };
+        answer.map(|()| Response::Done)
     })
 }
 
@@ -656,4 +721,23 @@ fn misrouted(request: &Request) -> Failure {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{Pending, sent};
+
+    #[tokio::test]
+    async fn a_message_the_task_never_took_leaves_no_copies() {
+        let directory = tempfile::tempdir().unwrap();
+        let copy = directory.path().join("receipt.pdf");
+        fs::write(&copy, "pdf").unwrap();
+
+        let answer = sent(Pending::ended(), vec![copy.clone()]).await;
+
+        assert!(answer.unwrap_err().message.contains("stopped"));
+        assert!(!copy.exists());
+    }
 }

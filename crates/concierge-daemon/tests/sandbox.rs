@@ -64,7 +64,10 @@ async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation
         .unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
     let first = harness.arguments();
     let session = first
@@ -83,7 +86,10 @@ async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation
         .set_access_level(task.id, AccessLevel::HomeAccess)
         .await
         .unwrap();
-    client.send_message(task.id, "and again").await.unwrap();
+    client
+        .send_message(task.id, "and again", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     let second = harness.arguments();
@@ -117,13 +123,21 @@ async fn the_scratch_gets_claude_codes_configuration_and_it_is_no_output() {
         .await
         .unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    // What a sandbox from before the Attachments were protected could leave.
+    let scratch = harness.scratch(task.id);
+    fs::create_dir_all(&scratch).unwrap();
+    std::os::unix::fs::symlink(harness.home(), scratch.join("attachments")).unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
-    let scratch = harness.scratch(task.id);
     assert!(scratch.join(".claude").is_dir());
     assert!(scratch.join(".mcp.json").is_file());
+    let attachments = fs::symlink_metadata(scratch.join("attachments")).unwrap();
+    assert!(attachments.is_dir(), "{attachments:?}");
     assert_eq!(client.outputs(task.id).await.unwrap().len(), 0);
 }
 
@@ -134,7 +148,10 @@ async fn full_access_runs_claude_without_the_sandbox() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(harness.sandbox_arguments(), None);
@@ -193,7 +210,10 @@ async fn a_level_change_while_claude_starts_stops_that_start_and_leaves_one_clau
         .unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     eventually(|| harness.started().len() == 1).await;
     let first = harness.started()[0];
     client
@@ -205,7 +225,10 @@ async fn a_level_change_while_claude_starts_stops_that_start_and_leaves_one_clau
     timeout(Duration::from_secs(2), eventually(|| ended(first)))
         .await
         .expect("the first claude to be stopped with its start");
-    client.send_message(task.id, "and again").await.unwrap();
+    client
+        .send_message(task.id, "and again", Vec::new())
+        .await
+        .unwrap();
     // The first message's turn ended as interrupted with the change.
     updates_until(&mut subscription, |update| {
         matches!(update, Update::TurnFinished { outcome } if *outcome != TurnOutcome::Interrupted)
@@ -237,7 +260,10 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_naming_the_ex
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
     for message in ["hello", "again"] {
-        client.send_message(task.id, message).await.unwrap();
+        client
+            .send_message(task.id, message, Vec::new())
+            .await
+            .unwrap();
         updates_until(&mut subscription, turn_finished).await;
     }
 
@@ -256,7 +282,10 @@ async fn at_full_access_a_failed_mcp_server_is_claude_codes_business() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
-    client.send_message(task.id, "hello").await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
     let history = client.history(task.id, None, 100).await.unwrap().entries;

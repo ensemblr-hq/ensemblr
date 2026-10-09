@@ -29,7 +29,7 @@ use crate::model::grants::{access_items, grant_items, grants_label};
 use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::access::{access_menu, grant_menu};
-use crate::ui::parts::{brand, file_name, muted, now_ms};
+use crate::ui::parts::{file_name, muted, now_ms};
 use crate::ui::task_view::HEADER_HEIGHT;
 
 /// How wide the form gets, so lines stay readable.
@@ -484,6 +484,7 @@ impl AutomationView {
                     Button::new("delete-automation")
                         .small()
                         .ghost()
+                        .text_color(cx.theme().danger)
                         .icon(IconName::Delete)
                         .label("Delete Automation")
                         .loading(pending == Some(Pending::Deleting))
@@ -550,8 +551,15 @@ impl Render for AutomationView {
                 cx,
             ))
             .child(self.trigger_section(&draft, cx))
-            .children(self.delete_row(cx))
-            .child(self.history(cx));
+            .child(self.history(cx))
+            // Deleting is set apart at the end, below everything it loses.
+            .children(self.delete_row(cx).map(|row| {
+                div()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(row)
+            }));
         v_flex().size_full().child(self.header(cx)).child(
             h_flex()
                 .id("automation-body")
@@ -631,11 +639,7 @@ fn chip(
                 IconName::FolderClosed
             })
             .xsmall()
-            .text_color(if removable {
-                brand()
-            } else {
-                cx.theme().muted_foreground
-            }),
+            .text_color(cx.theme().muted_foreground),
         )
         .child(file_name(folder))
         .children(remove.map(|model| {

@@ -76,7 +76,7 @@ impl Actor {
     /// A running or starting `claude` has the old Folders.
     fn mark_stale(&mut self) {
         if !matches!(self.session, Slot::Stopped) {
-            self.stale = true;
+            self.stale.folders = true;
         }
     }
 }

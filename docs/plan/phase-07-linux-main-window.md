@@ -55,6 +55,25 @@ daemon can't do yet stays visible but disabled:
 The daemon gained two requests for this phase: `Search` over the store, and
 `CheckClaude`, which says whether `claude` is installed and logged in.
 
+## The Composer
+
+The first Composer was a bare text box. It grew, after the phase closed, into
+what a Task needs to be driven without the terminal:
+
+- A Model picker per Task. A new Task starts on Claude Code's default; the
+  list of Models, and of slash commands, comes from `claude`'s own handshake
+  (ADR 0026).
+- Attachments, chosen through the file chooser portal or dropped on the
+  Composer. The daemon copies each into the Task's Scratch, outside its
+  Outputs (ADR 0026).
+- "/" completes the slash commands `claude` offers; Claude Code runs them.
+- "@" Mentions a file the Task can reach at its Access level: its Folders,
+  its Project's directory, its Scratch and its Outputs, and the home
+  directory at Home access and Full access, searched by the daemon within
+  `Reach` (ADR 0026).
+- Dictation with whisper.cpp in the Linux UI, on the device, with the speech
+  model downloaded on first use (ADR 0027).
+
 ## Done when
 
 - On KDE Plasma and Hyprland a user can start a Chat and a Cowork task,

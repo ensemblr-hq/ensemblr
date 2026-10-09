@@ -88,7 +88,34 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
             notices,
         });
     }
-    let reachable = concierge_sandbox::Places {
+    let reachable = reachable(shared, task, &settings, scratch, project_directory);
+    let prepared = sandbox::enter(
+        shared,
+        level,
+        task.access().grants(),
+        reachable,
+        &mut settings,
+    )
+    .await?;
+    Ok(Launch {
+        settings,
+        sandbox: Some(prepared),
+        computer_use: None,
+        notices: Vec::new(),
+    })
+}
+
+/// What `task` reaches below Full access, as its sandbox shows it, for
+/// the `claude` that `settings` describe: the one description both its
+/// sandbox and the files "@" lists come from (ADR 0026).
+fn reachable(
+    shared: &Shared,
+    task: &Task,
+    settings: &SpawnSettings,
+    scratch: PathBuf,
+    project_directory: Option<PathBuf>,
+) -> concierge_sandbox::Places {
+    concierge_sandbox::Places {
         home: shared.layout.home().to_owned(),
         project: project_directory,
         folders: settings
@@ -105,21 +132,32 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
         working_directory: settings.working_directory.clone(),
         session: Some(task.claude_session().to_string()),
         scratch,
+    }
+}
+
+/// What `task`, in `project` if it is in one, reaches, as [`launch`]
+/// would give its sandbox, without making anything on disk. The error is
+/// a message for the user.
+pub(crate) fn reachable_places(
+    shared: &Shared,
+    task: &Task,
+    project: Option<&Project>,
+) -> Result<concierge_sandbox::Places, String> {
+    let scratch = shared.layout.scratch(task.id());
+    let project_directory = project.map(|project| shared.layout.project_directory(project));
+    let places = Places {
+        home: shared.layout.home(),
+        scratch: &scratch,
+        project: project_directory.as_deref(),
     };
-    let prepared = sandbox::enter(
+    let settings = settings(task, project, &places)?;
+    Ok(reachable(
         shared,
-        level,
-        task.access().grants(),
-        reachable,
-        &mut settings,
-    )
-    .await?;
-    Ok(Launch {
-        settings,
-        sandbox: Some(prepared),
-        computer_use: None,
-        notices: Vec::new(),
-    })
+        task,
+        &settings,
+        scratch,
+        project_directory,
+    ))
 }
 
 /// Makes `project`'s directory and its Instructions file if they aren't
@@ -188,12 +226,15 @@ fn settings(
         // don't settle, whatever mode their settings pick.
         permission_mode: Some(PermissionMode::Default),
         chrome: task.access().grants().contains(Grant::BrowserControl),
+        // Checked when it was picked, and passed as `--model=<model>`, so
+        // it stays a value whatever it holds.
+        model: task.model().map(ToString::to_string),
         ..SpawnSettings::new(working_directory)
     })
 }
 
 /// Whether `task` is a plain new Chat: no Project, no Folders, no Grants,
-/// at Full access. Its `claude` starts the same way for every such Chat
+/// no model of its own, at Full access. Its `claude` starts the same way for every such Chat
 /// but for the Task's own Scratch, which is what a warm spare relies on
 /// (ADR 0023).
 pub(crate) fn is_plain_chat(task: &Task) -> bool {
@@ -201,6 +242,7 @@ pub(crate) fn is_plain_chat(task: &Task) -> bool {
         && task.own_folders().is_empty()
         && task.access().level() == AccessLevel::FullAccess
         && task.access().grants().is_empty()
+        && task.model().is_none()
 }
 
 /// What a plain Chat's `claude` starts with when its Scratch is `scratch`,

@@ -1,0 +1,295 @@
+//! What a `claude` offers the user: the models it can switch to and the
+//! slash commands it runs.
+//!
+//! Claude Code lists both in its answer to the `initialize` handshake, with
+//! a description for each. The turn's [`Init`] names the slash commands
+//! again, built-ins like `compact` and `context` among them, which the
+//! handshake leaves out; a `commands_changed` system message replaces the
+//! handshake's list when plugins or skills change. Shapes checked against
+//! Claude Code 2.1.292 (`tests/fixtures/session.jsonl`). Nothing here fails
+//! on a missing or unknown field: an entry without a name is skipped, a
+//! text field that is `null` reads as empty, and fields this crate doesn't
+//! read land in `extra`.
+
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
+
+use crate::event::{Event, Init};
+
+/// The models and slash commands a session offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionOptions {
+    /// The models the user can switch to, in Claude Code's order. The first
+    /// is usually `default`, Claude Code's own pick.
+    pub models: Vec<ModelOption>,
+    /// The slash commands and skills the user can run, each once. Those
+    /// only the turn's [`Init`] names come last, without a description.
+    pub commands: Vec<SlashCommand>,
+}
+
+/// A model the user can pick.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ModelOption {
+    /// What to pass to `--model` or `set_model`: an alias such as `opus`,
+    /// or `default`.
+    pub value: String,
+    /// The name to show.
+    #[serde(default, rename = "displayName", deserialize_with = "text")]
+    pub display_name: String,
+    /// A line about what it's for.
+    #[serde(default, deserialize_with = "text")]
+    pub description: String,
+    /// Everything else Claude Code says about it, such as the model the
+    /// alias resolves to and the effort levels it supports.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// A slash command or skill the user can run.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SlashCommand {
+    /// Its name, without the slash.
+    pub name: String,
+    /// What it does. Empty when Claude Code didn't say.
+    #[serde(default, deserialize_with = "text")]
+    pub description: String,
+    /// What to type after it, such as `<file>`. Empty when it takes nothing
+    /// or Claude Code didn't say.
+    #[serde(default, rename = "argumentHint", deserialize_with = "text")]
+    pub argument_hint: String,
+}
+
+/// Follows what a session offers as Claude Code reports it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Tracker {
+    models: Vec<ModelOption>,
+    /// The handshake's commands, or the latest `commands_changed` list.
+    listed: Vec<SlashCommand>,
+    /// The names the latest [`Init`] gave.
+    named: Vec<String>,
+    current: SessionOptions,
+}
+
+impl Tracker {
+    /// Starts from the answer to the `initialize` handshake.
+    pub(crate) fn from_handshake(answer: &Value) -> Self {
+        let tracker = Self {
+            models: entries(answer.get("models")),
+            listed: entries(answer.get("commands")),
+            ..Self::default()
+        };
+        tracker.settled()
+    }
+
+    /// What the session offers now.
+    pub(crate) const fn options(&self) -> &SessionOptions {
+        &self.current
+    }
+
+    /// Takes in what `event` says about the commands, if anything.
+    pub(crate) fn observe(&mut self, event: &Event) {
+        match event {
+            Event::Init(Init { slash_commands, .. }) if *slash_commands != self.named => {
+                self.named.clone_from(slash_commands);
+            }
+            // One without a list says nothing this crate can read; the
+            // commands stay as they were.
+            Event::System(system)
+                if system.subtype == "commands_changed"
+                    && system.extra.get("commands").is_some_and(Value::is_array) =>
+            {
+                self.listed = entries(system.extra.get("commands"));
+            }
+            _ => return,
+        }
+        *self = std::mem::take(self).settled();
+    }
+
+    fn settled(self) -> Self {
+        let mut commands: Vec<SlashCommand> = Vec::with_capacity(self.listed.len());
+        for command in &self.listed {
+            if !commands.iter().any(|known| known.name == command.name) {
+                commands.push(command.clone());
+            }
+        }
+        for name in &self.named {
+            if !name.is_empty() && !commands.iter().any(|known| known.name == *name) {
+                commands.push(SlashCommand {
+                    name: name.clone(),
+                    description: String::new(),
+                    argument_hint: String::new(),
+                });
+            }
+        }
+        let current = SessionOptions {
+            models: self.models.clone(),
+            commands,
+        };
+        Self { current, ..self }
+    }
+}
+
+/// A text field that may be `null`, which reads as empty.
+fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
+/// The entries of a JSON array that read as `T`; anything else, and every
+/// entry that doesn't read, is left out.
+fn entries<T: for<'de> Deserialize<'de>>(list: Option<&Value>) -> Vec<T> {
+    list.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| T::deserialize(entry).ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{SlashCommand, Tracker};
+    use crate::event::{self, Event, Incoming};
+
+    const RECORDED: &str = include_str!("../tests/fixtures/session.jsonl");
+
+    /// The recorded answer to the `initialize` handshake.
+    fn handshake() -> Value {
+        RECORDED
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|line| line["type"] == "control_response")
+            .map(|line| line["response"]["response"].clone())
+            .unwrap()
+    }
+
+    fn recorded_events(subtype: &str) -> Vec<Event> {
+        RECORDED
+            .lines()
+            .filter(|line| line.contains(&format!("\"subtype\":\"{subtype}\"")))
+            .filter_map(|line| match event::parse_line(line).unwrap() {
+                Incoming::Event(event) => Some(*event),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn names(tracker: &Tracker) -> Vec<&str> {
+        tracker
+            .options()
+            .commands
+            .iter()
+            .map(|command| command.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_handshake_lists_models_with_their_names_and_descriptions() {
+        let tracker = Tracker::from_handshake(&handshake());
+        let models = &tracker.options().models;
+
+        let values: Vec<&str> = models.iter().map(|model| model.value.as_str()).collect();
+        assert_eq!(values, ["default", "opus", "fable"]);
+        assert_eq!(models[1].display_name, "Opus 5.5");
+        assert_eq!(models[1].description, "For complex work and everyday tasks");
+        assert_eq!(models[1].extra["resolvedModel"], "claude-opus-5-5");
+    }
+
+    #[test]
+    fn the_handshake_lists_commands_with_their_descriptions() {
+        let tracker = Tracker::from_handshake(&handshake());
+
+        assert_eq!(
+            tracker.options().commands,
+            [SlashCommand {
+                name: "example-skill".to_owned(),
+                description: "An example skill".to_owned(),
+                argument_hint: String::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn built_ins_only_the_init_names_are_added_without_a_description() {
+        let mut tracker = Tracker::from_handshake(&handshake());
+        let init = recorded_events("init").remove(0);
+
+        tracker.observe(&init);
+
+        assert_eq!(names(&tracker), ["example-skill", "compact", "context"]);
+        let compact = &tracker.options().commands[1];
+        assert_eq!(compact.description, "");
+        assert_eq!(
+            tracker.options().commands[0].description,
+            "An example skill"
+        );
+    }
+
+    #[test]
+    fn commands_changed_replaces_the_list_and_keeps_each_name_once() {
+        let mut tracker = Tracker::from_handshake(&json!({
+            "commands": [{"name": "gone", "description": "removed later"}],
+        }));
+        let init = recorded_events("init").remove(0);
+        tracker.observe(&init);
+
+        for changed in recorded_events("commands_changed") {
+            tracker.observe(&changed);
+        }
+
+        assert_eq!(names(&tracker), ["example-skill", "compact", "context"]);
+    }
+
+    #[test]
+    fn a_handshake_missing_or_malformed_fields_offers_what_it_can() {
+        let empty = Tracker::from_handshake(&json!({}));
+        let odd = Tracker::from_handshake(&json!({
+            "models": [{"displayName": "no value"}, {"value": "haiku", "new": 1}, 7],
+            "commands": "not a list",
+        }));
+
+        assert_eq!(empty.options(), &super::SessionOptions::default());
+        assert_eq!(odd.options().models.len(), 1);
+        assert_eq!(odd.options().models[0].value, "haiku");
+        assert_eq!(odd.options().models[0].display_name, "");
+        assert_eq!(odd.options().commands, []);
+    }
+
+    #[test]
+    fn a_null_text_field_reads_as_empty_and_keeps_the_entry() {
+        let tracker = Tracker::from_handshake(&json!({
+            "models": [{"value": "opus", "displayName": null, "description": null}],
+            "commands": [{"name": "review", "description": null, "argumentHint": null}],
+        }));
+
+        let model = &tracker.options().models[0];
+        assert_eq!(
+            (model.value.as_str(), model.display_name.as_str()),
+            ("opus", "")
+        );
+        assert_eq!(model.description, "");
+        assert_eq!(
+            tracker.options().commands,
+            [SlashCommand {
+                name: "review".to_owned(),
+                description: String::new(),
+                argument_hint: String::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn commands_changed_without_a_list_keeps_the_commands() {
+        let mut tracker = Tracker::from_handshake(&handshake());
+        let without_list =
+            event::parse_line(r#"{"type":"system","subtype":"commands_changed","session_id":"s"}"#)
+                .unwrap();
+        let Incoming::Event(without_list) = without_list else {
+            panic!("not an event: {without_list:?}");
+        };
+
+        tracker.observe(&without_list);
+
+        assert_eq!(names(&tracker), ["example-skill"]);
+    }
+}
