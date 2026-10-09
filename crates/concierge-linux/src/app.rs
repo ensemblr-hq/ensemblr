@@ -17,9 +17,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, KeyBinding, QuitMode,
-    TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions,
-    actions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, KeyBinding, QuitMode,
+    TitlebarOptions, WeakEntity, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowOptions, actions, px, size,
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -35,12 +35,13 @@ use crate::hotkey::{self, HotkeyEvent};
 use crate::install;
 use crate::latency;
 use crate::launch::Launch;
+use crate::layout::LayoutFile;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::tray::{self, TrayEvent};
 use crate::ui::computer_use;
-use crate::ui::main_window::MainWindow;
+use crate::ui::main_window::{self, MainWindow, ToggleOutputs, ToggleSidebar};
 use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
 use crate::ui::{assets, theme};
@@ -64,6 +65,8 @@ const QUIT_KEY: &str = "ctrl-q";
 struct Concierge {
     app: Entity<AppState>,
     main_window: Option<AnyWindowHandle>,
+    /// The Main window's view, which its shortcuts act on.
+    main_view: Option<WeakEntity<MainWindow>>,
     quick_panel: Option<AnyWindowHandle>,
 }
 
@@ -149,10 +152,20 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     theme::init(cx);
     Theme::sync_system_appearance(None, cx);
     cx.bind_keys([KeyBinding::new(QUIT_KEY, Quit, None)]);
+    cx.bind_keys(main_window::key_bindings());
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &ToggleSidebar, cx| in_main_window(cx, MainWindow::toggle_sidebar));
+    cx.on_action(|_: &ToggleOutputs, cx| in_main_window(cx, MainWindow::toggle_outputs));
     let app = cx.new(|_| AppState::new(io.clone()));
     let single_instance = commands.is_some();
     app.update(cx, |app, cx| {
+        if let Some(file) = LayoutFile::from_env() {
+            app.restore_layout(file, cx);
+        } else {
+            tracing::warn!(
+                "neither XDG_STATE_HOME nor HOME is set; the Main window's layout won't be kept"
+            );
+        }
         app.set_single_instance(single_instance, cx);
         if let Some(problem) = startup.install_problem {
             app.report(problem, cx);
@@ -165,6 +178,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     cx.set_global(Concierge {
         app,
         main_window: None,
+        main_view: None,
         quick_panel: None,
     });
 
@@ -374,8 +388,25 @@ fn show_main_window(cx: &mut App) {
     match gpui::open_window(options, cx, |window, cx| {
         cx.new(|cx| MainWindow::new(app, window, cx))
     }) {
-        Ok((window, _)) => cx.global_mut::<Concierge>().main_window = Some(window),
+        Ok((window, view)) => {
+            let concierge = cx.global_mut::<Concierge>();
+            concierge.main_window = Some(window);
+            concierge.main_view = Some(view.downgrade());
+        }
         Err(error) => tracing::error!(%error, "couldn't open the Main window"),
+    }
+}
+
+/// Runs `act` on the Main window while it is the window the user is in, so
+/// its shortcuts do nothing over the Quick panel.
+fn in_main_window(cx: &mut App, act: impl FnOnce(&mut MainWindow, &mut Context<'_, MainWindow>)) {
+    let concierge = cx.global::<Concierge>();
+    let (Some(window), Some(view)) = (concierge.main_window, concierge.main_view.clone()) else {
+        return;
+    };
+    if cx.active_window() == Some(window) {
+        // The view is gone only when its window closed.
+        let _gone = view.update(cx, act);
     }
 }
 

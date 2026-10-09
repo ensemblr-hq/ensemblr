@@ -50,6 +50,8 @@ enum Scene {
     Welcome,
     /// A Task mid-turn, waiting for the user to allow a write.
     Task,
+    /// The same Task with the sidebar and its Outputs panel hidden.
+    TaskCollapsed,
     /// The daemon isn't running.
     NoDaemon,
     /// A schedule Automation open in the editor, with its Run history.
@@ -64,7 +66,7 @@ impl Scene {
     const fn height(self) -> f32 {
         match self {
             Self::AutomationSchedule | Self::AutomationWebhook => 1240.,
-            Self::Welcome | Self::Task | Self::NoDaemon => 820.,
+            Self::Welcome | Self::Task | Self::TaskCollapsed | Self::NoDaemon => 820.,
         }
     }
 }
@@ -389,12 +391,21 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 }),
                 cx,
             ),
-            Scene::Welcome | Scene::Task | Scene::AutomationSchedule | Scene::AutomationWebhook => {
+            Scene::Welcome
+            | Scene::Task
+            | Scene::TaskCollapsed
+            | Scene::AutomationSchedule
+            | Scene::AutomationWebhook => {
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
                 app.projects_loaded(projects(), cx);
                 app.automations_loaded(automations(), cx);
                 match scene {
                     Scene::Task => app.select(Some(task_id(1)), cx),
+                    Scene::TaskCollapsed => {
+                        app.select(Some(task_id(1)), cx);
+                        app.toggle_sidebar(cx);
+                        app.toggle_outputs(task_id(1), cx);
+                    }
                     Scene::AutomationSchedule | Scene::AutomationWebhook => {
                         let open = if matches!(scene, Scene::AutomationSchedule) {
                             1
@@ -419,7 +430,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         .unwrap();
     let main = main.unwrap();
     cx.update(|cx| Theme::change(mode, None, cx));
-    if matches!(scene, Scene::Task) {
+    if matches!(scene, Scene::Task | Scene::TaskCollapsed) {
         cx.update(|cx| {
             let model = main
                 .read(cx)
@@ -578,6 +589,7 @@ fn render_the_main_window() {
     for (scene, name) in [
         (Scene::Welcome, "welcome"),
         (Scene::Task, "task"),
+        (Scene::TaskCollapsed, "task-collapsed"),
         (Scene::NoDaemon, "no-daemon"),
         (Scene::AutomationSchedule, "automation-schedule"),
         (Scene::AutomationWebhook, "automation-webhook"),

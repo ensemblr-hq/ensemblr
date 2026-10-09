@@ -9,6 +9,7 @@ use gpui::{AppContext as _, Entity, Task, TestAppContext};
 use tokio::runtime::Runtime;
 
 use super::{AppState, ListFeed, NOT_CONNECTED};
+use crate::layout::{Layout, LayoutFile};
 use crate::model::status::{Connection, Hotkey, Remedy};
 use crate::runtime::{self, Io};
 
@@ -367,4 +368,45 @@ fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext
     app.read_with(cx, |app, _| {
         assert_eq!(app.error(), Some("Concierge is already starting a Task."));
     });
+}
+
+#[gpui::test]
+fn the_layout_the_user_leaves_is_the_one_the_next_run_opens_with(cx: &mut TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("concierge/main-window.json");
+    let first = task(1, 0).id;
+    let second = task(2, 0).id;
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.restore_layout(LayoutFile::at(path.clone()), cx);
+        app.toggle_sidebar(cx);
+        app.toggle_outputs(first, cx);
+    });
+    cx.run_until_parked();
+
+    let (next_run, _next_runtime) = self::app(cx);
+    next_run.update(cx, |app, cx| app.restore_layout(LayoutFile::at(path), cx));
+    next_run.read_with(cx, |app, _| {
+        assert!(app.layout().sidebar_hidden());
+        assert!(app.layout().outputs_hidden(first));
+        assert!(!app.layout().outputs_hidden(second));
+    });
+}
+
+#[gpui::test]
+fn a_damaged_layout_file_opens_with_everything_shown(cx: &mut TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("main-window.json");
+    std::fs::write(&path, "not json").unwrap();
+    let (app, _runtime) = app(cx);
+
+    app.update(cx, |app, cx| {
+        app.restore_layout(LayoutFile::at(path.clone()), cx);
+    });
+    app.read_with(cx, |app, _| assert_eq!(*app.layout(), Layout::default()));
+
+    // The next change writes over the damage.
+    app.update(cx, AppState::toggle_sidebar);
+    cx.run_until_parked();
+    assert!(LayoutFile::at(path).load().unwrap().sidebar_hidden());
 }

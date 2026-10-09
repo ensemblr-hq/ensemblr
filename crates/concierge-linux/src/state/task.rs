@@ -451,6 +451,17 @@ impl TaskModel {
         cx.notify();
     }
 
+    /// Shows the Task's Outputs panel if it is hidden, and hides it if it
+    /// is shown. Nothing happens while the Task has no Outputs, so a panel
+    /// isn't hidden before the user has seen it.
+    pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
+        if self.timeline.outputs().is_empty() {
+            return;
+        }
+        let task = self.id;
+        self.app.update(cx, |app, cx| app.toggle_outputs(task, cx));
+    }
+
     pub(crate) const fn id(&self) -> TaskId {
         self.id
     }
