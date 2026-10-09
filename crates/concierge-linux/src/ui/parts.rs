@@ -5,30 +5,68 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    App, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, div,
-    hsla,
+    App, Bounds, FontWeight, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels,
+    SharedString, Styled as _, canvas, div, hsla, point, px,
 };
-use gpui_component::{ActiveTheme as _, IconName, h_flex};
+use gpui_component::{ActiveTheme as _, IconName};
 
+use crate::mark;
 use crate::model::automations::TriggerKind;
 
-/// Concierge's accent: the warm orange of the tray icon.
+/// Concierge's accent: the warm orange of the mark's amber disc.
 pub(crate) fn brand() -> Hsla {
     hsla(28. / 360., 0.79, 0.57, 1.)
 }
 
-/// The tray icon's ring and dot, drawn at `size`.
+/// The light where the mark's discs overlap.
+fn brand_glow() -> Hsla {
+    hsla(36. / 360., 1., 0.74, 1.)
+}
+
+/// The mark, drawn at `size`: a neutral disc and an amber one, lit where
+/// they overlap, as in the app icon.
 pub(crate) fn brand_mark(size: Pixels) -> impl IntoElement {
-    let ring = size * 0.11;
-    h_flex()
-        .size(size)
-        .flex_none()
-        .justify_center()
-        .items_center()
-        .rounded_full()
-        .border(ring)
-        .border_color(brand())
-        .child(div().size(size * 0.42).rounded_full().bg(brand()))
+    canvas(
+        |_, _, _| {},
+        |bounds, (), window, cx| {
+            let neutral = cx.theme().foreground.opacity(0.7);
+            for (outline, color) in [
+                (mark::FIRST_ALONE, neutral),
+                (mark::SECOND_ALONE, brand()),
+                (mark::LENS, brand_glow()),
+            ] {
+                match mark_path(outline, bounds) {
+                    Ok(path) => window.paint_path(path, color),
+                    Err(error) => tracing::warn!(%error, "couldn't draw the mark"),
+                }
+            }
+        },
+    )
+    .size(size)
+    .flex_none()
+}
+
+/// One region of the mark, scaled into `bounds`.
+fn mark_path(
+    outline: mark::Outline,
+    bounds: Bounds<Pixels>,
+) -> Result<gpui::Path<Pixels>, impl std::fmt::Display> {
+    let side = bounds.size.width.min(bounds.size.height);
+    let at = |(x, y): mark::Point| bounds.origin + point(side * x, side * y);
+    let radius = side * mark::RADIUS;
+    let mut path = PathBuilder::fill();
+    path.move_to(at(outline.from));
+    for arc in outline.arcs {
+        path.arc_to(
+            point(radius, radius),
+            px(0.),
+            arc.large,
+            arc.clockwise,
+            at(arc.to),
+        );
+    }
+    path.close();
+    path.build()
 }
 
 /// A small upper-case label over a group of rows.
