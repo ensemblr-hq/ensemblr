@@ -238,8 +238,14 @@ pub(super) fn failure(cx: &App) -> AnyElement {
         .rounded_lg()
         .bg(cx.theme().danger.opacity(0.08))
         .text_sm()
-        .text_color(cx.theme().danger)
-        .child(Icon::new(IconName::CircleAlert).size(px(14.)))
+        // Red text on its own tint reads too faintly in light mode; the
+        // icon carries the colour.
+        .text_color(cx.theme().foreground)
+        .child(
+            Icon::new(IconName::CircleAlert)
+                .size(px(14.))
+                .text_color(cx.theme().danger),
+        )
         .child("Couldn't send your answers. Try again.")
         .into_any_element()
 }

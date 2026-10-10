@@ -60,6 +60,10 @@ pub(super) fn footer(
             .text_color(cx.theme().danger)
             .child("Press Esc again to decline")
             .into_any_element()
+    } else if !look.keys.engaged() {
+        // The keys go elsewhere, so the card's hints would mislead: Enter
+        // sends the composer's message, not the answer.
+        div().into_any_element()
     } else {
         let hints = fitting(hints(form), f32::from(look.width) - reserved);
         h_flex()

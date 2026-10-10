@@ -5,15 +5,22 @@
 //!
 //! The card measures itself: its width decides whether a preview goes
 //! beside the options or under them and how many key hints fit.
+//!
+//! In the Main window the card is never taller than the window allows: its
+//! header and footer stay put while the Question, its choices, the preview
+//! and the note scroll between them, and `reveal` keeps the choice the
+//! keyboard is on in view.
 
 use std::time::Duration;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Size, Styled as _,
-    Subscription, Task, Window, canvas, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Size,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, InputState};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::v_flex;
 
 use crate::model::question::{QuestionForm, Step};
@@ -25,6 +32,7 @@ mod footer;
 mod frame;
 mod keys;
 mod preview;
+mod reveal;
 #[cfg(test)]
 mod tests;
 
@@ -44,6 +52,11 @@ const SIDE_BY_SIDE_WIDTH: f32 = 720.;
 /// leaves out. In the Quick panel it has none.
 const CARD_BORDER: f32 = 1.;
 
+/// How much of the window's height the card leaves to the rest of the
+/// Task view in the Main window, and the least it keeps for itself.
+const WINDOW_ROOM: f32 = 200.;
+const LEAST_HEIGHT: f32 = 240.;
+
 /// How long a first Esc waits for the second that declines.
 const DECLINE_ARMED: Duration = Duration::from_secs(2);
 
@@ -56,15 +69,38 @@ pub(crate) type MayClaim = Box<dyn Fn(&Window, &App) -> bool>;
 struct Look {
     /// The preview goes beside the options.
     side_by_side: bool,
-    /// The card itself has the keyboard, or "Other"'s field has it, so the
-    /// choice the keyboard is on shows it. The note's field leaves the
-    /// choices unlit.
-    lit: bool,
+    /// Where the keyboard is.
+    keys: Keys,
     /// A first Esc asked whether to decline.
     armed: bool,
     /// The card's width, for the key hints that fit.
     width: Pixels,
     placement: Placement,
+}
+
+/// Where the keyboard is, as the card shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keys {
+    /// Outside the card, in the composer or another window: the card's keys
+    /// don't work, so it shows none of them.
+    Elsewhere,
+    /// In the note's field: the card's keys work, the choices stay unlit.
+    Note,
+    /// On the card itself or in "Other"'s field: the choice the keyboard is
+    /// on shows it.
+    Choices,
+}
+
+impl Keys {
+    /// The choice the keyboard is on shows it.
+    fn lit(self) -> bool {
+        self == Self::Choices
+    }
+
+    /// The card's keys work.
+    fn engaged(self) -> bool {
+        self != Self::Elsewhere
+    }
 }
 
 /// The card for the oldest Questions a Task waits on.
@@ -93,6 +129,10 @@ pub(crate) struct QuestionCard {
     armed: Option<Task<()>>,
     /// The card's size when last drawn.
     size: Size<Pixels>,
+    /// Scrolls the Question, its choices, the preview and the note.
+    scroll: ScrollHandle,
+    /// The step and choice last brought into view.
+    revealed: Option<(Step, usize)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -137,6 +177,8 @@ impl QuestionCard {
             placement,
             armed: None,
             size: Size::default(),
+            scroll: ScrollHandle::new(),
+            revealed: None,
             _subscriptions: subscriptions,
         };
         card.follow(window, cx);
@@ -259,7 +301,13 @@ impl QuestionCard {
     fn look(&self, window: &Window, cx: &App) -> Look {
         Look {
             side_by_side: self.size.width >= px(SIDE_BY_SIDE_WIDTH),
-            lit: self.focus.is_focused(window) || self.in_other(window, cx),
+            keys: if self.focus.is_focused(window) || self.in_other(window, cx) {
+                Keys::Choices
+            } else if self.typing(window, cx) {
+                Keys::Note
+            } else {
+                Keys::Elsewhere
+            },
             armed: self.armed.is_some(),
             width: self.size.width,
             placement: self.placement,
@@ -293,12 +341,36 @@ impl Render for QuestionCard {
         .top_0()
         .left_0()
         .size_full();
-        let frame = match self.placement {
-            Placement::MainWindow => attention_card(cx),
+        let (frame, most) = match self.placement {
+            Placement::MainWindow => {
+                let most = window.viewport_size().height - px(WINDOW_ROOM);
+                (attention_card(cx), Some(most.max(px(LEAST_HEIGHT))))
+            }
             // The panel is the card's surface already: a frame of its own
-            // would nest one box in another.
-            Placement::QuickPanel => v_flex().gap_3().pt_1(),
+            // would nest one box in another. The panel scrolls the card
+            // with Claude's answer.
+            Placement::QuickPanel => (v_flex().gap_3().pt_1(), None),
         };
+        // Only a Question keeps the tallest one's height, so stepping
+        // between them doesn't jump; the review takes its own.
+        let least = match form.step() {
+            Step::Question(_) => choices::body_height(&form, look.side_by_side),
+            Step::Review => px(0.),
+        };
+        let middle = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(
+                div()
+                    .id("question-scroll")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().min_h(least).child(body)),
+            )
+            .child(Scrollbar::vertical(&self.scroll));
         frame
             .id("question-card")
             .key_context("QuestionCard")
@@ -310,15 +382,17 @@ impl Render for QuestionCard {
             .capture_action(cx.listener(Self::on_field_escape))
             .relative()
             .w_full()
+            .min_h_0()
+            .when_some(most, gpui::Styled::max_h)
             .child(measure)
-            .child(frame::header(&form, cx))
+            .child(div().flex_none().child(frame::header(&form, cx)))
+            .child(middle)
+            .children(failed.then(|| div().flex_none().child(frame::failure(cx))))
             .child(
                 div()
-                    .min_h(choices::body_height(&form, look.side_by_side))
-                    .child(body),
+                    .flex_none()
+                    .child(footer::footer(&form, look, sending, cx)),
             )
-            .children(failed.then(|| frame::failure(cx)))
-            .child(footer::footer(&form, look, sending, cx))
             .into_any_element()
     }
 }

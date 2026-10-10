@@ -194,3 +194,34 @@ fn esc_leaves_the_field_then_asks_and_a_second_esc_declines(cx: &mut TestAppCont
     assert!(failed(cx));
     model.read_with(cx, |model, _| assert!(model.question_form().is_some()));
 }
+
+#[gpui::test]
+fn the_choice_the_keyboard_moves_to_scrolls_into_view(cx: &mut TestAppContext) {
+    let (_model, card, cx, _runtime) = card(
+        vec![question(
+            "Format",
+            false,
+            &["Summary", "Full report", "Spreadsheet", "Plain text"],
+        )],
+        cx,
+    );
+    // Short enough that the card keeps only its least height, and its
+    // choices scroll.
+    cx.simulate_resize(gpui::size(gpui::px(800.), gpui::px(300.)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+    };
+    draw(cx);
+    let offset = |cx: &mut VisualTestContext| card.read_with(cx, |card, _| card.scroll.offset().y);
+    assert_eq!(offset(cx), gpui::px(0.));
+
+    cx.simulate_keystrokes("down down down");
+    for _ in 0..3 {
+        draw(cx);
+    }
+
+    assert!(offset(cx) < gpui::px(0.), "still at {:?}", offset(cx));
+}

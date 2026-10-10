@@ -18,9 +18,10 @@ use gpui::{
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::preview::{self, PREVIEW_HEIGHT};
+use super::preview::{self, PREVIEW_HEIGHT, STACKED_PREVIEW_HEIGHT};
+use super::reveal;
 use super::{Look, QuestionCard};
-use crate::model::question::{Draft, QuestionForm};
+use crate::model::question::{Draft, QuestionForm, Step};
 use crate::ui::parts::{brand, brand_text};
 
 /// How wide the preview is beside the choices.
@@ -54,8 +55,15 @@ pub(super) fn question(
     let Some((_, question, draft)) = form.current() else {
         return div().into_any_element();
     };
-    let list = choices(card, question, draft, form.focus(), look.lit, cx);
-    let preview = preview::preview(question, form.focus(), cx);
+    let list = choices(
+        card,
+        question,
+        draft,
+        (form.step(), form.focus()),
+        look.keys.lit(),
+        cx,
+    );
+    let preview = preview::preview(question, form.focus(), look.side_by_side, cx);
     let body = match preview {
         Some(preview) if look.side_by_side => h_flex()
             .items_start()
@@ -139,7 +147,7 @@ fn question_height(question: &Question, side_by_side: bool) -> f32 {
     let choices = match (previewed, side_by_side) {
         (false, _) => list,
         (true, true) => list.max(PREVIEW_HEIGHT),
-        (true, false) => list + GAP + PREVIEW_HEIGHT,
+        (true, false) => list + GAP + STACKED_PREVIEW_HEIGHT,
     };
     let hint = if question.multi_select { HINT_LINE } else { 0. };
     QUESTION_LINE + hint + GAP + choices
@@ -166,15 +174,20 @@ fn choices(
     card: &QuestionCard,
     question: &Question,
     draft: &Draft,
-    focus: usize,
+    (step, focus): (Step, usize),
     lit: bool,
     cx: &mut Context<'_, QuestionCard>,
 ) -> AnyElement {
     let choice = |index: usize, picked: bool| Choice {
         index,
+        step,
         multi: question.multi_select,
         picked,
-        lit: lit && focus == index,
+        keyboard: match (focus == index, lit) {
+            (false, _) => Keyboard::Away,
+            (true, false) => Keyboard::On,
+            (true, true) => Keyboard::Lit,
+        },
     };
     let rows: Vec<AnyElement> = question
         .options
@@ -194,18 +207,41 @@ fn choices(
 #[derive(Clone, Copy)]
 struct Choice {
     index: usize,
+    /// The step the choice is on.
+    step: Step,
     multi: bool,
     picked: bool,
-    /// The keyboard is on it, and the card itself has the keyboard.
-    lit: bool,
+    keyboard: Keyboard,
+}
+
+/// Whether the keyboard is on a choice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keyboard {
+    Away,
+    /// On it, so it is kept in view.
+    On,
+    /// On it, and the card has the keyboard, so it shows it.
+    Lit,
+}
+
+impl Choice {
+    fn lit(self) -> bool {
+        self.keyboard == Keyboard::Lit
+    }
 }
 
 /// The frame every choice's row shares: its leading cell, a faint accent
-/// with an edge while the keyboard is on it, and a neutral hover.
-fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
+/// with an edge while the keyboard is on it, and a neutral hover. The row
+/// the keyboard is on reports where it is drawn, to be kept in view.
+fn choice_frame(choice: Choice, cx: &Context<'_, QuestionCard>) -> gpui::Stateful<gpui::Div> {
     let hover = cx.theme().secondary;
+    let card = cx.entity().downgrade();
     h_flex()
         .id(("question-choice", choice.index))
+        .relative()
+        .when(choice.keyboard != Keyboard::Away, |row| {
+            row.child(reveal::marker(card, choice.step, choice.index))
+        })
         .items_start()
         .gap_3()
         .px_3()
@@ -214,7 +250,7 @@ fn choice_frame(choice: Choice, cx: &App) -> gpui::Stateful<gpui::Div> {
         .border_1()
         .cursor_pointer()
         .map(|row| {
-            if choice.lit {
+            if choice.lit() {
                 row.border_color(brand().opacity(0.45))
                     .bg(brand().opacity(0.06))
             } else {
@@ -315,7 +351,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let edge = if choice.picked {
         brand()
-    } else if choice.lit {
+    } else if choice.lit() {
         brand().opacity(0.7)
     } else {
         theme.input
@@ -358,7 +394,7 @@ fn cell(choice: Choice, cx: &App) -> AnyElement {
                 frame
                     .font_family(theme.mono_font_family.clone())
                     .text_xs()
-                    .text_color(if choice.lit {
+                    .text_color(if choice.lit() {
                         brand_text(cx)
                     } else {
                         theme.muted_foreground
@@ -376,7 +412,7 @@ fn quiet_number(choice: Choice, cx: &App) -> impl IntoElement {
         .pt(px(2.))
         .font_family(cx.theme().mono_font_family.clone())
         .text_xs()
-        .text_color(if choice.lit {
+        .text_color(if choice.lit() {
             brand_text(cx)
         } else {
             cx.theme().muted_foreground.opacity(0.7)

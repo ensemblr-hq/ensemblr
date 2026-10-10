@@ -395,8 +395,11 @@ impl TaskView {
             _ => None,
         };
         let error = stopped.into_iter().chain(model.error().map(str::to_owned));
+        // The footer gives way before the window does: when it is taller
+        // than the room under the header, Claude's Questions scroll inside
+        // their card, and the composer stays on screen.
         no_text_selection(v_flex())
-            .flex_none()
+            .min_h_0()
             .w_full()
             .px_5()
             .pb_4()
@@ -404,7 +407,15 @@ impl TaskView {
             .gap_2p5()
             .items_center()
             .when(self.questions.read(cx).is_asking(cx), |footer| {
-                footer.child(readable(self.questions.clone()))
+                footer.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_h_0()
+                        .w_full()
+                        .max_w(px(READING_WIDTH))
+                        .child(self.questions.clone()),
+                )
             })
             .children(prompts.iter().map(|prompt| {
                 readable(permission_card(
@@ -425,7 +436,7 @@ impl TaskView {
                         .child(error),
                 )
             }))
-            .child(readable(self.composer.clone()))
+            .child(readable(self.composer.clone()).flex_none())
     }
 }
 
@@ -508,7 +519,7 @@ fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElem
 }
 
 /// `content`, as wide as the history and centred under it.
-fn readable(content: impl IntoElement) -> impl IntoElement {
+fn readable(content: impl IntoElement) -> gpui::Div {
     div().w_full().max_w(px(READING_WIDTH)).child(content)
 }
 

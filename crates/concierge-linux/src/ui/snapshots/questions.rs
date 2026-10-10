@@ -46,6 +46,9 @@ enum Scene {
     Four,
     /// The first Question in a narrow window: the preview goes under.
     Narrow,
+    /// Four options with previews and the note open in a short window: the
+    /// middle of the card scrolls, the keyboard's choice kept in view.
+    Tight,
     /// The composer has the keyboard and a half-written message.
     Composing,
     /// The history after the user answered.
@@ -59,7 +62,7 @@ impl Scene {
         match self {
             Self::Answered | Self::Declined => None,
             Self::Long => Some(long_prompt()),
-            Self::Four => Some(four_prompt()),
+            Self::Four | Self::Tight => Some(four_prompt()),
             _ => Some(prompt()),
         }
     }
@@ -74,8 +77,15 @@ impl Scene {
 
     const fn width(self) -> f32 {
         match self {
-            Self::Narrow => 1_000.,
+            Self::Narrow | Self::Tight => 1_000.,
             _ => 1_280.,
+        }
+    }
+
+    const fn height(self) -> f32 {
+        match self {
+            Self::Tight => 700.,
+            _ => 900.,
         }
     }
 
@@ -89,6 +99,12 @@ impl Scene {
             Self::OtherTyped => {
                 form.focus_on(3);
                 form.set_other("A short memo, no table");
+            }
+            Self::Tight => {
+                form.pick(0);
+                form.open_note();
+                form.set_notes("She likes the total at the top");
+                form.focus_on(3);
             }
             Self::NoteOpen => {
                 form.pick(0);
@@ -142,7 +158,7 @@ fn open(
     });
     let mut main = None;
     let window = cx
-        .open_window(size(px(scene.width()), px(900.)), |window, cx| {
+        .open_window(size(px(scene.width()), px(scene.height())), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -335,6 +351,7 @@ fn render_the_questions() {
             (Scene::Long, "questions-long"),
             (Scene::Four, "questions-four"),
             (Scene::Narrow, "questions-narrow"),
+            (Scene::Tight, "questions-tight"),
             (Scene::Composing, "questions-composing"),
             (Scene::Answered, "questions-answered"),
             (Scene::Declined, "questions-declined"),

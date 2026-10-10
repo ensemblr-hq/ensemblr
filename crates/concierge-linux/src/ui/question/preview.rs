@@ -12,15 +12,22 @@ use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::model::question::{PreviewStyle, unwrapped};
 
-/// How tall the preview gets before it scrolls.
+/// How tall the preview gets before it scrolls: beside the choices, and
+/// under them, where it would push the choices out of a short window.
 pub(super) const PREVIEW_HEIGHT: f32 = 260.;
+pub(super) const STACKED_PREVIEW_HEIGHT: f32 = 160.;
 
 /// The preview of the choice the keyboard is on, when any of the Question's
 /// options has one, on a quiet surface under a small label. It stays in
 /// place while the keyboard is on a choice without one, so the list doesn't
 /// jump. One code block needs no surface of its own: Markdown sets it on a
 /// panel.
-pub(super) fn preview(question: &Question, focus: usize, cx: &App) -> Option<AnyElement> {
+pub(super) fn preview(
+    question: &Question,
+    focus: usize,
+    side_by_side: bool,
+    cx: &App,
+) -> Option<AnyElement> {
     if !question
         .options
         .iter()
@@ -46,7 +53,11 @@ pub(super) fn preview(question: &Question, focus: usize, cx: &App) -> Option<Any
     };
     let pane = v_flex()
         .id("question-preview")
-        .max_h(px(PREVIEW_HEIGHT))
+        .max_h(px(if side_by_side {
+            PREVIEW_HEIGHT
+        } else {
+            STACKED_PREVIEW_HEIGHT
+        }))
         .gap_2()
         .overflow_y_scrollbar()
         .child(
