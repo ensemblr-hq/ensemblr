@@ -1,0 +1,157 @@
+//! The shortcuts' owner: what it binds in GPUI's keymap as the shortcuts
+//! change, and what it keeps in the file.
+
+use gpui::{Entity, KeyBinding, Keystroke, TestAppContext, actions};
+
+use super::{ShortcutsModel, send_key, start};
+use crate::model::shortcuts::{Command, Keys, SendKey, Shortcuts};
+use crate::shortcuts::ShortcutsFile;
+
+actions!(shortcuts_test, [First, Second, Other]);
+
+/// Binds New Chat and Quit to test actions of their own, and the rest to
+/// one more.
+#[expect(clippy::unnecessary_wraps, reason = "it is a `Binder`")]
+fn binder(command: Command, keys: &str) -> Option<KeyBinding> {
+    match command {
+        Command::NewChat => Some(KeyBinding::new(keys, First, None)),
+        Command::Quit => Some(KeyBinding::new(keys, Second, None)),
+        _ => Some(KeyBinding::new(keys, Other, None)),
+    }
+}
+
+/// The name of the action `keys` runs, if any.
+fn action_on(keys: &str, cx: &mut TestAppContext) -> Option<String> {
+    let keystroke = Keystroke::parse(keys).unwrap();
+    cx.update(|cx| {
+        let keymap = cx.key_bindings();
+        let keymap = keymap.borrow();
+        let (bindings, _) = keymap.bindings_for_input(&[keystroke], &[]);
+        bindings
+            .first()
+            .map(|binding| binding.action().name().to_owned())
+    })
+}
+
+fn keys(text: &str) -> Keys {
+    Keys::parse(text).unwrap()
+}
+
+fn started(file: Option<ShortcutsFile>, cx: &mut TestAppContext) -> Entity<ShortcutsModel> {
+    cx.update(|cx| start(file, binder, cx))
+}
+
+#[gpui::test]
+fn the_defaults_are_bound_from_the_start(cx: &mut TestAppContext) {
+    let _model = started(None, cx);
+    assert_eq!(
+        action_on("ctrl-n", cx).as_deref(),
+        Some("shortcuts_test::First")
+    );
+    assert_eq!(
+        action_on("ctrl-q", cx).as_deref(),
+        Some("shortcuts_test::Second")
+    );
+    assert_eq!(action_on("ctrl-j", cx), None);
+}
+
+#[gpui::test]
+fn a_rebind_moves_the_command_at_once(cx: &mut TestAppContext) {
+    let model = started(None, cx);
+    model.update(cx, |model, cx| {
+        model.rebind(Command::NewChat, keys("ctrl-j"), cx);
+    });
+
+    assert_eq!(
+        action_on("ctrl-j", cx).as_deref(),
+        Some("shortcuts_test::First")
+    );
+    assert_eq!(action_on("ctrl-n", cx), None);
+    // Other commands keep theirs.
+    assert_eq!(
+        action_on("ctrl-q", cx).as_deref(),
+        Some("shortcuts_test::Second")
+    );
+}
+
+#[gpui::test]
+fn moving_back_to_a_keystroke_binds_it_again(cx: &mut TestAppContext) {
+    let model = started(None, cx);
+    model.update(cx, |model, cx| {
+        model.rebind(Command::NewChat, keys("ctrl-j"), cx);
+        model.rebind(Command::NewChat, keys("ctrl-shift-j"), cx);
+        model.reset(Command::NewChat, cx);
+    });
+
+    assert_eq!(
+        action_on("ctrl-n", cx).as_deref(),
+        Some("shortcuts_test::First")
+    );
+    assert_eq!(action_on("ctrl-j", cx), None);
+    assert_eq!(action_on("ctrl-shift-j", cx), None);
+}
+
+#[gpui::test]
+fn bindings_of_others_on_the_same_keys_survive_a_rebind(cx: &mut TestAppContext) {
+    // As gpui-component's own bindings do.
+    cx.update(|cx| cx.bind_keys([KeyBinding::new("ctrl-j", Other, None)]));
+    let model = started(None, cx);
+    model.update(cx, |model, cx| {
+        model.rebind(Command::NewChat, keys("ctrl-j"), cx);
+        model.rebind(Command::NewChat, keys("ctrl-m"), cx);
+    });
+
+    assert_eq!(
+        action_on("ctrl-j", cx).as_deref(),
+        Some("shortcuts_test::Other")
+    );
+}
+
+#[gpui::test]
+fn changes_are_written_and_read_back_on_the_next_start(cx: &mut TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("concierge/shortcuts.json");
+    let model = started(Some(ShortcutsFile::at(path.clone())), cx);
+    model.update(cx, |model, cx| {
+        model.rebind(Command::Quit, keys("ctrl-shift-q"), cx);
+        model.set_send_key(SendKey::CtrlEnter, cx);
+    });
+    cx.run_until_parked();
+
+    let (saved, _) = ShortcutsFile::at(path).load().unwrap();
+    assert_eq!(
+        saved,
+        Shortcuts::default()
+            .rebind(Command::Quit, keys("ctrl-shift-q"))
+            .with_send_key(SendKey::CtrlEnter)
+    );
+}
+
+#[gpui::test]
+fn the_send_key_follows_the_setting(cx: &mut TestAppContext) {
+    assert_eq!(cx.update(|cx| send_key(cx)), SendKey::Enter);
+    let model = started(None, cx);
+    model.update(cx, |model, cx| model.set_send_key(SendKey::CtrlEnter, cx));
+    assert_eq!(cx.update(|cx| send_key(cx)), SendKey::CtrlEnter);
+}
+
+#[gpui::test]
+fn a_reset_of_everything_unbinds_every_change(cx: &mut TestAppContext) {
+    let model = started(None, cx);
+    model.update(cx, |model, cx| {
+        model.rebind(Command::NewChat, keys("ctrl-j"), cx);
+        model.rebind(Command::Quit, keys("ctrl-shift-q"), cx);
+        model.reset_all(cx);
+    });
+
+    assert!(!model.read_with(cx, |model, _| model.shortcuts().any_changed()));
+    assert_eq!(
+        action_on("ctrl-n", cx).as_deref(),
+        Some("shortcuts_test::First")
+    );
+    assert_eq!(
+        action_on("ctrl-q", cx).as_deref(),
+        Some("shortcuts_test::Second")
+    );
+    assert_eq!(action_on("ctrl-shift-q", cx), None);
+}

@@ -8,8 +8,9 @@
 //! it is at login, it opens no window until asked. Closing the last window
 //! leaves the app running as long as something can bring a window back: the
 //! tray icon, the global hotkey or a second launch, which reaches the running
-//! one over D-Bus. Only when nothing can does closing it quit. Ctrl+Q and the
-//! Main window's Quit button end the app whatever else is there.
+//! one over D-Bus. Only when nothing can does closing it quit. Quit's
+//! shortcut, Ctrl+Q until the user picks another, and the Main window's Quit
+//! button end the app whatever else is there.
 
 use std::env;
 use std::io;
@@ -17,12 +18,12 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, KeyBinding, QuitMode,
-    TitlebarOptions, WeakEntity, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowOptions, actions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, QuitMode,
+    TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowOptions, px, size,
 };
 use gpui_component::{Theme, TitleBar};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -32,18 +33,22 @@ use tracing_subscriber::{Layer as _, fmt};
 use crate::clipboard;
 use crate::command::{Received, Source, UiCommand};
 use crate::control::{self, Claim};
-use crate::hotkey::{self, HotkeyEvent};
+use crate::hotkey::{self, HotkeyEvent, HotkeyRequest};
 use crate::install;
 use crate::latency;
 use crate::launch::Launch;
 use crate::layout::LayoutFile;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
+use crate::shortcuts::ShortcutsFile;
 use crate::state::app::AppState;
-use crate::state::dictation;
+use crate::state::{dictation, shortcuts};
 use crate::tray::{self, TrayEvent};
 use crate::ui::computer_use;
-use crate::ui::main_window::{self, MainWindow, ToggleOutputs, ToggleSidebar};
+use crate::ui::main_window::{
+    self, MainWindow, NewChat, NextTask, OpenSettings, PreviousTask, Quit, SearchTasks,
+    ToggleOutputs, ToggleSidebar,
+};
 use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
 use crate::ui::{assets, theme};
@@ -51,17 +56,6 @@ use crate::ui::{assets, theme};
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
 pub(crate) const APP_ID: &str = "com.theswisscheese.concierge";
-
-actions!(
-    concierge,
-    [
-        /// Ends the app, whether or not anything could bring a window back.
-        Quit
-    ]
-);
-
-/// The key that ends the app.
-const QUIT_KEY: &str = "ctrl-q";
 
 /// The app's own state, reachable from anywhere in GPUI.
 struct Concierge {
@@ -153,12 +147,9 @@ pub(crate) fn run() -> ExitCode {
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
     theme::init(cx);
     Theme::sync_system_appearance(None, cx);
-    cx.bind_keys([KeyBinding::new(QUIT_KEY, Quit, None)]);
-    cx.bind_keys(main_window::key_bindings());
-    cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.on_action(|_: &ToggleSidebar, cx| in_main_window(cx, MainWindow::toggle_sidebar));
-    cx.on_action(|_: &ToggleOutputs, cx| in_main_window(cx, MainWindow::toggle_outputs));
+    start_shortcuts(cx);
     let app = cx.new(|_| AppState::new(io.clone()));
+    let (hotkey_requests, requests) = mpsc::unbounded_channel::<HotkeyRequest>();
     let single_instance = commands.is_some();
     app.update(cx, |app, cx| {
         if let Some(file) = LayoutFile::from_env() {
@@ -169,6 +160,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
             );
         }
         app.set_single_instance(single_instance, cx);
+        app.set_hotkey_requests(hotkey_requests);
         if let Some(problem) = startup.install_problem {
             app.report(problem, cx);
         }
@@ -196,7 +188,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     })
     .detach();
 
-    let mut hotkey_events = io.forward(hotkey::run);
+    let mut hotkey_events = io.forward(move |events| hotkey::run(events, requests));
     cx.spawn(async move |cx| {
         while let Some(event) = hotkey_events.recv().await {
             cx.update(|cx| on_hotkey(event, cx));
@@ -253,7 +245,13 @@ fn on_hotkey(event: HotkeyEvent, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
     let hotkey = match event {
         HotkeyEvent::Pressed(received) => return on_command(received, cx),
-        HotkeyEvent::Bound => Hotkey::Bound,
+        HotkeyEvent::Bound {
+            triggers,
+            configurable,
+        } => Hotkey::Bound {
+            triggers,
+            configurable,
+        },
         HotkeyEvent::Off => Hotkey::Off,
         HotkeyEvent::Unavailable(reason) => Hotkey::Unavailable { reason },
     };
@@ -403,17 +401,56 @@ fn show_main_window(cx: &mut App) {
     }
 }
 
+/// Binds the in-app shortcuts as the user left them, and acts on each.
+/// Quit works from every window; the rest act on the Main window.
+fn start_shortcuts(cx: &mut App) {
+    let file = ShortcutsFile::from_env();
+    if file.is_none() {
+        tracing::warn!("neither XDG_CONFIG_HOME nor HOME is set; keyboard shortcuts won't be kept");
+    }
+    shortcuts::start(file, main_window::key_binding, cx);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &NewChat, cx| in_main_window(cx, |main, _, cx| main.new_chat(cx)));
+    cx.on_action(|_: &OpenSettings, cx| {
+        in_main_window(cx, |main, _, cx| main.open_settings(cx));
+    });
+    cx.on_action(|_: &SearchTasks, cx| in_main_window(cx, MainWindow::focus_search));
+    cx.on_action(|_: &PreviousTask, cx| {
+        in_main_window(cx, |main, _, cx| main.select_adjacent(false, cx));
+    });
+    cx.on_action(|_: &NextTask, cx| {
+        in_main_window(cx, |main, _, cx| main.select_adjacent(true, cx));
+    });
+    cx.on_action(|_: &ToggleSidebar, cx| {
+        in_main_window(cx, |main, _, cx| main.toggle_sidebar(cx));
+    });
+    cx.on_action(|_: &ToggleOutputs, cx| {
+        in_main_window(cx, |main, _, cx| main.toggle_outputs(cx));
+    });
+}
+
 /// Runs `act` on the Main window while it is the window the user is in, so
 /// its shortcuts do nothing over the Quick panel.
-fn in_main_window(cx: &mut App, act: impl FnOnce(&mut MainWindow, &mut Context<'_, MainWindow>)) {
+///
+/// It runs once the key's dispatch is over: GPUI holds the window while it
+/// dispatches, and `act` may need it, as focusing the search box does.
+fn in_main_window(
+    cx: &mut App,
+    act: impl FnOnce(&mut MainWindow, &mut Window, &mut Context<'_, MainWindow>) + 'static,
+) {
     let concierge = cx.global::<Concierge>();
     let (Some(window), Some(view)) = (concierge.main_window, concierge.main_view.clone()) else {
         return;
     };
-    if cx.active_window() == Some(window) {
-        // The view is gone only when its window closed.
-        let _gone = view.update(cx, act);
+    if cx.active_window() != Some(window) {
+        return;
     }
+    cx.defer(move |cx| {
+        // Either is gone only when the window closed.
+        let _gone = window.update(cx, |_, window, cx| {
+            view.update(cx, |main, cx| act(main, window, cx))
+        });
+    });
 }
 
 /// Writes `--help`'s or `--version`'s text to `out`.

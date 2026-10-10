@@ -1,9 +1,9 @@
 //! Renders the Main window (with its Automation list, editor and Run
 //! history, and the composer's popups and dictation), the Quick panel, the
-//! Access level and Grant menus, and Computer use's consent prompt and
-//! overlay in their main states to PNG files, offscreen on the GPU, for a
-//! person to look at. Ignored by default because it needs a GPU;
-//! `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
+//! Access level and Grant menus, Computer use's consent prompt and overlay,
+//! and Settings' Hotkeys pane in their main states to PNG files, offscreen
+//! on the GPU, for a person to look at. Ignored by default because it needs
+//! a GPU; `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
 
 use std::fs;
 use std::io;
@@ -44,6 +44,7 @@ use crate::ui::quick_panel::{
 };
 
 mod composer;
+mod hotkeys;
 mod timeline;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";

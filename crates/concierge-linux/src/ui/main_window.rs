@@ -4,6 +4,7 @@
 
 mod automations;
 mod confirm;
+mod keys;
 mod projects;
 mod task_rows;
 mod title_bar;
@@ -11,6 +12,7 @@ mod welcome;
 
 #[cfg(test)]
 pub(crate) use confirm::confirm_delete;
+pub(crate) use keys::key_binding;
 
 use std::time::Duration;
 
@@ -19,7 +21,7 @@ use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
+    InteractiveElement, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, Window, actions, div,
     hsla, px,
 };
@@ -35,10 +37,12 @@ use crate::model::grants::HELD_BACK;
 use crate::model::projects::sidebar;
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
+use crate::model::shortcuts::Command;
 use crate::model::status::{Connection, Notice, Remedy, Severity, Tray};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
+use crate::state::shortcuts;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, heading, muted, no_text_selection};
@@ -51,27 +55,25 @@ use task_rows::Renaming;
 actions!(
     concierge,
     [
+        /// Ends the app, from any window, whether or not anything could
+        /// bring a window back.
+        Quit,
+        /// Starts a Chat and opens it.
+        NewChat,
+        /// Opens Settings in the Main window.
+        OpenSettings,
+        /// Puts the cursor in the sidebar's search box.
+        SearchTasks,
+        /// Opens the Task above the open one in the sidebar.
+        PreviousTask,
+        /// Opens the Task below the open one in the sidebar.
+        NextTask,
         /// Shows the Main window's sidebar, or hides it.
         ToggleSidebar,
         /// Shows the open Task's Outputs panel, or hides it.
         ToggleOutputs
     ]
 );
-
-/// The key that shows or hides the sidebar.
-const TOGGLE_SIDEBAR_KEY: &str = "ctrl-b";
-
-/// The key that shows or hides the open Task's Outputs panel.
-const TOGGLE_OUTPUTS_KEY: &str = "ctrl-alt-b";
-
-/// The Main window's shortcuts. The app acts on them only while the Main
-/// window is the one the user is in.
-pub(crate) fn key_bindings() -> [KeyBinding; 2] {
-    [
-        KeyBinding::new(TOGGLE_SIDEBAR_KEY, ToggleSidebar, None),
-        KeyBinding::new(TOGGLE_OUTPUTS_KEY, ToggleOutputs, None),
-    ]
-}
 
 /// How long typing must pause before the search runs.
 const SEARCH_PAUSE: Duration = Duration::from_millis(200);
@@ -695,7 +697,10 @@ fn connection_footer(
                     .ghost()
                     .text_color(cx.theme().muted_foreground)
                     .label("Quit")
-                    .tooltip("Quit Concierge (Ctrl+Q)")
+                    .tooltip(format!(
+                        "Quit Concierge ({})",
+                        shortcuts::keys(Command::Quit, cx)
+                    ))
                     .on_click(|_, _, cx| cx.quit()),
             )
         });

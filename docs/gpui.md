@@ -313,6 +313,48 @@ undo. `replace_all` keeps undo but also puts the cursor at the start, so
 call `set_cursor_position` after it. Its `Position` counts lines and
 characters, not bytes. `insert` types at the cursor and keeps undo.
 
+With `submit_on_enter(true)`, plain Enter and `secondary-enter` (Ctrl+Enter
+on Linux) emit `PressEnter` without inserting a line; only Shift+Enter adds
+one. With `submit_on_enter(false)`, every Enter adds a line and then emits
+`PressEnter`. The composers set it to `false` and decide in a
+`capture_action` for `Enter`: the send key's Enter sends and stops
+propagation, and any other Enter falls through to the field, which adds
+the line.
+
+## Shortcuts
+
+A key press goes to the keystroke interceptors
+(`App::intercept_keystrokes`) first, then to the actions bound to it, and
+only then to `on_key_down` listeners. A listener on a focused element never
+sees a keystroke a binding took, so a recorder built on `on_key_down` would
+quit the app when the user records Ctrl+Q. The Hotkeys pane
+(`crates/concierge-linux/src/ui/settings/hotkeys.rs`) intercepts instead and
+calls `cx.stop_propagation()` on the keystrokes it takes, so GPUI dispatches
+nothing and types nothing. An interceptor sees the keys of every window;
+compare `window.window_handle()`.
+
+A binding without a context outranks the same key bound in a context: a
+key bound with `None` wins over the `Input` context's binding while a text
+field has focus. Settings warns when a shortcut takes a key text fields
+use.
+
+`cx.clear_key_bindings()` drops gpui-component's bindings too, and the
+keymap has no way to remove one binding. To move an action to other keys
+at run time, bind `Unbind("namespace::Action")` on the old keys, then bind
+the action on the new ones. `Unbind` only takes that action off those keys
+and leaves other bindings on them alone. A binding added after an `Unbind`
+outranks it, so moving back to the old keys works. The keymap grows by two
+bindings per change. `crates/concierge-linux/src/state/shortcuts.rs` does
+this.
+
+A global action handler (`cx.on_action`) runs while GPUI holds the window
+the key went to, so `window_handle.update` fails inside it. When the work
+needs the window, as focusing a field does, defer it with `cx.defer`.
+
+`KeyBinding::new` panics on a keystroke it can't parse.
+`KeyBinding::load(keys, Box::new(action), None, false, None,
+&DummyKeyboardMapper)` returns the error instead.
+
 ## Clipboard
 
 On Linux `read_from_clipboard` gives text or a picture, never both and

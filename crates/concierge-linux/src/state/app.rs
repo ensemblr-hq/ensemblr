@@ -10,6 +10,7 @@ mod projects;
 mod reads;
 mod restart;
 mod selection;
+mod settings;
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -23,6 +24,7 @@ use concierge_core::{ProjectId, TaskId};
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::hotkey::HotkeyRequest;
 use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
 use crate::model::grants::{GrantStatuses, HELD_BACK};
@@ -80,6 +82,8 @@ pub(crate) struct AppState {
     restart: Restart,
     tray: Tray,
     hotkey: Hotkey,
+    /// Where requests for the global hotkey go, once it is set up.
+    hotkey_requests: Option<UnboundedSender<HotkeyRequest>>,
     /// This process owns the D-Bus name, so a second launch reaches it.
     single_instance: bool,
     /// The user read the hotkey notice.
@@ -144,6 +148,7 @@ impl AppState {
             restart: Restart::None,
             tray: Tray::Starting,
             hotkey: Hotkey::Starting,
+            hotkey_requests: None,
             single_instance: false,
             hotkey_notice_hidden: false,
             tasks: TaskList::default(),
@@ -482,6 +487,28 @@ impl AppState {
     pub(crate) fn set_hotkey(&mut self, hotkey: Hotkey, cx: &mut Context<'_, Self>) {
         self.hotkey = hotkey;
         cx.notify();
+    }
+
+    /// Where to send what Settings asks of the global hotkey.
+    pub(crate) fn set_hotkey_requests(&mut self, requests: UnboundedSender<HotkeyRequest>) {
+        self.hotkey_requests = Some(requests);
+    }
+
+    /// Opens the desktop's settings for the global hotkey, to change its
+    /// keys. Its new keys come back through [`AppState::set_hotkey`].
+    pub(crate) fn configure_hotkey(&mut self, _cx: &mut Context<'_, Self>) {
+        let sent = self
+            .hotkey_requests
+            .as_ref()
+            .is_some_and(|requests| requests.send(HotkeyRequest::Configure).is_ok());
+        if !sent {
+            tracing::warn!("the global hotkey isn't running; can't open its settings");
+        }
+    }
+
+    /// Whether the global hotkey is bound, and to what.
+    pub(crate) const fn hotkey(&self) -> &Hotkey {
+        &self.hotkey
     }
 
     /// Records whether a second launch reaches this process over D-Bus.

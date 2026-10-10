@@ -106,6 +106,44 @@ impl Sidebar<'_> {
     }
 }
 
+impl Sidebar<'_> {
+    /// The Tasks top to bottom, as the sidebar shows them while `selected`
+    /// is open: the pinned ones, each Project's, then those that stand
+    /// alone. Under a Project `collapsed` says is collapsed, only the open
+    /// Task shows.
+    pub(crate) fn shown_order(
+        &self,
+        collapsed: impl Fn(ProjectId) -> bool,
+        selected: Option<TaskId>,
+    ) -> Vec<TaskId> {
+        let projects = self
+            .projects
+            .iter()
+            .flat_map(|group| group.shown(collapsed(group.project.id), selected));
+        self.pinned
+            .iter()
+            .copied()
+            .chain(projects)
+            .chain(self.standalone.iter().copied())
+            .map(|task| task.id)
+            .collect()
+    }
+}
+
+/// The Task one row below `current` in `order`, or above it when not
+/// `down`. With no Task of `order` open, the first, or the last going up.
+/// `None` past either end.
+pub(crate) fn step(order: &[TaskId], current: Option<TaskId>, down: bool) -> Option<TaskId> {
+    let at = current.and_then(|current| order.iter().position(|task| *task == current));
+    let next = match (at, down) {
+        (None, true) => Some(0),
+        (None, false) => order.len().checked_sub(1),
+        (Some(at), true) => Some(at + 1),
+        (Some(at), false) => at.checked_sub(1),
+    };
+    next.and_then(|index| order.get(index)).copied()
+}
+
 /// Groups the unarchived Tasks under their Projects.
 pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sidebar<'a> {
     let mut groups: Vec<ProjectGroup<'a>> = projects
@@ -182,7 +220,7 @@ mod tests {
     use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 
-    use super::{DropPlace, ProjectGroup, ProjectList, drop_place, sidebar};
+    use super::{DropPlace, ProjectGroup, ProjectList, drop_place, sidebar, step};
     use crate::model::tasks::TaskList;
 
     fn project_id(n: u8) -> ProjectId {
@@ -417,5 +455,50 @@ mod tests {
             sidebar(&tasks, &projects).projects[0].tasks,
             Vec::<&TaskInfo>::new()
         );
+    }
+
+    #[test]
+    fn the_shown_order_runs_pinned_projects_then_standalone_and_skips_collapsed_tasks() {
+        let mut projects = ProjectList::default();
+        projects.reset(vec![project(1, "Taxes"), project(2, "Garden")]);
+        let mut pinned = task(5, Some(2), 1);
+        pinned.pinned = Some(1);
+        let mut tasks = TaskList::default();
+        tasks.reset(vec![
+            task(1, Some(1), 30),
+            task(2, Some(2), 20),
+            task(3, Some(2), 10),
+            task(4, None, 40),
+            pinned,
+        ]);
+        let shown = sidebar(&tasks, &projects);
+        let id = |n: u8| task(n, None, 0).id;
+
+        assert_eq!(
+            shown.shown_order(|_| false, None),
+            [id(5), id(1), id(2), id(3), id(4)]
+        );
+        // A collapsed Project shows only its open Task.
+        let garden = project_id(2);
+        assert_eq!(
+            shown.shown_order(|project| project == garden, Some(id(3))),
+            [id(5), id(1), id(3), id(4)]
+        );
+    }
+
+    #[test]
+    fn stepping_moves_one_row_and_stops_at_either_end() {
+        let id = |n: u8| task(n, None, 0).id;
+        let order = [id(1), id(2), id(3)];
+
+        assert_eq!(step(&order, Some(id(2)), true), Some(id(3)));
+        assert_eq!(step(&order, Some(id(2)), false), Some(id(1)));
+        assert_eq!(step(&order, Some(id(3)), true), None);
+        assert_eq!(step(&order, Some(id(1)), false), None);
+        // From nothing open, or a Task the sidebar doesn't show, it starts
+        // at an end.
+        assert_eq!(step(&order, None, true), Some(id(1)));
+        assert_eq!(step(&order, Some(id(9)), false), Some(id(3)));
+        assert_eq!(step(&[], None, true), None);
     }
 }

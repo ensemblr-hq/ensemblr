@@ -5,12 +5,24 @@ use concierge_core::{AutomationId, TaskId};
 use gpui::Context;
 
 use super::AppState;
+use crate::model::projects::{sidebar, step};
 use crate::model::selection::{Selection, Switch};
 
 impl AppState {
     /// Opens `task` in the Main window, or nothing.
     pub(crate) fn select(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
         self.set_selection(task.map(Selection::Task), cx);
+    }
+
+    /// Opens the Task one row below the open one in the sidebar, or above
+    /// it when not `down`. Past either end nothing changes.
+    pub(crate) fn select_adjacent(&mut self, down: bool, cx: &mut Context<'_, Self>) {
+        let selected = self.selected();
+        let order = sidebar(&self.tasks, &self.projects)
+            .shown_order(|project| self.layout.project_collapsed(project), selected);
+        if let Some(task) = step(&order, selected, down) {
+            self.select(Some(task), cx);
+        }
     }
 
     /// Opens `automation`'s editor and Run history in the Main window.

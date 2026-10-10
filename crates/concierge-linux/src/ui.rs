@@ -16,6 +16,11 @@ mod parts;
 mod paste;
 mod previews;
 pub(crate) mod quick_panel;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the Settings screen mounts the Hotkeys pane")
+)]
+pub(crate) mod settings;
 #[cfg(test)]
 mod snapshots;
 pub(crate) mod task_view;

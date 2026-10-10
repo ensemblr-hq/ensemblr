@@ -14,6 +14,7 @@ pub(crate) mod quick;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod selection;
+pub(crate) mod shortcuts;
 pub(crate) mod skew;
 pub(crate) mod status;
 pub(crate) mod tasks;
