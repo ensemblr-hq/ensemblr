@@ -1,0 +1,7 @@
+{
+  "name": "com.theswisscheese.concierge",
+  "description": "Concierge native messaging host for the Send to Concierge extension",
+  "path": "@host@",
+  "type": "stdio",
+  "allowed_extensions": ["share@concierge.theswisscheese.com"]
+}

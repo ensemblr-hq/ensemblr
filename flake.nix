@@ -60,6 +60,7 @@
           {
             inherit concierge;
             default = concierge;
+            concierge-browser = pkgs.callPackage ./nix/concierge-browser.nix { };
             concierge-daemon = slice "concierge-daemon" {
               mainProgram = "concierge-daemon";
               paths = [
@@ -82,6 +83,8 @@
                 "share/icons/hicolor/scalable/apps/${appId}.svg"
               ];
             };
+            # KDE's Share menu; built on its own against KF6 (THE-260).
+            concierge-purpose = pkgs.callPackage ./nix/concierge-purpose.nix { };
           }
         )
       );

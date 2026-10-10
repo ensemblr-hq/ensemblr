@@ -18,7 +18,8 @@ concierge-core.workspace = true
 rustix = { workspace = true, features = ["termios"] }
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "signal", "time"] }
+# `process` starts the Linux app for `concierge share`.
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process", "rt", "signal", "time"] }
 
 [dev-dependencies]
 concierge-claude.workspace = true
