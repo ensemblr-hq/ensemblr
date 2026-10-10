@@ -134,6 +134,10 @@ _Avoid_: Routine, Workflow, Scheduled task, Job
 What starts a Run of an Automation. It can be a schedule, a change in a watched Folder, a local webhook call, the user logging in or the machine waking, or a command from the terminal. Starting a Run by hand with "Run now" isn't a Trigger.
 _Avoid_: Cron, Hook, Event
 
+**Slug**:
+The one word the terminal command and the CLI know an Automation by, made from its name: `How's it going` is `hows-it-going`. Two Automations can share a name but not a slug, so the second `Receipts` is `receipts-2`.
+_Avoid_: Handle, Short name, Command name
+
 **Run**:
 A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user.
 _Avoid_: Execution, Job, Instance

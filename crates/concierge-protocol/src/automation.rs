@@ -89,6 +89,9 @@ pub struct AutomationInfo {
     /// The Automation.
     #[serde(with = "wire::id")]
     pub id: AutomationId,
+    /// The one word `concierge run` and the other commands know it by,
+    /// made from its name and unique among Automations (ADR 0045).
+    pub slug: String,
     /// What the user edits.
     #[serde(flatten)]
     pub spec: AutomationSpec,
@@ -328,6 +331,7 @@ mod tests {
     fn an_info_flattens_its_spec_beside_its_own_fields() {
         let info = AutomationInfo {
             id: AUTOMATION.parse().unwrap(),
+            slug: "receipts".to_owned(),
             spec: spec(TriggerSpec::LocalWebhook),
             home_machine: MACHINE.parse().unwrap(),
             enabled: true,
@@ -344,6 +348,7 @@ mod tests {
         let json = round_trip(&info);
 
         assert_eq!(json["id"], json!(AUTOMATION));
+        assert_eq!(json["slug"], json!("receipts"));
         assert_eq!(json["name"], json!("Receipts"));
         assert_eq!(json["home_machine"], json!(MACHINE));
         assert_eq!(json["last_run"], json!(1_700_000_000_000_u64));

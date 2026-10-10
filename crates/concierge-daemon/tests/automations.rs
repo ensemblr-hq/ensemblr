@@ -212,6 +212,62 @@ async fn turning_an_automation_to_what_it_already_is_changes_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn automations_with_one_name_get_numbered_slugs_that_stay_put() {
+    let mut harness = Harness::start("");
+    let client = harness.client().await;
+    let first = client
+        .create_automation(spec("Receipts", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+    let second = client
+        .create_automation(spec("receipts!", TriggerSpec::LocalWebhook))
+        .await
+        .unwrap();
+
+    let edited = client
+        .update_automation(
+            second.id,
+            AutomationSpec {
+                prompt: "Sort them again".to_owned(),
+                ..second.spec.clone()
+            },
+        )
+        .await
+        .unwrap();
+    let rotated = client.rotate_webhook_secret(second.id).await.unwrap();
+    client.delete_automation(first.id).await.unwrap();
+    // With the first gone, a command naming the second still starts it.
+    let saved_again = client
+        .update_automation(second.id, second.spec.clone())
+        .await
+        .unwrap();
+    let renamed = client
+        .update_automation(
+            second.id,
+            AutomationSpec {
+                name: "Taxes".to_owned(),
+                ..second.spec.clone()
+            },
+        )
+        .await
+        .unwrap();
+    drop(client);
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    let listed = client.list_automations().await.unwrap();
+
+    assert_eq!(first.slug, "receipts");
+    assert_eq!(second.slug, "receipts-2");
+    assert_eq!(edited.slug, "receipts-2");
+    assert_eq!(rotated.slug, "receipts-2");
+    assert_eq!(saved_again.slug, "receipts-2");
+    assert_eq!(renamed.slug, "taxes");
+    let slugs: Vec<&str> = listed.iter().map(|listed| listed.slug.as_str()).collect();
+    assert_eq!(slugs, ["taxes"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn automations_keep_the_order_they_are_given() {
     let harness = Harness::start("");
     let client = harness.client().await;

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use concierge_client::{AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, InvalidSchedule, NEW_AUTOMATION_ACCESS_LEVEL,
-    ProjectId, Schedule, TaskId, slug,
+    ProjectId, Schedule, Slug, TaskId,
 };
 
 use crate::model::tasks::TaskList;
@@ -549,24 +549,32 @@ const fn tone(state: RunState) -> Tone {
 }
 
 /// The command that starts a Run of the Automation called `name` from a
-/// terminal. It names the Automation by the name's slug, which a shell takes
-/// without quotes, or by its id when the name has no slug or another
-/// Automation's name has the same one, which the command line would refuse
-/// to pick between.
+/// terminal. It names the Automation by the slug it has once saved under
+/// that name, picked as the daemon picks it (ADR 0045): a saved one keeps
+/// its slug while its name still makes it, and a name another Automation's
+/// slug already has gets the next free number.
 pub(crate) fn terminal_command(
     name: &str,
     automation: Option<AutomationId>,
     list: &AutomationList,
 ) -> String {
-    let own = slug(name);
-    let shared = list
-        .iter()
-        .any(|other| Some(other.id) != automation && slug(&other.spec.name) == own);
-    match automation {
-        Some(id) if shared || own.is_empty() => format!("concierge run {id}"),
-        _ if own.is_empty() => "concierge run".to_owned(),
-        _ => format!("concierge run {own}"),
+    if name.trim().is_empty() {
+        return "concierge run".to_owned();
     }
+    let saved = automation.and_then(|id| list.get(id)).and_then(|info| {
+        Slug::new(info.slug.as_str())
+            .ok()
+            .map(|slug| (info.spec.name.as_str(), slug))
+    });
+    let slug = Slug::for_name(
+        name,
+        saved.as_ref().map(|(saved_name, slug)| (*saved_name, slug)),
+        |slug| {
+            list.iter()
+                .any(|other| Some(other.id) != automation && other.slug == slug.as_str())
+        },
+    );
+    format!("concierge run {slug}")
 }
 
 #[cfg(test)]

@@ -90,6 +90,7 @@ impl Registry {
         };
         AutomationInfo {
             id: automation.id(),
+            slug: automation.slug().to_string(),
             spec: spec_of(automation),
             home_machine: automation.home_machine(),
             enabled: automation.enabled(),

@@ -76,6 +76,24 @@ fn an_automation_saved_before_it_could_be_turned_off_reads_as_turned_on() {
         panic!("not a saved Automation");
     };
     assert!(automation.enabled());
+    assert_eq!(automation.slug().as_str(), "a");
+}
+
+#[test]
+fn an_automation_keeps_its_slug_and_a_bad_one_is_corrupt() {
+    let saved = |slug: &str| {
+        let json = format!(
+            r#"{{"group":"automation","kind":"saved","automation":{{"id":"00000000-0000-0000-0000-000000000001","name":"Receipts","slug":"{slug}","prompt":"p","project":null,"folders":[],"access":{{"level":"sandboxed","browser_control":false,"computer_use":false}},"approval_mode":"ask","trigger":{{"kind":"terminal_command"}},"home_machine":"00000000-0000-0000-0000-000000000002"}}}}"#
+        );
+        from_json::<StoredEvent>(&json).unwrap().to_event()
+    };
+
+    let Some(Event::Automation(AutomationEvent::Saved(automation))) = saved("receipts-2").unwrap()
+    else {
+        panic!("not a saved Automation");
+    };
+    assert_eq!(automation.slug().as_str(), "receipts-2");
+    assert!(saved("Receipts 2").is_err());
 }
 
 #[test]

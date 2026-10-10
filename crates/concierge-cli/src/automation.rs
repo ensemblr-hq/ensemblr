@@ -9,7 +9,7 @@ use std::str::FromStr;
 use clap::{Args, Subcommand, ValueEnum};
 use concierge_client::{AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, TriggerSpec};
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, slug,
+    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
 };
 
 use crate::project::{ProjectRef, absolute};
@@ -32,7 +32,7 @@ pub(crate) enum AutomationCommand {
     },
     /// Change an Automation. Only what you name changes.
     Edit {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug, its name, its id, or the start of its id.
         automation: AutomationRef,
         #[command(flatten)]
         fields: Fields,
@@ -44,29 +44,29 @@ pub(crate) enum AutomationCommand {
     /// Enable an Automation, so its Trigger starts Runs again. A schedule
     /// doesn't catch up on the Runs it missed while disabled.
     Enable {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug, its name, its id, or the start of its id.
         automation: AutomationRef,
     },
     /// Disable an Automation: its Trigger starts no Runs until it's enabled
     /// again. `run-now` still starts one.
     Disable {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug, its name, its id, or the start of its id.
         automation: AutomationRef,
     },
     /// Delete an Automation. Its Runs stay.
     Delete {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug, its name, its id, or the start of its id.
         automation: AutomationRef,
     },
     /// List an Automation's latest Runs.
     Runs {
-        /// The Automation: its name, its id, or the start of its id. A
-        /// deleted Automation's Runs are named by its whole id.
+        /// The Automation: its slug, its name, its id, or the start of its
+        /// id. A deleted Automation's Runs are named by its whole id.
         automation: AutomationRef,
     },
     /// Start a Run now, whatever the Automation's Trigger is.
     RunNow {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug, its name, its id, or the start of its id.
         automation: AutomationRef,
         /// Follow the Run's Task until it's idle.
         #[arg(long)]
@@ -74,7 +74,7 @@ pub(crate) enum AutomationCommand {
     },
     /// Show the URL and the secret of an Automation's webhook.
     Secret {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug, its name, its id, or the start of its id.
         automation: AutomationRef,
         /// Make up a new secret first. The old one stops working.
         #[arg(long)]
@@ -188,8 +188,8 @@ impl From<GrantName> for Grant {
     }
 }
 
-/// An Automation as the user typed it: its name, its name's slug
-/// (`hows-it-going` for `How's it going`), its id, or the start of its id.
+/// An Automation as the user typed it: its slug (`hows-it-going` for
+/// `How's it going`), its name, its id, or the start of its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AutomationRef(String);
 
@@ -211,20 +211,20 @@ impl AutomationRef {
         self.pick(&client.list_automations().await?)
     }
 
-    /// An Automation whose name matches, ignoring case, wins over one whose
-    /// name has the same slug, which wins over one whose id starts with what
-    /// was typed.
+    /// An Automation whose slug is what was typed wins over one whose name
+    /// matches, ignoring case, which wins over one whose id starts with it.
+    /// No two Automations share a slug, so only a name or the start of an
+    /// id can match several.
     fn pick(&self, automations: &[AutomationInfo]) -> Result<AutomationId, CliError> {
         if self.0.is_empty() {
             return Err(CliError::Usage(
-                "name an Automation by its name or id".to_owned(),
+                "name an Automation by its slug, name or id".to_owned(),
             ));
         }
-        let typed = slug(&self.0);
         let prefix = self.0.to_ascii_lowercase();
         let tests: [&dyn Fn(&AutomationInfo) -> bool; 3] = [
+            &|automation| automation.slug == self.0,
             &|automation| automation.spec.name.eq_ignore_ascii_case(&self.0),
-            &|automation| !typed.is_empty() && slug(&automation.spec.name) == typed,
             &|automation| automation.id.to_string().starts_with(&prefix),
         ];
         let matching = tests
@@ -233,22 +233,26 @@ impl AutomationRef {
                 automations
                     .iter()
                     .filter(|automation| test(automation))
-                    .map(|automation| automation.id)
                     .collect::<Vec<_>>()
             })
             .find(|matching| !matching.is_empty())
             .unwrap_or_default();
         match matching.as_slice() {
-            [id] => Ok(*id),
+            [automation] => Ok(automation.id),
             [] => Err(CliError::Usage(format!(
-                "no Automation is called {} or has an id that starts with it; `concierge \
-                 automation list` lists them",
+                "no Automation has the slug or name {} or an id that starts with it; \
+                 `concierge automation list` lists them",
                 self.0
             ))),
             several => Err(CliError::Usage(format!(
-                "{} Automations match {}; use the id",
+                "{} Automations match {}: {}; name one by its slug",
                 several.len(),
-                self.0
+                self.0,
+                several
+                    .iter()
+                    .map(|automation| automation.slug.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ))),
         }
     }
@@ -523,8 +527,9 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
         // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
-            "{}  {}  {}  {}  next {next}  last {last}",
+            "{}  {}  {}  {}  {}  next {next}  last {last}",
             automation.id,
+            automation.slug,
             render::visible(&automation.spec.name),
             render::visible(&trigger_summary(&automation.spec.trigger)),
             armed_word(automation),
@@ -632,6 +637,7 @@ mod tests {
     fn info(id: &str, name: &str) -> AutomationInfo {
         AutomationInfo {
             id: id.parse().unwrap(),
+            slug: concierge_core::Slug::of(name).to_string(),
             spec: AutomationSpec {
                 name: name.to_owned(),
                 prompt: "Say hello".to_owned(),
@@ -670,46 +676,42 @@ mod tests {
     }
 
     #[test]
-    fn an_automation_is_named_by_its_slug_before_the_start_of_an_id() {
+    fn an_automation_is_named_by_its_slug_before_another_ones_name() {
+        let mut second = info("0290f0e2-6c1e-7b1a-9f00-000000000002", "Receipts");
+        second.slug = "receipts-2".to_owned();
+        let mut third = info("0390f0e2-6c1e-7b1a-9f00-000000000003", "receipts-2");
+        third.slug = "receipts-2-2".to_owned();
         let automations = [
             info("0190f0e2-6c1e-7b1a-9f00-000000000001", "How's it going"),
-            info("0290f0e2-6c1e-7b1a-9f00-000000000002", "hows-it-going-2"),
+            second,
+            third,
         ];
         let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
 
         assert_eq!(pick("hows-it-going").unwrap(), automations[0].id);
-        assert_eq!(pick("Hows-It-Going").unwrap(), automations[0].id);
-        assert_eq!(pick("hows it going 2").unwrap(), automations[1].id);
+        assert_eq!(pick("receipts-2").unwrap(), automations[1].id);
+        assert_eq!(pick("receipts-2-2").unwrap(), automations[2].id);
         assert!(pick("hows").is_err());
     }
 
     #[test]
-    fn an_automation_is_named_by_its_name_before_another_ones_slug() {
+    fn two_automations_with_one_name_are_told_apart_by_their_slugs() {
+        let mut second = info("0290f0e2-6c1e-7b1a-9f00-000000000002", "receipts");
+        second.slug = "receipts-2".to_owned();
         let automations = [
-            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Daily receipts"),
-            info("0290f0e2-6c1e-7b1a-9f00-000000000002", "daily-receipts"),
+            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts"),
+            second,
         ];
         let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
 
-        assert_eq!(pick("daily-receipts").unwrap(), automations[1].id);
-        assert_eq!(pick("Daily receipts").unwrap(), automations[0].id);
-        assert!(pick("daily receipts!").is_err());
-    }
-
-    #[test]
-    fn two_automations_with_one_name_need_the_id() {
-        let automations = [
-            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts"),
-            info("0290f0e2-6c1e-7b1a-9f00-000000000002", "receipts"),
-        ];
-
-        assert!(
-            "Receipts"
-                .parse::<AutomationRef>()
-                .unwrap()
-                .pick(&automations)
-                .is_err()
-        );
+        assert_eq!(pick("receipts").unwrap(), automations[0].id);
+        assert_eq!(pick("receipts-2").unwrap(), automations[1].id);
+        match pick("Receipts") {
+            Err(CliError::Usage(message)) => {
+                assert!(message.contains("receipts, receipts-2"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -721,8 +723,8 @@ mod tests {
 
         assert_eq!(
             table,
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  Receipts  schedule \"0 9 * * MON\"  \
-             not armed  next in 2h  last never\n"
+            "0190f0e2-6c1e-7b1a-9f00-000000000001  receipts  Receipts  \
+             schedule \"0 9 * * MON\"  not armed  next in 2h  last never\n"
         );
         assert!(automation_table(&[], 0).starts_with("No Automations yet."));
     }

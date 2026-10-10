@@ -519,6 +519,7 @@ mod tests {
     fn receipts(name: &str, prompt: &str) -> AutomationInfo {
         AutomationInfo {
             id: automation_id(),
+            slug: concierge_core::Slug::of(name).to_string(),
             spec: AutomationSpec {
                 name: name.to_owned(),
                 prompt: prompt.to_owned(),

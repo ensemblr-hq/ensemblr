@@ -21,6 +21,7 @@
 //! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
 //! | Approval mode, Ask, Auto | [`ApprovalMode`], [`ApprovalMode::asks_before`] |
 //! | Automation | [`Automation`], identified by [`AutomationId`] |
+//! | Slug | [`Slug`], picked by [`Slug::for_name`] |
 //! | Trigger | [`Trigger`]; a schedule is [`Schedule`], read by [`Schedule::parse`] |
 //! | Run | [`Run`], identified by [`RunId`] |
 //! | Home machine | [`Automation::home_machine`], [`Automation::runs_on`] |
@@ -42,6 +43,7 @@ mod output;
 mod project;
 mod schedule;
 mod share;
+mod slug;
 mod task;
 mod thinking;
 
@@ -56,7 +58,7 @@ pub use folder::{Folder, RelativePath, Scratch};
 pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId};
 pub use machine::{Machine, Pairing, PairingWithItself};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
-pub use name::{BlankName, Name, slug};
+pub use name::{BlankName, Name};
 pub use output::{Output, OutputChange};
 pub use project::{Instructions, Project};
 pub use schedule::{InvalidSchedule, ParsedSchedule};
@@ -64,5 +66,6 @@ pub use share::{
     LeftOut, MAX_LINK_LENGTH, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT,
     MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,
 };
+pub use slug::{InvalidSlug, Slug};
 pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};
 pub use thinking::ThinkingLevel;

@@ -467,6 +467,7 @@ mod tests {
     fn receipts() -> AutomationInfo {
         AutomationInfo {
             id: automation_id(),
+            slug: "receipts".to_owned(),
             spec: AutomationSpec {
                 name: "Receipts".to_owned(),
                 prompt: "Sort the new receipts".to_owned(),
@@ -585,6 +586,7 @@ mod tests {
             .parse()
             .unwrap();
         info.spec.name = name.to_owned();
+        info.slug = concierge_core::Slug::of(name).to_string();
         info
     }
 

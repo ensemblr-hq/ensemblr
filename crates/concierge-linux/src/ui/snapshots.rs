@@ -102,6 +102,7 @@ fn automation_id(n: u8) -> AutomationId {
 fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
     AutomationInfo {
         id: automation_id(n),
+        slug: concierge_core::Slug::of(name).to_string(),
         spec: AutomationSpec {
             name: name.to_owned(),
             prompt: "Go through the new files and write a one-page summary of what changed. \

@@ -23,7 +23,7 @@ mod state;
 mod watch;
 mod webhook;
 
-use concierge_core::{Automation, AutomationId, Trigger};
+use concierge_core::{Automation, AutomationId, Slug, Trigger};
 use concierge_protocol::{AutomationInfo, AutomationSpec, Failure, FailureKind, RunInfo};
 use concierge_store::{AutomationEvent, MAX_PAGE, Reader, StoreError};
 use uuid::Uuid;
@@ -87,6 +87,7 @@ impl Registry {
             .build_automation(id, self.shared.store.machine(), spec, None)
             .await?;
         let _changing = self.automations.lock().await;
+        let automation = self.with_free_slug(automation, None).await?;
         self.save_automation(&automation).await?;
         tracing::info!(automation = %id, "created an Automation");
         Ok(self.automation_info(&automation, None))
@@ -104,6 +105,7 @@ impl Registry {
         let updated = self
             .build_automation(automation, current.home_machine(), spec, Some(&current))
             .await?;
+        let updated = self.with_free_slug(updated, Some(&current)).await?;
         self.save_automation(&updated).await?;
         self.described(&updated).await
     }
@@ -168,6 +170,7 @@ impl Registry {
             Trigger::LocalWebhook(new_secret()?),
             current.home_machine(),
         )
+        .with_slug(current.slug().clone())
         .with_enabled(current.enabled());
         self.save_automation(&rotated).await?;
         self.described(&rotated).await
@@ -204,6 +207,34 @@ impl Registry {
         automation: AutomationId,
     ) -> Result<RunInfo, Failure> {
         self.run_from_terminal(automation).await
+    }
+
+    /// `automation` with the slug it is saved under: `current`'s while its
+    /// name makes the same one and no other Automation has it, otherwise
+    /// the first free one its name makes (ADR 0045). The caller holds
+    /// `automations`, so two saves can't both take one slug.
+    async fn with_free_slug(
+        &self,
+        automation: Automation,
+        current: Option<&Automation>,
+    ) -> Result<Automation, Failure> {
+        let id = automation.id();
+        let others = self
+            .shared
+            .store
+            .read(Reader::automations)
+            .await
+            .map_err(|error| internal(&error))?;
+        let slug = Slug::for_name(
+            automation.name().as_str(),
+            current.map(|current| (current.name().as_str(), current.slug())),
+            |slug| {
+                others
+                    .iter()
+                    .any(|other| other.id() != id && other.slug() == slug)
+            },
+        );
+        Ok(automation.with_slug(slug))
     }
 
     /// Saves `automation` and tells the trigger engine. A schedule starts
