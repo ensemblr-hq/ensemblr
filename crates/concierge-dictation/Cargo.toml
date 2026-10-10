@@ -4,6 +4,7 @@ description = "Dictation for the Linux UI: records the microphone and transcribe
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 publish.workspace = true
 
 [dependencies]

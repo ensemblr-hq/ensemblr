@@ -155,7 +155,7 @@ These come from the ADRs and are easy to break by accident:
 ## Rust conventions
 
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
-  `rust-version` and `publish` from the workspace and sets
+  `rust-version`, `authors` and `publish` from the workspace and sets
   `[lints] workspace = true`.
 - New crates go in `crates/concierge-<name>/`. Declare every dependency,
   internal or third-party, once in `[workspace.dependencies]`; crates use
@@ -208,7 +208,8 @@ These come from the ADRs and are easy to break by accident:
   the first one also needs a test action in `project.yml` and a `just` recipe.
 - The app ships with a Developer ID, the hardened runtime and no App Sandbox
   (ADR 0010). Local builds sign ad hoc.
-- The bundle ID is `com.theswisscheese.concierge`.
+- The bundle ID is `dev.soldunov.concierge`, the app id the Linux app uses
+  too (ADR 0036).
 
 ## Git
 
