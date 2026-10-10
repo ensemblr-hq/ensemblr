@@ -143,6 +143,16 @@ impl Reader {
         query::run_of_task(&self.connection, task)
     }
 
+    /// [`Reader::run_of_task`] as the Automation's history lists it: with how
+    /// it ended and whether its Task is gone.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn run_summary_of_task(&self, task: TaskId) -> Result<Option<RunSummary>, StoreError> {
+        query::run_summary_of_task(&self.connection, task)
+    }
+
     /// Each Automation of [`Reader::automations`], in the same order, with
     /// the rank the user placed it at, or `None` for one never placed.
     ///

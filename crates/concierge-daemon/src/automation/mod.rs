@@ -23,7 +23,7 @@ mod state;
 mod watch;
 mod webhook;
 
-use concierge_core::{Automation, AutomationId, Slug, Trigger};
+use concierge_core::{Automation, AutomationId, Slug, TaskId, Trigger};
 use concierge_protocol::{AutomationInfo, AutomationSpec, Failure, FailureKind, RunInfo};
 use concierge_store::{AutomationEvent, MAX_PAGE, Reader, StoreError};
 use uuid::Uuid;
@@ -191,6 +191,19 @@ impl Registry {
             .await
             .map_err(|error| internal(&error))?;
         self.run_infos(summaries).await
+    }
+
+    /// The Run that `task` is, if an Automation started it. A deleted Task
+    /// still has its Run.
+    pub(crate) async fn run_of_task(&self, task: TaskId) -> Result<Option<RunInfo>, Failure> {
+        let summary = self
+            .shared
+            .store
+            .read(move |reader| reader.run_summary_of_task(task))
+            .await
+            .map_err(|error| internal(&error))?;
+        let mut infos = self.run_infos(summary.into_iter().collect()).await?;
+        Ok(infos.pop())
     }
 
     /// Starts a Run of `automation` by hand.

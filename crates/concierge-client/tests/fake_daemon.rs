@@ -573,6 +573,7 @@ fn run_info() -> RunInfo {
         cause: RunCause::RunNow,
         started: 7,
         title: None,
+        task_deleted: false,
         status: TaskStatus::Working,
         outcome: None,
         state: RunState::Running,
@@ -666,6 +667,32 @@ async fn an_automations_runs_come_back_as_the_daemon_lists_them() {
     let (_peer, runs) = within(async { tokio::join!(server, client) }).await;
 
     assert_eq!(runs.unwrap(), vec![run_info()]);
+}
+
+#[tokio::test]
+async fn the_run_of_a_task_is_asked_for_by_task_and_may_be_none() {
+    let daemon = FakeDaemon::bind();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        for answer in [Some(run_info()), None] {
+            let frame = peer.request().await;
+            assert_eq!(frame.request, Request::RunOfTask { task: task_id() });
+            peer.respond(frame.id, Response::RunOfTask { run: answer })
+                .await;
+        }
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        let first = client.run_of_task(task_id()).await;
+        let second = client.run_of_task(task_id()).await;
+        (first, second)
+    };
+
+    let (_peer, (first, second)) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(first.unwrap(), Some(run_info()));
+    assert_eq!(second.unwrap(), None);
 }
 
 #[tokio::test]

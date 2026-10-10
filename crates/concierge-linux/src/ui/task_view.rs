@@ -45,6 +45,7 @@ use crate::ui::parts::{OUTPUTS_GLYPH, brand, brand_text, muted, no_text_selectio
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
+mod deleted;
 mod history;
 mod permission;
 #[cfg(test)]
@@ -447,6 +448,10 @@ impl TaskView {
 impl Render for TaskView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
+        // Not attached and not coming: no header, no composer, no spinner.
+        if model.is_deleted() {
+            return self.deleted_screen(cx).into_any_element();
+        }
         let info = model.info().cloned();
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
@@ -488,6 +493,7 @@ impl Render for TaskView {
             .when(!outputs.is_empty() && !outputs_hidden, |view| {
                 view.child(outputs_panel(&outputs, cx))
             })
+            .into_any_element()
     }
 }
 

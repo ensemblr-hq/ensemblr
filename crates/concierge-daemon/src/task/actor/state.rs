@@ -95,7 +95,7 @@ impl Actor {
 
     /// Records how the Run this Task is ended, once: the Task's first turn
     /// is the Run. Later turns are the user's.
-    async fn end_run(&mut self, turn: &TurnOutcome) {
+    pub(super) async fn end_run(&mut self, turn: &TurnOutcome) {
         let Some(run) = self.run.take() else {
             return;
         };

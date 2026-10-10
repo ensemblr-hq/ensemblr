@@ -143,7 +143,7 @@ The one word the terminal command and the CLI know an Automation by, made from i
 _Avoid_: Handle, Short name, Command name
 
 **Run**:
-A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user.
+A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user. The Run stays in the Automation's history after its Task is deleted, without its conversation.
 _Avoid_: Execution, Job, Instance
 
 **Home machine**:

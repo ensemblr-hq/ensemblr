@@ -101,7 +101,11 @@ of Tasks in order (ADR 0028):
 Then came deleting, and an order the user gives every list (ADR 0030):
 
 - Right-clicking a Task also opens Delete. After a confirmation, the Task
-  leaves the list and search, and its Scratch goes with it.
+  leaves the list and search, and its Scratch goes with it. When the Task
+  is a Run, the confirmation says Run history keeps the Run without its
+  conversation. Opening a Task the daemon doesn't have, from a Run, search
+  or `concierge attach`, says "This Task was deleted" with a way back
+  (ADR 0047).
 - Right-clicking a Project, or its ⋯ button, opens Rename, Instructions,
   Attach Folder and Delete. Rename edits the name in place. Deleting a
   Project, after a confirmation, moves its Tasks out of it and removes its

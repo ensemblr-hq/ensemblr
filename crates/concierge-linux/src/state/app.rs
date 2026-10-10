@@ -277,6 +277,8 @@ impl AppState {
                 self.tasks.deleted(id);
                 // An archived Task can come back; a deleted one can't.
                 self.composer_drafts.forget(id);
+                // A Run stays in the history, as "Task deleted".
+                self.refresh_runs_for(id, false, cx);
                 // The window shows the welcome in its place.
                 if self.selection == Some(Selection::Task(id)) {
                     self.open(None, cx);

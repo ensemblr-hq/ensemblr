@@ -216,7 +216,7 @@ fn choosing_a_run_opens_its_task(cx: &mut TestAppContext) {
     });
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
 
-    editor.update(cx, |editor, cx| editor.open_run(task_id(), cx));
+    editor.update(cx, |editor, cx| editor.open_run(Some(task_id()), cx));
 
     app.read_with(cx, |app, _| {
         assert_eq!(app.selection(), Some(Selection::Task(task_id())));
@@ -345,13 +345,13 @@ fn the_app_asks_before_opening_something_else_over_unsaved_edits(cx: &mut TestAp
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
 
     // Nothing typed yet: a Run opens at once.
-    editor.update(cx, |editor, cx| editor.open_run(task_id(), cx));
+    editor.update(cx, |editor, cx| editor.open_run(Some(task_id()), cx));
     app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
 
     app.update(cx, |app, cx| app.select_automation(automation_id(), cx));
     editor.update(cx, |editor, cx| {
         editor.edit(|draft| draft.prompt = "Sort them by month".to_owned(), cx);
-        editor.open_run(task_id(), cx);
+        editor.open_run(Some(task_id()), cx);
     });
     app.read_with(cx, |app, _| {
         assert!(app.is_asking_to_discard());
@@ -494,5 +494,25 @@ fn an_unsaved_automation_has_no_switch(cx: &mut TestAppContext) {
     editor.read_with(cx, |editor, cx| {
         assert_eq!(editor.shows_enabled(cx), None);
         assert_eq!(editor.pending(), None);
+    });
+}
+
+#[gpui::test]
+fn a_run_whose_task_was_deleted_opens_nothing(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![receipts()], cx);
+        app.select_automation(automation_id(), cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+    editor.update(cx, |editor, cx| editor.open_run(None, cx));
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.selection(),
+            Some(Selection::Automation(automation_id()))
+        );
+        assert_eq!(app.selected(), None);
     });
 }

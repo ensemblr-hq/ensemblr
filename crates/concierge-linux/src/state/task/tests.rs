@@ -281,6 +281,79 @@ fn a_task_that_cant_be_followed_keeps_its_history_and_says_why(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_task_the_daemon_has_no_record_of_is_deleted_and_not_an_error(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("unknown_task", "There's no Task."));
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let model = cx.new(|cx| {
+        let mut model = TaskModel::new(TASK.parse::<TaskId>().unwrap(), app, cx);
+        model.follow(cx);
+        model
+    });
+
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.is_deleted()));
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.error(), None);
+        assert!(!model.is_attached());
+    });
+}
+
+#[gpui::test]
+fn another_refusal_of_a_task_is_an_error_and_not_a_deletion(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("internal", "Something broke."));
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let model = cx.new(|cx| {
+        let mut model = TaskModel::new(TASK.parse::<TaskId>().unwrap(), app, cx);
+        model.follow(cx);
+        model
+    });
+
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.error().is_some())
+    });
+
+    model.read_with(cx, |model, _| assert!(!model.is_deleted()));
+}
+
+#[gpui::test]
+fn a_task_deleted_while_open_is_marked_deleted(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::TaskDeleted {
+                task: TASK.parse::<TaskId>().unwrap(),
+            }),
+            cx,
+        );
+    });
+
+    model.read_with(cx, |model, _| assert!(model.is_deleted()));
+}
+
+#[gpui::test]
 fn a_cancelled_folder_chooser_attaches_nothing_and_says_nothing(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 

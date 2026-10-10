@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use concierge_client::{
     AutomationInfo, AutomationSpec, Client, ClientError, FailureKind, PermissionAnswer, RunCause,
-    RunInfo, RunOutcome, TaskStatus, TriggerSpec, Update,
+    RunInfo, RunOutcome, RunState, TaskStatus, TriggerSpec, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant};
 use support::{HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until};
@@ -617,6 +617,61 @@ async fn deleting_an_automation_keeps_its_runs_and_stops_new_ones() {
         "{error:?}"
     );
     assert_eq!(client.list_tasks(false).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_runs_task_keeps_the_run_in_history_marked_as_deleted() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(spec("Receipts", TriggerSpec::LoginOrWake))
+        .await
+        .unwrap();
+    let run = client.run_automation_now(automation.id).await.unwrap();
+    ended(&client, automation.id, &run).await;
+    let before = client.run_of_task(run.task).await.unwrap().unwrap();
+
+    client.delete_task(run.task).await.unwrap();
+
+    assert_eq!(before.id, run.id);
+    assert!(!before.task_deleted);
+    assert_eq!(before.title.as_deref(), Some(PROMPT));
+    let runs = client.automation_runs(automation.id, 20).await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert!(runs[0].task_deleted);
+    assert_eq!(runs[0].title, None);
+    assert_eq!(runs[0].outcome, Some(RunOutcome::Completed));
+    assert_eq!(runs[0].state, RunState::Completed);
+    let after = client.run_of_task(run.task).await.unwrap().unwrap();
+    assert!(after.task_deleted);
+    let error = client.attach(run.task).await.unwrap_err();
+    assert!(refused_as(&error, FailureKind::UnknownTask), "{error:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_the_task_of_a_run_still_at_work_interrupts_the_run() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
+    let client = harness.client().await;
+    let mut asking = spec("Notes", TriggerSpec::TerminalCommand);
+    asking.approval_mode = ApprovalMode::Ask;
+    let automation = client.create_automation(asking).await.unwrap();
+    let run = client.run_automation_now(automation.id).await.unwrap();
+
+    client.delete_task(run.task).await.unwrap();
+
+    let runs = client.automation_runs(automation.id, 20).await.unwrap();
+    assert!(runs[0].task_deleted);
+    assert_eq!(runs[0].outcome, Some(RunOutcome::Interrupted));
+    assert_eq!(runs[0].state, RunState::Interrupted);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_no_automation_started_has_no_run() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    assert_eq!(client.run_of_task(task.id).await.unwrap(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

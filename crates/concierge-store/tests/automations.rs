@@ -275,6 +275,68 @@ fn the_first_end_of_a_run_is_its_outcome() {
 }
 
 #[test]
+fn a_run_of_a_live_task_does_not_report_its_task_deleted() {
+    let (_directory, mut store, _) = store();
+    let automation = automation(1, store.machine(), Trigger::LoginOrWake);
+    let run = run(1, &automation);
+    store
+        .append_all([started(run), Event::Task(TaskEvent::Created(task(1)))])
+        .unwrap();
+
+    let reader = store.reader().unwrap();
+
+    let history = reader.run_history(automation.id(), 10).unwrap();
+    assert!(!history[0].task_deleted);
+    let found = reader.run_summary_of_task(task_id(1)).unwrap().unwrap();
+    assert_eq!(found.run, run);
+    assert!(!found.task_deleted);
+}
+
+#[test]
+fn a_run_reports_its_task_deleted_once_the_task_is_deleted() {
+    let (_directory, mut store, _) = store();
+    let automation = automation(1, store.machine(), Trigger::LoginOrWake);
+    let run = run(1, &automation);
+    store
+        .append_all([
+            started(run),
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Task(TaskEvent::Deleted { task: task_id(1) }),
+        ])
+        .unwrap();
+    store.rebuild_projections().unwrap();
+
+    let reader = store.reader().unwrap();
+
+    let history = reader.run_history(automation.id(), 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert!(history[0].task_deleted);
+    assert!(
+        reader
+            .run_summary_of_task(task_id(1))
+            .unwrap()
+            .unwrap()
+            .task_deleted
+    );
+}
+
+#[test]
+fn a_run_whose_task_was_never_recorded_reports_its_task_deleted() {
+    let (_directory, mut store, _) = store();
+    let automation = automation(1, store.machine(), Trigger::LoginOrWake);
+    let run = run(1, &automation);
+    store.append(started(run)).unwrap();
+
+    let history = store
+        .reader()
+        .unwrap()
+        .run_history(automation.id(), 10)
+        .unwrap();
+
+    assert!(history[0].task_deleted);
+}
+
+#[test]
 fn an_outcome_survives_reopening_and_rebuilding_the_projections() {
     let (directory, mut store, _) = store();
     let automation = automation(1, store.machine(), Trigger::LoginOrWake);

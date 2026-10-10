@@ -27,6 +27,9 @@ pub(crate) const DISABLED: &str = "Disabled";
 /// What the Run history says for a Run with no title yet.
 const UNTITLED_RUN: &str = "Untitled";
 
+/// What the Run history says for a Run whose Task was deleted.
+pub(crate) const TASK_DELETED: &str = "Task deleted";
+
 const MINUTE_MS: u64 = 60_000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
 const DAY_MS: u64 = 24 * HOUR_MS;
@@ -503,8 +506,9 @@ pub(crate) enum Tone {
 /// A Run's row in the history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunRow {
-    /// The Task the Run is, opened by clicking the row.
-    pub(crate) task: TaskId,
+    /// The Task the Run is, opened by clicking the row; `None` once the Task
+    /// was deleted, when the row opens nothing.
+    pub(crate) task: Option<TaskId>,
     pub(crate) title: String,
     pub(crate) started: String,
     pub(crate) cause: &'static str,
@@ -515,18 +519,23 @@ pub(crate) struct RunRow {
 /// The Run history rows, newest first as the daemon listed them. Each Run
 /// says how it stands the way the daemon resolved it; the title is the
 /// Task's current one, which the Task list knows before the next read of the
-/// history does.
+/// history does. A Run whose Task was deleted stays, as "Task deleted".
 pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunRow> {
     runs.iter()
         .map(|run| {
-            let live = tasks.get(run.task);
-            let title = live
-                .and_then(|task| task.title.as_deref())
-                .or(run.title.as_deref())
-                .unwrap_or(UNTITLED_RUN)
-                .to_owned();
+            let (task, title) = if run.task_deleted {
+                (None, TASK_DELETED.to_owned())
+            } else {
+                let title = tasks
+                    .get(run.task)
+                    .and_then(|task| task.title.as_deref())
+                    .or(run.title.as_deref())
+                    .unwrap_or(UNTITLED_RUN)
+                    .to_owned();
+                (Some(run.task), title)
+            };
             RunRow {
-                task: run.task,
+                task,
                 title,
                 started: relative(run.started, now),
                 cause: cause_label(run.cause),
@@ -535,6 +544,14 @@ pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunR
             }
         })
         .collect()
+}
+
+/// What deleting a Task adds to the question when the Task is a Run of the
+/// Automation called `automation`.
+pub(crate) fn run_deletion_note(automation: &str) -> String {
+    format!(
+        "This Task is a Run of {automation}. Run history keeps the Run, without its conversation."
+    )
 }
 
 /// The colour of a Run's mark.

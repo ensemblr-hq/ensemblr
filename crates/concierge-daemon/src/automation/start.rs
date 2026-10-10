@@ -260,6 +260,7 @@ impl Registry {
             run,
             started: at,
             outcome: None,
+            task_deleted: false,
         };
         let mut infos = self.run_infos(vec![summary]).await?;
         infos

@@ -3,6 +3,7 @@
 //! ordering, turning on and off and deleting one from the sidebar.
 
 use std::future::Future;
+use std::time::Duration;
 
 use concierge_client::{AutomationInfo, AutomationSpec, Client, ClientError, RunInfo};
 use concierge_core::{AutomationId, ProjectId, TaskId};
@@ -10,10 +11,15 @@ use gpui::{Context, Task};
 
 use super::projects::Dropped;
 use super::{AppState, NOT_CONNECTED};
+use crate::model::automations::run_deletion_note;
 use crate::model::selection::Selection;
 
 /// How many Runs the history asks for. The daemon may send fewer.
 const RUN_HISTORY_LIMIT: u32 = 50;
+
+/// How long the question before deleting a Task waits to hear whether the
+/// Task is a Run. Past it, the question goes without the note.
+const RUN_LOOKUP_WAIT: Duration = Duration::from_millis(500);
 
 impl AppState {
     /// Reads the Automations from the daemon again, dropping a read still on
@@ -326,6 +332,45 @@ impl AppState {
         .detach();
     }
 
+    /// What the question before deleting `task` should add: that the Task is
+    /// a Run of an Automation, and Run history keeps the Run. Resolves to
+    /// `None` when it isn't a Run, when the Automation isn't listed, or when
+    /// the daemon doesn't say; deleting never waits on the answer being
+    /// there.
+    pub(crate) fn run_deletion_note(
+        &self,
+        task: TaskId,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Option<String>> {
+        let Some(client) = self.client.clone() else {
+            return Task::ready(None);
+        };
+        let asked = self.io.run(async move {
+            tokio::time::timeout(RUN_LOOKUP_WAIT, client.run_of_task(task)).await
+        });
+        cx.spawn(async move |this, cx| {
+            let run = match asked.await {
+                Some(Ok(Ok(Some(run)))) => run,
+                Some(Ok(Ok(None))) | None => return None,
+                Some(Err(_)) => {
+                    tracing::debug!("the daemon didn't say in time whether the Task is a Run");
+                    return None;
+                }
+                Some(Ok(Err(error))) => {
+                    tracing::debug!(%error, "couldn't tell whether the Task is a Run");
+                    return None;
+                }
+            };
+            this.update(cx, |this, _| {
+                this.automations
+                    .get(run.automation)
+                    .map(|automation| run_deletion_note(&automation.spec.name))
+            })
+            .ok()
+            .flatten()
+        })
+    }
+
     /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
     pub(crate) fn delete_automation(
         &mut self,
@@ -498,6 +543,7 @@ mod tests {
             cause: RunCause::Schedule,
             started: 0,
             title: None,
+            task_deleted: false,
             status: TaskStatus::Idle,
             outcome: None,
             state: RunState::Running,
@@ -562,6 +608,78 @@ mod tests {
         assert!(!read_again(task(9), false, cx), "another Task changed");
         assert!(read_again(task(1), false, cx), "a Run changed");
         assert!(read_again(task(9), true, cx), "a new Task may be a Run");
+    }
+
+    #[gpui::test]
+    fn deleting_a_task_that_is_a_run_reads_the_open_history_again(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        open(&app, cx);
+        app.update(cx, |app, cx| {
+            app.runs_loaded(automation_id(), vec![run()], cx);
+        });
+        let read_again = |deleted: TaskId, cx: &mut TestAppContext| {
+            app.update(cx, |app, cx| {
+                app.loading_runs = Some(Task::ready(()));
+                app.runs_stale = false;
+                app.receive(ListFeed::Event(TaskListEvent::Deleted(deleted)), cx);
+            });
+            app.read_with(cx, |app, _| app.runs_stale)
+        };
+
+        assert!(!read_again(task(9), cx), "another Task was deleted");
+        assert!(read_again(task(1), cx), "a Run's Task was deleted");
+    }
+
+    #[gpui::test]
+    fn deleting_a_runs_task_gets_a_note_naming_its_automation(cx: &mut TestAppContext) {
+        let (app, _fake, _runtime) = connected(
+            vec![receipts()],
+            |request| match request["type"].as_str() {
+                Some("run_of_task") if request["task"] == json!(task(1).to_string()) => {
+                    json!({"ok": {"type": "run_of_task", "run": run()}})
+                }
+                Some("run_of_task") => json!({"ok": {"type": "run_of_task", "run": null}}),
+                _ => refused("unsupported", "not in this test"),
+            },
+            cx,
+        );
+
+        let run_note = app.update(cx, |app, cx| app.run_deletion_note(task(1), cx));
+        let plain_note = app.update(cx, |app, cx| app.run_deletion_note(task(2), cx));
+        let notes = std::rc::Rc::new(std::cell::RefCell::new((None, None)));
+        let seen = notes.clone();
+        cx.spawn(async move |_| {
+            *seen.borrow_mut() = (run_note.await, plain_note.await);
+        })
+        .detach();
+        wait_until(cx, |_| notes.borrow().0.is_some());
+
+        assert_eq!(
+            notes.borrow().0.as_deref(),
+            Some(
+                "This Task is a Run of Receipts. Run history keeps the Run, without its \
+                 conversation."
+            )
+        );
+        assert_eq!(notes.borrow().1, None);
+    }
+
+    #[gpui::test]
+    fn a_task_whose_run_cant_be_looked_up_gets_no_note(cx: &mut TestAppContext) {
+        let (app, _fake, _runtime) = connected(
+            vec![receipts()],
+            |_| refused("internal", "Something broke."),
+            cx,
+        );
+
+        let note = app.update(cx, |app, cx| app.run_deletion_note(task(1), cx));
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Some(String::new())));
+        let sink = seen.clone();
+        cx.spawn(async move |_| {
+            *sink.borrow_mut() = note.await;
+        })
+        .detach();
+        wait_until(cx, |_| seen.borrow().is_none());
     }
 
     #[gpui::test]

@@ -183,9 +183,10 @@ fn run(
         cause,
         started: now_ms() - ago,
         title: None,
+        task_deleted: false,
         status: TaskStatus::Idle,
         outcome,
-        state: RunState::resolve(outcome, &TaskStatus::Idle),
+        state: RunState::resolve(outcome, &TaskStatus::Idle, false),
     }
 }
 

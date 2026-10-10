@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use concierge_client::{Client, ClientError, TaskState, TaskStatus};
+use concierge_client::{Client, ClientError, FailureKind, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
@@ -550,7 +550,15 @@ pub(crate) async fn attach_task(
     task: TaskId,
     follow: bool,
 ) -> Result<ExitCode, CliError> {
-    let (history, subscription) = client.attach(task).await?;
+    let (history, subscription) = match client.attach(task).await {
+        Ok(attached) => attached,
+        Err(ClientError::Daemon(failure)) if failure.kind == FailureKind::UnknownTask => {
+            return Err(CliError::App(format!(
+                "There's no Task {task}; it was deleted or never existed."
+            )));
+        }
+        Err(error) => return Err(error.into()),
+    };
     let state = subscription.state().clone();
     let mut following = Follow::new(client, subscription);
     following.show_history(&history);

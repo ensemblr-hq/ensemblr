@@ -107,6 +107,7 @@ impl Broker {
             | Request::ListProjects
             | Request::ListAutomations
             | Request::AutomationRuns { .. }
+            | Request::RunOfTask { .. }
             | Request::FindFiles { .. }
             | Request::History { .. }
             | Request::SubscribeTask { .. }

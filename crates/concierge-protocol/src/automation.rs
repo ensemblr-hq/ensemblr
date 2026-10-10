@@ -181,10 +181,17 @@ impl RunState {
     }
 
     /// How a Run with `outcome` stands while its Task is `status`. An ended
-    /// Run says how it ended; one that hasn't failed if its Task did.
+    /// Run says how it ended; one that hasn't failed if its Task did. A Run
+    /// whose Task was deleted before it ended can't still be running, so it
+    /// counts as interrupted.
     #[must_use]
-    pub const fn resolve(outcome: Option<RunOutcome>, status: &TaskStatus) -> Self {
+    pub const fn resolve(
+        outcome: Option<RunOutcome>,
+        status: &TaskStatus,
+        task_deleted: bool,
+    ) -> Self {
         match (outcome, status) {
+            (None, _) if task_deleted => Self::Interrupted,
             (Some(RunOutcome::Completed), _) => Self::Completed,
             (Some(RunOutcome::Failed), _) | (None, TaskStatus::Failed { .. }) => Self::Failed,
             (Some(RunOutcome::Interrupted), _) => Self::Interrupted,
@@ -211,8 +218,12 @@ pub struct RunInfo {
     pub cause: RunCause,
     /// When it started, in milliseconds since the Unix epoch.
     pub started: u64,
-    /// The Task's title, once it has one.
+    /// The Task's title, once it has one. `None` once the Task is deleted.
     pub title: Option<String>,
+    /// Whether the Task was deleted. The Run stays in history without its
+    /// conversation, and `task` opens nothing.
+    #[serde(default)]
+    pub task_deleted: bool,
     /// What the Task is doing now.
     pub status: TaskStatus,
     /// How the Run ended, or `None` while it hasn't.
@@ -377,6 +388,7 @@ mod tests {
             cause: RunCause::LoginOrWake,
             started: 5,
             title: Some("Sort the new receipts".to_owned()),
+            task_deleted: false,
             status: TaskStatus::Idle,
             outcome: Some(RunOutcome::Interrupted),
             state: RunState::Interrupted,
@@ -389,7 +401,26 @@ mod tests {
         assert_eq!(json["state"], json!("interrupted"));
         assert_eq!(json["status"], json!({"state": "idle"}));
         assert_eq!(json["task"], json!(TASK));
+        assert_eq!(json["task_deleted"], json!(false));
         assert_eq!(round_trip(&RunCause::RunNow), json!("run_now"));
+    }
+
+    #[test]
+    fn a_run_from_an_older_daemon_has_a_task_that_is_not_deleted() {
+        let run: RunInfo = serde_json::from_value(json!({
+            "id": RUN,
+            "automation": AUTOMATION,
+            "task": TASK,
+            "cause": "run_now",
+            "started": 5,
+            "title": null,
+            "status": {"state": "idle"},
+            "outcome": null,
+            "state": "running",
+        }))
+        .unwrap();
+
+        assert!(!run.task_deleted);
     }
 
     #[test]
@@ -421,12 +452,26 @@ mod tests {
         ];
         for (outcome, status, state) in cases {
             assert_eq!(
-                RunState::resolve(outcome, &status),
+                RunState::resolve(outcome, &status, false),
                 state,
                 "{outcome:?} {status:?}"
             );
         }
         assert_eq!(RunState::AwaitingApproval.label(), "Awaiting approval");
         assert_eq!(RunState::AwaitingAnswer.label(), "Awaiting answer");
+    }
+
+    #[test]
+    fn a_run_whose_task_was_deleted_before_it_ended_is_interrupted() {
+        for status in [TaskStatus::Idle, TaskStatus::Working] {
+            assert_eq!(
+                RunState::resolve(None, &status, true),
+                RunState::Interrupted
+            );
+        }
+        assert_eq!(
+            RunState::resolve(Some(RunOutcome::Completed), &TaskStatus::Idle, true),
+            RunState::Completed
+        );
     }
 }
