@@ -13,7 +13,7 @@
 //!
 //! What another app shares arrives the same way, as a launch or over
 //! D-Bus, and opens the Share picker, or goes straight to a Task's Composer
-//! when the launch named one (ADR 0036).
+//! when the launch named one (ADR 0038).
 
 use std::env;
 use std::io::{self, IsTerminal as _, Read as _, Write as _};
@@ -58,7 +58,7 @@ use crate::ui::{assets, theme};
 
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
-pub(crate) const APP_ID: &str = "com.theswisscheese.concierge";
+pub(crate) const APP_ID: &str = "dev.soldunov.concierge";
 
 actions!(
     concierge,

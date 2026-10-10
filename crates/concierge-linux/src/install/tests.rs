@@ -67,9 +67,7 @@ fn the_xdg_directories_win_when_they_are_absolute() {
     );
     assert_eq!(
         dirs.icon(),
-        Path::new(
-            "/home/me/.local/share/icons/hicolor/scalable/apps/com.theswisscheese.concierge.svg"
-        )
+        Path::new("/home/me/.local/share/icons/hicolor/scalable/apps/dev.soldunov.concierge.svg")
     );
 }
 
@@ -104,7 +102,7 @@ fn the_first_start_installs_everything_and_starts_the_daemon() {
             .contains("ExecStart=\"/opt/Concierge.AppImage\" daemon")
     );
     let autostart =
-        fs::read_to_string(home.dirs.autostart("com.theswisscheese.concierge.desktop")).unwrap();
+        fs::read_to_string(home.dirs.autostart("dev.soldunov.concierge.desktop")).unwrap();
     assert!(autostart.contains("Exec=\"/opt/Concierge.AppImage\" --hidden"));
     assert_eq!(
         home.calls,
@@ -296,7 +294,7 @@ fn a_start_leaves_a_linked_autostart_directory_alone_and_install_writes_through_
     let dotfiles = TempDir::new().unwrap();
     let autostart = home
         .dirs
-        .autostart("com.theswisscheese.concierge.desktop")
+        .autostart("dev.soldunov.concierge.desktop")
         .parent()
         .unwrap()
         .to_owned();

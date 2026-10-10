@@ -6,6 +6,7 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
+authors = ["Philipp Soldunov"]
 publish = false
 
 [workspace.dependencies]
@@ -34,7 +35,7 @@ clap = { version = "4.6.7", default-features = false, features = [
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 # Parses the cron expression of an Automation's schedule and finds its next run.
 croner = "4.0.1"
-# Reads the query of a `concierge://share` link (ADR 0036). Already in the
+# Reads the query of a `concierge://share` link (ADR 0038). Already in the
 # tree through `url`; `percent-encoding`, below, decodes the paths of the
 # `file://` URIs other apps share.
 form_urlencoded = "1.2.2"

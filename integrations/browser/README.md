@@ -4,7 +4,7 @@ A WebExtension for Firefox and Chromium. Right-click a page, a link, an image
 or selected text and choose "Send to Concierge". The extension passes what you
 clicked to a native messaging host, `concierge browser-host`, which hands it to
 the Linux app the way `concierge share` does, and the Share picker opens.
-Nothing reaches Claude until you press Send in the Task's Composer (ADR 0036).
+Nothing reaches Claude until you press Send in the Task's Composer (ADR 0038).
 
 The extension requests two permissions, `contextMenus` and `nativeMessaging`.
 It has no content scripts and does not read the page. It sends only what the
@@ -18,7 +18,7 @@ context menu event provides.
 | `manifest.firefox.json` | MV3 manifest with `background.scripts` and a fixed Gecko id. |
 | `manifest.chromium.json` | MV3 manifest with `background.service_worker` and a `key` that fixes the id. |
 | `host/firefox.json`, `host/chromium.json` | Native messaging host manifest templates. `@host@` is replaced with the host's path. |
-| `icons/` | 16, 32, 48 and 128 px PNGs rendered from `packaging/linux/com.theswisscheese.concierge.svg`. |
+| `icons/` | 16, 32, 48 and 128 px PNGs rendered from `packaging/linux/dev.soldunov.concierge.svg`. |
 
 `nix build .#concierge-browser` lays them out under `share/concierge/browser/`:
 
@@ -26,8 +26,8 @@ context menu event provides.
 firefox/                 unpacked Firefox extension
 chromium/                unpacked Chromium extension
 concierge-firefox.xpi    the firefox/ directory, zipped
-host/firefox/com.theswisscheese.concierge.json     only when built with hostPath
-host/chromium/com.theswisscheese.concierge.json    only when built with hostPath
+host/firefox/dev.soldunov.concierge.json     only when built with hostPath
+host/chromium/dev.soldunov.concierge.json    only when built with hostPath
 ```
 
 The extension version is the workspace version in `Cargo.toml`. The package's
@@ -37,7 +37,7 @@ install check fails if a manifest differs.
 
 | Browser | Id |
 | --- | --- |
-| Firefox | `share@concierge.theswisscheese.com` |
+| Firefox | `share@concierge.soldunov.dev` |
 | Chromium, Chrome, Brave | `jicbjkfnggdimfalaojaaigifckdeaic` |
 
 The Chromium id is derived from the `key` in `manifest.chromium.json`: the
@@ -75,7 +75,7 @@ The home-manager module installs it for the browsers in
 ## Host contract
 
 On each click the extension calls
-`runtime.sendNativeMessage("com.theswisscheese.concierge", message)`. Absent or
+`runtime.sendNativeMessage("dev.soldunov.concierge", message)`. Absent or
 empty fields are left out.
 
 | Menu | Message |

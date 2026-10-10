@@ -3,7 +3,8 @@
 //!
 //! The daemon keeps one reservation for "the next Chat": a Task id and a
 //! Scratch made in advance, and a `claude` running with exactly what a
-//! plain new Chat with that id and Scratch starts with. Nothing is written
+//! plain new Chat with that id and Scratch starts with, in the Approval
+//! mode a new Chat starts in (ADR 0032, ADR 0036). Nothing is written
 //! to the history until a Chat adopts it, so an unused reservation never
 //! shows. A Chat that is not plain, or whose settings differ, starts its
 //! own `claude` as it always did.
@@ -26,6 +27,7 @@ use crate::config::WarmSpareSetup;
 use crate::describe::describe;
 use crate::options;
 use crate::registry::Shared;
+use crate::remembered;
 use crate::task::{Warm, launch};
 
 /// How long to wait before trying again after a spare couldn't be started.
@@ -67,6 +69,10 @@ impl fmt::Debug for Reserve {
 struct Reservation {
     task: TaskId,
     scratch: PathBuf,
+    /// The Approval mode a new Chat started in when the spare started.
+    /// Its `claude`'s prompt names it, so only a Chat in it can take the
+    /// spare (ADR 0036).
+    approval_mode: ApprovalMode,
     settings: SpawnSettings,
     /// The `claude` binary it was started from.
     build: Option<Build>,
@@ -96,6 +102,7 @@ enum Reason {
     Slept,
     Exited,
     ClaudeChanged,
+    ModeChanged,
 }
 
 impl fmt::Display for Reason {
@@ -105,6 +112,7 @@ impl fmt::Display for Reason {
             Self::Slept => "the machine slept since it started",
             Self::Exited => "it exited",
             Self::ClaudeChanged => "claude was updated",
+            Self::ModeChanged => "new Chats start in another Approval mode now",
         })
     }
 }
@@ -170,7 +178,15 @@ impl Inner {
             return None;
         }
         let _gate = self.gate.try_lock().ok()?;
-        let reservation = lock(&self.reservation).take()?;
+        let reservation = {
+            let mut reserved = lock(&self.reservation);
+            // A Chat that asked for another mode can't take this spare,
+            // whose prompt names its own; the next Chat in it still can.
+            if reserved.as_ref()?.approval_mode != request.approval_mode() {
+                return None;
+            }
+            reserved.take()?
+        };
         let adopted = self.take(&reservation, request).await;
         if adopted.is_none() {
             self.remove_scratch(&reservation.scratch).await;
@@ -203,8 +219,12 @@ impl Inner {
             request.approval_mode(),
         )
         .with_model(request.model().cloned());
-        let planned =
-            launch::plain_chat_settings(&task, self.shared.layout.home(), &reservation.scratch);
+        let planned = launch::plain_chat_settings(
+            &task,
+            self.shared.layout.home(),
+            &reservation.scratch,
+            self.shared.terminal_client.as_deref(),
+        );
         if planned.as_ref() != Some(&reservation.settings) {
             tracing::warn!("a plain Chat wouldn't start like the warm spare; starting its own");
             self.discard_spare().await;
@@ -234,10 +254,18 @@ impl Inner {
     /// Checks the reservation and starts a new one when there is none or
     /// it is stale. Returns how long to wait before checking again.
     async fn ensure(&self) -> Duration {
+        // Read before the gate, which a Chat that finds held starts its own
+        // `claude` rather than wait for.
+        let approval_mode = self.chat_mode().await;
         let _gate = self.gate.lock().await;
         let current = lock(&self.reservation).clone();
         if let Some(reservation) = current {
-            match self.stale(&reservation).await {
+            // Checked here, not when a Chat takes the spare: a Chat that
+            // asked for the spare's mode outright can still take it.
+            let reason = self.stale(&reservation).await.or_else(|| {
+                (approval_mode != reservation.approval_mode).then_some(Reason::ModeChanged)
+            });
+            match reason {
                 None => {
                     return self
                         .setup
@@ -251,7 +279,7 @@ impl Inner {
                 }
             }
         }
-        match self.prepare().await {
+        match self.prepare(approval_mode).await {
             Ok(()) => self.setup.check_every,
             Err(error) => {
                 tracing::warn!(error = %describe(&error), "couldn't start a warm spare; trying again later");
@@ -260,8 +288,9 @@ impl Inner {
         }
     }
 
-    /// Makes a Scratch and starts a `claude` for the next plain Chat.
-    async fn prepare(&self) -> Result<(), PrepareError> {
+    /// Makes a Scratch and starts a `claude` for the next plain Chat, which
+    /// starts in `approval_mode`.
+    async fn prepare(&self, approval_mode: ApprovalMode) -> Result<(), PrepareError> {
         let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
         let build = backend.cli().build().await;
         let task = TaskId::from_uuid(Uuid::now_v7());
@@ -275,11 +304,14 @@ impl Inner {
             task,
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
             Access::new(AccessLevel::FullAccess),
-            ApprovalMode::Ask,
+            approval_mode,
         );
-        let Some(settings) =
-            launch::plain_chat_settings(&candidate, self.shared.layout.home(), &scratch)
-        else {
+        let Some(settings) = launch::plain_chat_settings(
+            &candidate,
+            self.shared.layout.home(),
+            &scratch,
+            self.shared.terminal_client.as_deref(),
+        ) else {
             self.remove_scratch(&scratch).await;
             return Err(PrepareError::NotPlain);
         };
@@ -288,6 +320,7 @@ impl Inner {
         *lock(&self.reservation) = Some(Reservation {
             task,
             scratch: scratch.clone(),
+            approval_mode,
             settings: settings.clone(),
             build,
             since: Instant::now(),
@@ -308,6 +341,22 @@ impl Inner {
         }
         tracing::info!(%task, started_in_ms = started.elapsed().as_millis(), "a warm spare is ready");
         Ok(())
+    }
+
+    /// The Approval mode a new Chat starts in when its request names none
+    /// (ADR 0032), which the spare is started for. A store that can't be
+    /// read gives Ask, the mode when nothing is remembered.
+    async fn chat_mode(&self) -> ApprovalMode {
+        let remembered =
+            remembered::access_and_mode(&self.shared.store, Some(AccessLevel::FullAccess), None)
+                .await;
+        match remembered {
+            Ok((_, mode)) => mode,
+            Err(failure) => {
+                tracing::warn!(%failure, "couldn't read the Approval mode new Chats start in; starting the spare for Ask");
+                ApprovalMode::Ask
+            }
+        }
     }
 
     /// Stops the spare and removes the Scratch made for it.

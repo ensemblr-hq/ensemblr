@@ -112,7 +112,7 @@ The AppImage is for x86_64 distributions with glibc 2.39 or newer: Ubuntu 24.04,
 2. Move it where it will stay, for example `~/Applications`, and make it executable with `chmod +x`. The installation points at this path, so moving the file later breaks the daemon until you start the new path once.
 3. Start it. The first start installs:
    - the daemon's systemd user unit, `~/.config/systemd/user/concierge-daemon.service`, then enables and starts it;
-   - a login autostart entry, `~/.config/autostart/com.theswisscheese.concierge.desktop`, which starts the app with its window hidden;
+   - a login autostart entry, `~/.config/autostart/dev.soldunov.concierge.desktop`, which starts the app with its window hidden;
    - desktop entries in `~/.local/share/applications` and the icon in `~/.local/share/icons`. One of them, "Send to Concierge", puts Concierge in Open with; the file managers' menus, KDE's Share menu and the browser extension come only with the Nix package.
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move those directories when they are set.

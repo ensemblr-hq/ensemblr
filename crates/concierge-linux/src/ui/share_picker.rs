@@ -1,4 +1,4 @@
-//! The Share picker (ADR 0036): what another app sent, at the top, then a
+//! The Share picker (ADR 0038): what another app sent, at the top, then a
 //! search field and the Tasks to put it in, "New Task" among them. It floats
 //! where the Quick panel does and works from the keyboard: typing filters,
 //! the arrows move, Tab picks a new Task's Project, Enter puts the Share in

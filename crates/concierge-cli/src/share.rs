@@ -1,5 +1,5 @@
 //! `concierge share` and `concierge browser-host`: files, links and text on
-//! their way to a Task's Composer in the Linux app (ADR 0036).
+//! their way to a Task's Composer in the Linux app (ADR 0038).
 //!
 //! Neither asks the daemon to do anything with them: a draft lives in the
 //! app, not the daemon. Both start `concierge-linux --share --json`, which

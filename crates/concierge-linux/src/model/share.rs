@@ -1,4 +1,4 @@
-//! The Share picker's rules, as plain data (ADR 0036): which rows it lists
+//! The Share picker's rules, as plain data (ADR 0038): which rows it lists
 //! for what the user typed, which Project a new Task goes in, and what the
 //! preview at its top says about the Share.
 

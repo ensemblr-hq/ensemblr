@@ -1,5 +1,5 @@
 //! `concierge share` and `concierge browser-host` against a fake
-//! `concierge-linux` (ADR 0036): what they write on its stdin, and what they
+//! `concierge-linux` (ADR 0038): what they write on its stdin, and what they
 //! make of the line it answers with. No daemon is involved.
 #![expect(
     clippy::unwrap_used,

@@ -1,4 +1,4 @@
-//! [`SharePickerState`]: the Share picker's view model (ADR 0036). It holds
+//! [`SharePickerState`]: the Share picker's view model (ADR 0038). It holds
 //! what another app shared, what the user typed to find a Task, the row
 //! they are on and the Project a new Task goes in. Picking a row hands the
 //! Share to [`AppState`], which opens the Task with it in the Composer as a

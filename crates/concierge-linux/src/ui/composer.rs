@@ -108,7 +108,7 @@ impl Composer {
             ));
         }
         // What another app shares with this Task waits in the app until
-        // its Composer is open (ADR 0036). This one takes what is waiting
+        // its Composer is open (ADR 0038). This one takes what is waiting
         // now, and what comes while it is open.
         let app = task.read(cx).app().clone();
         subscriptions.push(cx.subscribe_in(

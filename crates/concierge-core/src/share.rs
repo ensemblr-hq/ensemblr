@@ -1,5 +1,5 @@
 //! A Share: files, links or text another app sent to Concierge, on their
-//! way to a Task's Composer as a draft (ADR 0036).
+//! way to a Task's Composer as a draft (ADR 0038).
 //!
 //! Anything can make one: a web page opening a `concierge://share` link, any
 //! app's Open with, the text selected on screen. So everything in a Share is

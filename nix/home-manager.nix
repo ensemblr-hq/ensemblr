@@ -2,7 +2,7 @@
 # runs the daemon as a systemd user unit and starts the UI, hidden, with the
 # graphical session. `self` is this flake, for the default package.
 #
-# It also puts "Send to Concierge" where other apps look for it (ADR 0036):
+# It also puts "Send to Concierge" where other apps look for it (ADR 0038):
 # the package brings the Open with entry and the Dolphin, Nemo and Thunar
 # menus; the module links Nautilus's script, the browser extension and its
 # native messaging host, and on request installs KDE's Share menu plugin.
@@ -58,7 +58,7 @@ let
   browser = cfg.share.browserPackage.override {
     hostPath = "${cfg.package}/libexec/concierge/browser-host";
   };
-  hostManifest = "com.theswisscheese.concierge.json";
+  hostManifest = "dev.soldunov.concierge.json";
   hostOf = kind: "${browser}/share/concierge/browser/host/${kind}/${hostManifest}";
   # Where each browser looks for native messaging hosts, under the home
   # directory (Firefox) or the XDG config directory (the Chromium family).

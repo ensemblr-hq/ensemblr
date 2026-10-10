@@ -16,7 +16,7 @@
 
 let
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
-  hostName = "com.theswisscheese.concierge";
+  hostName = "dev.soldunov.concierge";
 in
 stdenvNoCC.mkDerivation {
   pname = "concierge-browser";

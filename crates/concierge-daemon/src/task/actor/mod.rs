@@ -208,9 +208,11 @@ impl Turn {
 /// message.
 #[derive(Debug, Default, Clone, Copy)]
 struct Stale {
-    /// The Folders changed since it started. A turn still running keeps
-    /// the ones it has, and so does a message sent while it runs.
-    folders: bool,
+    /// What it starts with changed since it started: its Folders, or what
+    /// its system prompt says, such as the Approval mode or its Project's
+    /// name. A turn still running keeps what it has, and so does a message
+    /// sent while it runs.
+    settings: bool,
     /// It may be on another model than the Task's: it went back to the
     /// default from `--model`, or didn't take a switch. A message sent
     /// while a turn runs waits in `queued` for the one that starts once
@@ -221,7 +223,7 @@ struct Stale {
 impl Stale {
     /// Whether it is out of date at all.
     const fn any(self) -> bool {
-        self.folders || self.model
+        self.settings || self.model
     }
 }
 

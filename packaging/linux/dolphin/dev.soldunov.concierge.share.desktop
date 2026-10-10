@@ -6,5 +6,5 @@ X-KDE-Priority=TopLevel
 
 [Desktop Action send]
 Name=Send to Concierge
-Icon=com.theswisscheese.concierge
+Icon=dev.soldunov.concierge
 Exec=concierge-linux --share %U

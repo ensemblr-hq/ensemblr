@@ -4,12 +4,12 @@ Name=Concierge
 GenericName=Assistant
 Comment=Claude for work outside code repositories
 Exec=concierge-linux %U
-Icon=com.theswisscheese.concierge
+Icon=dev.soldunov.concierge
 Terminal=false
 Categories=Utility;
 Keywords=Claude;AI;Assistant;Chat;
 MimeType=x-scheme-handler/concierge;
-StartupWMClass=com.theswisscheese.concierge
+StartupWMClass=dev.soldunov.concierge
 Actions=quick-panel;
 
 [Desktop Action quick-panel]

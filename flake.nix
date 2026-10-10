@@ -55,7 +55,7 @@
           let
             concierge = pkgs.callPackage ./nix/concierge.nix { inherit rustPlatform; };
             slice = pkgs.callPackage ./nix/slice.nix { inherit concierge; };
-            appId = "com.theswisscheese.concierge";
+            appId = "dev.soldunov.concierge";
           in
           {
             inherit concierge;

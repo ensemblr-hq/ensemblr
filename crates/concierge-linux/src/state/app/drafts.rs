@@ -1,5 +1,5 @@
 //! What other apps shared, on its way to a Task's Composer as a draft
-//! (ADR 0036). [`AppState`] keeps it until the Task's Composer opens and
+//! (ADR 0038). [`AppState`] keeps it until the Task's Composer opens and
 //! takes it; nothing here sends anything.
 
 use concierge_core::{ProjectId, Share, TaskId};

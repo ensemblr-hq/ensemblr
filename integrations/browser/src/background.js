@@ -4,7 +4,7 @@
 
 const api = globalThis.browser ?? globalThis.chrome;
 
-const HOST = "com.theswisscheese.concierge";
+const HOST = "dev.soldunov.concierge";
 const BADGE_MS = 4000;
 
 const MENUS = [

@@ -13,21 +13,20 @@ const UNIT_TEMPLATE: &str =
 
 /// The app's desktop entry, shared with the Nix package. Its `Exec` lines
 /// name the program bare, so they can be pointed at the AppImage.
-const APP_ENTRY: &str =
-    include_str!("../../../../packaging/linux/com.theswisscheese.concierge.desktop");
+const APP_ENTRY: &str = include_str!("../../../../packaging/linux/dev.soldunov.concierge.desktop");
 
 /// "Send to Concierge", hidden from menus, which puts the app in Open with
-/// for the files it can share (ADR 0036).
+/// for the files it can share (ADR 0038).
 const SHARE_ENTRY: &str =
-    include_str!("../../../../packaging/linux/com.theswisscheese.concierge.share.desktop");
+    include_str!("../../../../packaging/linux/dev.soldunov.concierge.share.desktop");
 
 /// The daemon's hidden desktop entry, which the `GlobalShortcuts` portal looks
 /// its app id up in for the Computer use kill switch.
 const DAEMON_ENTRY: &str =
-    include_str!("../../../../packaging/linux/com.theswisscheese.concierge.daemon.desktop");
+    include_str!("../../../../packaging/linux/dev.soldunov.concierge.daemon.desktop");
 
 /// The app's icon.
-const ICON: &str = include_str!("../../../../packaging/linux/com.theswisscheese.concierge.svg");
+const ICON: &str = include_str!("../../../../packaging/linux/dev.soldunov.concierge.svg");
 
 /// The program the AppImage starts when it is run with no subcommand.
 const UI_PROGRAM: &str = "concierge-linux";
@@ -77,21 +76,21 @@ pub(super) struct Entry {
 /// the app's, is also written to the autostart directory.
 pub(super) const ENTRIES: &[Entry] = &[
     Entry {
-        name: "com.theswisscheese.concierge.desktop",
+        name: "dev.soldunov.concierge.desktop",
         template: APP_ENTRY,
     },
     Entry {
-        name: "com.theswisscheese.concierge.daemon.desktop",
+        name: "dev.soldunov.concierge.daemon.desktop",
         template: DAEMON_ENTRY,
     },
     Entry {
-        name: "com.theswisscheese.concierge.share.desktop",
+        name: "dev.soldunov.concierge.share.desktop",
         template: SHARE_ENTRY,
     },
 ];
 
 /// The icon's file name in the hicolor theme's `scalable/apps`.
-pub(super) const ICON_NAME: &str = "com.theswisscheese.concierge.svg";
+pub(super) const ICON_NAME: &str = "dev.soldunov.concierge.svg";
 
 /// The unit's file name in the systemd user directory.
 pub(super) const UNIT_NAME: &str = "concierge-daemon.service";
@@ -304,8 +303,11 @@ fn desktop_quoted(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::app::APP_ID;
+
     use super::{
-        ENTRIES, MARKER, Marker, Target, UnknownProgram, application, autostart, icon, marker, unit,
+        APP_ENTRY, DAEMON_ENTRY, ENTRIES, ICON_NAME, MARKER, Marker, Target, UnknownProgram,
+        application, autostart, icon, marker, unit,
     };
 
     const PLAIN: Target<'static> = Target {
@@ -318,6 +320,18 @@ mod tests {
         text.lines()
             .filter(|line| line.starts_with("Exec"))
             .collect()
+    }
+
+    #[test]
+    fn the_entries_and_the_icon_go_by_the_app_ids() {
+        assert_eq!(ENTRIES[0].name, format!("{APP_ID}.desktop"));
+        assert_eq!(ENTRIES[1].name, format!("{APP_ID}.daemon.desktop"));
+        assert_eq!(ICON_NAME, format!("{APP_ID}.svg"));
+        // Windows group under the entry, and both entries show the icon.
+        assert!(APP_ENTRY.contains(&format!("\nStartupWMClass={APP_ID}\n")));
+        for entry in [APP_ENTRY, DAEMON_ENTRY] {
+            assert!(entry.contains(&format!("\nIcon={APP_ID}\n")), "{entry}");
+        }
     }
 
     #[test]
@@ -409,7 +423,7 @@ mod tests {
         assert!(!entry.contains("Actions="));
         assert!(!entry.contains("[Desktop Action"));
         assert!(!entry.contains("MimeType="));
-        assert!(entry.ends_with("StartupWMClass=com.theswisscheese.concierge\n"));
+        assert!(entry.ends_with(&format!("StartupWMClass={APP_ID}\n")));
     }
 
     #[test]

@@ -40,7 +40,7 @@ ADR 0020 records the decisions. In `concierge-linux`:
 - `command`: `UiCommand`, what the tray, the hotkey and a second launch ask
   for. One consumer in `app` carries every command out.
 - `control` and `launch`: the UI is one instance per session. It owns
-  `com.theswisscheese.concierge` on the session bus and serves
+  `dev.soldunov.concierge` on the session bus and serves
   `Activate("main" | "quick-panel")`. A second `concierge-linux` forwards its
   request and exits; `--quick-panel` toggles the panel, a plain launch brings
   the Main window forward, `--hidden` forwards nothing.
@@ -58,7 +58,7 @@ ADR 0020 records the decisions. In `concierge-linux`:
   next question as Attachments (ADR 0035).
 - The tray menu has a "Quick panel" item. Clicking the icon still opens the
   Main window.
-- The Share picker (ADR 0036), an overlay like the panel: `--share`, the
+- The Share picker (ADR 0038), an overlay like the panel: `--share`, the
   files and links a desktop passes, `concierge://share` links and D-Bus
   `Share(share, platform_data)` open it, and a second shortcut, "Send
   selection to Concierge" (`--share-selection` without the portal), opens

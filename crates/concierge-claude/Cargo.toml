@@ -4,6 +4,7 @@ description = "Drives the user's own claude CLI over stream-json"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 publish.workspace = true
 
 [dependencies]

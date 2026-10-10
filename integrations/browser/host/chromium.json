@@ -1,5 +1,5 @@
 {
-  "name": "com.theswisscheese.concierge",
+  "name": "dev.soldunov.concierge",
   "description": "Concierge native messaging host for the Send to Concierge extension",
   "path": "@host@",
   "type": "stdio",
