@@ -77,6 +77,16 @@ raw-window-handle = "0.6.2"
 wayland-backend = { version = "0.3.17", features = ["client_system", "dlopen"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+# The files a file manager copied, which GPUI's clipboard doesn't read: over
+# the compositor's data-control protocol (`ext` from wayland-protocols' staging
+# set, or wlroots' older one), and over X11 where there is none. GPUI already
+# pulls in all of these.
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+x11rb = "0.13.2"
+percent-encoding = "2.3.2"
+# Where a pasted picture waits for its message: the XDG cache directory.
+# Already in the tree.
+dirs = "6.0.0"
 # The global hotkey, over the XDG GlobalShortcuts portal. `async-io`, not
 # `tokio`: GPUI's own copy turns on `async-io`, ashpd refuses both at once, and
 # zbus runs on tokio anyway when a tokio runtime is current (ADR 0020).

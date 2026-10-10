@@ -29,6 +29,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Layer as _, fmt};
 
+use crate::clipboard;
 use crate::command::{Received, Source, UiCommand};
 use crate::control::{self, Claim};
 use crate::hotkey::{self, HotkeyEvent};
@@ -178,6 +179,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     computer_use::start(&app, cx);
     // The composer's microphone, where this machine can dictate.
     dictation::start(cx);
+    // Files and pictures pasted into a composer.
+    clipboard::start(cx);
     cx.set_global(Concierge {
         app,
         main_window: None,

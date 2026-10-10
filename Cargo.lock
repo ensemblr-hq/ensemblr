@@ -1206,15 +1206,19 @@ name = "concierge-linux"
 version = "0.1.0"
 dependencies = [
  "ashpd",
+ "chrono",
  "concierge-client",
  "concierge-core",
  "concierge-dictation",
+ "dirs 6.0.0",
  "futures-util",
  "gpui-component",
  "gpui-kit",
  "image",
  "ksni",
+ "percent-encoding",
  "raw-window-handle",
+ "rustix",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -1224,6 +1228,8 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
+ "x11rb",
  "zbus",
 ]
 
