@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use concierge_client::{
-    Author, Entry, EntryId, EntryKind, PermissionPrompt, TaskState, TurnOutcome, Update,
+    Author, Entry, EntryId, EntryKind, PermissionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::OutputChange;
 
@@ -104,7 +104,16 @@ pub(crate) struct ToolResult {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Timeline {
     items: Vec<Item>,
+    /// When each item last changed, in milliseconds since the Unix epoch:
+    /// a tool call when its result came. One per item.
+    stamps: Vec<u64>,
     shown: HashSet<EntryId>,
+    /// How many messages the user sent.
+    asked: usize,
+    /// How many of them Claude has finished answering, as far as the turns
+    /// that ended since the history was read say. A message sent while
+    /// Claude works waits behind the turn it is on.
+    answered: usize,
     /// The answer Claude is writing, as far as it got.
     partial: Option<String>,
     prompts: Vec<PermissionPrompt>,
@@ -121,12 +130,29 @@ impl Timeline {
         }
         timeline.partial.clone_from(&state.partial);
         timeline.prompts.clone_from(&state.prompts);
+        // The history doesn't say where turns end: all but the last message
+        // are taken as answered while Claude works.
+        timeline.answered = timeline
+            .asked
+            .saturating_sub(usize::from(is_on_a_turn(&state.task.status)));
         timeline
+    }
+
+    /// How many of the user's messages Claude has finished answering: the
+    /// turns of the rest are still to finish.
+    pub(crate) const fn answered(&self) -> usize {
+        self.answered
     }
 
     /// The rows, oldest first.
     pub(crate) fn items(&self) -> &[Item] {
         &self.items
+    }
+
+    /// When the item at `index` last changed, in milliseconds since the
+    /// Unix epoch, or 0 for none.
+    pub(crate) fn stamp(&self, index: usize) -> u64 {
+        self.stamps.get(index).copied().unwrap_or_default()
     }
 
     /// The answer Claude is writing, as far as it got.
@@ -165,21 +191,29 @@ impl Timeline {
             Update::PermissionResolved { request, .. } => {
                 self.prompts.retain(|prompt| prompt.request != request);
             }
+            Update::Status { status } => {
+                if !is_on_a_turn(&status) {
+                    self.answered = self.asked;
+                }
+            }
             Update::TurnFinished { outcome } => {
                 self.partial = None;
+                self.answered = (self.answered + 1).min(self.asked);
+                // A turn's end comes untimed; it takes the time of the item
+                // before it.
+                let at = self.last_stamp();
                 match outcome {
                     TurnOutcome::Completed => {}
-                    TurnOutcome::Interrupted => self.notice("Stopped.".to_owned()),
+                    TurnOutcome::Interrupted => self.notice("Stopped.".to_owned(), at),
                     TurnOutcome::Failed { message } => {
-                        self.notice(format!("The turn failed: {message}"));
+                        self.notice(format!("The turn failed: {message}"), at);
                     }
                 }
             }
             // The Task view reads these from the Task itself, and the app
             // closes a deleted Task when the Task list says it's gone;
             // Computer use reaches only an overlay host's subscription.
-            Update::Status { .. }
-            | Update::TaskChanged { .. }
+            Update::TaskChanged { .. }
             | Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
             | Update::ComputerUseConsent { .. }
@@ -192,80 +226,116 @@ impl Timeline {
         if !self.shown.insert(entry.id) {
             return;
         }
+        let at = entry.at;
         match entry.kind {
             EntryKind::Message {
                 author,
                 text,
                 attachments,
             } => {
-                // Claude's finished message replaces what streamed in.
-                if author == Author::Claude {
-                    self.partial = None;
+                match author {
+                    // Claude's finished message replaces what streamed in.
+                    Author::Claude => self.partial = None,
+                    Author::User => self.asked += 1,
                 }
-                self.items.push(Item::Message {
-                    author,
-                    text,
-                    attachments,
-                });
+                self.push(
+                    Item::Message {
+                        author,
+                        text,
+                        attachments,
+                    },
+                    at,
+                );
             }
             EntryKind::ToolCall { call, tool, input } => {
-                self.items.push(Item::Tool(ToolCall {
-                    call,
-                    tool,
-                    input,
-                    result: None,
-                }));
+                self.push(
+                    Item::Tool(ToolCall {
+                        call,
+                        tool,
+                        input,
+                        result: None,
+                    }),
+                    at,
+                );
             }
             EntryKind::ToolResult {
                 call,
                 output,
                 failed,
-            } => self.finish_tool(call, output, failed),
-            EntryKind::Output { path, change } => self.items.push(Item::Output { path, change }),
+            } => self.finish_tool(call, output, failed, at),
+            EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
             EntryKind::Created | EntryKind::Renamed { .. } => {}
             EntryKind::ApprovalModeChanged { approval_mode } => {
-                self.notice(format!("Approval mode changed to {approval_mode}."));
+                self.notice(format!("Approval mode changed to {approval_mode}."), at);
             }
             EntryKind::ModelChanged { model } => {
                 let model = model.as_deref().unwrap_or("Claude Code's default");
-                self.notice(format!("Model changed to {model}."));
+                self.notice(format!("Model changed to {model}."), at);
             }
             EntryKind::AccessChanged { access, .. } => {
-                self.notice(format!("Access level changed to {access}."));
+                self.notice(format!("Access level changed to {access}."), at);
             }
             EntryKind::FolderAttached { path } => {
-                self.notice(format!("Attached the Folder {}.", path.display()));
+                self.notice(format!("Attached the Folder {}.", path.display()), at);
             }
             EntryKind::FolderDetached { path } => {
-                self.notice(format!("Detached the Folder {}.", path.display()));
+                self.notice(format!("Detached the Folder {}.", path.display()), at);
             }
-            EntryKind::Archived => self.notice("Archived.".to_owned()),
-            EntryKind::Unarchived => self.notice("Brought back from the archive.".to_owned()),
-            EntryKind::Notice { text } => self.notice(text),
+            EntryKind::Archived => self.notice("Archived.".to_owned(), at),
+            EntryKind::Unarchived => {
+                self.notice("Brought back from the archive.".to_owned(), at);
+            }
+            EntryKind::Notice { text } => self.notice(text, at),
         }
     }
 
-    fn finish_tool(&mut self, call: String, output: String, failed: bool) {
+    fn finish_tool(&mut self, call: String, output: String, failed: bool, at: u64) {
         let result = ToolResult { output, failed };
-        let pending = self.items.iter_mut().rev().find_map(|item| match item {
-            Item::Tool(tool) if tool.call == call && tool.result.is_none() => Some(tool),
-            _ => None,
-        });
+        let pending = self.items.iter().rposition(
+            |item| matches!(item, Item::Tool(tool) if tool.call == call && tool.result.is_none()),
+        );
         match pending {
-            Some(tool) => tool.result = Some(result),
+            Some(index) => {
+                if let Some(Item::Tool(tool)) = self.items.get_mut(index) {
+                    tool.result = Some(result);
+                }
+                if let Some(stamp) = self.stamps.get_mut(index) {
+                    *stamp = at;
+                }
+            }
             // A result whose call is on a page nobody read: show it alone.
-            None => self.items.push(Item::Tool(ToolCall {
-                call,
-                tool: String::new(),
-                input: String::new(),
-                result: Some(result),
-            })),
+            None => self.push(
+                Item::Tool(ToolCall {
+                    call,
+                    tool: String::new(),
+                    input: String::new(),
+                    result: Some(result),
+                }),
+                at,
+            ),
         }
     }
 
-    fn notice(&mut self, text: String) {
-        self.items.push(Item::Notice(text));
+    /// Says `text` in the history, as of `at`.
+    fn notice(&mut self, text: String, at: u64) {
+        self.push(Item::Notice(text), at);
     }
+
+    fn push(&mut self, item: Item, at: u64) {
+        self.items.push(item);
+        self.stamps.push(at);
+    }
+
+    /// The time of the last item, or 0 when there is none.
+    fn last_stamp(&self) -> u64 {
+        self.stamps.last().copied().unwrap_or_default()
+    }
+}
+
+/// Whether a Task with `status` is on a turn: working on it, or waiting for
+/// the user to answer a permission request in it.
+pub(crate) const fn is_on_a_turn(status: &TaskStatus) -> bool {
+    matches!(status, TaskStatus::Working | TaskStatus::AwaitingApproval)
 }
 
 #[cfg(test)]

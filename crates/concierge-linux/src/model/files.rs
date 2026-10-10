@@ -47,9 +47,9 @@ impl FileKind {
             }
             "rs" | "py" | "js" | "mjs" | "ts" | "tsx" | "jsx" | "go" | "c" | "h" | "cpp"
             | "hpp" | "java" | "kt" | "swift" | "rb" | "php" | "sh" | "bash" | "fish" | "zsh"
-            | "nix" | "lua" | "html" | "css" | "scss" | "sql" => Self::Code,
-            "json" | "jsonl" | "yaml" | "yml" | "toml" | "xml" | "ini" | "db" | "sqlite"
-            | "parquet" => Self::Data,
+            | "nix" | "lua" | "html" | "css" | "scss" | "sql" | "scad" => Self::Code,
+            "json" | "jsonl" | "yaml" | "yml" | "toml" | "xml" | "ini" | "conf" | "cfg" | "db"
+            | "sqlite" | "parquet" => Self::Data,
             "ttf" | "otf" | "woff" | "woff2" => Self::Font,
             "txt" | "log" | "text" => Self::Text,
             _ => Self::Other,

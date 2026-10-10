@@ -52,6 +52,17 @@ subtle = "2.6.1"
 # both together, on purpose, never with a plain `cargo update`.
 gpui = { package = "gpui-kit", version = "=0.7.1" }
 gpui-component = "=0.7.1"
+# Thumbnails of the pictures in a Task's history. GPUI decodes its own images
+# with it and already turns on these codecs.
+image = { version = "0.25.10", default-features = false, features = [
+  "bmp",
+  "gif",
+  "ico",
+  "jpeg",
+  "png",
+  "tiff",
+  "webp",
+] }
 # The tray icon, over StatusNotifierItem.
 ksni = "0.3.6"
 # Blur behind the Linux UI's translucent windows, over ext-background-effect-v1,

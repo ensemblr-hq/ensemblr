@@ -42,6 +42,7 @@ use crate::ui::parts::now_ms;
 use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
 
 mod composer;
+mod timeline;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -314,7 +315,8 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
             machine: MACHINE.parse::<MachineId>().unwrap(),
             sequence,
         },
-        at: sequence,
+        // A minute ago and on, so the working row's clock reads sensibly.
+        at: now_ms() - 60_000 + sequence * 1_000,
         kind,
     }
 }

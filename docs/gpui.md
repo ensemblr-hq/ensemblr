@@ -246,6 +246,37 @@ passes the drag threshold the drag starts and the click is dropped. Several
 drop targets can nest, a row inside a section: the innermost one under the
 pointer takes the drop, because the first `on_drop` to run takes the drag.
 
+## Lists
+
+`MessageScrollerState` keeps no data, only row heights. `splice` replaces
+a range of rows and keeps the scroll anchor, so the Task view compares the
+rows it shows with the new ones and splices only the range that changed
+(`model::rows::changed`). `remeasure_items` is for a row whose content grew
+in place, such as the answer streaming in.
+
+The scroller's row wrapper pads every row but the last. A line down the
+side of several rows, like the guide beside a turn's opened steps, breaks
+at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
+reaches through the pad and the row keeps its height.
+
+## Images
+
+`img(path)` loads through the app's asset cache, keyed by the path, and
+keeps the decoded picture until the app ends. A file that changes keeps
+showing its first picture, and every picture is held at full size.
+`crates/concierge-linux/src/state/previews.rs` decodes pictures itself,
+scales them down, and passes an `Arc<RenderImage>` to `img`. A
+`RenderImage` holds BGRA frames: swap the red and blue bytes of an
+`image::RgbaImage` before wrapping it in an `image::Frame`.
+`RenderImage::new` takes a `Vec` of frames as well as a `SmallVec`.
+
+`SvgRenderer::render_parsed` with `SvgSize::Size` scales to the width it
+is given and keeps the SVG's shape, up to 8192 pixels a side.
+
+Corner radii set on an `img` round the picture itself. A box with rounded
+corners and `overflow_hidden` doesn't clip a picture inside it, as
+"Rounded corners" says.
+
 ## Text fields
 
 `TextareaState` handles Up, Down, Enter, Tab and Escape itself, through the
@@ -281,3 +312,7 @@ their own, so a scene that changes nothing after switching to dark keeps its
 first, light frame. Notify the window's root view after the switch, as
 `crates/concierge-linux/src/ui/snapshots.rs` does. The automation scenes were
 captured light in both modes until that was added.
+
+Previews are made on the background executor. The timeline scenes in
+`crates/concierge-linux/src/ui/snapshots/timeline.rs` draw once to ask for
+them, wait, and save a later frame.

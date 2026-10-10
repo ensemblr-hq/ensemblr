@@ -1,0 +1,314 @@
+//! The Task's history in the states a person should look at: a finished
+//! Task, its work folded and its Outputs previewed; the same Task with the
+//! last turn's work opened; and Claude at work on a turn.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use concierge_client::{
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskState, TaskStatus, Update,
+};
+use concierge_core::{MachineId, OutputChange};
+use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
+use gpui_component::{Theme, ThemeMode};
+use image::{Rgba, RgbaImage};
+
+use super::{MACHINE, headless_app, projects, task_id, tasks};
+use crate::state::dictation;
+use crate::state::task::{TaskFeed, TaskModel};
+use crate::ui::main_window::MainWindow;
+use crate::ui::parts::now_ms;
+
+/// What the history shows.
+#[derive(Clone, Copy)]
+enum Scene {
+    /// Both turns over: the work folded, the answers and Outputs in view.
+    Done,
+    /// The same, with the last turn's work opened.
+    Opened,
+    /// Claude running a command in the last turn.
+    Working,
+}
+
+/// A bar chart in `colour`, as a picture a Task might make.
+fn chart(colour: [u8; 3], bars: &[u32]) -> RgbaImage {
+    let (width, height) = (960, 600);
+    let slot = width / u32::try_from(bars.len()).unwrap();
+    RgbaImage::from_fn(width, height, |x, y| {
+        let bar = bars[usize::try_from(x / slot).unwrap()];
+        let inside = x % slot > slot / 5 && x % slot < slot * 4 / 5;
+        if inside && height - y < bar * height / 100 {
+            Rgba([colour[0], colour[1], colour[2], 255])
+        } else if y % 100 == 0 {
+            Rgba([226, 228, 232, 255])
+        } else {
+            Rgba([248, 249, 251, 255])
+        }
+    })
+}
+
+/// The files the Task made, written into `directory`.
+fn files(directory: &Path) -> Vec<PathBuf> {
+    let paths: Vec<PathBuf> = [
+        "whiteboard.png",
+        "revenue.png",
+        "costs.png",
+        "margin.png",
+        "march-summary.md",
+        "totals.csv",
+        "stand.stl",
+    ]
+    .iter()
+    .map(|name| directory.join(name))
+    .collect();
+    let pictures = [
+        ([90, 90, 96], [30, 55, 40, 70, 45, 60]),
+        ([232, 128, 52], [35, 48, 62, 58, 74, 88]),
+        ([64, 120, 220], [70, 64, 58, 61, 52, 47]),
+        ([60, 170, 110], [12, 22, 28, 25, 38, 44]),
+    ];
+    for (path, (colour, bars)) in paths.iter().zip(pictures) {
+        chart(colour, &bars).save(path).unwrap();
+    }
+    std::fs::write(
+        &paths[4],
+        "# March\n\nRevenue grew 14% on February.\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &paths[5],
+        "month,revenue,costs,margin\njan,35200,21900,13300\nfeb,48100,22400,25700\nmar,54800,23100,31700\n",
+    )
+    .unwrap();
+    std::fs::write(&paths[6], [0_u8; 2_048]).unwrap();
+    paths
+}
+
+/// The history: a short turn, then one that charts the quarter from a
+/// picture of a whiteboard, whose last tool call is still running when
+/// `working`. Entries are timed back from now so the clocks read sensibly.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry per line of the sample history"
+)]
+fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
+    let began = now_ms() - 95_000;
+    let mut sequence = 0;
+    let mut entry = |seconds: u64, kind: EntryKind| {
+        sequence += 1;
+        Entry {
+            id: EntryId {
+                machine: MACHINE.parse::<MachineId>().unwrap(),
+                sequence,
+            },
+            at: began + seconds * 1_000,
+            kind,
+        }
+    };
+    let says = |author, text: &str, attachments: Vec<PathBuf>| EntryKind::Message {
+        author,
+        text: text.to_owned(),
+        attachments,
+    };
+    let calls = |call: &str, tool: &str, input: String| EntryKind::ToolCall {
+        call: call.to_owned(),
+        tool: tool.to_owned(),
+        input,
+    };
+    let returns = |call: &str, failed| EntryKind::ToolResult {
+        call: call.to_owned(),
+        output: "ok".to_owned(),
+        failed,
+    };
+    let path = |n: usize| files[n].display().to_string();
+    let mut history = vec![
+        entry(
+            0,
+            says(Author::User, "Sketch the margin trend for Q1.", Vec::new()),
+        ),
+        entry(
+            2,
+            calls(
+                "a1",
+                "Bash",
+                r#"{"command": "python3 chart.py margin"}"#.to_owned(),
+            ),
+        ),
+        entry(9, returns("a1", false)),
+        entry(
+            10,
+            says(
+                Author::Claude,
+                "The margin climbed every month this quarter.",
+                Vec::new(),
+            ),
+        ),
+        entry(
+            10,
+            EntryKind::Output {
+                path: files[3].clone(),
+                change: OutputChange::Created,
+            },
+        ),
+        entry(
+            40,
+            says(
+                Author::User,
+                "Here's the whiteboard from Monday. Chart revenue and costs like it and write up March.",
+                vec![files[0].clone()],
+            ),
+        ),
+        entry(
+            43,
+            says(Author::Claude, "Reading the whiteboard first.", Vec::new()),
+        ),
+        entry(
+            44,
+            calls("b1", "Read", format!(r#"{{"file_path": "{}"}}"#, path(0))),
+        ),
+        entry(46, returns("b1", false)),
+        entry(
+            48,
+            calls(
+                "b2",
+                "Bash",
+                r#"{"command": "python3 chart.py revenue costs"}"#.to_owned(),
+            ),
+        ),
+        entry(61, returns("b2", true)),
+        entry(
+            63,
+            calls(
+                "b3",
+                "Bash",
+                r#"{"command": "pip install --user matplotlib && python3 chart.py revenue costs"}"#
+                    .to_owned(),
+            ),
+        ),
+    ];
+    if working {
+        return history;
+    }
+    history.extend([
+        entry(80, returns("b3", false)),
+        entry(82, calls("b4", "Write", format!(r#"{{"file_path": "{}"}}"#, path(4)))),
+        entry(83, returns("b4", false)),
+        entry(85, calls("b5", "Write", format!(r#"{{"file_path": "{}"}}"#, path(5)))),
+        entry(86, returns("b5", false)),
+        entry(
+            88,
+            says(
+                Author::Claude,
+                "Both charts follow the whiteboard's layout. Revenue is up **14%** on February while costs held flat, so March closed with the best margin of the quarter.\n\nThe write-up and the numbers behind the charts are next to them.",
+                Vec::new(),
+            ),
+        ),
+        entry(89, EntryKind::Output { path: files[1].clone(), change: OutputChange::Created }),
+        entry(89, EntryKind::Output { path: files[2].clone(), change: OutputChange::Created }),
+        entry(89, EntryKind::Output { path: files[3].clone(), change: OutputChange::Changed }),
+        entry(89, EntryKind::Output { path: files[4].clone(), change: OutputChange::Created }),
+        entry(89, EntryKind::Output { path: files[5].clone(), change: OutputChange::Created }),
+        entry(89, EntryKind::Output { path: files[6].clone(), change: OutputChange::Changed }),
+    ]);
+    history
+}
+
+/// The open Task's model.
+fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskModel> {
+    cx.update(|cx| {
+        main.read(cx)
+            .task_view()
+            .map(|view| view.read(cx).model().clone())
+            .unwrap()
+    })
+}
+
+fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    let models = tempfile::tempdir().unwrap();
+    cx.update(|cx| dictation::install(models.path(), cx));
+    let directory = tempfile::tempdir().unwrap();
+    let files = files(directory.path());
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.projects_loaded(projects(), cx);
+            app.select(Some(task_id(1)), cx);
+            app.toggle_outputs(task_id(1), cx);
+        });
+    });
+    let mut main = None;
+    let window = cx
+        .open_window(size(px(1280.), px(1000.)), |window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let main = main.unwrap();
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    let working = matches!(scene, Scene::Working);
+    let model = task(&main, &mut cx);
+    let status = if working {
+        TaskStatus::Working
+    } else {
+        TaskStatus::Idle
+    };
+    cx.update(|cx| {
+        model.update(cx, |model, cx| {
+            model.receive(
+                TaskFeed::Attached {
+                    history: history(&files, working),
+                    state: Box::new(TaskState {
+                        task: concierge_client::TaskInfo {
+                            status: status.clone(),
+                            ..tasks().remove(0)
+                        },
+                        last_entry: None,
+                        partial: None,
+                        prompts: Vec::new(),
+                        options: ClaudeOptions::default(),
+                    }),
+                },
+                cx,
+            );
+            model.receive(TaskFeed::Update(Update::Status { status }), cx);
+        });
+    });
+    if matches!(scene, Scene::Opened) {
+        cx.update(|cx| {
+            let view = main.read(cx).task_view().unwrap().clone();
+            view.update(cx, |view, cx| view.toggle_turn(4, cx));
+        });
+    }
+    // The first frame asks for the previews; they're made off the main
+    // thread, then a later frame shows them.
+    cx.run_until_parked();
+    let _first = cx.capture_screenshot(window.into()).unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_the_timeline() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    std::fs::create_dir_all(&directory).unwrap();
+    for (scene, name) in [
+        (Scene::Done, "timeline-done"),
+        (Scene::Opened, "timeline-opened"),
+        (Scene::Working, "timeline-working"),
+    ] {
+        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}

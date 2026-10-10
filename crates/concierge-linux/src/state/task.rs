@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::latency;
 use crate::model::composer::can_send;
 use crate::model::grants::{HELD_BACK, widens_approval};
-use crate::model::timeline::Timeline;
+use crate::model::timeline::{Timeline, is_on_a_turn};
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::folder_chooser::choose_folder;
 
@@ -540,6 +540,14 @@ impl TaskModel {
 
     pub(crate) const fn is_sending(&self) -> bool {
         self.sending
+    }
+
+    /// Whether Claude is on a turn: working on it, or waiting for the user
+    /// to answer a permission request in it.
+    pub(crate) fn is_on_a_turn(&self) -> bool {
+        self.info
+            .as_ref()
+            .is_some_and(|info| is_on_a_turn(&info.status))
     }
 
     /// Whether the answer to `request` is on its way.
