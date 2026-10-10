@@ -209,7 +209,7 @@ These come from the ADRs and are easy to break by accident:
 - The app ships with a Developer ID, the hardened runtime and no App Sandbox
   (ADR 0010). Local builds sign ad hoc.
 - The bundle ID is `dev.soldunov.concierge`, the app id the Linux app uses
-  too (ADR 0036).
+  too (ADR 0037).
 
 ## Git
 
