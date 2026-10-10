@@ -56,7 +56,7 @@ pub use folder::{Folder, RelativePath, Scratch};
 pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId};
 pub use machine::{Machine, Pairing, PairingWithItself};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
-pub use name::{BlankName, Name};
+pub use name::{BlankName, Name, slug};
 pub use output::{Output, OutputChange};
 pub use project::{Instructions, Project};
 pub use schedule::{InvalidSchedule, ParsedSchedule};

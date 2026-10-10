@@ -443,46 +443,53 @@ fn a_run_started_by_hand_says_so() {
 }
 
 #[test]
-fn the_terminal_command_quotes_a_name_a_shell_would_split() {
+fn the_terminal_command_names_the_automation_by_its_slug() {
     let list = AutomationList::default();
 
     assert_eq!(
         terminal_command("receipts", None, &list),
-        "concierge run -- receipts"
+        "concierge run receipts"
     );
     assert_eq!(
-        terminal_command("Daily receipts", None, &list),
-        "concierge run -- 'Daily receipts'"
+        terminal_command("How's it going", None, &list),
+        "concierge run hows-it-going"
     );
-    assert_eq!(
-        terminal_command("Ada's", None, &list),
-        r"concierge run -- 'Ada'\''s'"
-    );
-    assert_eq!(terminal_command("", None, &list), "concierge run -- ''");
-    assert_eq!(terminal_command("-x", None, &list), "concierge run -- -x");
+    assert_eq!(terminal_command("-x", None, &list), "concierge run x");
+    // A new Automation with no name yet.
+    assert_eq!(terminal_command("", None, &list), "concierge run");
 }
 
 #[test]
-fn the_terminal_command_uses_the_id_when_another_automation_has_the_name() {
+fn the_terminal_command_uses_the_id_when_the_name_has_no_slug() {
+    let list = AutomationList::default();
+
+    assert_eq!(
+        terminal_command("?!", Some(automation_id(1)), &list),
+        format!("concierge run {}", automation_id(1))
+    );
+}
+
+#[test]
+fn the_terminal_command_uses_the_id_when_another_automation_has_the_slug() {
     let mut list = AutomationList::default();
     list.reset(vec![
-        info(1, "Receipts", TriggerSpec::TerminalCommand),
-        info(2, "receipts", TriggerSpec::TerminalCommand),
+        info(1, "Daily receipts", TriggerSpec::TerminalCommand),
+        info(2, "daily-receipts", TriggerSpec::TerminalCommand),
         info(3, "Digest", TriggerSpec::TerminalCommand),
     ]);
 
     assert_eq!(
-        terminal_command("Receipts", Some(automation_id(1)), &list),
-        format!("concierge run -- {}", automation_id(1))
+        terminal_command("Daily receipts", Some(automation_id(1)), &list),
+        format!("concierge run {}", automation_id(1))
     );
     assert_eq!(
         terminal_command("Digest", Some(automation_id(3)), &list),
-        "concierge run -- Digest"
+        "concierge run digest"
     );
     // A name being typed for a new Automation that is already taken.
     assert_eq!(
         terminal_command("digest", None, &list),
-        "concierge run -- digest"
+        "concierge run digest"
     );
 }
 

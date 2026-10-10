@@ -269,7 +269,7 @@ impl AutomationView {
         );
         field(
             "Command",
-            Some("Run it in a terminal. The Automation has to be saved under this name."),
+            Some("Run it in a terminal once the Automation is saved."),
             value_row(
                 command.clone(),
                 copy_button("copy-command", "command", command),

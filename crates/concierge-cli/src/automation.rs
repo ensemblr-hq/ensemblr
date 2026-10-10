@@ -9,7 +9,7 @@ use std::str::FromStr;
 use clap::{Args, Subcommand, ValueEnum};
 use concierge_client::{AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, TriggerSpec};
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
+    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, slug,
 };
 
 use crate::project::{ProjectRef, absolute};
@@ -188,8 +188,8 @@ impl From<GrantName> for Grant {
     }
 }
 
-/// An Automation as the user typed it: its name, its id, or the start of
-/// its id.
+/// An Automation as the user typed it: its name, its name's slug
+/// (`hows-it-going` for `How's it going`), its id, or the start of its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AutomationRef(String);
 
@@ -212,28 +212,32 @@ impl AutomationRef {
     }
 
     /// An Automation whose name matches, ignoring case, wins over one whose
-    /// id starts with what was typed.
+    /// name has the same slug, which wins over one whose id starts with what
+    /// was typed.
     fn pick(&self, automations: &[AutomationInfo]) -> Result<AutomationId, CliError> {
         if self.0.is_empty() {
             return Err(CliError::Usage(
                 "name an Automation by its name or id".to_owned(),
             ));
         }
-        let named: Vec<AutomationId> = automations
-            .iter()
-            .filter(|automation| automation.spec.name.eq_ignore_ascii_case(&self.0))
-            .map(|automation| automation.id)
-            .collect();
+        let typed = slug(&self.0);
         let prefix = self.0.to_ascii_lowercase();
-        let matching = if named.is_empty() {
-            automations
-                .iter()
-                .map(|automation| automation.id)
-                .filter(|id| id.to_string().starts_with(&prefix))
-                .collect()
-        } else {
-            named
-        };
+        let tests: [&dyn Fn(&AutomationInfo) -> bool; 3] = [
+            &|automation| automation.spec.name.eq_ignore_ascii_case(&self.0),
+            &|automation| !typed.is_empty() && slug(&automation.spec.name) == typed,
+            &|automation| automation.id.to_string().starts_with(&prefix),
+        ];
+        let matching = tests
+            .iter()
+            .map(|test| {
+                automations
+                    .iter()
+                    .filter(|automation| test(automation))
+                    .map(|automation| automation.id)
+                    .collect::<Vec<_>>()
+            })
+            .find(|matching| !matching.is_empty())
+            .unwrap_or_default();
         match matching.as_slice() {
             [id] => Ok(*id),
             [] => Err(CliError::Usage(format!(
@@ -663,6 +667,33 @@ mod tests {
         assert_eq!(pick("0290f0").unwrap(), automations[1].id);
         assert!(pick("Garden").is_err());
         assert!(pick("").is_err());
+    }
+
+    #[test]
+    fn an_automation_is_named_by_its_slug_before_the_start_of_an_id() {
+        let automations = [
+            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "How's it going"),
+            info("0290f0e2-6c1e-7b1a-9f00-000000000002", "hows-it-going-2"),
+        ];
+        let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
+
+        assert_eq!(pick("hows-it-going").unwrap(), automations[0].id);
+        assert_eq!(pick("Hows-It-Going").unwrap(), automations[0].id);
+        assert_eq!(pick("hows it going 2").unwrap(), automations[1].id);
+        assert!(pick("hows").is_err());
+    }
+
+    #[test]
+    fn an_automation_is_named_by_its_name_before_another_ones_slug() {
+        let automations = [
+            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Daily receipts"),
+            info("0290f0e2-6c1e-7b1a-9f00-000000000002", "daily-receipts"),
+        ];
+        let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
+
+        assert_eq!(pick("daily-receipts").unwrap(), automations[1].id);
+        assert_eq!(pick("Daily receipts").unwrap(), automations[0].id);
+        assert!(pick("daily receipts!").is_err());
     }
 
     #[test]

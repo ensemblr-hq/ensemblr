@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use concierge_client::{AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, InvalidSchedule, NEW_AUTOMATION_ACCESS_LEVEL,
-    ProjectId, Schedule, TaskId,
+    ProjectId, Schedule, TaskId, slug,
 };
 
 use crate::model::tasks::TaskList;
@@ -549,30 +549,23 @@ const fn tone(state: RunState) -> Tone {
 }
 
 /// The command that starts a Run of the Automation called `name` from a
-/// terminal. It names the Automation by `name`, quoted for a shell when it
-/// needs it, or by its id when another Automation has the same name, which
-/// the command line would refuse to pick between. The `--` keeps a name that
-/// starts with a dash from being read as a flag.
+/// terminal. It names the Automation by the name's slug, which a shell takes
+/// without quotes, or by its id when the name has no slug or another
+/// Automation's name has the same one, which the command line would refuse
+/// to pick between.
 pub(crate) fn terminal_command(
     name: &str,
     automation: Option<AutomationId>,
     list: &AutomationList,
 ) -> String {
-    let name = name.trim();
-    let shared = list.iter().any(|other| {
-        Some(other.id) != automation && other.spec.name.trim().eq_ignore_ascii_case(name)
-    });
-    if let (true, Some(id)) = (shared, automation) {
-        return format!("concierge run -- {id}");
-    }
-    let plain = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if plain {
-        format!("concierge run -- {name}")
-    } else {
-        format!("concierge run -- '{}'", name.replace('\'', r"'\''"))
+    let own = slug(name);
+    let shared = list
+        .iter()
+        .any(|other| Some(other.id) != automation && slug(&other.spec.name) == own);
+    match automation {
+        Some(id) if shared || own.is_empty() => format!("concierge run {id}"),
+        _ if own.is_empty() => "concierge run".to_owned(),
+        _ => format!("concierge run {own}"),
     }
 }
 
