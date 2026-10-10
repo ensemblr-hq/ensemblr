@@ -1,7 +1,7 @@
 //! The daemon itself, and what it keeps rather than one Task: its build,
-//! restarting it, search and the state of `claude`.
+//! restarting it, its diagnostics, search and the state of `claude`.
 
-use concierge_protocol::{ClaudeStatus, Request, Response, SearchHit};
+use concierge_protocol::{ClaudeStatus, Diagnostics, Request, Response, SearchHit};
 
 use super::Client;
 use crate::error::ClientError;
@@ -35,6 +35,21 @@ impl Client {
     pub async fn restart_daemon(&self, now: bool) -> Result<u32, ClientError> {
         match self.request(Request::RestartWhenIdle { now }).await? {
             Response::Restarting { waiting } => Ok(waiting),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// What the daemon knows about itself, the user's `claude` and this
+    /// machine: its version, uptime and socket, where it keeps things and
+    /// how much space they take, and which Grants and sandbox work here.
+    /// Measuring the space can take a moment on a large Scratch.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn diagnostics(&self) -> Result<Diagnostics, ClientError> {
+        match self.request(Request::Diagnostics).await? {
+            Response::Diagnostics { diagnostics } => Ok(*diagnostics),
             _ => Err(ClientError::Unexpected),
         }
     }

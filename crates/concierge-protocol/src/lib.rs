@@ -26,6 +26,8 @@ mod automation;
 mod claude;
 mod composer;
 mod computer_use;
+mod defaults;
+mod diagnostics;
 mod failure;
 pub mod frame;
 mod grant;
@@ -46,6 +48,8 @@ pub use automation::{
 pub use claude::ClaudeStatus;
 pub use composer::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
+pub use defaults::NewTaskDefaults;
+pub use diagnostics::{ClaudeInstall, Diagnostics, LogSink, StorageKind, StorageUsage, Support};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};

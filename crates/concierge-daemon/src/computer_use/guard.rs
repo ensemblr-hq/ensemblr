@@ -19,6 +19,11 @@ const NO_WIDENING: &str = "Computer use is running, so no Task's Access level, A
 /// session runs.
 const NO_OTHER_ANSWERS: &str = "Computer use is running for another Task, so only that Task's \
     permission prompts can be answered until it stops. Stop Computer use first.";
+/// Why a change to what new Tasks start with is refused while a session
+/// runs: it widens every Task started after it, and Claude's pointer could
+/// make it in the Settings screen.
+const NO_NEW_DEFAULTS: &str = "Computer use is running, so what new Tasks start with can't \
+    change until it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -57,6 +62,9 @@ impl Broker {
             }
             Request::AttachFolder { .. } | Request::AttachProjectFolder { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING))
+            }
+            Request::SetNewTaskDefaults { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_DEFAULTS))
             }
             // The Task refuses these itself when they widen or answer for
             // another Task.
@@ -104,6 +112,8 @@ impl Broker {
             | Request::Search { .. }
             | Request::CheckClaude
             | Request::CheckGrants
+            | Request::NewTaskDefaults
+            | Request::Diagnostics
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }

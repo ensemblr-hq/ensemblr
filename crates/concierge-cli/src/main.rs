@@ -513,7 +513,7 @@ async fn chat(
                 new.approval_mode,
                 project,
                 new.folders,
-                new.grants,
+                (!new.grants.is_empty()).then_some(new.grants),
             )
             .await?;
         eprintln!("Task {}", task.id);

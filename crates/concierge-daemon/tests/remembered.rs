@@ -122,7 +122,7 @@ async fn explicit_values_win_over_the_remembered_ones() {
 
     let explicit = client.create_task(ApprovalMode::Ask).await.unwrap();
     let only_mode = client
-        .create_task_holding(None, Some(ApprovalMode::Ask), None, Vec::new(), Vec::new())
+        .create_task_holding(None, Some(ApprovalMode::Ask), None, Vec::new(), Some(Vec::new()))
         .await
         .unwrap();
 

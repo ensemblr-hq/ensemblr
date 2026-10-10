@@ -524,7 +524,13 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
             grants,
         } => Response::Task {
             task: registry
-                .create(access, approval_mode, project, folders, &grants)
+                .create(
+                    access,
+                    approval_mode,
+                    project,
+                    folders,
+                    grants.as_deref().unwrap_or_default(),
+                )
                 .await?,
         },
         Request::History {

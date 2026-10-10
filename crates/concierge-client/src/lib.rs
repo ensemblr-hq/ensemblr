@@ -24,12 +24,13 @@ mod subscription;
 
 pub use client::Client;
 pub use concierge_protocol::{
-    Author, AutomationInfo, AutomationSpec, ClaudeOptions, ClaudeStatus, CommandOption,
-    ComputerUseState, ConsentRequest, Entry, EntryId, EntryKind, Failure, FailureKind, FileMatch,
-    GrantAvailability, GrantStatus, HistoryCursor, HistoryPage, ModelOption, OutputInfo,
-    OverlayInfo, PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, Place, ProjectInfo,
-    Resolution, RunCause, RunInfo, RunOutcome, RunState, SearchHit, SnippetPart, SocketPathError,
-    TaskInfo, TaskState, TaskStatus, TriggerSpec, TurnOutcome, Update, WebhookInfo,
+    Author, AutomationInfo, AutomationSpec, ClaudeInstall, ClaudeOptions, ClaudeStatus,
+    CommandOption, ComputerUseState, ConsentRequest, Diagnostics, Entry, EntryId, EntryKind,
+    Failure, FailureKind, FileMatch, GrantAvailability, GrantStatus, HistoryCursor, HistoryPage,
+    LogSink, ModelOption, NewTaskDefaults, OutputInfo, OverlayInfo, PROTOCOL_VERSION,
+    PermissionAnswer, PermissionPrompt, Place, ProjectInfo, Resolution, RunCause, RunInfo,
+    RunOutcome, RunState, SearchHit, SnippetPart, SocketPathError, StorageKind, StorageUsage,
+    Support, TaskInfo, TaskState, TaskStatus, TriggerSpec, TurnOutcome, Update, WebhookInfo,
     default_socket_path,
 };
 pub use error::ClientError;

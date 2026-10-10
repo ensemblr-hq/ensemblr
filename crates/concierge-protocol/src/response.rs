@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeStatus;
 use crate::composer::FileMatch;
+use crate::defaults::NewTaskDefaults;
+use crate::diagnostics::Diagnostics;
 use crate::computer_use::ComputerUseState;
 use crate::grant::GrantStatus;
 use crate::project::{OutputInfo, ProjectInfo};
@@ -60,6 +62,16 @@ pub enum Response {
     Grants {
         /// One status per Grant.
         statuses: Vec<GrantStatus>,
+    },
+    /// What a new Task starts with when its request leaves it out.
+    NewTaskDefaults {
+        /// The defaults.
+        defaults: NewTaskDefaults,
+    },
+    /// What the daemon knows about itself and this machine.
+    Diagnostics {
+        /// What it found. Boxed: it is among the largest answers.
+        diagnostics: Box<Diagnostics>,
     },
     /// The daemon will restart.
     Restarting {

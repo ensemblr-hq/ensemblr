@@ -309,3 +309,34 @@ pub(crate) mod grants {
             .collect())
     }
 }
+
+/// An optional list of [`Grant`](concierge_core::Grant)s, each written as
+/// in [`grant`], or `null`. Absent and `null` are both `None`; `[]` is an
+/// empty list.
+pub(crate) mod optional_grants {
+    use concierge_core::Grant;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::grant::Wire;
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        grants: &Option<Vec<Grant>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        grants
+            .as_ref()
+            .map(|grants| grants.iter().copied().map(Wire::from).collect::<Vec<_>>())
+            .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Vec<Grant>>, D::Error> {
+        Ok(Option::<Vec<Wire>>::deserialize(deserializer)?
+            .map(|grants| grants.into_iter().map(Grant::from).collect()))
+    }
+}
