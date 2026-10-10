@@ -14,6 +14,7 @@ mod outputs;
 pub(crate) mod overlay;
 mod parts;
 mod previews;
+mod question;
 pub(crate) mod quick_panel;
 #[cfg(test)]
 mod snapshots;

@@ -20,6 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::control::{self, ControlRequest, ControlResponse};
 use crate::permission::{PermissionRequest, PermissionRequestId};
+use crate::question::QuestionRequest;
 
 pub use content::{ContentBlock, Message, UserContent};
 pub use partial::{Delta, MessageDelta, StreamEvent};
@@ -45,8 +46,13 @@ pub enum Event {
     /// Claude wants to use a tool and needs the user's answer first. Answer
     /// it with [`Session::answer_permission`](crate::Session::answer_permission).
     PermissionRequest(PermissionRequest),
-    /// Claude Code withdrew a permission request it no longer needs answered,
-    /// for example because the turn was interrupted.
+    /// Claude asks the user Questions and waits for the answers. Answer it
+    /// with [`Session::answer_permission`](crate::Session::answer_permission)
+    /// and what [`QuestionRequest::answer`] or [`QuestionRequest::decline`]
+    /// makes.
+    Question(QuestionRequest),
+    /// Claude Code withdrew a permission request, or Questions, it no
+    /// longer needs answered, for example because the turn was interrupted.
     PermissionCancelled(PermissionRequestId),
     /// A message this crate doesn't understand, kept as it arrived. A
     /// control request the session turned down for Claude Code arrives

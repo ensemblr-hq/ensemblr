@@ -21,9 +21,11 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use concierge_claude::{CliSession, Event as ClaudeEvent, PermissionRequestId, Session};
+use concierge_claude::{
+    CliSession, Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session,
+};
 use concierge_core::{ActionKind, RunId, Task};
-use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, TaskStatus};
+use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus};
 use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -126,6 +128,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         turn: Turn::default(),
         partial: String::new(),
         prompts: Vec::new(),
+        questions: Vec::new(),
         subscribers: Vec::new(),
     };
     tokio::spawn(actor.run(received));
@@ -234,6 +237,14 @@ struct Waiting {
     prompt: PermissionPrompt,
 }
 
+/// Questions waiting for a client.
+#[derive(Debug)]
+struct Asking {
+    /// What Claude asked, which the answer is built from.
+    request: QuestionRequest,
+    prompt: QuestionPrompt,
+}
+
 #[derive(Debug)]
 struct Actor {
     shared: Arc<Shared>,
@@ -284,6 +295,8 @@ struct Actor {
     /// The text of the answer being streamed.
     partial: String,
     prompts: Vec<Waiting>,
+    /// Claude's Questions waiting for a client, oldest first.
+    questions: Vec<Asking>,
     subscribers: Vec<Subscriber>,
     /// What the Task's own `claude` offers, once one ran in this daemon.
     options: Option<ClaudeOptions>,
@@ -345,6 +358,13 @@ impl Actor {
                 reply,
             } => {
                 let _gone = reply.send(self.answer(&request, answer).await);
+            }
+            Command::AnswerQuestion {
+                request,
+                answer,
+                reply,
+            } => {
+                let _gone = reply.send(self.answer_question(&request, answer).await);
             }
             Command::SetApprovalMode { mode, reply } => {
                 let _gone = reply.send(self.set_approval_mode(mode).await);

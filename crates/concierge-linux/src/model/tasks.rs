@@ -1,7 +1,7 @@
 //! The Task list the sidebar shows, kept current from the daemon's Task
 //! list subscription.
 
-use concierge_client::TaskInfo;
+use concierge_client::{TaskInfo, TaskStatus};
 use concierge_core::TaskId;
 
 /// What the sidebar calls a Task that has no title yet.
@@ -42,6 +42,20 @@ impl TaskList {
     /// Every Task, archived ones included.
     pub(crate) fn all(&self) -> impl Iterator<Item = &TaskInfo> {
         self.tasks.iter()
+    }
+
+    /// How many Tasks wait for the user: to allow something, or to answer
+    /// Claude's Questions. Archived ones count; a Run waits all the same.
+    pub(crate) fn waiting_for_user(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|task| {
+                matches!(
+                    task.status,
+                    TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer
+                )
+            })
+            .count()
     }
 
     /// The Task with `id`, archived or not.
@@ -126,6 +140,28 @@ mod tests {
 
         assert_eq!(ids(&list), []);
         assert!(list.get(task(1, 0).id).is_some());
+    }
+
+    #[test]
+    fn tasks_waiting_for_an_approval_or_an_answer_are_counted() {
+        let mut list = TaskList::default();
+        list.reset(vec![
+            TaskInfo {
+                status: TaskStatus::AwaitingAnswer,
+                archived: true,
+                ..task(1, 1)
+            },
+            TaskInfo {
+                status: TaskStatus::AwaitingApproval,
+                ..task(2, 2)
+            },
+            TaskInfo {
+                status: TaskStatus::Working,
+                ..task(3, 3)
+            },
+        ]);
+
+        assert_eq!(list.waiting_for_user(), 2);
     }
 
     #[test]

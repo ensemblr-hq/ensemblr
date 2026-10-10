@@ -41,7 +41,9 @@ use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
 use crate::ui::parts::{OUTPUTS_GLYPH, brand, muted, no_text_selection};
+use crate::ui::question::{Placement, QuestionCard};
 
+mod answered;
 mod history;
 mod permission;
 #[cfg(test)]
@@ -73,6 +75,8 @@ const TICK: Duration = Duration::from_secs(1);
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
     composer: Entity<Composer>,
+    /// Claude's Questions, above the composer while they wait.
+    questions: Entity<QuestionCard>,
     rows: Entity<MessageScrollerState>,
     /// The rows the history shows, as last laid out.
     shown: Vec<Row>,
@@ -99,6 +103,17 @@ impl TaskView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
+        // Questions take the keyboard unless the user is writing a message.
+        let typing = composer.downgrade();
+        let questions = cx.new(|cx| {
+            QuestionCard::new(
+                model.clone(),
+                Placement::MainWindow,
+                Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
+                window,
+                cx,
+            )
+        });
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let previews = cx.new(Previews::new);
         let app = model.read(cx).app().clone();
@@ -119,6 +134,7 @@ impl TaskView {
             rebuilds: model.read(cx).rebuilds(),
             model,
             composer,
+            questions,
             rows,
             shown: Vec::new(),
             open_turns: HashSet::new(),
@@ -360,7 +376,8 @@ impl TaskView {
         .size_full()
     }
 
-    /// The permission requests, what went wrong, and the composer.
+    /// Claude's Questions, the permission requests, what went wrong, and
+    /// the composer.
     fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         // Why Claude stopped, then whatever request of the user's failed.
@@ -380,6 +397,9 @@ impl TaskView {
             .pt_1()
             .gap_2p5()
             .items_center()
+            .when(self.questions.read(cx).is_asking(cx), |footer| {
+                footer.child(readable(self.questions.clone()))
+            })
             .children(prompts.iter().map(|prompt| {
                 readable(permission_card(
                     &self.model,
@@ -501,6 +521,10 @@ fn status_tag(status: &TaskStatus) -> impl IntoElement {
         TaskStatus::Working => Tag::info().outline().child("Working"),
         TaskStatus::AwaitingApproval => {
             Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4)).child("Needs you")
+        }
+        TaskStatus::AwaitingAnswer => {
+            Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4))
+                .child("Needs your answer")
         }
         TaskStatus::Failed { .. } => Tag::danger().outline().child("Failed"),
     };

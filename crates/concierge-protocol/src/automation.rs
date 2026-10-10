@@ -152,6 +152,9 @@ pub enum RunState {
     Running,
     /// The Run hasn't ended and its Task waits for the user's approval.
     AwaitingApproval,
+    /// The Run hasn't ended and its Task waits for the user to answer
+    /// Claude's Questions.
+    AwaitingAnswer,
     /// The Run ended: Claude finished the Task's first turn.
     Completed,
     /// The Run ended in an error.
@@ -167,6 +170,7 @@ impl RunState {
         match self {
             Self::Running => "Running",
             Self::AwaitingApproval => "Awaiting approval",
+            Self::AwaitingAnswer => "Awaiting answer",
             Self::Completed => "Completed",
             Self::Failed => "Failed",
             Self::Interrupted => "Interrupted",
@@ -182,6 +186,7 @@ impl RunState {
             (Some(RunOutcome::Failed), _) | (None, TaskStatus::Failed { .. }) => Self::Failed,
             (Some(RunOutcome::Interrupted), _) => Self::Interrupted,
             (None, TaskStatus::AwaitingApproval) => Self::AwaitingApproval,
+            (None, TaskStatus::AwaitingAnswer) => Self::AwaitingAnswer,
             (None, TaskStatus::Working | TaskStatus::Idle) => Self::Running,
         }
     }
@@ -406,6 +411,7 @@ mod tests {
                 TaskStatus::AwaitingApproval,
                 RunState::AwaitingApproval,
             ),
+            (None, TaskStatus::AwaitingAnswer, RunState::AwaitingAnswer),
             (None, failed, RunState::Failed),
         ];
         for (outcome, status, state) in cases {
@@ -416,5 +422,6 @@ mod tests {
             );
         }
         assert_eq!(RunState::AwaitingApproval.label(), "Awaiting approval");
+        assert_eq!(RunState::AwaitingAnswer.label(), "Awaiting answer");
     }
 }

@@ -3,6 +3,10 @@
 //! KDE Plasma, most wlroots bars and Hyprland's Waybar host it out of the
 //! box. GNOME needs the `AppIndicator` extension; without a host the tray
 //! can't register, and the Main window says so.
+//!
+//! While a Task waits for the user, to allow something or to answer
+//! Claude's Questions, the icon asks for attention: the mark turns the
+//! brand's orange and the tooltip says how many Tasks wait.
 
 use std::pin::pin;
 use std::time::Duration;
@@ -10,8 +14,9 @@ use std::time::Duration;
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use futures_util::StreamExt as _;
 use ksni::menu::{MenuItem, StandardItem};
-use ksni::{Handle, Icon, OfflineReason, ToolTip, TrayMethods};
+use ksni::{Handle, Icon, OfflineReason, Status, ToolTip, TrayMethods};
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::watch;
 
 use crate::command::UiCommand;
 use crate::mark;
@@ -42,6 +47,10 @@ const LOOK_AND_FEEL: &str = "LookAndFeelPackage";
 /// Plasma's Breeze Twilight: light apps, so the portal says light, on a
 /// dark panel.
 const TWILIGHT: &str = "org.kde.breezetwilight.desktop";
+
+/// The mark's colour while a Task waits for the user: the brand's orange,
+/// which reads on light and dark panels alike.
+const ATTENTION_RGB: [u8; 3] = [0xe8, 0x8c, 0x3b];
 
 /// The colour the tray draws the mark in, one that reads on the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +87,8 @@ impl Glyph {
 struct ConciergeTray {
     events: UnboundedSender<TrayEvent>,
     glyph: Glyph,
+    /// How many Tasks wait for the user.
+    waiting: usize,
 }
 
 impl ConciergeTray {
@@ -105,9 +116,18 @@ impl ksni::Tray for ConciergeTray {
         "Concierge".to_owned()
     }
 
+    fn status(&self) -> Status {
+        if self.waiting > 0 {
+            Status::NeedsAttention
+        } else {
+            Status::Active
+        }
+    }
+
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
             title: "Concierge".to_owned(),
+            description: waiting_note(self.waiting).unwrap_or_default(),
             ..ToolTip::default()
         }
     }
@@ -115,7 +135,14 @@ impl ksni::Tray for ConciergeTray {
     fn icon_pixmap(&self) -> Vec<Icon> {
         ICON_SIZES
             .iter()
-            .map(|&size| icon(self.glyph, size))
+            .map(|&size| icon(self.glyph.rgb(), size))
+            .collect()
+    }
+
+    fn attention_icon_pixmap(&self) -> Vec<Icon> {
+        ICON_SIZES
+            .iter()
+            .map(|&size| icon(ATTENTION_RGB, size))
             .collect()
     }
 
@@ -156,22 +183,37 @@ const ATTEMPTS: u32 = 6;
 /// How long it waits between two attempts.
 const PAUSE: Duration = Duration::from_secs(2);
 
-/// Registers the tray icon, then reports whether it is shown. The icon
-/// stays up until the runtime stops. Call it on the tokio runtime.
-pub(crate) async fn run(events: UnboundedSender<TrayEvent>) {
+/// What the tooltip says while `waiting` Tasks wait for the user, if any
+/// do.
+fn waiting_note(waiting: usize) -> Option<String> {
+    match waiting {
+        0 => None,
+        1 => Some("A Task needs you".to_owned()),
+        waiting => Some(format!("{waiting} Tasks need you")),
+    }
+}
+
+/// Registers the tray icon, then reports whether it is shown, and asks for
+/// attention while `waiting`, how many Tasks wait for the user, isn't 0.
+/// The icon stays up until the runtime stops. Call it on the tokio runtime.
+pub(crate) async fn run(events: UnboundedSender<TrayEvent>, waiting: watch::Receiver<usize>) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     for attempt in 1..=ATTEMPTS {
         let tray = ConciergeTray {
             events: events.clone(),
             glyph: Glyph::for_panel(ColorScheme::NoPreference, &desktop, ""),
+            waiting: *waiting.borrow(),
         };
         match tray.spawn().await {
             Ok(handle) => {
                 tracing::info!("the tray icon is up");
                 let _gone = events.send(TrayEvent::Shown);
-                if let Err(error) = follow_appearance(&handle, &desktop).await {
-                    tracing::debug!(%error, "the tray icon can't follow light and dark");
-                }
+                let appearance = async {
+                    if let Err(error) = follow_appearance(&handle, &desktop).await {
+                        tracing::debug!(%error, "the tray icon can't follow light and dark");
+                    }
+                };
+                tokio::join!(appearance, follow_waiting(&handle, waiting.clone()));
                 // Holding the handle keeps the icon up until the runtime
                 // stops.
                 std::future::pending::<()>().await;
@@ -232,10 +274,21 @@ async fn follow_appearance(
     }
 }
 
-/// The mark in one colour, its lens cut out, drawn in ARGB32 so the tray
-/// needs no icon theme.
-fn icon(glyph: Glyph, size: u16) -> Icon {
-    let [red, green, blue] = glyph.rgb();
+/// Keeps the icon asking for attention while Tasks wait for the user, for
+/// as long as the app reports how many do.
+async fn follow_waiting(tray: &Handle<ConciergeTray>, mut waiting: watch::Receiver<usize>) {
+    loop {
+        let count = *waiting.borrow_and_update();
+        let _gone = tray.update(|item| item.waiting = count).await;
+        if waiting.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// The mark in `[red, green, blue]`, its lens cut out, drawn in ARGB32 so
+/// the tray needs no icon theme.
+fn icon([red, green, blue]: [u8; 3], size: u16) -> Icon {
     let data = mark::cut_out(u32::from(size), ICON_MARGIN)
         .into_iter()
         .flat_map(|alpha| [alpha, red, green, blue])
@@ -285,8 +338,15 @@ mod tests {
     }
 
     #[test]
+    fn the_tooltip_says_how_many_tasks_wait() {
+        assert_eq!(waiting_note(0), None);
+        assert_eq!(waiting_note(1).as_deref(), Some("A Task needs you"));
+        assert_eq!(waiting_note(3).as_deref(), Some("3 Tasks need you"));
+    }
+
+    #[test]
     fn each_icon_is_a_square_of_argb_pixels_in_the_glyphs_colour() {
-        let icon = icon(Glyph::Dark, 22);
+        let icon = icon(Glyph::Dark.rgb(), 22);
         assert_eq!((icon.width, icon.height), (22, 22));
         assert_eq!(icon.data.len(), 22 * 22 * 4);
         let opaque = icon.data.chunks(4).find(|pixel| pixel[0] == u8::MAX);

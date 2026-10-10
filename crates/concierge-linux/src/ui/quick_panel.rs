@@ -1,6 +1,8 @@
 //! The Quick panel: a box to ask Claude in, near the top of the screen. It
-//! grows to show the answer as it streams in, and pops the Chat out into the
-//! Main window. Esc closes it; the Chat goes on in the sidebar.
+//! grows to show the answer as it streams in, and Claude's Questions for the
+//! user to answer, and pops the Chat out into the Main window. Esc closes
+//! it, unless the Questions have the keyboard; the Chat goes on in the
+//! sidebar.
 
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer};
 use gpui::prelude::FluentBuilder as _;
@@ -21,6 +23,7 @@ use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::ui::overlay::{self, Fallback, Overlay};
 use crate::ui::parts::{brand_mark, muted};
+use crate::ui::question::{Placement, QuestionCard};
 use crate::ui::task_view::CHAT_TEXT_SIZE;
 use crate::ui::window_frame;
 
@@ -36,6 +39,9 @@ pub(crate) const COMPACT_HEIGHT: f32 = 76.;
 
 /// Its height once it shows an answer.
 pub(crate) const EXPANDED_HEIGHT: f32 = 420.;
+
+/// Its height while Claude's Questions wait, so they fit under the answer.
+pub(crate) const ASKING_HEIGHT: f32 = 640.;
 
 /// How much it grows before anything is asked, to say why a question didn't
 /// go out.
@@ -64,6 +70,8 @@ pub(crate) struct PopOut;
 pub(crate) struct QuickPanel {
     state: Entity<QuickPanelState>,
     composer: Entity<TextareaState>,
+    /// Claude's Questions, once there is a Chat to ask them.
+    questions: Option<Entity<QuestionCard>>,
     /// The height the window was last given.
     height: Pixels,
     _subscriptions: Vec<Subscription>,
@@ -101,6 +109,7 @@ impl QuickPanel {
         });
         let subscriptions = vec![
             cx.observe_in(&state, window, |this, state, window, cx| {
+                this.follow_chat(window, cx);
                 let height = height(state.read(cx), cx);
                 if height != this.height {
                     this.height = height;
@@ -124,6 +133,7 @@ impl QuickPanel {
         Self {
             state,
             composer,
+            questions: None,
             height: px(COMPACT_HEIGHT),
             _subscriptions: subscriptions,
         }
@@ -133,6 +143,38 @@ impl QuickPanel {
     #[cfg(test)]
     pub(crate) const fn state(&self) -> &Entity<QuickPanelState> {
         &self.state
+    }
+
+    /// Makes the card for the Chat's Questions once the Chat exists.
+    fn follow_chat(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.questions.is_some() {
+            return;
+        }
+        let Some(chat) = self.state.read(cx).chat().cloned() else {
+            return;
+        };
+        // Questions take the keyboard unless the user is typing a question.
+        let typing = self.composer.downgrade();
+        self.questions = Some(cx.new(|cx| {
+            QuestionCard::new(
+                chat,
+                Placement::QuickPanel,
+                Box::new(move |_, cx| {
+                    typing
+                        .upgrade()
+                        .is_none_or(|field| field.read(cx).value().trim().is_empty())
+                }),
+                window,
+                cx,
+            )
+        }));
+    }
+
+    /// The card for Claude's Questions, while they wait.
+    fn asking(&self, cx: &App) -> Option<Entity<QuestionCard>> {
+        self.questions
+            .clone()
+            .filter(|card| card.read(cx).is_asking(cx))
     }
 
     fn submit(&mut self, cx: &mut Context<'_, Self>) {
@@ -227,6 +269,7 @@ impl Render for QuickPanel {
         let idle_error = (!expanded)
             .then(|| state.error(cx).map(str::to_owned))
             .flatten();
+        let asking = self.asking(cx);
         v_flex()
             .id("quick-panel")
             .size_full()
@@ -240,8 +283,13 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
-            .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                // Esc in the Questions declines them or leaves their field.
+                let answering = this
+                    .questions
+                    .as_ref()
+                    .is_some_and(|card| card.read(cx).has_keyboard(window, cx));
+                if event.keystroke.key == "escape" && !answering {
                     cx.stop_propagation();
                     window.remove_window();
                 }
@@ -270,12 +318,15 @@ impl Render for QuickPanel {
                 panel
                     .child(div().h(px(1.)).w_full().bg(cx.theme().border))
                     .child(self.answer(cx))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Enter asks · Esc closes"),
-                    )
+                    .map(|panel| match asking {
+                        Some(card) => panel.child(div().flex_none().child(card)),
+                        None => panel.child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Enter asks · Esc closes"),
+                        ),
+                    })
             })
     }
 }
@@ -290,9 +341,11 @@ fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoEl
 }
 
 /// The panel's height for what `state` shows: the box, the box and why a
-/// question didn't go out, or an answer.
+/// question didn't go out, an answer, or an answer and Claude's Questions.
 fn height(state: &QuickPanelState, cx: &App) -> Pixels {
-    if state.phase().is_expanded() {
+    if state.phase().is_expanded() && state.answer().asks {
+        px(ASKING_HEIGHT)
+    } else if state.phase().is_expanded() {
         px(EXPANDED_HEIGHT)
     } else if state.error(cx).is_some() {
         px(COMPACT_HEIGHT + ERROR_HEIGHT)

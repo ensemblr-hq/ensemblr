@@ -343,6 +343,7 @@ impl Client {
             | Request::SetModel { .. }
             | Request::Interrupt { .. }
             | Request::AnswerPermission { .. }
+            | Request::AnswerQuestion { .. }
             | Request::SetApprovalMode { .. }
             | Request::SetAccessLevel { .. }
             | Request::SetGrant { .. }
@@ -711,6 +712,7 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::SetModel { task, .. }
         | Request::Interrupt { task }
         | Request::AnswerPermission { task, .. }
+        | Request::AnswerQuestion { task, .. }
         | Request::SetApprovalMode { task, .. }
         | Request::SetAccessLevel { task, .. }
         | Request::SetGrant { task, .. }
@@ -741,6 +743,9 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
         Request::AnswerPermission {
             request, answer, ..
         } => handle.answer(request, answer),
+        Request::AnswerQuestion {
+            request, answer, ..
+        } => handle.answer_question(request, answer),
         Request::SetApprovalMode { approval_mode, .. } => {
             let pending = handle.set_approval_mode(approval_mode);
             return Ok(remembering(

@@ -304,6 +304,16 @@ action alone and the field gets it as before.
 `crates/concierge-linux/src/ui/composer.rs` does this for the "/" and "@"
 popup and for a recording.
 
+A key goes to the actions its bindings name first, and only then to
+`on_key_down` listeners, which see it whether or not an action ran unless
+that action stopped it. Letters and digits typed into a field have no
+binding, so a parent's `on_key_down` sees them too: a view with
+single-key shortcuts and a field inside it, such as
+`crates/concierge-linux/src/ui/question.rs`, ignores its shortcuts while the
+field has the keyboard and takes Up, Down, Enter and Escape from the field
+with `capture_action`. A key handled by an action may also have moved the
+focus by the time the listeners run, so don't handle the same key in both.
+
 `InputEvent::Change` fires only when the text changes, not when the cursor
 moves. To follow the cursor, `cx.observe` the state entity, which notifies
 on every move, and read `cursor()`, a byte offset.

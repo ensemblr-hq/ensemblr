@@ -103,6 +103,15 @@ fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
             };
             lock(pending).permissions.insert(request.id.clone(), asked);
         }
+        // Answered like a permission request. An answer carries its own
+        // input; an allow without one runs the tool as Claude asked.
+        Event::Question(request) => {
+            let asked = AskedPermission {
+                input: Value::Object(request.input.clone()),
+                tool_use_id: request.tool_use_id.clone(),
+            };
+            lock(pending).permissions.insert(request.id.clone(), asked);
+        }
         Event::PermissionCancelled(id) => {
             lock(pending).permissions.remove(id);
         }

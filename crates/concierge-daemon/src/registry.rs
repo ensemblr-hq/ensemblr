@@ -153,7 +153,7 @@ impl Shared {
     pub(crate) fn busy_tasks(&self) -> usize {
         lock(&self.statuses)
             .values()
-            .filter(|status| matches!(status, TaskStatus::Working | TaskStatus::AwaitingApproval))
+            .filter(|status| status.is_busy())
             .count()
     }
 

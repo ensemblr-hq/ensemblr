@@ -80,6 +80,7 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
+                    questions: Vec::new(),
                     options: options(),
                 }),
             },

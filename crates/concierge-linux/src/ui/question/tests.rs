@@ -1,0 +1,184 @@
+//! The card's keyboard: numbers, arrows and Space answer, "Other" takes
+//! typing, Enter steps through to the review, and Esc leaves a field before
+//! it declines.
+
+use concierge_client::{Question, QuestionOption, QuestionPrompt, TaskInfo, TaskState, TaskStatus};
+use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use tokio::runtime::Runtime;
+
+use super::{Placement, QuestionCard};
+use crate::model::question::{QuestionForm, Step};
+use crate::runtime::{self, Io};
+use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::task::{TaskFeed, TaskModel};
+
+const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+
+fn question(header: &str, multi_select: bool, labels: &[&str]) -> Question {
+    Question {
+        question: format!("Which {header}?"),
+        header: header.to_owned(),
+        multi_select,
+        options: labels
+            .iter()
+            .map(|label| QuestionOption {
+                label: (*label).to_owned(),
+                description: String::new(),
+                preview: None,
+                recommended: false,
+            })
+            .collect(),
+    }
+}
+
+/// A card in a window of its own, for a Task asking `questions`, with no
+/// daemon behind it.
+fn card(
+    questions: Vec<Question>,
+    cx: &mut TestAppContext,
+) -> (
+    Entity<TaskModel>,
+    Entity<QuestionCard>,
+    &mut VisualTestContext,
+    Runtime,
+) {
+    cx.update(gpui_component::init);
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|_| AppState::new(io));
+    let id = TASK.parse::<TaskId>().unwrap();
+    let model = cx.new(|cx| TaskModel::new(id, app, cx));
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Attached {
+                history: Vec::new(),
+                state: Box::new(TaskState {
+                    task: TaskInfo {
+                        id,
+                        title: None,
+                        archived: false,
+                        pinned: None,
+                        project: None,
+                        folders: Vec::new(),
+                        access: AccessLevel::FullAccess,
+                        grants: Vec::new(),
+                        approval_mode: ApprovalMode::Ask,
+                        model: None,
+                        status: TaskStatus::AwaitingAnswer,
+                        created: 0,
+                        last_activity: 0,
+                        place: 0,
+                    },
+                    last_entry: None,
+                    partial: None,
+                    prompts: Vec::new(),
+                    questions: vec![QuestionPrompt {
+                        request: "q1".to_owned(),
+                        questions,
+                    }],
+                    options: concierge_client::ClaudeOptions::default(),
+                }),
+            },
+            cx,
+        );
+    });
+    let mut card = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            QuestionCard::new(
+                model.clone(),
+                Placement::MainWindow,
+                Box::new(|_, _| true),
+                window,
+                cx,
+            )
+        });
+        card = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    (model, card.unwrap(), cx, runtime)
+}
+
+fn summary(model: &Entity<TaskModel>, index: usize, cx: &VisualTestContext) -> Option<String> {
+    model.read_with(cx, |model, _| {
+        model.question_form().and_then(|form| form.summary(index))
+    })
+}
+
+fn step(model: &Entity<TaskModel>, cx: &VisualTestContext) -> Option<Step> {
+    model.read_with(cx, |model, _| model.question_form().map(QuestionForm::step))
+}
+
+#[gpui::test]
+fn the_keyboard_answers_each_question_then_reviews_them(cx: &mut TestAppContext) {
+    let (model, _card, cx, _runtime) = card(
+        vec![
+            question("Format", false, &["Summary", "Full report"]),
+            question("Sections", true, &["Totals", "Charts", "Tax notes"]),
+        ],
+        cx,
+    );
+
+    cx.simulate_keystrokes("2 enter");
+    assert_eq!(summary(&model, 0, cx).as_deref(), Some("Full report"));
+    assert_eq!(step(&model, cx), Some(Step::Question(1)));
+
+    cx.simulate_keystrokes("1 down down space 4");
+    cx.simulate_input("Receipts");
+    cx.simulate_keystrokes("enter");
+
+    assert_eq!(
+        summary(&model, 1, cx).as_deref(),
+        Some("Totals, Tax notes, Receipts")
+    );
+    assert_eq!(step(&model, cx), Some(Step::Review));
+
+    cx.simulate_keystrokes("left");
+    assert_eq!(step(&model, cx), Some(Step::Question(1)));
+}
+
+#[gpui::test]
+fn numbers_typed_under_other_are_text_not_choices(cx: &mut TestAppContext) {
+    let (model, _card, cx, _runtime) = card(
+        vec![question("Format", false, &["Summary", "Full report"])],
+        cx,
+    );
+
+    cx.simulate_keystrokes("1 3");
+    cx.simulate_input("2 copies");
+
+    assert_eq!(summary(&model, 0, cx).as_deref(), Some("2 copies"));
+}
+
+#[gpui::test]
+fn esc_leaves_the_field_first_and_then_declines(cx: &mut TestAppContext) {
+    let (model, card, cx, _runtime) = card(
+        vec![question("Format", false, &["Summary", "Full report"])],
+        cx,
+    );
+
+    cx.simulate_keystrokes("3");
+    let in_other = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            card.read(cx)
+                .other
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        })
+    };
+    assert!(in_other(cx));
+
+    cx.simulate_keystrokes("escape");
+    assert!(!in_other(cx));
+    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+
+    // No daemon takes the refusal, so the model says so.
+    cx.simulate_keystrokes("escape");
+    model.read_with(cx, |model, _| {
+        assert!(model.question_form().is_some());
+        assert_eq!(model.error(), Some(NOT_CONNECTED));
+    });
+}

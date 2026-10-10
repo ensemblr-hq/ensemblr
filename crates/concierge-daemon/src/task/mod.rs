@@ -20,7 +20,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId, TaskId};
-use concierge_protocol::{Failure, FailureKind, PermissionAnswer, RequestId, TaskState};
+use concierge_protocol::{
+    Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
@@ -47,6 +49,11 @@ enum Command {
     Answer {
         request: String,
         answer: PermissionAnswer,
+        reply: Reply<()>,
+    },
+    AnswerQuestion {
+        request: String,
+        answer: QuestionAnswer,
         reply: Reply<()>,
     },
     SetApprovalMode {
@@ -177,6 +184,15 @@ impl TaskHandle {
     /// Answers a permission request.
     pub(crate) fn answer(&self, request: String, answer: PermissionAnswer) -> Pending<()> {
         self.enqueue(|reply| Command::Answer {
+            request,
+            answer,
+            reply,
+        })
+    }
+
+    /// Answers, or declines, Claude's Questions.
+    pub(crate) fn answer_question(&self, request: String, answer: QuestionAnswer) -> Pending<()> {
+        self.enqueue(|reply| Command::AnswerQuestion {
             request,
             answer,
             reply,

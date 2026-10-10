@@ -9,6 +9,7 @@ use concierge_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::composer::ClaudeOptions;
+use crate::question::{AnsweredQuestion, QuestionPrompt};
 use crate::wire;
 
 /// A Task as a list shows it.
@@ -69,12 +70,32 @@ pub enum TaskStatus {
     Working,
     /// Claude is waiting for the user to answer a permission request.
     AwaitingApproval,
+    /// Claude is waiting for the user to answer its Questions.
+    AwaitingAnswer,
     /// Claude stopped unexpectedly or couldn't start. The next message
     /// starts it again.
     Failed {
         /// What went wrong, in words a person can act on.
         message: String,
     },
+}
+
+impl TaskStatus {
+    /// Whether Claude is on a turn: working, or waiting for the user's
+    /// approval or answer.
+    #[must_use]
+    pub const fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Working | Self::AwaitingApproval | Self::AwaitingAnswer
+        )
+    }
+
+    /// Whether Claude waits for the user: an approval or an answer.
+    #[must_use]
+    pub const fn awaits_user(&self) -> bool {
+        matches!(self, Self::AwaitingApproval | Self::AwaitingAnswer)
+    }
 }
 
 /// A Task's live state at the moment a client subscribed to it. The
@@ -92,6 +113,9 @@ pub struct TaskState {
     pub partial: Option<String>,
     /// The permission requests waiting for an answer, oldest first.
     pub prompts: Vec<PermissionPrompt>,
+    /// The Questions waiting for an answer, oldest first.
+    #[serde(default)]
+    pub questions: Vec<QuestionPrompt>,
     /// The models and slash commands the Task's `claude` offers. Later
     /// [`Update::OptionsChanged`](crate::Update::OptionsChanged) updates
     /// replace it.
@@ -199,6 +223,16 @@ pub enum EntryKind {
     FolderDetached {
         /// The Folder.
         path: PathBuf,
+    },
+    /// Claude asked the user Questions, and the user answered or declined.
+    Questions {
+        /// The tool call that asked them, when Claude Code gave its id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<String>,
+        /// Each Question with its answer, in the order Claude asked them.
+        questions: Vec<AnsweredQuestion>,
+        /// Whether the user declined to answer them all.
+        declined: bool,
     },
     /// Something the daemon tells the user about the Task, such as an MCP
     /// server that didn't start inside the sandbox.

@@ -114,6 +114,11 @@ impl Composer {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
+    /// Whether nothing is typed in the message box.
+    pub(crate) fn is_empty(&self, cx: &App) -> bool {
+        self.state.read(cx).text().trim().is_empty()
+    }
+
     /// Types `text` into the field, with the cursor at its end, for the
     /// snapshots.
     #[cfg(test)]

@@ -193,6 +193,11 @@ impl QuickPanelState {
             .or_else(|| self.chat.as_ref()?.model.read(cx).error())
     }
 
+    /// The Chat's model, once it exists.
+    pub(crate) fn chat(&self) -> Option<&Entity<TaskModel>> {
+        self.chat.as_ref().map(|chat| &chat.model)
+    }
+
     /// The Chat answering, once it exists.
     pub(crate) fn chat_id(&self, cx: &gpui::App) -> Option<TaskId> {
         Some(self.chat.as_ref()?.model.read(cx).id())

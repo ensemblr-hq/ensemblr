@@ -307,8 +307,12 @@ impl Actor {
             let Ok(Some(event)) = timeout_at(deadline, session.next_event()).await else {
                 return;
             };
-            // Nobody gets asked about a tool on the way out.
-            if matches!(event, ClaudeEvent::PermissionRequest(_)) {
+            // Nobody gets asked about a tool, or asked Questions, on the
+            // way out.
+            if matches!(
+                event,
+                ClaudeEvent::PermissionRequest(_) | ClaudeEvent::Question(_)
+            ) {
                 continue;
             }
             let ends_turn = matches!(event, ClaudeEvent::Result(_));

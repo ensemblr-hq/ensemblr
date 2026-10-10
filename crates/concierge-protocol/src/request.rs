@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
 use crate::message::RequestId;
+use crate::question::QuestionAnswer;
 use crate::task::{HistoryCursor, PermissionAnswer};
 use crate::wire;
 
@@ -278,6 +279,16 @@ pub enum Request {
         request: String,
         /// The answer.
         answer: PermissionAnswer,
+    },
+    /// Answers, or declines, Questions a Task's Claude asked.
+    AnswerQuestion {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The request, from [`QuestionPrompt::request`](crate::QuestionPrompt::request).
+        request: String,
+        /// The answer.
+        answer: QuestionAnswer,
     },
     /// Changes a Task's Approval mode.
     SetApprovalMode {

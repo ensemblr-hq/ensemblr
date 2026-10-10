@@ -205,7 +205,7 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
 pub(crate) enum Activity {
     /// The user's message is on its way to the daemon.
     Sending,
-    /// A permission request waits for the user.
+    /// A permission request or Questions wait for the user.
     Waiting,
     /// Claude is writing its answer.
     Writing,
@@ -238,7 +238,7 @@ impl Activity {
 /// What Claude is doing, from the history: `live` as in [`Fold`], and
 /// `sending` while the user's message is on its way.
 pub(crate) fn activity(timeline: &Timeline, live: bool, sending: bool) -> Activity {
-    if !timeline.prompts().is_empty() {
+    if timeline.waits_for_user() {
         return Activity::Waiting;
     }
     if !live && sending {
@@ -387,6 +387,11 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
         ),
         None => (work.to_vec(), answer.to_vec()),
     };
+    // What the user answered Claude's Questions stays in view, as their
+    // messages do.
+    let asked = |index: &usize| matches!(items.get(*index), Some(Item::Questions(_)));
+    let (questions, work): (Vec<usize>, Vec<usize>) = work.into_iter().partition(asked);
+    let answer: Vec<usize> = questions.into_iter().chain(answer).collect();
     let open = fold.open_turns.contains(&turn.start);
     let steps = work.iter().filter(|_| open).map(|&index| row(index, true));
     head.into_iter()

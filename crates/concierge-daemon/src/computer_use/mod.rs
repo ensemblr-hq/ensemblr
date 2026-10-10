@@ -57,7 +57,8 @@ pub(crate) const NO_WIDENING: &str = "Computer use is running, so no Task's Acce
 /// Why an answer to another Task's permission prompt is refused while a
 /// session runs.
 pub(crate) const NO_OTHER_ANSWERS: &str = "Computer use is running for another Task, so only \
-    that Task's permission prompts can be answered until it stops. Stop Computer use first.";
+    that Task's permission prompts and questions can be answered until it stops. Stop Computer \
+    use first.";
 
 /// Holds every Task's Computer use for the daemon.
 pub(crate) struct Broker {
@@ -292,8 +293,8 @@ impl Broker {
         Ok(())
     }
 
-    /// Refuses an answer to a permission prompt of `task` while another
-    /// Task's Computer use session runs. The session's own Task may still
+    /// Refuses an answer to a permission prompt or Questions of `task`
+    /// while another Task's Computer use session runs. The session's own Task may still
     /// answer: its pending tool call can't act until it is answered.
     pub(crate) fn refuse_permission_answer(&self, task: TaskId) -> Result<(), Failure> {
         match self.running() {

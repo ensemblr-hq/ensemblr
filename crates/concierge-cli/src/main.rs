@@ -13,6 +13,7 @@ mod automation;
 mod daemon;
 mod follow;
 mod project;
+mod questions;
 mod render;
 mod task_ref;
 
@@ -526,17 +527,15 @@ async fn chat(
 }
 
 /// Refuses to send to a Task that's still busy with a turn: the new
-/// message would interrupt it, or wait unseen behind a permission request.
+/// message would interrupt it, or wait unseen behind a permission request or a Question.
 fn refuse_busy(state: &TaskState) -> Result<(), CliError> {
-    match state.task.status {
-        TaskStatus::Idle | TaskStatus::Failed { .. } => Ok(()),
-        TaskStatus::Working | TaskStatus::AwaitingApproval => {
-            let task = state.task.id;
-            Err(CliError::Usage(format!(
-                "Task {task} is still working; `concierge attach {task}` follows it until it's done"
-            )))
-        }
+    if state.task.status.is_busy() {
+        let task = state.task.id;
+        return Err(CliError::Usage(format!(
+            "Task {task} is still working; `concierge attach {task}` follows it until it's done"
+        )));
     }
+    Ok(())
 }
 
 /// Writes to stdout at once. A closed stdout, as when piped into `head`,

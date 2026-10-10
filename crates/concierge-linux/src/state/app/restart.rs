@@ -180,7 +180,7 @@ impl AppState {
             .filter(|task| {
                 matches!(
                     task.status,
-                    TaskStatus::Working | TaskStatus::AwaitingApproval
+                    TaskStatus::Working | TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer
                 )
             })
             .count()
