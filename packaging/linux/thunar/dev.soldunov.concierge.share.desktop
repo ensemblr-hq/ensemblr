@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Concierge
+Comment=Put the files in a Concierge Task's Composer
+Exec=concierge-linux --share %F
+Icon=dev.soldunov.concierge
+MimeType=application/*;audio/*;image/*;text/*;video/*;

@@ -1,6 +1,6 @@
 //! What the daemon says about itself and this machine when a client asks
 //! for [`Diagnostics`]: Settings' Diagnostics section and bug reports
-//! (ADR 0039).
+//! (ADR 0040).
 //!
 //! The probes of `claude` and the walks of the data directory run at the
 //! same time, the walks off the async threads. Nothing here reads an

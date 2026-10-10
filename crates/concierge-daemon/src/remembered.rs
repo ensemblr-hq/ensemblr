@@ -1,7 +1,7 @@
 //! What a new Task starts with when its request names nothing: the Access
 //! level, Approval mode and Grants the user set in Settings, or the Access
 //! level and Approval mode they last switched a Task to (ADR 0032,
-//! ADR 0039).
+//! ADR 0040).
 //!
 //! They are a preference, not history, so they live in the store's meta
 //! table rather than the log, and never sync to another Machine. While

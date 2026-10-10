@@ -22,6 +22,7 @@ pub(crate) mod quick_panel;
     expect(dead_code, reason = "the Settings screen mounts the Hotkeys pane")
 )]
 pub(crate) mod settings;
+pub(crate) mod share_picker;
 #[cfg(test)]
 mod snapshots;
 pub(crate) mod task_view;

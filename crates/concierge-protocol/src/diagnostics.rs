@@ -1,5 +1,5 @@
 //! What the daemon says about itself and this machine, for the Settings
-//! screen's Diagnostics and for bug reports (ADR 0039).
+//! screen's Diagnostics and for bug reports (ADR 0040).
 //!
 //! It carries paths, versions and the `PATH` `claude` runs with, and no
 //! other environment value: a report copied from it goes into bug reports.

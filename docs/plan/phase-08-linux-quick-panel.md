@@ -58,6 +58,12 @@ ADR 0020 records the decisions. In `concierge-linux`:
   next question as Attachments (ADR 0035).
 - The tray menu has a "Quick panel" item. Clicking the icon still opens the
   Main window.
+- The Share picker (ADR 0039), an overlay like the panel: `--share`, the
+  files and links a desktop passes, `concierge://share` links and D-Bus
+  `Share(share, platform_data)` open it, and a second shortcut, "Send
+  selection to Concierge" (`--share-selection` without the portal), opens
+  it with the selected text. Picking a Task puts what was shared in its
+  Composer, unsent. `docs/linux-share.md` lists every way in.
 - `latency`: logs `quick_panel_visible` and `first_token` under
   `concierge::latency`.
 

@@ -276,7 +276,7 @@ impl Registry {
     /// Starts a new Task at `access`, in `project` if it's given and with
     /// `folders` attached. An Access level or Approval mode left `None` is
     /// the default for new Tasks: what the user set in Settings, or last
-    /// chose (ADR 0032, ADR 0039). Grants left `None` are the default Grants
+    /// chose (ADR 0032, ADR 0040). Grants left `None` are the default Grants
     /// its level permits; `Some`, even an empty list, are exactly those. A
     /// default level this machine can't sandbox fails like an explicit one:
     /// it is never widened.

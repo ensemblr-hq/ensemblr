@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Category": "Utilities",
+        "Description": "Send to Concierge",
+        "Icon": "dev.soldunov.concierge",
+        "Name": "Concierge"
+    },
+    "X-Purpose-ActionDisplay": "Send to Concierge…",
+    "X-Purpose-Configuration": [],
+    "X-Purpose-Constraints": [
+        "exec:@CONCIERGE_LINUX@"
+    ],
+    "X-Purpose-PluginTypes": [
+        "Export"
+    ]
+}

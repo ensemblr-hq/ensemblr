@@ -15,6 +15,11 @@ const UNIT_TEMPLATE: &str =
 /// name the program bare, so they can be pointed at the AppImage.
 const APP_ENTRY: &str = include_str!("../../../../packaging/linux/dev.soldunov.concierge.desktop");
 
+/// "Send to Concierge", hidden from menus, which puts the app in Open with
+/// for the files it can share (ADR 0039).
+const SHARE_ENTRY: &str =
+    include_str!("../../../../packaging/linux/dev.soldunov.concierge.share.desktop");
+
 /// The daemon's hidden desktop entry, which the `GlobalShortcuts` portal looks
 /// its app id up in for the Computer use kill switch.
 const DAEMON_ENTRY: &str =
@@ -78,6 +83,10 @@ pub(super) const ENTRIES: &[Entry] = &[
         name: "dev.soldunov.concierge.daemon.desktop",
         template: DAEMON_ENTRY,
     },
+    Entry {
+        name: "dev.soldunov.concierge.share.desktop",
+        template: SHARE_ENTRY,
+    },
 ];
 
 /// The icon's file name in the hicolor theme's `scalable/apps`.
@@ -120,16 +129,17 @@ pub(super) fn application(entry: Entry, target: Target<'_>) -> Result<String, Un
 }
 
 /// The login autostart entry: the app's main entry without its actions,
-/// starting the app with `--hidden`.
+/// the URL scheme it handles or the files it takes, starting the app with
+/// `--hidden`.
 pub(super) fn autostart(entry: Entry, target: Target<'_>) -> Result<String, UnknownProgram> {
     let mut out = header("#", target);
     for line in entry
         .template
         .lines()
         .take_while(|line| !line.starts_with("[Desktop Action "))
-        .filter(|line| !line.starts_with("Actions="))
+        .filter(|line| !line.starts_with("Actions=") && !line.starts_with("MimeType="))
     {
-        let line = exec_line(line, target)?;
+        let line = exec_line(&without_field_codes(line), target)?;
         out.push_str(&line);
         if line.starts_with("Exec=") {
             out.push_str(" --hidden");
@@ -210,6 +220,19 @@ fn without_leading_comments(template: &str) -> String {
         .skip_while(|line| line.starts_with('#') || line.trim().is_empty())
         .collect();
     format!("{}\n", body.join("\n"))
+}
+
+/// `line` without the field codes, such as `%U`, its `Exec` passes; any
+/// other line as it is.
+fn without_field_codes(line: &str) -> String {
+    let Some(command) = line.strip_prefix("Exec=") else {
+        return line.to_owned();
+    };
+    let kept: Vec<&str> = command
+        .split(' ')
+        .filter(|word| !(word.len() == 2 && word.starts_with('%')))
+        .collect();
+    format!("Exec={}", kept.join(" "))
 }
 
 /// `line` with its `Exec` pointed at the AppImage; any other line as it is.
@@ -368,12 +391,25 @@ mod tests {
         assert_eq!(
             exec_lines(&entry),
             [
-                "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\"",
+                "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" %U",
                 "Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --quick-panel",
             ]
         );
         assert!(entry.contains("\nActions=quick-panel;\n"));
+        assert!(entry.contains("\nMimeType=x-scheme-handler/concierge;\n"));
         assert!(entry.contains(MARKER));
+    }
+
+    #[test]
+    fn the_share_entry_opens_the_share_picker_and_stays_out_of_menus() {
+        let entry = application(ENTRIES[2], PLAIN).unwrap();
+
+        assert_eq!(
+            exec_lines(&entry),
+            ["Exec=\"/home/me/Apps/Concierge-1.2.3-x86_64.AppImage\" --share %U"]
+        );
+        assert!(entry.contains("\nNoDisplay=true\n"));
+        assert!(entry.contains("\nName=Send to Concierge\n"));
     }
 
     #[test]
@@ -386,6 +422,7 @@ mod tests {
         );
         assert!(!entry.contains("Actions="));
         assert!(!entry.contains("[Desktop Action"));
+        assert!(!entry.contains("MimeType="));
         assert!(entry.ends_with(&format!("StartupWMClass={APP_ID}\n")));
     }
 

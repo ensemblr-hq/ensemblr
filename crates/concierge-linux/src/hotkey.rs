@@ -4,10 +4,11 @@
 //! every shortcut in [`SHORTCUTS`] in one portal session; the desktop asks
 //! the user to confirm the keys once, then reports each press. Where the
 //! portal is missing, as on Sway and COSMIC, the Main window says to bind
-//! `concierge-linux --quick-panel` in the compositor instead. It reports the
-//! keys the desktop put each shortcut on, and again whenever they change,
-//! and opens the desktop's own settings for them when Settings asks
-//! (ADR 0039). Run it on the tokio runtime.
+//! `concierge-linux --quick-panel` in the compositor instead, and
+//! `concierge-linux --share-selection` stands in for the second shortcut.
+//! It reports the keys the desktop put each shortcut on, and again whenever
+//! they change, and opens the desktop's own settings for them when Settings
+//! asks (ADR 0040). Run it on the tokio runtime.
 
 use std::env;
 
@@ -32,7 +33,7 @@ use crate::model::status::Trigger;
 pub(crate) const OFF_SWITCH: &str = "CONCIERGE_NO_GLOBAL_SHORTCUTS";
 
 /// A shortcut the app asks the desktop for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shortcut {
     /// The id the portal reports presses by. Keep it stable: the desktop
     /// remembers the keys the user chose under it.
@@ -50,20 +51,31 @@ pub(crate) struct Shortcut {
 }
 
 /// Every global shortcut, bound together.
-pub(crate) const SHORTCUTS: &[Shortcut] = &[Shortcut {
-    id: "quick-panel",
-    description: "Open or close the Concierge Quick panel",
-    preferred_trigger: "CTRL+ALT+space",
-    command: UiCommand::ToggleQuickPanel,
-    fallback: "concierge-linux --quick-panel",
-}];
+pub(crate) const SHORTCUTS: &[Shortcut] = &[
+    Shortcut {
+        id: "quick-panel",
+        description: "Open or close the Concierge Quick panel",
+        preferred_trigger: "CTRL+ALT+space",
+        command: UiCommand::ToggleQuickPanel,
+        fallback: "concierge-linux --quick-panel",
+    },
+    // The Share picker opens first and reads the selection once it has the
+    // keyboard: on Wayland only the focused client gets it (ADR 0039).
+    Shortcut {
+        id: "share-selection",
+        description: "Send selection to Concierge",
+        preferred_trigger: "CTRL+ALT+S",
+        command: UiCommand::ShareSelection,
+        fallback: "concierge-linux --share-selection",
+    },
+];
 
 /// What the shortcut with `id` does, if it is one of [`SHORTCUTS`].
 pub(crate) fn command_for(id: &str) -> Option<UiCommand> {
     SHORTCUTS
         .iter()
         .find(|shortcut| shortcut.id == id)
-        .map(|shortcut| shortcut.command)
+        .map(|shortcut| shortcut.command.clone())
 }
 
 /// The portal's version from which it can open the desktop's settings for
@@ -371,6 +383,14 @@ mod tests {
         assert_eq!(
             command_for("quick-panel"),
             Some(UiCommand::ToggleQuickPanel)
+        );
+    }
+
+    #[test]
+    fn the_selection_shortcut_opens_the_share_picker_for_the_selection() {
+        assert_eq!(
+            command_for("share-selection"),
+            Some(UiCommand::ShareSelection)
         );
     }
 

@@ -47,7 +47,7 @@ pub enum Request {
         /// Grants to switch on from the start. Each needs the Access level
         /// to permit it, or the request fails with
         /// [`FailureKind::GrantNeedsHigherAccess`]. When absent, the
-        /// default Grants (ADR 0039) that the Task's Access level permits;
+        /// default Grants (ADR 0040) that the Task's Access level permits;
         /// an empty list starts it with none.
         #[serde(default, with = "wire::optional_grants")]
         grants: Option<Vec<Grant>>,
@@ -454,7 +454,7 @@ pub enum Request {
     /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
     NewTaskDefaults,
     /// Changes what a new Task starts with when its request leaves it out
-    /// (ADR 0039). Each Grant needs `access` to permit it, or the request
+    /// (ADR 0040). Each Grant needs `access` to permit it, or the request
     /// fails with [`FailureKind::GrantNeedsHigherAccess`], and a level
     /// that needs a sandbox this machine can't run fails with
     /// [`FailureKind::SandboxUnavailable`](crate::FailureKind::SandboxUnavailable).

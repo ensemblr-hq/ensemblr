@@ -1,6 +1,6 @@
 //! Masks anything in a report that looks like a credential, so the text
 //! "Copy diagnostics" puts on the clipboard is safe to paste into a bug
-//! report (ADR 0039). It is a net, not a guarantee: the daemon already
+//! report (ADR 0040). It is a net, not a guarantee: the daemon already
 //! leaves environment values other than `PATH` out of what it reports.
 
 /// What a masked secret turns into.

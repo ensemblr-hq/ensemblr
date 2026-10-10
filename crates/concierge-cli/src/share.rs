@@ -1,0 +1,486 @@
+//! `concierge share` and `concierge browser-host`: files, links and text on
+//! their way to a Task's Composer in the Linux app (ADR 0039).
+//!
+//! Neither asks the daemon to do anything with them: a draft lives in the
+//! app, not the daemon. Both start `concierge-linux --share --json`, which
+//! hands the Share to the app already running or becomes it, and write the
+//! Share to its stdin as one JSON object, so the text and the links never
+//! show in a process list:
+//!
+//! ```json
+//! {"files": ["/an/absolute/path"], "links": ["https://…"], "text": "…",
+//!  "title": "…", "task": "<a Task id>", "new": true}
+//! ```
+//!
+//! Every key is optional; without `task` or `new` the app opens its Share
+//! picker. The app checks all of it again. It answers on stdout with one
+//! line, `shared` when the running app took the Share and `opened` when it
+//! started the app with it, or exits non-zero with the reason on stderr.
+
+use std::env;
+use std::fs;
+use std::io::{self, IsTerminal as _, Read as _};
+use std::path::{Path, PathBuf};
+use std::process::{ExitCode, Stdio};
+use std::time::Duration;
+
+use concierge_client::Client;
+use concierge_core::{MAX_SHARED_FILES, MAX_SHARED_TEXT, Share, TaskId};
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::process::Command;
+
+use crate::task_ref::TaskRef;
+use crate::{CLIENT_NAME, CliError};
+
+/// The app's program.
+const APP: &str = "concierge-linux";
+
+/// Names another program to start in place of [`APP`]; the tests point it
+/// at a fake.
+const APP_VARIABLE: &str = "CONCIERGE_LINUX";
+
+/// How long the app may take to say it has the Share: a hand-over to a
+/// running app gives up after five seconds, and starting one is quicker.
+const PATIENCE: Duration = Duration::from_secs(15);
+
+/// The largest message the browser extension may send, in bytes. A Share
+/// holds far less.
+const MAX_BROWSER_MESSAGE: u32 = 1024 * 1024;
+
+/// Where a Share goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// The Share picker asks the user.
+    Picker,
+    /// This Task's Composer.
+    Task(TaskId),
+    /// A new Chat's Composer.
+    NewChat,
+}
+
+/// What the app said it did with a Share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Handed {
+    /// The running app took it.
+    Shared,
+    /// It wasn't running; it started with the Share.
+    Opened,
+}
+
+/// `concierge share`: shares `arguments` and `text`, plus stdin when it is a
+/// pipe, with the Task `task` names, a new Chat, or whichever the user
+/// picks.
+pub(crate) async fn share(
+    socket: Option<PathBuf>,
+    task: Option<TaskRef>,
+    new: bool,
+    text: Option<String>,
+    arguments: Vec<String>,
+) -> Result<ExitCode, CliError> {
+    if cfg!(not(target_os = "linux")) {
+        return Err(CliError::Usage(
+            "sharing works with Concierge's Linux app; the Mac app gets it later".to_owned(),
+        ));
+    }
+    let cwd = env::current_dir().map_err(|error| {
+        CliError::Usage(format!("couldn't read the working directory: {error}"))
+    })?;
+    let mut shared = Share::new();
+    for argument in &arguments {
+        let one = Share::from_argument(argument, &cwd)
+            .map_err(|error| CliError::Usage(error.to_string()))?;
+        shared = shared.merged(one);
+    }
+    check_files(shared.files())?;
+    // Piped text is the Share only when nothing else is, so a loop that
+    // shares one file at a time doesn't swallow the rest of its own input.
+    let reads_stdin = arguments.is_empty() && text.is_none() && !io::stdin().is_terminal();
+    shared = shared.with_text(text.as_deref().unwrap_or_default());
+    if reads_stdin {
+        shared = shared.with_text(&piped_text()?);
+    }
+    if shared.is_empty() {
+        return Err(CliError::Usage(
+            "nothing to share: name a file, or pass --text or pipe text in".to_owned(),
+        ));
+    }
+    let target = match (task, new) {
+        (Some(task), _) => Target::Task(resolve(socket, &task).await?),
+        (None, true) => Target::NewChat,
+        (None, false) => Target::Picker,
+    };
+    let handed = hand_over(&payload(&shared, target)).await?;
+    if let Some(note) = left_out(&shared) {
+        eprintln!("{note}");
+    }
+    eprintln!("{}", said(handed, target));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `concierge browser-host`: the native messaging host the browser
+/// extension sends what the user right-clicked to. It reads one message per
+/// right-click until the browser closes its stdin, and answers each with
+/// `{"ok": true}` or `{"ok": false, "error": "…"}`. stdout carries only
+/// those answers. The arguments the browser passes are ignored.
+pub(crate) async fn browser_host() -> ExitCode {
+    let mut stdin = io::stdin().lock();
+    loop {
+        let message = match read_message(&mut stdin) {
+            Ok(Some(message)) => message,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => {
+                // Out of step with the browser: nothing after this can be
+                // read.
+                eprintln!("concierge browser-host: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let answer = match browser_share(&message) {
+            Ok(shared) => match hand_over(&payload(&shared, Target::Picker)).await {
+                Ok(_) => json!({ "ok": true }),
+                Err(error) => json!({ "ok": false, "error": error.to_string() }),
+            },
+            Err(error) => json!({ "ok": false, "error": error }),
+        };
+        if let Err(error) = write_message(&mut io::stdout().lock(), &answer) {
+            eprintln!("concierge browser-host: couldn't answer the browser: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
+}
+
+/// What the browser extension asked to share: a page, a link or an image by
+/// its URL, or selected text with the page it came from.
+fn browser_share(message: &Value) -> Result<Share, String> {
+    let field = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or_default();
+    let linked = Share::new()
+        .with_link(field("url"))
+        .with_title(field("title"));
+    let shared = match field("kind") {
+        "page" | "link" | "image" => linked,
+        "selection" => Share::new().with_text(field("text")).merged(linked),
+        other => {
+            return Err(format!(
+                "the extension sent {other:?}, which isn't something to share"
+            ));
+        }
+    };
+    if shared.is_empty() {
+        return Err("the extension sent nothing to share".to_owned());
+    }
+    Ok(shared)
+}
+
+/// Reads one native message: its length in four bytes of this machine's
+/// byte order, then that much JSON. `None` at the end of the input.
+fn read_message(input: &mut impl io::Read) -> io::Result<Option<Value>> {
+    let mut length = [0_u8; 4];
+    match input.read_exact(&mut length) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let length = u32::from_ne_bytes(length);
+    if length > MAX_BROWSER_MESSAGE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("the browser sent a message of {length} bytes, more than a Share takes"),
+        ));
+    }
+    let mut body = Vec::new();
+    input.take(u64::from(length)).read_to_end(&mut body)?;
+    if body.len() != usize::try_from(length).unwrap_or(usize::MAX) {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Writes `message` the way [`read_message`] reads one.
+fn write_message(output: &mut impl io::Write, message: &Value) -> io::Result<()> {
+    let body = serde_json::to_vec(message)?;
+    let length = u32::try_from(body.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the answer is too long"))?;
+    output.write_all(&length.to_ne_bytes())?;
+    output.write_all(&body)?;
+    output.flush()
+}
+
+/// Refuses a file that isn't there or is a directory before the app sees
+/// it, so the user hears of it here rather than in the Composer.
+fn check_files(files: &[PathBuf]) -> Result<(), CliError> {
+    for file in files {
+        match fs::metadata(file) {
+            Ok(metadata) if metadata.is_dir() => {
+                return Err(CliError::Usage(format!(
+                    "{} is a folder, and a folder can't go with a message",
+                    file.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                return Err(CliError::Usage(format!("{}: {error}", file.display())));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What stdin holds, read no further than a Share keeps.
+fn piped_text() -> Result<String, CliError> {
+    let mut bytes = Vec::new();
+    let limit = u64::try_from(MAX_SHARED_TEXT).unwrap_or(u64::MAX) + 4;
+    io::stdin()
+        .lock()
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(CliError::Stdin)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The Task `task` names, asking the daemon only for the start of an id.
+async fn resolve(socket: Option<PathBuf>, task: &TaskRef) -> Result<TaskId, CliError> {
+    if let Some(id) = task.id() {
+        return Ok(id);
+    }
+    let client = match socket {
+        Some(socket) => Client::connect(socket, CLIENT_NAME).await?,
+        None => Client::connect_default(CLIENT_NAME).await?,
+    };
+    task.resolve(&client).await
+}
+
+/// The JSON `concierge-linux --share --json` reads.
+fn payload(shared: &Share, target: Target) -> Value {
+    let mut object = Map::new();
+    let files: Vec<String> = shared
+        .files()
+        .iter()
+        .map(|file| file.to_string_lossy().into_owned())
+        .collect();
+    object.insert("files".to_owned(), json!(files));
+    object.insert("links".to_owned(), json!(shared.links()));
+    object.insert("text".to_owned(), json!(shared.text()));
+    if let Some(title) = shared.title() {
+        object.insert("title".to_owned(), json!(title));
+    }
+    match target {
+        Target::Picker => {}
+        Target::Task(task) => {
+            object.insert("task".to_owned(), json!(task.to_string()));
+        }
+        Target::NewChat => {
+            object.insert("new".to_owned(), json!(true));
+        }
+    }
+    Value::Object(object)
+}
+
+/// What the Share couldn't take, for the user to hear.
+fn left_out(shared: &Share) -> Option<String> {
+    let left_out = shared.left_out();
+    left_out.any().then(|| {
+        let mut parts = Vec::new();
+        if left_out.files > 0 {
+            parts.push(format!(
+                "{} file(s) left out: a message takes {MAX_SHARED_FILES} at most",
+                left_out.files
+            ));
+        }
+        if left_out.links > 0 {
+            parts.push(format!("{} link(s) left out", left_out.links));
+        }
+        if left_out.text_cut {
+            parts.push(format!("the text cut at {MAX_SHARED_TEXT} bytes"));
+        }
+        format!("Shared with {}.", parts.join(", "))
+    })
+}
+
+/// Starts the app with `payload` and waits for it to say it has it.
+async fn hand_over(payload: &Value) -> Result<Handed, CliError> {
+    tokio::time::timeout(PATIENCE, start_and_ask(payload))
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(CliError::App(format!(
+                "{APP} didn't say whether it took the Share; it may be older than this concierge"
+            )))
+        })
+}
+
+/// [`hand_over`] without its time limit.
+async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
+    let failed = CliError::App;
+    let mut child = app_command()
+        .args(["--share", "--json"])
+        // It may become the app and run for the rest of the session: it
+        // keeps no directory busy and doesn't go when this terminal closes.
+        .current_dir("/")
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| failed(format!("couldn't start {APP}: {error}")))?;
+    let body = serde_json::to_vec(payload).map_err(|error| failed(error.to_string()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&body)
+            .await
+            .map_err(|error| failed(format!("couldn't give {APP} the Share: {error}")))?;
+        // Dropped here, so the app sees the end of the Share.
+    }
+    let mut line = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        // A read that fails leaves the line empty, which says why below.
+        let _read = BufReader::new(stdout).read_line(&mut line).await;
+    }
+    match line.trim() {
+        "shared" => {
+            let _exited = child.wait().await;
+            Ok(Handed::Shared)
+        }
+        // The app it started goes on running after this command exits.
+        "opened" => Ok(Handed::Opened),
+        _ => {
+            let mut reason = String::new();
+            if let Some(mut stderr) = child.stderr.take() {
+                let _read = stderr.read_to_string(&mut reason).await;
+            }
+            let status = child.wait().await;
+            let reason = reason.lines().last().map(str::trim).unwrap_or_default();
+            Err(failed(if reason.is_empty() {
+                format!("{APP} didn't take the Share ({status:?})")
+            } else {
+                reason.to_owned()
+            }))
+        }
+    }
+}
+
+/// How to start the app: the program [`APP_VARIABLE`] names, the AppImage
+/// this runs from, the app beside this binary, or the one on `PATH`.
+fn app_command() -> Command {
+    let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(program) = set(APP_VARIABLE) {
+        return Command::new(program);
+    }
+    // Inside an AppImage the app would lose its files when this command
+    // exits and the image unmounts. The AppImage starts it in a mount of
+    // its own. Every program an AppImage starts inherits `APPIMAGE`, so it
+    // counts only when this binary is inside the image's own mount.
+    let exe = env::current_exe().ok();
+    if let (Some(appimage), Some(appdir)) = (set("APPIMAGE"), set("APPDIR"))
+        && exe.as_ref().is_some_and(|exe| exe.starts_with(&appdir))
+    {
+        return Command::new(appimage);
+    }
+    let beside = exe
+        .and_then(|exe| exe.parent().map(|directory| directory.join(APP)))
+        .filter(|program| program.is_file());
+    Command::new(beside.as_deref().unwrap_or_else(|| Path::new(APP)))
+}
+
+/// What to tell the user once the app has the Share.
+fn said(handed: Handed, target: Target) -> &'static str {
+    match (target, handed) {
+        (Target::Picker, Handed::Shared) => {
+            "Pick a Task in Concierge's Share picker. Nothing is sent until you press Send."
+        }
+        (Target::Picker, Handed::Opened) => {
+            "Started Concierge; pick a Task in its Share picker. Nothing is sent until you \
+             press Send."
+        }
+        (Target::Task(_) | Target::NewChat, _) => {
+            "It's in the Task's Composer in Concierge's Main window. Nothing is sent until you \
+             press Send."
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use concierge_core::Share;
+    use serde_json::json;
+
+    use super::{Target, browser_share, payload, read_message, write_message};
+
+    #[test]
+    fn a_native_message_comes_back_as_it_was_written() {
+        let mut wire = Vec::new();
+        write_message(
+            &mut wire,
+            &json!({ "kind": "page", "url": "https://a.example" }),
+        )
+        .unwrap();
+        write_message(&mut wire, &json!({ "ok": true })).unwrap();
+        let mut input = Cursor::new(wire);
+
+        assert_eq!(
+            read_message(&mut input).unwrap(),
+            Some(json!({ "kind": "page", "url": "https://a.example" }))
+        );
+        assert_eq!(
+            read_message(&mut input).unwrap(),
+            Some(json!({ "ok": true }))
+        );
+        assert_eq!(read_message(&mut input).unwrap(), None);
+    }
+
+    #[test]
+    fn a_native_message_too_long_or_cut_short_is_an_error() {
+        let mut too_long = Cursor::new((2_u32 * 1024 * 1024).to_ne_bytes().to_vec());
+        let mut cut = 10_u32.to_ne_bytes().to_vec();
+        cut.extend_from_slice(b"{}");
+
+        assert!(read_message(&mut too_long).is_err());
+        assert!(read_message(&mut Cursor::new(cut)).is_err());
+    }
+
+    #[test]
+    fn the_extension_shares_pages_links_and_images_by_url_and_selections_as_text() {
+        let page = browser_share(&json!({
+            "kind": "page", "url": "https://a.example/x", "title": "A page"
+        }))
+        .unwrap();
+        let selection = browser_share(&json!({
+            "kind": "selection", "text": "some words", "url": "https://a.example/x",
+            "title": "A page"
+        }))
+        .unwrap();
+
+        assert_eq!(page.draft_text(), "A page\nhttps://a.example/x");
+        assert_eq!(
+            selection.draft_text(),
+            "some words\n\nA page\nhttps://a.example/x"
+        );
+        assert_eq!(page.files(), Vec::<std::path::PathBuf>::new());
+    }
+
+    #[test]
+    fn the_extension_cant_share_files_or_nothing() {
+        assert!(browser_share(&json!({ "kind": "file", "url": "/etc/passwd" })).is_err());
+        assert!(browser_share(&json!({ "kind": "page", "url": "javascript:x" })).is_err());
+        assert!(browser_share(&json!({ "kind": "selection" })).is_err());
+    }
+
+    #[test]
+    fn the_payload_names_the_target_only_when_there_is_one() {
+        let shared = Share::new().with_file("/tmp/a").with_text("hi");
+        let task = "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap();
+
+        assert_eq!(
+            payload(&shared, Target::Picker),
+            json!({ "files": ["/tmp/a"], "links": [], "text": "hi" })
+        );
+        assert_eq!(
+            payload(&shared, Target::Task(task))["task"],
+            "0190f0e2-6c1e-7b1a-9f00-000000000001"
+        );
+        assert_eq!(payload(&shared, Target::NewChat)["new"], true);
+    }
+}

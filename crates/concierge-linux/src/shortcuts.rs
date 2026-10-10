@@ -1,6 +1,6 @@
 //! Where the in-app shortcuts and the send key are kept between runs:
 //! `$XDG_CONFIG_HOME/concierge/shortcuts.json`, or under `~/.config`
-//! (ADR 0039). They are the user's settings, not state, so they live with
+//! (ADR 0040). They are the user's settings, not state, so they live with
 //! the config, and the daemon never reads them. A missing file is the
 //! defaults.
 

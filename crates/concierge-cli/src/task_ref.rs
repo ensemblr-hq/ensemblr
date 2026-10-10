@@ -21,6 +21,11 @@ impl FromStr for TaskRef {
 }
 
 impl TaskRef {
+    /// The Task this names when it is a whole id.
+    pub(crate) fn id(&self) -> Option<TaskId> {
+        self.0.parse().ok()
+    }
+
     /// The Task this names, asking the daemon when it's only the start of
     /// an id.
     pub(crate) async fn resolve(&self, client: &Client) -> Result<TaskId, CliError> {

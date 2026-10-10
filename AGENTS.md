@@ -120,8 +120,9 @@ macos/
   Concierge/               app target: the App and its scenes, nothing else
   Packages/ConciergeKit/   local Swift package; all other Swift code lives here
 nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
-packaging/linux/           desktop entries and icon the Linux packages install
+packaging/linux/           desktop entries, icon and file manager menus the Linux packages install
 packaging/appimage/        the AppImage's AppRun and build scripts (ADR 0024)
+integrations/              KDE's Share menu plugin and the browser extension (ADR 0039)
 docs/adr/                  architecture decision records
 docs/plan/                 implementation phases, mirrored in Linear
 ```

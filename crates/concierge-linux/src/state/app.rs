@@ -3,6 +3,7 @@
 //! window.
 
 mod automations;
+mod drafts;
 mod filing;
 mod grants;
 mod layout;
@@ -12,6 +13,7 @@ mod restart;
 mod selection;
 mod settings;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,8 +22,8 @@ use std::time::Duration;
 use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ProjectId, TaskId};
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
+use concierge_core::{ProjectId, Share, TaskId};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::hotkey::HotkeyRequest;
@@ -47,7 +49,7 @@ const RETRY: Duration = Duration::from_secs(2);
 pub(crate) const NOT_CONNECTED: &str = "Concierge isn't connected to its daemon.";
 
 /// What starting a Task says when another is already being started.
-const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
+pub(crate) const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
 
 /// What following the Task list reports.
 #[derive(Debug)]
@@ -64,6 +66,20 @@ pub(crate) enum ListFeed {
     /// The daemon can't be reached, or refused. A transient failure is
     /// tried again by itself.
     Failed(ClientError),
+}
+
+/// A Share is waiting for this Task's Composer to take it as a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DraftWaiting(pub(crate) TaskId);
+
+/// A Share couldn't go where it was sent, such as a new Task the daemon
+/// didn't start. The app opens the Share picker with it again, so nothing
+/// the user shared is lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ShareReturned {
+    pub(crate) share: Share,
+    /// Why, for the picker to say.
+    pub(crate) problem: String,
 }
 
 /// The state every window shares.
@@ -110,6 +126,12 @@ pub(crate) struct AppState {
     creating_detached: bool,
     /// The Folder chooser is open for a new Cowork task.
     choosing: bool,
+    /// What other apps shared, by the Task whose Composer takes it as a
+    /// draft once it opens (ADR 0039).
+    drafts: HashMap<TaskId, Share>,
+    /// A Share for a new Task in a Project, or a Chat, that waits for the
+    /// daemon to answer before the Task is started.
+    waiting_new_task: Option<(Option<ProjectId>, Share)>,
     /// How many times the daemon has answered, counting every reconnect. A
     /// Task view that gave up follows its Task again when this moves.
     generation: u64,
@@ -134,6 +156,10 @@ pub(crate) struct AppState {
     /// How many times the user changed the layout.
     layout_changes: u64,
 }
+
+impl EventEmitter<DraftWaiting> for AppState {}
+
+impl EventEmitter<ShareReturned> for AppState {}
 
 impl AppState {
     /// State that hasn't reached the daemon yet; [`AppState::connect`]
@@ -163,6 +189,8 @@ impl AppState {
             creating: false,
             creating_detached: false,
             choosing: false,
+            drafts: HashMap::new(),
+            waiting_new_task: None,
             generation: 0,
             following: None,
             checking: None,
@@ -214,6 +242,7 @@ impl AppState {
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
+                self.place_shares(cx);
                 self.refresh_open_runs(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
@@ -250,6 +279,7 @@ impl AppState {
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
+                self.place_shares(cx);
                 // The Runs shown may have missed some while it was away.
                 self.refresh_open_runs(cx);
             }

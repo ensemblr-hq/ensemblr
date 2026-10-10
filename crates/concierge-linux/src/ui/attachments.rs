@@ -30,6 +30,9 @@ pub(crate) enum ChipAction {
     Remove(Remove),
     /// A click on the chip opens the file.
     Open,
+    /// Nothing: the chip only shows the file, as the Share picker's
+    /// preview does.
+    Show,
 }
 
 /// One Attachment.
@@ -76,6 +79,7 @@ pub(crate) fn attachment_chip(
                     .on_click(remove),
             )
             .into_any_element(),
+        ChipAction::Show => chip.pr_2p5().into_any_element(),
         ChipAction::Open => {
             let opened = path.to_path_buf();
             chip.pr_2p5()

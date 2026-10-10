@@ -1,5 +1,5 @@
 //! The diagnostics report, as sections of labelled rows and as the plain
-//! text "Copy diagnostics" puts on the clipboard (ADR 0039).
+//! text "Copy diagnostics" puts on the clipboard (ADR 0040).
 //!
 //! The daemon's part is built here from [`Diagnostics`], once, so the Linux
 //! UI, the Mac app and `concierge diagnostics` print the same lines. Each of

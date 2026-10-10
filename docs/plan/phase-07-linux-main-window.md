@@ -67,6 +67,8 @@ what a Task needs to be driven without the terminal:
   Composer or pasted into it: Ctrl+V attaches the files a file manager
   copied and a copied picture (ADR 0035). The daemon copies each into the
   Task's Scratch, outside its Outputs (ADR 0026).
+- What another app shares lands in a Task's Composer, unsent: files as
+  Attachments, text and links in the field (ADR 0039).
 - "/" completes the slash commands `claude` offers; Claude Code runs them.
 - "@" Mentions a file the Task can reach at its Access level: its Folders,
   its Project's directory, its Scratch and its Outputs, and the home

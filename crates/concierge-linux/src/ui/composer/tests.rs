@@ -1,8 +1,11 @@
-//! The composer's hold on the app's dictation, in a window of its own: what
-//! it started stops when it closes, and only it gets its words. And which
-//! Enter sends, as the send key says.
+//! The composer in a window of its own: its hold on the app's dictation,
+//! what it started stops when it closes and only it gets its words, what
+//! another app shares with its Task lands in it as a draft, and which Enter
+//! sends, as the send key says.
 
-use concierge_core::TaskId;
+use std::path::PathBuf;
+
+use concierge_core::{Share, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
@@ -140,4 +143,56 @@ fn with_ctrl_enter_to_send_enter_adds_a_line_and_ctrl_enter_sends(cx: &mut TestA
     cx.simulate_keystrokes("ctrl-enter");
     assert!(tried_to_send(&task, cx));
     assert_eq!(text(&composer, cx), "Book the train\n");
+}
+
+/// What the composer holds as Attachments.
+fn attachments(composer: &Entity<Composer>, cx: &mut VisualTestContext) -> Vec<PathBuf> {
+    composer.read_with(cx, |composer, cx| {
+        composer.state.read(cx).attachments().to_vec()
+    })
+}
+
+#[gpui::test]
+fn a_share_waiting_for_its_task_lands_in_the_composer_unsent(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let cx = cx.add_empty_window();
+    let id = TASK.parse::<TaskId>().unwrap();
+    app.update(cx, |app, cx| {
+        let shared = Share::new()
+            .with_file("/tmp/report.pdf")
+            .with_title("Example")
+            .with_link("https://example.com");
+        app.share_to_task(id, shared, cx);
+    });
+
+    let composer = composer(&app, cx);
+    cx.run_until_parked();
+
+    assert_eq!(text(&composer, cx), "Example\nhttps://example.com");
+    assert_eq!(
+        attachments(&composer, cx),
+        [PathBuf::from("/tmp/report.pdf")]
+    );
+    composer.read_with(cx, |composer, cx| {
+        assert!(!composer.task.read(cx).is_sending());
+    });
+    app.update(cx, |app, _| assert_eq!(app.take_draft(id), None));
+}
+
+#[gpui::test]
+fn a_share_for_an_open_composer_goes_after_what_it_holds(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let cx = cx.add_empty_window();
+    let composer = composer(&app, cx);
+    composer.update_in(cx, |composer, window, cx| {
+        composer.type_text("Look at this:", window, cx);
+    });
+
+    app.update(cx, |app, cx| {
+        let id = TASK.parse::<TaskId>().unwrap();
+        app.share_to_task(id, Share::new().with_text("shared words"), cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(text(&composer, cx), "Look at this:\n\nshared words");
 }

@@ -1,4 +1,4 @@
-//! The Linux UI's keyboard shortcuts and the composers' send key (ADR 0039).
+//! The Linux UI's keyboard shortcuts and the composers' send key (ADR 0040).
 //!
 //! Every command the user can rebind has a default keystroke; the user's
 //! own choices sit on top of them. Only what the user changed is kept in

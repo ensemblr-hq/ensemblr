@@ -11,12 +11,17 @@
 //! one over D-Bus. Only when nothing can does closing it quit. Quit's
 //! shortcut, Ctrl+Q until the user picks another, and the Main window's Quit
 //! button end the app whatever else is there.
+//!
+//! What another app shares arrives the same way, as a launch or over
+//! D-Bus, and opens the Share picker, or goes straight to a Task's Composer
+//! when the launch named one (ADR 0039).
 
 use std::env;
-use std::io;
+use std::io::{self, IsTerminal as _, Read as _, Write as _};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use concierge_core::Share;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, QuitMode,
     TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
@@ -31,17 +36,18 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Layer as _, fmt};
 
 use crate::clipboard;
-use crate::command::{Received, Source, UiCommand};
+use crate::command::{Received, ShareRequest, ShareTarget, Source, UiCommand};
 use crate::control::{self, Claim};
 use crate::hotkey::{self, HotkeyEvent, HotkeyRequest};
 use crate::install;
 use crate::latency;
-use crate::launch::Launch;
+use crate::launch::{self, Launch};
 use crate::layout::LayoutFile;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
 use crate::shortcuts::ShortcutsFile;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, ShareReturned};
+use crate::state::share::Picked;
 use crate::state::{dictation, shortcuts};
 use crate::tray::{self, TrayEvent};
 use crate::ui::computer_use;
@@ -51,6 +57,7 @@ use crate::ui::main_window::{
 };
 use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
+use crate::ui::share_picker::SharePicker;
 use crate::ui::{assets, theme};
 
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
@@ -64,9 +71,15 @@ struct Concierge {
     /// The Main window's view, which its shortcuts act on.
     main_view: Option<WeakEntity<MainWindow>>,
     quick_panel: Option<AnyWindowHandle>,
+    /// The Share picker, while it is open.
+    share_picker: Option<(AnyWindowHandle, WeakEntity<SharePicker>)>,
 }
 
 impl Global for Concierge {}
+
+/// The most `concierge share` may write on stdin, in bytes: well past
+/// what a Share keeps.
+const MAX_STDIN_SHARE: u64 = 4 * 1024 * 1024;
 
 /// What the running UI opens as it starts.
 #[derive(Debug, Clone)]
@@ -74,6 +87,8 @@ struct Startup {
     main_window: bool,
     /// `--quick-panel`, stamped when the process started.
     quick_panel: Option<Received>,
+    /// What the launch shares, or `--share-selection`.
+    share: Option<Received>,
     /// Why the AppImage couldn't install itself, for the Main window.
     install_problem: Option<String>,
 }
@@ -83,7 +98,14 @@ struct Startup {
 pub(crate) fn run() -> ExitCode {
     let started = Instant::now();
     init_logging();
-    let launch = Launch::parse(env::args().skip(1));
+    let launch = match read_launch() {
+        Ok(launch) => launch,
+        Err(refusal) => {
+            // Plain, and last: `concierge share` shows the last line.
+            eprintln!("concierge-linux: {refusal}");
+            return ExitCode::FAILURE;
+        }
+    };
     if let Some(print) = launch.print {
         return print_text(&mut io::stdout().lock(), print.text());
     }
@@ -107,11 +129,13 @@ pub(crate) fn run() -> ExitCode {
         } => (Some(connection), Some(commands)),
         Claim::Forwarded => {
             tracing::info!("Concierge is already running; it took this launch's request");
+            announce(launch.json, "shared");
             runtime.shutdown_background();
             return ExitCode::SUCCESS;
         }
         Claim::Refused(reason) => {
             tracing::error!(%reason, "Concierge is already running but didn't take the request");
+            eprintln!("concierge-linux: Concierge is running but didn't take this: {reason}");
             runtime.shutdown_background();
             return ExitCode::FAILURE;
         }
@@ -123,10 +147,20 @@ pub(crate) fn run() -> ExitCode {
             (None, None)
         }
     };
+    // This process is the app now, and starts with what it was given.
+    announce(launch.json, "opened");
+    if launch.json {
+        let_go_of_stdio();
+    }
     let startup = Startup {
         main_window: launch.opens_main_window(),
         quick_panel: launch.quick_panel.then_some(Received {
             command: UiCommand::OpenQuickPanel,
+            source: Source::Launch,
+            at: started,
+        }),
+        share: launch_share(&launch).map(|command| Received {
+            command,
             source: Source::Launch,
             at: started,
         }),
@@ -178,7 +212,15 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         main_window: None,
         main_view: None,
         quick_panel: None,
+        share_picker: None,
     });
+
+    // A Share that couldn't go where it was sent comes back to the picker.
+    let shares = cx.global::<Concierge>().app.clone();
+    cx.subscribe(&shares, |_, returned: &ShareReturned, cx| {
+        open_share_picker(&returned.share, false, Some(returned.problem.clone()), cx);
+    })
+    .detach();
 
     // The tray asks for attention while Tasks wait for the user.
     let (waiting, waiting_seen) = tokio::sync::watch::channel(0);
@@ -221,6 +263,13 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         {
             concierge.quick_panel = None;
         }
+        if concierge
+            .share_picker
+            .as_ref()
+            .is_some_and(|(picker, _)| picker.window_id() == closed)
+        {
+            concierge.share_picker = None;
+        }
         let app = cx.global::<Concierge>().app.clone();
         if cx.windows().is_empty() && !app.read(cx).can_return() {
             cx.quit();
@@ -232,6 +281,9 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         show_main_window(cx);
     }
     if let Some(received) = startup.quick_panel {
+        on_command(received, cx);
+    }
+    if let Some(received) = startup.share {
         on_command(received, cx);
     }
 }
@@ -280,7 +332,12 @@ fn keep_reachable(cx: &mut App) {
 
 /// Does what the tray, the hotkey or a second launch asked for.
 fn on_command(received: Received, cx: &mut App) {
-    match received.command {
+    let Received {
+        command,
+        source,
+        at,
+    } = received;
+    match command {
         UiCommand::OpenMain => show_main_window(cx),
         UiCommand::NewChat => {
             show_main_window(cx);
@@ -289,20 +346,91 @@ fn on_command(received: Received, cx: &mut App) {
         }
         UiCommand::OpenQuickPanel => {
             if !activate_quick_panel(cx) {
-                open_quick_panel(received, cx);
+                open_quick_panel(source, at, cx);
             }
         }
-        UiCommand::ToggleQuickPanel => toggle_quick_panel(received, cx),
+        UiCommand::ToggleQuickPanel => toggle_quick_panel(source, at, cx),
+        UiCommand::Share(request) => share(*request, cx),
+        UiCommand::ShareSelection => open_share_picker(&Share::new(), true, None, cx),
     }
 }
 
-/// Opens the Quick panel and logs how long after `received` GPUI started its
-/// first frame. The frame is drawn and presented after that.
-fn open_quick_panel(received: Received, cx: &mut App) {
+/// Puts what another app shared where it was asked to go: a Task's
+/// Composer in the Main window when the launch named one, or the Share
+/// picker.
+fn share(request: ShareRequest, cx: &mut App) {
+    let ShareRequest { share, target } = request;
+    let app = cx.global::<Concierge>().app.clone();
+    match target {
+        ShareTarget::Picker => return open_share_picker(&share, false, None, cx),
+        ShareTarget::Task(task) => {
+            app.update(cx, |app, cx| app.share_to_task(task, share, cx));
+        }
+        ShareTarget::NewChat => {
+            app.update(cx, |app, cx| app.share_to_new_task(None, share, cx));
+        }
+    }
+    show_main_window(cx);
+}
+
+/// Opens the Share picker with `share`, reading the text selected on screen
+/// too when `for_selection`. A picker already open takes `share` in, reads
+/// the selection again when asked, and comes forward.
+fn open_share_picker(share: &Share, for_selection: bool, problem: Option<String>, cx: &mut App) {
+    if let Some((window, view)) = cx.global::<Concierge>().share_picker.clone() {
+        let added = window.update(cx, |_, window, cx| {
+            let added = view.update(cx, |picker, cx| {
+                picker.add(share.clone(), cx);
+                if for_selection {
+                    picker.read_selection_again(window, cx);
+                }
+                if let Some(problem) = problem.clone() {
+                    picker.refuse(problem, cx);
+                }
+            });
+            window.activate_window();
+            added.is_ok()
+        });
+        if matches!(added, Ok(true)) {
+            return;
+        }
+    }
+    let app = cx.global::<Concierge>().app.clone();
+    let opened = overlay::open(&SharePicker::overlay(cx), cx, |window, cx| {
+        let app = app.clone();
+        let share = share.clone();
+        cx.new(|cx| SharePicker::new(app, share, for_selection, window, cx))
+    });
+    match opened {
+        Ok((window, view, surface)) => {
+            tracing::debug!(?surface, "opened the Share picker");
+            if let Some(problem) = problem {
+                view.update(cx, |picker, cx| picker.refuse(problem, cx));
+            }
+            cx.subscribe(&view, |_, _: &Picked, cx| picked(cx)).detach();
+            cx.global_mut::<Concierge>().share_picker = Some((window, view.downgrade()));
+        }
+        Err(error) => tracing::error!(%error, "couldn't open the Share picker"),
+    }
+}
+
+/// The Share went to a Task: shows it in the Main window, then closes the
+/// picker, so a window stays open throughout.
+fn picked(cx: &mut App) {
+    show_main_window(cx);
+    if let Some((picker, _)) = cx.global_mut::<Concierge>().share_picker.take() {
+        let _closed = picker.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+/// Opens the Quick panel and logs how long after the command that came from
+/// `source` at `at` GPUI started its first frame. The frame is drawn and
+/// presented after that.
+fn open_quick_panel(source: Source, at: Instant, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
     let opened = overlay::open(&QuickPanel::overlay(cx), cx, |window, cx| {
         window.on_next_frame(move |_, _| {
-            latency::quick_panel_visible(received.source, received.at);
+            latency::quick_panel_visible(source, at);
         });
         let app = app.clone();
         cx.new(|cx| QuickPanel::new(app, window, cx))
@@ -321,7 +449,7 @@ fn open_quick_panel(received: Received, cx: &mut App) {
 /// The hotkey: opens the Quick panel, or closes it. A panel that is open
 /// but not focused, such as a plain window on GNOME that another window
 /// covers, comes forward instead, because the user can't see it to close it.
-fn toggle_quick_panel(received: Received, cx: &mut App) {
+fn toggle_quick_panel(source: Source, at: Instant, cx: &mut App) {
     let active = cx.global::<Concierge>().quick_panel.and_then(|panel| {
         panel
             .update(cx, |_, window, _| window.is_window_active())
@@ -334,7 +462,7 @@ fn toggle_quick_panel(received: Received, cx: &mut App) {
         Some(false) => {
             activate_quick_panel(cx);
         }
-        None => open_quick_panel(received, cx),
+        None => open_quick_panel(source, at, cx),
     }
 }
 
@@ -459,6 +587,81 @@ fn in_main_window(
             view.update(cx, |main, cx| act(main, window, cx))
         });
     });
+}
+
+/// The command line, with the Share `concierge share` wrote on stdin when
+/// it passed `--json`. An error says why the launch can't go ahead.
+fn read_launch() -> Result<Launch, String> {
+    // Without a working directory a relative path stays relative, and a
+    // Share takes no relative path.
+    let cwd = env::current_dir().unwrap_or_default();
+    let launch = Launch::parse(env::args().skip(1), &cwd);
+    let launch = if launch.json {
+        let request = read_stdin_share()?;
+        launch.with_stdin_share(request)
+    } else {
+        launch
+    };
+    match launch.refusal() {
+        Some(refusal) => Err(refusal),
+        None => Ok(launch),
+    }
+}
+
+/// The Share on stdin, as `concierge share` writes it.
+fn read_stdin_share() -> Result<ShareRequest, String> {
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return Err("--json reads the Share from stdin, which is a terminal".to_owned());
+    }
+    let mut bytes = Vec::new();
+    stdin
+        .lock()
+        .take(MAX_STDIN_SHARE)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("couldn't read the Share on stdin: {error}"))?;
+    let value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("the Share on stdin isn't JSON: {error}"))?;
+    launch::json_share(&value)
+}
+
+/// What a launch that shares, or asks for the selection, has the app do
+/// at start.
+fn launch_share(launch: &Launch) -> Option<UiCommand> {
+    match &launch.share {
+        Some(request) => Some(UiCommand::Share(Box::new(request.clone()))),
+        None => launch.share_selection.then_some(UiCommand::ShareSelection),
+    }
+}
+
+/// Points stdout and stderr at `/dev/null`: an app `concierge share`
+/// started outlives the pipes it was given, and a write to one of those
+/// would fail, or kill a program the app starts that inherits it.
+fn let_go_of_stdio() {
+    let null = match std::fs::OpenOptions::new().write(true).open("/dev/null") {
+        Ok(null) => null,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't open /dev/null for the app's output");
+            return;
+        }
+    };
+    if let Err(error) =
+        rustix::stdio::dup2_stdout(&null).and_then(|()| rustix::stdio::dup2_stderr(&null))
+    {
+        tracing::warn!(%error, "couldn't let go of `concierge share`'s pipes");
+    }
+}
+
+/// Tells `concierge share` what became of its Share, for `--json`: one
+/// line on stdout.
+fn announce(json: bool, what: &str) {
+    if !json {
+        return;
+    }
+    let mut stdout = io::stdout().lock();
+    if let Err(error) = writeln!(stdout, "{what}").and_then(|()| stdout.flush()) {
+        tracing::warn!(%error, "couldn't tell `concierge share` what became of its Share");
+    }
 }
 
 /// Writes `--help`'s or `--version`'s text to `out`.
