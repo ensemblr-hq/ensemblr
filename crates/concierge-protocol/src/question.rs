@@ -1,5 +1,5 @@
 //! Questions Claude asks the user partway through a turn, and their answers
-//! (ADR 0037).
+//! (ADR 0038).
 
 use serde::{Deserialize, Serialize};
 

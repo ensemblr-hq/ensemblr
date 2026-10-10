@@ -1,6 +1,6 @@
 //! Claude's Questions through `concierge-client`: asked whatever the
 //! Approval mode, answered, declined, refused when a reply doesn't fit,
-//! withdrawn, and raised as a notification when nobody watches (ADR 0037).
+//! withdrawn, and raised as a notification when nobody watches (ADR 0038).
 
 #[allow(
     dead_code,

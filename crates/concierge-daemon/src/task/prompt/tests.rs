@@ -146,7 +146,7 @@ fn every_prompt_names_the_scratch_and_leaves_claudes_questions_alone() {
     for level in LEVELS {
         let prompt = system_prompt(&task(1, level), None, scratch(), client());
 
-        // Concierge shows Claude's Questions (ADR 0037), so the prompt
+        // Concierge shows Claude's Questions (ADR 0038), so the prompt
         // no longer steers Claude away from AskUserQuestion.
         assert!(!prompt.contains("AskUserQuestion"), "{level}");
         assert!(

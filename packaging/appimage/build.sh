@@ -96,8 +96,8 @@ make_appdir() {
     done
     rm -rf "$appdir"
     "$out/tools/linuxdeploy" --appdir "$appdir" "${arguments[@]}" \
-        --desktop-file "$root/packaging/linux/com.theswisscheese.concierge.desktop" \
-        --icon-file "$root/packaging/linux/com.theswisscheese.concierge.svg" \
+        --desktop-file "$root/packaging/linux/dev.soldunov.concierge.desktop" \
+        --icon-file "$root/packaging/linux/dev.soldunov.concierge.svg" \
         --custom-apprun "$here/AppRun"
 }
 

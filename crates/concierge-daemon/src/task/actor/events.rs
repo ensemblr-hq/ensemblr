@@ -225,7 +225,7 @@ impl Actor {
 
     /// Claude asks the user Questions. Unlike a tool call they wait for the
     /// user whatever the Approval mode: only the user can answer them
-    /// (ADR 0037).
+    /// (ADR 0038).
     pub(super) fn on_question(&mut self, request: QuestionRequest) {
         let watched = self.has_subscribers();
         let prompt = record::questions::prompt(&request);

@@ -54,7 +54,7 @@ let
     wayland
   ];
 
-  appId = "com.theswisscheese.concierge";
+  appId = "dev.soldunov.concierge";
   # The id the daemon gives the desktop portal when it binds the Computer use
   # kill switch (ADR 0022). Its desktop entry names the daemon in the
   # desktop's shortcut settings and is hidden from menus.

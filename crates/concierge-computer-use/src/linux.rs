@@ -30,9 +30,9 @@ use crate::backend::{Backend, BackendError, BackendSession, BoxFuture};
 use crate::kill_switch::{Armed, KillSwitch, KillSwitchError};
 
 /// The app id the daemon gives the portal. Its desktop entry,
-/// `com.theswisscheese.concierge.daemon.desktop`, is installed with the
-/// daemon and hidden from menus.
-pub const APP_ID: &str = "com.theswisscheese.concierge.daemon";
+/// `dev.soldunov.concierge.daemon.desktop`, is installed with the daemon
+/// and hidden from menus.
+pub const APP_ID: &str = "dev.soldunov.concierge.daemon";
 
 /// How long the compositor's dialogs, for screen sharing and for the kill
 /// switch's shortcut, wait for the user. Running out fails closed.

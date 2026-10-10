@@ -3,7 +3,7 @@
 name: Concierge
 
 options:
-  bundleIdPrefix: com.theswisscheese
+  bundleIdPrefix: dev.soldunov
   deploymentTarget:
     macOS: "15.0"
   developmentLanguage: en
@@ -34,11 +34,12 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Concierge
-        PRODUCT_BUNDLE_IDENTIFIER: com.theswisscheese.concierge
+        PRODUCT_BUNDLE_IDENTIFIER: dev.soldunov.concierge
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Concierge
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Philipp Soldunov"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         # Developer ID with the hardened runtime and no App Sandbox (ADR 0010).

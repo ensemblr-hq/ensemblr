@@ -50,7 +50,7 @@ use crate::ui::{assets, theme};
 
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
-pub(crate) const APP_ID: &str = "com.theswisscheese.concierge";
+pub(crate) const APP_ID: &str = "dev.soldunov.concierge";
 
 actions!(
     concierge,
