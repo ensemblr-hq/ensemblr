@@ -139,6 +139,32 @@ async fn a_fresh_reservation_follows_each_adoption_and_the_next_chat_takes_it() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_chat_in_the_remembered_auto_mode_takes_the_spare_started_for_ask() {
+    let harness = harness(spare());
+    ready(&harness, 1).await;
+    let client = harness.client().await;
+    let first = client.create_task(ApprovalMode::Ask).await.unwrap();
+    client
+        .set_approval_mode(first.id, ApprovalMode::Auto)
+        .await
+        .unwrap();
+
+    ready(&harness, 2).await;
+    let reserved: Vec<String> = harness
+        .scratches()
+        .into_iter()
+        .filter(|name| *name != first.id.to_string())
+        .collect();
+    let chat = client
+        .create_task_with_defaults(None, Vec::new())
+        .await
+        .unwrap();
+
+    assert_eq!(chat.approval_mode, ApprovalMode::Auto);
+    assert_eq!(reserved, vec![chat.id.to_string()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_task_that_is_not_a_plain_chat_starts_its_own_claude_and_leaves_the_spare_for_a_chat() {
     let harness = harness(spare());
     ready(&harness, 1).await;

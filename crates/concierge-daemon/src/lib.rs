@@ -85,6 +85,7 @@ mod peer;
 mod pins;
 mod projects;
 mod registry;
+mod remembered;
 mod restart;
 mod socket;
 mod spare;

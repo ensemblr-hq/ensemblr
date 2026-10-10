@@ -10,11 +10,6 @@ use crate::message::RequestId;
 use crate::task::{HistoryCursor, PermissionAnswer};
 use crate::wire;
 
-/// The Access level a Task gets when its request names none.
-const fn full_access() -> AccessLevel {
-    AccessLevel::FullAccess
-}
-
 /// What a client can ask the daemon for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -29,12 +24,16 @@ pub enum Request {
     /// Starts a new Task. Answered with [`Response::Task`](crate::Response::Task). Its `claude`
     /// starts with the first message.
     CreateTask {
-        /// The Task's Access level. Full access when absent.
-        #[serde(default = "full_access", with = "wire::access_level")]
-        access: AccessLevel,
-        /// The Task's Approval mode.
-        #[serde(with = "wire::approval_mode")]
-        approval_mode: ApprovalMode,
+        /// The Task's Access level. When absent, the level the user last
+        /// switched a Task to on this Machine, or Full access if they never
+        /// have (ADR 0032).
+        #[serde(default, with = "wire::optional_access_level")]
+        access: Option<AccessLevel>,
+        /// The Task's Approval mode. When absent, the mode the user last
+        /// switched a Task to on this Machine, or Ask if they never have
+        /// (ADR 0032).
+        #[serde(default, with = "wire::optional_approval_mode")]
+        approval_mode: Option<ApprovalMode>,
         /// The Project the Task belongs to, if any. It runs in the
         /// Project's directory and gets its Folders, Instructions and
         /// Memory.

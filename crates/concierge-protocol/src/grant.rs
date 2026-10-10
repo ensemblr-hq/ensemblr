@@ -90,8 +90,8 @@ mod tests {
     #[test]
     fn grants_on_a_new_task_are_words_and_default_to_none() {
         let request = Request::CreateTask {
-            access: AccessLevel::FullAccess,
-            approval_mode: ApprovalMode::Ask,
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Ask),
             project: None,
             folders: Vec::new(),
             grants: vec![Grant::BrowserControl, Grant::ComputerUse],

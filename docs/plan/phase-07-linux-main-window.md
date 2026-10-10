@@ -109,6 +109,23 @@ Then came deleting, and an order the user gives every list (ADR 0030):
   window remembers which are folded. A folded Project still shows the open
   Task.
 
+## Following a turn
+
+The Task view's history then grew ways to follow a long turn (ADR 0031):
+
+- While Claude works, the history ends with a row that says what it is
+  doing and how long the turn has run.
+- Once a turn is over, the tool calls and notes before its answer fold
+  behind one row that says how long Claude worked, how many tools it called
+  and how many failed. A click opens them again.
+- Each turn's Outputs come together at its end: pictures as tiles, text
+  files with their first lines, other files with their type and size. A
+  picture the user sent shows as a thumbnail.
+
+A new Task now starts with the Access level and Approval mode the user last
+switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,
+New Cowork task, a Project's new Task and the Quick panel all use them.
+
 ## Done when
 
 - On KDE Plasma and Hyprland a user can start a Chat and a Cowork task,

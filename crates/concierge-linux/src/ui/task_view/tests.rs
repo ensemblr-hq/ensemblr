@@ -1,0 +1,294 @@
+//! The Task view's history as the user sees it: Claude's work folds once a
+//! turn is over and opens on a click, a last row says Claude is at work,
+//! and each turn's Outputs come together with their previews.
+
+use std::path::{Path, PathBuf};
+
+use concierge_client::{
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+    Update,
+};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use image::{Rgba, RgbaImage};
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+
+use super::TaskView;
+use crate::model::rows::Row;
+use crate::runtime::{self, Io};
+use crate::state::app::AppState;
+use crate::state::dictation;
+use crate::state::task::{TaskFeed, TaskModel};
+
+const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+
+/// What a test keeps alive while it runs: the runtime the app's I/O runs
+/// on, and the directories of the speech model and the Task's files.
+struct Kept {
+    _runtime: Runtime,
+    _models: TempDir,
+    files: TempDir,
+}
+
+/// A Task view in a window of its own, with its model.
+fn task_view(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<TaskView>,
+    Entity<TaskModel>,
+    &mut VisualTestContext,
+    Kept,
+) {
+    cx.update(gpui_component::init);
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|_| AppState::new(io));
+    let models = tempfile::tempdir().unwrap();
+    cx.update(|cx| dictation::install(models.path(), cx));
+    let id = TASK.parse::<TaskId>().unwrap();
+    let model = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let task = cx.new(|cx| TaskView::new(model.clone(), window, cx));
+        view = Some(task.clone());
+        gpui::base::Root::new(task, window, cx)
+    });
+    let kept = Kept {
+        _runtime: runtime,
+        _models: models,
+        files: tempfile::tempdir().unwrap(),
+    };
+    (view.unwrap(), model, cx, kept)
+}
+
+fn entry(sequence: u64, kind: EntryKind) -> Entry {
+    Entry {
+        id: EntryId {
+            machine: MACHINE.parse::<MachineId>().unwrap(),
+            sequence,
+        },
+        at: 1_700_000_000_000 + sequence * 1_000,
+        kind,
+    }
+}
+
+fn info(status: TaskStatus) -> TaskInfo {
+    TaskInfo {
+        id: TASK.parse::<TaskId>().unwrap(),
+        title: None,
+        archived: false,
+        pinned: None,
+        project: None,
+        folders: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Ask,
+        model: None,
+        status,
+        created: 0,
+        last_activity: 0,
+        place: 0,
+    }
+}
+
+/// A turn in `files`: the user sends a picture and asks for a chart, Claude
+/// writes one with a tool, says it's done, and the chart and its notes are
+/// its Outputs.
+fn history(files: &Path) -> Vec<Entry> {
+    let sent = files.join("sketch.png");
+    let chart = files.join("chart.png");
+    let notes = files.join("notes.md");
+    for picture in [&sent, &chart] {
+        RgbaImage::from_pixel(800, 600, Rgba([40, 120, 220, 255]))
+            .save(picture)
+            .unwrap();
+    }
+    std::fs::write(&notes, "# Chart\n\nBlue bars.\n").unwrap();
+    vec![
+        entry(
+            1,
+            EntryKind::Message {
+                author: Author::User,
+                text: "Make a chart like this".to_owned(),
+                attachments: vec![sent],
+            },
+        ),
+        entry(
+            2,
+            EntryKind::ToolCall {
+                call: "c1".to_owned(),
+                tool: "Write".to_owned(),
+                input: format!(r#"{{"file_path": "{}"}}"#, chart.display()),
+            },
+        ),
+        entry(
+            3,
+            EntryKind::ToolResult {
+                call: "c1".to_owned(),
+                output: "ok".to_owned(),
+                failed: false,
+            },
+        ),
+        entry(
+            4,
+            EntryKind::Message {
+                author: Author::Claude,
+                text: "Here's the chart.".to_owned(),
+                attachments: Vec::new(),
+            },
+        ),
+        entry(
+            5,
+            EntryKind::Output {
+                path: chart,
+                change: OutputChange::Created,
+            },
+        ),
+        entry(
+            6,
+            EntryKind::Output {
+                path: notes,
+                change: OutputChange::Created,
+            },
+        ),
+    ]
+}
+
+fn attach(
+    model: &Entity<TaskModel>,
+    history: Vec<Entry>,
+    status: TaskStatus,
+    cx: &mut VisualTestContext,
+) {
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Attached {
+                history,
+                state: Box::new(TaskState {
+                    task: info(status),
+                    last_entry: None,
+                    partial: None,
+                    prompts: Vec::new(),
+                    options: ClaudeOptions::default(),
+                }),
+            },
+            cx,
+        );
+    });
+}
+
+/// Draws the window, after letting the previews be made.
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+}
+
+/// The rows the view shows, and whether its scroller knows as many.
+fn shown(view: &Entity<TaskView>, cx: &mut VisualTestContext) -> Vec<Row> {
+    view.read_with(cx, |view, cx| {
+        assert_eq!(view.rows.read(cx).item_count(), view.shown.len());
+        view.shown.clone()
+    })
+}
+
+#[gpui::test]
+fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Working, cx);
+    draw(cx);
+
+    let working = shown(&view, cx);
+    assert!(
+        matches!(working[1], Row::Tool { item: 1, .. }),
+        "{working:?}"
+    );
+    assert_eq!(working.last(), Some(&Row::Working));
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::TurnFinished {
+                outcome: TurnOutcome::Completed,
+            }),
+            cx,
+        );
+        model.receive(
+            TaskFeed::Update(Update::Status {
+                status: TaskStatus::Idle,
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+    let done = shown(&view, cx);
+    assert!(
+        matches!(
+            done[1],
+            Row::Work {
+                turn: 0,
+                open: false,
+                ..
+            }
+        ),
+        "{done:?}"
+    );
+    assert_eq!(
+        done[2],
+        Row::Item {
+            item: 2,
+            step: false
+        }
+    );
+    assert!(matches!(&done[3], Row::Outputs(files) if files.len() == 2));
+    assert_eq!(done.len(), 4);
+
+    view.update(cx, |view, cx| view.toggle_turn(0, cx));
+    draw(cx);
+    let opened = shown(&view, cx);
+    assert!(matches!(opened[1], Row::Work { open: true, .. }));
+    assert!(matches!(
+        opened[2],
+        Row::Tool {
+            item: 1,
+            step: true,
+            ..
+        }
+    ));
+    assert_eq!(opened.len(), 5);
+}
+
+#[gpui::test]
+fn a_task_read_after_its_turn_ended_starts_folded(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    draw(cx);
+
+    let rows = shown(&view, cx);
+    assert!(matches!(rows[1], Row::Work { .. }), "{rows:?}");
+    assert!(!rows.contains(&Row::Working));
+}
+
+#[gpui::test]
+fn the_outputs_previews_are_made_from_the_files(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    draw(cx);
+
+    let chart: PathBuf = kept.files.path().join("chart.png");
+    let previews = view.read_with(cx, |view, _| view.previews.clone());
+    let made = previews.update(cx, |previews, cx| previews.get(&chart, 1, cx));
+    assert!(
+        matches!(
+            made.map(|preview| preview.content),
+            Some(crate::state::previews::Content::Image(_))
+        ),
+        "the chart has no thumbnail"
+    );
+}

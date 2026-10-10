@@ -1,0 +1,498 @@
+//! The fold of a timeline into the Task view's rows: what folds, what stays
+//! in view, where Outputs go, and what the working row says.
+
+use std::collections::HashSet;
+
+use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, TurnOutcome, Update};
+use concierge_core::{MachineId, OutputChange};
+
+use super::{
+    Activity, Fold, OutputFile, Row, WorkSummary, activity, changed, elapsed, rows, tally,
+    turn_began,
+};
+use crate::model::timeline::Timeline;
+
+const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+
+/// The history `kinds` makes, the nth entry written at n seconds.
+fn timeline(kinds: Vec<EntryKind>) -> Timeline {
+    let mut timeline = Timeline::default();
+    for (sequence, kind) in (1..).zip(kinds) {
+        add(&mut timeline, sequence, kind);
+    }
+    timeline
+}
+
+/// Adds the entry `kind` to `timeline`, written at `sequence` seconds.
+fn add(timeline: &mut Timeline, sequence: u64, kind: EntryKind) {
+    timeline.apply(Update::Entry {
+        entry: Entry {
+            id: EntryId {
+                machine: MACHINE.parse::<MachineId>().unwrap(),
+                sequence,
+            },
+            at: sequence * 1_000,
+            kind,
+        },
+    });
+}
+
+fn finish(timeline: &mut Timeline) {
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Completed,
+    });
+}
+
+fn says(author: Author, text: &str) -> EntryKind {
+    EntryKind::Message {
+        author,
+        text: text.to_owned(),
+        attachments: Vec::new(),
+    }
+}
+
+fn calls(call: &str, tool: &str) -> EntryKind {
+    EntryKind::ToolCall {
+        call: call.to_owned(),
+        tool: tool.to_owned(),
+        input: "{}".to_owned(),
+    }
+}
+
+fn returns(call: &str, failed: bool) -> EntryKind {
+    EntryKind::ToolResult {
+        call: call.to_owned(),
+        output: "ok".to_owned(),
+        failed,
+    }
+}
+
+fn writes(path: &str, change: OutputChange) -> EntryKind {
+    EntryKind::Output {
+        path: path.into(),
+        change,
+    }
+}
+
+/// A turn: the user asks, Claude says it'll look, runs two tools, the
+/// second failing, and answers.
+fn finished_turn() -> Vec<EntryKind> {
+    vec![
+        says(Author::User, "Sort my invoices"),
+        says(Author::Claude, "Looking."),
+        calls("c1", "Bash"),
+        returns("c1", false),
+        calls("c2", "Read"),
+        returns("c2", true),
+        says(Author::Claude, "Done."),
+    ]
+}
+
+fn fold<'a>(
+    live: bool,
+    open_turns: &'a HashSet<usize>,
+    open_tools: &'a HashSet<String>,
+) -> Fold<'a> {
+    Fold {
+        live,
+        working: live,
+        open_turns,
+        open_tools,
+    }
+}
+
+fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
+    rows(timeline, &fold(live, &HashSet::new(), &HashSet::new()))
+}
+
+fn item(item: usize) -> Row {
+    Row::Item { item, step: false }
+}
+
+fn tool(item: usize, step: bool) -> Row {
+    Row::Tool {
+        item,
+        done: true,
+        open: false,
+        step,
+    }
+}
+
+#[test]
+fn a_finished_turn_folds_its_work_behind_one_row_and_keeps_the_answer() {
+    let timeline = timeline(finished_turn());
+
+    assert_eq!(
+        shown(&timeline, false),
+        [
+            item(0),
+            Row::Work {
+                turn: 0,
+                summary: WorkSummary {
+                    tools: 2,
+                    failed: 1,
+                    took: Some(6_000),
+                },
+                open: false,
+            },
+            item(4),
+        ]
+    );
+}
+
+#[test]
+fn the_turn_claude_is_on_shows_every_step_and_that_it_is_working() {
+    let timeline = timeline(finished_turn());
+
+    assert_eq!(
+        shown(&timeline, true),
+        [
+            item(0),
+            item(1),
+            tool(2, false),
+            tool(3, false),
+            item(4),
+            Row::Working
+        ]
+    );
+}
+
+#[test]
+fn an_opened_turn_shows_its_steps_under_its_row() {
+    let timeline = timeline(finished_turn());
+    let open_turns = HashSet::from([0]);
+
+    let rows = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
+
+    assert_eq!(rows.len(), 6);
+    assert!(matches!(rows[1], Row::Work { open: true, .. }));
+    assert_eq!(
+        rows[2..],
+        [
+            Row::Item {
+                item: 1,
+                step: true
+            },
+            tool(2, true),
+            tool(3, true),
+            item(4),
+        ]
+    );
+}
+
+#[test]
+fn a_turn_without_tool_calls_has_nothing_to_fold() {
+    let timeline = timeline(vec![
+        says(Author::User, "Hi"),
+        says(Author::Claude, "Hello"),
+    ]);
+
+    assert_eq!(shown(&timeline, false), [item(0), item(1)]);
+}
+
+#[test]
+fn an_earlier_turn_is_over_while_claude_works_on_the_next() {
+    let mut timeline = timeline(finished_turn());
+    finish(&mut timeline);
+    add(&mut timeline, 8, says(Author::User, "And March?"));
+    add(&mut timeline, 9, calls("c3", "Bash"));
+
+    let rows = shown(&timeline, true);
+
+    assert!(matches!(rows[1], Row::Work { turn: 0, .. }));
+    assert_eq!(
+        rows[3..],
+        [
+            item(5),
+            Row::Tool {
+                item: 6,
+                done: false,
+                open: false,
+                step: false,
+            },
+            Row::Working,
+        ]
+    );
+}
+
+#[test]
+fn a_message_sent_while_claude_works_leaves_its_turn_open() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Sort my invoices"),
+        calls("c1", "Bash"),
+    ]);
+    add(&mut timeline, 3, says(Author::User, "And March too"));
+
+    let rows = shown(&timeline, true);
+
+    assert!(
+        !rows.iter().any(|row| matches!(row, Row::Work { .. })),
+        "{rows:?}"
+    );
+    assert_eq!(turn_began(&timeline), Some(1_000));
+    assert_eq!(activity(&timeline, true, false).label(), "Running Bash");
+
+    finish(&mut timeline);
+    let rows = shown(&timeline, true);
+    assert!(matches!(rows[1], Row::Work { turn: 0, .. }), "{rows:?}");
+    assert_eq!(turn_began(&timeline), Some(3_000));
+}
+
+#[test]
+fn claudes_last_words_stay_out_of_the_fold_when_a_tool_call_came_after_them() {
+    let timeline = timeline(vec![
+        says(Author::User, "Tidy up"),
+        says(Author::Claude, "Looking."),
+        calls("c1", "Bash"),
+        returns("c1", false),
+        says(Author::Claude, "All tidy."),
+        calls("c2", "TodoWrite"),
+        returns("c2", false),
+    ]);
+    let open_turns = HashSet::from([0]);
+
+    assert_eq!(shown(&timeline, false)[2..], [item(3)]);
+    let opened = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
+    assert_eq!(
+        opened[2..],
+        [
+            Row::Item {
+                item: 1,
+                step: true
+            },
+            tool(2, true),
+            tool(4, true),
+            item(3),
+        ]
+    );
+}
+
+#[test]
+fn what_the_user_changes_after_a_turn_doesnt_lengthen_it() {
+    let mut kinds = finished_turn();
+    kinds.push(EntryKind::Archived);
+    let timeline = timeline(kinds);
+
+    assert!(matches!(
+        shown(&timeline, false)[1],
+        Row::Work {
+            summary: WorkSummary {
+                took: Some(6_000),
+                ..
+            },
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_turns_outputs_come_together_at_its_end_each_file_once() {
+    let timeline = timeline(vec![
+        says(Author::User, "Make a chart"),
+        calls("c1", "Write"),
+        returns("c1", false),
+        writes("/s/chart.png", OutputChange::Created),
+        says(Author::Claude, "Here it is."),
+        writes("/s/data.csv", OutputChange::Changed),
+        writes("/s/chart.png", OutputChange::Changed),
+        says(Author::User, "Brighter"),
+        writes("/s/chart.png", OutputChange::Changed),
+    ]);
+
+    let rows = shown(&timeline, false);
+
+    assert_eq!(
+        rows[3],
+        Row::Outputs(vec![
+            OutputFile {
+                path: "/s/chart.png".into(),
+                change: OutputChange::Created,
+                revision: 3,
+            },
+            OutputFile {
+                path: "/s/data.csv".into(),
+                change: OutputChange::Changed,
+                revision: 1,
+            },
+        ])
+    );
+    assert_eq!(
+        rows[5],
+        Row::Outputs(vec![OutputFile {
+            path: "/s/chart.png".into(),
+            change: OutputChange::Changed,
+            revision: 3,
+        }])
+    );
+}
+
+#[test]
+fn the_answer_being_written_streams_in_before_the_turns_outputs() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Write it up"),
+        writes("/s/notes.md", OutputChange::Created),
+    ]);
+    timeline.apply(Update::Text {
+        delta: "Here".to_owned(),
+    });
+
+    let rows = shown(&timeline, true);
+
+    assert_eq!(rows[1], Row::Partial);
+    assert!(matches!(rows[2], Row::Outputs(_)));
+    assert_eq!(rows[3], Row::Working);
+}
+
+#[test]
+fn a_stopped_turn_folds_its_work_and_keeps_saying_it_stopped() {
+    let mut timeline = timeline(vec![says(Author::User, "Go"), calls("c1", "Bash")]);
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Interrupted,
+    });
+
+    let rows = shown(&timeline, false);
+
+    assert!(matches!(
+        rows[1],
+        Row::Work {
+            summary: WorkSummary { tools: 1, .. },
+            ..
+        }
+    ));
+    assert_eq!(rows[2], item(2));
+}
+
+#[test]
+fn the_work_row_says_how_long_claude_worked_and_what_failed() {
+    let summary = WorkSummary {
+        tools: 6,
+        failed: 1,
+        took: Some(83_000),
+    };
+    assert_eq!(summary.headline(), "Worked for 1m 23s · 6 tool calls");
+    assert_eq!(summary.failures().as_deref(), Some("1 failed"));
+
+    let quick = WorkSummary {
+        tools: 1,
+        failed: 0,
+        took: Some(400),
+    };
+    assert_eq!(quick.headline(), "1 tool call");
+    assert_eq!(quick.failures(), None);
+}
+
+#[test]
+fn elapsed_time_reads_like_a_stopwatch() {
+    assert_eq!(elapsed(0), "0s");
+    assert_eq!(elapsed(12_900), "12s");
+    assert_eq!(elapsed(185_000), "3m 05s");
+    assert_eq!(elapsed(3_720_000), "1h 02m");
+}
+
+#[test]
+fn the_activity_follows_what_claude_is_doing() {
+    let mut timeline = timeline(vec![says(Author::User, "Go")]);
+    assert_eq!(activity(&timeline, false, true), Activity::Sending);
+    assert_eq!(activity(&timeline, true, true), Activity::Thinking);
+
+    timeline.apply(Update::Entry {
+        entry: Entry {
+            id: EntryId {
+                machine: MACHINE.parse::<MachineId>().unwrap(),
+                sequence: 10,
+            },
+            at: 10_000,
+            kind: calls("c1", "Bash"),
+        },
+    });
+    assert_eq!(activity(&timeline, true, false).label(), "Running Bash");
+
+    timeline.apply(Update::Text {
+        delta: "So".to_owned(),
+    });
+    assert_eq!(activity(&timeline, true, false), Activity::Writing);
+
+    timeline.apply(Update::PermissionRequested {
+        prompt: PermissionPrompt {
+            request: "r1".to_owned(),
+            tool: "Write".to_owned(),
+            display_name: None,
+            description: None,
+            input: "{}".to_owned(),
+            reason: None,
+            blocked_path: None,
+        },
+    });
+    assert_eq!(activity(&timeline, true, false), Activity::Waiting);
+}
+
+#[test]
+fn parallel_tool_calls_are_counted() {
+    let timeline = timeline(vec![
+        says(Author::User, "Go"),
+        calls("c1", "Read"),
+        calls("c2", "Grep"),
+    ]);
+
+    assert_eq!(activity(&timeline, true, false).label(), "Running 2 tools");
+}
+
+#[test]
+fn a_turns_files_are_tallied_by_what_happened_to_them() {
+    let file = |change| OutputFile {
+        path: "/s/a".into(),
+        change,
+        revision: 1,
+    };
+    assert_eq!(tally(&[file(OutputChange::Created)]), "1 file created");
+    assert_eq!(
+        tally(&[file(OutputChange::Changed), file(OutputChange::Changed)]),
+        "2 files changed"
+    );
+    assert_eq!(
+        tally(&[
+            file(OutputChange::Created),
+            file(OutputChange::Created),
+            file(OutputChange::Changed),
+        ]),
+        "2 files created, 1 changed"
+    );
+}
+
+#[test]
+fn only_the_rows_that_differ_are_replaced() {
+    let rows = [item(0), item(1), Row::Partial, Row::Working];
+
+    assert_eq!(changed(&rows, &rows), None);
+    // The answer landed where it streamed in.
+    assert_eq!(
+        changed(&rows, &[item(0), item(1), item(2), Row::Working]),
+        Some((2..3, 1))
+    );
+    // The turn ended and its work folded.
+    let folded = [
+        item(0),
+        Row::Work {
+            turn: 0,
+            summary: WorkSummary {
+                tools: 1,
+                failed: 0,
+                took: None,
+            },
+            open: false,
+        },
+        item(2),
+    ];
+    assert_eq!(
+        changed(&[item(0), tool(1, false), item(2), Row::Working], &folded),
+        Some((1..4, 2))
+    );
+    assert_eq!(changed(&[], &[Row::Working]), Some((0..0, 1)));
+}
+
+#[test]
+fn a_turn_began_with_the_users_message() {
+    let timeline = timeline(finished_turn());
+    assert_eq!(turn_began(&timeline), Some(1_000));
+    assert_eq!(turn_began(&Timeline::default()), None);
+}

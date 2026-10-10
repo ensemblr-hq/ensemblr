@@ -16,6 +16,7 @@ concierge-dictation.workspace = true
 futures-util.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
+image.workspace = true
 ksni.workspace = true
 raw-window-handle.workspace = true
 serde_json.workspace = true

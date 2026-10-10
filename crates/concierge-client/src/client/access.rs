@@ -25,22 +25,47 @@ impl Client {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, ClientError> {
-        self.create_task_holding(access, approval_mode, project, folders, Vec::new())
+        self.create_task_holding(
+            Some(access),
+            Some(approval_mode),
+            project,
+            folders,
+            Vec::new(),
+        )
+        .await
+    }
+
+    /// Starts a new Task with the Access level and Approval mode the user
+    /// last switched a Task to, in `project` if one is given, with
+    /// `folders` attached. The daemon remembers them; with nothing
+    /// remembered, the Task starts at Full access and Ask (ADR 0032).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_task_at`].
+    pub async fn create_task_with_defaults(
+        &self,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+    ) -> Result<TaskInfo, ClientError> {
+        self.create_task_holding(None, None, project, folders, Vec::new())
             .await
     }
 
     /// Starts a new Task like [`Client::create_task_at`], with `grants`
-    /// switched on from the start.
+    /// switched on from the start. An Access level or Approval mode left
+    /// `None` is the one the user last chose, as with
+    /// [`Client::create_task_with_defaults`].
     ///
     /// # Errors
     ///
-    /// The same as [`Client::create_task_at`], and a Grant that `access`
-    /// doesn't permit fails with
+    /// The same as [`Client::create_task_at`], and a Grant that the Access
+    /// level doesn't permit fails with
     /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess).
     pub async fn create_task_holding(
         &self,
-        access: AccessLevel,
-        approval_mode: ApprovalMode,
+        access: Option<AccessLevel>,
+        approval_mode: Option<ApprovalMode>,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
         grants: Vec<Grant>,

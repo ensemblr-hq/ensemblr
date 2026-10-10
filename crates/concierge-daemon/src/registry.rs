@@ -27,6 +27,7 @@ use crate::grants;
 use crate::layout::Layout;
 use crate::notify::Notifier;
 use crate::options::Offered;
+use crate::remembered;
 use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
 use crate::store::{StoreFailure, StoreHandle};
@@ -248,15 +249,19 @@ impl Registry {
     }
 
     /// Starts a new Task at `access`, in `project` if it's given and with
-    /// `folders` attached.
+    /// `folders` attached. An Access level or Approval mode left `None` is
+    /// the one the user last chose (ADR 0032). A remembered level this
+    /// machine can't sandbox fails like an explicit one: it is never widened.
     pub(crate) async fn create(
         &self,
-        access: AccessLevel,
-        approval_mode: ApprovalMode,
+        access: Option<AccessLevel>,
+        approval_mode: Option<ApprovalMode>,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
         grants: &[Grant],
     ) -> Result<TaskInfo, Failure> {
+        let (access, approval_mode) =
+            remembered::access_and_mode(&self.shared.store, access, approval_mode).await?;
         let access = grants::access_with(access, grants)?;
         self.shared.require_sandbox(access.level())?;
         let mut task = Task::new(

@@ -1,0 +1,314 @@
+//! [`Previews`]: the previews of the files a Task view shows, made off the
+//! main thread as its rows ask for them. A picture gets a thumbnail, a text
+//! file its first lines, and every file its size.
+//!
+//! The UI reads the files itself: they are on this machine, the daemon
+//! named them, and making a picture small enough to show is presentation
+//! (ADR 0031).
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{self, Cursor, Read as _};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui::{AppContext as _, Context, DevicePixels, RenderImage, SvgRenderer, SvgSize, Task, size};
+use image::{Frame, ImageReader, Limits};
+
+use crate::model::previews::{
+    Found, PreviewKind, THUMBNAIL, snippet, thumbnail_crop, thumbnail_size,
+};
+
+/// The largest file a preview reads, in bytes. A larger one shows its card.
+const LARGEST: u64 = 64 * 1024 * 1024;
+
+/// The most memory decoding one picture may take, in bytes.
+const DECODING: u64 = 256 * 1024 * 1024;
+
+/// How much of a text file is read for its first lines.
+const SNIPPET_BYTES: u64 = 8 * 1024;
+
+/// A file's preview, once made.
+#[derive(Clone)]
+pub(crate) struct Preview {
+    /// Whether the file is there, and its size.
+    pub(crate) found: Found,
+    /// What there is to show of it.
+    pub(crate) content: Content,
+}
+
+/// What a preview shows of its file.
+#[derive(Clone)]
+pub(crate) enum Content {
+    /// A thumbnail, in the BGRA GPUI draws.
+    Image(Arc<RenderImage>),
+    /// The first lines.
+    Text(Vec<String>),
+    /// Nothing more than the card: the kind of file gets no preview, or it
+    /// couldn't be read as its kind.
+    Nothing,
+}
+
+/// One file's preview, as of one revision of it.
+struct Slot {
+    revision: usize,
+    /// The last one made, which stays on screen while a newer one is made.
+    preview: Option<Preview>,
+    _making: Task<()>,
+}
+
+/// The previews of one Task's files.
+pub(crate) struct Previews {
+    slots: HashMap<PathBuf, Slot>,
+}
+
+impl Previews {
+    pub(crate) fn new(cx: &mut Context<'_, Self>) -> Self {
+        // GPUI keeps a picture it drew until it's told to drop it.
+        cx.on_release(|previews, cx| {
+            for image in previews
+                .slots
+                .drain()
+                .filter_map(|(_, slot)| image_of(slot.preview))
+            {
+                cx.drop_image(image, None);
+            }
+        })
+        .detach();
+        Self {
+            slots: HashMap::new(),
+        }
+    }
+
+    /// The preview of `path` as of whichever revision was last made, for a
+    /// file that may also be an Output, such as an Attachment Claude
+    /// changed. Starts making one when there's none.
+    pub(crate) fn latest(&mut self, path: &Path, cx: &mut Context<'_, Self>) -> Option<Preview> {
+        if !self.slots.contains_key(path) {
+            self.make(path.to_path_buf(), 0, cx);
+        }
+        self.slots.get(path).and_then(|slot| slot.preview.clone())
+    }
+
+    /// The preview of `path` as of its `revision`, the number of times the
+    /// Task created or changed it. Starts making one when there's none, or
+    /// only an older revision's, which shows until the new one is made.
+    pub(crate) fn get(
+        &mut self,
+        path: &Path,
+        revision: usize,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Preview> {
+        if self
+            .slots
+            .get(path)
+            .is_none_or(|slot| slot.revision != revision)
+        {
+            self.make(path.to_path_buf(), revision, cx);
+        }
+        self.slots.get(path).and_then(|slot| slot.preview.clone())
+    }
+
+    fn make(&mut self, path: PathBuf, revision: usize, cx: &mut Context<'_, Self>) {
+        let svg = cx.svg_renderer();
+        let read = path.clone();
+        let made = cx.background_spawn(async move { preview(&read, &svg) });
+        let filed = path.clone();
+        let making = cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _gone = this.update(cx, |this, cx| {
+                if let Some(slot) = this
+                    .slots
+                    .get_mut(&filed)
+                    .filter(|slot| slot.revision == revision)
+                {
+                    if let Some(old) = image_of(slot.preview.replace(made)) {
+                        cx.drop_image(old, None);
+                    }
+                    cx.notify();
+                }
+            });
+        });
+        let shown = self.slots.remove(&path).and_then(|slot| slot.preview);
+        self.slots.insert(
+            path,
+            Slot {
+                revision,
+                preview: shown,
+                _making: making,
+            },
+        );
+    }
+}
+
+/// The thumbnail in `preview`, if it has one.
+fn image_of(preview: Option<Preview>) -> Option<Arc<RenderImage>> {
+    match preview?.content {
+        Content::Image(image) => Some(image),
+        Content::Text(_) | Content::Nothing => None,
+    }
+}
+
+/// Why a file has no thumbnail or first lines.
+#[derive(Debug, thiserror::Error)]
+enum Unreadable {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Image(#[from] image::ImageError),
+    #[error("not an SVG GPUI can draw: {0}")]
+    Svg(String),
+    #[error("not text")]
+    NotText,
+}
+
+/// The preview of the file at `path`, as it is now.
+fn preview(path: &Path, svg: &SvgRenderer) -> Preview {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            tracing::debug!(path = %path.display(), %error, "no file to preview");
+            return Preview {
+                found: Found::Missing,
+                content: Content::Nothing,
+            };
+        }
+    };
+    let found = Found::Size(metadata.len());
+    if !metadata.is_file() || metadata.len() > LARGEST {
+        return Preview {
+            found,
+            content: Content::Nothing,
+        };
+    }
+    let content = match PreviewKind::of(path) {
+        PreviewKind::Image => thumbnail(path, svg).map(Content::Image),
+        PreviewKind::Text => first_lines(path).map(Content::Text),
+        PreviewKind::Card => Ok(Content::Nothing),
+    };
+    Preview {
+        found,
+        content: content.unwrap_or_else(|error| {
+            tracing::debug!(path = %path.display(), %error, "couldn't preview a file");
+            Content::Nothing
+        }),
+    }
+}
+
+/// The picture at `path`, made small enough to show.
+fn thumbnail(path: &Path, svg: &SvgRenderer) -> Result<Arc<RenderImage>, Unreadable> {
+    let bytes = fs::read(path)?;
+    let is_svg = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
+    if is_svg {
+        let width = DevicePixels(i32::try_from(THUMBNAIL.0).unwrap_or(i32::MAX));
+        let parsed = svg
+            .parse_svg(&bytes)
+            .map_err(|error| Unreadable::Svg(error.to_string()))?;
+        return svg
+            .render_parsed(&parsed, SvgSize::Size(size(width, width)))
+            .map_err(|error| Unreadable::Svg(error.to_string()));
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(DECODING);
+    reader.limits(limits);
+    let picture = reader.decode()?;
+    let (left, top, wide, high) = thumbnail_crop(picture.width(), picture.height());
+    let (width, height) = thumbnail_size(wide, high);
+    let mut pixels = picture
+        .crop_imm(left, top, wide, high)
+        .thumbnail_exact(width, height)
+        .into_rgba8();
+    // GPUI draws BGRA.
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
+}
+
+/// The first lines of the text file at `path`.
+fn first_lines(path: &Path) -> Result<Vec<String>, Unreadable> {
+    let mut start = Vec::new();
+    File::open(path)?
+        .take(SNIPPET_BYTES)
+        .read_to_end(&mut start)?;
+    snippet(&start).ok_or(Unreadable::NotText)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use gpui::{AppContext as _, TestAppContext};
+    use image::{Rgba, RgbaImage};
+
+    use super::{Content, Previews};
+    use crate::model::previews::Found;
+
+    #[gpui::test]
+    fn a_picture_gets_a_thumbnail_and_a_text_file_its_first_lines(cx: &mut TestAppContext) {
+        let directory = tempfile::tempdir().unwrap();
+        let picture = directory.path().join("chart.png");
+        RgbaImage::from_pixel(1_600, 900, Rgba([200, 80, 20, 255]))
+            .save(&picture)
+            .unwrap();
+        let notes = directory.path().join("notes.md");
+        fs::write(&notes, "# March\n\nTotal: €1,419.12\n").unwrap();
+        let previews = cx.new(Previews::new);
+
+        // Nothing until it's made.
+        let first = previews.update(cx, |previews, cx| previews.get(&picture, 1, cx));
+        assert!(first.is_none());
+        previews.update(cx, |previews, cx| previews.get(&notes, 1, cx));
+        cx.run_until_parked();
+
+        let picture = previews
+            .update(cx, |previews, cx| previews.get(&picture, 1, cx))
+            .unwrap();
+        let Content::Image(thumbnail) = picture.content else {
+            panic!("no thumbnail");
+        };
+        let size = thumbnail.size(0);
+        assert_eq!((size.width.0, size.height.0), (854, 480));
+        let notes = previews
+            .update(cx, |previews, cx| previews.get(&notes, 1, cx))
+            .unwrap();
+        assert!(matches!(notes.found, Found::Size(_)));
+        let Content::Text(lines) = notes.content else {
+            panic!("no first lines");
+        };
+        assert_eq!(lines, ["# March", "", "Total: €1,419.12"]);
+    }
+
+    #[gpui::test]
+    fn a_changed_file_is_previewed_again_and_a_missing_one_says_so(cx: &mut TestAppContext) {
+        let directory = tempfile::tempdir().unwrap();
+        let notes = directory.path().join("notes.txt");
+        fs::write(&notes, "first").unwrap();
+        let previews = cx.new(Previews::new);
+        previews.update(cx, |previews, cx| previews.get(&notes, 1, cx));
+        cx.run_until_parked();
+
+        fs::write(&notes, "second").unwrap();
+        // The old preview shows while the new one is made.
+        let stale = previews
+            .update(cx, |previews, cx| previews.get(&notes, 2, cx))
+            .unwrap();
+        assert!(matches!(stale.content, Content::Text(lines) if lines == ["first"]));
+        cx.run_until_parked();
+        let fresh = previews
+            .update(cx, |previews, cx| previews.get(&notes, 2, cx))
+            .unwrap();
+        assert!(matches!(fresh.content, Content::Text(lines) if lines == ["second"]));
+
+        let gone = directory.path().join("gone.png");
+        previews.update(cx, |previews, cx| previews.get(&gone, 1, cx));
+        cx.run_until_parked();
+        let gone = previews
+            .update(cx, |previews, cx| previews.get(&gone, 1, cx))
+            .unwrap();
+        assert_eq!(gone.found, Found::Missing);
+    }
+}

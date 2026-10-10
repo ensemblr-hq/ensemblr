@@ -219,8 +219,8 @@ mod tests {
         assert_eq!(
             request,
             Request::CreateTask {
-                access: AccessLevel::FullAccess,
-                approval_mode: ApprovalMode::Ask,
+                access: None,
+                approval_mode: Some(ApprovalMode::Ask),
                 project: None,
                 folders: Vec::new(),
                 grants: Vec::new(),
@@ -229,10 +229,41 @@ mod tests {
     }
 
     #[test]
+    fn a_task_created_without_an_access_level_or_approval_mode_leaves_both_to_the_daemon() {
+        let request: Request = serde_json::from_value(json!({"type": "create_task"})).unwrap();
+        let unnamed = Request::CreateTask {
+            access: None,
+            approval_mode: None,
+            project: None,
+            folders: Vec::new(),
+            grants: Vec::new(),
+        };
+
+        assert_eq!(request, unnamed);
+        let json = round_trip(&unnamed);
+        assert_eq!(json["access"], Value::Null);
+        assert_eq!(json["approval_mode"], Value::Null);
+    }
+
+    #[test]
+    fn a_task_created_with_an_access_level_and_approval_mode_keeps_both() {
+        let json = round_trip(&Request::CreateTask {
+            access: Some(AccessLevel::HomeAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: None,
+            folders: Vec::new(),
+            grants: Vec::new(),
+        });
+
+        assert_eq!(json["access"], json!("home_access"));
+        assert_eq!(json["approval_mode"], json!("auto"));
+    }
+
+    #[test]
     fn a_tasks_access_level_is_written_as_a_word() {
         let request = Request::CreateTask {
-            access: AccessLevel::FolderAccess,
-            approval_mode: ApprovalMode::Ask,
+            access: Some(AccessLevel::FolderAccess),
+            approval_mode: Some(ApprovalMode::Ask),
             project: None,
             folders: Vec::new(),
             grants: Vec::new(),
@@ -246,15 +277,15 @@ mod tests {
     #[test]
     fn a_tasks_project_is_its_id_or_null() {
         let in_project = round_trip(&Request::CreateTask {
-            access: AccessLevel::FullAccess,
-            approval_mode: ApprovalMode::Auto,
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
             project: Some(project()),
             folders: Vec::new(),
             grants: Vec::new(),
         });
         let alone = round_trip(&Request::CreateTask {
-            access: AccessLevel::FullAccess,
-            approval_mode: ApprovalMode::Auto,
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
             project: None,
             folders: Vec::new(),
             grants: Vec::new(),
@@ -335,8 +366,8 @@ mod tests {
         let requests = [
             Request::ListTasks { archived: true },
             Request::CreateTask {
-                access: AccessLevel::Sandboxed,
-                approval_mode: ApprovalMode::Ask,
+                access: Some(AccessLevel::Sandboxed),
+                approval_mode: Some(ApprovalMode::Ask),
                 project: Some(project()),
                 folders: vec!["/home/ada/Taxes".into()],
                 grants: Vec::new(),

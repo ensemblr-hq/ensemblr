@@ -13,6 +13,7 @@ pub(crate) mod main_window;
 mod outputs;
 pub(crate) mod overlay;
 mod parts;
+mod previews;
 pub(crate) mod quick_panel;
 #[cfg(test)]
 mod snapshots;

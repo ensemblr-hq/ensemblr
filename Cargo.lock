@@ -1210,6 +1210,7 @@ dependencies = [
  "futures-util",
  "gpui-component",
  "gpui-kit",
+ "image",
  "ksni",
  "raw-window-handle",
  "serde_json",

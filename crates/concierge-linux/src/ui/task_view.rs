@@ -1,47 +1,52 @@
 //! The Task view: the open Task's history, the answer Claude is writing,
 //! its permission requests, its Outputs, and the composer the user writes
 //! in (`ui::composer`).
+//! The history folds a finished turn's work behind one row (`model::rows`);
+//! the user opens and folds it again, and opens each tool call.
 //! The user can hide the Outputs panel; each Task remembers whether it is
 //! hidden.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::mem;
+use std::path::PathBuf;
+use std::time::Duration;
 
-use concierge_client::{Author, PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::{ApprovalMode, Grant, OutputChange};
+use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
+use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, WeakEntity, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
-use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::grants::{
     ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, grant_items, grants_label,
     hold_back_grants, hold_back_levels, widens_approval,
 };
+use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::tasks;
-use crate::model::timeline::{Item, ToolCall};
+use crate::state::previews::Previews;
 use crate::state::task::TaskModel;
 use crate::ui::access::{access_menu, grant_menu};
-use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::Composer;
 use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
-use crate::ui::parts::{
-    OUTPUTS_GLYPH, brand, file_icon, file_name, heading, muted, no_text_selection, tool_icon,
-};
+use crate::ui::parts::{OUTPUTS_GLYPH, brand, muted, no_text_selection};
 
+mod history;
 mod permission;
+#[cfg(test)]
+mod tests;
 
+use self::history::render_row;
 use self::permission::permission_card;
 
 /// The longest tool input or output the Task view shows before cutting it.
@@ -60,19 +65,26 @@ const ROW_GAP: f32 = 12.;
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
 
-/// How many rows at the end can change in place: the answer streaming in,
-/// and the tool calls whose results just arrived.
-const LIVE_ROWS: usize = 4;
+/// How often the working row's clock moves on.
+const TICK: Duration = Duration::from_secs(1);
 
 /// The open Task.
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
     composer: Entity<Composer>,
     rows: Entity<MessageScrollerState>,
+    /// The rows the history shows, as last laid out.
+    shown: Vec<Row>,
     /// The model's rebuild count the rows were laid out for.
     rebuilds: u64,
+    /// The finished turns whose work the user opened, by their first item.
+    open_turns: HashSet<usize>,
     /// The tool calls the user opened.
-    expanded: HashSet<String>,
+    open_tools: HashSet<String>,
+    /// The previews of the pictures and files the history shows.
+    previews: Entity<Previews>,
+    /// Moves the working row's clock on while Claude works.
+    ticking: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -83,46 +95,105 @@ impl TaskView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
-        let rows = cx.new(|cx| MessageScrollerState::new(row_count(model.read(cx)), cx));
-        let rebuilds = model.read(cx).rebuilds();
+        let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let previews = cx.new(Previews::new);
         let app = model.read(cx).app().clone();
         let subscriptions = vec![
             // A Computer use session starting or ending greys out or brings
             // back what widens this Task.
             cx.observe(&app, |_, _, cx| cx.notify()),
-            cx.observe(&model, |this, model, cx| {
-                this.lay_out(&model, cx);
+            cx.observe(&model, |this, _, cx| {
+                this.lay_out(cx);
+                cx.notify();
+            }),
+            cx.observe(&previews, |this, _, cx| {
+                this.measure_outputs(cx);
                 cx.notify();
             }),
         ];
-        Self {
+        let mut view = Self {
+            rebuilds: model.read(cx).rebuilds(),
             model,
             composer,
             rows,
-            rebuilds,
-            expanded: HashSet::new(),
+            shown: Vec::new(),
+            open_turns: HashSet::new(),
+            open_tools: HashSet::new(),
+            previews,
+            ticking: None,
             _subscriptions: subscriptions,
+        };
+        view.lay_out(cx);
+        view
+    }
+
+    /// Keeps the rows in step with the model and with what the user opened:
+    /// the rows that changed replaced, the answer streaming in measured
+    /// again, and everything laid out afresh when the history was read
+    /// again. Starts the working row's clock while Claude works, and stops
+    /// it after.
+    fn lay_out(&mut self, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        let rebuilt = model.rebuilds() != self.rebuilds;
+        self.rebuilds = model.rebuilds();
+        // A history read again can lose notices only live updates bring, so
+        // the turns the user opened may start elsewhere now.
+        if rebuilt {
+            self.open_turns.clear();
+        }
+        let live = model.is_on_a_turn();
+        let working = live || model.is_sending();
+        let shown = rows(
+            model.timeline(),
+            &Fold {
+                live,
+                working,
+                open_turns: &self.open_turns,
+                open_tools: &self.open_tools,
+            },
+        );
+        let before = mem::replace(&mut self.shown, shown);
+        let shown = &self.shown;
+        let streaming = shown.iter().position(|row| *row == Row::Partial);
+        self.rows.update(cx, |rows, cx| {
+            if rebuilt || rows.item_count() != before.len() {
+                rows.reset(shown.len(), cx);
+                return;
+            }
+            if let Some((replaced, count)) = changed(&before, shown) {
+                rows.splice(replaced, count, cx);
+            }
+            if let Some(streaming) = streaming {
+                rows.remeasure_items(streaming..streaming + 1, cx);
+            }
+        });
+        if !working {
+            self.ticking = None;
+        } else if self.ticking.is_none() {
+            self.ticking = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(TICK).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }));
         }
     }
 
-    /// Keeps the rows in step with the model: new rows appended, the live
-    /// rows at the end measured again, and everything laid out afresh when
-    /// the history was read again.
-    fn lay_out(&mut self, model: &Entity<TaskModel>, cx: &mut Context<'_, Self>) {
-        let model = model.read(cx);
-        let count = row_count(model);
-        let rebuilt = model.rebuilds() != self.rebuilds;
-        self.rebuilds = model.rebuilds();
+    /// Measures each turn's Outputs again, after a preview arrived.
+    fn measure_outputs(&self, cx: &mut Context<'_, Self>) {
+        let outputs: Vec<usize> = self
+            .shown
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row, Row::Outputs(_)))
+            .map(|(index, _)| index)
+            .collect();
         self.rows.update(cx, |rows, cx| {
-            let known = rows.item_count();
-            if rebuilt || count < known {
-                rows.reset(count, cx);
-                return;
+            for index in outputs {
+                rows.remeasure_items(index..index + 1, cx);
             }
-            if count > known {
-                rows.append(count - known, cx);
-            }
-            rows.remeasure_items(known.min(count).saturating_sub(LIVE_ROWS)..count, cx);
         });
     }
 
@@ -149,13 +220,22 @@ impl TaskView {
         self.model.update(cx, TaskModel::toggle_outputs);
     }
 
-    fn toggle(&mut self, call: &str, row: usize, cx: &mut Context<'_, Self>) {
-        if !self.expanded.remove(call) {
-            self.expanded.insert(call.to_owned());
+    /// Opens a tool call to show its input and result, or closes it.
+    pub(crate) fn toggle_tool(&mut self, call: &str, cx: &mut Context<'_, Self>) {
+        if !self.open_tools.remove(call) {
+            self.open_tools.insert(call.to_owned());
         }
-        self.rows.update(cx, |rows, cx| {
-            rows.remeasure_items(row..row + 1, cx);
-        });
+        self.lay_out(cx);
+        cx.notify();
+    }
+
+    /// Opens a finished turn's work to show its steps, or folds it again.
+    /// `turn` is the index of its first item.
+    pub(crate) fn toggle_turn(&mut self, turn: usize, cx: &mut Context<'_, Self>) {
+        if !self.open_turns.remove(&turn) {
+            self.open_turns.insert(turn);
+        }
+        self.lay_out(cx);
         cx.notify();
     }
 
@@ -310,7 +390,7 @@ impl Render for TaskView {
         let model = self.model.read(cx);
         let info = model.info().cloned();
         let attached = model.is_attached();
-        let empty = row_count(model) == 0;
+        let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
         let outputs: Vec<PathBuf> = model.timeline().outputs().into_iter().cloned().collect();
         let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
@@ -383,13 +463,6 @@ fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElem
         })
 }
 
-/// How many rows the timeline has: its items, then the answer Claude is
-/// writing.
-fn row_count(model: &TaskModel) -> usize {
-    let timeline = model.timeline();
-    timeline.items().len() + usize::from(timeline.partial().is_some())
-}
-
 /// `content`, as wide as the history and centred under it.
 fn readable(content: impl IntoElement) -> impl IntoElement {
     div().w_full().max_w(px(READING_WIDTH)).child(content)
@@ -401,225 +474,6 @@ fn centered(content: AnyElement) -> impl IntoElement {
         .justify_center()
         .items_center()
         .child(content)
-}
-
-fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App) -> AnyElement {
-    let Some(view) = view.upgrade() else {
-        return div().into_any_element();
-    };
-    let this = view.read(cx);
-    let timeline = this.model.read(cx).timeline();
-    let row = match timeline.items().get(index) {
-        Some(Item::Message {
-            author,
-            text,
-            attachments,
-        }) => message(index, *author, text, attachments, cx),
-        Some(Item::Tool(tool)) => {
-            let expanded = this.expanded.contains(&tool.call);
-            tool_row(&view, index, tool, expanded, cx)
-        }
-        Some(Item::Output { path, change }) => output_row(index, path, *change, cx),
-        Some(Item::Notice(text)) => notice_row(text, cx),
-        None => match timeline.partial() {
-            Some(partial) => v_flex()
-                .gap_2()
-                .child(TextView::markdown(("partial", index), partial.to_owned()))
-                .child(Spinner::new().xsmall().color(cx.theme().muted_foreground))
-                .into_any_element(),
-            None => div().into_any_element(),
-        },
-    };
-    h_flex()
-        .w_full()
-        .justify_center()
-        .px_5()
-        .when(index == 0, Styled::pt_5)
-        .text_size(px(CHAT_TEXT_SIZE))
-        .child(readable(row))
-        .into_any_element()
-}
-
-fn message(
-    index: usize,
-    author: Author,
-    text: &str,
-    attachments: &[PathBuf],
-    cx: &App,
-) -> AnyElement {
-    match author {
-        Author::User => v_flex()
-            .items_end()
-            .gap_1p5()
-            .pt_1()
-            .when(!text.is_empty(), |message| {
-                message.child(
-                    div()
-                        .max_w(px(READING_WIDTH * 0.8))
-                        .px_3p5()
-                        .py_2()
-                        .rounded_xl()
-                        .bg(cx.theme().secondary)
-                        .text_color(cx.theme().secondary_foreground)
-                        .child(text.to_owned()),
-                )
-            })
-            .when(!attachments.is_empty(), |message| {
-                message.child(
-                    h_flex()
-                        .max_w(px(READING_WIDTH * 0.8))
-                        .flex_wrap()
-                        .justify_end()
-                        .gap_1p5()
-                        .children(attachments.iter().enumerate().map(|(n, path)| {
-                            attachment_chip(
-                                SharedString::from(format!("sent-{index}-{n}")),
-                                path,
-                                ChipAction::Open,
-                                cx,
-                            )
-                        })),
-                )
-            })
-            .into_any_element(),
-        Author::Claude => TextView::markdown(("message", index), text.to_owned())
-            .selectable(true)
-            .into_any_element(),
-    }
-}
-
-fn tool_row(
-    view: &Entity<TaskView>,
-    index: usize,
-    tool: &ToolCall,
-    expanded: bool,
-    cx: &App,
-) -> AnyElement {
-    let state: AnyElement = match &tool.result {
-        None => Spinner::new().xsmall().into_any_element(),
-        Some(result) if result.failed => Icon::new(IconName::CircleX)
-            .small()
-            .text_color(cx.theme().danger)
-            .into_any_element(),
-        Some(_) => Icon::new(IconName::Check)
-            .small()
-            .text_color(cx.theme().success)
-            .into_any_element(),
-    };
-    let call = tool.call.clone();
-    let view = view.downgrade();
-    v_flex()
-        .rounded_lg()
-        .bg(cx.theme().muted.opacity(0.5))
-        .text_sm()
-        .child(
-            h_flex()
-                .id(("tool", index))
-                .h(px(30.))
-                .gap_2()
-                .px_2p5()
-                .cursor_pointer()
-                .rounded_lg()
-                .hover(|style| style.bg(cx.theme().muted.opacity(0.8)))
-                .on_click(move |_, _, cx| {
-                    let _gone = view.update(cx, |view, cx| view.toggle(&call, index, cx));
-                })
-                .child(
-                    Icon::new(tool_icon(&tool.tool))
-                        .small()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(tool.tool.clone()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(tool.summary()),
-                )
-                .child(state)
-                .child(
-                    Icon::new(if expanded {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .small()
-                    .text_color(cx.theme().muted_foreground),
-                ),
-        )
-        .when(expanded, |row| {
-            row.child(
-                v_flex()
-                    .gap_2()
-                    .px_2p5()
-                    .pt_0p5()
-                    .pb_2p5()
-                    .child(code_block("Input", &tool.input, cx))
-                    .children(
-                        tool.result
-                            .as_ref()
-                            .map(|result| code_block("Result", &result.output, cx)),
-                    ),
-            )
-        })
-        .into_any_element()
-}
-
-fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
-    v_flex().gap_1().child(heading(label, cx)).child(
-        div()
-            .px_2p5()
-            .py_2()
-            .rounded_md()
-            .bg(cx.theme().background)
-            .border_1()
-            .border_color(cx.theme().border)
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_xs()
-            .child(shortened(text)),
-    )
-}
-
-fn output_row(index: usize, path: &Path, change: OutputChange, cx: &App) -> AnyElement {
-    let opened = path.to_path_buf();
-    let verb = match change {
-        OutputChange::Created => "Created",
-        OutputChange::Changed => "Changed",
-    };
-    h_flex()
-        .id(("output-row", index))
-        .gap_2()
-        .text_sm()
-        .text_color(cx.theme().muted_foreground)
-        .cursor_pointer()
-        .hover(|style| style.text_color(cx.theme().foreground))
-        .on_click(move |_, _, cx| cx.open_with_system(&opened))
-        .child(
-            file_icon(path)
-                .small()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(format!("{verb} {}", file_name(path)))
-        .into_any_element()
-}
-
-fn notice_row(text: &str, cx: &App) -> AnyElement {
-    h_flex()
-        .gap_3()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
-        .child(text.to_owned())
-        .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
-        .into_any_element()
 }
 
 fn status_tag(status: &TaskStatus) -> impl IntoElement {

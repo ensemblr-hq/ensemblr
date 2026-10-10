@@ -392,6 +392,19 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_chat_starts_the_same_whatever_its_approval_mode() {
+        let asking = task_at(AccessLevel::FullAccess);
+        let auto = asking.clone().with_approval_mode(ApprovalMode::Auto);
+
+        // The warm spare is started for Ask; a Chat in Auto can take it
+        // because the daemon, not `claude`, applies the Approval mode.
+        assert_eq!(
+            plain_chat_settings(&auto, places().home, places().scratch),
+            plain_chat_settings(&asking, places().home, places().scratch)
+        );
+    }
+
+    #[test]
     fn two_plain_chats_differ_only_in_their_scratch() {
         let other = Places {
             scratch: Path::new("/data/scratch/u"),
