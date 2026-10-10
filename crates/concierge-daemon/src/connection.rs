@@ -27,6 +27,7 @@ use crate::folder;
 use crate::options;
 use crate::peer;
 use crate::registry::Registry;
+use crate::remembered::{self, Choice};
 use crate::restart::PendingRestart;
 use crate::task::{Pending, TaskHandle, attachments, record};
 use order::Line;
@@ -723,8 +724,18 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
         Request::AnswerPermission {
             request, answer, ..
         } => handle.answer(request, answer),
-        Request::SetApprovalMode { approval_mode, .. } => handle.set_approval_mode(approval_mode),
-        Request::SetAccessLevel { access, .. } => handle.set_access_level(access),
+        Request::SetApprovalMode { approval_mode, .. } => {
+            let pending = handle.set_approval_mode(approval_mode);
+            return Ok(remembering(
+                registry,
+                pending,
+                Choice::ApprovalMode(approval_mode),
+            ));
+        }
+        Request::SetAccessLevel { access, .. } => {
+            let pending = handle.set_access_level(access);
+            return Ok(remembering(registry, pending, Choice::Access(access)));
+        }
         Request::SetGrant { grant, enabled, .. } => handle.set_grant(grant, enabled),
         Request::Archive { .. } => handle.archive(),
         Request::Unarchive { .. } => handle.unarchive(),
@@ -736,6 +747,18 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
         pending.reply().await?;
         Ok(Response::Done)
     }))
+}
+
+/// The answer to a change of a Task's Access level or Approval mode. Once
+/// the Task has made it, the next new Task starts with `choice` too
+/// (ADR 0032); a change the Task refused isn't remembered.
+fn remembering(registry: &Registry, pending: Pending<()>, choice: Choice) -> Answer {
+    let store = registry.shared.store.clone();
+    Box::pin(async move {
+        pending.reply().await?;
+        remembered::remember(&store, choice).await;
+        Ok(Response::Done)
+    })
 }
 
 /// Queues a request that renames a Task or moves it between Projects

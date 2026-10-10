@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the protocol this crate implements. Any change to a
 /// message after the handshake changes it. The daemon accepts only a client
 /// on the same version; both ship together (ADR 0003).
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -110,10 +110,10 @@ mod tests {
     #[test]
     fn a_hello_with_fields_from_a_later_version_still_reads() {
         let hello: Hello = serde_json::from_value(
-            json!({"protocol": 9, "client": "future", "capabilities": ["x"]}),
+            json!({"protocol": 10, "client": "future", "capabilities": ["x"]}),
         )
         .unwrap();
 
-        assert_eq!(hello.protocol, 9);
+        assert_eq!(hello.protocol, 10);
     }
 }

@@ -61,17 +61,24 @@ enum Command {
         /// Attach a Folder to the new Task. Repeat it for more.
         #[arg(long = "folder", value_name = "DIR", value_parser = project::absolute)]
         folders: Vec<PathBuf>,
-        /// The new Task's Access level.
-        #[arg(long, value_enum, default_value_t = Level::Full, conflicts_with = "task")]
-        access: Level,
+        /// The new Task's Access level. Without it, the level you last
+        /// switched a Task to, or Full access if you never have.
+        #[arg(long, value_enum, conflicts_with = "task")]
+        access: Option<Level>,
         /// Switch a Grant on for the new Task. Repeat it for more. The
         /// Access level must permit it: Browser control needs Folder access
         /// or higher, Computer use needs Full access.
         #[arg(long = "grant", value_enum, conflicts_with = "task")]
         grants: Vec<GrantName>,
         /// Let a new Task act without asking first (Approval mode Auto).
-        #[arg(long)]
+        /// Without it or --ask, the mode you last switched a Task to, or
+        /// Ask if you never have.
+        #[arg(long, conflicts_with = "ask")]
         auto: bool,
+        /// Have a new Task ask before each write, shell command and
+        /// outbound action (Approval mode Ask).
+        #[arg(long)]
+        ask: bool,
         /// The message. Read from stdin when it's left out and stdin isn't
         /// a terminal.
         message: Vec<String>,
@@ -316,14 +323,20 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             access,
             grants,
             auto,
+            ask,
             message,
         } => {
+            let approval_mode = match (auto, ask) {
+                (true, _) => Some(ApprovalMode::Auto),
+                (false, true) => Some(ApprovalMode::Ask),
+                (false, false) => None,
+            };
             let new = NewTask {
                 project,
                 folders,
-                access: access.into(),
+                access: access.map(AccessLevel::from),
                 grants: grants.into_iter().map(Grant::from).collect(),
-                auto,
+                approval_mode,
             };
             chat(client, task, new, message).await
         }
@@ -470,13 +483,14 @@ pub(crate) async fn attach_task(
     following.run(until).await
 }
 
-/// What a new Task from `concierge chat` starts with.
+/// What a new Task from `concierge chat` starts with. An Access level or
+/// Approval mode left `None` is the one the user last chose (ADR 0032).
 struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
-    access: AccessLevel,
+    access: Option<AccessLevel>,
     grants: Vec<Grant>,
-    auto: bool,
+    approval_mode: Option<ApprovalMode>,
 }
 
 async fn chat(
@@ -489,17 +503,18 @@ async fn chat(
     let task = if let Some(task) = task {
         task.resolve(client).await?
     } else {
-        let mode = if new.auto {
-            ApprovalMode::Auto
-        } else {
-            ApprovalMode::Ask
-        };
         let project = match &new.project {
             Some(project) => Some(project.resolve(client).await?),
             None => None,
         };
         let task = client
-            .create_task_holding(new.access, mode, project, new.folders, new.grants)
+            .create_task_holding(
+                new.access,
+                new.approval_mode,
+                project,
+                new.folders,
+                new.grants,
+            )
             .await?;
         eprintln!("Task {}", task.id);
         task.id

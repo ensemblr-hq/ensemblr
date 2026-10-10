@@ -122,6 +122,10 @@ The Task view's history then grew ways to follow a long turn (ADR 0031):
   files with their first lines, other files with their type and size. A
   picture the user sent shows as a thumbnail.
 
+A new Task now starts with the Access level and Approval mode the user last
+switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,
+New Cowork task, a Project's new Task and the Quick panel all use them.
+
 ## Done when
 
 - On KDE Plasma and Hyprland a user can start a Chat and a Cowork task,

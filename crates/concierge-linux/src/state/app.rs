@@ -19,7 +19,7 @@ use std::time::Duration;
 use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_core::{ProjectId, TaskId};
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -40,10 +40,6 @@ const CLIENT_NAME: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"))
 
 /// How long the UI waits before trying an unreachable daemon again.
 const RETRY: Duration = Duration::from_secs(2);
-
-/// What a new Task starts with. Ask, so nothing is written without the
-/// user seeing it first.
-const NEW_TASK_APPROVAL_MODE: ApprovalMode = ApprovalMode::Ask;
 
 /// What a request says when there is no daemon to send it to.
 pub(crate) const NOT_CONNECTED: &str = "Concierge isn't connected to its daemon.";
@@ -339,11 +335,7 @@ impl AppState {
         self.creating = true;
         self.request(
             failure,
-            move |client| async move {
-                client
-                    .create_task_with(NEW_TASK_APPROVAL_MODE, project, folders)
-                    .await
-            },
+            move |client| async move { client.create_task_with_defaults(project, folders).await },
             |this, task, cx| {
                 let id = task.id;
                 this.tasks.changed(task);
@@ -372,11 +364,9 @@ impl AppState {
             Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
             Some(client) => {
                 self.creating_detached = true;
-                Ok(self.io.run(async move {
-                    client
-                        .create_task_with(NEW_TASK_APPROVAL_MODE, None, Vec::new())
-                        .await
-                }))
+                Ok(self
+                    .io
+                    .run(async move { client.create_task_with_defaults(None, Vec::new()).await }))
             }
         };
         Self::finish_detached_chat(started, question, deliver, cx);

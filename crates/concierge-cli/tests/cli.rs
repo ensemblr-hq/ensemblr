@@ -334,6 +334,42 @@ async fn access_refuses_a_level_it_doesnt_know() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn chat_starts_a_new_task_in_the_approval_mode_last_chosen_unless_told_otherwise() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let first = client.create_task(ApprovalMode::Ask).await.unwrap();
+    client
+        .set_approval_mode(first.id, ApprovalMode::Auto)
+        .await
+        .unwrap();
+
+    let remembered = harness.concierge(&["chat", "hello"]).await;
+    let told = harness.concierge(&["chat", "--ask", "hello"]).await;
+
+    assert!(remembered.status.success(), "{remembered:?}");
+    assert!(told.status.success(), "{told:?}");
+    let new_task = |output: &Output| -> TaskId {
+        text(&output.stderr)
+            .lines()
+            .find_map(|line| line.strip_prefix("Task "))
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let tasks = client.list_tasks(true).await.unwrap();
+    let mode_of = |task: TaskId| {
+        tasks
+            .iter()
+            .find(|info| info.id == task)
+            .unwrap()
+            .approval_mode
+    };
+    assert_eq!(mode_of(new_task(&remembered)), ApprovalMode::Auto);
+    assert_eq!(mode_of(new_task(&told)), ApprovalMode::Ask);
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn chat_takes_an_access_level_only_for_a_new_task() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;

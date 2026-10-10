@@ -152,7 +152,10 @@ pub(crate) struct Harness {
     pub(crate) login: String,
     /// Sends the trigger engine suspend and wake.
     pub(crate) power: broadcast::Sender<PowerEvent>,
-    sandbox: bool,
+    /// Whether Tasks below Full access get the stand-in for bubblewrap;
+    /// change it before [`Harness::restart`] for a machine with or without
+    /// a sandbox.
+    pub(crate) sandbox: bool,
     webhook: bool,
     tick: Duration,
     computer_use: Option<ComputerUseSetup>,

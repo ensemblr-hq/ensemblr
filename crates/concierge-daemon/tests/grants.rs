@@ -37,7 +37,13 @@ async fn create(
     harness
         .client()
         .await
-        .create_task_holding(access, ApprovalMode::Ask, None, Vec::new(), grants)
+        .create_task_holding(
+            Some(access),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            grants,
+        )
         .await
 }
 

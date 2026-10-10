@@ -176,6 +176,62 @@ pub(crate) mod access_level {
     }
 }
 
+/// An optional [`ApprovalMode`](concierge_core::ApprovalMode) as `ask`,
+/// `auto` or `null`.
+pub(crate) mod optional_approval_mode {
+    use concierge_core::ApprovalMode;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Wire(#[serde(with = "super::approval_mode")] ApprovalMode);
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        mode: &Option<ApprovalMode>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        mode.map(Wire).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ApprovalMode>, D::Error> {
+        Ok(Option::<Wire>::deserialize(deserializer)?.map(|Wire(mode)| mode))
+    }
+}
+
+/// An optional [`AccessLevel`](concierge_core::AccessLevel) in snake case,
+/// or `null`.
+pub(crate) mod optional_access_level {
+    use concierge_core::AccessLevel;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Wire(#[serde(with = "super::access_level")] AccessLevel);
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        level: &Option<AccessLevel>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        level.map(Wire).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<AccessLevel>, D::Error> {
+        Ok(Option::<Wire>::deserialize(deserializer)?.map(|Wire(level)| level))
+    }
+}
+
 /// A [`Grant`](concierge_core::Grant) in snake case: `browser_control` or
 /// `computer_use`.
 pub(crate) mod grant {

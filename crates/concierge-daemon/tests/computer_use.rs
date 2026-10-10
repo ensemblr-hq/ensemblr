@@ -111,8 +111,8 @@ impl Rig {
     async fn task(&self, grants: Vec<Grant>) -> TaskInfo {
         self.client
             .create_task_holding(
-                AccessLevel::FullAccess,
-                ApprovalMode::Ask,
+                Some(AccessLevel::FullAccess),
+                Some(ApprovalMode::Ask),
                 None,
                 Vec::new(),
                 grants,
