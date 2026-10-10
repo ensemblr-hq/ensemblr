@@ -3,9 +3,11 @@
 //! global shortcuts, the send key and the in-app shortcuts; `defaults` what
 //! new Tasks start with; `diagnostics` what Concierge, Claude Code and this
 //! machine report; `about` the version and who made it. `parts` are the
-//! rows and groups every pane is built from.
+//! rows and groups every pane is built from, `choices` its radios and
+//! pickers.
 
 mod about;
+mod choices;
 mod defaults;
 mod diagnostics;
 pub(crate) mod hotkeys;

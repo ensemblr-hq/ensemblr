@@ -5,20 +5,21 @@
 //! Task can do asks first.
 
 use concierge_client::NewTaskDefaults;
-use concierge_core::{AccessLevel, ApprovalMode};
 use gpui::{
-    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, WeakEntity, Window, div,
+    AnyElement, App, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::Button;
-use gpui_component::radio::{Radio, RadioGroup};
 use gpui_component::switch::Switch;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, v_flex,
 };
 
-use super::parts::{alert, group, note, row, section};
-use crate::model::defaults::models::{THINKING_NOTE, THINKING_ROWS, chosen_level, model_choices};
+use super::choices::{Choice, Pick, Radios, picker, radios};
+use super::parts::{alert, dimmable_row, group, note, note_with_code, row, section};
+use crate::model::defaults::models::{
+    CLAUDE_CODE_DEFAULT, THINKING_NOTE, THINKING_ROWS, chosen_level, model_choices,
+};
 use crate::model::defaults::{
     APPLIES_TO, APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
 };
@@ -31,6 +32,10 @@ use crate::ui::parts::muted;
 /// The pane.
 pub(crate) struct DefaultsPane {
     model: Entity<DefaultsModel>,
+    /// The Access level radios' one Tab stop.
+    access_focus: FocusHandle,
+    /// The Approval mode radios' one Tab stop.
+    approval_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -39,6 +44,8 @@ impl DefaultsPane {
         let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
         Self {
             model,
+            access_focus: cx.focus_handle(),
+            approval_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
@@ -57,61 +64,85 @@ impl DefaultsPane {
         &self,
         defaults: &NewTaskDefaults,
         locked: bool,
+        window: &Window,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let rows = level_rows(defaults, self.model.read(cx).no_sandbox());
         let chosen = rows.iter().position(|row| row.chosen);
-        let pane = cx.entity().downgrade();
-        let choices = RadioGroup::vertical("default-access")
-            .selected_index(chosen)
-            .disabled(locked)
-            .on_click(move |index, window, cx| {
-                let Some(level) = LEVELS.get(*index).copied() else {
-                    return;
-                };
-                choose(&pane, DefaultsChange::Access(level), window, cx);
+        let choices = rows
+            .into_iter()
+            .map(|row| Choice {
+                label: row.level.to_string().into(),
+                detail: row.note.into(),
+                enabled: row.enabled,
             })
-            .children(rows.into_iter().map(|row| {
-                Radio::new(level_id(row.level))
-                    .label(row.level.to_string())
-                    .disabled(!row.enabled)
-                    .child(note(row.note, cx))
-            }));
+            .collect();
+        let pane = cx.entity().downgrade();
+        let list = Radios {
+            id: "default-access",
+            focus: &self.access_focus,
+            chosen,
+            locked,
+        };
+        let body = radios(
+            list,
+            choices,
+            move |index, window, cx| {
+                if let Some(level) = LEVELS.get(index).copied() {
+                    choose(&pane, DefaultsChange::Access(level), window, cx);
+                }
+            },
+            window,
+            cx,
+        );
         section(
             "Access level",
             Some("How far a new Task can reach."),
-            boxed(choices, cx),
+            body,
             cx,
         )
     }
 
     fn approval_section(
+        &self,
         defaults: &NewTaskDefaults,
         locked: bool,
+        window: &Window,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let chosen = APPROVAL_MODES
             .iter()
             .position(|(mode, _)| *mode == defaults.approval_mode);
-        let pane = cx.entity().downgrade();
-        let choices = RadioGroup::vertical("default-approval")
-            .selected_index(chosen)
-            .disabled(locked)
-            .on_click(move |index, window, cx| {
-                let Some((mode, _)) = APPROVAL_MODES.get(*index).copied() else {
-                    return;
-                };
-                choose(&pane, DefaultsChange::Approval(mode), window, cx);
+        let choices = APPROVAL_MODES
+            .iter()
+            .map(|(mode, detail)| Choice {
+                label: mode.to_string().into(),
+                detail: (*detail).into(),
+                enabled: true,
             })
-            .children(APPROVAL_MODES.map(|(mode, detail)| {
-                Radio::new(approval_id(mode))
-                    .label(mode.to_string())
-                    .child(note(detail, cx))
-            }));
+            .collect();
+        let pane = cx.entity().downgrade();
+        let list = Radios {
+            id: "default-approval",
+            focus: &self.approval_focus,
+            chosen,
+            locked,
+        };
+        let body = radios(
+            list,
+            choices,
+            move |index, window, cx| {
+                if let Some((mode, _)) = APPROVAL_MODES.get(index).copied() {
+                    choose(&pane, DefaultsChange::Approval(mode), window, cx);
+                }
+            },
+            window,
+            cx,
+        );
         section(
             "Approval mode",
             Some("Whether a new Task asks before it acts."),
-            boxed(choices, cx),
+            body,
             cx,
         )
     }
@@ -137,11 +168,12 @@ impl DefaultsPane {
                     .on_click(move |on, window, cx| {
                         choose(&pane, DefaultsChange::Grant(grant, *on), window, cx);
                     });
-                row(
+                dimmable_row(
                     grant.to_string(),
                     Some(item.note.into()),
                     switch.into_any_element(),
                     None,
+                    item.enabled,
                     cx,
                 )
             })
@@ -154,6 +186,7 @@ impl DefaultsPane {
         )
     }
 
+    /// The model and the thinking level, a row each with a picker.
     fn model_section(
         &self,
         defaults: &NewTaskDefaults,
@@ -161,23 +194,48 @@ impl DefaultsPane {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let choices = model_choices(defaults, self.model.read(cx).models());
+        let chosen = choices.rows.get(choices.chosen);
+        let shown = chosen.map_or(CLAUDE_CODE_DEFAULT.to_owned(), |row| row.label.clone());
+        let line = chosen
+            .map(|row| row.detail.clone())
+            .filter(|detail| !detail.is_empty())
+            .unwrap_or_else(|| "The model a new Task starts on.".to_owned());
         let values: Vec<Option<String>> =
             choices.rows.iter().map(|row| row.value.clone()).collect();
-        let pane = cx.entity().downgrade();
-        let radios = RadioGroup::vertical("default-model")
-            .selected_index(choices.chosen)
-            .disabled(locked)
-            .on_click(move |index, window, cx| {
-                let Some(value) = values.get(*index).cloned() else {
-                    return;
-                };
-                choose(&pane, DefaultsChange::Model(value), window, cx);
+        let picks = choices
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| Pick {
+                label: row.label.clone().into(),
+                detail: row.detail.clone().into(),
+                checked: index == choices.chosen,
             })
-            .children(choices.rows.into_iter().enumerate().map(|(index, row)| {
-                Radio::new(("default-model", index))
-                    .label(row.label)
-                    .children((!row.detail.is_empty()).then(|| note(row.detail, cx)))
-            }));
+            .collect();
+        let pane = cx.entity().downgrade();
+        let model_picker = picker(
+            "default-model",
+            shown,
+            locked,
+            picks,
+            move |index, window, cx| {
+                if let Some(value) = values.get(index).cloned() {
+                    choose(&pane, DefaultsChange::Model(value), window, cx);
+                }
+            },
+        );
+        let rows = vec![
+            row(
+                "Model",
+                Some(line.into()),
+                model_picker.into_any_element(),
+                choices
+                    .waiting
+                    .map(|waiting| note(waiting, cx).into_any_element()),
+                cx,
+            ),
+            Self::thinking_row(defaults, locked, cx),
+        ];
         let body = v_flex()
             .gap_3()
             .children(
@@ -185,38 +243,50 @@ impl DefaultsPane {
                     .warning
                     .map(|warning| alert(IconName::TriangleAlert, cx.theme().warning, warning, cx)),
             )
-            .child(boxed(radios, cx))
-            .children(choices.waiting.map(|waiting| note(waiting, cx)));
-        section("Model", Some("The model a new Task starts on."), body, cx)
+            .child(group(rows, cx));
+        section(
+            "Model and thinking level",
+            Some("What a new Task runs on, and how long Claude thinks before it answers."),
+            body,
+            cx,
+        )
     }
 
-    fn thinking_section(
+    fn thinking_row(
         defaults: &NewTaskDefaults,
         locked: bool,
         cx: &Context<'_, Self>,
-    ) -> impl IntoElement {
-        let pane = cx.entity().downgrade();
-        let radios = RadioGroup::vertical("default-thinking")
-            .selected_index(chosen_level(defaults))
-            .disabled(locked)
-            .on_click(move |index, window, cx| {
-                let Some(row) = THINKING_ROWS.get(*index) else {
-                    return;
-                };
-                choose(&pane, DefaultsChange::Thinking(row.level), window, cx);
+    ) -> AnyElement {
+        let chosen = chosen_level(defaults);
+        let current = chosen.and_then(|index| THINKING_ROWS.get(index));
+        let picks = THINKING_ROWS
+            .iter()
+            .enumerate()
+            .map(|(index, level)| Pick {
+                label: level.label.into(),
+                detail: level.detail.into(),
+                checked: chosen == Some(index),
             })
-            .children(THINKING_ROWS.iter().enumerate().map(|(index, row)| {
-                Radio::new(("default-thinking", index))
-                    .label(row.label)
-                    .child(note(row.detail, cx))
-            }));
-        section(
+            .collect();
+        let pane = cx.entity().downgrade();
+        let level_picker = picker(
+            "default-thinking",
+            current.map_or(CLAUDE_CODE_DEFAULT, |level| level.label),
+            locked,
+            picks,
+            move |index, window, cx| {
+                if let Some(level) = THINKING_ROWS.get(index) {
+                    choose(&pane, DefaultsChange::Thinking(level.level), window, cx);
+                }
+            },
+        );
+        row(
             "Thinking level",
-            Some("How long Claude thinks before it answers in a new Task."),
-            v_flex()
-                .gap_3()
-                .child(boxed(radios, cx))
-                .child(note(THINKING_NOTE, cx)),
+            current
+                .or(THINKING_ROWS.first())
+                .map(|level| SharedString::from(level.detail)),
+            level_picker.into_any_element(),
+            Some(note(THINKING_NOTE, cx).into_any_element()),
             cx,
         )
     }
@@ -278,10 +348,15 @@ impl DefaultsPane {
 }
 
 impl Render for DefaultsPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let scope = note_with_code(APPLIES_TO, cx);
         let model = self.model.read(cx);
         let Some(defaults) = model.shown().cloned() else {
-            return v_flex().w_full().child(self.waiting(cx));
+            return v_flex()
+                .w_full()
+                .gap_8()
+                .child(scope)
+                .child(self.waiting(cx));
         };
         let app = model.app().read(cx);
         // The daemon refuses every change while Claude uses the computer:
@@ -294,6 +369,7 @@ impl Render for DefaultsPane {
             .w_full()
             .gap_8()
             .text_color(cx.theme().foreground)
+            .child(scope)
             .children(
                 held_back
                     .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx)),
@@ -302,17 +378,11 @@ impl Render for DefaultsPane {
                 refusal.map(|refusal| alert(IconName::CircleAlert, cx.theme().danger, refusal, cx)),
             )
             .children(switched.map(|switched| alert(IconName::Info, cx.theme().info, switched, cx)))
-            .child(self.access_section(&defaults, locked, cx))
-            .child(Self::approval_section(&defaults, locked, cx))
+            .child(self.access_section(&defaults, locked, window, cx))
+            .child(self.approval_section(&defaults, locked, window, cx))
             .child(self.grants_section(&defaults, locked, cx))
             .child(self.model_section(&defaults, locked, cx))
-            .child(Self::thinking_section(&defaults, locked, cx))
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(Self::follow_group(&defaults, locked, cx))
-                    .child(note(APPLIES_TO, cx)),
-            )
+            .child(Self::follow_group(&defaults, locked, cx))
     }
 }
 
@@ -349,28 +419,4 @@ pub(crate) fn confirm(
                 true
             })
     });
-}
-
-/// Radio choices in a group's box.
-fn boxed(choices: RadioGroup, cx: &App) -> impl IntoElement {
-    group(
-        vec![div().px_3().py_3().child(choices).into_any_element()],
-        cx,
-    )
-}
-
-const fn level_id(level: AccessLevel) -> &'static str {
-    match level {
-        AccessLevel::Sandboxed => "default-sandboxed",
-        AccessLevel::FolderAccess => "default-folder-access",
-        AccessLevel::HomeAccess => "default-home-access",
-        AccessLevel::FullAccess => "default-full-access",
-    }
-}
-
-const fn approval_id(mode: ApprovalMode) -> &'static str {
-    match mode {
-        ApprovalMode::Ask => "default-ask",
-        ApprovalMode::Auto => "default-auto",
-    }
 }

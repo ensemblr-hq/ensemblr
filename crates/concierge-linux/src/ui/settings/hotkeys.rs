@@ -4,19 +4,22 @@
 //!
 //! The recorder takes the next keystroke before GPUI matches it to a
 //! binding (`App::intercept_keystrokes`), so recording a key that is
-//! already a shortcut, Ctrl+Q included, doesn't run it.
+//! already a shortcut, Ctrl+Q included, doesn't run it. It gives up when
+//! the pane loses the keyboard, on a click anywhere else, and when Settings
+//! moves to another section or closes.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, IntoElement, Keystroke, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, Keystroke, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::radio::{Radio, RadioGroup};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
+use super::choices::{Choice, Radios, radios};
 use super::parts::{caps_of_trigger, group, key_caps, note, row, section};
 use crate::hotkey::{OFF_SWITCH, SHORTCUTS, Shortcut};
 use crate::model::shortcuts::{Command, Keys, Modifiers, SendKey, Shortcuts};
@@ -31,12 +34,22 @@ const RECORDING: &str = "Press the new shortcut · Esc cancels";
 /// What it says of a key that can't be a shortcut.
 const NEEDS_MODIFIER: &str = "Hold Ctrl, Alt or Super with the key, or use an F key.";
 
+/// What an unbound global shortcut shows.
+const NOT_SET: &str = "Not set";
+
+/// What a global shortcut says when its keys change only in the desktop.
+const CHANGE_IN_DESKTOP: &str = "Change it in your desktop's keyboard settings.";
+
 /// The Hotkeys pane.
 pub(crate) struct HotkeysPane {
     app: Entity<AppState>,
     /// The app's shortcuts; `None` only where the app never set them up.
     shortcuts: Option<Entity<ShortcutsModel>>,
     recording: Option<Recording>,
+    /// The pane's keyboard, which the recorder holds while it waits.
+    focus: FocusHandle,
+    /// The send key radios' one Tab stop.
+    send_key_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -52,11 +65,16 @@ struct Recording {
 impl HotkeysPane {
     pub(crate) fn new(
         app: Entity<AppState>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let shortcuts = shortcuts::shortcuts(cx);
-        let mut subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
+        let focus = cx.focus_handle();
+        let mut subscriptions = vec![
+            cx.observe(&app, |_, _, cx| cx.notify()),
+            // Keys pressed elsewhere aren't meant for the recorder.
+            cx.on_blur(&focus, window, |this, _, cx| this.stop_recording(cx)),
+        ];
         if let Some(shortcuts) = &shortcuts {
             subscriptions.push(cx.observe(shortcuts, |_, _, cx| cx.notify()));
         }
@@ -64,6 +82,8 @@ impl HotkeysPane {
             app,
             shortcuts,
             recording: None,
+            focus,
+            send_key_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
@@ -74,6 +94,19 @@ impl HotkeysPane {
         self.recording.as_ref().map(|recording| recording.command)
     }
 
+    /// The send key radios' Tab stop.
+    #[cfg(test)]
+    pub(crate) fn send_key_focus(&self) -> &FocusHandle {
+        &self.send_key_focus
+    }
+
+    /// Gives up waiting for a keystroke, keeping the old shortcut.
+    pub(crate) fn stop_recording(&mut self, cx: &mut Context<'_, Self>) {
+        if self.recording.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn current(&self, cx: &App) -> Shortcuts {
         self.shortcuts
             .as_ref()
@@ -82,8 +115,15 @@ impl HotkeysPane {
             })
     }
 
-    /// Waits for the keystroke `command` should have, in `window`.
-    pub(crate) fn record(&mut self, command: Command, window: &Window, cx: &mut Context<'_, Self>) {
+    /// Waits for the keystroke `command` should have, in `window`, with the
+    /// pane holding the keyboard.
+    pub(crate) fn record(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.focus(&self.focus, cx);
         let here = window.window_handle();
         let pane = cx.entity().downgrade();
         let intercept = cx.intercept_keystrokes(move |event, window, cx| {
@@ -153,11 +193,13 @@ impl HotkeysPane {
 
     /// One row per global shortcut, with its keys or how to bind it.
     fn global_section(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let hotkey = self.app.read(cx).hotkey().clone();
+        let app = self.app.read(cx);
+        let hotkey = app.hotkey().clone();
+        let failure = app.hotkey_settings_failure().map(str::to_owned);
         let rows = SHORTCUTS
             .iter()
             .enumerate()
-            .map(|(index, shortcut)| global_row(index, shortcut, &hotkey, cx))
+            .map(|(index, shortcut)| global_row(index, shortcut, &hotkey, failure.as_deref(), cx))
             .collect();
         section(
             "Global shortcuts",
@@ -168,32 +210,41 @@ impl HotkeysPane {
     }
 
     /// The two send keys to choose from.
-    fn send_key_section(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn send_key_section(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let current = self.current(cx).send_key();
-        let selected = SendKey::ALL.iter().position(|key| *key == current);
+        let choices = SendKey::ALL
+            .iter()
+            .map(|key| Choice {
+                label: key.label().into(),
+                detail: key.detail().into(),
+                enabled: true,
+            })
+            .collect();
         let pane = cx.entity().downgrade();
-        let choices = RadioGroup::vertical("send-key")
-            .selected_index(selected)
-            .on_click(move |index, _, cx| {
-                let Some(key) = SendKey::ALL.get(*index).copied() else {
+        let list = Radios {
+            id: "send-key",
+            focus: &self.send_key_focus,
+            chosen: SendKey::ALL.iter().position(|key| *key == current),
+            locked: false,
+        };
+        let body = radios(
+            list,
+            choices,
+            move |index, _, cx| {
+                let Some(key) = SendKey::ALL.get(index).copied() else {
                     return;
                 };
                 let _gone = pane.update(cx, |pane, cx| {
                     pane.update_shortcuts(cx, |model, cx| model.set_send_key(key, cx));
                 });
-            })
-            .children(SendKey::ALL.map(|key| {
-                Radio::new(key.id())
-                    .label(key.label())
-                    .child(note(key.detail(), cx))
-            }));
+            },
+            window,
+            cx,
+        );
         section(
             "Send messages with",
             Some("In the Main window and in the Quick panel."),
-            group(
-                vec![div().px_3().py_3().child(choices).into_any_element()],
-                cx,
-            ),
+            body,
             cx,
         )
     }
@@ -246,8 +297,11 @@ impl HotkeysPane {
                     .text_color(brand())
                     .label(RECORDING)
             } else {
+                // No padding on the right, so the caps end where the
+                // global shortcuts' buttons do.
                 button
                     .ghost()
+                    .pr_0()
                     .tooltip(format!("Change the shortcut for {}", command.label()))
                     .child(key_caps(shortcuts.keys(command).caps(), cx))
             }
@@ -267,11 +321,20 @@ impl HotkeysPane {
                 )
             })
             .child(
-                keys_button.on_click(cx.listener(move |this, _, window, cx| {
-                    if this.recording.is_none() {
-                        this.record(command, window, cx);
-                    }
-                })),
+                div()
+                    .when(recording.is_some(), |recorder| {
+                        // A click anywhere else gives up.
+                        recorder.on_mouse_down_out(
+                            cx.listener(|this, _, _, cx| this.stop_recording(cx)),
+                        )
+                    })
+                    .child(
+                        keys_button.on_click(cx.listener(move |this, _, window, cx| {
+                            if this.recording.is_none() {
+                                this.record(command, window, cx);
+                            }
+                        })),
+                    ),
             )
             .into_any_element();
         let below = if recording.is_some_and(|recording| recording.refused) {
@@ -283,7 +346,7 @@ impl HotkeysPane {
         };
         row(
             command.label(),
-            Some(command.description().into()),
+            command.description().map(SharedString::from),
             control,
             below,
             cx,
@@ -292,11 +355,13 @@ impl HotkeysPane {
 }
 
 /// A global shortcut: its keys and the button that changes them, or how to
-/// bind it by hand.
+/// bind it by hand. Once the desktop's settings for them failed to open,
+/// `failure` says why and the row says to change them there instead.
 fn global_row(
     index: usize,
     shortcut: &Shortcut,
     hotkey: &Hotkey,
+    failure: Option<&str>,
     cx: &Context<'_, HotkeysPane>,
 ) -> AnyElement {
     let (control, below): (AnyElement, Option<AnyElement>) = match hotkey {
@@ -304,14 +369,15 @@ fn global_row(
         Hotkey::Bound { configurable, .. } => {
             let keys = hotkey.trigger(shortcut.id).unwrap_or_default();
             let shown = if keys.is_empty() {
-                muted("Not set", cx).into_any_element()
+                muted(NOT_SET, cx).into_any_element()
             } else {
                 key_caps(caps_of_trigger(keys), cx).into_any_element()
             };
+            let can_change = *configurable && failure.is_none();
             let control = h_flex()
                 .gap_2()
                 .child(shown)
-                .when(*configurable, |control| {
+                .when(can_change, |control| {
                     control.child(
                         Button::new(("change-global", index))
                             .small()
@@ -323,13 +389,23 @@ fn global_row(
                     )
                 })
                 .into_any_element();
-            let below = (!configurable).then(|| {
-                note("Change it in your desktop's keyboard settings.", cx).into_any_element()
-            });
+            let below = match failure {
+                Some(failure) => Some(
+                    v_flex()
+                        .gap_1()
+                        .child(warning(
+                            format!("Couldn't open your desktop's shortcut settings: {failure}"),
+                            cx,
+                        ))
+                        .child(note(CHANGE_IN_DESKTOP, cx))
+                        .into_any_element(),
+                ),
+                None => (!configurable).then(|| note(CHANGE_IN_DESKTOP, cx).into_any_element()),
+            };
             (control, below)
         }
         Hotkey::Unavailable { .. } => (
-            muted("Not bound", cx).into_any_element(),
+            muted(NOT_SET, cx).into_any_element(),
             Some(bind_by_hand(index, shortcut.fallback, cx)),
         ),
         Hotkey::Off => (
@@ -388,13 +464,15 @@ fn warning(message: impl Into<SharedString>, cx: &App) -> AnyElement {
 }
 
 impl Render for HotkeysPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         v_flex()
+            .id("hotkeys")
+            .track_focus(&self.focus)
             .w_full()
             .gap_8()
             .text_color(cx.theme().foreground)
             .child(self.global_section(cx))
-            .child(self.send_key_section(cx))
+            .child(self.send_key_section(window, cx))
             .child(self.in_app_section(cx))
     }
 }

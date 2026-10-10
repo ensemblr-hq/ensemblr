@@ -1,3 +1,7 @@
+use std::io;
+use std::path::PathBuf;
+
+use concierge_client::{ClientError, DefaultsWithModels};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
@@ -192,5 +196,75 @@ fn a_refusal_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
         );
         assert_eq!(model.no_sandbox(), Some("bubblewrap isn't installed"));
         assert_eq!(model.note(), None);
+    });
+}
+
+/// The daemon's answer to a save that stored `defaults`.
+fn stored_answer(defaults: &concierge_client::NewTaskDefaults) -> DefaultsWithModels {
+    DefaultsWithModels {
+        defaults: defaults.clone(),
+        models: Vec::new(),
+    }
+}
+
+fn unreachable() -> ClientError {
+    ClientError::Unreachable {
+        socket: PathBuf::from("/run/user/1000/concierge.sock"),
+        source: io::Error::other("gone"),
+    }
+}
+
+#[gpui::test]
+fn an_overtaken_save_that_succeeds_is_still_stored(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        let before = model.shown().cloned().unwrap();
+        let first = concierge_client::NewTaskDefaults {
+            follow_last_choice: false,
+            ..before.clone()
+        };
+        let second = concierge_client::NewTaskDefaults {
+            approval_mode: ApprovalMode::Auto,
+            ..first.clone()
+        };
+        // Two saves on their way; the first answers first.
+        model.saves = 2;
+        model.asked = Some(second.clone());
+
+        model.saved(1, Ok(stored_answer(&first)), cx);
+        assert_eq!(model.stored.as_ref(), Some(&first));
+        assert_eq!(model.shown(), Some(&second), "still waiting for the latest");
+
+        model.saved(2, Err(unreachable()), cx);
+        assert_eq!(model.shown(), Some(&first));
+        assert!(model.refusal().is_some());
+    });
+}
+
+#[gpui::test]
+fn an_earlier_answer_arriving_late_doesnt_undo_a_later_one(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        let before = model.shown().cloned().unwrap();
+        let first = concierge_client::NewTaskDefaults {
+            follow_last_choice: false,
+            ..before.clone()
+        };
+        let second = concierge_client::NewTaskDefaults {
+            thinking_level: Some(ThinkingLevel::High),
+            ..first.clone()
+        };
+        model.saves = 2;
+        model.asked = Some(second.clone());
+
+        model.saved(2, Ok(stored_answer(&second)), cx);
+        model.saved(1, Ok(stored_answer(&first)), cx);
+
+        assert_eq!(model.shown(), Some(&second));
+        assert_eq!(model.refusal(), None);
     });
 }

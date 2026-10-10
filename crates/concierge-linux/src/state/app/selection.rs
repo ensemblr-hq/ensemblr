@@ -15,9 +15,13 @@ impl AppState {
     }
 
     /// Opens the Task one row below the open one in the sidebar, or above
-    /// it when not `down`. Past either end nothing changes.
+    /// it when not `down`. In Settings, the Task open before it counts as
+    /// the open one. Past either end nothing changes.
     pub(crate) fn select_adjacent(&mut self, down: bool, cx: &mut Context<'_, Self>) {
-        let selected = self.selected();
+        let selected = self.selected().or(match self.before_settings {
+            Some(Selection::Task(task)) if self.settings_open() => Some(task),
+            _ => None,
+        });
         let order = sidebar(&self.tasks, &self.projects)
             .shown_order(|project| self.layout.project_collapsed(project), selected);
         if let Some(task) = step(&order, selected, down) {

@@ -74,17 +74,17 @@ impl Command {
         }
     }
 
-    /// One line on what it does.
-    pub(crate) const fn description(self) -> &'static str {
+    /// One line on what it does, where the label doesn't say it already.
+    pub(crate) const fn description(self) -> Option<&'static str> {
         match self {
-            Self::NewChat => "Starts a Chat and opens it.",
-            Self::OpenSettings => "Opens Settings in the Main window.",
-            Self::SearchTasks => "Puts the cursor in the sidebar's search box.",
-            Self::PreviousTask => "Opens the Task above the open one in the sidebar.",
-            Self::NextTask => "Opens the Task below the open one in the sidebar.",
-            Self::ToggleSidebar => "Shows the Task list beside the open Task, or hides it.",
-            Self::ToggleOutputs => "Shows the open Task's Outputs panel, or hides it.",
-            Self::Quit => "Ends Concierge, from any of its windows.",
+            Self::SearchTasks => Some("Puts the cursor in the sidebar's search box."),
+            Self::Quit => Some("Works from any Concierge window."),
+            Self::NewChat
+            | Self::OpenSettings
+            | Self::PreviousTask
+            | Self::NextTask
+            | Self::ToggleSidebar
+            | Self::ToggleOutputs => None,
         }
     }
 
@@ -156,6 +156,9 @@ const TEXT_FIELD_KEYS: &[&str] = &[
     "ctrl-z",
     "ctrl-y",
     "ctrl-shift-z",
+    // Search and Replace in a field.
+    "ctrl-f",
+    "ctrl-h",
 ];
 
 /// Text fields act on `keys`.
@@ -222,8 +225,8 @@ impl SendKey {
     /// How to start a new line instead.
     pub(crate) const fn detail(self) -> &'static str {
         match self {
-            Self::Enter => "Shift+Enter adds a new line",
-            Self::CtrlEnter => "Enter adds a new line",
+            Self::Enter => "Shift+Enter adds a new line.",
+            Self::CtrlEnter => "Enter adds a new line.",
         }
     }
 

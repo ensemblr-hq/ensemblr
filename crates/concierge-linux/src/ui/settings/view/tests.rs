@@ -142,3 +142,32 @@ fn each_section_builds_its_pane_once(cx: &mut TestAppContext) {
         assert_eq!(view.defaults_model(), Some(&first));
     });
 }
+
+#[gpui::test]
+fn the_recorder_stops_when_settings_shows_another_section_or_closes(cx: &mut TestAppContext) {
+    let (app, view, cx, _runtime) = settings(cx);
+    let pane = view.read_with(cx, |view, _| view.hotkeys_pane().cloned().unwrap());
+    let record = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            pane.update(cx, |pane, cx| pane.record(Command::NextTask, window, cx));
+        });
+        draw(cx);
+    };
+    let recording = |cx: &mut VisualTestContext| pane.read_with(cx, |pane, _| pane.recording());
+
+    record(cx);
+    app.update(cx, |app, cx| {
+        app.show_settings_section(SettingsSection::Defaults, cx);
+    });
+    draw(cx);
+    assert_eq!(recording(cx), None);
+
+    app.update(cx, |app, cx| {
+        app.show_settings_section(SettingsSection::Hotkeys, cx);
+    });
+    draw(cx);
+    record(cx);
+    view.update(cx, SettingsView::close);
+    assert_eq!(recording(cx), None);
+    app.read_with(cx, |app, _| assert!(!app.settings_open()));
+}

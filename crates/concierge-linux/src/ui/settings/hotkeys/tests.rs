@@ -8,7 +8,7 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
 use super::HotkeysPane;
-use crate::model::shortcuts::{Command, Keys};
+use crate::model::shortcuts::{Command, Keys, SendKey};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::shortcuts::{self, ShortcutsModel};
@@ -36,6 +36,14 @@ fn pane(
     });
     let (pane, cx) = cx.add_window_view(|window, cx| HotkeysPane::new(app, window, cx));
     (pane, model, quits, cx, runtime)
+}
+
+/// Lays the window out again, as a frame would.
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
 }
 
 fn keys_of(model: &Entity<ShortcutsModel>, command: Command, cx: &mut VisualTestContext) -> Keys {
@@ -89,4 +97,48 @@ fn a_key_without_ctrl_alt_or_super_is_refused_and_recording_goes_on(cx: &mut Tes
 
     cx.simulate_keystrokes("f6");
     assert_eq!(keys_of(&model, Command::NextTask, cx), Keys::plain("f6"));
+}
+
+#[gpui::test]
+fn the_recorder_gives_up_when_the_pane_loses_the_keyboard(cx: &mut TestAppContext) {
+    let (pane, model, _quits, cx, _runtime) = pane(cx);
+    // Focus moves only count in the active window.
+    cx.update(|window, _| window.activate_window());
+    draw(cx);
+    pane.update_in(cx, |pane, window, cx| {
+        pane.record(Command::NewChat, window, cx);
+    });
+    draw(cx);
+
+    cx.update(|window, cx| {
+        let elsewhere = cx.focus_handle();
+        window.focus(&elsewhere, cx);
+    });
+    draw(cx);
+    cx.simulate_keystrokes("ctrl-j");
+
+    assert_eq!(pane.read_with(cx, |pane, _| pane.recording()), None);
+    assert_eq!(keys_of(&model, Command::NewChat, cx), Keys::ctrl("n"));
+}
+
+#[gpui::test]
+fn down_on_the_send_key_radios_picks_the_next_key(cx: &mut TestAppContext) {
+    let (pane, model, _quits, cx, _runtime) = pane(cx);
+    let send_key =
+        |cx: &mut VisualTestContext| model.read_with(cx, |model, _| model.shortcuts().send_key());
+    assert_eq!(send_key(cx), SendKey::Enter);
+
+    draw(cx);
+    cx.update(|window, cx| {
+        let focus = pane.read(cx).send_key_focus().clone();
+        window.focus(&focus, cx);
+    });
+    draw(cx);
+    cx.simulate_keystrokes("down");
+    assert_eq!(send_key(cx), SendKey::CtrlEnter);
+    draw(cx);
+
+    // From the last, Down comes round to the first.
+    cx.simulate_keystrokes("down");
+    assert_eq!(send_key(cx), SendKey::Enter);
 }

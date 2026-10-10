@@ -170,8 +170,9 @@ enum Command {
     /// Show whether each Grant can work on this machine.
     Grants,
     /// Show what new Tasks start with, or change it with `defaults set`:
-    /// the Access level, the Approval mode, the Grants, and whether
-    /// switching a Task's level or mode makes it the default too.
+    /// the Access level, the Approval mode, the Grants, the model, the
+    /// thinking level, and whether switching a Task's level or mode makes
+    /// it the default too.
     Defaults {
         #[command(subcommand)]
         command: Option<DefaultsCommand>,

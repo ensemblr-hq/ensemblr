@@ -176,8 +176,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 },
                 cx,
             );
-            // Without a tray icon, Quit shows at the foot of the list.
-            if !matches!(scene, Scene::Hotkeys) {
+            // Without a tray icon, Quit shows at the foot of About.
+            if !matches!(scene, Scene::About) {
                 app.set_tray(Tray::Shown, cx);
             }
             app.select(Some(task_id(1)), cx);

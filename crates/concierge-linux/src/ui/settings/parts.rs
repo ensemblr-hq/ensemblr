@@ -1,15 +1,23 @@
 //! The pieces every Settings pane is built from: a section with its title,
-//! a bordered group of rows, a row, a note and key caps.
+//! a bordered group of rows, a row, a note, a status and key caps.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    Styled as _, StyledText, TextRun, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::model::diagnostics::status::{Status, Tone};
+
 /// A key cap's height.
 const CAP_HEIGHT: f32 = 20.;
+
+/// How wide a status dot is.
+const DOT_SIZE: f32 = 7.;
+
+/// The space between a status dot and its word.
+const DOT_GAP: f32 = 8.;
 
 /// How wide a fact's label column is.
 const FACT_LABEL_WIDTH: f32 = 150.;
@@ -61,6 +69,19 @@ pub(super) fn row(
     below: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
+    dimmable_row(label, description, control, below, true, cx)
+}
+
+/// A [`row`] whose label is muted when it isn't `enabled`, so a control
+/// that can't be used doesn't read as one that can.
+pub(super) fn dimmable_row(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    enabled: bool,
+    cx: &App,
+) -> AnyElement {
     v_flex()
         .gap_1p5()
         .px_3()
@@ -77,6 +98,9 @@ pub(super) fn row(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
+                                .when(!enabled, |label| {
+                                    label.text_color(cx.theme().muted_foreground)
+                                })
                                 .child(label.into()),
                         )
                         .children(description.map(|description| note(description, cx))),
@@ -153,6 +177,68 @@ pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> Div {
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
+}
+
+/// A [`note`] with each `backticked` part, a command or a path, in the code
+/// font, inline with the words around it.
+pub(super) fn note_with_code(text: &str, cx: &App) -> Div {
+    let theme = cx.theme();
+    let mut plain = String::with_capacity(text.len());
+    let mut runs = Vec::new();
+    for (index, part) in text.split('`').enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        let family = if index % 2 == 1 {
+            theme.mono_font_family.clone()
+        } else {
+            theme.font_family.clone()
+        };
+        plain.push_str(part);
+        runs.push(TextRun {
+            len: part.len(),
+            font: gpui::font(family),
+            color: theme.muted_foreground,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
+    }
+    div()
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .child(StyledText::new(plain).with_runs(runs))
+}
+
+/// A status: a dot in its tone's colour and its word, with the reason, if
+/// any, on a muted line under the word.
+pub(super) fn status(status: &Status, cx: &App) -> AnyElement {
+    let color = match status.tone {
+        Tone::Good => cx.theme().success,
+        Tone::Warning => cx.theme().warning,
+        Tone::Muted => cx.theme().muted_foreground,
+    };
+    v_flex()
+        .gap_0p5()
+        .child(
+            h_flex()
+                .gap(px(DOT_GAP))
+                .child(
+                    div()
+                        .size(px(DOT_SIZE))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(color),
+                )
+                .child(status.word.clone()),
+        )
+        .children(
+            status
+                .reason
+                .clone()
+                .map(|reason| note(reason, cx).pl(px(DOT_SIZE + DOT_GAP))),
+        )
+        .into_any_element()
 }
 
 /// One cap per key, as on the keyboard: `[Ctrl] [Shift] [N]`.

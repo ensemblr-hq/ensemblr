@@ -28,7 +28,6 @@ use uuid::Uuid;
 
 use crate::config::WarmSpareSetup;
 use crate::describe::describe;
-use crate::options;
 use crate::registry::Shared;
 use crate::remembered;
 use crate::task::{Warm, launch};
@@ -363,7 +362,7 @@ impl Inner {
         }
         // Its handshake says what the next Chat's composer can offer.
         if let Some(options) = self.spare.options() {
-            self.shared.offered.report(&options::from_session(&options));
+            self.shared.offered.report(&options);
         }
         if let Some(reservation) = lock(&self.reservation).as_mut() {
             reservation.since = Instant::now();
@@ -385,7 +384,7 @@ impl Inner {
             let (_, approval_mode) =
                 remembered::access_and_mode(store, Some(AccessLevel::FullAccess), None).await?;
             let (model, thinking_level) =
-                remembered::model::for_new_task(store, &self.shared.offered.models()).await?;
+                remembered::model::for_new_task(store, &self.shared.offered).await?;
             Ok::<_, concierge_protocol::Failure>(ChatStart {
                 approval_mode,
                 model,

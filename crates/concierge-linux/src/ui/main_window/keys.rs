@@ -2,7 +2,8 @@
 //! The keystrokes are the user's, in `state::shortcuts`; the app routes
 //! every action but Quit to the Main window while the user is in it.
 
-use gpui::{Context, DummyKeyboardMapper, KeyBinding, Window};
+use gpui::{Context, DummyKeyboardMapper, KeyBinding, KeyDownEvent, Window};
+use gpui_component::WindowExt as _;
 
 use super::{
     MainWindow, NewChat, NextTask, OpenSettings, PreviousTask, Quit, SearchTasks, ToggleOutputs,
@@ -35,9 +36,31 @@ impl MainWindow {
         self.app.update(cx, AppState::new_chat);
     }
 
-    /// Opens Settings in place of the open Task.
-    pub(crate) fn open_settings(&mut self, cx: &mut Context<'_, Self>) {
+    /// Opens Settings in place of the open Task. Settings already open
+    /// gets the keyboard back, so Esc returns from it again.
+    pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.app.update(cx, AppState::open_settings);
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.focus(window, cx));
+        }
+    }
+
+    /// Esc leaves Settings wherever the keyboard is in the Main window,
+    /// unless something under it took the key first: the shortcut recorder,
+    /// a menu or a text field. An open dialog keeps it.
+    pub(super) fn on_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        let escape = keystroke.key == "escape" && keystroke.modifiers.number_of_modifiers() == 0;
+        if !escape || !self.app.read(cx).settings_open() || window.has_active_dialog(cx) {
+            return;
+        }
+        cx.stop_propagation();
+        self.app.update(cx, AppState::close_settings);
     }
 
     /// Puts the cursor in the search box, showing the sidebar first if it
@@ -54,5 +77,123 @@ impl MainWindow {
     /// not `down`.
     pub(crate) fn select_adjacent(&mut self, down: bool, cx: &mut Context<'_, Self>) {
         self.app.update(cx, |app, cx| app.select_adjacent(down, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
+    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+    use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+    use tokio::runtime::Runtime;
+
+    use super::MainWindow;
+    use crate::runtime::{self, Io};
+    use crate::state::app::{AppState, ListFeed};
+    use crate::state::shortcuts;
+
+    fn task_id() -> TaskId {
+        "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
+    }
+
+    fn task() -> TaskInfo {
+        TaskInfo {
+            id: task_id(),
+            title: None,
+            archived: false,
+            pinned: None,
+            project: None,
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Ask,
+            model: None,
+            thinking_level: None,
+            status: TaskStatus::Idle,
+            created: 0,
+            last_activity: 0,
+            place: 0,
+        }
+    }
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+    }
+
+    /// The Main window on the Task with Settings open, and the keyboard in
+    /// the sidebar's search box.
+    fn settings_with_search_focused(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<AppState>,
+        Entity<MainWindow>,
+        &mut VisualTestContext,
+        Runtime,
+    ) {
+        cx.update(gpui_component::init);
+        cx.update(|cx| shortcuts::start(None, super::key_binding, cx));
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Event(TaskListEvent::Resubscribed(vec![task()])),
+                cx,
+            );
+            app.select(Some(task_id()), cx);
+        });
+        let mut main = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            gpui::base::Root::new(view, window, cx)
+        });
+        let main = main.unwrap();
+        draw(cx);
+        app.update(cx, AppState::open_settings);
+        draw(cx);
+        cx.update(|window, cx| {
+            main.update(cx, |main, cx| main.focus_search(window, cx));
+        });
+        draw(cx);
+        (app, main, cx, runtime)
+    }
+
+    fn search_focused(main: &Entity<MainWindow>, cx: &mut VisualTestContext) -> bool {
+        cx.update(|window, cx| {
+            main.read(cx)
+                .search
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        })
+    }
+
+    #[gpui::test]
+    fn escape_leaves_settings_with_the_keyboard_outside_it(cx: &mut TestAppContext) {
+        let (app, main, cx, _runtime) = settings_with_search_focused(cx);
+        assert!(search_focused(&main, cx));
+
+        cx.simulate_keystrokes("escape");
+
+        app.read_with(cx, |app, _| {
+            assert!(!app.settings_open());
+            assert_eq!(app.selected(), Some(task_id()));
+        });
+    }
+
+    #[gpui::test]
+    fn opening_settings_again_gives_it_the_keyboard(cx: &mut TestAppContext) {
+        let (app, main, cx, _runtime) = settings_with_search_focused(cx);
+
+        cx.update(|window, cx| {
+            main.update(cx, |main, cx| main.open_settings(window, cx));
+        });
+        draw(cx);
+
+        assert!(!search_focused(&main, cx));
+        app.read_with(cx, |app, _| assert!(app.settings_open()));
     }
 }

@@ -387,6 +387,13 @@ outranks it, so moving back to the old keys works. The keymap grows by two
 bindings per change. `crates/concierge-linux/src/state/shortcuts.rs` does
 this.
 
+A key goes up the path from the focused element. With nothing focused, or
+with a focused element the last frame didn't draw, only the window's root
+element gets it, and that is gpui-base's `Root`, not the view inside it.
+The Main window's own `on_key_down`, which takes Esc out of Settings,
+sees the key only while something inside the window has the keyboard. That
+is why opening Settings again gives Settings the keyboard.
+
 A global action handler (`cx.on_action`) runs while GPUI holds the window
 the key went to, so `window_handle.update` fails inside it. When the work
 needs the window, as focusing a field does, defer it with `cx.defer`.
@@ -394,6 +401,30 @@ needs the window, as focusing a field does, defer it with `cx.defer`.
 `KeyBinding::new` panics on a keystroke it can't parse.
 `KeyBinding::load(keys, Box::new(action), None, false, None,
 &DummyKeyboardMapper)` returns the error instead.
+
+## Focus
+
+A `Button` doesn't take the keyboard when clicked, and neither does
+anything without a focus handle: the keyboard stays where it was. To notice
+a click elsewhere, as the shortcut recorder does to give up, use
+`on_mouse_down_out` on the element. `cx.on_blur` notices the keyboard
+moving away.
+
+Focus listeners such as `on_blur` fire only in the active window: GPUI
+compares focus paths only while the window is active. A test window isn't
+active until `window.activate_window()`, so a test of a blur activates it
+first.
+
+## Radios
+
+gpui-component's `RadioGroup` makes every radio a Tab stop and has no
+arrow keys. A `Radio` stops its mouse-down's default, so a click focuses
+neither the radio nor the element around it. Settings' radios
+(`crates/concierge-linux/src/ui/settings/choices.rs`) don't use
+`RadioGroup`. Each radio has `tab_stop(false)`, the list around them is the
+one Tab stop and moves the choice on the arrow keys, and the chosen radio
+draws the ring with `ThemeStyled::focus_ring_style` while the list has the
+keyboard.
 
 ## Clipboard
 

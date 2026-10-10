@@ -126,6 +126,11 @@ impl DiagnosticsModel {
         self.copied
     }
 
+    /// Whether the compositor offers a layer shell, as far as the app found.
+    pub(crate) const fn layer_shell(&self) -> &LayerShell {
+        &self.layer_shell
+    }
+
     pub(crate) const fn app(&self) -> &Entity<AppState> {
         &self.app
     }

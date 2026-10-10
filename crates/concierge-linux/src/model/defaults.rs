@@ -14,9 +14,9 @@ use crate::model::grants::{LEVELS, describe_level, widens_approval};
 
 pub(crate) mod models;
 
-/// What the note under the groups says.
+/// What the pane says first, with the command in backticks.
 pub(crate) const APPLIES_TO: &str = "Applies to new Tasks from the Main window, the Quick panel and \
-     concierge chat. Automations keep their own settings.";
+     `concierge chat`. Automations keep their own settings.";
 
 /// What the "Follow my last choice" switch does.
 pub(crate) const FOLLOW_NOTE: &str =
@@ -130,7 +130,7 @@ pub(crate) fn confirmation(
         {
             Some(Confirmation {
                 title: "Start every new Task at Full access?".to_owned(),
-                detail: "New Tasks will act as you, with no containment, until you change this.",
+                detail: "New Tasks act as you, with no containment.",
                 confirm: "Use Full access".to_owned(),
             })
         }

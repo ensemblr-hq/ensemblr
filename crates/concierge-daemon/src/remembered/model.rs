@@ -9,6 +9,7 @@ use concierge_core::{Model, ThinkingLevel};
 use concierge_protocol::{Failure, ModelOption};
 
 use super::recall;
+use crate::options::Offered;
 use crate::store::StoreHandle;
 
 /// The meta key of the default model: a model value, empty for Claude
@@ -58,44 +59,57 @@ pub(super) fn meta(model: Option<&Model>, level: Option<ThinkingLevel>) -> [(Str
 /// defaults and the models the latest `claude` offered: see [`starting`].
 pub(crate) async fn for_new_task(
     store: &StoreHandle,
-    offered: &[ModelOption],
+    offered: &Offered,
 ) -> Result<(Option<Model>, Option<ThinkingLevel>), Failure> {
     let model = stored_model(store).await?;
     let level = stored_level(store).await?;
-    Ok(starting(model, level, offered))
+    Ok(starting(model, level, &offered.models(), &offered.values()))
 }
 
-/// What a new Task starts on, given the default `model` and `level` and the
-/// models `offered`.
+/// What a new Task starts on, given the default `model` and `level`, the
+/// models `shown` to the composer and every model `value` the latest
+/// `claude` listed.
 ///
-/// The model is the default unless `offered` is known and lacks it; then
-/// it is Claude Code's default. The level is the default narrowed to the
-/// closest one the chosen model offers when `offered` says which it does,
-/// none for a model that offers none, so `claude` gets no `--effort` it
-/// would refuse, and the default as it is when `offered` doesn't say.
+/// The model is the default unless `values` is known and lacks it; then it
+/// is Claude Code's default. `shown` holds only the newest of each family,
+/// so it isn't what a model's presence is checked against. The level is
+/// fitted by [`fit_level`].
 pub(crate) fn starting(
     model: Option<Model>,
     level: Option<ThinkingLevel>,
-    offered: &[ModelOption],
+    shown: &[ModelOption],
+    values: &[String],
 ) -> (Option<Model>, Option<ThinkingLevel>) {
     let model = model.filter(|model| {
-        let kept = offered.is_empty() || offered.iter().any(|option| option.value == model.as_str());
+        let kept = values.is_empty() || values.iter().any(|value| value == model.as_str());
         if !kept {
             tracing::info!(%model, "the default model isn't offered any more; the new Task starts on Claude Code's default");
         }
         kept
     });
-    let value = model.as_ref().map_or(CLAUDE_CODE_DEFAULT, Model::as_str);
-    let supported = offered
+    let level = fit_level(model.as_ref(), level, shown);
+    (model, level)
+}
+
+/// `level` narrowed to what `model` (Claude Code's default for none) takes,
+/// as `shown` says: the closest level it lists, none for a model that lists
+/// none, so `claude` gets no `--effort` it would refuse, and `level` as it is
+/// when `shown` doesn't say, as for a model it doesn't list.
+pub(crate) fn fit_level(
+    model: Option<&Model>,
+    level: Option<ThinkingLevel>,
+    shown: &[ModelOption],
+) -> Option<ThinkingLevel> {
+    let value = model.map_or(CLAUDE_CODE_DEFAULT, Model::as_str);
+    let supported = shown
         .iter()
         .find(|option| option.value == value)
         .and_then(|option| option.thinking_levels.as_deref());
-    let level = match (level, supported) {
+    match (level, supported) {
         (Some(level), Some(supported)) => level.closest_supported(supported),
         (level, None) => level,
         (None, Some(_)) => None,
-    };
-    (model, level)
+    }
 }
 
 /// A stored choice that is readable: `None` inside for Claude Code's
@@ -125,7 +139,7 @@ mod tests {
     use concierge_core::{Model, ThinkingLevel};
     use concierge_protocol::ModelOption;
 
-    use super::{Chosen, meta, parse_level, parse_model, starting};
+    use super::{Chosen, fit_level, meta, parse_level, parse_model, starting as start};
 
     fn option(value: &str, levels: &[ThinkingLevel]) -> ModelOption {
         ModelOption {
@@ -146,6 +160,16 @@ mod tests {
 
     fn opus() -> Model {
         Model::new("opus").unwrap()
+    }
+
+    /// [`start`] when what is shown is also every model listed.
+    fn starting(
+        model: Option<Model>,
+        level: Option<ThinkingLevel>,
+        offered: &[ModelOption],
+    ) -> (Option<Model>, Option<ThinkingLevel>) {
+        let values: Vec<String> = offered.iter().map(|option| option.value.clone()).collect();
+        start(model, level, offered, &values)
     }
 
     #[test]
@@ -207,6 +231,44 @@ mod tests {
             starting(None, Some(ThinkingLevel::Low), &offered),
             (None, None)
         );
+    }
+
+    #[test]
+    fn a_model_listed_but_not_shown_is_still_offered() {
+        // "claude-opus-4-6" is an older version the composer's list leaves out.
+        let older = Model::new("claude-opus-4-6").unwrap();
+        let shown = [unsaid("default"), unsaid("opus")];
+        let listed: Vec<String> = ["default", "opus", "claude-opus-4-6"]
+            .map(str::to_owned)
+            .to_vec();
+
+        assert_eq!(
+            start(Some(older.clone()), None, &shown, &listed),
+            (Some(older.clone()), None)
+        );
+        assert_eq!(start(Some(older), None, &shown, &listed[..2]), (None, None));
+    }
+
+    #[test]
+    fn a_level_is_fitted_to_the_model_it_runs_on_and_left_alone_for_an_unlisted_one() {
+        let shown = [
+            option("default", &[ThinkingLevel::Low, ThinkingLevel::High]),
+            option("opus", &[ThinkingLevel::Medium]),
+            option("haiku", &[]),
+        ];
+        let haiku = Model::new("haiku").unwrap();
+        let older = Model::new("claude-opus-4-6").unwrap();
+        let high = Some(ThinkingLevel::High);
+
+        assert_eq!(
+            fit_level(Some(&opus()), high, &shown),
+            Some(ThinkingLevel::Medium)
+        );
+        assert_eq!(fit_level(Some(&haiku), high, &shown), None);
+        assert_eq!(fit_level(None, Some(ThinkingLevel::Max), &shown), high);
+        assert_eq!(fit_level(Some(&older), high, &shown), high);
+        assert_eq!(fit_level(Some(&opus()), None, &shown), None);
+        assert_eq!(fit_level(Some(&opus()), high, &[]), high);
     }
 
     #[test]

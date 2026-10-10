@@ -320,6 +320,42 @@ async fn a_level_lowered_by_following_leaves_grants_it_cannot_hold_off_new_tasks
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn grants_a_lowered_level_could_not_hold_stay_off_when_a_later_switch_raises_it_again() {
+    let harness = harness();
+    let client = harness.client().await;
+    client
+        .set_new_task_defaults(defaults(
+            AccessLevel::FullAccess,
+            ApprovalMode::Ask,
+            &[Grant::BrowserControl, Grant::ComputerUse],
+            true,
+        ))
+        .await
+        .unwrap();
+    let lowered = client.create_task(ApprovalMode::Ask).await.unwrap();
+    client
+        .set_access_level(lowered.id, AccessLevel::Sandboxed)
+        .await
+        .unwrap();
+    let raised = client.create_task(ApprovalMode::Ask).await.unwrap();
+    client
+        .set_access_level(raised.id, AccessLevel::FullAccess)
+        .await
+        .unwrap();
+
+    let read = client.new_task_defaults().await.unwrap().defaults;
+    let next = client
+        .create_task_with_defaults(None, Vec::new())
+        .await
+        .unwrap();
+
+    assert_eq!(read.access, AccessLevel::FullAccess);
+    assert_eq!(read.grants, Vec::<Grant>::new());
+    assert_eq!(next.access, AccessLevel::FullAccess);
+    assert_eq!(next.grants, Vec::<Grant>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_grant_below_its_floor_is_refused_and_nothing_is_stored() {
     let harness = harness();
     let client = harness.client().await;

@@ -16,12 +16,17 @@ use crate::model::about::VersionInfo;
 use crate::model::skew::Restart;
 use crate::model::status::{Connection, Hotkey};
 
+pub(crate) mod status;
+
 /// The report's title.
 pub(crate) const REPORT_TITLE: &str = "Concierge diagnostics";
 
-/// Where the app's own log goes.
-pub(crate) const APP_LOG: &str = "Standard error. Started from the desktop, it usually lands in \
-     your session's journal: journalctl --user.";
+/// Where the app's own log goes, before the command that reads it.
+pub(crate) const APP_LOG: &str =
+    "Standard error. Started from the desktop, it usually lands in your session's journal:";
+
+/// The command that reads the app's log from the journal.
+pub(crate) const APP_LOG_COMMAND: &str = "journalctl --user";
 
 /// The protocol a layer shell is offered under.
 pub(crate) const LAYER_SHELL_GLOBAL: &str = "zwlr_layer_shell_v1";

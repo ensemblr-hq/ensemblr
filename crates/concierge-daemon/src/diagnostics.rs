@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use concierge_claude::CliBackend;
 use concierge_protocol::{
@@ -19,6 +20,10 @@ use tokio::task::spawn_blocking;
 
 use crate::layout::Layout;
 use crate::registry::{Registry, Shared};
+
+/// How long the walk of one place may take before that place's size is left
+/// out. A Projects directory on a slow or network disk can be very large.
+const MEASURE_LIMIT: Duration = Duration::from_secs(10);
 
 /// What the daemon knows about its own process that nothing else holds.
 #[derive(Debug, Clone)]
@@ -63,7 +68,7 @@ pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
         registry.check_claude(),
         claude_version(shared),
         registry.check_grants(),
-        storage(&shared.layout),
+        storage(&shared.layout, MEASURE_LIMIT),
     );
     Diagnostics {
         version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -126,8 +131,9 @@ fn sandbox(shared: &Shared) -> Support {
 }
 
 /// Where the history, the Projects and the Scratch are, and the space each
-/// takes. The walks run side by side.
-async fn storage(layout: &Layout) -> Vec<StorageUsage> {
+/// takes. The walks run side by side, each given `limit` to finish: a place
+/// that takes longer reports no size, and its walk stops.
+async fn storage(layout: &Layout, limit: Duration) -> Vec<StorageUsage> {
     let places = [
         (StorageKind::Database, layout.database(), true),
         (StorageKind::Projects, layout.projects(), false),
@@ -136,10 +142,11 @@ async fn storage(layout: &Layout) -> Vec<StorageUsage> {
     let measured = places.map(|(kind, path, journals)| async move {
         let walked = path.clone();
         let bytes = spawn_blocking(move || {
+            let deadline = Instant::now() + limit;
             if journals {
-                measure_database(&walked)
+                measure_database(&walked, deadline)
             } else {
-                measure(&walked)
+                measure(&walked, deadline)
             }
         })
         .await
@@ -156,19 +163,20 @@ async fn storage(layout: &Layout) -> Vec<StorageUsage> {
 
 /// The history database's size with its write-ahead log and shared memory
 /// file, whichever are there. `None` when the database itself can't be read.
-fn measure_database(database: &Path) -> Option<u64> {
+fn measure_database(database: &Path, deadline: Instant) -> Option<u64> {
     let journal = |suffix: &str| {
         let mut name = database.as_os_str().to_owned();
         name.push(suffix);
-        measure(Path::new(&name)).unwrap_or(0)
+        measure(Path::new(&name), deadline).unwrap_or(0)
     };
-    Some(measure(database)? + journal("-wal") + journal("-shm"))
+    Some(measure(database, deadline)? + journal("-wal") + journal("-shm"))
 }
 
 /// The bytes of the regular files at or under `root`, not following
 /// symlinks. A `root` that isn't there holds nothing: 0. `None` when `root`
-/// can't be read; an entry below it that can't be is skipped.
-fn measure(root: &Path) -> Option<u64> {
+/// can't be read, or when the walk isn't done by `deadline`; an entry below
+/// it that can't be read is skipped.
+fn measure(root: &Path, deadline: Instant) -> Option<u64> {
     let metadata = match fs::symlink_metadata(root) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Some(0),
@@ -188,6 +196,9 @@ fn measure(root: &Path) -> Option<u64> {
             continue;
         };
         for entry in entries.filter_map(Result::ok) {
+            if Instant::now() >= deadline {
+                return None;
+            }
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
@@ -208,7 +219,14 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
+    use std::time::{Duration, Instant};
+
     use super::{measure, measure_database};
+
+    /// A deadline the tests' small trees never reach.
+    fn later() -> Instant {
+        Instant::now() + Duration::from_secs(3600)
+    }
 
     #[test]
     fn a_directory_is_the_sum_of_the_files_under_it() {
@@ -218,7 +236,7 @@ mod tests {
         fs::write(root.path().join("a/two"), [0_u8; 20]).unwrap();
         fs::write(root.path().join("a/b/three"), [0_u8; 300]).unwrap();
 
-        assert_eq!(measure(root.path()), Some(330));
+        assert_eq!(measure(root.path(), later()), Some(330));
     }
 
     #[test]
@@ -227,14 +245,14 @@ mod tests {
         let file = root.path().join("concierge.db");
         fs::write(&file, [0_u8; 42]).unwrap();
 
-        assert_eq!(measure(&file), Some(42));
+        assert_eq!(measure(&file, later()), Some(42));
     }
 
     #[test]
     fn a_place_that_is_not_there_yet_holds_nothing() {
         let root = tempfile::tempdir().unwrap();
 
-        assert_eq!(measure(&root.path().join("projects")), Some(0));
+        assert_eq!(measure(&root.path().join("projects"), later()), Some(0));
     }
 
     #[test]
@@ -246,7 +264,7 @@ mod tests {
         symlink(outside.path(), root.path().join("directory")).unwrap();
         symlink(outside.path().join("big"), root.path().join("file")).unwrap();
 
-        assert_eq!(measure(root.path()), Some(5));
+        assert_eq!(measure(root.path(), later()), Some(5));
     }
 
     #[test]
@@ -259,7 +277,7 @@ mod tests {
         // Root reads everything; the test can only say something as a user.
         let readable = fs::read_dir(&locked).is_ok();
 
-        let measured = measure(&locked);
+        let measured = measure(&locked, later());
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
         if !readable {
@@ -277,10 +295,21 @@ mod tests {
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         let readable = fs::read_dir(&locked).is_ok();
 
-        let measured = measure(root.path());
+        let measured = measure(root.path(), later());
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
         assert_eq!(measured, Some(if readable { 13 } else { 4 }));
+    }
+
+    #[test]
+    fn a_walk_that_runs_past_its_deadline_stops_and_reports_no_size() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("a")).unwrap();
+        fs::write(root.path().join("one"), [0_u8; 10]).unwrap();
+        fs::write(root.path().join("a/two"), [0_u8; 20]).unwrap();
+
+        assert_eq!(measure(root.path(), Instant::now()), None);
+        assert_eq!(measure(root.path(), later()), Some(30));
     }
 
     #[test]
@@ -288,12 +317,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let database = root.path().join("concierge.db");
         fs::write(&database, [0_u8; 100]).unwrap();
-        assert_eq!(measure_database(&database), Some(100));
+        assert_eq!(measure_database(&database, later()), Some(100));
 
         fs::write(root.path().join("concierge.db-wal"), [0_u8; 20]).unwrap();
         fs::write(root.path().join("concierge.db-shm"), [0_u8; 3]).unwrap();
         fs::write(root.path().join("unrelated"), [0_u8; 999]).unwrap();
 
-        assert_eq!(measure_database(&database), Some(123));
+        assert_eq!(measure_database(&database, later()), Some(123));
     }
 }

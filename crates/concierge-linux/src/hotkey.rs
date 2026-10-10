@@ -91,6 +91,9 @@ pub(crate) enum HotkeyEvent {
         triggers: Vec<Trigger>,
         /// The portal can open the desktop's settings for them.
         configurable: bool,
+        /// The portal bound them just now, in a new session, rather than
+        /// reporting new keys for them.
+        fresh: bool,
     },
     /// The portal is missing or refused; the reason is for the notice.
     Unavailable(String),
@@ -98,6 +101,10 @@ pub(crate) enum HotkeyEvent {
     Off,
     /// The user pressed a shortcut.
     Pressed(Received),
+    /// The desktop's settings for the shortcuts couldn't be opened, as when
+    /// its portal back end lacks `ConfigureShortcuts`; the reason is for
+    /// Settings.
+    ConfigureFailed(String),
 }
 
 /// What the UI asks of the shortcuts.
@@ -288,11 +295,13 @@ async fn bind(
         );
     }
     let configurable = portal.version() >= CONFIGURE_VERSION;
-    let bound_event = |shortcuts: &[BoundShortcut]| HotkeyEvent::Bound {
-        triggers: triggers(shortcuts),
+    let bound_event = |triggers: Vec<Trigger>, fresh: bool| HotkeyEvent::Bound {
+        triggers,
         configurable,
+        fresh,
     };
-    if events.send(bound_event(bound.shortcuts())).is_err() {
+    let mut current = triggers(bound.shortcuts());
+    if events.send(bound_event(current.clone(), true)).is_err() {
         return Ok(Ended::Closed);
     }
     // Asked while nothing was bound: too late to act on.
@@ -314,12 +323,21 @@ async fn bind(
             }
             change = changes.next() => {
                 let Some(change) = change else { break };
-                if events.send(bound_event(change.shortcuts())).is_err() {
+                // A change may list only the shortcuts it moved.
+                current = merged(&current, &triggers(change.shortcuts()));
+                if events.send(bound_event(current.clone(), false)).is_err() {
                     return Ok(Ended::Closed);
                 }
             }
             request = requests.recv() => match request {
-                Some(HotkeyRequest::Configure) => configure(&portal, &session, configurable).await,
+                Some(HotkeyRequest::Configure) => {
+                    let opened = configure(&portal, &session, configurable).await;
+                    if let Err(reason) = opened
+                        && events.send(HotkeyEvent::ConfigureFailed(reason)).is_err()
+                    {
+                        return Ok(Ended::Closed);
+                    }
+                }
                 None => return Ok(Ended::Closed),
             },
         }
@@ -341,24 +359,45 @@ fn triggers(shortcuts: &[BoundShortcut]) -> Vec<Trigger> {
         .collect()
 }
 
+/// `current` with each trigger in `changed` in place of the one with its
+/// id, and any id `current` lacks added at the end.
+fn merged(current: &[Trigger], changed: &[Trigger]) -> Vec<Trigger> {
+    let kept = current.iter().map(|trigger| {
+        changed
+            .iter()
+            .find(|change| change.id == trigger.id)
+            .unwrap_or(trigger)
+            .clone()
+    });
+    let added = changed
+        .iter()
+        .filter(|change| current.iter().all(|trigger| trigger.id != change.id))
+        .cloned();
+    kept.chain(added).collect()
+}
+
 /// Opens the desktop's settings for the session's shortcuts. Their new
-/// keys come back as a change.
+/// keys come back as a change; why they couldn't be opened comes back here.
 async fn configure(
     portal: &GlobalShortcuts,
     session: &Session<GlobalShortcuts>,
     configurable: bool,
-) {
+) -> Result<(), String> {
     if !configurable {
         tracing::warn!("the portal is too old to open the desktop's shortcut settings");
-        return;
+        return Err("the desktop's portal is too old to open its shortcut settings".to_owned());
     }
     match portal
         .configure_shortcuts(session, None, ConfigureShortcutsOptions::default())
         .await
     {
-        Ok(()) => tracing::info!("opened the desktop's settings for the global shortcut"),
+        Ok(()) => {
+            tracing::info!("opened the desktop's settings for the global shortcut");
+            Ok(())
+        }
         Err(error) => {
             tracing::warn!(%error, "couldn't open the desktop's settings for the global shortcut");
+            Err(error.to_string())
         }
     }
 }
@@ -374,9 +413,42 @@ mod tests {
 
     use tokio::time::timeout;
 
-    use super::{PORTAL_NAME, SHORTCUTS, command_for, portal_took_over, watch_portal};
+    use super::{PORTAL_NAME, SHORTCUTS, command_for, merged, portal_took_over, watch_portal};
     use crate::command::UiCommand;
+    use crate::model::status::Trigger;
     use crate::test_bus::PrivateBus;
+
+    fn trigger(id: &str, keys: &str) -> Trigger {
+        Trigger {
+            id: id.to_owned(),
+            keys: keys.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_change_to_one_shortcut_keeps_the_others_keys() {
+        let current = [
+            trigger("quick-panel", "Ctrl+Alt+Space"),
+            trigger("share-selection", "Ctrl+Alt+S"),
+        ];
+
+        let after = merged(&current, &[trigger("share-selection", "Meta+S")]);
+
+        assert_eq!(
+            after,
+            [
+                trigger("quick-panel", "Ctrl+Alt+Space"),
+                trigger("share-selection", "Meta+S"),
+            ]
+        );
+        assert_eq!(
+            merged(&after[..1], &[trigger("share-selection", "")]),
+            [
+                trigger("quick-panel", "Ctrl+Alt+Space"),
+                trigger("share-selection", ""),
+            ]
+        );
+    }
 
     #[test]
     fn the_quick_panel_shortcut_toggles_the_quick_panel() {

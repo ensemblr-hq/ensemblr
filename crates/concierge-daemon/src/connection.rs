@@ -816,10 +816,10 @@ async fn direct(
 /// the Task has made it, the next new Task starts with `choice` too
 /// (ADR 0032); a change the Task refused isn't remembered.
 fn remembering(registry: &Registry, pending: Pending<()>, choice: Choice) -> Answer {
-    let store = registry.shared.store.clone();
+    let shared = Arc::clone(&registry.shared);
     Box::pin(async move {
         pending.reply().await?;
-        remembered::remember(&store, choice).await;
+        remembered::remember(&shared, choice).await;
         Ok(Response::Done)
     })
 }

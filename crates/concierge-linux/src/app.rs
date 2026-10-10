@@ -305,13 +305,23 @@ fn on_hotkey(event: HotkeyEvent, cx: &mut App) {
     let app = cx.global::<Concierge>().app.clone();
     let hotkey = match event {
         HotkeyEvent::Pressed(received) => return on_command(received, cx),
+        HotkeyEvent::ConfigureFailed(reason) => {
+            app.update(cx, |app, cx| app.hotkey_settings_failed(reason, cx));
+            return;
+        }
         HotkeyEvent::Bound {
             triggers,
             configurable,
-        } => Hotkey::Bound {
-            triggers,
-            configurable,
-        },
+            fresh,
+        } => {
+            let hotkey = Hotkey::Bound {
+                triggers,
+                configurable,
+            };
+            app.update(cx, |app, cx| app.hotkey_bound(hotkey, fresh, cx));
+            keep_reachable(cx);
+            return;
+        }
         HotkeyEvent::Off => Hotkey::Off,
         HotkeyEvent::Unavailable(reason) => Hotkey::Unavailable { reason },
     };
@@ -547,9 +557,7 @@ fn start_shortcuts(cx: &mut App) {
     shortcuts::start(file, main_window::key_binding, cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &NewChat, cx| in_main_window(cx, |main, _, cx| main.new_chat(cx)));
-    cx.on_action(|_: &OpenSettings, cx| {
-        in_main_window(cx, |main, _, cx| main.open_settings(cx));
-    });
+    cx.on_action(|_: &OpenSettings, cx| in_main_window(cx, MainWindow::open_settings));
     cx.on_action(|_: &SearchTasks, cx| in_main_window(cx, MainWindow::focus_search));
     cx.on_action(|_: &PreviousTask, cx| {
         in_main_window(cx, |main, _, cx| main.select_adjacent(false, cx));

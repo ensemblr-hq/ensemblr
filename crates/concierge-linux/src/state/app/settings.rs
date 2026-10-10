@@ -181,6 +181,54 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_next_task_from_settings_is_the_one_after_the_task_open_before_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _runtime) = app(cx);
+        let ids: Vec<TaskId> = (1..=3)
+            .map(|n| {
+                format!("0190f0e2-6c1e-7b1a-9f00-00000000001{n}")
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        let tasks = ids
+            .iter()
+            .enumerate()
+            .map(|(place, id)| TaskInfo {
+                id: *id,
+                place: i64::try_from(place).unwrap(),
+                ..task()
+            })
+            .collect();
+        // Down twice from nothing open opens the second row.
+        let second = app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks)), cx);
+            app.select_adjacent(true, cx);
+            let first = app.selected();
+            app.select_adjacent(true, cx);
+            assert_ne!(app.selected(), first);
+            app.selected().unwrap()
+        });
+        let third = app.update(cx, |app, cx| {
+            app.select_adjacent(true, cx);
+            let third = app.selected().unwrap();
+            app.select(Some(second), cx);
+            third
+        });
+
+        app.update(cx, |app, cx| {
+            app.open_settings(cx);
+            app.select_adjacent(true, cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            assert!(!app.settings_open());
+            assert_eq!(app.selected(), Some(third));
+        });
+    }
+
+    #[gpui::test]
     fn a_task_clicked_in_the_sidebar_leaves_settings_for_it(cx: &mut TestAppContext) {
         let (app, _runtime) = app(cx);
         app.update(cx, |app, cx| {

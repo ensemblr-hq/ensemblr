@@ -50,32 +50,47 @@ pub(crate) enum Choice {
 }
 
 impl Choice {
-    /// The meta pair that remembers it.
-    fn meta(self) -> (String, String) {
-        match self {
-            Self::Access(level) => (ACCESS_KEY.to_owned(), level_word(level).to_owned()),
-            Self::ApprovalMode(mode) => (APPROVAL_MODE_KEY.to_owned(), mode_word(mode).to_owned()),
-        }
+    /// The meta pairs that remember it. An Access level takes with it the
+    /// Grants it can't hold: a Grant stored for a higher level would come
+    /// back when a later Task raised the level again, which the user never
+    /// confirmed.
+    async fn meta(self, store: &StoreHandle) -> Result<Vec<(String, String)>, Failure> {
+        Ok(match self {
+            Self::Access(level) => {
+                let grants = permitted(stored_grants(store).await?, level);
+                vec![
+                    (ACCESS_KEY.to_owned(), level_word(level).to_owned()),
+                    (GRANTS_KEY.to_owned(), grants_words(&grants)),
+                ]
+            }
+            Self::ApprovalMode(mode) => {
+                vec![(APPROVAL_MODE_KEY.to_owned(), mode_word(mode).to_owned())]
+            }
+        })
     }
 }
 
 /// Remembers `choice` for the next new Task, while the defaults follow the
 /// last choice. The change it records has already happened, so a store that
 /// can't keep it is logged, not reported to the client that asked for the
-/// change.
-pub(crate) async fn remember(store: &StoreHandle, choice: Choice) {
-    match follows_last_choice(store).await {
-        Ok(true) => {}
+/// change. It holds [`Shared::defaults`] from the reads to the write, so a
+/// change from Settings in between isn't overwritten.
+pub(crate) async fn remember(shared: &Shared, choice: Choice) {
+    let store = &shared.store;
+    let _writing = shared.defaults.lock().await;
+    let pairs = match follows_last_choice(store).await {
+        Ok(true) => choice.meta(store).await,
         Ok(false) => return,
+        Err(failure) => Err(failure),
+    };
+    let pairs = match pairs {
+        Ok(pairs) => pairs,
         Err(failure) => {
-            tracing::warn!(error = %failure.message, ?choice, "couldn't tell whether to remember a choice for the next new Task");
+            tracing::warn!(error = %failure.message, ?choice, "couldn't tell what to remember for the next new Task");
             return;
         }
-    }
-    if let Err(error) = store
-        .append_with_meta(Vec::new(), vec![choice.meta()])
-        .await
-    {
+    };
+    if let Err(error) = store.append_with_meta(Vec::new(), pairs).await {
         tracing::warn!(%error, ?choice, "couldn't remember a choice for the next new Task");
     }
 }
@@ -170,6 +185,9 @@ pub(crate) async fn set(
         .into_iter()
         .chain(model::meta(chosen.as_ref(), stored.thinking_level))
         .collect();
+    // Held with the write, so a choice being remembered doesn't land after
+    // it from a read made before it.
+    let _writing = shared.defaults.lock().await;
     shared
         .store
         .append_with_meta(Vec::new(), pairs)

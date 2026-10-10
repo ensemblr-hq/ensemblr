@@ -2,19 +2,20 @@
 //! `claude` gets, what this machine supports, where Concierge keeps its
 //! data and logs, and "Copy diagnostics" (ADR 0040).
 
-use concierge_client::report::{Section, daemon_sections, human_bytes, human_duration};
+use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, LogSink, StorageKind};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::parts::{alert, code, fact, group, note, section};
+use super::parts::{alert, code, fact, group, note, note_with_code, section, status};
+use crate::model::diagnostics::status::{self as found, Status, Tone};
 use crate::model::diagnostics::{
-    APP_LOG, connection_text, data_directory, journal_command, path_entries, restart_text,
+    APP_LOG, APP_LOG_COMMAND, data_directory, journal_command, path_entries, restart_text,
 };
 use crate::model::skew::Restart;
 use crate::model::status::Connection;
@@ -87,15 +88,7 @@ impl DiagnosticsPane {
         let app = self.app(cx);
         let connection = app.connection();
         let running = *connection == Connection::Ready;
-        let state = if running {
-            status_line(cx.theme().success, "Running".to_owned())
-        } else {
-            status_line(
-                cx.theme().danger,
-                format!("Not reachable: {}", connection_text(connection)),
-            )
-        };
-        let mut rows = vec![fact("Daemon", state, cx)];
+        let mut rows = vec![fact("Daemon", status(&found::daemon(connection), cx), cx)];
         if let Some(diagnostics) = diagnostics.filter(|_| running) {
             rows.extend([
                 fact("Version", diagnostics.version.clone(), cx),
@@ -163,35 +156,88 @@ impl DiagnosticsPane {
                         )
                     }),
             )
-            .child(note(
-                restart_text(&restart, busy).unwrap_or_else(|| {
-                    if running {
-                        "Waits for working Tasks to finish, as concierge daemon restart does."
-                            .to_owned()
-                    } else {
-                        "Restarts the daemon's systemd user unit.".to_owned()
-                    }
-                }),
-                cx,
-            ))
+            .child(match restart_text(&restart, busy) {
+                Some(text) => note(text, cx),
+                None if running => note_with_code(
+                    "Waits for working Tasks to finish, as `concierge daemon restart` does.",
+                    cx,
+                ),
+                None => note("Restarts the daemon's systemd user unit.", cx),
+            })
             .into_any_element()
     }
 
-    /// The daemon's own rows for `title`, as the report has them.
-    fn report_section(
-        title: &'static str,
-        sections: &[Section],
-        extra: Vec<AnyElement>,
-        cx: &App,
-    ) -> impl IntoElement {
-        let mut rows: Vec<AnyElement> = sections
-            .iter()
-            .filter(|section| section.title == title)
-            .flat_map(|section| section.rows.iter())
-            .map(|row| fact(row.label.clone(), row.value.clone(), cx))
-            .collect();
-        rows.extend(extra);
-        section(title, None, group(rows, cx), cx)
+    /// The `claude` the daemon runs: where it is, its version and whether
+    /// it is signed in.
+    fn claude_section(diagnostics: &Diagnostics, cx: &App) -> impl IntoElement {
+        let claude = &diagnostics.claude;
+        let program = match &claude.program {
+            Some(program) => code(program.display().to_string(), cx).into_any_element(),
+            None => status(
+                &Status {
+                    tone: Tone::Warning,
+                    word: "Not found".to_owned(),
+                    reason: Some("Install Claude Code, or put claude on your PATH.".to_owned()),
+                },
+                cx,
+            ),
+        };
+        let rows = vec![
+            fact("Program", program, cx),
+            fact(
+                "Version",
+                claude
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "Unknown".to_owned()),
+                cx,
+            ),
+            fact(
+                "Signed in",
+                status(&found::signed_in(&claude.status), cx),
+                cx,
+            ),
+        ];
+        section("Claude Code", None, group(rows, cx), cx)
+    }
+
+    /// What this machine supports: the sandbox and each Grant, once the
+    /// daemon said, then the portal, the layer shell and the display server.
+    fn machine_section(&self, diagnostics: Option<&Diagnostics>, cx: &App) -> impl IntoElement {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(diagnostics) = diagnostics {
+            rows.push(fact(
+                "Sandbox",
+                status(&found::support(&diagnostics.sandbox), cx),
+                cx,
+            ));
+            rows.extend(diagnostics.grants.iter().map(|grant| {
+                fact(
+                    grant.grant.to_string(),
+                    status(&found::grant(&grant.availability), cx),
+                    cx,
+                )
+            }));
+        }
+        let model = self.model.read(cx);
+        rows.extend([
+            fact(
+                "GlobalShortcuts portal",
+                status(&found::portal(self.app(cx).hotkey()), cx),
+                cx,
+            ),
+            fact(
+                "Layer shell",
+                status(&found::layer_shell(model.layer_shell()), cx),
+                cx,
+            ),
+            fact(
+                "Display server",
+                status(&found::display(cx.compositor_name()), cx),
+                cx,
+            ),
+        ]);
+        section("This machine", None, group(rows, cx), cx)
     }
 
     /// The `PATH` `claude` gets, an entry a line.
@@ -224,7 +270,7 @@ impl DiagnosticsPane {
             .map(|usage| {
                 let size = usage
                     .bytes
-                    .map_or_else(|| "couldn't measure".to_owned(), human_bytes);
+                    .map_or_else(|| "Couldn't measure".to_owned(), human_bytes);
                 fact(
                     storage_label(usage.kind),
                     v_flex()
@@ -245,7 +291,7 @@ impl DiagnosticsPane {
                             .small()
                             .outline()
                             .icon(IconName::FolderOpen)
-                            .label("Open folder")
+                            .label("Open data folder")
                             .tooltip(folder.display().to_string())
                             .on_click(move |_, _, cx| cx.open_with_system(&folder)),
                     )
@@ -281,7 +327,17 @@ impl DiagnosticsPane {
             "Logs",
             None,
             group(
-                vec![fact("Daemon", daemon, cx), fact("This app", APP_LOG, cx)],
+                vec![
+                    fact("Daemon", daemon, cx),
+                    fact(
+                        "This app",
+                        v_flex()
+                            .gap_0p5()
+                            .child(APP_LOG)
+                            .child(code(APP_LOG_COMMAND, cx)),
+                        cx,
+                    ),
+                ],
                 cx,
             ),
             cx,
@@ -320,18 +376,7 @@ impl DiagnosticsPane {
 
 impl Render for DiagnosticsPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let model = self.model.read(cx);
-        let diagnostics = model.diagnostics().cloned();
-        let facts = model.app_facts(cx);
-        let sections = diagnostics
-            .as_ref()
-            .map(|diagnostics| daemon_sections(diagnostics, now_ms()))
-            .unwrap_or_default();
-        let machine_extra = vec![
-            fact("GlobalShortcuts portal", facts.portal, cx),
-            fact("Layer shell", facts.layer_shell, cx),
-            fact("Display server", facts.display, cx),
-        ];
+        let diagnostics = self.model.read(cx).diagnostics().cloned();
         v_flex()
             .w_full()
             .gap_8()
@@ -339,20 +384,10 @@ impl Render for DiagnosticsPane {
             .child(self.top(cx))
             .child(self.concierge_section(diagnostics.as_ref(), cx))
             .when_some(diagnostics.as_ref(), |pane, diagnostics| {
-                pane.child(Self::report_section(
-                    "Claude Code",
-                    &sections,
-                    Vec::new(),
-                    cx,
-                ))
-                .child(Self::environment_section(diagnostics, cx))
+                pane.child(Self::claude_section(diagnostics, cx))
+                    .child(Self::environment_section(diagnostics, cx))
             })
-            .child(Self::report_section(
-                "This machine",
-                &sections,
-                machine_extra,
-                cx,
-            ))
+            .child(self.machine_section(diagnostics.as_ref(), cx))
             .when_some(diagnostics.as_ref(), |pane, diagnostics| {
                 pane.child(Self::storage_section(diagnostics, cx))
             })
@@ -362,14 +397,6 @@ impl Render for DiagnosticsPane {
             ))
             .child(self.footer(cx))
     }
-}
-
-/// A coloured dot and `text`.
-fn status_line(color: gpui::Hsla, text: String) -> impl IntoElement {
-    h_flex()
-        .gap_2()
-        .child(div().size(px(7.)).flex_none().rounded_full().bg(color))
-        .child(text)
 }
 
 const fn storage_label(kind: StorageKind) -> &'static str {

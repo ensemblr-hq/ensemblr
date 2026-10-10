@@ -37,9 +37,9 @@ pub(crate) struct ModelRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ModelChoices {
     pub(crate) rows: Vec<ModelRow>,
-    /// The row of the saved default. `None` when it is a model Claude Code
-    /// no longer offers.
-    pub(crate) chosen: Option<usize>,
+    /// The row new Tasks start on: the saved default's, or Claude Code's
+    /// default while the saved model isn't offered.
+    pub(crate) chosen: usize,
     /// Says the saved model is gone and what new Tasks start on instead.
     pub(crate) warning: Option<String>,
     /// Says the list isn't known yet.
@@ -51,7 +51,8 @@ pub(crate) struct ModelChoices {
 /// Claude Code's default comes first, then each offered model as the
 /// composer's picker shows it. While nothing is offered yet, a saved model
 /// keeps a row of its own so the choice stays visible. A saved model a
-/// known list lacks gets no row: the default row says it applies now.
+/// known list lacks gets no row: the default row is chosen, and says it
+/// applies until the saved model is offered again.
 pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption]) -> ModelChoices {
     let picked = offered
         .iter()
@@ -60,7 +61,7 @@ pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption])
         value: None,
         label: CLAUDE_CODE_DEFAULT.to_owned(),
         detail: picked
-            .map(|model| model.description.clone())
+            .map(|model| sentence(&model.description))
             .filter(|description| !description.is_empty())
             .unwrap_or_else(|| "Whichever model Claude Code picks.".to_owned()),
     };
@@ -69,14 +70,14 @@ pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption])
         .filter(|model| model.value != CLAUDE_CODES_PICK)
         .map(|model| ModelRow {
             value: Some(model.value.clone()),
-            label: shown_name(model).to_owned(),
-            detail: model.description.clone(),
+            label: model_name(&model.value, offered),
+            detail: sentence(&model.description),
         });
     let mut rows: Vec<ModelRow> = std::iter::once(first).chain(listed).collect();
     let Some(saved) = defaults.model.as_deref() else {
         return ModelChoices {
             rows,
-            chosen: Some(0),
+            chosen: 0,
             warning: None,
             waiting: offered.is_empty().then_some(MODELS_UNKNOWN),
         };
@@ -84,20 +85,20 @@ pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption])
     if offered.is_empty() {
         rows.push(ModelRow {
             value: Some(saved.to_owned()),
-            label: saved.to_owned(),
+            label: model_name(saved, offered),
             detail: String::new(),
         });
         return ModelChoices {
-            chosen: Some(rows.len() - 1),
+            chosen: rows.len() - 1,
             rows,
             warning: None,
             waiting: Some(MODELS_UNKNOWN),
         };
     }
-    let chosen = rows
+    if let Some(chosen) = rows
         .iter()
-        .position(|row| row.value.as_deref() == Some(saved));
-    if chosen.is_some() {
+        .position(|row| row.value.as_deref() == Some(saved))
+    {
         return ModelChoices {
             rows,
             chosen,
@@ -105,16 +106,61 @@ pub(crate) fn model_choices(defaults: &NewTaskDefaults, offered: &[ModelOption])
             waiting: None,
         };
     }
+    let name = model_name(saved, offered);
     if let Some(first) = rows.first_mut() {
-        first.detail = format!("In use until Claude Code offers {saved} again.");
+        first.detail = format!("In use until Claude Code offers {name} again.");
     }
     ModelChoices {
         rows,
-        chosen: None,
+        chosen: 0,
         warning: Some(format!(
-            "Claude Code no longer offers {saved}. New Tasks start on Claude Code's default."
+            "Claude Code no longer offers {name}. New Tasks start on Claude Code's default."
         )),
         waiting: None,
+    }
+}
+
+/// What to call the model `value`: its display name where `offered` has
+/// one, else the value, an alias such as `sonnet` capitalised.
+pub(crate) fn model_name(value: &str, offered: &[ModelOption]) -> String {
+    if let Some(model) = offered
+        .iter()
+        .find(|model| model.value == value && !model.display_name.is_empty())
+    {
+        return shown_name(model).to_owned();
+    }
+    let (alias, wide) = value
+        .strip_suffix(WIDE_CONTEXT)
+        .map_or((value, false), |alias| (alias, true));
+    let is_alias = !alias.is_empty() && alias.chars().all(|c| c.is_ascii_lowercase());
+    if !is_alias {
+        return value.to_owned();
+    }
+    let mut chars = alias.chars();
+    let capitalised: String = chars
+        .next()
+        .map(|first| first.to_ascii_uppercase())
+        .into_iter()
+        .chain(chars)
+        .collect();
+    if wide {
+        format!("{capitalised} (1M context)")
+    } else {
+        capitalised
+    }
+}
+
+/// The suffix Claude Code puts on an alias for its 1M token context.
+const WIDE_CONTEXT: &str = "[1m]";
+
+/// `text` ending in a full stop, like every other line in the pane: Claude
+/// Code's descriptions leave it out. Empty stays empty.
+fn sentence(text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() || text.ends_with(['.', '!', '?']) {
+        text.to_owned()
+    } else {
+        format!("{text}.")
     }
 }
 
@@ -173,7 +219,9 @@ mod tests {
     use concierge_client::{ModelOption, NewTaskDefaults};
     use concierge_core::{AccessLevel, ApprovalMode, ThinkingLevel};
 
-    use super::{CLAUDE_CODE_DEFAULT, MODELS_UNKNOWN, THINKING_ROWS, chosen_level, model_choices};
+    use super::{
+        CLAUDE_CODE_DEFAULT, MODELS_UNKNOWN, THINKING_ROWS, chosen_level, model_choices, model_name,
+    };
 
     fn defaults(model: Option<&str>) -> NewTaskDefaults {
         NewTaskDefaults {
@@ -216,12 +264,15 @@ mod tests {
 
         assert_eq!(
             labels(&choices.rows),
-            [CLAUDE_CODE_DEFAULT, "Opus 5.5", "fable"]
+            [CLAUDE_CODE_DEFAULT, "Opus 5.5", "Fable"]
         );
         assert_eq!(choices.rows[0].value, None);
-        assert_eq!(choices.rows[0].detail, "Opus 5.5 · Best for everyday tasks");
-        assert_eq!(choices.rows[1].detail, "For complex work");
-        assert_eq!(choices.chosen, Some(0));
+        assert_eq!(
+            choices.rows[0].detail,
+            "Opus 5.5 · Best for everyday tasks."
+        );
+        assert_eq!(choices.rows[1].detail, "For complex work.");
+        assert_eq!(choices.chosen, 0);
         assert_eq!((choices.warning, choices.waiting), (None, None));
     }
 
@@ -229,7 +280,7 @@ mod tests {
     fn the_saved_model_is_chosen_where_it_is_offered() {
         let choices = model_choices(&defaults(Some("opus")), &offered());
 
-        assert_eq!(choices.chosen, Some(1));
+        assert_eq!(choices.chosen, 1);
         assert_eq!(choices.rows[1].value.as_deref(), Some("opus"));
         assert_eq!(choices.warning, None);
     }
@@ -238,16 +289,16 @@ mod tests {
     fn a_saved_model_no_longer_offered_warns_and_the_default_applies() {
         let choices = model_choices(&defaults(Some("sonnet")), &offered());
 
-        assert_eq!(choices.chosen, None);
+        assert_eq!(choices.chosen, 0);
         assert_eq!(
             choices.warning.as_deref(),
-            Some("Claude Code no longer offers sonnet. New Tasks start on Claude Code's default.")
+            Some("Claude Code no longer offers Sonnet. New Tasks start on Claude Code's default.")
         );
         assert_eq!(
             choices.rows[0].detail,
-            "In use until Claude Code offers sonnet again."
+            "In use until Claude Code offers Sonnet again."
         );
-        assert!(!labels(&choices.rows).contains(&"sonnet"));
+        assert!(!labels(&choices.rows).contains(&"Sonnet"));
     }
 
     #[test]
@@ -255,13 +306,24 @@ mod tests {
         let saved = model_choices(&defaults(Some("opus")), &[]);
         let none = model_choices(&defaults(None), &[]);
 
-        assert_eq!(labels(&saved.rows), [CLAUDE_CODE_DEFAULT, "opus"]);
-        assert_eq!(saved.chosen, Some(1));
+        assert_eq!(labels(&saved.rows), [CLAUDE_CODE_DEFAULT, "Opus"]);
+        assert_eq!(saved.chosen, 1);
         assert_eq!(saved.waiting, Some(MODELS_UNKNOWN));
         assert_eq!(saved.warning, None);
         assert_eq!(labels(&none.rows), [CLAUDE_CODE_DEFAULT]);
-        assert_eq!(none.chosen, Some(0));
+        assert_eq!(none.chosen, 0);
         assert_eq!(none.rows[0].detail, "Whichever model Claude Code picks.");
+    }
+
+    #[test]
+    fn a_model_is_named_by_its_display_name_else_by_its_alias_capitalised() {
+        assert_eq!(model_name("opus", &offered()), "Opus 5.5");
+        assert_eq!(model_name("sonnet", &offered()), "Sonnet");
+        assert_eq!(model_name("sonnet[1m]", &[]), "Sonnet (1M context)");
+        assert_eq!(
+            model_name("claude-opus-4-1-20250805", &[]),
+            "claude-opus-4-1-20250805"
+        );
     }
 
     #[test]

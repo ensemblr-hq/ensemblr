@@ -1,6 +1,7 @@
 //! The About pane of Settings: the version and build, how Concierge was
 //! installed, who made it, its license and the open source software it is
-//! built on (ADR 0040).
+//! built on (ADR 0040). Where there is no tray icon to quit from, Quit is
+//! at its foot.
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -11,8 +12,11 @@ use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::parts::{code, fact, group, note, section};
 use crate::model::about::{BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION};
+use crate::model::shortcuts::Command;
+use crate::model::status::Tray;
 use crate::state::app::AppState;
 use crate::state::diagnostics::{COPIED_FOR, version_info};
+use crate::state::shortcuts;
 use crate::ui::parts::{brand_mark, muted};
 
 /// How large the mark is.
@@ -113,6 +117,8 @@ impl AboutPane {
 
 impl Render for AboutPane {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // Without a tray icon, nothing else in the Main window quits.
+        let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
         v_flex()
             .w_full()
             .gap_8()
@@ -131,7 +137,19 @@ impl Render for AboutPane {
                             .label("Copy version info")
                             .on_click(cx.listener(|this, _, _, cx| this.copy_version(cx))),
                     )
-                    .children(self.copied.then(|| note("Copied", cx))),
+                    .children(self.copied.then(|| note("Copied", cx)))
+                    .child(div().flex_1())
+                    .children(show_quit.then(|| {
+                        Button::new("settings-quit")
+                            .small()
+                            .outline()
+                            .label("Quit Concierge")
+                            .tooltip(format!(
+                                "Quit Concierge ({})",
+                                shortcuts::keys(Command::Quit, cx)
+                            ))
+                            .on_click(|_, _, cx| cx.quit())
+                    })),
             )
     }
 }

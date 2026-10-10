@@ -1,7 +1,8 @@
 //! [`SettingsView`]: Settings in the Main window's content panel. A header
-//! with the way back, the list of sections, and the chosen section's pane
-//! in a scrolling column. Each pane is built the first time its section is
-//! shown and lives as long as this visit to Settings.
+//! with the way back and where in Settings the user is, the list of
+//! sections, and the chosen section's pane in a scrolling column. Each pane
+//! is built the first time its section is shown and lives as long as this
+//! visit to Settings.
 
 use concierge_client::Support;
 use gpui::prelude::FluentBuilder as _;
@@ -12,19 +13,16 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::about::AboutPane;
 use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
 use super::hotkeys::HotkeysPane;
 use crate::model::selection::SettingsSection;
-use crate::model::shortcuts::Command;
-use crate::model::status::Tray;
 use crate::state::app::AppState;
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
-use crate::state::shortcuts;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -47,7 +45,13 @@ pub(crate) struct SettingsView {
 
 impl SettingsView {
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
+        let subscriptions = vec![cx.observe(&app, |this, app, cx| {
+            // The recorder is for the Hotkeys pane on screen only.
+            if app.read(cx).settings_section() != SettingsSection::Hotkeys {
+                this.stop_recording(cx);
+            }
+            cx.notify();
+        })];
         Self {
             app,
             focus: cx.focus_handle(),
@@ -76,8 +80,22 @@ impl SettingsView {
         self.defaults.as_ref().map(|(model, _)| model)
     }
 
+    /// The Hotkeys pane, once its section was shown.
+    #[cfg(test)]
+    pub(crate) fn hotkeys_pane(&self) -> Option<&Entity<HotkeysPane>> {
+        self.hotkeys.as_ref()
+    }
+
     fn close(&mut self, cx: &mut Context<'_, Self>) {
+        self.stop_recording(cx);
         self.app.update(cx, AppState::close_settings);
+    }
+
+    /// Stops the shortcut recorder, if it waits for a key.
+    fn stop_recording(&self, cx: &mut Context<'_, Self>) {
+        if let Some(hotkeys) = &self.hotkeys {
+            hotkeys.update(cx, HotkeysPane::stop_recording);
+        }
     }
 
     /// Esc goes back, unless something inside took it first: the shortcut
@@ -161,8 +179,9 @@ impl SettingsView {
         defaults.update(cx, |model, cx| model.set_no_sandbox(reason, cx));
     }
 
-    /// The bar over Settings: the way back and the title.
-    fn header(cx: &Context<'_, Self>) -> impl IntoElement {
+    /// The bar over Settings: the way back, and the section shown after
+    /// "Settings", muted, as a breadcrumb.
+    fn header(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
         no_text_selection(h_flex().id("settings-header"))
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -185,12 +204,21 @@ impl SettingsView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Settings"),
             )
+            .child(
+                Icon::new(IconName::ChevronRight)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .text_base()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(current.label()),
+            )
     }
 
-    /// The sections, the current one highlighted, and Quit at the foot while
-    /// the app has no tray icon to quit from.
-    fn list(&self, current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
-        let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
+    /// The sections, the current one highlighted.
+    fn list(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
         no_text_selection(v_flex().id("settings-sections"))
             .w(px(LIST_WIDTH))
             .flex_none()
@@ -221,23 +249,6 @@ impl SettingsView {
                             .update(cx, |app, cx| app.show_settings_section(section, cx));
                     }))
             }))
-            .child(div().flex_1())
-            .when(show_quit, |list| {
-                list.child(
-                    Button::new("settings-quit")
-                        .small()
-                        .ghost()
-                        .w_full()
-                        .px_2()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(div().flex_1().child("Quit Concierge"))
-                        .tooltip(format!(
-                            "Quit Concierge ({})",
-                            shortcuts::keys(Command::Quit, cx)
-                        ))
-                        .on_click(|_, _, cx| cx.quit()),
-                )
-            })
     }
 }
 
@@ -251,12 +262,12 @@ impl Render for SettingsView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
-            .child(Self::header(cx))
+            .child(Self::header(current, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.list(current, cx))
+                    .child(Self::list(current, cx))
                     .child(
                         div()
                             .id("settings-pane")
@@ -271,12 +282,6 @@ impl Render for SettingsView {
                                     .gap_6()
                                     .px_6()
                                     .py_5()
-                                    .child(
-                                        div()
-                                            .text_lg()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(current.label()),
-                                    )
                                     .child(pane),
                             ),
                     ),

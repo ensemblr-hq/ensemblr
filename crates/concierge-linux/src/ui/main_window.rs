@@ -566,6 +566,7 @@ impl Render for MainWindow {
         v_flex()
             .size_full()
             .text_color(cx.theme().foreground)
+            .on_key_down(cx.listener(Self::on_key_down))
             .child(self.title_bar(window, cx))
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
@@ -729,9 +730,7 @@ fn sidebar_footer(
                     "Settings ({})",
                     shortcuts::keys(Command::OpenSettings, cx)
                 ))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.app.update(cx, AppState::open_settings);
-                })),
+                .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
         )
         .when_some(problem, |footer, (color, text)| {
             footer

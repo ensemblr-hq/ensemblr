@@ -421,9 +421,13 @@ impl Render for QuickPanel {
             .items_start()
             .child(div().pt(px(MARK_TOP)).child(brand_mark(px(MARK_SIZE))))
             .child(
+                // Only the box's Enter sends, and only its paste attaches:
+                // one in a field of Claude's Questions is the card's.
                 div()
                     .flex_1()
                     .min_w_0()
+                    .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
+                    .capture_action(cx.listener(Self::on_enter))
                     .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
             )
             .when(has_chat, |row| {
@@ -442,8 +446,6 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
-            .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
-            .capture_action(cx.listener(Self::on_enter))
             .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
@@ -541,3 +543,6 @@ fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels 
     }
     px(height)
 }
+
+#[cfg(test)]
+mod tests;

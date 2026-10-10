@@ -99,7 +99,15 @@ fn two_commands_on_one_keystroke_each_name_the_other() {
 
 #[test]
 fn a_key_text_fields_need_clashes_with_typing() {
-    for text in ["ctrl-c", "ctrl-shift-z", "ctrl-enter", "alt-left", "home"] {
+    for text in [
+        "ctrl-c",
+        "ctrl-shift-z",
+        "ctrl-enter",
+        "alt-left",
+        "home",
+        "ctrl-f",
+        "ctrl-h",
+    ] {
         assert!(text_fields_use(&keys(text)), "{text}");
     }
     assert!(!text_fields_use(&keys("ctrl-j")));
@@ -132,7 +140,7 @@ fn the_send_key_starts_as_enter_and_each_has_its_hint() {
     assert_eq!(Shortcuts::default().send_key(), SendKey::Enter);
     assert_eq!(SendKey::Enter.hint(), "Enter to send");
     assert_eq!(SendKey::CtrlEnter.hint(), "Ctrl+Enter to send");
-    assert_eq!(SendKey::CtrlEnter.detail(), "Enter adds a new line");
+    assert_eq!(SendKey::CtrlEnter.detail(), "Enter adds a new line.");
 }
 
 #[test]

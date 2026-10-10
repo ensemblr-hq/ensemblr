@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 
 use concierge_claude::{PermissionMode, SpawnSettings};
 use concierge_core::{AccessLevel, Grant, Project, Task, WorkingDirectory};
+use concierge_protocol::ModelOption;
 use concierge_sandbox::Prepared;
 use concierge_store::Reader;
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::registry::Shared;
+use crate::remembered::model::fit_level;
 use crate::task::prompt::{self, RunOrigin, Surroundings};
 use crate::task::sandbox;
 
@@ -53,7 +55,8 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
     };
-    let mut settings = settings(task, project.as_ref(), &places, surroundings)?;
+    let settings = settings(task, project.as_ref(), &places, surroundings)?;
+    let mut settings = fitted(settings, task, &shared.offered.models());
     check_folders(&settings).await?;
     let level = task.access().level();
     if level == AccessLevel::FullAccess {
@@ -313,6 +316,16 @@ fn settings(
     })
 }
 
+/// `settings` with the Task's thinking level fitted to the model it runs
+/// on, as the models `shown` list their levels. The Task keeps the level the
+/// user chose; only the `--effort` this `claude` gets is narrowed, so a
+/// switch to a model with fewer levels, or a Claude Code update that drops
+/// one, never starts `claude` with a level it would refuse.
+fn fitted(mut settings: SpawnSettings, task: &Task, shown: &[ModelOption]) -> SpawnSettings {
+    settings.effort = fit_level(task.model(), task.thinking_level(), shown);
+    settings
+}
+
 /// Whether `task` is a plain new Chat: no Project, no Folders, no Grants,
 /// at Full access. Its `claude` starts the same way for every such Chat
 /// with the same Approval mode, model and thinking level but for the
@@ -360,7 +373,7 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{Places, Surroundings, is_plain_chat, plain_chat_settings, settings};
+    use super::{Places, Surroundings, fitted, is_plain_chat, plain_chat_settings, settings};
 
     fn places() -> Places<'static> {
         Places {
@@ -474,6 +487,49 @@ mod tests {
         assert_eq!(built.effort, Some(concierge_core::ThinkingLevel::Max));
         assert_eq!((default.model, default.effort), (None, None));
         assert!(is_plain_chat(&task));
+    }
+
+    #[test]
+    fn the_thinking_level_a_claude_gets_is_fitted_to_the_model_the_task_runs_on() {
+        use concierge_core::{Model, ThinkingLevel};
+        use concierge_protocol::ModelOption;
+
+        let listed = |value: &str, levels: &[ThinkingLevel]| ModelOption {
+            value: value.to_owned(),
+            display_name: String::new(),
+            description: String::new(),
+            thinking_levels: Some(levels.to_vec()),
+        };
+        let shown = [
+            listed("opus", &[ThinkingLevel::Low, ThinkingLevel::High]),
+            listed("haiku", &[]),
+        ];
+        let at = |model: &str| {
+            task_at(AccessLevel::FullAccess)
+                .with_model(Some(Model::new(model).unwrap()))
+                .with_thinking_level(Some(ThinkingLevel::Max))
+        };
+        let plain = |task: &Task| settings(task, None, &places(), Surroundings::default()).unwrap();
+        let opus = at("opus");
+        let haiku = at("haiku");
+        let older = at("claude-opus-4-6");
+
+        assert_eq!(
+            fitted(plain(&opus), &opus, &shown).effort,
+            Some(ThinkingLevel::High)
+        );
+        assert_eq!(fitted(plain(&haiku), &haiku, &shown).effort, None);
+        // A model the list doesn't show keeps the level as chosen.
+        assert_eq!(
+            fitted(plain(&older), &older, &shown).effort,
+            Some(ThinkingLevel::Max)
+        );
+        assert_eq!(
+            fitted(plain(&opus), &opus, &[]).effort,
+            Some(ThinkingLevel::Max)
+        );
+        // The Task itself still holds the user's choice.
+        assert_eq!(opus.thinking_level(), Some(ThinkingLevel::Max));
     }
 
     #[test]

@@ -55,7 +55,7 @@ The Claude model a Task runs on. A new Task starts on the model set in Settings,
 _Avoid_: Engine, LLM
 
 **Thinking level**:
-How long Claude thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`. A Task uses Claude Code's default until it has a level of its own, and a model that doesn't offer the level gets the closest one it does.
+How long Claude thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`. A new Task starts at the default thinking level from Settings, or at Claude Code's default when none is set. A model that doesn't offer the level gets the closest one it does.
 _Avoid_: Effort, Reasoning budget
 
 **Title**:

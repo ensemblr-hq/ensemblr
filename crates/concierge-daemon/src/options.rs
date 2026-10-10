@@ -8,6 +8,7 @@
 use concierge_claude::{ModelOption as SessionModel, SessionOptions};
 use concierge_core::Model;
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
+use std::sync::{Mutex, PoisonError};
 use tokio::sync::watch;
 
 /// The latest options any `claude` reported, for Tasks whose own hasn't
@@ -15,24 +16,35 @@ use tokio::sync::watch;
 #[derive(Debug)]
 pub(crate) struct Offered {
     latest: watch::Sender<ClaudeOptions>,
+    /// Every model value the latest `claude` listed, the older versions
+    /// [`from_session`] leaves out of `latest` included. A saved default
+    /// model is still on offer while it is here.
+    values: Mutex<Vec<String>>,
 }
 
 impl Default for Offered {
     fn default() -> Self {
         Self {
             latest: watch::Sender::new(ClaudeOptions::default()),
+            values: Mutex::default(),
         }
     }
 }
 
 impl Offered {
     /// Records what a `claude` reported. Watchers hear only of a change.
-    pub(crate) fn report(&self, options: &ClaudeOptions) {
+    pub(crate) fn report(&self, session: &SessionOptions) {
+        let options = from_session(session);
+        *self.values.lock().unwrap_or_else(PoisonError::into_inner) = session
+            .models
+            .iter()
+            .map(|model| model.value.clone())
+            .collect();
         self.latest.send_if_modified(|latest| {
-            if latest == options {
+            if *latest == options {
                 false
             } else {
-                latest.clone_from(options);
+                *latest = options;
                 true
             }
         });
@@ -41,6 +53,15 @@ impl Offered {
     /// The models offered now: empty until a `claude` has started.
     pub(crate) fn models(&self) -> Vec<ModelOption> {
         self.latest.borrow().models.clone()
+    }
+
+    /// Every model value the latest `claude` listed, not only the newest of
+    /// each family: empty until a `claude` has started.
+    pub(crate) fn values(&self) -> Vec<String> {
+        self.values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Hears of every later change.
@@ -152,11 +173,11 @@ fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::ModelOption as SessionModel;
-    use concierge_protocol::{ClaudeOptions, FailureKind, ModelOption};
+    use concierge_claude::{ModelOption as SessionModel, SessionOptions};
+    use concierge_protocol::FailureKind;
     use serde_json::Map;
 
-    use super::{Offered, chosen_model, newest_of_each_family};
+    use super::{Offered, chosen_model, from_session, newest_of_each_family};
 
     fn listed(value: &str, display_name: &str) -> SessionModel {
         SessionModel {
@@ -212,14 +233,12 @@ mod tests {
         assert_eq!(offered, ["claude-opus-4-10", "opus[1m]", "custom", "bare"]);
     }
 
-    fn with_model(value: &str) -> ClaudeOptions {
-        ClaudeOptions {
-            models: vec![ModelOption {
-                value: value.to_owned(),
-                display_name: String::new(),
-                description: String::new(),
-                thinking_levels: None,
-            }],
+    fn session_with(models: &[(&str, &str)]) -> SessionOptions {
+        SessionOptions {
+            models: models
+                .iter()
+                .map(|(value, name)| listed(value, name))
+                .collect(),
             commands: Vec::new(),
         }
     }
@@ -228,14 +247,31 @@ mod tests {
     fn watchers_hear_of_a_change_and_not_of_the_same_report_again() {
         let offered = Offered::default();
         let mut watcher = offered.watch();
+        let opus = session_with(&[("opus", "Opus 5.5")]);
 
-        offered.report(&with_model("opus"));
+        offered.report(&opus);
         assert!(watcher.has_changed().unwrap());
         watcher.mark_unchanged();
-        offered.report(&with_model("opus"));
+        offered.report(&opus);
 
         assert!(!watcher.has_changed().unwrap());
-        assert_eq!(*offered.watch().borrow(), with_model("opus"));
+        assert_eq!(*offered.watch().borrow(), from_session(&opus));
+    }
+
+    #[test]
+    fn every_reported_model_value_stays_known_though_older_versions_are_not_offered() {
+        let offered = Offered::default();
+        assert_eq!(offered.values(), Vec::<String>::new());
+
+        offered.report(&session_with(&[
+            ("default", "Default (recommended)"),
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-6", "Opus 4.6"),
+        ]));
+
+        let shown: Vec<String> = offered.models().into_iter().map(|m| m.value).collect();
+        assert_eq!(shown, ["default", "opus"]);
+        assert_eq!(offered.values(), ["default", "opus", "claude-opus-4-6"]);
     }
 
     #[test]

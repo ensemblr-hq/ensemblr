@@ -72,6 +72,10 @@ pub(crate) struct Shared {
     /// written while a Project's deletion is, so nothing lands in a Project
     /// after it's deleted.
     pub(crate) project_deletions: tokio::sync::RwLock<()>,
+    /// Held while the defaults for new Tasks change, from the reads a change
+    /// is based on to its write, so Settings and a remembered choice never
+    /// overwrite each other.
+    pub(crate) defaults: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -102,6 +106,7 @@ impl Shared {
             restart: Restart::new(),
             offered: Offered::default(),
             project_deletions: tokio::sync::RwLock::default(),
+            defaults: tokio::sync::Mutex::default(),
         }
     }
 
@@ -277,10 +282,10 @@ impl Registry {
     /// `folders` attached. An Access level or Approval mode left `None` is
     /// the default for new Tasks: what the user set in Settings, or last
     /// chose (ADR 0032, ADR 0040). The model and thinking level are always
-    /// the defaults, fitted to what the latest `claude` offers. Grants left `None` are the default Grants
-    /// its level permits; `Some`, even an empty list, are exactly those. A
-    /// default level this machine can't sandbox fails like an explicit one:
-    /// it is never widened.
+    /// the defaults, fitted to what the latest `claude` offers. Grants left
+    /// `None` are the default Grants its level permits; `Some`, even an
+    /// empty list, are exactly those. A default level this machine can't
+    /// sandbox fails like an explicit one: it is never widened.
     pub(crate) async fn create(
         &self,
         access: Option<AccessLevel>,
@@ -294,8 +299,7 @@ impl Registry {
         let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
         let (model, thinking_level) =
-            remembered::model::for_new_task(&self.shared.store, &self.shared.offered.models())
-                .await?;
+            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),

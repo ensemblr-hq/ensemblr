@@ -33,10 +33,15 @@ pub(crate) struct DefaultsModel {
     no_sandbox: Option<String>,
     /// The connection the defaults were read on.
     generation: u64,
-    /// Counts the saves, so only the latest one's answer is shown.
+    /// Counts the saves, so only the latest one's answer clears what was
+    /// asked or shows a refusal.
     saves: u64,
+    /// The latest save whose stored defaults were taken in, so an earlier
+    /// one answering late doesn't undo it.
+    applied: u64,
     loading: Option<Task<()>>,
-    saving: Option<Task<()>>,
+    /// Each save on its way, so an overtaken one still lands.
+    saving: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -60,8 +65,9 @@ impl DefaultsModel {
             no_sandbox: None,
             generation: 0,
             saves: 0,
+            applied: 0,
             loading: None,
-            saving: None,
+            saving: Vec::new(),
             _subscriptions: subscriptions,
         };
         this.load(cx);
@@ -153,7 +159,7 @@ impl DefaultsModel {
         let saved = app
             .io()
             .run(async move { client.set_new_task_defaults(defaults).await });
-        self.saving = Some(cx.spawn(async move |this, cx| {
+        self.saving.push(cx.spawn(async move |this, cx| {
             let Some(saved) = saved.await else {
                 return;
             };
@@ -162,24 +168,32 @@ impl DefaultsModel {
         cx.notify();
     }
 
-    /// Takes in the daemon's answer to save number `save`. An answer to a
-    /// save that a later one overtook is dropped.
+    /// Takes in the daemon's answer to save number `save`. What it stored
+    /// is taken in unless a later save's already was. Only the latest
+    /// save's answer ends the wait or shows a refusal: an earlier one's
+    /// refusal is about defaults the user has since changed.
     fn saved(
         &mut self,
         save: u64,
         saved: Result<DefaultsWithModels, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
-        if save != self.saves {
+        self.saving.retain(|task| !task.is_ready());
+        let latest = save == self.saves;
+        if let Ok(DefaultsWithModels { defaults, models }) = &saved
+            && save > self.applied
+        {
+            self.applied = save;
+            self.stored = Some(defaults.clone());
+            self.models.clone_from(models);
+        }
+        if !latest {
+            cx.notify();
             return;
         }
-        self.saving = None;
         self.asked = None;
         match saved {
-            Ok(DefaultsWithModels { defaults, models }) => {
-                self.stored = Some(defaults);
-                self.models = models;
-            }
+            Ok(_) => {}
             Err(error) => {
                 if let ClientError::Daemon(failure) = &error
                     && failure.kind == FailureKind::SandboxUnavailable
@@ -232,10 +246,10 @@ impl DefaultsModel {
         self.load_failed.as_deref()
     }
 
-    /// Whether a change is on its way to the daemon.
+    /// Whether the latest change is on its way to the daemon.
     #[cfg(test)]
     pub(crate) const fn is_saving(&self) -> bool {
-        self.saving.is_some()
+        self.asked.is_some()
     }
 
     pub(crate) const fn app(&self) -> &Entity<AppState> {

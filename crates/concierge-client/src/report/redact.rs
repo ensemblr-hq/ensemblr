@@ -13,6 +13,13 @@ const KEY_BODY: usize = 10;
 /// The length each part of a dotted token must reach, when it doesn't start
 /// the way a JWT header does, to be taken for a JWT.
 const JWT_PART: usize = 16;
+/// The length of the hash a Nix store path starts its name with.
+const STORE_HASH: usize = 32;
+/// The most characters a word of a long file or directory name has before a
+/// run in a path is taken for a secret instead.
+const NAME_WORD: usize = 12;
+/// The fewest words that make a long run in a path a name.
+const NAME_WORDS: usize = 3;
 
 /// `text` with every credential-looking piece replaced by `[redacted]`:
 /// `sk-…` keys, the token after `Bearer `, JWT-shaped `aaa.bbb.ccc`
@@ -124,8 +131,10 @@ fn mask_api_keys(text: &str) -> String {
     out
 }
 
-/// Replaces JWTs and long hex or base64 runs, except where they are a path
-/// segment: a Nix store path or a long directory name is not a secret.
+/// Replaces JWTs and long hex or base64 runs. A run that follows a `/` is
+/// masked too, so a token in a URL path doesn't pass, except where it is
+/// what a path holds: the hash that starts a Nix store path's name, or a
+/// long directory name made of words (see [`is_name`]).
 fn mask_long_tokens(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut previous: Option<char> = None;
@@ -136,11 +145,7 @@ fn mask_long_tokens(text: &str) -> String {
                 .find(|c: char| !(is_key_char(c) || c == '.'))
                 .unwrap_or(rest.len());
             let (token, after) = rest.split_at(end);
-            if previous == Some('/') {
-                out.push_str(token);
-            } else {
-                out.push_str(&mask_token(token));
-            }
+            out.push_str(&mask_token(token, previous == Some('/')));
             previous = token.chars().last();
             rest = after;
         } else {
@@ -153,15 +158,19 @@ fn mask_long_tokens(text: &str) -> String {
 }
 
 /// A run of key characters and dots, masked whole when it is a JWT and piece
-/// by piece when it holds a long key-like run.
-fn mask_token(token: &str) -> String {
+/// by piece when it holds a long key-like run. `in_path` says a `/` came
+/// right before it.
+fn mask_token(token: &str, in_path: bool) -> String {
+    if in_path && starts_with_store_hash(token) {
+        return token.to_owned();
+    }
     if is_jwt(token) {
         return MASK.to_owned();
     }
     token
         .split('.')
         .map(|piece| {
-            if looks_like_secret(piece) {
+            if looks_like_secret(piece) && !(in_path && is_name(piece)) {
                 MASK
             } else {
                 piece
@@ -169,6 +178,28 @@ fn mask_token(token: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(".")
+}
+
+/// Whether `token` starts with the hash of a Nix store path's name: 32
+/// characters of Nix's lowercase base32, then a `-`.
+fn starts_with_store_hash(token: &str) -> bool {
+    const BASE32: &str = "0123456789abcdfghijklmnpqrsvwxyz";
+    let bytes = token.as_bytes();
+    bytes.len() > STORE_HASH
+        && bytes.get(STORE_HASH) == Some(&b'-')
+        && bytes
+            .iter()
+            .take(STORE_HASH)
+            .all(|b| BASE32.as_bytes().contains(b))
+}
+
+/// Whether `piece` reads as a long file or directory name rather than a
+/// secret: several words joined by `-` or `_`, none of them long. A base64
+/// token of 32 characters or more can't be cut that short by the few
+/// separators it holds.
+fn is_name(piece: &str) -> bool {
+    let words: Vec<&str> = piece.split(['-', '_']).collect();
+    words.len() >= NAME_WORDS && words.iter().all(|word| word.len() <= NAME_WORD)
 }
 
 /// Three dotted base64url parts that start like a JWT header, or are each
@@ -318,6 +349,32 @@ mod tests {
             "/nix/store/cjf6zjg303f5wjwc9gy21a2wscs5mg2w-hm_rules/web/defaults.md",
             "/run/user/1000/concierge/daemon.sock",
             "/home/u/.local/share/concierge/a-very-long-directory-name-with-many-words-1",
+        ] {
+            assert_eq!(redact(text), text);
+        }
+    }
+
+    #[test]
+    fn a_token_in_a_url_path_is_masked() {
+        // A made-up token, the shape of a Slack webhook's last segment.
+        let token = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0";
+        assert_eq!(
+            redact(&format!("https://hooks.slack.com/services/T0/B0/{token}")),
+            "https://hooks.slack.com/services/T0/B0/[redacted]"
+        );
+        assert_eq!(redact(&format!("xyz/{token} done")), "xyz/[redacted] done");
+        assert_eq!(
+            redact("see /data/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/x"),
+            "see /data/[redacted]/x"
+        );
+    }
+
+    #[test]
+    fn a_nix_store_path_stays_whole() {
+        for text in [
+            "/nix/store/cjf6zjg303f5wjwc9gy21a2wscs5mg2w-hm_rules",
+            "/nix/store/cjf6zjg303f5wjwc9gy21a2wscs5mg2w-claude-code-2.1.292/bin/claude",
+            "PATH=/home/u/bin:/nix/store/cjf6zjg303f5wjwc9gy21a2wscs5mg2w-git-2.5.0/bin",
         ] {
             assert_eq!(redact(text), text);
         }
