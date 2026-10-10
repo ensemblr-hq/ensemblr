@@ -7,7 +7,8 @@
 //! stops cleanly on SIGTERM or SIGINT.
 //!
 //! A Task that holds Computer use gets `concierge-computer-use-mcp`, which
-//! it also expects next to its own binary.
+//! it also expects next to its own binary. A Task at Full access is told
+//! to drive Concierge with the terminal client `concierge` next to it.
 //!
 //! Tasks below Full access run in bubblewrap with `concierge-sandbox-init`,
 //! which it expects next to its own binary, and with the user's sandbox
@@ -55,6 +56,10 @@ use tracing_subscriber::{Layer, fmt};
 
 /// The program that runs first inside every sandbox.
 const SANDBOX_INIT: &str = "concierge-sandbox-init";
+
+/// The terminal client, which Tasks at Full access are told to drive
+/// Concierge with.
+const TERMINAL_CLIENT: &str = "concierge";
 
 /// Why the daemon couldn't run.
 #[derive(Debug, thiserror::Error)]
@@ -122,6 +127,10 @@ async fn run() -> Result<ExitCode, MainError> {
         });
     let config = match webhook_port() {
         Some(port) => config.with_webhook_port(port),
+        None => config,
+    };
+    let config = match find_terminal_client(cli.as_ref()) {
+        Some(command) => config.with_terminal_client(command),
         None => config,
     };
     let config = config.with_warm_spare(warm_spare());
@@ -231,6 +240,52 @@ fn find_computer_use_mcp() -> Option<PathBuf> {
     mcp
 }
 
+/// The command a Task at Full access runs the terminal client with
+/// (ADR 0036): `concierge` when the login shell's `PATH` finds the one next
+/// to the daemon's binary, its full path when it finds another or none, as
+/// in the AppImage, and `None` when there is none next to the daemon.
+fn find_terminal_client(cli: Option<&Cli>) -> Option<PathBuf> {
+    let own = env::current_exe()
+        .ok()
+        .and_then(|daemon| Some(daemon.parent()?.join(TERMINAL_CLIENT)))
+        .filter(|client| client.is_file());
+    let Some(own) = own else {
+        tracing::warn!(
+            "{TERMINAL_CLIENT} isn't next to the daemon's binary; Tasks aren't told about it"
+        );
+        return None;
+    };
+    // `claude` runs with the login shell's `PATH`, or the daemon's own
+    // when the shell gave none (ADR 0013).
+    let path = cli
+        .and_then(Cli::path)
+        .cloned()
+        .or_else(|| env::var_os("PATH"));
+    Some(client_command(own, path.as_deref()))
+}
+
+/// How to run `own`, the terminal client: by its name when the first one
+/// `path` finds is that same file, by its full path otherwise.
+fn client_command(own: PathBuf, path: Option<&OsStr>) -> PathBuf {
+    let found = path
+        .into_iter()
+        .flat_map(env::split_paths)
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join(TERMINAL_CLIENT))
+        .find(|candidate| candidate.is_file());
+    let same = found.is_some_and(|found| {
+        match (std::fs::canonicalize(found), std::fs::canonicalize(&own)) {
+            (Ok(found), Ok(own)) => found == own,
+            _ => false,
+        }
+    });
+    if same {
+        PathBuf::from(TERMINAL_CLIENT)
+    } else {
+        own
+    }
+}
+
 /// The port from `CONCIERGE_WEBHOOK_PORT`, or `None` to use the default. A
 /// value that isn't a port is logged and ignored.
 fn webhook_port() -> Option<u16> {
@@ -329,9 +384,40 @@ fn describe(error: &dyn std::error::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::ffi::OsString;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::{Path, PathBuf};
 
-    use super::{data_directory, parse_port, parse_switch};
+    use super::{client_command, data_directory, parse_port, parse_switch};
+
+    #[test]
+    fn the_terminal_client_goes_by_its_name_only_when_the_path_finds_the_same_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let bin = directory.path().join(name);
+            fs::create_dir(&bin).unwrap();
+            bin
+        };
+        let package = make("package");
+        let own = package.join("concierge");
+        fs::write(&own, "").unwrap();
+        let profile = make("profile");
+        symlink(&own, profile.join("concierge")).unwrap();
+        let other = make("other");
+        fs::write(other.join("concierge"), "").unwrap();
+        let empty = make("empty");
+        let path = |directories: &[&Path]| std::env::join_paths(directories).unwrap();
+        let command = |path: Option<OsString>| client_command(own.clone(), path.as_deref());
+
+        assert_eq!(
+            command(Some(path(&[&empty, &profile]))),
+            PathBuf::from("concierge")
+        );
+        assert_eq!(command(Some(path(&[&other, &profile]))), own);
+        assert_eq!(command(Some(path(&[&empty]))), own);
+        assert_eq!(command(None), own);
+    }
 
     #[test]
     fn history_lives_under_the_users_data_directory() {

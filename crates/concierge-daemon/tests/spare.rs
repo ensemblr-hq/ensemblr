@@ -139,22 +139,32 @@ async fn a_fresh_reservation_follows_each_adoption_and_the_next_chat_takes_it() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chat_in_the_remembered_auto_mode_takes_the_spare_started_for_ask() {
+async fn the_spare_follows_the_remembered_approval_mode_and_a_chat_in_it_takes_it() {
     let harness = harness(spare());
     ready(&harness, 1).await;
     let client = harness.client().await;
     let first = client.create_task(ApprovalMode::Ask).await.unwrap();
+    ready(&harness, 2).await;
+
     client
         .set_approval_mode(first.id, ApprovalMode::Auto)
         .await
         .unwrap();
 
-    ready(&harness, 2).await;
+    // The spare started for Ask makes way for one started for Auto, which
+    // its prompt names (ADR 0036).
+    ready(&harness, 3).await;
     let reserved: Vec<String> = harness
         .scratches()
         .into_iter()
         .filter(|name| *name != first.id.to_string())
         .collect();
+    eventually(|| {
+        harness
+            .try_system_prompt()
+            .is_some_and(|prompt| prompt.contains("- Approval mode: Auto."))
+    })
+    .await;
     let chat = client
         .create_task_with_defaults(None, Vec::new())
         .await
@@ -162,6 +172,22 @@ async fn a_chat_in_the_remembered_auto_mode_takes_the_spare_started_for_ask() {
 
     assert_eq!(chat.approval_mode, ApprovalMode::Auto);
     assert_eq!(reserved, vec![chat.id.to_string()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_that_asks_for_another_mode_leaves_the_spare_for_the_next_chat() {
+    let harness = harness(spare());
+    ready(&harness, 1).await;
+    let spare_pid = harness.started()[0];
+    let reserved = harness.scratches();
+    let client = harness.client().await;
+
+    let auto = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let ask = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    assert_ne!(reserved, vec![auto.id.to_string()]);
+    assert_eq!(reserved, vec![ask.id.to_string()]);
+    assert!(alive(spare_pid));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -249,7 +275,8 @@ async fn a_spare_that_grew_old_is_replaced() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spare_the_machine_slept_through_is_replaced() {
     let harness = harness(spare());
-    eventually(|| harness.started().len() == 1).await;
+    // Ready, so the suspend comes after its start, not during it.
+    ready(&harness, 1).await;
     let pid = harness.started()[0];
 
     // Ten minutes pass on the wall clock and none on the monotonic one, as

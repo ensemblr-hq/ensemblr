@@ -296,6 +296,52 @@ fn an_outcome_survives_reopening_and_rebuilding_the_projections() {
 }
 
 #[test]
+fn a_task_started_by_an_automation_knows_its_run_and_another_task_has_none() {
+    let (_directory, mut store, _) = store();
+    let automation = automation(1, store.machine(), Trigger::LoginOrWake);
+    let run = run(1, &automation);
+    store
+        .append_all([
+            Event::Automation(AutomationEvent::Saved(automation.clone())),
+            started(run),
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Task(TaskEvent::Created(task(2))),
+        ])
+        .unwrap();
+
+    let reader = store.reader().unwrap();
+
+    assert_eq!(reader.run_of_task(task_id(1)).unwrap(), Some(run));
+    assert_eq!(reader.run_of_task(task_id(2)).unwrap(), None);
+    assert_eq!(
+        reader.automation(automation.id()).unwrap(),
+        Some(automation)
+    );
+}
+
+#[test]
+fn a_run_is_found_by_its_task_after_the_projections_rebuild_and_its_automation_goes() {
+    let (_directory, mut store, _) = store();
+    let automation = automation(1, store.machine(), webhook());
+    let run = run(1, &automation);
+    store
+        .append_all([
+            Event::Automation(AutomationEvent::Saved(automation.clone())),
+            started(run),
+            Event::Automation(AutomationEvent::Deleted {
+                automation: automation.id(),
+            }),
+        ])
+        .unwrap();
+    store.rebuild_projections().unwrap();
+
+    let reader = store.reader().unwrap();
+
+    assert_eq!(reader.run_of_task(task_id(1)).unwrap(), Some(run));
+    assert_eq!(reader.automation(automation.id()).unwrap(), None);
+}
+
+#[test]
 fn runs_and_their_outcomes_outlive_a_deleted_automation() {
     let (_directory, mut store, _) = store();
     let automation = automation(1, store.machine(), webhook());
