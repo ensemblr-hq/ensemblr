@@ -134,7 +134,9 @@ fn mask_api_keys(text: &str) -> String {
 /// Replaces JWTs and long hex or base64 runs. A run that follows a `/` is
 /// masked too, so a token in a URL path doesn't pass, except where it is
 /// what a path holds: the hash that starts a Nix store path's name, or a
-/// long directory name made of words (see [`is_name`]).
+/// long directory name made of words (see [`is_name`]). A directory name of
+/// 32 or more characters without separators is masked too, an accepted
+/// trade-off.
 fn mask_long_tokens(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut previous: Option<char> = None;
@@ -194,12 +196,21 @@ fn starts_with_store_hash(token: &str) -> bool {
 }
 
 /// Whether `piece` reads as a long file or directory name rather than a
-/// secret: several words joined by `-` or `_`, none of them long. A base64
-/// token of 32 characters or more can't be cut that short by the few
-/// separators it holds.
+/// secret: several words joined by `-` or `_`, none of them long, each made
+/// of letters only, except that the last may also hold digits (`-2`, `-v3`).
+/// A random base64url token seldom has two separators, short pieces and no
+/// digit in all but its last piece, so a token passes only by a rare chance.
 fn is_name(piece: &str) -> bool {
     let words: Vec<&str> = piece.split(['-', '_']).collect();
-    words.len() >= NAME_WORDS && words.iter().all(|word| word.len() <= NAME_WORD)
+    let Some((last, rest)) = words.split_last() else {
+        return false;
+    };
+    words.len() >= NAME_WORDS
+        && words.iter().all(|word| word.len() <= NAME_WORD)
+        && rest
+            .iter()
+            .all(|word| word.chars().all(|c| c.is_ascii_alphabetic()))
+        && last.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Three dotted base64url parts that start like a JWT header, or are each
@@ -366,6 +377,30 @@ mod tests {
         assert_eq!(
             redact("see /data/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/x"),
             "see /data/[redacted]/x"
+        );
+    }
+
+    #[test]
+    fn a_token_with_short_pieces_in_a_url_path_is_masked() {
+        // Two separators and no piece over 12 characters, but digits in the
+        // pieces: not a name.
+        let token = "aB3dE5gH9jK-mN2pQ4rS6tU-vW8xY0zA1bC";
+        assert_eq!(
+            redact(&format!("https://example.com/hook/{token}")),
+            "https://example.com/hook/[redacted]"
+        );
+        assert_eq!(redact(&format!("/x/{token}/y")), "/x/[redacted]/y");
+    }
+
+    #[test]
+    fn a_long_name_of_words_stays_and_one_without_separators_is_masked() {
+        let words = "/home/u/projects/quarterly-sales-report-final-draft-v2";
+        assert_eq!(redact(words), words);
+        // 33 characters, no separators: taken for a token, an accepted
+        // trade-off.
+        assert_eq!(
+            redact("/home/u/Abcdefghijklmnopqrstuvwxyz0123456"),
+            "/home/u/[redacted]"
         );
     }
 

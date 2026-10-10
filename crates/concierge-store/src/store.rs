@@ -15,7 +15,7 @@ use crate::reader::Reader;
 use crate::schema;
 
 /// The meta keys the store itself uses.
-const RESERVED_META: [&str; 2] = ["machine", "projections"];
+pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
 
 /// The daemon's history database.
 ///

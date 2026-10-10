@@ -123,6 +123,14 @@ impl StoreHandle {
         Ok(value.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
+    /// The value last set for the meta key `key`, read at once on the
+    /// calling thread. For the daemon's start, before anything is running
+    /// to wait on; [`StoreHandle::meta`] is the one to use otherwise.
+    pub(crate) fn meta_now(&self, key: &str) -> Result<Option<String>, StoreFailure> {
+        let reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(reader.meta(key)?)
+    }
+
     /// Runs `read` on the reader, off the async threads.
     pub(crate) async fn read<T, F>(&self, read: F) -> Result<T, StoreFailure>
     where

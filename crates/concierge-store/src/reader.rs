@@ -6,10 +6,11 @@ use std::time::Duration;
 use concierge_core::{
     Automation, AutomationId, MachineId, Output, Project, ProjectId, Run, TaskId,
 };
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
 
 use crate::error::StoreError;
 use crate::query::{self, Cursor, HistoryPage, RunSummary, SearchHit, TaskSummary};
+use crate::store::RESERVED_META;
 
 /// A read-only view of the history database.
 ///
@@ -31,6 +32,26 @@ impl Reader {
         )?;
         connection.busy_timeout(Duration::from_secs(5))?;
         Ok(Self { connection })
+    }
+
+    /// The value [`Store::append_with_meta`](crate::Store::append_with_meta)
+    /// last set for `key`, or `None` if none did.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
+        if RESERVED_META.contains(&key) {
+            return Ok(None);
+        }
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Every Project but the deleted ones, in the user's order: those the

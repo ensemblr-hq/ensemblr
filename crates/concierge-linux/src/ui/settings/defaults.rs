@@ -6,8 +6,8 @@
 
 use concierge_client::NewTaskDefaults;
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, WeakEntity, Window, div,
+    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
@@ -15,7 +15,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, v_flex,
 };
 
-use super::choices::{Choice, Pick, Radios, picker, radios};
+use super::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 use super::parts::{alert, dimmable_row, group, note, note_with_code, row, section};
 use crate::model::defaults::models::{
     CLAUDE_CODE_DEFAULT, THINKING_NOTE, THINKING_ROWS, chosen_level, model_choices,
@@ -33,9 +33,9 @@ use crate::ui::parts::muted;
 pub(crate) struct DefaultsPane {
     model: Entity<DefaultsModel>,
     /// The Access level radios' one Tab stop.
-    access_focus: FocusHandle,
+    access_focus: RadioFocus,
     /// The Approval mode radios' one Tab stop.
-    approval_focus: FocusHandle,
+    approval_focus: RadioFocus,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -44,8 +44,8 @@ impl DefaultsPane {
         let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
         Self {
             model,
-            access_focus: cx.focus_handle(),
-            approval_focus: cx.focus_handle(),
+            access_focus: RadioFocus::new(cx),
+            approval_focus: RadioFocus::new(cx),
             _subscriptions: subscriptions,
         }
     }

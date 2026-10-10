@@ -19,7 +19,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use super::choices::{Choice, Radios, radios};
+use super::choices::{Choice, RadioFocus, Radios, radios};
 use super::parts::{caps_of_trigger, group, key_caps, note, row, section};
 use crate::hotkey::{OFF_SWITCH, SHORTCUTS, Shortcut};
 use crate::model::shortcuts::{Command, Keys, Modifiers, SendKey, Shortcuts};
@@ -49,7 +49,7 @@ pub(crate) struct HotkeysPane {
     /// The pane's keyboard, which the recorder holds while it waits.
     focus: FocusHandle,
     /// The send key radios' one Tab stop.
-    send_key_focus: FocusHandle,
+    send_key_focus: RadioFocus,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -83,7 +83,7 @@ impl HotkeysPane {
             shortcuts,
             recording: None,
             focus,
-            send_key_focus: cx.focus_handle(),
+            send_key_focus: RadioFocus::new(cx),
             _subscriptions: subscriptions,
         }
     }
@@ -97,7 +97,7 @@ impl HotkeysPane {
     /// The send key radios' Tab stop.
     #[cfg(test)]
     pub(crate) fn send_key_focus(&self) -> &FocusHandle {
-        &self.send_key_focus
+        self.send_key_focus.handle()
     }
 
     /// Gives up waiting for a keystroke, keeping the old shortcut.

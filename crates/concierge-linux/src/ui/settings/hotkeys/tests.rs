@@ -122,7 +122,7 @@ fn the_recorder_gives_up_when_the_pane_loses_the_keyboard(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn down_on_the_send_key_radios_picks_the_next_key(cx: &mut TestAppContext) {
+fn down_on_the_send_key_radios_moves_the_focus_and_space_picks(cx: &mut TestAppContext) {
     let (pane, model, _quits, cx, _runtime) = pane(cx);
     let send_key =
         |cx: &mut VisualTestContext| model.read_with(cx, |model, _| model.shortcuts().send_key());
@@ -135,10 +135,20 @@ fn down_on_the_send_key_radios_picks_the_next_key(cx: &mut TestAppContext) {
     });
     draw(cx);
     cx.simulate_keystrokes("down");
+    assert_eq!(
+        send_key(cx),
+        SendKey::Enter,
+        "an arrow only moves the focus"
+    );
+    draw(cx);
+    cx.simulate_keystrokes("space");
     assert_eq!(send_key(cx), SendKey::CtrlEnter);
     draw(cx);
 
     // From the last, Down comes round to the first.
     cx.simulate_keystrokes("down");
+    assert_eq!(send_key(cx), SendKey::CtrlEnter);
+    draw(cx);
+    cx.simulate_keystrokes("enter");
     assert_eq!(send_key(cx), SendKey::Enter);
 }

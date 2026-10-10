@@ -21,6 +21,7 @@ httparse.workspace = true
 ignore.workspace = true
 notify.workspace = true
 rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true
 thiserror.workspace = true

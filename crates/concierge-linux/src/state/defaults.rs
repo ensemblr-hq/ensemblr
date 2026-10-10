@@ -1,7 +1,9 @@
 //! [`DefaultsModel`]: the defaults new Tasks start with, as the daemon
 //! stores them, for Settings' "Defaults for new Tasks" (ADR 0040). Each
 //! change is saved at once; until the daemon answers, the pane shows what
-//! the user asked for.
+//! the user asked for. The daemon answers requests concurrently, so at most
+//! one save is on its way: changes made meanwhile collapse into one that is
+//! sent when it answers, and the saves can't land in the wrong order.
 
 use concierge_client::{
     ClientError, DefaultsWithModels, FailureKind, ModelOption, NewTaskDefaults,
@@ -33,14 +35,13 @@ pub(crate) struct DefaultsModel {
     no_sandbox: Option<String>,
     /// The connection the defaults were read on.
     generation: u64,
-    /// Counts the saves, so only the latest one's answer clears what was
-    /// asked or shows a refusal.
-    saves: u64,
-    /// The latest save whose stored defaults were taken in, so an earlier
-    /// one answering late doesn't undo it.
-    applied: u64,
+    /// Whether a save is on its way to the daemon.
+    in_flight: bool,
+    /// The save for the changes made while one was on its way, built from
+    /// the latest of them.
+    next: Option<NewTaskDefaults>,
     loading: Option<Task<()>>,
-    /// Each save on its way, so an overtaken one still lands.
+    /// The tasks of the saves, until they are done.
     saving: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -64,8 +65,8 @@ impl DefaultsModel {
             note: None,
             no_sandbox: None,
             generation: 0,
-            saves: 0,
-            applied: 0,
+            in_flight: false,
+            next: None,
             loading: None,
             saving: Vec::new(),
             _subscriptions: subscriptions,
@@ -142,68 +143,70 @@ impl DefaultsModel {
             return;
         }
         self.note = switched_off_note(&switched_off(&from, &to), to.access);
-        self.save(to, cx);
+        if self.in_flight {
+            self.asked = Some(to.clone());
+            self.next = Some(to);
+            cx.notify();
+        } else {
+            self.send(to, cx);
+        }
     }
 
-    fn save(&mut self, defaults: NewTaskDefaults, cx: &mut Context<'_, Self>) {
+    /// Sends `defaults` to the daemon. Only called with no save on its way.
+    fn send(&mut self, defaults: NewTaskDefaults, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
+            self.asked = None;
             self.refusal = Some(NOT_CONNECTED.to_owned());
             cx.notify();
             return;
         };
-        self.saves += 1;
-        let save = self.saves;
+        self.in_flight = true;
         self.refusal = None;
         self.asked = Some(defaults.clone());
         let saved = app
             .io()
             .run(async move { client.set_new_task_defaults(defaults).await });
+        self.saving.retain(|task| !task.is_ready());
         self.saving.push(cx.spawn(async move |this, cx| {
             let Some(saved) = saved.await else {
                 return;
             };
-            let _gone = this.update(cx, |this, cx| this.saved(save, saved, cx));
+            let _gone = this.update(cx, |this, cx| this.saved(saved, cx));
         }));
         cx.notify();
     }
 
-    /// Takes in the daemon's answer to save number `save`. What it stored
-    /// is taken in unless a later save's already was. Only the latest
-    /// save's answer ends the wait or shows a refusal: an earlier one's
-    /// refusal is about defaults the user has since changed.
+    /// Takes in the daemon's answer to the save on its way. What it stored
+    /// is taken in. If the user changed the defaults meanwhile, those go
+    /// next, and a refusal of this one is dropped, being about defaults the
+    /// user has since changed; otherwise the wait ends and a refusal shows.
     fn saved(
         &mut self,
-        save: u64,
         saved: Result<DefaultsWithModels, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.saving.retain(|task| !task.is_ready());
-        let latest = save == self.saves;
-        if let Ok(DefaultsWithModels { defaults, models }) = &saved
-            && save > self.applied
-        {
-            self.applied = save;
+        self.in_flight = false;
+        if let Ok(DefaultsWithModels { defaults, models }) = &saved {
             self.stored = Some(defaults.clone());
             self.models.clone_from(models);
         }
-        if !latest {
-            cx.notify();
+        if let Err(error) = &saved {
+            if let ClientError::Daemon(failure) = error
+                && failure.kind == FailureKind::SandboxUnavailable
+            {
+                self.no_sandbox = Some(failure.message.clone());
+            }
+            tracing::warn!(%error, "couldn't save the defaults for new Tasks");
+        }
+        if let Some(next) = self.next.take() {
+            self.send(next, cx);
             return;
         }
         self.asked = None;
-        match saved {
-            Ok(_) => {}
-            Err(error) => {
-                if let ClientError::Daemon(failure) = &error
-                    && failure.kind == FailureKind::SandboxUnavailable
-                {
-                    self.no_sandbox = Some(failure.message.clone());
-                }
-                tracing::warn!(%error, "couldn't save the defaults for new Tasks");
-                self.note = None;
-                self.refusal = Some(format!("Couldn't change the defaults: {error}"));
-            }
+        if let Err(error) = saved {
+            self.note = None;
+            self.refusal = Some(format!("Couldn't change the defaults: {error}"));
         }
         cx.notify();
     }

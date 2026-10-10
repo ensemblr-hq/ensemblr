@@ -1,7 +1,8 @@
-use std::io;
-use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+use std::time::Duration;
 
-use concierge_client::{ClientError, DefaultsWithModels};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
@@ -199,72 +200,122 @@ fn a_refusal_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
     });
 }
 
-/// The daemon's answer to a save that stored `defaults`.
-fn stored_answer(defaults: &concierge_client::NewTaskDefaults) -> DefaultsWithModels {
-    DefaultsWithModels {
-        defaults: defaults.clone(),
-        models: Vec::new(),
-    }
-}
-
-fn unreachable() -> ClientError {
-    ClientError::Unreachable {
-        socket: PathBuf::from("/run/user/1000/concierge.sock"),
-        source: io::Error::other("gone"),
-    }
+/// A daemon that holds its first `set_new_task_defaults` until `gate` opens
+/// and counts the ones it has been sent in `received`.
+fn held_daemon(gate: &Arc<AtomicBool>, received: &Arc<AtomicUsize>) -> FakeDaemon {
+    let (gate, received) = (Arc::clone(gate), Arc::clone(received));
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("new_task_defaults") => answer(&stored()),
+        Some("set_new_task_defaults") => {
+            if received.fetch_add(1, Ordering::SeqCst) == 0 {
+                while !gate.load(Ordering::SeqCst) {
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+            answer(&request["defaults"])
+        }
+        _ => refused("unsupported", "not in this test"),
+    })
 }
 
 #[gpui::test]
-fn an_overtaken_save_that_succeeds_is_still_stored(cx: &mut TestAppContext) {
-    let fake = daemon(None);
+fn changes_made_while_a_save_is_on_its_way_collapse_into_one_sent_last(cx: &mut TestAppContext) {
+    let (gate, received) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let fake = held_daemon(&gate, &received);
     let (_app, model, _runtime) = loaded(&fake, cx);
 
     model.update(cx, |model, cx| {
-        let before = model.shown().cloned().unwrap();
-        let first = concierge_client::NewTaskDefaults {
-            follow_last_choice: false,
-            ..before.clone()
-        };
-        let second = concierge_client::NewTaskDefaults {
-            approval_mode: ApprovalMode::Auto,
-            ..first.clone()
-        };
-        // Two saves on their way; the first answers first.
-        model.saves = 2;
-        model.asked = Some(second.clone());
+        model.change(DefaultsChange::Follow(false), cx);
+        model.change(DefaultsChange::Thinking(Some(ThinkingLevel::Low)), cx);
+        model.change(DefaultsChange::Thinking(Some(ThinkingLevel::High)), cx);
+        model.change(DefaultsChange::Thinking(Some(ThinkingLevel::Max)), cx);
+        let shown = model.shown().unwrap();
+        assert_eq!(shown.thinking_level, Some(ThinkingLevel::Max));
+        assert!(!shown.follow_last_choice);
+    });
+    wait_until(cx, |_| received.load(Ordering::SeqCst) == 1);
+    // The first save is held; nothing else may be sent behind it.
+    thread::sleep(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(received.load(Ordering::SeqCst), 1, "one save in flight");
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.shown().unwrap().thinking_level,
+            Some(ThinkingLevel::Max)
+        );
+    });
 
-        model.saved(1, Ok(stored_answer(&first)), cx);
-        assert_eq!(model.stored.as_ref(), Some(&first));
-        assert_eq!(model.shown(), Some(&second), "still waiting for the latest");
+    gate.store(true, Ordering::SeqCst);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
 
-        model.saved(2, Err(unreachable()), cx);
-        assert_eq!(model.shown(), Some(&first));
-        assert!(model.refusal().is_some());
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(sent.len(), 2, "the three later changes are one save");
+    assert_eq!(sent[0]["defaults"]["follow_last_choice"], json!(false));
+    assert_eq!(sent[0]["defaults"]["thinking_level"], Value::Null);
+    assert_eq!(sent[1]["defaults"]["thinking_level"], json!("max"));
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.shown().unwrap().thinking_level,
+            Some(ThinkingLevel::Max)
+        );
+        assert_eq!(model.refusal(), None);
     });
 }
 
 #[gpui::test]
-fn an_earlier_answer_arriving_late_doesnt_undo_a_later_one(cx: &mut TestAppContext) {
-    let fake = daemon(None);
+fn the_save_after_a_refusal_still_goes_out_and_only_the_last_answer_shows(cx: &mut TestAppContext) {
+    let received = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&received);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("new_task_defaults") => answer(&stored()),
+        Some("set_new_task_defaults") => {
+            if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                refused("invalid_request", "first one refused")
+            } else {
+                answer(&request["defaults"])
+            }
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
     let (_app, model, _runtime) = loaded(&fake, cx);
 
     model.update(cx, |model, cx| {
-        let before = model.shown().cloned().unwrap();
-        let first = concierge_client::NewTaskDefaults {
-            follow_last_choice: false,
-            ..before.clone()
-        };
-        let second = concierge_client::NewTaskDefaults {
-            thinking_level: Some(ThinkingLevel::High),
-            ..first.clone()
-        };
-        model.saves = 2;
-        model.asked = Some(second.clone());
+        model.change(DefaultsChange::Follow(false), cx);
+        model.change(DefaultsChange::Thinking(Some(ThinkingLevel::High)), cx);
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
 
-        model.saved(2, Ok(stored_answer(&second)), cx);
-        model.saved(1, Ok(stored_answer(&first)), cx);
+    assert_eq!(received.load(Ordering::SeqCst), 2);
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.refusal(),
+            None,
+            "the refusal was about older defaults"
+        );
+        assert_eq!(
+            model.shown().unwrap().thinking_level,
+            Some(ThinkingLevel::High)
+        );
+    });
+}
 
-        assert_eq!(model.shown(), Some(&second));
-        assert_eq!(model.refusal(), None);
+#[gpui::test]
+fn a_refusal_of_the_last_save_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
+    let fake = daemon(Some(("invalid_request", "nope")));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Follow(false), cx);
+        model.change(DefaultsChange::Thinking(Some(ThinkingLevel::High)), cx);
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+
+    assert_eq!(fake.requests("set_new_task_defaults").len(), 2);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.refusal(), Some("Couldn't change the defaults: nope"));
+        assert!(model.shown().unwrap().follow_last_choice);
     });
 }

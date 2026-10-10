@@ -3,9 +3,12 @@
 //!
 //! gpui-component's `RadioGroup` makes every radio a Tab stop and has no
 //! arrow keys, so the radios here are a list of their own: the list is the
-//! one Tab stop, its chosen radio draws the focus ring, and Up, Down, Left
-//! and Right move the choice, as in a native radio group.
+//! one Tab stop and its focused radio draws the focus ring. Up, Down, Left
+//! and Right move the focus, skipping disabled radios and wrapping; Space
+//! or Enter chooses the focused radio, so passing over a radio that asks
+//! to be confirmed doesn't ask. A click chooses at once.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -32,18 +35,41 @@ pub(super) struct Choice {
 /// What a choice does when picked: it gets the choice's index.
 type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A list of radios: its id, its one Tab stop, the choice checked, and
-/// whether every choice is disabled.
+/// The keyboard focus of a list of radios: its one Tab stop, and the radio
+/// the focus ring is on while the list has the keyboard.
+pub(super) struct RadioFocus {
+    handle: FocusHandle,
+    ring: Rc<Cell<Option<usize>>>,
+}
+
+impl RadioFocus {
+    pub(super) fn new(cx: &App) -> Self {
+        Self {
+            handle: cx.focus_handle(),
+            ring: Rc::default(),
+        }
+    }
+
+    /// The Tab stop, for a test to focus.
+    #[cfg(test)]
+    pub(super) const fn handle(&self) -> &FocusHandle {
+        &self.handle
+    }
+}
+
+/// A list of radios: its id, its focus, the choice checked, and whether
+/// every choice is disabled.
 #[derive(Clone, Copy)]
 pub(super) struct Radios<'a> {
     pub(super) id: &'static str,
-    pub(super) focus: &'a FocusHandle,
+    pub(super) focus: &'a RadioFocus,
     pub(super) chosen: Option<usize>,
     pub(super) locked: bool,
 }
 
 /// `choices` as radios in a group's box, a hairline between each two.
-/// `choose` runs with the index the user picks, by pointer or key.
+/// `choose` runs with the index the user picks: a click, or Space or Enter
+/// on the focused radio.
 pub(super) fn radios(
     list: Radios<'_>,
     choices: Vec<Choice>,
@@ -62,9 +88,12 @@ pub(super) fn radios(
         .iter()
         .map(|choice| choice.enabled && !locked)
         .collect();
-    // The ring goes where the arrows start from.
-    let ringed = chosen.or_else(|| enabled.iter().position(|enabled| *enabled));
-    let focused = focus.is_focused(window);
+    let focused = focus.handle.is_focused(window);
+    if !focused {
+        // The next time the list gets the keyboard, it starts from the choice.
+        focus.ring.set(None);
+    }
+    let ringed = ring(&enabled, focus.ring.get(), chosen);
     let rows = choices
         .into_iter()
         .enumerate()
@@ -84,33 +113,64 @@ pub(super) fn radios(
         })
         .collect();
     let keys = enabled.clone();
+    let moved = Rc::clone(&focus.ring);
     div()
         .id(id)
-        .track_focus(&focus.clone().tab_stop(!locked))
+        .track_focus(&focus.handle.clone().tab_stop(!locked))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            let Some(forward) = arrow(&event.keystroke) else {
+            let Some(key) = radio_key(&event.keystroke) else {
                 return;
             };
             cx.stop_propagation();
-            if let Some(next) = next_choice(&keys, chosen, forward) {
-                choose(next, window, cx);
+            let from = ring(&keys, moved.get(), chosen);
+            match key {
+                RadioKey::Move(forward) => {
+                    if let Some(next) = next_choice(&keys, from, forward) {
+                        moved.set(Some(next));
+                        window.refresh();
+                    }
+                }
+                RadioKey::Pick => {
+                    if let Some(index) = from {
+                        choose(index, window, cx);
+                    }
+                }
             }
         })
         .child(group(rows, cx))
         .into_any_element()
 }
 
-/// Whether `keystroke` is an arrow that moves a radio choice forward
-/// (Down, Right) or back (Up, Left).
-fn arrow(keystroke: &Keystroke) -> Option<bool> {
+/// What a key does to a list of radios.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RadioKey {
+    /// Moves the focus forward (Down, Right) or back (Up, Left).
+    Move(bool),
+    /// Chooses the focused radio (Space, Enter).
+    Pick,
+}
+
+fn radio_key(keystroke: &Keystroke) -> Option<RadioKey> {
     if keystroke.modifiers.number_of_modifiers() > 0 {
         return None;
     }
     match keystroke.key.as_str() {
-        "down" | "right" => Some(true),
-        "up" | "left" => Some(false),
+        "down" | "right" => Some(RadioKey::Move(true)),
+        "up" | "left" => Some(RadioKey::Move(false)),
+        "space" | "enter" => Some(RadioKey::Pick),
         _ => None,
     }
+}
+
+/// The radio the focus ring is on: where the arrows put it, else the one
+/// checked, else the first enabled one. A radio that has since been
+/// disabled can't hold it.
+fn ring(enabled: &[bool], moved: Option<usize>, chosen: Option<usize>) -> Option<usize> {
+    let usable = |index: &usize| enabled.get(*index).copied().unwrap_or(false);
+    moved
+        .filter(usable)
+        .or(chosen.filter(usable))
+        .or_else(|| enabled.iter().position(|enabled| *enabled))
 }
 
 /// The enabled choice after `from`, or before it when not `forward`,
@@ -180,7 +240,13 @@ pub(super) fn picker(
 
 #[cfg(test)]
 mod tests {
-    use super::next_choice;
+    use gpui::Keystroke;
+
+    use super::{RadioKey, next_choice, radio_key, ring};
+
+    fn key(text: &str) -> Option<RadioKey> {
+        radio_key(&Keystroke::parse(text).unwrap())
+    }
 
     #[test]
     fn the_arrows_step_through_the_enabled_choices_and_wrap() {
@@ -205,5 +271,35 @@ mod tests {
         );
         assert_eq!(next_choice(&[false, true, false], Some(1), true), None);
         assert_eq!(next_choice(&[], None, true), None);
+    }
+
+    #[test]
+    fn the_ring_starts_on_the_choice_and_follows_the_arrows() {
+        let all = [true, true, true, true];
+
+        assert_eq!(ring(&all, None, Some(2)), Some(2));
+        assert_eq!(ring(&all, Some(3), Some(2)), Some(3));
+        assert_eq!(ring(&all, None, None), Some(0));
+    }
+
+    #[test]
+    fn the_ring_leaves_a_choice_that_became_disabled() {
+        let enabled = [false, true, false, true];
+
+        assert_eq!(ring(&enabled, Some(2), Some(3)), Some(3));
+        assert_eq!(ring(&enabled, Some(2), Some(0)), Some(1));
+        assert_eq!(ring(&[false, false], None, None), None);
+    }
+
+    #[test]
+    fn arrows_move_the_focus_and_space_or_enter_choose() {
+        assert_eq!(key("down"), Some(RadioKey::Move(true)));
+        assert_eq!(key("right"), Some(RadioKey::Move(true)));
+        assert_eq!(key("up"), Some(RadioKey::Move(false)));
+        assert_eq!(key("left"), Some(RadioKey::Move(false)));
+        assert_eq!(key("space"), Some(RadioKey::Pick));
+        assert_eq!(key("enter"), Some(RadioKey::Pick));
+        assert_eq!(key("ctrl-enter"), None);
+        assert_eq!(key("a"), None);
     }
 }

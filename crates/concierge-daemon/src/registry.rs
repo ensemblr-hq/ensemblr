@@ -88,6 +88,7 @@ impl Shared {
         webhook_port: u16,
         clock: Arc<dyn Clock>,
     ) -> Self {
+        let offered = Offered::cached(store.clone());
         Self {
             store,
             backend,
@@ -104,7 +105,7 @@ impl Shared {
             statuses: Mutex::default(),
             admissions: Admissions::default(),
             restart: Restart::new(),
-            offered: Offered::default(),
+            offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
         }

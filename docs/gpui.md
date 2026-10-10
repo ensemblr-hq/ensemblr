@@ -422,9 +422,12 @@ arrow keys. A `Radio` stops its mouse-down's default, so a click focuses
 neither the radio nor the element around it. Settings' radios
 (`crates/concierge-linux/src/ui/settings/choices.rs`) don't use
 `RadioGroup`. Each radio has `tab_stop(false)`, the list around them is the
-one Tab stop and moves the choice on the arrow keys, and the chosen radio
-draws the ring with `ThemeStyled::focus_ring_style` while the list has the
-keyboard.
+one Tab stop. The arrow keys move a focus index (skipping disabled radios,
+wrapping) and the focused radio draws the ring with
+`ThemeStyled::focus_ring_style` while the list has the keyboard; the index
+starts from the checked radio each time the list gets the keyboard. Space or
+Enter chooses the focused radio and a click chooses at once, so arrowing
+past Full access or Auto doesn't open its confirmation.
 
 ## Clipboard
 

@@ -326,3 +326,56 @@ async fn the_spare_follows_the_default_model_and_level_and_a_chat_on_them_takes_
     let next = harness.invocations().last().cloned().unwrap();
     assert!(next.contains("--effort=xhigh"), "{next}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_daemon_fits_the_first_new_tasks_level_from_the_last_list() {
+    let mut harness = harness();
+    let client = harness.client().await;
+    let first = client.create_task(ApprovalMode::Ask).await.unwrap();
+    talk_to(&client, &first).await;
+    set_model_defaults(&client, None, Some(ThinkingLevel::Max)).await;
+    harness.stop().await;
+
+    // No `claude` has started in this daemon, so only the list it kept
+    // says Claude Code's own pick stops at High.
+    harness.restart();
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    assert_eq!(task.thinking_level, Some(ThinkingLevel::High));
+    let stored = client.new_task_defaults().await.unwrap();
+    assert_eq!(stored.defaults.thinking_level, Some(ThinkingLevel::Max));
+    let offered: Vec<&str> = stored
+        .models
+        .iter()
+        .map(|model| model.value.as_str())
+        .collect();
+    assert_eq!(offered, ["default", "opus", "haiku", "plain"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_daemons_first_spare_starts_on_a_fitted_level() {
+    let mut harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE_WITH_MODELS}{REPLY}"),
+        warm_spare: Some(spare()),
+        ..Fake::default()
+    });
+    eventually(|| harness.started().len() == 1).await;
+    let client = harness.client().await;
+    set_model_defaults(&client, None, Some(ThinkingLevel::Max)).await;
+    eventually(|| {
+        harness
+            .invocations()
+            .last()
+            .is_some_and(|invocation| invocation.contains("--effort=high"))
+    })
+    .await;
+    let before = harness.invocations().len();
+    harness.stop().await;
+
+    harness.restart();
+
+    eventually(|| harness.invocations().len() > before).await;
+    let first = harness.invocations()[before].clone();
+    assert!(first.contains("--effort=high"), "{first}");
+}
