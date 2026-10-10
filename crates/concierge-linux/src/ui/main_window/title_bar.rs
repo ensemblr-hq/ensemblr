@@ -23,7 +23,7 @@ use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
 /// The title bar's height.
 const HEIGHT: f32 = 36.;
 
-/// A window control's diameter.
+/// A window control's side.
 const CONTROL_SIZE: f32 = 24.;
 
 impl MainWindow {
@@ -196,8 +196,9 @@ impl MainWindow {
     }
 }
 
-/// A round title bar control that runs `press`. Close turns red under the
-/// pointer; the others only light up.
+/// A title bar control that runs `press`, square with the corners the app's
+/// buttons have. Close turns red under the pointer; the others only light
+/// up.
 fn control(
     id: &'static str,
     icon: impl Into<Icon>,
@@ -217,7 +218,7 @@ fn control(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(theme.radius)
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(hover_text))
         .active(|style| style.opacity(0.8))
