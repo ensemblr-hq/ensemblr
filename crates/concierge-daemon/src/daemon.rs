@@ -19,6 +19,7 @@ use crate::automation::{self, WebhookListener};
 use crate::computer_use::{self, Broker};
 use crate::config::Config;
 use crate::connection::{self, ConnectionId};
+use crate::diagnostics::Process;
 use crate::layout::Layout;
 use crate::registry::{Registry, Shared};
 use crate::socket::{self, SocketError};
@@ -132,7 +133,8 @@ impl Daemon {
             Arc::clone(&config.triggers.clock),
         )
         .with_computer_use(broker)
-        .with_terminal_client(config.terminal_client);
+        .with_terminal_client(config.terminal_client)
+        .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(

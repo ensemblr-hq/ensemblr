@@ -174,6 +174,7 @@ mod tests {
                 grants: Vec::new(),
                 approval_mode: ApprovalMode::Ask,
                 model: None,
+                thinking_level: None,
                 status: TaskStatus::Working,
                 created: 0,
                 last_activity: 0,

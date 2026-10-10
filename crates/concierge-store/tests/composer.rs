@@ -15,7 +15,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{store, task, task_id};
-use concierge_core::Model;
+use concierge_core::{Model, ThinkingLevel};
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
 
 fn opus() -> Model {
@@ -59,6 +59,46 @@ fn going_back_to_the_default_model_clears_it() {
     let summary = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
 
     assert_eq!(summary.task.model(), None);
+}
+
+#[test]
+fn a_task_keeps_its_thinking_level_through_a_rebuild_and_clears_it_back_to_the_default() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([
+            Event::Task(TaskEvent::Created(
+                task(1).with_thinking_level(Some(ThinkingLevel::Low)),
+            )),
+            Event::Task(TaskEvent::ThinkingLevelChanged {
+                task: task_id(1),
+                level: Some(ThinkingLevel::Max),
+            }),
+            Event::Task(TaskEvent::Created(
+                task(2).with_thinking_level(Some(ThinkingLevel::High)),
+            )),
+            Event::Task(TaskEvent::ThinkingLevelChanged {
+                task: task_id(2),
+                level: None,
+            }),
+        ])
+        .unwrap();
+
+    let level = |store: &concierge_store::Store, id| {
+        store
+            .reader()
+            .unwrap()
+            .task(task_id(id))
+            .unwrap()
+            .unwrap()
+            .task
+            .thinking_level()
+    };
+    let before = (level(&store, 1), level(&store, 2));
+    store.rebuild_projections().unwrap();
+    let after = (level(&store, 1), level(&store, 2));
+
+    assert_eq!(before, (Some(ThinkingLevel::Max), None));
+    assert_eq!(after, before);
 }
 
 #[test]

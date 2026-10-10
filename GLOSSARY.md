@@ -51,8 +51,12 @@ A file named in a message with "@", picked from what the Task can reach: its Fol
 _Avoid_: Reference, Tag, Link
 
 **Model**:
-The Claude model a Task runs on. A Task uses Claude Code's default until the user picks another for it.
+The Claude model a Task runs on. A new Task starts on the model set in Settings, or on Claude Code's default when none is set, until the user picks another for it.
 _Avoid_: Engine, LLM
+
+**Thinking level**:
+How long Claude thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`. A new Task starts at the default thinking level from Settings, or at Claude Code's default when none is set. A model that doesn't offer the level gets the closest one it does.
+_Avoid_: Effort, Reasoning budget
 
 **Title**:
 The name a Task goes by. Claude makes it from the first message, and the user can change it.

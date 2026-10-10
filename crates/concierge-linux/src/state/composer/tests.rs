@@ -36,11 +36,13 @@ fn options() -> ClaudeOptions {
                 value: "default".to_owned(),
                 display_name: "Default".to_owned(),
                 description: "Claude Code's pick".to_owned(),
+                thinking_levels: None,
             },
             ModelOption {
                 value: "opus".to_owned(),
                 display_name: "Opus".to_owned(),
                 description: "The most capable".to_owned(),
+                thinking_levels: None,
             },
         ],
         commands: ["compact", "context", "cost", "doctor"]
@@ -62,6 +64,7 @@ fn info() -> TaskInfo {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         model: None,
+        thinking_level: None,
         status: TaskStatus::Idle,
         created: 0,
         last_activity: 0,

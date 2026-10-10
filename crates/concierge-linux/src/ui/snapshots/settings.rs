@@ -1,0 +1,261 @@
+//! Settings in the Main window, open over a Task, on each of its sections,
+//! the question Defaults asks before every new Task starts at Full access,
+//! and Defaults with a default model Claude Code no longer offers.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use concierge_client::{
+    ClaudeInstall, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink, ModelOption,
+    NewTaskDefaults, StorageKind, StorageUsage, Support,
+};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use gpui::{AppContext as _, Entity, px, size};
+use gpui_component::{Theme, ThemeMode};
+
+use super::{headless_app, task_id};
+use crate::model::defaults::{DefaultsChange, confirmation};
+use crate::model::selection::SettingsSection;
+use crate::model::status::{Hotkey, Tray, Trigger};
+use crate::state::shortcuts;
+use crate::ui::main_window::{MainWindow, key_binding};
+use crate::ui::parts::now_ms;
+use crate::ui::settings::{SettingsView, confirm_change};
+
+/// What the window shows.
+#[derive(Clone, Copy)]
+enum Scene {
+    Hotkeys,
+    Defaults,
+    /// Defaults, asking before every new Task starts at Full access.
+    Confirming,
+    /// Defaults whose model Claude Code no longer offers.
+    ModelGone,
+    Diagnostics,
+    About,
+}
+
+impl Scene {
+    const fn section(self) -> SettingsSection {
+        match self {
+            Self::Hotkeys => SettingsSection::Hotkeys,
+            Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
+            Self::Diagnostics => SettingsSection::Diagnostics,
+            Self::About => SettingsSection::About,
+        }
+    }
+
+    /// How tall the window is: tall enough for the pane, so nothing is cut
+    /// off by the scroll area.
+    const fn height(self) -> f32 {
+        match self {
+            Self::Hotkeys => 1180.,
+            Self::Diagnostics => 1720.,
+            Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
+            Self::About => 860.,
+        }
+    }
+}
+
+const HOUR: u64 = 60 * 60 * 1000;
+
+fn defaults() -> NewTaskDefaults {
+    NewTaskDefaults {
+        access: AccessLevel::FolderAccess,
+        approval_mode: ApprovalMode::Ask,
+        grants: vec![Grant::BrowserControl],
+        follow_last_choice: true,
+        model: Some("opus".to_owned()),
+        thinking_level: Some(ThinkingLevel::High),
+    }
+}
+
+/// What the latest `claude` offered, as Claude Code 2.1.292 lists it for a
+/// Max subscription after the older versions are left out.
+fn models() -> Vec<ModelOption> {
+    [
+        (
+            "default",
+            "Default (recommended)",
+            "Use the default model (currently Opus 5.5)",
+        ),
+        ("opus", "Opus 5.5", "For complex work and everyday tasks"),
+        ("fable", "Fable 5.1", "For your toughest challenges"),
+        ("haiku", "Haiku 4.5", "Fastest for quick answers"),
+    ]
+    .into_iter()
+    .map(|(value, display_name, description)| ModelOption {
+        value: value.to_owned(),
+        display_name: display_name.to_owned(),
+        description: description.to_owned(),
+        thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
+    })
+    .collect()
+}
+
+fn grants() -> Vec<GrantStatus> {
+    vec![
+        GrantStatus {
+            grant: Grant::BrowserControl,
+            availability: GrantAvailability::Available,
+        },
+        GrantStatus {
+            grant: Grant::ComputerUse,
+            availability: GrantAvailability::Available,
+        },
+    ]
+}
+
+fn diagnostics() -> Diagnostics {
+    let data = PathBuf::from("/home/me/.local/share/concierge");
+    Diagnostics {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        pid: 4242,
+        started: now_ms() - 26 * HOUR - 17 * 60 * 1000,
+        socket: PathBuf::from("/run/user/1000/concierge/daemon.sock"),
+        log: LogSink::Journal {
+            identifier: "concierge-daemon".to_owned(),
+        },
+        claude: ClaudeInstall {
+            program: Some(PathBuf::from("/home/me/.local/bin/claude")),
+            version: Some("2.1.4 (Claude Code)".to_owned()),
+            status: ClaudeStatus::Ready,
+        },
+        path: Some(
+            "/home/me/.local/bin:/home/me/.nix-profile/bin:/run/current-system/sw/bin:/usr/bin"
+                .to_owned(),
+        ),
+        sandbox: Support::Available {
+            detail: Some("bwrap 0.11.0".to_owned()),
+        },
+        grants: vec![
+            GrantStatus {
+                grant: Grant::BrowserControl,
+                availability: GrantAvailability::Available,
+            },
+            GrantStatus {
+                grant: Grant::ComputerUse,
+                availability: GrantAvailability::Unavailable {
+                    reason: "This desktop has no RemoteDesktop portal.".to_owned(),
+                },
+            },
+        ],
+        storage: vec![
+            StorageUsage {
+                kind: StorageKind::Database,
+                path: data.join("concierge.db"),
+                bytes: Some(18_350_080),
+            },
+            StorageUsage {
+                kind: StorageKind::Projects,
+                path: data.join("projects"),
+                bytes: Some(734_003_200),
+            },
+            StorageUsage {
+                kind: StorageKind::Scratch,
+                path: data.join("scratch"),
+                bytes: None,
+            },
+        ],
+    }
+}
+
+fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    cx.update(|cx| {
+        shortcuts::start(None, key_binding, cx);
+        app.update(cx, |app, cx| {
+            app.grants_checked(grants(), cx);
+            app.set_hotkey(
+                Hotkey::Bound {
+                    triggers: vec![Trigger {
+                        id: "quick-panel".to_owned(),
+                        keys: "Ctrl+Alt+Space".to_owned(),
+                    }],
+                    configurable: true,
+                },
+                cx,
+            );
+            // Without a tray icon, Quit shows at the foot of About.
+            if !matches!(scene, Scene::About) {
+                app.set_tray(Tray::Shown, cx);
+            }
+            app.select(Some(task_id(1)), cx);
+            app.show_settings_section(scene.section(), cx);
+        });
+    });
+    let mut main = None;
+    let window = cx
+        .open_window(size(px(1280.), px(scene.height())), |window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let main: Entity<MainWindow> = main.unwrap();
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    // The first frame builds the pane; then it gets what the daemon would
+    // have said.
+    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let _first = cx.capture_screenshot(window.into()).unwrap();
+    let settings: Entity<SettingsView> =
+        cx.update(|cx| main.read(cx).settings_view().cloned().unwrap());
+    cx.update(|cx| {
+        let (defaults_model, diagnostics_model) = {
+            let view = settings.read(cx);
+            (
+                view.defaults_model().cloned(),
+                view.diagnostics_model().cloned(),
+            )
+        };
+        if let Some(model) = defaults_model {
+            let shown = match scene {
+                Scene::ModelGone => NewTaskDefaults {
+                    model: Some("sonnet".to_owned()),
+                    ..defaults()
+                },
+                _ => defaults(),
+            };
+            model.update(cx, |model, cx| model.loaded(shown, models(), cx));
+        }
+        if let Some(model) = diagnostics_model {
+            model.update(cx, |model, cx| model.loaded(diagnostics(), cx));
+        }
+    });
+    if matches!(scene, Scene::Confirming) {
+        let model = cx.update(|cx| settings.read(cx).defaults_model().cloned().unwrap());
+        let change = DefaultsChange::Access(AccessLevel::FullAccess);
+        cx.update_window(window.into(), |_, window, cx| {
+            let asked = confirmation(&defaults(), &change).unwrap();
+            confirm_change(asked, model, change, window, cx);
+        })
+        .unwrap();
+    }
+    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+#[test]
+#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
+fn render_settings() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
+    fs::create_dir_all(&directory).unwrap();
+    for (scene, name) in [
+        (Scene::Hotkeys, "settings-screen-hotkeys"),
+        (Scene::Defaults, "settings-screen-defaults"),
+        (Scene::Confirming, "settings-screen-defaults-confirm"),
+        (Scene::ModelGone, "settings-screen-defaults-model-gone"),
+        (Scene::Diagnostics, "settings-screen-diagnostics"),
+        (Scene::About, "settings-screen-about"),
+    ] {
+        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+        }
+    }
+}

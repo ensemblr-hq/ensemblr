@@ -1,4 +1,5 @@
-//! What the Main window's content pane shows.
+//! What the Main window's content pane shows: a Task, an Automation's
+//! editor, or Settings.
 
 use concierge_core::{AutomationId, TaskId};
 
@@ -22,4 +23,50 @@ pub(crate) enum Selection {
     Automation(AutomationId),
     /// The editor for an Automation that isn't saved yet.
     NewAutomation,
+    /// Settings, open on one of its sections.
+    Settings(SettingsSection),
+}
+
+/// One of Settings' sections, in the order its list shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SettingsSection {
+    /// The global shortcuts, the send key and the in-app shortcuts.
+    #[default]
+    Hotkeys,
+    /// What new Tasks start with.
+    Defaults,
+    /// The state Concierge, Claude Code and this machine are in.
+    Diagnostics,
+    /// The version, the build and who made it.
+    About,
+}
+
+impl SettingsSection {
+    /// Every section, in the list's order.
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Hotkeys,
+        Self::Defaults,
+        Self::Diagnostics,
+        Self::About,
+    ];
+
+    /// The section's name in the list.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Hotkeys => "Hotkeys",
+            Self::Defaults => "Defaults for new Tasks",
+            Self::Diagnostics => "Diagnostics",
+            Self::About => "About",
+        }
+    }
+
+    /// A name for the section's element ids.
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Hotkeys => "settings-hotkeys",
+            Self::Defaults => "settings-defaults",
+            Self::Diagnostics => "settings-diagnostics",
+            Self::About => "settings-about",
+        }
+    }
 }

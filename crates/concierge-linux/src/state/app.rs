@@ -6,11 +6,13 @@ mod automations;
 mod drafts;
 mod filing;
 mod grants;
+mod hotkey;
 mod layout;
 mod projects;
 mod reads;
 mod restart;
 mod selection;
+mod settings;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -25,11 +27,12 @@ use concierge_core::{ProjectId, Share, TaskId};
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::hotkey::HotkeyRequest;
 use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
 use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
-use crate::model::selection::{Selection, Switch};
+use crate::model::selection::{Selection, SettingsSection, Switch};
 use crate::model::skew::Restart;
 use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
@@ -96,6 +99,11 @@ pub(crate) struct AppState {
     restart: Restart,
     tray: Tray,
     hotkey: Hotkey,
+    /// Where requests for the global hotkey go, once it is set up.
+    hotkey_requests: Option<UnboundedSender<HotkeyRequest>>,
+    /// Why the desktop's settings for the global hotkey couldn't be opened.
+    /// Settings stops offering to open them until the app starts again.
+    hotkey_settings_failure: Option<String>,
     /// This process owns the D-Bus name, so a second launch reaches it.
     single_instance: bool,
     /// The user read the hotkey notice.
@@ -108,6 +116,10 @@ pub(crate) struct AppState {
     /// The Task using the computer, while a Computer use session runs.
     computer_use_session: Option<TaskId>,
     selection: Option<Selection>,
+    /// What was open before Settings, which closing Settings opens again.
+    before_settings: Option<Selection>,
+    /// The Settings section the user last looked at.
+    settings_section: SettingsSection,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -170,6 +182,8 @@ impl AppState {
             restart: Restart::None,
             tray: Tray::Starting,
             hotkey: Hotkey::Starting,
+            hotkey_requests: None,
+            hotkey_settings_failure: None,
             single_instance: false,
             hotkey_notice_hidden: false,
             tasks: TaskList::default(),
@@ -178,6 +192,8 @@ impl AppState {
             grant_statuses: GrantStatuses::default(),
             computer_use_session: None,
             selection: None,
+            before_settings: None,
+            settings_section: SettingsSection::default(),
             unsaved_edits: false,
             pending_switch: None,
             error: None,
@@ -508,12 +524,6 @@ impl AppState {
         cx.notify();
     }
 
-    /// Records whether the global hotkey is bound.
-    pub(crate) fn set_hotkey(&mut self, hotkey: Hotkey, cx: &mut Context<'_, Self>) {
-        self.hotkey = hotkey;
-        cx.notify();
-    }
-
     /// Records whether a second launch reaches this process over D-Bus.
     pub(crate) fn set_single_instance(&mut self, owned: bool, cx: &mut Context<'_, Self>) {
         self.single_instance = owned;
@@ -568,7 +578,8 @@ impl AppState {
     pub(crate) const fn selected(&self) -> Option<TaskId> {
         match self.selection {
             Some(Selection::Task(task)) => Some(task),
-            Some(Selection::Automation(_) | Selection::NewAutomation) | None => None,
+            Some(Selection::Automation(_) | Selection::NewAutomation | Selection::Settings(_))
+            | None => None,
         }
     }
 

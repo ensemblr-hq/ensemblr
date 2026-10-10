@@ -171,6 +171,21 @@ impl AppState {
         }));
     }
 
+    /// Where a restart the user asked for stands.
+    pub(crate) const fn restart(&self) -> &Restart {
+        &self.restart
+    }
+
+    /// Whether a request to restart the daemon, or its unit, is on its way.
+    pub(crate) const fn is_restarting(&self) -> bool {
+        self.restarting.is_some()
+    }
+
+    /// The version the daemon said it is, once it has.
+    pub(crate) fn daemon_version(&self) -> Option<&str> {
+        self.daemon_version.as_deref()
+    }
+
     /// How many Tasks are working or waiting for an answer, archived ones
     /// included: the daemon waits for those too.
     pub(crate) fn busy_tasks(&self) -> usize {
@@ -253,6 +268,7 @@ mod tests {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             model: None,
+            thinking_level: None,
             status,
             created: 0,
             last_activity: u64::from(n),

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Model, Name, Output,
-    OutputChange, Project, ProjectId, Task, TaskId,
+    OutputChange, Project, ProjectId, Task, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -131,6 +131,13 @@ pub(crate) enum StoredTaskEvent {
         #[serde(default)]
         model: Option<String>,
     },
+    ThinkingLevelChanged {
+        task: Uuid,
+        /// Claude Code's word for it, absent or `null` for Claude Code's
+        /// default.
+        #[serde(default)]
+        level: Option<String>,
+    },
     Archived {
         task: Uuid,
     },
@@ -207,6 +214,11 @@ pub(crate) struct StoredTask {
     /// recorded before models could be picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) model: Option<String>,
+    /// Claude Code's word for its thinking level. Absent from a Task at
+    /// Claude Code's default, and from every Task recorded before levels
+    /// could be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thinking_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -387,6 +399,10 @@ impl StoredTaskEvent {
                 task: id,
                 model: model.as_ref().map(|model| model.as_str().to_owned()),
             },
+            TaskEvent::ThinkingLevelChanged { level, .. } => Self::ThinkingLevelChanged {
+                task: id,
+                level: level.map(|level| level.word().to_owned()),
+            },
             TaskEvent::Archived { .. } => Self::Archived { task: id },
             TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
             TaskEvent::Deleted { .. } => Self::Deleted { task: id },
@@ -445,6 +461,11 @@ impl StoredTaskEvent {
                     model,
                 })
             }
+            Self::ThinkingLevelChanged { task: id, level } => to_thinking_level(level.as_deref())
+                .map(|level| TaskEvent::ThinkingLevelChanged {
+                    task: task(id),
+                    level,
+                }),
             Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
             Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
             Self::Deleted { task: id } => Ok(TaskEvent::Deleted { task: task(id) }),
@@ -605,6 +626,14 @@ fn to_model(model: Option<&str>) -> Result<Option<Model>, Corrupt> {
     model.map(Model::new).transpose().map_err(corrupt)
 }
 
+fn to_thinking_level(word: Option<&str>) -> Result<Option<ThinkingLevel>, Corrupt> {
+    word.map(|word| {
+        ThinkingLevel::from_word(word)
+            .ok_or_else(|| Corrupt(format!("{word:?} isn't a thinking level")))
+    })
+    .transpose()
+}
+
 fn to_folder(path: &Path) -> Result<Folder, Corrupt> {
     Folder::new(path).map_err(corrupt)
 }
@@ -665,6 +694,7 @@ impl StoredTask {
             access: StoredAccess::from_access(task.access()),
             approval_mode: StoredApprovalMode::from_mode(task.approval_mode()),
             model: task.model().map(|model| model.as_str().to_owned()),
+            thinking_level: task.thinking_level().map(|level| level.word().to_owned()),
         }
     }
 
@@ -679,7 +709,8 @@ impl StoredTask {
             Some(project) => task.in_project(ProjectId::from_uuid(project)),
             None => task,
         }
-        .with_model(to_model(self.model.as_deref())?);
+        .with_model(to_model(self.model.as_deref())?)
+        .with_thinking_level(to_thinking_level(self.thinking_level.as_deref())?);
         Ok(to_folders(&self.folders)?
             .into_iter()
             .fold(task, Task::with_folder))

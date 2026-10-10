@@ -6,6 +6,7 @@ use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, 
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
+use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
 use crate::question::QuestionAnswer;
 use crate::task::{HistoryCursor, PermissionAnswer};
@@ -45,9 +46,11 @@ pub enum Request {
         folders: Vec<PathBuf>,
         /// Grants to switch on from the start. Each needs the Access level
         /// to permit it, or the request fails with
-        /// [`FailureKind::GrantNeedsHigherAccess`].
-        #[serde(default, with = "wire::grants")]
-        grants: Vec<Grant>,
+        /// [`FailureKind::GrantNeedsHigherAccess`]. When absent, the
+        /// default Grants (ADR 0040) that the Task's Access level permits;
+        /// an empty list starts it with none.
+        #[serde(default, with = "wire::optional_grants")]
+        grants: Option<Vec<Grant>>,
     },
     /// Attaches a Folder to a Task. Its `claude` picks the Folder up from
     /// the next message on.
@@ -446,6 +449,26 @@ pub enum Request {
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`](crate::Response::Grants).
     CheckGrants,
+    /// What a new Task starts with when its request leaves it out.
+    /// Answered with
+    /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
+    NewTaskDefaults,
+    /// Changes what a new Task starts with when its request leaves it out
+    /// (ADR 0040). Each Grant needs `access` to permit it, or the request
+    /// fails with [`FailureKind::GrantNeedsHigherAccess`], and a level
+    /// that needs a sandbox this machine can't run fails with
+    /// [`FailureKind::SandboxUnavailable`](crate::FailureKind::SandboxUnavailable).
+    /// Answered with
+    /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults),
+    /// holding what was stored.
+    SetNewTaskDefaults {
+        /// What new Tasks start with from now on.
+        defaults: NewTaskDefaults,
+    },
+    /// What the daemon knows about itself, the user's `claude` and this
+    /// machine, for the Settings screen and bug reports. Answered with
+    /// [`Response::Diagnostics`](crate::Response::Diagnostics).
+    Diagnostics,
     /// Asks the daemon to restart, so an upgraded binary replaces the one
     /// that runs. Answered with [`Response::Restarting`](crate::Response::Restarting) at once; the daemon
     /// then stops, ending every Task's `claude` as on any shutdown, and

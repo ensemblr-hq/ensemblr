@@ -18,6 +18,8 @@ mod history;
 mod messages;
 mod projects;
 
+pub use access::DefaultsWithModels;
+
 /// How many entries each history request asks for.
 const HISTORY_PAGE: u32 = 500;
 

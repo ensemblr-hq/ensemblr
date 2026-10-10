@@ -88,6 +88,7 @@ fn waiting(
                         grants: Vec::new(),
                         approval_mode: ApprovalMode::Auto,
                         model: None,
+                        thinking_level: None,
                         status: TaskStatus::AwaitingAnswer,
                         created: 0,
                         last_activity: 0,

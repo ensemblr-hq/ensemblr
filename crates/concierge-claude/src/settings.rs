@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::ClaudeSessionId;
+use concierge_core::{ClaudeSessionId, ThinkingLevel};
 use uuid::Uuid;
 
 /// How a `claude` process starts, apart from which Claude Code session it
@@ -31,6 +31,9 @@ pub struct SpawnSettings {
     pub permission_mode: Option<PermissionMode>,
     /// The model to use. `None` keeps the user's default.
     pub model: Option<String>,
+    /// How long Claude thinks, passed as `--effort`. `None` keeps Claude
+    /// Code's default.
+    pub effort: Option<ThinkingLevel>,
     /// What starts `claude`: the OS sandbox of a Task below Full access
     /// (ADR 0004). `None` starts it directly.
     pub wrapper: Option<Wrapper>,
@@ -58,6 +61,7 @@ impl SpawnSettings {
             additional_directories: Vec::new(),
             permission_mode: None,
             model: None,
+            effort: None,
             wrapper: None,
             chrome: false,
             mcp_configs: Vec::new(),

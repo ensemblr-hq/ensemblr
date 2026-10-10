@@ -5,12 +5,28 @@ use concierge_core::{AutomationId, TaskId};
 use gpui::Context;
 
 use super::AppState;
+use crate::model::projects::{sidebar, step};
 use crate::model::selection::{Selection, Switch};
 
 impl AppState {
     /// Opens `task` in the Main window, or nothing.
     pub(crate) fn select(&mut self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
         self.set_selection(task.map(Selection::Task), cx);
+    }
+
+    /// Opens the Task one row below the open one in the sidebar, or above
+    /// it when not `down`. In Settings, the Task open before it counts as
+    /// the open one. Past either end nothing changes.
+    pub(crate) fn select_adjacent(&mut self, down: bool, cx: &mut Context<'_, Self>) {
+        let selected = self.selected().or(match self.before_settings {
+            Some(Selection::Task(task)) if self.settings_open() => Some(task),
+            _ => None,
+        });
+        let order = sidebar(&self.tasks, &self.projects)
+            .shown_order(|project| self.layout.project_collapsed(project), selected);
+        if let Some(task) = step(&order, selected, down) {
+            self.select(Some(task), cx);
+        }
     }
 
     /// Opens `automation`'s editor and Run history in the Main window.
@@ -51,6 +67,10 @@ impl AppState {
         self.unsaved_edits = false;
         self.pending_switch = None;
         if self.selection != selection {
+            let into_settings = matches!(selection, Some(Selection::Settings(_)));
+            if into_settings && !self.settings_open() {
+                self.before_settings = self.selection;
+            }
             self.selection = selection;
             if let Some(Selection::Automation(automation)) = selection {
                 self.load_runs(automation, cx);
@@ -150,6 +170,7 @@ mod tests {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             model: None,
+            thinking_level: None,
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,

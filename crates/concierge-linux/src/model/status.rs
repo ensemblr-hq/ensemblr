@@ -82,13 +82,28 @@ pub(crate) enum Tray {
     },
 }
 
+/// A global shortcut the desktop bound, and the keys it put it on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Trigger {
+    /// The shortcut's id, one of `hotkey::SHORTCUTS`.
+    pub(crate) id: String,
+    /// The keys, as the desktop describes them, such as "Ctrl+Alt+Space".
+    /// Empty when the user took the keys off it.
+    pub(crate) keys: String,
+}
+
 /// Whether the global hotkey is bound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Hotkey {
     /// Still asking the portal.
     Starting,
     /// The desktop bound it.
-    Bound,
+    Bound {
+        /// The keys of each shortcut the desktop bound.
+        triggers: Vec<Trigger>,
+        /// The desktop's settings for them can be opened from Settings.
+        configurable: bool,
+    },
     /// The desktop has no `GlobalShortcuts` portal, or it refused.
     Unavailable {
         /// Why, from the portal.
@@ -105,7 +120,21 @@ pub(crate) enum Hotkey {
 pub(crate) const fn can_return(tray: &Tray, hotkey: &Hotkey, single_instance: bool) -> bool {
     single_instance
         || !matches!(tray, Tray::Unavailable { .. })
-        || matches!(hotkey, Hotkey::Starting | Hotkey::Bound)
+        || matches!(hotkey, Hotkey::Starting | Hotkey::Bound { .. })
+}
+
+impl Hotkey {
+    /// The keys the desktop put the shortcut `id` on: `None` until it is
+    /// bound, and empty when the user took the keys off it.
+    pub(crate) fn trigger(&self, id: &str) -> Option<&str> {
+        let Self::Bound { triggers, .. } = self else {
+            return None;
+        };
+        triggers
+            .iter()
+            .find(|trigger| trigger.id == id)
+            .map(|trigger| trigger.keys.as_str())
+    }
 }
 
 /// How much a notice matters.
@@ -317,7 +346,19 @@ mod tests {
 
     use concierge_client::{ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError};
 
-    use super::{Connection, Hotkey, Remedy, Severity, Tray, can_return, hotkey_notice, notices};
+    use super::{
+        Connection, Hotkey, Remedy, Severity, Tray, Trigger, can_return, hotkey_notice, notices,
+    };
+
+    fn bound() -> Hotkey {
+        Hotkey::Bound {
+            triggers: vec![Trigger {
+                id: "quick-panel".to_owned(),
+                keys: "Ctrl+Alt+Space".to_owned(),
+            }],
+            configurable: true,
+        }
+    }
 
     fn unreachable() -> ClientError {
         ClientError::Unreachable {
@@ -451,7 +492,7 @@ mod tests {
         assert!(!can_return(&missing, &Hotkey::Off, false));
         // A second launch reaches it over D-Bus whatever else is missing.
         assert!(can_return(&missing, &unavailable, true));
-        assert!(can_return(&missing, &Hotkey::Bound, false));
+        assert!(can_return(&missing, &bound(), false));
         assert!(can_return(&Tray::Shown, &unavailable, false));
         // Still setting up counts as a way back.
         assert!(can_return(&Tray::Starting, &unavailable, false));
@@ -477,8 +518,15 @@ mod tests {
 
     #[test]
     fn a_bound_or_switched_off_hotkey_says_nothing() {
-        for hotkey in [Hotkey::Starting, Hotkey::Bound, Hotkey::Off] {
+        for hotkey in [Hotkey::Starting, bound(), Hotkey::Off] {
             assert_eq!(hotkey_notice(&hotkey), None);
         }
+    }
+
+    #[test]
+    fn a_bound_hotkey_tells_each_shortcuts_keys() {
+        assert_eq!(bound().trigger("quick-panel"), Some("Ctrl+Alt+Space"));
+        assert_eq!(bound().trigger("send-selection"), None);
+        assert_eq!(Hotkey::Starting.trigger("quick-panel"), None);
     }
 }

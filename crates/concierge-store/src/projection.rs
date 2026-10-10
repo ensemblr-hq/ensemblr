@@ -191,6 +191,12 @@ fn apply_task(
                 ..stored
             })
         }
+        StoredTaskEvent::ThinkingLevelChanged { task, level } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                thinking_level: level.clone(),
+                ..stored
+            })
+        }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
         StoredTaskEvent::Deleted { task } => delete_task(transaction, *task),

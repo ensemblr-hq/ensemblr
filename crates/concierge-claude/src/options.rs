@@ -11,6 +11,7 @@
 //! text field that is `null` reads as empty, and fields this crate doesn't
 //! read land in `extra`.
 
+use concierge_core::ThinkingLevel;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
@@ -43,6 +44,38 @@ pub struct ModelOption {
     /// alias resolves to and the effort levels it supports.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// Where Claude Code lists a model's effort levels in the handshake.
+const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
+/// Where Claude Code says whether a model takes an effort level at all.
+const SUPPORTS_EFFORT_KEY: &str = "supportsEffort";
+
+impl ModelOption {
+    /// The thinking levels the model offers, the quickest first: none when
+    /// the handshake's `supportsEffort` is `false`, else those its
+    /// `supportedEffortLevels` lists, leaving out a level this crate
+    /// doesn't know. `None` when Claude Code said neither.
+    #[must_use]
+    pub fn thinking_levels(&self) -> Option<Vec<ThinkingLevel>> {
+        if self.extra.get(SUPPORTS_EFFORT_KEY) == Some(&Value::Bool(false)) {
+            return Some(Vec::new());
+        }
+        let listed: Vec<ThinkingLevel> = self
+            .extra
+            .get(EFFORT_LEVELS_KEY)?
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(ThinkingLevel::from_word)
+            .collect();
+        Some(
+            ThinkingLevel::ALL
+                .into_iter()
+                .filter(|level| listed.contains(level))
+                .collect(),
+        )
+    }
 }
 
 /// A slash command or skill the user can run.
@@ -146,6 +179,7 @@ fn entries<T: for<'de> Deserialize<'de>>(list: Option<&Value>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::ThinkingLevel;
     use serde_json::{Value, json};
 
     use super::{SlashCommand, Tracker};
@@ -193,6 +227,39 @@ mod tests {
         assert_eq!(models[1].display_name, "Opus 5.5");
         assert_eq!(models[1].description, "For complex work and everyday tasks");
         assert_eq!(models[1].extra["resolvedModel"], "claude-opus-5-5");
+    }
+
+    #[test]
+    fn the_handshake_says_which_thinking_levels_each_model_offers() {
+        let tracker = Tracker::from_handshake(&handshake());
+
+        for model in &tracker.options().models {
+            assert_eq!(
+                model.thinking_levels(),
+                Some(ThinkingLevel::ALL.to_vec()),
+                "{}",
+                model.value
+            );
+        }
+    }
+
+    #[test]
+    fn thinking_levels_come_in_order_and_skip_words_this_crate_does_not_know() {
+        let tracker = Tracker::from_handshake(&json!({
+            "models": [
+                {"value": "opus", "supportedEffortLevels": ["max", "ultra", "low", 3]},
+                {"value": "haiku", "supportsEffort": false},
+                {"value": "custom"},
+            ],
+        }));
+        let models = &tracker.options().models;
+
+        assert_eq!(
+            models[0].thinking_levels(),
+            Some(vec![ThinkingLevel::Low, ThinkingLevel::Max])
+        );
+        assert_eq!(models[1].thinking_levels(), Some(Vec::new()));
+        assert_eq!(models[2].thinking_levels(), None);
     }
 
     #[test]

@@ -1,17 +1,29 @@
-//! Choosing a Task's Access level and its Grants.
+//! Choosing a Task's Access level and its Grants, and what new Tasks start
+//! with.
 
 use std::path::PathBuf;
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId, TaskId};
-use concierge_protocol::{GrantStatus, Request, Response, TaskInfo};
+use concierge_protocol::{GrantStatus, ModelOption, NewTaskDefaults, Request, Response, TaskInfo};
 
 use super::Client;
 use crate::error::ClientError;
 
+/// What new Tasks start with, and the models Settings can offer for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefaultsWithModels {
+    /// The defaults.
+    pub defaults: NewTaskDefaults,
+    /// The models the latest `claude` offered, as the composer lists them.
+    /// Empty until a `claude` has started.
+    pub models: Vec<ModelOption>,
+}
+
 // Choosing a Task's Access level.
 impl Client {
     /// Starts a new Task at `access`, in `project` if one is given, with
-    /// `folders` attached. Its `claude` starts with the first message.
+    /// `folders` attached and no Grants. Its `claude` starts with the first
+    /// message.
     ///
     /// # Errors
     ///
@@ -30,15 +42,17 @@ impl Client {
             Some(approval_mode),
             project,
             folders,
-            Vec::new(),
+            Some(Vec::new()),
         )
         .await
     }
 
-    /// Starts a new Task with the Access level and Approval mode the user
-    /// last switched a Task to, in `project` if one is given, with
-    /// `folders` attached. The daemon remembers them; with nothing
-    /// remembered, the Task starts at Full access and Ask (ADR 0032).
+    /// Starts a new Task with the defaults for new Tasks, in `project` if
+    /// one is given, with `folders` attached: the Access level, Approval
+    /// mode and Grants set in Settings, or the level and mode the user last
+    /// switched a Task to while the defaults follow that (ADR 0032,
+    /// ADR 0040). With nothing set, the Task starts at Full access and Ask
+    /// with no Grants.
     ///
     /// # Errors
     ///
@@ -48,14 +62,14 @@ impl Client {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
     ) -> Result<TaskInfo, ClientError> {
-        self.create_task_holding(None, None, project, folders, Vec::new())
+        self.create_task_holding(None, None, project, folders, None)
             .await
     }
 
     /// Starts a new Task like [`Client::create_task_at`], with `grants`
-    /// switched on from the start. An Access level or Approval mode left
-    /// `None` is the one the user last chose, as with
-    /// [`Client::create_task_with_defaults`].
+    /// switched on from the start. Anything left `None` is the default for
+    /// new Tasks, as with [`Client::create_task_with_defaults`]; default
+    /// Grants the Task's Access level doesn't permit are left off.
     ///
     /// # Errors
     ///
@@ -68,7 +82,7 @@ impl Client {
         approval_mode: Option<ApprovalMode>,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
-        grants: Vec<Grant>,
+        grants: Option<Vec<Grant>>,
     ) -> Result<TaskInfo, ClientError> {
         match self
             .request(Request::CreateTask {
@@ -117,6 +131,49 @@ impl Client {
     pub async fn check_grants(&self) -> Result<Vec<GrantStatus>, ClientError> {
         match self.request(Request::CheckGrants).await? {
             Response::Grants { statuses } => Ok(statuses),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// What a new Task starts with when its request leaves it out, and the
+    /// models the latest `claude` offered.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn new_task_defaults(&self) -> Result<DefaultsWithModels, ClientError> {
+        match self.request(Request::NewTaskDefaults).await? {
+            Response::NewTaskDefaults { defaults, models } => {
+                Ok(DefaultsWithModels { defaults, models })
+            }
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Sets what a new Task starts with when its request leaves it out, and
+    /// returns what the daemon stored with the models the latest `claude`
+    /// offered (ADR 0040).
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: a
+    /// Grant `defaults.access` doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess),
+    /// a level that needs a sandbox this machine can't run with
+    /// [`FailureKind::SandboxUnavailable`](concierge_protocol::FailureKind::SandboxUnavailable),
+    /// and a name that can't be a model with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    pub async fn set_new_task_defaults(
+        &self,
+        defaults: NewTaskDefaults,
+    ) -> Result<DefaultsWithModels, ClientError> {
+        match self
+            .request(Request::SetNewTaskDefaults { defaults })
+            .await?
+        {
+            Response::NewTaskDefaults { defaults, models } => {
+                Ok(DefaultsWithModels { defaults, models })
+            }
             _ => Err(ClientError::Unexpected),
         }
     }

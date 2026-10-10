@@ -27,6 +27,11 @@
   pipewire,
   vulkan-loader,
   wayland,
+  # The commit and its day (YYYY-MM-DD) that Settings' About shows (ADR
+  # 0040). The flake passes its own; left out, About says "development
+  # build".
+  gitCommit ? null,
+  buildDate ? null,
 }:
 
 let
@@ -97,6 +102,10 @@ rustPlatform.buildRustPackage {
   doCheck = false;
 
   strictDeps = true;
+
+  env =
+    lib.optionalAttrs (gitCommit != null) { CONCIERGE_GIT_COMMIT = gitCommit; }
+    // lib.optionalAttrs (buildDate != null) { CONCIERGE_BUILD_DATE = buildDate; };
 
   nativeBuildInputs = [
     pkg-config

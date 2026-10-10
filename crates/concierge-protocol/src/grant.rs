@@ -94,7 +94,7 @@ mod tests {
             approval_mode: Some(ApprovalMode::Ask),
             project: None,
             folders: Vec::new(),
-            grants: vec![Grant::BrowserControl, Grant::ComputerUse],
+            grants: Some(vec![Grant::BrowserControl, Grant::ComputerUse]),
         };
 
         let json = round_trip(&request);

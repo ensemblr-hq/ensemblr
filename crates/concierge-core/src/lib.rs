@@ -27,6 +27,7 @@
 //! | Machine | [`Machine`], identified by [`MachineId`] |
 //! | Pairing | [`Pairing`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
+//! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
 //! | Share | [`Share`], and the `concierge://share` link [`Share::from_link`] reads |
 
 mod access;
@@ -41,6 +42,7 @@ mod output;
 mod project;
 mod share;
 mod task;
+mod thinking;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use approval::{Action, ActionKind, ApprovalMode, Reach};
@@ -61,3 +63,4 @@ pub use share::{
     MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,
 };
 pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};
+pub use thinking::ThinkingLevel;

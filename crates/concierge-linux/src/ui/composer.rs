@@ -6,8 +6,9 @@
 //! `state::dictation`; this view renders them, hands them the text field's
 //! text and cursor, and puts what they return back in the field. The keys
 //! the popup and a recording take are caught before the text field sees
-//! them, and so is a paste, which attaches the files and pictures on the
-//! clipboard (`ui::paste`).
+//! them, and so is Enter, which sends or adds a new line as the user's send
+//! key says (`state::shortcuts`), and a paste, which attaches the files and
+//! pictures on the clipboard (`ui::paste`).
 
 use concierge_client::TaskStatus;
 use gpui::prelude::FluentBuilder as _;
@@ -18,8 +19,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{
-    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea,
-    TextareaState,
+    Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
 };
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_component::{
@@ -33,6 +33,7 @@ use crate::model::grants::HELD_BACK;
 use crate::state::app::DraftWaiting;
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
+use crate::state::shortcuts::{self, send_key};
 use crate::state::task::{Sent, TaskModel};
 use crate::ui::access::{MENU_WIDTH, choice};
 use crate::ui::attachments::{ChipAction, attachment_chip};
@@ -42,7 +43,7 @@ use crate::ui::paste::PasteCatcher;
 mod popup;
 mod voice;
 
-/// The muted hint in the button row.
+/// The muted hint in the button row, after the send key.
 const HINT: &str = "/ for commands · @ for files";
 
 /// The text field's height.
@@ -68,10 +69,12 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        // Every Enter the composer doesn't take adds a new line: which one
+        // sends is the user's choice, decided in `on_enter`.
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder("Ask Claude anything…")
-                .submit_on_enter(true)
+                .submit_on_enter(false)
         });
         let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
         let dictation = dictation::dictation(cx);
@@ -86,12 +89,11 @@ impl Composer {
                 this.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
             }),
-            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    this.send(cx);
-                }
-            }),
         ];
+        // The hint follows the send key the moment it changes.
+        if let Some(shortcuts) = shortcuts::shortcuts(cx) {
+            subscriptions.push(cx.observe(&shortcuts, |_, _, cx| cx.notify()));
+        }
         if let Some(dictation) = &dictation {
             // A recording outlives no composer: switching Task closes this
             // one, and what it started stops with it.
@@ -267,22 +269,30 @@ impl Composer {
         self.move_selection(1, cx);
     }
 
-    /// Enter finishes this composer's recording, or picks from the popup
-    /// instead of sending.
+    /// A plain Enter finishes this composer's recording, or picks from the
+    /// popup, whatever the send key. Otherwise the send key decides: the
+    /// Enter it names sends, and any other falls through to the field,
+    /// which adds a new line. Ctrl+Enter sends even with the popup open.
     fn on_enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if enter.shift || enter.secondary {
-            return;
+        if !enter.shift && !enter.secondary {
+            let owner = cx.entity_id();
+            if let Some(dictation) = self
+                .dictation
+                .as_ref()
+                .filter(|dictation| dictation.read(cx).is_recording_for(owner))
+            {
+                dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
+                cx.stop_propagation();
+                return;
+            }
+            if self.popup_has_items(cx) {
+                self.on_tab(&IndentInline, window, cx);
+                return;
+            }
         }
-        let owner = cx.entity_id();
-        if let Some(dictation) = self
-            .dictation
-            .as_ref()
-            .filter(|dictation| dictation.read(cx).is_recording_for(owner))
-        {
-            dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
+        if send_key(cx).sends(enter.shift, enter.secondary) {
+            self.send(cx);
             cx.stop_propagation();
-        } else {
-            self.on_tab(&IndentInline, window, cx);
         }
     }
 
@@ -407,7 +417,11 @@ impl Composer {
                     .pl_1()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground.opacity(0.8))
-                    .child(if held_back { HELD_BACK } else { HINT }),
+                    .child(if held_back {
+                        HELD_BACK.to_owned()
+                    } else {
+                        format!("{} · {HINT}", send_key(cx).hint())
+                    }),
             )
             .children(
                 self.dictation

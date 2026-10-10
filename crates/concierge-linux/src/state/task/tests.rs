@@ -31,6 +31,7 @@ fn info(status: TaskStatus) -> TaskInfo {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         model: None,
+        thinking_level: None,
         status,
         created: 0,
         last_activity: 0,

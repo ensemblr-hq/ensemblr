@@ -10,13 +10,13 @@
 use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsString;
-use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::path::Path;
 
 use concierge_core::{ProjectId, TaskId};
 use serde_json::{Map, Value};
+
+use crate::saved_file::SavedFile;
 
 /// The file, under the XDG state directory.
 const FILE: &str = "concierge/main-window.json";
@@ -140,12 +140,7 @@ fn parsed_ids<T: Ord + std::str::FromStr>(value: Option<&Value>) -> BTreeSet<T> 
 
 /// The file the layout is kept in.
 #[derive(Debug)]
-pub(crate) struct LayoutFile {
-    path: PathBuf,
-    /// The newest change written, so a write that runs late can't put back
-    /// a layout the user has changed since.
-    written: Mutex<u64>,
-}
+pub(crate) struct LayoutFile(SavedFile);
 
 impl LayoutFile {
     /// The file this process's environment names, or `None` when neither
@@ -157,50 +152,32 @@ impl LayoutFile {
     /// `XDG_STATE_HOME` wins when it holds an absolute path, as the
     /// specification says; otherwise `~/.local/state`.
     fn from_vars(home: Option<OsString>, state: Option<OsString>) -> Option<Self> {
-        let absolute =
-            |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
-        let base =
-            absolute(state).or_else(|| absolute(home).map(|home| home.join(".local/state")))?;
-        Some(Self::at(base.join(FILE)))
+        SavedFile::under_xdg(home, state, ".local/state", FILE).map(Self)
     }
 
     /// The file at `path`.
-    pub(crate) fn at(path: PathBuf) -> Self {
-        Self {
-            path,
-            written: Mutex::new(0),
-        }
+    #[cfg(test)]
+    pub(crate) fn at(path: std::path::PathBuf) -> Self {
+        Self(SavedFile::at(path))
     }
 
     pub(crate) fn path(&self) -> &Path {
-        &self.path
+        self.0.path()
     }
 
     /// The layout the file holds, or the default while there is no file.
     pub(crate) fn load(&self) -> io::Result<Layout> {
-        match fs::read_to_string(&self.path) {
-            Ok(text) => Layout::from_json(&text).map_err(io::Error::from),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Layout::default()),
-            Err(error) => Err(error),
-        }
+        self.0.read()?.map_or_else(
+            || Ok(Layout::default()),
+            |text| Layout::from_json(&text).map_err(io::Error::from),
+        )
     }
 
     /// Writes `layout`, the user's `change`th change, unless a later one is
     /// already written. The new file replaces the old one whole, so a crash
     /// leaves one or the other.
     pub(crate) fn save(&self, change: u64, layout: &Layout) -> io::Result<()> {
-        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
-        if change <= *written {
-            return Ok(());
-        }
-        if let Some(directory) = self.path.parent() {
-            fs::create_dir_all(directory)?;
-        }
-        let partial = self.path.with_extension("json.partial");
-        fs::write(&partial, layout.to_json())?;
-        fs::rename(&partial, &self.path)?;
-        *written = change;
-        Ok(())
+        self.0.write(change, &layout.to_json())
     }
 }
 

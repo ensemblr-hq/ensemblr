@@ -11,6 +11,8 @@
 
 mod automation;
 mod daemon;
+mod defaults;
+mod diagnostics;
 mod follow;
 mod project;
 mod questions;
@@ -28,6 +30,7 @@ use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
 use crate::daemon::DaemonCommand;
+use crate::defaults::DefaultsCommand;
 use crate::follow::{Follow, Until};
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
@@ -63,18 +66,25 @@ enum Command {
         /// Attach a Folder to the new Task. Repeat it for more.
         #[arg(long = "folder", value_name = "DIR", value_parser = project::absolute)]
         folders: Vec<PathBuf>,
-        /// The new Task's Access level. Without it, the level you last
-        /// switched a Task to, or Full access if you never have.
+        /// The new Task's Access level. Without it, the default for new
+        /// Tasks (`concierge defaults`): the level you set, or last switched
+        /// a Task to, or Full access if neither.
         #[arg(long, value_enum, conflicts_with = "task")]
         access: Option<Level>,
         /// Switch a Grant on for the new Task. Repeat it for more. The
         /// Access level must permit it: Browser control needs Folder access
-        /// or higher, Computer use needs Full access.
+        /// or higher, Computer use needs Full access. Without it or
+        /// --no-grants, the default Grants its level permits
+        /// (`concierge defaults`).
         #[arg(long = "grant", value_enum, conflicts_with = "task")]
         grants: Vec<GrantName>,
+        /// Start the new Task with no Grants, whatever the defaults say.
+        #[arg(long, conflicts_with_all = ["task", "grants"])]
+        no_grants: bool,
         /// Let a new Task act without asking first (Approval mode Auto).
-        /// Without it or --ask, the mode you last switched a Task to, or
-        /// Ask if you never have.
+        /// Without it or --ask, the default for new Tasks
+        /// (`concierge defaults`): the mode you set, or last switched a Task
+        /// to, or Ask if neither.
         #[arg(long, conflicts_with = "ask")]
         auto: bool,
         /// Have a new Task ask before each write, shell command and
@@ -159,6 +169,19 @@ enum Command {
     },
     /// Show whether each Grant can work on this machine.
     Grants,
+    /// Show what new Tasks start with, or change it with `defaults set`:
+    /// the Access level, the Approval mode, the Grants, the model, the
+    /// thinking level, and whether switching a Task's level or mode makes
+    /// it the default too.
+    Defaults {
+        #[command(subcommand)]
+        command: Option<DefaultsCommand>,
+    },
+    /// Print what the daemon says about itself and this machine, as text
+    /// for a bug report: versions, `claude`, the sandbox, Grants and where
+    /// Concierge keeps things. It leaves out environment values other than
+    /// `PATH`, and anything that looks like a token.
+    Diagnostics,
     /// Control a Task's Computer use session.
     ComputerUse {
         #[command(subcommand)]
@@ -335,7 +358,9 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         | Command::Folder { .. }
         | Command::Grant { .. }
         | Command::ComputerUse { .. }
-        | Command::Daemon { .. }) => {
+        | Command::Daemon { .. }
+        | Command::Defaults { .. }
+        | Command::Diagnostics) => {
             manage(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
@@ -363,6 +388,7 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             folders,
             access,
             grants,
+            no_grants,
             auto,
             ask,
             message,
@@ -376,7 +402,7 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
                 project,
                 folders,
                 access: access.map(AccessLevel::from),
-                grants: grants.into_iter().map(Grant::from).collect(),
+                grants: named_grants(grants, no_grants),
                 approval_mode,
             };
             chat(client, task, new, message).await
@@ -390,8 +416,21 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
     }
 }
 
+/// The Grants `concierge chat` names: none when it says `--no-grants`, the
+/// ones listed when it lists some, and `None`, the default Grants its level
+/// permits, when it says nothing.
+fn named_grants(grants: Vec<GrantName>, no_grants: bool) -> Option<Vec<Grant>> {
+    if no_grants {
+        Some(Vec::new())
+    } else if grants.is_empty() {
+        None
+    } else {
+        Some(grants.into_iter().map(Grant::from).collect())
+    }
+}
+
 /// Carries out a command that changes Projects, Folders, Grants, Computer
-/// use or the daemon.
+/// use, the defaults or the daemon, or reports on it.
 async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Project { command } => project::project(client, command).await?,
@@ -401,6 +440,8 @@ async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
         }
         Command::ComputerUse { command } => computer_use(client, command).await?,
         Command::Daemon { command } => daemon::daemon(client, command).await?,
+        Command::Defaults { command } => defaults::defaults(client, command).await?,
+        Command::Diagnostics => diagnostics::diagnostics(client).await?,
         _ => {}
     }
     Ok(())
@@ -524,13 +565,13 @@ pub(crate) async fn attach_task(
     following.run(until).await
 }
 
-/// What a new Task from `concierge chat` starts with. An Access level or
-/// Approval mode left `None` is the one the user last chose (ADR 0032).
+/// What a new Task from `concierge chat` starts with. Anything left `None`
+/// is the default for new Tasks (ADR 0032, ADR 0040).
 struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
     access: Option<AccessLevel>,
-    grants: Vec<Grant>,
+    grants: Option<Vec<Grant>>,
     approval_mode: Option<ApprovalMode>,
 }
 

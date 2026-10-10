@@ -1,6 +1,7 @@
 //! The composer in a window of its own: its hold on the app's dictation,
-//! what it started stops when it closes and only it gets its words, and
-//! what another app shares with its Task lands in it as a draft.
+//! what it started stops when it closes and only it gets its words, what
+//! another app shares with its Task lands in it as a draft, and which Enter
+//! sends, as the send key says.
 
 use std::path::PathBuf;
 
@@ -10,10 +11,13 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::Composer;
+use crate::model::shortcuts::SendKey;
 use crate::runtime::{self, Io};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::dictation::{self, Dictated, DictationModel, Phase};
+use crate::state::shortcuts;
 use crate::state::task::TaskModel;
+use crate::ui::main_window::key_binding;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
@@ -82,6 +86,63 @@ fn only_the_composer_that_started_a_dictation_gets_its_words(cx: &mut TestAppCon
 
     assert_eq!(text(&asked, cx), "Book the train");
     assert_eq!(text(&other, cx), "");
+}
+
+/// A composer drawn as its window's view, with "Book the train" typed and
+/// the cursor in it, and its Task.
+fn shown_composer<'a>(
+    app: &Entity<AppState>,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<Composer>,
+    Entity<TaskModel>,
+    &'a mut VisualTestContext,
+) {
+    let id = TASK.parse::<TaskId>().unwrap();
+    let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
+    let shown = task.clone();
+    let (composer, cx) = cx.add_window_view(|window, cx| Composer::new(shown, window, cx));
+    composer.update_in(cx, |composer, window, cx| {
+        composer.type_text("Book the train", window, cx);
+        composer.focus(window, cx);
+    });
+    cx.run_until_parked();
+    (composer, task, cx)
+}
+
+/// The composer tried to send: with no daemon, the Task says why it couldn't.
+fn tried_to_send(task: &Entity<TaskModel>, cx: &mut VisualTestContext) -> bool {
+    task.read_with(cx, |task, _| task.error() == Some(NOT_CONNECTED))
+}
+
+#[gpui::test]
+fn by_default_enter_sends_and_shift_enter_adds_a_line(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let (composer, task, cx) = shown_composer(&app, cx);
+
+    cx.simulate_keystrokes("shift-enter");
+    assert_eq!(text(&composer, cx), "Book the train\n");
+    assert!(!tried_to_send(&task, cx));
+
+    cx.simulate_keystrokes("enter");
+    assert!(tried_to_send(&task, cx));
+    assert_eq!(text(&composer, cx), "Book the train\n");
+}
+
+#[gpui::test]
+fn with_ctrl_enter_to_send_enter_adds_a_line_and_ctrl_enter_sends(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let model = cx.update(|cx| shortcuts::start(None, key_binding, cx));
+    model.update(cx, |model, cx| model.set_send_key(SendKey::CtrlEnter, cx));
+    let (composer, task, cx) = shown_composer(&app, cx);
+
+    cx.simulate_keystrokes("enter");
+    assert_eq!(text(&composer, cx), "Book the train\n");
+    assert!(!tried_to_send(&task, cx));
+
+    cx.simulate_keystrokes("ctrl-enter");
+    assert!(tried_to_send(&task, cx));
+    assert_eq!(text(&composer, cx), "Book the train\n");
 }
 
 /// What the composer holds as Attachments.

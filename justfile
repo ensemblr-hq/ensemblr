@@ -100,9 +100,10 @@ appimage-docker:
             packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
 
 # Needs a GPU, so `check` and CI never run it.
-# Render the Main window's states (Automation list, editor and Run history
-# included), the Quick panel, the Access level and Grant menus, and Computer
-# use's consent prompt and overlay, light and dark, to target/ui-snapshots/.
+# Render the Main window's states (Automation list, editor and Run history,
+# and Settings included), the Quick panel, the Access level and Grant menus,
+# and Computer use's consent prompt and overlay, light and dark, to
+# target/ui-snapshots/.
 [linux]
 ui-snapshots:
     cargo nextest run -p concierge-linux --locked --run-ignored ignored-only

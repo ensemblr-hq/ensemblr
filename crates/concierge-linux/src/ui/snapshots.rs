@@ -1,10 +1,10 @@
 //! Renders the Main window (with its Automation list, editor and Run
 //! history, the composer's popups and dictation, and Claude's Questions),
-//! the Quick panel, the Share picker, the Access level and Grant menus, and
-//! Computer use's consent prompt and overlay in their main states to PNG
-//! files, offscreen on the GPU, for a person to look at. Ignored by default
-//! because it needs a GPU;
-//! `just ui-snapshots` runs it and writes `target/ui-snapshots/`.
+//! the Quick panel, the Share picker, the Access level and Grant menus,
+//! Computer use's consent prompt and overlay, and Settings on each of its
+//! sections in their main states to PNG files, offscreen on the GPU, for a
+//! person to look at. Ignored by default because it needs a GPU; `just
+//! ui-snapshots` runs it and writes `target/ui-snapshots/`.
 
 use std::fs;
 use std::io;
@@ -45,7 +45,9 @@ use crate::ui::quick_panel::{
 };
 
 mod composer;
+mod hotkeys;
 mod questions;
+mod settings;
 mod share;
 mod timeline;
 
@@ -276,6 +278,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         model: None,
+        thinking_level: None,
         status,
         created: 0,
         last_activity,

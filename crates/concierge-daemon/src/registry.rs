@@ -22,6 +22,7 @@ use crate::automation::{Clock, TriggerBoard};
 use crate::computer_use::Broker;
 use crate::config::WarmSpareSetup;
 use crate::connection::{ConnectionId, Subscriber};
+use crate::diagnostics::Process;
 use crate::folder;
 use crate::grants;
 use crate::layout::Layout;
@@ -51,6 +52,8 @@ pub(crate) struct Shared {
     pub(crate) triggers: TriggerBoard,
     /// Every Task's Computer use.
     pub(crate) computer_use: Arc<Broker>,
+    /// When the daemon started, the socket it bound and where it logs.
+    pub(crate) process: Process,
     /// The command that runs the terminal client, which a Task at Full
     /// access is told about, or `None` to tell no Task (ADR 0036).
     pub(crate) terminal_client: Option<PathBuf>,
@@ -69,6 +72,10 @@ pub(crate) struct Shared {
     /// written while a Project's deletion is, so nothing lands in a Project
     /// after it's deleted.
     pub(crate) project_deletions: tokio::sync::RwLock<()>,
+    /// Held while the defaults for new Tasks change, from the reads a change
+    /// is based on to its write, so Settings and a remembered choice never
+    /// overwrite each other.
+    pub(crate) defaults: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -81,6 +88,7 @@ impl Shared {
         webhook_port: u16,
         clock: Arc<dyn Clock>,
     ) -> Self {
+        let offered = Offered::cached(store.clone());
         Self {
             store,
             backend,
@@ -91,13 +99,15 @@ impl Shared {
             clock,
             triggers: TriggerBoard::default(),
             computer_use: Arc::new(Broker::unavailable()),
+            process: Process::default(),
             terminal_client: None,
             list: Mutex::default(),
             statuses: Mutex::default(),
             admissions: Admissions::default(),
             restart: Restart::new(),
-            offered: Offered::default(),
+            offered,
             project_deletions: tokio::sync::RwLock::default(),
+            defaults: tokio::sync::Mutex::default(),
         }
     }
 
@@ -108,6 +118,13 @@ impl Shared {
             computer_use: broker,
             ..self
         }
+    }
+
+    /// This with `process` telling the diagnostics about the daemon's own
+    /// process.
+    #[must_use]
+    pub(crate) fn with_process(self, process: Process) -> Self {
+        Self { process, ..self }
     }
 
     /// This with Tasks at Full access told to run the terminal client as
@@ -264,26 +281,34 @@ impl Registry {
 
     /// Starts a new Task at `access`, in `project` if it's given and with
     /// `folders` attached. An Access level or Approval mode left `None` is
-    /// the one the user last chose (ADR 0032). A remembered level this
-    /// machine can't sandbox fails like an explicit one: it is never widened.
+    /// the default for new Tasks: what the user set in Settings, or last
+    /// chose (ADR 0032, ADR 0040). The model and thinking level are always
+    /// the defaults, fitted to what the latest `claude` offers. Grants left
+    /// `None` are the default Grants its level permits; `Some`, even an
+    /// empty list, are exactly those. A default level this machine can't
+    /// sandbox fails like an explicit one: it is never widened.
     pub(crate) async fn create(
         &self,
         access: Option<AccessLevel>,
         approval_mode: Option<ApprovalMode>,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
-        grants: &[Grant],
+        grants: Option<Vec<Grant>>,
     ) -> Result<TaskInfo, Failure> {
-        let (access, approval_mode) =
-            remembered::access_and_mode(&self.shared.store, access, approval_mode).await?;
-        let access = grants::access_with(access, grants)?;
+        let (access, approval_mode, grants) =
+            remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
+        let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
+        let (model, thinking_level) =
+            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
             access,
             approval_mode,
-        );
+        )
+        .with_model(model)
+        .with_thinking_level(thinking_level);
         if let Some(project) = project {
             self.project(project).await?;
             task = task.in_project(project);
@@ -308,7 +333,9 @@ impl Registry {
             warm.session.session_id(),
             task.access(),
             task.approval_mode(),
-        );
+        )
+        .with_model(task.model().cloned())
+        .with_thinking_level(task.thinking_level());
         let started = self
             .start_task_with(task, Beginning::default(), Some(warm))
             .await;
@@ -381,6 +408,7 @@ impl Registry {
             grants: record::grant_list(task.access().grants()),
             approval_mode: task.approval_mode(),
             model: task.model().map(ToString::to_string),
+            thinking_level: task.thinking_level(),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,

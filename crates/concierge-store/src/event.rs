@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Access, ApprovalMode, Automation, AutomationId, Folder, MachineId, Model, Name, Output,
-    Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId,
+    Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
 };
 
 use crate::hlc::Hlc;
@@ -169,6 +169,14 @@ pub enum TaskEvent {
         task: TaskId,
         /// Its model from now on, or `None` for Claude Code's default.
         model: Option<Model>,
+    },
+    /// The Task's thinking level changed.
+    ThinkingLevelChanged {
+        /// The Task.
+        task: TaskId,
+        /// Its thinking level from now on, or `None` for Claude Code's
+        /// default.
+        level: Option<ThinkingLevel>,
     },
     /// The user archived the Task.
     Archived {
@@ -382,6 +390,7 @@ impl TaskEvent {
             | Self::AccessChanged { task, .. }
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
+            | Self::ThinkingLevelChanged { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task }
             | Self::Deleted { task } => *task,

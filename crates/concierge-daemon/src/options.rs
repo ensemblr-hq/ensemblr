@@ -8,40 +8,187 @@
 use concierge_claude::{ModelOption as SessionModel, SessionOptions};
 use concierge_core::Model;
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
+
+use crate::store::StoreHandle;
+
+/// The meta key of the models the latest `claude` offered. They are a
+/// cache for the next start, not history, so they live in the store's meta
+/// table like the defaults (ADR 0040).
+const CACHE_KEY: &str = "offered_models";
 
 /// The latest options any `claude` reported, for Tasks whose own hasn't
 /// run yet.
+///
+/// A daemon that has just started hasn't heard from any `claude`, so the
+/// first Task and the warm spare would start unfitted to what `claude`
+/// offers. The models are kept in the store to seed this at the next start.
 #[derive(Debug)]
 pub(crate) struct Offered {
     latest: watch::Sender<ClaudeOptions>,
+    /// Every model value the latest `claude` listed, the older versions
+    /// [`from_session`] leaves out of `latest` included. A saved default
+    /// model is still on offer while it is here.
+    values: Mutex<Vec<String>>,
+    /// Where the models are kept for the next start, if anywhere.
+    cache: Option<Arc<Cache>>,
+}
+
+/// What [`Offered`] keeps in the store.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Cached {
+    models: Vec<ModelOption>,
+    values: Vec<String>,
+}
+
+/// The store's copy of what was offered, written by one task at a time.
+#[derive(Debug)]
+struct Cache {
+    store: StoreHandle,
+    /// The latest copy, as JSON.
+    latest: Mutex<String>,
+    /// The copy last written, held while one is being written.
+    written: tokio::sync::Mutex<String>,
 }
 
 impl Default for Offered {
     fn default() -> Self {
         Self {
             latest: watch::Sender::new(ClaudeOptions::default()),
+            values: Mutex::default(),
+            cache: None,
         }
     }
 }
 
 impl Offered {
+    /// An `Offered` that starts from what the store holds, if it can read
+    /// it, and keeps the store current. An unreadable copy is ignored.
+    pub(crate) fn cached(store: StoreHandle) -> Self {
+        let seed = match store.meta_now(CACHE_KEY) {
+            Ok(Some(json)) => serde_json::from_str::<Cached>(&json)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "ignoring the cached list of offered models: it can't be read");
+                })
+                .ok(),
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(%error, "ignoring the cached list of offered models: the store can't be read");
+                None
+            }
+        }
+        .unwrap_or_default();
+        let json = to_json(&seed);
+        Self {
+            latest: watch::Sender::new(ClaudeOptions {
+                models: seed.models,
+                commands: Vec::new(),
+            }),
+            values: Mutex::new(seed.values),
+            cache: Some(Arc::new(Cache {
+                store,
+                latest: Mutex::new(json.clone()),
+                written: tokio::sync::Mutex::new(json),
+            })),
+        }
+    }
+
     /// Records what a `claude` reported. Watchers hear only of a change.
-    pub(crate) fn report(&self, options: &ClaudeOptions) {
+    pub(crate) fn report(&self, session: &SessionOptions) {
+        let options = from_session(session);
+        let values: Vec<String> = session
+            .models
+            .iter()
+            .map(|model| model.value.clone())
+            .collect();
+        self.keep(&Cached {
+            models: options.models.clone(),
+            values: values.clone(),
+        });
+        *self.values.lock().unwrap_or_else(PoisonError::into_inner) = values;
         self.latest.send_if_modified(|latest| {
-            if latest == options {
+            if *latest == options {
                 false
             } else {
-                latest.clone_from(options);
+                *latest = options;
                 true
             }
         });
+    }
+
+    /// Has the store keep `now`, unless it already does.
+    fn keep(&self, now: &Cached) {
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        let json = to_json(now);
+        {
+            let mut latest = cache.latest.lock().unwrap_or_else(PoisonError::into_inner);
+            if *latest == json {
+                return;
+            }
+            *latest = json;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let cache = Arc::clone(cache);
+        runtime.spawn(async move {
+            // Whichever write runs last writes the newest copy, so two
+            // reports in quick succession can't leave the older one stored.
+            let mut written = cache.written.lock().await;
+            let json = cache
+                .latest
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if *written == json {
+                return;
+            }
+            match cache
+                .store
+                .append_with_meta(Vec::new(), vec![(CACHE_KEY.to_owned(), json.clone())])
+                .await
+            {
+                Ok(_) => *written = json,
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't keep the list of offered models for the next start");
+                    // Back to what the store holds, so the next report
+                    // tries again even when it offers the same models.
+                    written
+                        .clone_into(&mut cache.latest.lock().unwrap_or_else(PoisonError::into_inner));
+                }
+            }
+        });
+    }
+
+    /// The models offered now: empty until a `claude` has started, or the
+    /// store has a list from the last run.
+    pub(crate) fn models(&self) -> Vec<ModelOption> {
+        self.latest.borrow().models.clone()
+    }
+
+    /// Every model value the latest `claude` listed, not only the newest of
+    /// each family: empty until a `claude` has started or the store has a
+    /// list from the last run.
+    pub(crate) fn values(&self) -> Vec<String> {
+        self.values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Hears of every later change.
     pub(crate) fn watch(&self) -> watch::Receiver<ClaudeOptions> {
         self.latest.subscribe()
     }
+}
+
+/// `value` as JSON. `Cached` is plain data, so this can't fail.
+fn to_json(value: &Cached) -> String {
+    serde_json::to_string(value).unwrap_or_default()
 }
 
 /// The model value Claude Code lists for its own pick. Picking it is
@@ -70,6 +217,7 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
                 value: model.value.clone(),
                 display_name: model.display_name.clone(),
                 description: model.description.clone(),
+                thinking_levels: model.thinking_levels(),
             })
             .collect(),
         commands: options
@@ -146,11 +294,12 @@ fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::ModelOption as SessionModel;
-    use concierge_protocol::{ClaudeOptions, FailureKind, ModelOption};
+    use concierge_claude::{ModelOption as SessionModel, SessionOptions};
+    use concierge_protocol::FailureKind;
     use serde_json::Map;
 
-    use super::{Offered, chosen_model, newest_of_each_family};
+    use super::{CACHE_KEY, Offered, chosen_model, from_session, newest_of_each_family};
+    use crate::store::StoreHandle;
 
     fn listed(value: &str, display_name: &str) -> SessionModel {
         SessionModel {
@@ -206,13 +355,12 @@ mod tests {
         assert_eq!(offered, ["claude-opus-4-10", "opus[1m]", "custom", "bare"]);
     }
 
-    fn with_model(value: &str) -> ClaudeOptions {
-        ClaudeOptions {
-            models: vec![ModelOption {
-                value: value.to_owned(),
-                display_name: String::new(),
-                description: String::new(),
-            }],
+    fn session_with(models: &[(&str, &str)]) -> SessionOptions {
+        SessionOptions {
+            models: models
+                .iter()
+                .map(|(value, name)| listed(value, name))
+                .collect(),
             commands: Vec::new(),
         }
     }
@@ -221,14 +369,31 @@ mod tests {
     fn watchers_hear_of_a_change_and_not_of_the_same_report_again() {
         let offered = Offered::default();
         let mut watcher = offered.watch();
+        let opus = session_with(&[("opus", "Opus 5.5")]);
 
-        offered.report(&with_model("opus"));
+        offered.report(&opus);
         assert!(watcher.has_changed().unwrap());
         watcher.mark_unchanged();
-        offered.report(&with_model("opus"));
+        offered.report(&opus);
 
         assert!(!watcher.has_changed().unwrap());
-        assert_eq!(*offered.watch().borrow(), with_model("opus"));
+        assert_eq!(*offered.watch().borrow(), from_session(&opus));
+    }
+
+    #[test]
+    fn every_reported_model_value_stays_known_though_older_versions_are_not_offered() {
+        let offered = Offered::default();
+        assert_eq!(offered.values(), Vec::<String>::new());
+
+        offered.report(&session_with(&[
+            ("default", "Default (recommended)"),
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-6", "Opus 4.6"),
+        ]));
+
+        let shown: Vec<String> = offered.models().into_iter().map(|m| m.value).collect();
+        assert_eq!(shown, ["default", "opus"]);
+        assert_eq!(offered.values(), ["default", "opus", "claude-opus-4-6"]);
     }
 
     #[test]
@@ -249,5 +414,49 @@ mod tests {
         let refused = chosen_model(Some("--bare".to_owned())).unwrap_err();
 
         assert_eq!(refused.kind, FailureKind::InvalidRequest);
+    }
+
+    fn store() -> (tempfile::TempDir, StoreHandle, std::thread::JoinHandle<()>) {
+        let directory = tempfile::tempdir().unwrap();
+        let (store, thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
+        (directory, store, thread)
+    }
+
+    #[tokio::test]
+    async fn what_was_reported_is_kept_for_the_next_start() {
+        let (_directory, store, _thread) = store();
+        let offered = Offered::cached(store.clone());
+        assert_eq!(offered.models(), []);
+
+        offered.report(&session_with(&[
+            ("default", "Default (recommended)"),
+            ("opus", "Opus 5.5"),
+            ("claude-opus-4-6", "Opus 4.6"),
+        ]));
+        while store.meta(CACHE_KEY).await.unwrap().is_none() {
+            tokio::task::yield_now().await;
+        }
+
+        let restarted = Offered::cached(store);
+        let shown: Vec<String> = restarted.models().into_iter().map(|m| m.value).collect();
+        assert_eq!(shown, ["default", "opus"]);
+        assert_eq!(restarted.values(), ["default", "opus", "claude-opus-4-6"]);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_copy_is_ignored() {
+        let (_directory, store, _thread) = store();
+        store
+            .append_with_meta(
+                Vec::new(),
+                vec![(CACHE_KEY.to_owned(), "{not json".to_owned())],
+            )
+            .await
+            .unwrap();
+
+        let offered = Offered::cached(store);
+
+        assert_eq!(offered.models(), []);
+        assert_eq!(offered.values(), Vec::<String>::new());
     }
 }

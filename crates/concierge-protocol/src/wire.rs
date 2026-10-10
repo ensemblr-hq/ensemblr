@@ -309,3 +309,102 @@ pub(crate) mod grants {
             .collect())
     }
 }
+
+/// An optional list of [`Grant`](concierge_core::Grant)s, each written as
+/// in [`grant`], or `null`. Absent and `null` are both `None`; `[]` is an
+/// empty list.
+pub(crate) mod optional_grants {
+    use concierge_core::Grant;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::grant::Wire;
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        grants: &Option<Vec<Grant>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        grants
+            .as_ref()
+            .map(|grants| grants.iter().copied().map(Wire::from).collect::<Vec<_>>())
+            .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Vec<Grant>>, D::Error> {
+        Ok(Option::<Vec<Wire>>::deserialize(deserializer)?
+            .map(|grants| grants.into_iter().map(Grant::from).collect()))
+    }
+}
+
+/// An optional [`ThinkingLevel`](concierge_core::ThinkingLevel) as Claude
+/// Code's word for it, `low` to `max`, or `null` for Claude Code's
+/// default.
+pub(crate) mod optional_thinking_level {
+    use concierge_core::ThinkingLevel;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        level: &Option<ThinkingLevel>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        level.map(ThinkingLevel::word).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ThinkingLevel>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|word| {
+                ThinkingLevel::from_word(&word)
+                    .ok_or_else(|| D::Error::custom(format!("{word:?} isn't a thinking level")))
+            })
+            .transpose()
+    }
+}
+
+/// An optional list of [`ThinkingLevel`](concierge_core::ThinkingLevel)s
+/// as Claude Code's words, or `null`. Absent and `null` are both `None`;
+/// `[]` is an empty list. A word this version doesn't know is left out, so
+/// a newer level never spoils the rest.
+pub(crate) mod optional_thinking_levels {
+    use concierge_core::ThinkingLevel;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        levels: &Option<Vec<ThinkingLevel>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        levels
+            .as_ref()
+            .map(|levels| levels.iter().map(|level| level.word()).collect::<Vec<_>>())
+            .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Vec<ThinkingLevel>>, D::Error> {
+        Ok(
+            Option::<Vec<String>>::deserialize(deserializer)?.map(|words| {
+                words
+                    .iter()
+                    .filter_map(|word| ThinkingLevel::from_word(word))
+                    .collect()
+            }),
+        )
+    }
+}

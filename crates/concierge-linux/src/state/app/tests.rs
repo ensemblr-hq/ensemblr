@@ -35,6 +35,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         model: None,
+        thinking_level: None,
         status: TaskStatus::Idle,
         created: 0,
         last_activity,

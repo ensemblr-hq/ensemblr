@@ -157,6 +157,11 @@ impl Layout {
         self.data.join(SCRATCH).join(task.to_string())
     }
 
+    /// The directory every Project's directory is in.
+    pub(crate) fn projects(&self) -> PathBuf {
+        self.data.join(PROJECTS)
+    }
+
     /// The directory every Task's Scratch is in.
     pub(crate) fn scratches(&self) -> PathBuf {
         self.data.join(SCRATCH)

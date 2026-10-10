@@ -21,7 +21,7 @@ use common::{Rng, TestClock, folder, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Grant, MachineId,
     Model, Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, Task,
-    TaskDefinition, Trigger, TriggerKind, WebhookSecret,
+    TaskDefinition, ThinkingLevel, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_store::{
     Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, RunSummary, SearchHit, Store,
@@ -89,6 +89,11 @@ fn model(rng: &mut Rng) -> Option<Model> {
         .then(|| Model::new(*rng.pick(&["opus", "sonnet"])).unwrap())
 }
 
+/// A thinking level, or Claude Code's default half the time.
+fn thinking_level(rng: &mut Rng) -> Option<ThinkingLevel> {
+    rng.chance().then(|| *rng.pick(&ThinkingLevel::ALL))
+}
+
 /// The Attachments on a user's message: none half the time.
 fn attachments(rng: &mut Rng) -> Vec<PathBuf> {
     let count = rng.below(3);
@@ -132,7 +137,7 @@ fn project_event(rng: &mut Rng) -> ProjectEvent {
 fn task_event(rng: &mut Rng) -> TaskEvent {
     let n = id(rng);
     let task = task_id(n);
-    match rng.below(14) {
+    match rng.below(15) {
         0 => {
             let created = Task::new(
                 task,
@@ -140,7 +145,8 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
                 access(rng),
                 approval_mode(rng),
             )
-            .with_model(model(rng));
+            .with_model(model(rng))
+            .with_thinking_level(thinking_level(rng));
             TaskEvent::Created(if rng.chance() {
                 created.in_project(project_id(id(rng)))
             } else {
@@ -183,6 +189,10 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
             place: i64::try_from(rng.below(100)).unwrap_or_default(),
         },
         12 => TaskEvent::Deleted { task },
+        13 => TaskEvent::ThinkingLevelChanged {
+            task,
+            level: thinking_level(rng),
+        },
         _ => TaskEvent::Moved {
             task,
             project: rng.chance().then(|| project_id(id(rng))),
@@ -401,7 +411,7 @@ fn replaying_the_log_reproduces_every_projection() {
 
 /// The seed whose log [`the_generated_logs_reach_every_projection`]
 /// checks: one that reaches every projection.
-const COVERING_SEED: u64 = 59;
+const COVERING_SEED: u64 = 67;
 
 /// The first projection `seen` leaves empty, or `None` when it reaches
 /// every one.

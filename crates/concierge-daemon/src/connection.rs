@@ -22,6 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::diagnostics;
 use crate::files;
 use crate::folder;
 use crate::options;
@@ -525,7 +526,7 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
             grants,
         } => Response::Task {
             task: registry
-                .create(access, approval_mode, project, folders, &grants)
+                .create(access, approval_mode, project, folders, grants)
                 .await?,
         },
         Request::History {
@@ -550,10 +551,32 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
         },
+        settings @ (Request::NewTaskDefaults
+        | Request::SetNewTaskDefaults { .. }
+        | Request::Diagnostics) => return answer_settings(&registry, settings).await,
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
         automation => return answer_automation(&registry, automation).await,
+    })
+}
+
+/// Answers a request from Settings: the defaults new Tasks start with, and
+/// the daemon's diagnostics (ADR 0040).
+async fn answer_settings(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
+            defaults: remembered::set(&registry.shared, defaults).await?,
+            models: registry.shared.offered.models(),
+        },
+        Request::Diagnostics => Response::Diagnostics {
+            diagnostics: Box::new(diagnostics::gather(registry).await),
+        },
+        // `NewTaskDefaults`, the one request from Settings left.
+        _ => Response::NewTaskDefaults {
+            defaults: remembered::read(&registry.shared.store).await?,
+            models: registry.shared.offered.models(),
+        },
     })
 }
 
@@ -793,10 +816,10 @@ async fn direct(
 /// the Task has made it, the next new Task starts with `choice` too
 /// (ADR 0032); a change the Task refused isn't remembered.
 fn remembering(registry: &Registry, pending: Pending<()>, choice: Choice) -> Answer {
-    let store = registry.shared.store.clone();
+    let shared = Arc::clone(&registry.shared);
     Box::pin(async move {
         pending.reply().await?;
-        remembered::remember(&store, choice).await;
+        remembered::remember(&shared, choice).await;
         Ok(Response::Done)
     })
 }

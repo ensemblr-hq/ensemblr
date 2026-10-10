@@ -240,7 +240,7 @@ mod tests {
                 approval_mode: Some(ApprovalMode::Ask),
                 project: None,
                 folders: Vec::new(),
-                grants: Vec::new(),
+                grants: None,
             }
         );
     }
@@ -253,7 +253,7 @@ mod tests {
             approval_mode: None,
             project: None,
             folders: Vec::new(),
-            grants: Vec::new(),
+            grants: None,
         };
 
         assert_eq!(request, unnamed);
@@ -269,7 +269,7 @@ mod tests {
             approval_mode: Some(ApprovalMode::Auto),
             project: None,
             folders: Vec::new(),
-            grants: Vec::new(),
+            grants: None,
         });
 
         assert_eq!(json["access"], json!("home_access"));
@@ -283,7 +283,7 @@ mod tests {
             approval_mode: Some(ApprovalMode::Ask),
             project: None,
             folders: Vec::new(),
-            grants: Vec::new(),
+            grants: None,
         };
 
         let json = round_trip(&request);
@@ -298,14 +298,14 @@ mod tests {
             approval_mode: Some(ApprovalMode::Auto),
             project: Some(project()),
             folders: Vec::new(),
-            grants: Vec::new(),
+            grants: None,
         });
         let alone = round_trip(&Request::CreateTask {
             access: Some(AccessLevel::FullAccess),
             approval_mode: Some(ApprovalMode::Auto),
             project: None,
             folders: Vec::new(),
-            grants: Vec::new(),
+            grants: None,
         });
 
         assert_eq!(in_project["project"], json!(PROJECT));
@@ -387,7 +387,7 @@ mod tests {
                 approval_mode: Some(ApprovalMode::Ask),
                 project: Some(project()),
                 folders: vec!["/home/ada/Taxes".into()],
-                grants: Vec::new(),
+                grants: None,
             },
             Request::AttachFolder {
                 task: task(),
@@ -562,6 +562,7 @@ mod tests {
             grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Ask,
             model: Some("opus".to_owned()),
+            thinking_level: Some(concierge_core::ThinkingLevel::High),
             status: TaskStatus::Failed {
                 message: "claude exited".to_owned(),
             },

@@ -1,0 +1,284 @@
+//! The pieces every Settings pane is built from: a section with its title,
+//! a bordered group of rows, a row, a note, a status and key caps.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
+    Styled as _, StyledText, TextRun, div, px,
+};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+
+use crate::model::diagnostics::status::{Status, Tone};
+
+/// A key cap's height.
+const CAP_HEIGHT: f32 = 20.;
+
+/// How wide a status dot is.
+const DOT_SIZE: f32 = 7.;
+
+/// The space between a status dot and its word.
+const DOT_GAP: f32 = 8.;
+
+/// How wide a fact's label column is.
+const FACT_LABEL_WIDTH: f32 = 150.;
+
+/// A section: its title and an optional line under it, over `body`.
+pub(super) fn section(
+    title: &'static str,
+    line: Option<&'static str>,
+    body: impl IntoElement,
+    cx: &App,
+) -> Div {
+    v_flex()
+        .gap_3()
+        .child(
+            v_flex()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .children(line.map(|line| note(line, cx))),
+        )
+        .child(body)
+}
+
+/// Rows in a rounded box, a hairline between each two.
+pub(super) fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
+    v_flex()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .children(rows.into_iter().enumerate().map(|(index, row)| {
+            div()
+                .when(index > 0, |row| {
+                    row.border_t_1().border_color(cx.theme().border)
+                })
+                .child(row)
+        }))
+}
+
+/// A row: its label and optional description on the left, `control` on
+/// the right, and `below` under both.
+pub(super) fn row(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    dimmable_row(label, description, control, below, true, cx)
+}
+
+/// A [`row`] whose label is muted when it isn't `enabled`, so a control
+/// that can't be used doesn't read as one that can.
+pub(super) fn dimmable_row(
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    enabled: bool,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap_1p5()
+        .px_3()
+        .py_2p5()
+        .child(
+            h_flex()
+                .gap_4()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .when(!enabled, |label| {
+                                    label.text_color(cx.theme().muted_foreground)
+                                })
+                                .child(label.into()),
+                        )
+                        .children(description.map(|description| note(description, cx))),
+                )
+                .child(control),
+        )
+        .children(below)
+        .into_any_element()
+}
+
+/// A fact: its label in a column on the left and its value beside it,
+/// wrapping, for Diagnostics and About.
+pub(super) fn fact(
+    label: impl Into<SharedString>,
+    value: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap_4()
+        .px_3()
+        .py_2()
+        .child(
+            div()
+                .w(px(FACT_LABEL_WIDTH))
+                .flex_none()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(label.into()),
+        )
+        .child(div().flex_1().min_w_0().text_sm().child(value))
+        .into_any_element()
+}
+
+/// Text in the code font, for paths and commands.
+pub(super) fn code(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_xs()
+        .child(text.into())
+}
+
+/// A message in `color` over the groups, such as the daemon refusing a
+/// change.
+pub(super) fn alert(
+    icon: IconName,
+    color: Hsla,
+    text: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(color.opacity(0.28))
+        .bg(color.opacity(0.08))
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .child(
+            div()
+                .pt_0p5()
+                .child(Icon::new(icon).small().text_color(color)),
+        )
+        .child(div().flex_1().min_w_0().child(text.into()))
+        .into_any_element()
+}
+
+/// A line of small muted text.
+pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// A [`note`] with each `backticked` part, a command or a path, in the code
+/// font, inline with the words around it.
+pub(super) fn note_with_code(text: &str, cx: &App) -> Div {
+    let theme = cx.theme();
+    let mut plain = String::with_capacity(text.len());
+    let mut runs = Vec::new();
+    for (index, part) in text.split('`').enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        let family = if index % 2 == 1 {
+            theme.mono_font_family.clone()
+        } else {
+            theme.font_family.clone()
+        };
+        plain.push_str(part);
+        runs.push(TextRun {
+            len: part.len(),
+            font: gpui::font(family),
+            color: theme.muted_foreground,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
+    }
+    div()
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .child(StyledText::new(plain).with_runs(runs))
+}
+
+/// A status: a dot in its tone's colour and its word, with the reason, if
+/// any, on a muted line under the word.
+pub(super) fn status(status: &Status, cx: &App) -> AnyElement {
+    let color = match status.tone {
+        Tone::Good => cx.theme().success,
+        Tone::Warning => cx.theme().warning,
+        Tone::Muted => cx.theme().muted_foreground,
+    };
+    v_flex()
+        .gap_0p5()
+        .child(
+            h_flex()
+                .gap(px(DOT_GAP))
+                .child(
+                    div()
+                        .size(px(DOT_SIZE))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(color),
+                )
+                .child(status.word.clone()),
+        )
+        .children(
+            status
+                .reason
+                .clone()
+                .map(|reason| note(reason, cx).pl(px(DOT_SIZE + DOT_GAP))),
+        )
+        .into_any_element()
+}
+
+/// One cap per key, as on the keyboard: `[Ctrl] [Shift] [N]`.
+pub(super) fn key_caps(caps: Vec<String>, cx: &App) -> Div {
+    h_flex().gap_1().children(caps.into_iter().map(|cap| {
+        h_flex()
+            .h(px(CAP_HEIGHT))
+            .min_w(px(CAP_HEIGHT))
+            .px_1p5()
+            .justify_center()
+            .rounded(cx.theme().radius * 0.5)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().secondary)
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(cx.theme().secondary_foreground)
+            .child(cap)
+    }))
+}
+
+/// The caps of a global shortcut's keys as the desktop describes them,
+/// such as "Ctrl+Alt+Space". A description without `+` is one cap.
+pub(super) fn caps_of_trigger(keys: &str) -> Vec<String> {
+    keys.split('+')
+        .map(str::trim)
+        .filter(|cap| !cap.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::caps_of_trigger;
+
+    #[test]
+    fn a_desktops_trigger_splits_into_caps() {
+        assert_eq!(caps_of_trigger("Ctrl+Alt+Space"), ["Ctrl", "Alt", "Space"]);
+        assert_eq!(caps_of_trigger("Meta+ +"), ["Meta"]);
+        assert_eq!(caps_of_trigger("F12"), ["F12"]);
+        assert_eq!(caps_of_trigger(""), Vec::<String>::new());
+    }
+}

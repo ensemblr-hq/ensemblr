@@ -416,6 +416,7 @@ mod tests {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
             model: None,
+            thinking_level: None,
             status: TaskStatus::AwaitingApproval,
             created: 0,
             last_activity: 1_000,

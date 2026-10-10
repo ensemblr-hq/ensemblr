@@ -35,6 +35,15 @@
       # One toolchain for the dev shell and every package built here, read
       # from the same file rustup users get.
       toolchainFor = pkgs: pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      # The day of the revision being built, YYYY-MM-DD, for Settings' About;
+      # null where the flake has no date.
+      buildDate =
+        flake:
+        let
+          date = flake.lastModifiedDate or null;
+          part = start: length: builtins.substring start length date;
+        in
+        if date == null then null else "${part 0 4}-${part 4 2}-${part 6 2}";
     in
     {
       packages = forAllSystems (
@@ -53,7 +62,11 @@
         # built with Xcode, not here.
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
           let
-            concierge = pkgs.callPackage ./nix/concierge.nix { inherit rustPlatform; };
+            concierge = pkgs.callPackage ./nix/concierge.nix {
+              inherit rustPlatform;
+              gitCommit = self.shortRev or self.dirtyShortRev or "unknown";
+              buildDate = buildDate self;
+            };
             slice = pkgs.callPackage ./nix/slice.nix { inherit concierge; };
             appId = "dev.soldunov.concierge";
           in

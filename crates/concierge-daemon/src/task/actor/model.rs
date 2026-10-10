@@ -107,7 +107,7 @@ impl Actor {
             return;
         }
         let seen = self.current_options();
-        self.shared.offered.report(&now);
+        self.shared.offered.report(session.options());
         self.options = Some(now.clone());
         if seen != now {
             self.broadcast(&Update::OptionsChanged { options: now });

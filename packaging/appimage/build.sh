@@ -81,9 +81,26 @@ build_binaries() {
     for package in "${packages[@]}"; do
         arguments+=(-p "$package")
     done
+    # The build Settings' About shows (ADR 0040). Without git, as in a bare
+    # container, About says "development build".
+    local commit date
+    commit=$(git_head --short=12 2>/dev/null || true)
+    date=$(git_show --format=%cs 2>/dev/null || true)
     # A target directory of its own: these binaries link Ubuntu's libraries
     # and the dev shell's link Nix's, so neither should overwrite the other.
-    CARGO_TARGET_DIR="$out/cargo" cargo build --release --locked "${arguments[@]}"
+    CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
+        CARGO_TARGET_DIR="$out/cargo" cargo build --release --locked "${arguments[@]}"
+}
+
+# git on the checkout, which in a container belongs to someone else.
+git_head() {
+    command -v git >/dev/null || return 1
+    git -c safe.directory="$root" -C "$root" rev-parse "$@" HEAD
+}
+
+git_show() {
+    command -v git >/dev/null || return 1
+    git -c safe.directory="$root" -C "$root" show -s "$@" HEAD
 }
 
 make_appdir() {

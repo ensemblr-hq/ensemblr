@@ -199,6 +199,12 @@ A button's icon follows the button's size: `.large()` gives 1.5 rem icons
 next to 1 rem labels. Small and medium buttons both use `text_sm`; small
 buttons and inputs are 1.5 rem tall, medium ones 2 rem.
 
+A `Button` centres what it holds, and the box that holds its label isn't
+styled from outside (`content_style` is crate-private); `justify_start` on
+the button moves nothing. For a left-aligned label, as in Settings' list of
+sections, give the button a `flex_1` child with the text instead of
+`label`.
+
 A `Button` draws a border only for the default and outline variants. A
 custom variant (`ButtonCustomVariant`) draws none, and mixes its normal
 colour towards black, so it comes out darker than the colour you gave it.
@@ -346,6 +352,82 @@ on every move, and read `cursor()`, a byte offset.
 undo. `replace_all` keeps undo but also puts the cursor at the start, so
 call `set_cursor_position` after it. Its `Position` counts lines and
 characters, not bytes. `insert` types at the cursor and keeps undo.
+
+With `submit_on_enter(true)`, plain Enter and `secondary-enter` (Ctrl+Enter
+on Linux) emit `PressEnter` without inserting a line; only Shift+Enter adds
+one. With `submit_on_enter(false)`, every Enter adds a line and then emits
+`PressEnter`. The composers set it to `false` and decide in a
+`capture_action` for `Enter`: the send key's Enter sends and stops
+propagation, and any other Enter falls through to the field, which adds
+the line.
+
+## Shortcuts
+
+A key press goes to the keystroke interceptors
+(`App::intercept_keystrokes`) first, then to the actions bound to it, and
+only then to `on_key_down` listeners. A listener on a focused element never
+sees a keystroke a binding took, so a recorder built on `on_key_down` would
+quit the app when the user records Ctrl+Q. The Hotkeys pane
+(`crates/concierge-linux/src/ui/settings/hotkeys.rs`) intercepts instead and
+calls `cx.stop_propagation()` on the keystrokes it takes, so GPUI dispatches
+nothing and types nothing. An interceptor sees the keys of every window;
+compare `window.window_handle()`.
+
+A binding without a context outranks the same key bound in a context: a
+key bound with `None` wins over the `Input` context's binding while a text
+field has focus. Settings warns when a shortcut takes a key text fields
+use.
+
+`cx.clear_key_bindings()` drops gpui-component's bindings too, and the
+keymap has no way to remove one binding. To move an action to other keys
+at run time, bind `Unbind("namespace::Action")` on the old keys, then bind
+the action on the new ones. `Unbind` only takes that action off those keys
+and leaves other bindings on them alone. A binding added after an `Unbind`
+outranks it, so moving back to the old keys works. The keymap grows by two
+bindings per change. `crates/concierge-linux/src/state/shortcuts.rs` does
+this.
+
+A key goes up the path from the focused element. With nothing focused, or
+with a focused element the last frame didn't draw, only the window's root
+element gets it, and that is gpui-base's `Root`, not the view inside it.
+The Main window's own `on_key_down`, which takes Esc out of Settings,
+sees the key only while something inside the window has the keyboard. That
+is why opening Settings again gives Settings the keyboard.
+
+A global action handler (`cx.on_action`) runs while GPUI holds the window
+the key went to, so `window_handle.update` fails inside it. When the work
+needs the window, as focusing a field does, defer it with `cx.defer`.
+
+`KeyBinding::new` panics on a keystroke it can't parse.
+`KeyBinding::load(keys, Box::new(action), None, false, None,
+&DummyKeyboardMapper)` returns the error instead.
+
+## Focus
+
+A `Button` doesn't take the keyboard when clicked, and neither does
+anything without a focus handle: the keyboard stays where it was. To notice
+a click elsewhere, as the shortcut recorder does to give up, use
+`on_mouse_down_out` on the element. `cx.on_blur` notices the keyboard
+moving away.
+
+Focus listeners such as `on_blur` fire only in the active window: GPUI
+compares focus paths only while the window is active. A test window isn't
+active until `window.activate_window()`, so a test of a blur activates it
+first.
+
+## Radios
+
+gpui-component's `RadioGroup` makes every radio a Tab stop and has no
+arrow keys. A `Radio` stops its mouse-down's default, so a click focuses
+neither the radio nor the element around it. Settings' radios
+(`crates/concierge-linux/src/ui/settings/choices.rs`) don't use
+`RadioGroup`. Each radio has `tab_stop(false)`, the list around them is the
+one Tab stop. The arrow keys move a focus index (skipping disabled radios,
+wrapping) and the focused radio draws the ring with
+`ThemeStyled::focus_ring_style` while the list has the keyboard; the index
+starts from the checked radio each time the list gets the keyboard. Space or
+Enter chooses the focused radio and a click chooses at once, so arrowing
+past Full access or Auto doesn't open its confirmation.
 
 ## Clipboard
 

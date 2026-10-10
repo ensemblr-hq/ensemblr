@@ -1172,6 +1172,7 @@ dependencies = [
  "ignore",
  "notify",
  "rustix",
+ "serde",
  "serde_json",
  "subtle",
  "tempfile",

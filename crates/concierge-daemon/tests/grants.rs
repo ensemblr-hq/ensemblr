@@ -42,7 +42,7 @@ async fn create(
             Some(ApprovalMode::Ask),
             None,
             Vec::new(),
-            grants,
+            Some(grants),
         )
         .await
 }

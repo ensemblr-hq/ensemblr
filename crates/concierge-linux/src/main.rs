@@ -18,9 +18,13 @@
 //! - `install`: the AppImage installing itself: the daemon's unit and the
 //!   login autostart entry.
 //! - `latency`: the log the Quick panel's latency budget is measured from.
+//! - `layer_shell`: whether the compositor offers wlr-layer-shell, for
+//!   Settings' Diagnostics.
 //! - `layout`: the Main window's layout, kept between runs: the sidebar and
 //!   each Task's Outputs panel, shown or hidden.
 //! - `mark`: the geometry of the mark the tray icon and the views draw.
+//! - `shortcuts`: the in-app shortcuts and the composers' send key, kept
+//!   between runs, like the layout, in a `saved_file`.
 //! - `test_bus` (tests only): a private session bus for the D-Bus tests.
 //!
 //! On macOS this is a stub, so the workspace builds there; the Mac app is
@@ -43,6 +47,8 @@ mod latency;
 #[cfg(target_os = "linux")]
 mod launch;
 #[cfg(target_os = "linux")]
+mod layer_shell;
+#[cfg(target_os = "linux")]
 mod layout;
 #[cfg(target_os = "linux")]
 mod mark;
@@ -50,6 +56,10 @@ mod mark;
 mod model;
 #[cfg(target_os = "linux")]
 mod runtime;
+#[cfg(target_os = "linux")]
+mod saved_file;
+#[cfg(target_os = "linux")]
+mod shortcuts;
 #[cfg(target_os = "linux")]
 mod state;
 #[cfg(all(target_os = "linux", test))]

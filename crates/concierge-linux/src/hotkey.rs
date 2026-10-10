@@ -6,19 +6,26 @@
 //! portal is missing, as on Sway and COSMIC, the Main window says to bind
 //! `concierge-linux --quick-panel` in the compositor instead, and
 //! `concierge-linux --share-selection` stands in for the second shortcut.
-//! Run it on the tokio runtime.
+//! It reports the keys the desktop put each shortcut on, and again whenever
+//! they change, and opens the desktop's own settings for them when Settings
+//! asks (ADR 0040). Run it on the tokio runtime.
 
 use std::env;
 
 use ashpd::desktop::CreateSessionOptions;
-use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
+use ashpd::desktop::Session;
+use ashpd::desktop::global_shortcuts::{
+    BindShortcutsOptions, ConfigureShortcutsOptions, GlobalShortcuts, NewShortcut,
+    Shortcut as BoundShortcut,
+};
 use ashpd::{AppID, register_host_app_with_connection};
 use futures_util::StreamExt as _;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use zbus::fdo::{DBusProxy, NameOwnerChangedStream};
 
 use crate::app::APP_ID;
 use crate::command::{Received, Source, UiCommand};
+use crate::model::status::Trigger;
 
 /// Set to anything, the app leaves the portal alone: no shortcut, and no
 /// dialog asking to confirm one. A developer knob, for running a build on a
@@ -38,6 +45,9 @@ pub(crate) struct Shortcut {
     pub(crate) preferred_trigger: &'static str,
     /// What a press does.
     pub(crate) command: UiCommand,
+    /// The command line that does the same, for a desktop without the
+    /// portal to bind to the keys instead.
+    pub(crate) fallback: &'static str,
 }
 
 /// Every global shortcut, bound together.
@@ -47,6 +57,7 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         description: "Open or close the Concierge Quick panel",
         preferred_trigger: "CTRL+ALT+space",
         command: UiCommand::ToggleQuickPanel,
+        fallback: "concierge-linux --quick-panel",
     },
     // The Share picker opens first and reads the selection once it has the
     // keyboard: on Wayland only the focused client gets it (ADR 0039).
@@ -55,6 +66,7 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         description: "Send selection to Concierge",
         preferred_trigger: "CTRL+ALT+S",
         command: UiCommand::ShareSelection,
+        fallback: "concierge-linux --share-selection",
     },
 ];
 
@@ -66,17 +78,41 @@ pub(crate) fn command_for(id: &str) -> Option<UiCommand> {
         .map(|shortcut| shortcut.command.clone())
 }
 
+/// The portal's version from which it can open the desktop's settings for
+/// the shortcuts (`ConfigureShortcuts`).
+const CONFIGURE_VERSION: u32 = 2;
+
 /// What binding the shortcuts reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HotkeyEvent {
-    /// The desktop bound the shortcuts.
-    Bound,
+    /// The desktop bound the shortcuts, or changed their keys.
+    Bound {
+        /// The keys of each shortcut the desktop bound.
+        triggers: Vec<Trigger>,
+        /// The portal can open the desktop's settings for them.
+        configurable: bool,
+        /// The portal bound them just now, in a new session, rather than
+        /// reporting new keys for them.
+        fresh: bool,
+    },
     /// The portal is missing or refused; the reason is for the notice.
     Unavailable(String),
     /// [`OFF_SWITCH`] is set.
     Off,
     /// The user pressed a shortcut.
     Pressed(Received),
+    /// The desktop's settings for the shortcuts couldn't be opened, as when
+    /// its portal back end lacks `ConfigureShortcuts`; the reason is for
+    /// Settings.
+    ConfigureFailed(String),
+}
+
+/// What the UI asks of the shortcuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HotkeyRequest {
+    /// Open the desktop's settings for the app's shortcuts, to change
+    /// their keys. Asked while nothing is bound, it is dropped.
+    Configure,
 }
 
 /// The portal's well-known name on the session bus. When it changes hands the
@@ -86,8 +122,12 @@ const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
 /// Binds [`SHORTCUTS`] and forwards every press until nobody listens. When
 /// the portal is missing or goes away it says so and binds again once a
 /// portal takes its name, so one that starts late at login, or restarts,
-/// still gets the shortcut.
-pub(crate) async fn run(events: UnboundedSender<HotkeyEvent>) {
+/// still gets the shortcut. `requests` are acted on while the shortcuts are
+/// bound.
+pub(crate) async fn run(
+    events: UnboundedSender<HotkeyEvent>,
+    mut requests: UnboundedReceiver<HotkeyRequest>,
+) {
     if env::var_os(OFF_SWITCH).is_some() {
         tracing::info!("{OFF_SWITCH} is set; not binding a global shortcut");
         let _gone = events.send(HotkeyEvent::Off);
@@ -97,7 +137,7 @@ pub(crate) async fn run(events: UnboundedSender<HotkeyEvent>) {
     // listens.
     tokio::select! {
         () = events.closed() => {}
-        () = keep_bound(&events) => {}
+        () = keep_bound(&events, &mut requests) => {}
     }
 }
 
@@ -111,7 +151,10 @@ enum Ended {
     PortalRestarted,
 }
 
-async fn keep_bound(events: &UnboundedSender<HotkeyEvent>) {
+async fn keep_bound(
+    events: &UnboundedSender<HotkeyEvent>,
+    requests: &mut UnboundedReceiver<HotkeyRequest>,
+) {
     // A connection of its own, on tokio. ashpd's shared one is GPUI's too,
     // and is set up by whichever asks first, on whichever runtime it runs.
     let connection = match zbus::Connection::session().await {
@@ -125,12 +168,12 @@ async fn keep_bound(events: &UnboundedSender<HotkeyEvent>) {
     };
     // Watched from the start, so a portal arriving while binding isn't missed.
     let Some(mut owners) = watch_portal(&connection).await else {
-        hold_once(&connection, events).await;
+        hold_once(&connection, events, requests).await;
         return;
     };
     loop {
         let ended = tokio::select! {
-            ended = bind_and_listen(&connection, events) => ended,
+            ended = bind_and_listen(&connection, events, requests) => ended,
             () = portal_took_over(&mut owners) => Ended::PortalRestarted,
         };
         match ended {
@@ -152,8 +195,12 @@ async fn keep_bound(events: &UnboundedSender<HotkeyEvent>) {
 }
 
 /// Binds once, for a bus that won't say when the portal changes.
-async fn hold_once(connection: &zbus::Connection, events: &UnboundedSender<HotkeyEvent>) {
-    if let Ended::Failed(reason) = bind_and_listen(connection, events).await {
+async fn hold_once(
+    connection: &zbus::Connection,
+    events: &UnboundedSender<HotkeyEvent>,
+    requests: &mut UnboundedReceiver<HotkeyRequest>,
+) {
+    if let Ended::Failed(reason) = bind_and_listen(connection, events, requests).await {
         tracing::warn!(%reason, "couldn't bind the global shortcut");
         let _gone = events.send(HotkeyEvent::Unavailable(reason));
     }
@@ -184,8 +231,9 @@ async fn portal_took_over(owners: &mut NameOwnerChangedStream) {
 async fn bind_and_listen(
     connection: &zbus::Connection,
     events: &UnboundedSender<HotkeyEvent>,
+    requests: &mut UnboundedReceiver<HotkeyRequest>,
 ) -> Ended {
-    match bind(connection, events).await {
+    match bind(connection, events, requests).await {
         Ok(ended) => ended,
         Err(reason) => Ended::Failed(reason),
     }
@@ -194,6 +242,7 @@ async fn bind_and_listen(
 async fn bind(
     connection: &zbus::Connection,
     events: &UnboundedSender<HotkeyEvent>,
+    requests: &mut UnboundedReceiver<HotkeyRequest>,
 ) -> Result<Ended, String> {
     // An app outside Flatpak tells the portal who it is first, on the
     // connection it then uses. Portals older than the Registry interface
@@ -214,9 +263,13 @@ async fn bind(
         .create_session(CreateSessionOptions::default())
         .await
         .map_err(|error| error.to_string())?;
-    // Listen before binding, so no press is lost in between.
+    // Listen before binding, so no press or change is lost in between.
     let mut presses = portal
         .receive_activated()
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut changes = portal
+        .receive_shortcuts_changed()
         .await
         .map_err(|error| error.to_string())?;
     let wanted: Vec<NewShortcut> = SHORTCUTS
@@ -241,23 +294,112 @@ async fn bind(
             "bound a global shortcut"
         );
     }
-    if events.send(HotkeyEvent::Bound).is_err() {
+    let configurable = portal.version() >= CONFIGURE_VERSION;
+    let bound_event = |triggers: Vec<Trigger>, fresh: bool| HotkeyEvent::Bound {
+        triggers,
+        configurable,
+        fresh,
+    };
+    let mut current = triggers(bound.shortcuts());
+    if events.send(bound_event(current.clone(), true)).is_err() {
         return Ok(Ended::Closed);
     }
-    while let Some(pressed) = presses.next().await {
-        // Stamped before anything else, for the latency log.
-        let Some(command) = command_for(pressed.shortcut_id()) else {
-            continue;
-        };
-        let received = Received::now(command, Source::Hotkey);
-        if events.send(HotkeyEvent::Pressed(received)).is_err() {
-            return Ok(Ended::Closed);
+    // Asked while nothing was bound: too late to act on.
+    while requests.try_recv().is_ok() {}
+    loop {
+        // The signals aren't filtered by session; the app holds only this
+        // one on its connection.
+        tokio::select! {
+            press = presses.next() => {
+                let Some(press) = press else { break };
+                // Stamped before anything else, for the latency log.
+                let Some(command) = command_for(press.shortcut_id()) else {
+                    continue;
+                };
+                let received = Received::now(command, Source::Hotkey);
+                if events.send(HotkeyEvent::Pressed(received)).is_err() {
+                    return Ok(Ended::Closed);
+                }
+            }
+            change = changes.next() => {
+                let Some(change) = change else { break };
+                // A change may list only the shortcuts it moved.
+                current = merged(&current, &triggers(change.shortcuts()));
+                if events.send(bound_event(current.clone(), false)).is_err() {
+                    return Ok(Ended::Closed);
+                }
+            }
+            request = requests.recv() => match request {
+                Some(HotkeyRequest::Configure) => {
+                    let opened = configure(&portal, &session, configurable).await;
+                    if let Err(reason) = opened
+                        && events.send(HotkeyEvent::ConfigureFailed(reason)).is_err()
+                    {
+                        return Ok(Ended::Closed);
+                    }
+                }
+                None => return Ok(Ended::Closed),
+            },
         }
     }
     // The session lives as long as the shortcuts should. A stream that ends
     // means the portal stopped serving it, so the shortcut is gone.
     drop(session);
     Err(STREAM_ENDED.to_owned())
+}
+
+/// The keys of each of `shortcuts`, as the desktop describes them.
+fn triggers(shortcuts: &[BoundShortcut]) -> Vec<Trigger> {
+    shortcuts
+        .iter()
+        .map(|shortcut| Trigger {
+            id: shortcut.id().to_owned(),
+            keys: shortcut.trigger_description().to_owned(),
+        })
+        .collect()
+}
+
+/// `current` with each trigger in `changed` in place of the one with its
+/// id, and any id `current` lacks added at the end.
+fn merged(current: &[Trigger], changed: &[Trigger]) -> Vec<Trigger> {
+    let kept = current.iter().map(|trigger| {
+        changed
+            .iter()
+            .find(|change| change.id == trigger.id)
+            .unwrap_or(trigger)
+            .clone()
+    });
+    let added = changed
+        .iter()
+        .filter(|change| current.iter().all(|trigger| trigger.id != change.id))
+        .cloned();
+    kept.chain(added).collect()
+}
+
+/// Opens the desktop's settings for the session's shortcuts. Their new
+/// keys come back as a change; why they couldn't be opened comes back here.
+async fn configure(
+    portal: &GlobalShortcuts,
+    session: &Session<GlobalShortcuts>,
+    configurable: bool,
+) -> Result<(), String> {
+    if !configurable {
+        tracing::warn!("the portal is too old to open the desktop's shortcut settings");
+        return Err("the desktop's portal is too old to open its shortcut settings".to_owned());
+    }
+    match portal
+        .configure_shortcuts(session, None, ConfigureShortcutsOptions::default())
+        .await
+    {
+        Ok(()) => {
+            tracing::info!("opened the desktop's settings for the global shortcut");
+            Ok(())
+        }
+        Err(error) => {
+            tracing::warn!(%error, "couldn't open the desktop's settings for the global shortcut");
+            Err(error.to_string())
+        }
+    }
 }
 
 /// Why the hotkey notice says the shortcut stopped working.
@@ -271,9 +413,42 @@ mod tests {
 
     use tokio::time::timeout;
 
-    use super::{PORTAL_NAME, SHORTCUTS, command_for, portal_took_over, watch_portal};
+    use super::{PORTAL_NAME, SHORTCUTS, command_for, merged, portal_took_over, watch_portal};
     use crate::command::UiCommand;
+    use crate::model::status::Trigger;
     use crate::test_bus::PrivateBus;
+
+    fn trigger(id: &str, keys: &str) -> Trigger {
+        Trigger {
+            id: id.to_owned(),
+            keys: keys.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_change_to_one_shortcut_keeps_the_others_keys() {
+        let current = [
+            trigger("quick-panel", "Ctrl+Alt+Space"),
+            trigger("share-selection", "Ctrl+Alt+S"),
+        ];
+
+        let after = merged(&current, &[trigger("share-selection", "Meta+S")]);
+
+        assert_eq!(
+            after,
+            [
+                trigger("quick-panel", "Ctrl+Alt+Space"),
+                trigger("share-selection", "Meta+S"),
+            ]
+        );
+        assert_eq!(
+            merged(&after[..1], &[trigger("share-selection", "")]),
+            [
+                trigger("quick-panel", "Ctrl+Alt+Space"),
+                trigger("share-selection", ""),
+            ]
+        );
+    }
 
     #[test]
     fn the_quick_panel_shortcut_toggles_the_quick_panel() {

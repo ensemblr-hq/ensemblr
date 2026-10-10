@@ -3,7 +3,8 @@
 //! user to answer, and pops the Chat out into the Main window. Esc closes
 //! it; the Chat goes on in the sidebar, and its Questions keep waiting
 //! there. Files dropped on it, or files and pictures pasted into it, go
-//! with the next question.
+//! with the next question. The user's send key says which Enter asks, as in
+//! the Main window's composer.
 
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer};
 use gpui::prelude::FluentBuilder as _;
@@ -14,7 +15,7 @@ use gpui::{
     canvas, div, px, size,
 };
 use gpui_component::button::Button;
-use gpui_component::input::{InputEvent, Paste, Textarea, TextareaState};
+use gpui_component::input::{Enter, Paste, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
@@ -23,6 +24,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
+use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::overlay::{self, Fallback, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
@@ -128,12 +130,13 @@ impl QuickPanel {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let state = cx.new(|_| QuickPanelState::new(app));
+        // Every Enter the panel doesn't take adds a new line.
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder("Ask Claude anything…")
-                .submit_on_enter(true)
+                .submit_on_enter(false)
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe_in(&state, window, |this, _, window, cx| {
                 this.follow_chat(window, cx);
                 this.fit(window, cx);
@@ -144,12 +147,10 @@ impl QuickPanel {
                 this.composer
                     .update(cx, |composer, cx| composer.set_value("", window, cx));
             }),
-            cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    this.submit(cx);
-                }
-            }),
         ];
+        if let Some(shortcuts) = shortcuts::shortcuts(cx) {
+            subscriptions.push(cx.observe(&shortcuts, |_, _, cx| cx.notify()));
+        }
         composer.update(cx, |composer, cx| composer.focus(window, cx));
         let pasted_into = state.clone();
         let paste = PasteCatcher::new(composer.clone(), move |pasted, cx| {
@@ -265,6 +266,15 @@ impl QuickPanel {
     fn submit(&mut self, cx: &mut Context<'_, Self>) {
         let text = self.composer.read(cx).value().to_string();
         self.state.update(cx, |state, cx| state.submit(&text, cx));
+    }
+
+    /// The Enter the send key names asks; any other falls through to the
+    /// box, which adds a new line.
+    fn on_enter(&mut self, enter: &Enter, _: &mut Window, cx: &mut Context<'_, Self>) {
+        if send_key(cx).sends(enter.shift, enter.secondary) {
+            self.submit(cx);
+            cx.stop_propagation();
+        }
     }
 
     fn pop_out(&mut self, cx: &mut Context<'_, Self>) {
@@ -411,9 +421,13 @@ impl Render for QuickPanel {
             .items_start()
             .child(div().pt(px(MARK_TOP)).child(brand_mark(px(MARK_SIZE))))
             .child(
+                // Only the box's Enter sends, and only its paste attaches:
+                // one in a field of Claude's Questions is the card's.
                 div()
                     .flex_1()
                     .min_w_0()
+                    .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
+                    .capture_action(cx.listener(Self::on_enter))
                     .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
             )
             .when(has_chat, |row| {
@@ -432,7 +446,6 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
-            .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
             .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let paths = paths.paths().to_vec();
@@ -466,7 +479,7 @@ impl Render for QuickPanel {
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Enter asks · Esc closes"),
+                                .child(send_key(cx).quick_panel_hint()),
                         )
                     })
             })
@@ -530,3 +543,6 @@ fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels 
     }
     px(height)
 }
+
+#[cfg(test)]
+mod tests;

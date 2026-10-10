@@ -1,0 +1,149 @@
+//! What a new Task starts with when its request leaves it out (ADR 0032,
+//! ADR 0040).
+
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use serde::{Deserialize, Serialize};
+
+use crate::wire;
+
+/// The Access level, Approval mode, Grants, model and thinking level a new
+/// Task starts with when its
+/// [`Request::CreateTask`](crate::Request::CreateTask) leaves them out, on
+/// this Machine. Automations keep their own: a Run starts with what its
+/// Automation says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewTaskDefaults {
+    /// The Access level.
+    #[serde(with = "wire::access_level")]
+    pub access: AccessLevel,
+    /// The Approval mode.
+    #[serde(with = "wire::approval_mode")]
+    pub approval_mode: ApprovalMode,
+    /// The Grants switched on from the start. Every one is permitted by
+    /// `access`.
+    #[serde(default, with = "wire::grants")]
+    pub grants: Vec<Grant>,
+    /// Whether switching a Task's Access level or Approval mode makes it
+    /// the default too, as ADR 0032 has it. On unless the user turned it
+    /// off. Grants never follow a Task.
+    pub follow_last_choice: bool,
+    /// The model, as a [`ModelOption::value`](crate::ModelOption::value),
+    /// or `None` for Claude Code's default. A model the latest `claude`
+    /// no longer offers is kept, and new Tasks start on Claude Code's
+    /// default until it is offered again.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The thinking level, or `None` for Claude Code's default. A Task on
+    /// a model that doesn't offer it starts at the closest level the model
+    /// does.
+    #[serde(default, with = "wire::optional_thinking_level")]
+    pub thinking_level: Option<ThinkingLevel>,
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+    use serde_json::json;
+
+    use super::NewTaskDefaults;
+    use crate::composer::ModelOption;
+    use crate::message::{ClientFrame, RequestId};
+    use crate::request::Request;
+    use crate::response::Response;
+
+    fn defaults() -> NewTaskDefaults {
+        NewTaskDefaults {
+            access: AccessLevel::HomeAccess,
+            approval_mode: ApprovalMode::Auto,
+            grants: vec![Grant::BrowserControl],
+            follow_last_choice: false,
+            model: Some("opus".to_owned()),
+            thinking_level: Some(ThinkingLevel::Xhigh),
+        }
+    }
+
+    #[test]
+    fn the_defaults_are_written_as_words() {
+        assert_eq!(
+            serde_json::to_value(defaults()).unwrap(),
+            json!({
+                "access": "home_access",
+                "approval_mode": "auto",
+                "grants": ["browser_control"],
+                "follow_last_choice": false,
+                "model": "opus",
+                "thinking_level": "xhigh",
+            })
+        );
+    }
+
+    #[test]
+    fn defaults_from_before_models_and_levels_read_as_claude_codes_default() {
+        let read: NewTaskDefaults = serde_json::from_value(json!({
+            "access": "full_access",
+            "approval_mode": "ask",
+            "follow_last_choice": true,
+        }))
+        .unwrap();
+
+        assert_eq!((read.model, read.thinking_level), (None, None));
+        let unknown = serde_json::from_value::<NewTaskDefaults>(json!({
+            "access": "full_access",
+            "approval_mode": "ask",
+            "follow_last_choice": true,
+            "thinking_level": "ultra",
+        }));
+        assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn the_requests_and_answer_about_defaults_survive_the_wire() {
+        for request in [
+            Request::NewTaskDefaults,
+            Request::SetNewTaskDefaults {
+                defaults: defaults(),
+            },
+        ] {
+            let frame = ClientFrame {
+                id: RequestId(3),
+                request,
+            };
+            let json = serde_json::to_value(&frame).unwrap();
+            let back: ClientFrame = serde_json::from_value(json).unwrap();
+            assert_eq!(back, frame);
+        }
+        let answer = Response::NewTaskDefaults {
+            defaults: defaults(),
+            models: vec![ModelOption {
+                value: "opus".to_owned(),
+                display_name: "Opus 5.5".to_owned(),
+                description: String::new(),
+                thinking_levels: Some(vec![ThinkingLevel::Low, ThinkingLevel::Max]),
+            }],
+        };
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(json["type"], json!("new_task_defaults"));
+        let back: Response = serde_json::from_value(json).unwrap();
+        assert_eq!(back, answer);
+    }
+
+    #[test]
+    fn a_new_task_that_names_no_grants_leaves_them_to_the_defaults() {
+        let request: Request = serde_json::from_value(json!({"type": "create_task"})).unwrap();
+        assert_eq!(
+            request,
+            Request::CreateTask {
+                access: None,
+                approval_mode: None,
+                project: None,
+                folders: Vec::new(),
+                grants: None,
+            }
+        );
+        let none: Request =
+            serde_json::from_value(json!({"type": "create_task", "grants": []})).unwrap();
+        assert!(
+            matches!(none, Request::CreateTask { grants: Some(ref grants), .. } if grants.is_empty())
+        );
+    }
+}

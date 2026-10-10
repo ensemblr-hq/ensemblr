@@ -259,6 +259,7 @@ impl Actor {
             grants: record::grant_list(self.task.access().grants()),
             approval_mode: self.task.approval_mode(),
             model: self.task.model().map(ToString::to_string),
+            thinking_level: self.task.thinking_level(),
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,

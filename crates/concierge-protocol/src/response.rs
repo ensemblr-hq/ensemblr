@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeStatus;
-use crate::composer::FileMatch;
+use crate::composer::{FileMatch, ModelOption};
 use crate::computer_use::ComputerUseState;
+use crate::defaults::NewTaskDefaults;
+use crate::diagnostics::Diagnostics;
 use crate::grant::GrantStatus;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::search::SearchHit;
@@ -60,6 +62,21 @@ pub enum Response {
     Grants {
         /// One status per Grant.
         statuses: Vec<GrantStatus>,
+    },
+    /// What a new Task starts with when its request leaves it out.
+    NewTaskDefaults {
+        /// The defaults.
+        defaults: NewTaskDefaults,
+        /// The models the latest `claude` offered, as the composer lists
+        /// them, so Settings can offer them too and tell when the default
+        /// model is gone. Empty until a `claude` has started.
+        #[serde(default)]
+        models: Vec<ModelOption>,
+    },
+    /// What the daemon knows about itself and this machine.
+    Diagnostics {
+        /// What it found. Boxed: it is among the largest answers.
+        diagnostics: Box<Diagnostics>,
     },
     /// The daemon will restart.
     Restarting {

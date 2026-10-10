@@ -17,6 +17,7 @@ mod paste;
 mod previews;
 mod question;
 pub(crate) mod quick_panel;
+pub(crate) mod settings;
 pub(crate) mod share_picker;
 #[cfg(test)]
 mod snapshots;

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use concierge_claude::Cli;
 use concierge_computer_use::{Backend, KillSwitch};
+use concierge_protocol::LogSink;
 use concierge_sandbox::{Sandbox, Unavailable};
 use tokio::sync::broadcast;
 
@@ -52,6 +53,9 @@ pub struct Config {
     pub computer_use: ComputerUseSetup,
     /// Whether the daemon keeps a `claude` started for the next Chat.
     pub warm_spare: WarmSpareSetup,
+    /// Where the daemon's log goes, which its diagnostics report. The
+    /// library doesn't set logging up; the binary does and says where.
+    pub log: LogSink,
     /// The command that runs the terminal client, `concierge`, which a
     /// Task at Full access is told to drive Concierge with: `concierge`
     /// when the login shell's `PATH` finds this daemon's own, its full
@@ -237,6 +241,7 @@ impl Config {
             triggers: Triggers::default(),
             computer_use: ComputerUseSetup::default(),
             warm_spare: WarmSpareSetup::default(),
+            log: LogSink::Stderr,
             terminal_client: None,
         }
     }
@@ -249,6 +254,12 @@ impl Config {
             terminal_client: Some(command.into()),
             ..self
         }
+    }
+
+    /// This configuration reporting that the daemon logs to `log`.
+    #[must_use]
+    pub fn with_log(self, log: LogSink) -> Self {
+        Self { log, ..self }
     }
 
     /// This configuration keeping a warm spare as `setup` says.
@@ -319,6 +330,7 @@ impl fmt::Debug for Config {
             .field("triggers", &self.triggers)
             .field("computer_use", &self.computer_use)
             .field("warm_spare", &self.warm_spare)
+            .field("log", &self.log)
             .finish_non_exhaustive()
     }
 }

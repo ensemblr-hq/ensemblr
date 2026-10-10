@@ -83,10 +83,10 @@ pub(crate) fn grant_items(
         .into_iter()
         .map(|grant| {
             let held = on.contains(&grant);
-            let blocked = statuses.unavailable(grant).map(str::to_owned).or_else(|| {
-                (!level.permits(grant))
-                    .then(|| format!("Needs {} or higher.", grant.minimum_access_level()))
-            });
+            let blocked = statuses
+                .unavailable(grant)
+                .map(str::to_owned)
+                .or_else(|| (!level.permits(grant)).then(|| needs(grant.minimum_access_level())));
             GrantItem {
                 grant,
                 on: held,
@@ -95,6 +95,16 @@ pub(crate) fn grant_items(
             }
         })
         .collect()
+}
+
+/// What a Grant below its floor says: the level it needs, "or higher" when
+/// there is a higher one.
+fn needs(floor: AccessLevel) -> String {
+    if floor == AccessLevel::FullAccess {
+        format!("Needs {floor}.")
+    } else {
+        format!("Needs {floor} or higher.")
+    }
 }
 
 /// `items` while a Computer use session runs: a Grant that is off can't be
@@ -240,7 +250,7 @@ mod tests {
         assert!(item(&items, Grant::BrowserControl).enabled);
         let computer_use = item(&items, Grant::ComputerUse);
         assert!(!computer_use.enabled);
-        assert_eq!(computer_use.note, "Needs Full access or higher.");
+        assert_eq!(computer_use.note, "Needs Full access.");
     }
 
     #[test]
