@@ -163,6 +163,7 @@ fn ask_for_chat(
     app.update(cx, |app, cx| {
         app.create_chat_detached(
             "What's on my calendar?".to_owned(),
+            Vec::new(),
             move |created, _| {
                 *sink.borrow_mut() = Some(created);
                 taken
@@ -200,7 +201,7 @@ fn a_chat_made_after_the_panel_closed_still_clears_the_flag_and_lists_the_chat(
         app.creating_detached = true;
         let made = std::future::ready(Some(Ok::<_, ClientError>(task(1, 10))));
         let gone = |_: Result<TaskId, String>, _: &mut gpui::App| false;
-        AppState::finish_detached_chat(Ok(made), "Plan my week".to_owned(), gone, cx);
+        AppState::finish_detached_chat(Ok(made), "Plan my week".to_owned(), Vec::new(), gone, cx);
     });
     cx.run_until_parked();
 
@@ -225,7 +226,7 @@ fn a_chat_that_failed_clears_the_flag_and_tells_whoever_is_listening(cx: &mut Te
             *sink.borrow_mut() = Some(created);
             true
         };
-        AppState::finish_detached_chat(Ok(failed), "Plan my week".to_owned(), take, cx);
+        AppState::finish_detached_chat(Ok(failed), "Plan my week".to_owned(), Vec::new(), take, cx);
     });
     cx.run_until_parked();
 
@@ -244,7 +245,7 @@ fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_f
         let refused: Result<std::future::Ready<Option<Result<TaskInfo, ClientError>>>, _> =
             Err(super::ALREADY_STARTING.to_owned());
         let nobody = |_: Result<TaskId, String>, _: &mut gpui::App| true;
-        AppState::finish_detached_chat(refused, "Again".to_owned(), nobody, cx);
+        AppState::finish_detached_chat(refused, "Again".to_owned(), Vec::new(), nobody, cx);
     });
     cx.run_until_parked();
 
