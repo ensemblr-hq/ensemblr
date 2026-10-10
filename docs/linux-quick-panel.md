@@ -58,9 +58,9 @@ The running Concierge answers on the session bus, so anything that can call D-Bu
 
 ```
 gdbus call --session \
-  --dest com.theswisscheese.concierge \
-  --object-path /com/theswisscheese/concierge \
-  --method com.theswisscheese.concierge.Control.Activate quick-panel '{}'
+  --dest dev.soldunov.concierge \
+  --object-path /dev/soldunov/concierge \
+  --method dev.soldunov.concierge.Control.Activate quick-panel '{}'
 ```
 
 `main` instead of `quick-panel` brings the Main window forward. The last argument is the `platform_data` dictionary of the freedesktop Application interface. A caller that was started with a focus token can pass it as `{'activation-token': <'the token'>}`, and `desktop-startup-id` works the same way. `concierge-linux` does this itself from `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`. Concierge reads them but can't use them yet: GPUI has no way to focus an open window with a token someone else handed it, so on a compositor that refuses focus to a window nobody clicked, the Main window may only flash its taskbar entry.
