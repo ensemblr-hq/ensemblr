@@ -155,6 +155,10 @@ impl Offered {
                 Ok(_) => *written = json,
                 Err(error) => {
                     tracing::warn!(%error, "couldn't keep the list of offered models for the next start");
+                    // Back to what the store holds, so the next report
+                    // tries again even when it offers the same models.
+                    written
+                        .clone_into(&mut cache.latest.lock().unwrap_or_else(PoisonError::into_inner));
                 }
             }
         });

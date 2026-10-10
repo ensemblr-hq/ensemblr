@@ -170,6 +170,14 @@ impl DefaultsModel {
         self.saving.retain(|task| !task.is_ready());
         self.saving.push(cx.spawn(async move |this, cx| {
             let Some(saved) = saved.await else {
+                // The runtime stopped, as it does when the app quits: no
+                // answer is coming, and nothing more can be sent.
+                let _gone = this.update(cx, |this, cx| {
+                    this.in_flight = false;
+                    this.next = None;
+                    this.asked = None;
+                    cx.notify();
+                });
                 return;
             };
             let _gone = this.update(cx, |this, cx| this.saved(saved, cx));

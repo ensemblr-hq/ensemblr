@@ -99,6 +99,7 @@ pub(super) fn radios(
         .enumerate()
         .map(|(index, choice)| {
             let choose = choose.clone();
+            let clicked = Rc::clone(&focus.ring);
             let radio = Radio::new(ElementId::from((id, index)))
                 .label(choice.label)
                 .child(note(choice.detail, cx))
@@ -108,7 +109,12 @@ pub(super) fn radios(
                 .when(focused && ringed == Some(index), |radio| {
                     radio.focus_ring_style(window, cx)
                 })
-                .on_click(move |_, window, cx| choose(index, window, cx));
+                // The ring follows a click, so Enter after it means this
+                // choice and not one the arrows left the ring on.
+                .on_click(move |_, window, cx| {
+                    clicked.set(Some(index));
+                    choose(index, window, cx);
+                });
             div().px_3().py_2p5().child(radio).into_any_element()
         })
         .collect();
