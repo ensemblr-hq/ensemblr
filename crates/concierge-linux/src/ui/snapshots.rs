@@ -39,7 +39,9 @@ use crate::ui::computer_use::{
 };
 use crate::ui::main_window::{MainWindow, confirm_delete};
 use crate::ui::parts::now_ms;
-use crate::ui::quick_panel::{COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH};
+use crate::ui::quick_panel::{
+    ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
+};
 
 mod composer;
 mod questions;
@@ -538,6 +540,8 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
 enum Panel {
     /// Just opened: the box.
     Idle,
+    /// A pasted picture and a dropped file waiting for the question.
+    Attaching,
     /// Claude answering, and asking to write a file.
     Answering,
 }
@@ -591,6 +595,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
     });
     let height = match scene {
         Panel::Idle => COMPACT_HEIGHT,
+        Panel::Attaching => COMPACT_HEIGHT + ATTACHMENTS_HEIGHT,
         Panel::Answering => EXPANDED_HEIGHT,
     };
     let mut panel = None;
@@ -606,6 +611,21 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
     });
+    if matches!(scene, Panel::Attaching) {
+        cx.update(|cx| {
+            let state = panel.read(cx).state().clone();
+            state.update(cx, |state, cx| {
+                state.add_attachments(
+                    vec![
+                        "/home/me/.cache/concierge/pasted/pasted-image-2026-10-10-091233.png"
+                            .into(),
+                        "/home/me/Documents/Invoices/acme-march.pdf".into(),
+                    ],
+                    cx,
+                );
+            });
+        });
+    }
     if matches!(scene, Panel::Answering) {
         cx.update(|cx| {
             let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
@@ -649,6 +669,7 @@ fn render_the_quick_panel() {
     fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
         (Panel::Idle, "quick-idle"),
+        (Panel::Attaching, "quick-attaching"),
         (Panel::Answering, "quick-answering"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {

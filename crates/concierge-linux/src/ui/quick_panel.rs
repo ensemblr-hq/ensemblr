@@ -1,18 +1,20 @@
 //! The Quick panel: a box to ask Claude in, near the top of the screen. It
 //! grows to show the answer as it streams in, and Claude's Questions for the
 //! user to answer, and pops the Chat out into the Main window. Esc closes
-//! it, unless the Questions have the keyboard; the Chat goes on in the
-//! sidebar.
+//! it; the Chat goes on in the sidebar, and its Questions keep waiting
+//! there. Files dropped on it, or files and pictures pasted into it, go
+//! with the next question.
 
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    Styled as _, Subscription, Window, WindowBackgroundAppearance, div, px, size,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
+    div, px, size,
 };
 use gpui_component::button::Button;
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
@@ -21,8 +23,10 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
+use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::overlay::{self, Fallback, Overlay};
-use crate::ui::parts::{brand_mark, muted};
+use crate::ui::parts::{brand, brand_mark, muted};
+use crate::ui::paste::PasteCatcher;
 use crate::ui::question::{Placement, QuestionCard};
 use crate::ui::task_view::CHAT_TEXT_SIZE;
 use crate::ui::window_frame;
@@ -30,6 +34,11 @@ use crate::ui::window_frame;
 /// How far the mark sits below the top of the field, so it centres on the
 /// field's first line of text.
 const MARK_TOP: f32 = 6.;
+
+/// The mark's size, and the gap between it and the field: how far the
+/// Attachments sit in, to line up with the text.
+const MARK_SIZE: f32 = 24.;
+const MARK_GAP: f32 = 8.;
 
 /// The panel's width.
 pub(crate) const WIDTH: f32 = 680.;
@@ -48,8 +57,12 @@ pub(crate) const ASKING_HEIGHT: f32 = 640.;
 const AROUND_QUESTIONS: f32 = 170.;
 
 /// How much it grows before anything is asked, to say why a question didn't
-/// go out.
+/// go out, or why an Attachment was turned away.
 const ERROR_HEIGHT: f32 = 24.;
+
+/// How much it grows for the row of Attachments: a chip and the gap above
+/// it.
+pub(crate) const ATTACHMENTS_HEIGHT: f32 = 32.;
 
 /// How far down the screen it sits, as a share of the display's height.
 const TOP_FRACTION: f32 = 0.18;
@@ -76,6 +89,8 @@ pub(crate) struct QuickPanel {
     composer: Entity<TextareaState>,
     /// Claude's Questions, once there is a Chat to ask them.
     questions: Option<Entity<QuestionCard>>,
+    /// Turns files and pictures pasted into the box into Attachments.
+    paste: PasteCatcher,
     /// The height the window was last given.
     height: Pixels,
     /// Keeps the panel as tall as the card.
@@ -131,10 +146,15 @@ impl QuickPanel {
             }),
         ];
         composer.update(cx, |composer, cx| composer.focus(window, cx));
+        let pasted_into = state.clone();
+        let paste = PasteCatcher::new(composer.clone(), move |pasted, cx| {
+            pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
+        });
         Self {
             state,
             composer,
             questions: None,
+            paste,
             height: px(COMPACT_HEIGHT),
             watching_card: None,
             _subscriptions: subscriptions,
@@ -279,6 +299,44 @@ impl QuickPanel {
             .children(self.asking(cx))
             .into_any_element()
     }
+
+    /// The Attachments for the next question, in one row under the box,
+    /// each with a button that takes it off. `None` when there are none.
+    fn attachments(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let paths = self.state.read(cx).attachments();
+        if paths.is_empty() {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        let chips: Vec<AnyElement> = paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                let view = view.clone();
+                let remove = ChipAction::Remove(Box::new(move |_, _, cx| {
+                    let _gone = view.update(cx, |this, cx| {
+                        this.state
+                            .update(cx, |state, cx| state.remove_attachment(index, cx));
+                    });
+                }));
+                attachment_chip(("quick-attachment", index), path, remove, cx)
+            })
+            .collect();
+        Some(
+            h_flex()
+                .id("quick-attachments")
+                .gap_1p5()
+                .pl(px(MARK_SIZE + MARK_GAP))
+                .overflow_x_scroll()
+                .children(chips)
+                .into_any_element(),
+        )
+    }
+}
+
+/// A line in the danger colour under the box.
+fn problem_line(problem: String, cx: &App) -> impl IntoElement {
+    div().text_xs().text_color(cx.theme().danger).child(problem)
 }
 
 impl Render for QuickPanel {
@@ -291,6 +349,9 @@ impl Render for QuickPanel {
             .then(|| state.error(cx).map(str::to_owned))
             .flatten();
         let asking = self.asking(cx).is_some();
+        let turned_away = state.attachment_problem().map(str::to_owned);
+        let attachments = self.attachments(cx);
+        let paste = self.paste.clone();
         v_flex()
             .id("quick-panel")
             .size_full()
@@ -304,6 +365,13 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
+            .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(brand()))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                let paths = paths.paths().to_vec();
+                this.state
+                    .update(cx, |state, cx| state.add_attachments(paths, cx));
+            }))
             // Esc closes the panel even over Claude's Questions: they keep
             // waiting, and the tray says so.
             .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
@@ -316,9 +384,9 @@ impl Render for QuickPanel {
                 // The mark lines up with the text's first line, not with the
                 // middle of the taller field, and sits close to the text.
                 h_flex()
-                    .gap_2()
+                    .gap(px(MARK_GAP))
                     .items_start()
-                    .child(div().pt(px(MARK_TOP)).child(brand_mark(px(24.))))
+                    .child(div().pt(px(MARK_TOP)).child(brand_mark(px(MARK_SIZE))))
                     .child(
                         div()
                             .flex_1()
@@ -329,9 +397,9 @@ impl Render for QuickPanel {
                         row.child(pop_out_button("quick-pop-out", cx))
                     }),
             )
-            .children(
-                idle_error.map(|error| div().text_xs().text_color(cx.theme().danger).child(error)),
-            )
+            .children(attachments)
+            .children(turned_away.map(|problem| problem_line(problem, cx)))
+            .children(idle_error.map(|error| problem_line(error, cx)))
             .when(expanded, |panel| {
                 panel
                     .child(div().h(px(1.)).w_full().bg(cx.theme().border))
@@ -357,18 +425,27 @@ fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoEl
         .on_click(cx.listener(|this, _, _, cx| this.pop_out(cx)))
 }
 
-/// The panel's height for what `state` shows: the box, the box and why a
-/// question didn't go out, an answer, or an answer and the card of Claude's
-/// Questions, `card` tall, up to [`ASKING_HEIGHT`].
+/// The panel's height for what `state` shows: an answer, an answer and
+/// the card of Claude's Questions, `card` tall, up to [`ASKING_HEIGHT`], or
+/// the box with the Attachments, why one was turned away and why a question
+/// didn't go out, each where there is one.
 fn height(state: &QuickPanelState, card: Option<Pixels>, cx: &App) -> Pixels {
     let asking = card.filter(|_| state.phase().is_expanded() && state.answer().asks);
     if let Some(card) = asking {
-        (card + px(AROUND_QUESTIONS)).clamp(px(EXPANDED_HEIGHT), px(ASKING_HEIGHT))
-    } else if state.phase().is_expanded() {
-        px(EXPANDED_HEIGHT)
-    } else if state.error(cx).is_some() {
-        px(COMPACT_HEIGHT + ERROR_HEIGHT)
-    } else {
-        px(COMPACT_HEIGHT)
+        return (card + px(AROUND_QUESTIONS)).clamp(px(EXPANDED_HEIGHT), px(ASKING_HEIGHT));
     }
+    if state.phase().is_expanded() {
+        return px(EXPANDED_HEIGHT);
+    }
+    let mut height = COMPACT_HEIGHT;
+    if !state.attachments().is_empty() {
+        height += ATTACHMENTS_HEIGHT;
+    }
+    if state.attachment_problem().is_some() {
+        height += ERROR_HEIGHT;
+    }
+    if state.error(cx).is_some() {
+        height += ERROR_HEIGHT;
+    }
+    px(height)
 }

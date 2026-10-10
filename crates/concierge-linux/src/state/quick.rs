@@ -4,14 +4,21 @@
 //! The first question creates a Chat without opening it in the Main window,
 //! follows it and sends the question. Later questions go to the same Chat.
 //! Popping out opens the Chat in the Main window.
+//!
+//! Files dropped or pasted on the panel go with the next question as its
+//! Attachments, as they do in the Main window's composer.
+
+use std::path::PathBuf;
 
 use concierge_client::Author;
 use concierge_core::TaskId;
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription};
 
+use crate::model::attachments::Attachments;
 use crate::model::quick::{Answer, Phase};
 use crate::model::timeline::{Item, Timeline};
 use crate::state::app::AppState;
+use crate::state::composer::look_up;
 use crate::state::task::{Sent, TaskModel};
 
 /// The question reached the Chat's history, so the box it was typed in can
@@ -31,7 +38,11 @@ impl Chat {
         Self {
             _watching: [
                 cx.observe(&model, |this, _, cx| this.refresh(cx)),
-                cx.subscribe(&model, |_, _, _: &Sent, cx| cx.emit(Asked)),
+                cx.subscribe(&model, |this, _, _: &Sent, cx| {
+                    this.attachments.sent();
+                    cx.emit(Asked);
+                    cx.notify();
+                }),
             ],
             model,
         }
@@ -47,6 +58,10 @@ pub(crate) struct QuickPanelState {
     /// The last question, shown above its answer. It stays when it couldn't
     /// be sent, so nothing typed is lost.
     question: Option<String>,
+    /// The Attachments that go with the last question.
+    asked_with: Vec<PathBuf>,
+    /// The Attachments for the next question.
+    attachments: Attachments,
     /// Which of the Chat's questions is being answered, counting from one.
     number: usize,
     answer: Answer,
@@ -66,6 +81,8 @@ impl QuickPanelState {
             phase: Phase::Idle,
             chat: None,
             question: None,
+            asked_with: Vec::new(),
+            attachments: Attachments::default(),
             number: 0,
             answer: Answer::default(),
             error: None,
@@ -73,14 +90,17 @@ impl QuickPanelState {
         }
     }
 
-    /// Asks `text`: in a new Chat the first time, in the same Chat after.
+    /// Asks `text` with the Attachments: in a new Chat the first time, in
+    /// the same Chat after.
     pub(crate) fn submit(&mut self, text: &str, cx: &mut Context<'_, Self>) {
         let text = text.trim();
-        if text.is_empty() || self.is_busy(cx) {
+        if (text.is_empty() && self.attachments.files().is_empty()) || self.is_busy(cx) {
             return;
         }
         self.phase = Phase::Asking;
         self.question = Some(text.to_owned());
+        self.asked_with = self.attachments.files().to_vec();
+        self.attachments.on_its_way(self.asked_with.clone());
         self.error = None;
         if let Some(chat) = self.chat.as_ref().map(|chat| chat.model.clone()) {
             self.send(&chat, cx);
@@ -92,6 +112,7 @@ impl QuickPanelState {
             self.app.update(cx, |app, cx| {
                 app.create_chat_detached(
                     text.to_owned(),
+                    self.asked_with.clone(),
                     move |created, cx| {
                         panel
                             .update(cx, |panel, cx| panel.created(created, cx))
@@ -131,8 +152,59 @@ impl QuickPanelState {
             return;
         };
         self.number = questions(chat.read(cx).timeline()) + 1;
-        chat.update(cx, |chat, cx| chat.send(question, Vec::new(), cx));
+        let attachments = self.asked_with.clone();
+        chat.update(cx, |chat, cx| chat.send(question, attachments, cx));
         self.refresh(cx);
+    }
+
+    /// Adds files to go with the next question: each once, no directories,
+    /// and no more than the daemon takes.
+    #[expect(
+        clippy::unused_self,
+        reason = "runs through `Entity::update`, which hands it the state"
+    )]
+    pub(crate) fn add_attachments(&mut self, paths: Vec<PathBuf>, cx: &mut Context<'_, Self>) {
+        let looked_up = look_up(paths, cx);
+        cx.spawn(async move |this, cx| {
+            let looked_up = looked_up.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.attachments.add(looked_up);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Takes in what a paste brought: the files to add, or why there are
+    /// none, such as a pasted picture that couldn't be kept.
+    pub(crate) fn take_in(
+        &mut self,
+        pasted: Result<Vec<PathBuf>, String>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match pasted {
+            Ok(paths) => self.add_attachments(paths, cx),
+            Err(problem) => {
+                self.attachments.refuse(problem);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Takes Attachment `index` off the next question.
+    pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if self.attachments.remove(index) {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn attachments(&self) -> &[PathBuf] {
+        self.attachments.files()
+    }
+
+    /// Why an Attachment was turned away.
+    pub(crate) fn attachment_problem(&self) -> Option<&str> {
+        self.attachments.problem()
     }
 
     /// Folds the Chat's timeline into the answer.
@@ -232,15 +304,20 @@ fn questions(timeline: &Timeline) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use concierge_core::TaskId;
     use gpui::{AppContext as _, Entity, TestAppContext};
+    use serde_json::json;
+    use tempfile::TempDir;
     use tokio::runtime::Runtime;
 
     use super::QuickPanelState;
     use crate::model::grants::HELD_BACK;
     use crate::model::quick::Phase;
     use crate::runtime::{self, Io};
-    use crate::state::app::{AppState, NOT_CONNECTED};
+    use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+    use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
     fn panel(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<QuickPanelState>, Runtime) {
         let runtime = runtime::start().unwrap();
@@ -358,5 +435,77 @@ mod tests {
 
         assert_eq!(popped, None);
         app.read_with(cx, |app, _| assert_eq!(app.selected(), None));
+    }
+
+    /// A file of its own to attach, in a directory kept for the test.
+    fn a_file(name: &str) -> (TempDir, PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        (directory, path)
+    }
+
+    #[gpui::test]
+    fn attachments_alone_ask_and_stay_when_the_question_cant_go_out(cx: &mut TestAppContext) {
+        let (_app, panel, _runtime) = panel(cx);
+        let (_directory, report) = a_file("report.pdf");
+        panel.update(cx, |panel, cx| {
+            panel.add_attachments(vec![report.clone()], cx);
+        });
+        cx.run_until_parked();
+
+        panel.update(cx, |panel, cx| panel.submit("", cx));
+        cx.run_until_parked();
+
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.question(), Some(""));
+            assert_eq!(panel.error(cx), Some(NOT_CONNECTED));
+            assert_eq!(panel.attachments(), std::slice::from_ref(&report));
+        });
+    }
+
+    #[gpui::test]
+    fn a_question_takes_its_attachments_and_they_clear_once_it_is_in_the_chat(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("send_message") => done(),
+            _ => refused("unsupported", "not in this test"),
+        });
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+        });
+        let panel = cx.new(|_| QuickPanelState::new(app.clone()));
+        let (_directory, report) = a_file("report.pdf");
+        panel.update(cx, |panel, cx| {
+            // The Chat a first question made, nothing asked in it yet.
+            panel.created(Ok(chat_id()), cx);
+            panel.add_attachments(vec![report.clone()], cx);
+        });
+        cx.run_until_parked();
+
+        panel.update(cx, |panel, cx| panel.submit("Summarise this", cx));
+        wait_until(cx, |cx| {
+            panel.read_with(cx, |panel, _| panel.attachments().is_empty())
+        });
+
+        assert_eq!(
+            fake.requests("send_message"),
+            [json!({
+                "type": "send_message",
+                "task": chat_id().to_string(),
+                "text": "Summarise this",
+                "attachments": [report],
+            })]
+        );
     }
 }

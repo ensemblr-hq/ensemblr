@@ -354,11 +354,12 @@ impl AppState {
     /// Main window's error notice stays out of it). `deliver` runs later,
     /// never in this call, and says whether anybody took the answer. When
     /// nobody did, because the panel closed while the Chat was being made,
-    /// the Chat gets `question` anyway, so the sidebar doesn't list an empty
-    /// Chat the user asked something of.
+    /// the Chat gets `question` and its `attachments` anyway, so the sidebar
+    /// doesn't list an empty Chat the user asked something of.
     pub(crate) fn create_chat_detached(
         &mut self,
         question: String,
+        attachments: Vec<PathBuf>,
         deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
         cx: &mut Context<'_, Self>,
     ) {
@@ -373,7 +374,7 @@ impl AppState {
                     .run(async move { client.create_task_with_defaults(None, Vec::new()).await }))
             }
         };
-        Self::finish_detached_chat(started, question, deliver, cx);
+        Self::finish_detached_chat(started, question, attachments, deliver, cx);
     }
 
     /// Waits for the Chat `started` makes, here, so it finishes whatever
@@ -386,6 +387,7 @@ impl AppState {
             String,
         >,
         question: String,
+        attachments: Vec<PathBuf>,
         deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
         cx: &mut Context<'_, Self>,
     ) {
@@ -418,7 +420,7 @@ impl AppState {
             let id = settled.as_ref().ok().copied();
             let taken = cx.update(|cx| deliver(settled, cx));
             if let (false, Some(id), Some(app)) = (taken, id, this.upgrade()) {
-                ask_unwatched(&app, id, question, cx);
+                ask_unwatched(&app, id, question, attachments, cx);
             }
         })
         .detach();
@@ -598,13 +600,19 @@ impl AppState {
     }
 }
 
-/// Sends `question` to `chat`, which nobody is watching. The request goes out
-/// at once, on the runtime, so the answer is waiting in the Chat the next
-/// time the user opens it.
-fn ask_unwatched(app: &Entity<AppState>, chat: TaskId, question: String, cx: &mut AsyncApp) {
+/// Sends `question` with its `attachments` to `chat`, which nobody is
+/// watching. The request goes out at once, on the runtime, so the answer is
+/// waiting in the Chat the next time the user opens it.
+fn ask_unwatched(
+    app: &Entity<AppState>,
+    chat: TaskId,
+    question: String,
+    attachments: Vec<PathBuf>,
+    cx: &mut AsyncApp,
+) {
     cx.update(|cx| {
         let model = cx.new(|cx| TaskModel::new(chat, app.clone(), cx));
-        model.update(cx, |model, cx| model.send(question, Vec::new(), cx));
+        model.update(cx, |model, cx| model.send(question, attachments, cx));
     });
 }
 

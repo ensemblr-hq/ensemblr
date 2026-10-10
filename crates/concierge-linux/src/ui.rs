@@ -13,6 +13,7 @@ pub(crate) mod main_window;
 mod outputs;
 pub(crate) mod overlay;
 mod parts;
+mod paste;
 mod previews;
 mod question;
 pub(crate) mod quick_panel;

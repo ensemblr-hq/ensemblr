@@ -10,10 +10,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{CommandOption, FileMatch};
-use gpui::{AppContext as _, Context, Entity, Subscription, Task};
+use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
+use crate::model::attachments::Attachments;
 use crate::model::composer::{
-    Edit, MAX_ATTACHMENTS, Trigger, TriggerKind, can_send, complete, matching_commands, trigger_at,
+    Edit, Trigger, TriggerKind, can_send, complete, matching_commands, trigger_at,
 };
 use crate::state::app::NOT_CONNECTED;
 use crate::state::folder_chooser::choose_files;
@@ -25,9 +26,17 @@ pub(crate) const SEARCH_DELAY: Duration = Duration::from_millis(120);
 /// How many files the "@" popup lists.
 const FILE_LIMIT: u32 = 20;
 
-/// What the user hears when they drop a directory on the composer.
-const NO_FOLDERS: &str = "A Folder can't go with a message. Attach it to the Task with the \
-     Folder button at the top instead.";
+/// Pairs each of `paths` with whether it is a directory, looked up off the
+/// UI thread, since a path on a stalled network mount can take its time to
+/// answer.
+pub(crate) fn look_up(paths: Vec<PathBuf>, cx: &App) -> Task<Vec<(bool, PathBuf)>> {
+    cx.background_spawn(async move {
+        paths
+            .into_iter()
+            .map(|path| (path.is_dir(), path))
+            .collect()
+    })
+}
 
 /// What the popup offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,12 +90,7 @@ impl Popup {
 /// The composer of one Task.
 pub(crate) struct ComposerState {
     task: Entity<TaskModel>,
-    attachments: Vec<PathBuf>,
-    /// The Attachments of the message on its way, which leave the composer
-    /// once it is in the history. Ones added meanwhile stay for the next.
-    in_flight: Vec<PathBuf>,
-    /// Why an Attachment was turned away, until the next change to them.
-    problem: Option<String>,
+    attachments: Attachments,
     text: String,
     cursor: usize,
     popup: Option<Popup>,
@@ -110,9 +114,7 @@ impl ComposerState {
         ];
         Self {
             task,
-            attachments: Vec::new(),
-            in_flight: Vec::new(),
-            problem: None,
+            attachments: Attachments::default(),
             text: String::new(),
             cursor: 0,
             popup: None,
@@ -345,9 +347,7 @@ impl ComposerState {
     }
 
     /// Adds files to go with the next message: each once, no directories,
-    /// and no more than the daemon takes. Which paths are directories is
-    /// looked up off the UI thread, since a path on a stalled network mount
-    /// can take its time to answer.
+    /// and no more than the daemon takes.
     #[expect(
         clippy::unused_self,
         reason = "runs through `Entity::update`, which hands it the state"
@@ -357,46 +357,37 @@ impl ComposerState {
         paths: impl IntoIterator<Item = PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
-        let paths: Vec<PathBuf> = paths.into_iter().collect();
-        let looked_up = cx.background_spawn(async move {
-            paths
-                .into_iter()
-                .map(|path| (path.is_dir(), path))
-                .collect::<Vec<_>>()
-        });
+        let looked_up = look_up(paths.into_iter().collect(), cx);
         cx.spawn(async move |this, cx| {
             let looked_up = looked_up.await;
-            let _gone = this.update(cx, |this, cx| this.attach(looked_up, cx));
+            let _gone = this.update(cx, |this, cx| {
+                this.attachments.add(looked_up);
+                cx.notify();
+            });
         })
         .detach();
     }
 
-    /// Adds the files of `paths`, each with whether it is a directory.
-    fn attach(&mut self, paths: Vec<(bool, PathBuf)>, cx: &mut Context<'_, Self>) {
-        self.problem = None;
-        for (is_dir, path) in paths {
-            if is_dir {
-                self.problem = Some(NO_FOLDERS.to_owned());
-            } else if self.attachments.len() >= MAX_ATTACHMENTS {
-                self.problem = Some(format!(
-                    "A message takes at most {MAX_ATTACHMENTS} Attachments."
-                ));
-                break;
-            } else if !self.attachments.contains(&path) {
-                self.attachments.push(path);
+    /// Takes in what a paste or the file chooser brought: the files to add,
+    /// or why there are none, such as a pasted picture that couldn't be
+    /// kept.
+    pub(crate) fn take_in(
+        &mut self,
+        pasted: Result<Vec<PathBuf>, String>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match pasted {
+            Ok(paths) => self.add_attachments(paths, cx),
+            Err(problem) => {
+                self.attachments.refuse(problem);
+                cx.notify();
             }
         }
-        cx.notify();
     }
 
-    /// Takes Attachment `index` off the next message. One the message on
-    /// its way carries no longer leaves with it, so the same file added
-    /// again stays for the next.
+    /// Takes Attachment `index` off the next message.
     pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        if index < self.attachments.len() {
-            let removed = self.attachments.remove(index);
-            self.in_flight.retain(|path| *path != removed);
-            self.problem = None;
+        if self.attachments.remove(index) {
             cx.notify();
         }
     }
@@ -410,13 +401,7 @@ impl ComposerState {
         let chosen = choose_files(cx);
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
-            let _gone = this.update(cx, |this, cx| match chosen {
-                Ok(paths) => this.add_attachments(paths, cx),
-                Err(problem) => {
-                    this.problem = Some(problem);
-                    cx.notify();
-                }
-            });
+            let _gone = this.update(cx, |this, cx| this.take_in(chosen, cx));
         })
         .detach();
     }
@@ -424,22 +409,20 @@ impl ComposerState {
     /// Sends `text` with the Attachments. Both stay until the message is in
     /// the history, so a message the daemon refused can go again.
     pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
-        let attachments = self.attachments.clone();
+        let attachments = self.attachments.files().to_vec();
         let sending = attachments.clone();
         if self
             .task
             .update(cx, |task, cx| task.send(text, attachments, cx))
         {
-            self.in_flight = sending;
+            self.attachments.on_its_way(sending);
         }
     }
 
     /// The message is in the history: its Attachments leave the composer,
     /// and ones added since stay for the next message.
     fn sent(&mut self, cx: &mut Context<'_, Self>) {
-        let sent = std::mem::take(&mut self.in_flight);
-        self.attachments.retain(|path| !sent.contains(path));
-        self.problem = None;
+        self.attachments.sent();
         self.popup = None;
         self.dismissed = None;
         self.stop_search();
@@ -453,17 +436,21 @@ impl ComposerState {
 
     /// Whether Send would send something now: not while another Task is
     /// using the computer.
-    pub(crate) fn can_send(&self, cx: &gpui::App) -> bool {
+    pub(crate) fn can_send(&self, cx: &App) -> bool {
         let task = self.task.read(cx);
-        can_send(&self.text, self.attachments.len(), task.is_sending()) && !task.outside_session(cx)
+        can_send(
+            &self.text,
+            self.attachments.files().len(),
+            task.is_sending(),
+        ) && !task.outside_session(cx)
     }
 
     pub(crate) fn attachments(&self) -> &[PathBuf] {
-        &self.attachments
+        self.attachments.files()
     }
 
     pub(crate) fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+        self.attachments.problem()
     }
 
     pub(crate) const fn popup(&self) -> Option<&Popup> {

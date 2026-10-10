@@ -140,6 +140,13 @@ test-live-claude:
 test-live-dictation:
     CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p concierge-dictation --locked --test live --no-capture
 
+# Reads the desktop's clipboard, so `check` and CI never run it. Copy some
+# files in a file manager, then run it to see what Ctrl+V in the composer
+# would attach, read from the compositor and from the X server.
+[linux]
+test-live-clipboard:
+    CONCIERGE_LIVE_CLIPBOARD=1 cargo nextest run -p concierge-linux --locked --no-capture the_desktops_clipboard_lists_the_copied_files
+
 # --- Swift (macOS only) -----------------------------------------------------
 
 # Swift formatting, SwiftLint, a build of the app and Periphery.

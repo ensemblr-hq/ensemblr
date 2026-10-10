@@ -10,15 +10,20 @@ publish.workspace = true
 # workspace still builds there (ADR 0005).
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd.workspace = true
+chrono.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
 concierge-dictation.workspace = true
+dirs.workspace = true
 futures-util.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 image.workspace = true
 ksni.workspace = true
+percent-encoding.workspace = true
 raw-window-handle.workspace = true
+# `poll`, to give up on a clipboard owner that never answers.
+rustix = { workspace = true, features = ["event"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
@@ -27,6 +32,8 @@ tracing-subscriber.workspace = true
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+x11rb.workspace = true
 zbus.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

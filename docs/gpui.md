@@ -332,6 +332,25 @@ undo. `replace_all` keeps undo but also puts the cursor at the start, so
 call `set_cursor_position` after it. Its `Position` counts lines and
 characters, not bytes. `insert` types at the cursor and keeps undo.
 
+## Clipboard
+
+On Linux `read_from_clipboard` gives text or a picture, never both and
+never files. Wayland reads the text when the clipboard has any and a
+picture otherwise. X11 reads a picture first. Neither reads `text/uri-list`,
+so `ClipboardEntry::ExternalPaths` stays empty and files a file manager
+copied arrive as their paths in plain text. `crates/concierge-linux/src/clipboard.rs`
+reads the file list itself (ADR 0035).
+
+`Textarea::on_paste` hands its hook the item GPUI read, and skips the hook
+when the read is empty, which is what a clipboard holding only a file list
+reads as. To decide about a paste yourself, `capture_action` `Paste` on an
+element around the field, as for the keys above. To let the field paste
+after all, from a later task, call `dispatch_action(&Paste, ...)` on its
+focus handle while your capture listener lets that one through:
+`crates/concierge-linux/src/ui/paste.rs` does this. The field's own paste
+does more than `insert` (one undo step, a line per cursor), so send it on
+rather than inserting the text yourself.
+
 ## Checking the look
 
 `just ui-snapshots` renders the Main window, Quick panel and Computer use
