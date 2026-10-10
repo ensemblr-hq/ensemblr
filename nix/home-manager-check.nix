@@ -26,6 +26,18 @@ let
         type = lib.types.attrsOf lib.types.anything;
         default = { };
       };
+      home.file = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      xdg.dataFile = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
+      xdg.configFile = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+      };
     };
   };
 
@@ -49,6 +61,11 @@ let
   custom = evaluate {
     logLevel = "debug";
     ui.autostart = false;
+    share = {
+      nautilus = false;
+      browsers = [ "brave" ];
+      kde.enable = true;
+    };
     daemon = {
       shell = "/bin/zsh";
       extraPath = [ pkgs.hello ];
@@ -58,6 +75,10 @@ let
 
   daemonOf = config: config.systemd.user.services.concierge-daemon;
   ui = plain.systemd.user.services.concierge-ui;
+
+  hostManifest = "com.theswisscheese.concierge.json";
+  firefoxHost = plain.home.file.".mozilla/native-messaging-hosts/${hostManifest}";
+  chromiumHost = plain.xdg.configFile."chromium/NativeMessagingHosts/${hostManifest}";
 
   checks = {
     "the module's assertions hold" = lib.all (assertion: assertion.assertion) plain.assertions;
@@ -79,6 +100,23 @@ let
         ''"GREETING=say \"hi\""''
         ''"SHELL=/bin/zsh"''
       ];
+    "Nautilus gets the package's script" =
+      plain.xdg.dataFile."nautilus/scripts/Send to Concierge".source
+      == "${package}/share/concierge/nautilus/Send to Concierge";
+    "the browser extension stays at one path" = plain.xdg.dataFile ? "concierge/browser";
+    "Firefox and the Chromium family find the native messaging host" =
+      lib.hasSuffix "/host/firefox/${hostManifest}" firefoxHost.source
+      && lib.hasSuffix "/host/chromium/${hostManifest}" chromiumHost.source
+      && plain.xdg.configFile ? "google-chrome/NativeMessagingHosts/${hostManifest}"
+      && plain.xdg.configFile ? "BraveSoftware/Brave-Browser/NativeMessagingHosts/${hostManifest}";
+    "only the browsers asked for get the host" =
+      lib.attrNames custom.xdg.configFile == [
+        "BraveSoftware/Brave-Browser/NativeMessagingHosts/${hostManifest}"
+      ]
+      && !(custom.home.file ? ".mozilla/native-messaging-hosts/${hostManifest}");
+    "Nautilus's script can be left out" = !(custom.xdg.dataFile ? "nautilus/scripts/Send to Concierge");
+    "KDE's Share menu is installed only when asked for" =
+      lib.length custom.home.packages == 2 && lib.length plain.home.packages == 1;
     "extra PATH entries go through a script" =
       (daemonOf custom).Service.ExecStart != "${package}/bin/concierge-daemon"
       && lib.hasPrefix builtins.storeDir (daemonOf custom).Service.ExecStart;

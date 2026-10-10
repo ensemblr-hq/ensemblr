@@ -3,11 +3,12 @@ Type=Application
 Name=Concierge
 GenericName=Assistant
 Comment=Claude for work outside code repositories
-Exec=concierge-linux
+Exec=concierge-linux %U
 Icon=com.theswisscheese.concierge
 Terminal=false
 Categories=Utility;
 Keywords=Claude;AI;Assistant;Chat;
+MimeType=x-scheme-handler/concierge;
 StartupWMClass=com.theswisscheese.concierge
 Actions=quick-panel;
 

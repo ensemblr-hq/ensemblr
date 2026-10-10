@@ -58,6 +58,10 @@ _Avoid_: Engine, LLM
 The name a Task goes by. Claude makes it from the first message, and the user can change it.
 _Avoid_: Name, Subject, Label
 
+**Share**:
+Files, links or text another app sends to Concierge. It waits in the Composer of the Task the user picks, and Claude sees none of it until the user sends the message.
+_Avoid_: Import, Drop, Intent
+
 **Pinned Task**:
 A Task the user keeps above the others, in an order they choose, wherever it belongs.
 _Avoid_: Favorite, Starred Task, Bookmark
@@ -145,6 +149,10 @@ _Avoid_: Popover, Launcher, Spotlight, HUD
 **Main window**:
 The full window with the Task sidebar. A Task popped out of the Quick panel moves here.
 _Avoid_: Full window, App window, Task window
+
+**Share picker**:
+The small window where the user picks which Task a Share goes to, or starts a new one for it.
+_Avoid_: Share sheet, Chooser, Task picker
 
 **Composer**:
 The box at the bottom of a Task where the user writes the next message, with its Attachments, Mentions and Model.

@@ -1,5 +1,5 @@
 //! A Share: files, links or text another app sent to Concierge, on their
-//! way to a Task's Composer as a draft (ADR 0035).
+//! way to a Task's Composer as a draft (ADR 0036).
 //!
 //! Anything can make one: a web page opening a `concierge://share` link, any
 //! app's Open with, the text selected on screen. So everything in a Share is
@@ -127,15 +127,15 @@ impl Share {
         if !host.eq_ignore_ascii_case(SHARE_HOST) {
             return Err(not_a_share());
         }
-        let share = form_urlencoded::parse(query.as_bytes()).fold(
-            Self::new(),
-            |share, (key, value)| match key.as_ref() {
-                "text" => share.with_text(&value),
-                "url" => share.with_link(&value),
-                "title" => share.with_title(&value),
-                _ => share,
-            },
-        );
+        let share =
+            form_urlencoded::parse(query.as_bytes()).fold(Self::new(), |share, (key, value)| {
+                match key.as_ref() {
+                    "text" => share.with_text(&value),
+                    "url" => share.with_link(&value),
+                    "title" => share.with_title(&value),
+                    _ => share,
+                }
+            });
         Ok(share)
     }
 
@@ -299,7 +299,10 @@ impl fmt::Display for ShareArgumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAShare(link) => {
-                write!(f, "{link:?} isn't a link Concierge opens; use concierge://share")
+                write!(
+                    f,
+                    "{link:?} isn't a link Concierge opens; use concierge://share"
+                )
             }
             Self::UnusableFile(uri) => {
                 write!(f, "{uri:?} isn't a file on this machine")
@@ -344,9 +347,8 @@ fn is_link(link: &str) -> bool {
         && !link
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || is_reordering(c))
-        && split_scheme(link).is_some_and(|(scheme, rest)| {
-            !rest.is_empty() && !scheme.eq_ignore_ascii_case(SCHEME)
-        })
+        && split_scheme(link)
+            .is_some_and(|(scheme, rest)| !rest.is_empty() && !scheme.eq_ignore_ascii_case(SCHEME))
 }
 
 /// `text` with line endings made `\n`, without control characters other
@@ -374,7 +376,9 @@ fn cut_at(text: String, max: usize) -> (String, bool) {
         return (text, false);
     }
     let end = text.floor_char_boundary(max);
-    (text[..end].trim_end().to_owned(), true)
+    let mut text = text;
+    text.truncate(end);
+    (text.trim_end().to_owned(), true)
 }
 
 #[cfg(test)]
@@ -500,7 +504,10 @@ mod tests {
 
     #[test]
     fn more_text_follows_a_blank_line() {
-        let share = Share::new().with_text("one").with_text("  ").with_text("two");
+        let share = Share::new()
+            .with_text("one")
+            .with_text("  ")
+            .with_text("two");
 
         assert_eq!(share.text(), "one\n\ntwo");
     }
@@ -545,9 +552,7 @@ mod tests {
     #[test]
     fn a_title_is_one_line_and_the_first_one_stays() {
         let long = "t".repeat(MAX_TITLE_LENGTH + 10);
-        let share = Share::new()
-            .with_title(" A\npage\t")
-            .with_title("Another");
+        let share = Share::new().with_title(" A\npage\t").with_title("Another");
 
         assert_eq!(share.title(), Some("A page"));
         assert_eq!(

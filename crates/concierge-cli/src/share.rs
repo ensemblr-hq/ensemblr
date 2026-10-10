@@ -1,5 +1,5 @@
 //! `concierge share` and `concierge browser-host`: files, links and text on
-//! their way to a Task's Composer in the Linux app (ADR 0035).
+//! their way to a Task's Composer in the Linux app (ADR 0036).
 //!
 //! Neither asks the daemon to do anything with them: a draft lives in the
 //! app, not the daemon. Both start `concierge-linux --share --json`, which
@@ -83,8 +83,9 @@ pub(crate) async fn share(
             "sharing works with Concierge's Linux app; the Mac app gets it later".to_owned(),
         ));
     }
-    let cwd = env::current_dir()
-        .map_err(|error| CliError::Usage(format!("couldn't read the working directory: {error}")))?;
+    let cwd = env::current_dir().map_err(|error| {
+        CliError::Usage(format!("couldn't read the working directory: {error}"))
+    })?;
     let mut shared = Share::new();
     for argument in &arguments {
         let one = Share::from_argument(argument, &cwd)
@@ -153,7 +154,11 @@ fn browser_share(message: &Value) -> Result<Share, String> {
     let shared = match field("kind") {
         "page" | "link" | "image" => linked,
         "selection" => Share::new().with_text(field("text")).merged(linked),
-        other => return Err(format!("the extension sent {other:?}, which isn't something to share")),
+        other => {
+            return Err(format!(
+                "the extension sent {other:?}, which isn't something to share"
+            ));
+        }
     };
     if shared.is_empty() {
         return Err("the extension sent nothing to share".to_owned());
@@ -291,7 +296,8 @@ async fn hand_over(payload: &Value) -> Result<Handed, CliError> {
     }
     let mut line = String::new();
     if let Some(stdout) = child.stdout.take() {
-        let read = tokio::time::timeout(PATIENCE, BufReader::new(stdout).read_line(&mut line)).await;
+        let read =
+            tokio::time::timeout(PATIENCE, BufReader::new(stdout).read_line(&mut line)).await;
         if read.is_err() {
             return Err(failed(format!(
                 "{APP} didn't say whether it took the Share; it may be older than this concierge"
@@ -370,7 +376,11 @@ mod tests {
     #[test]
     fn a_native_message_comes_back_as_it_was_written() {
         let mut wire = Vec::new();
-        write_message(&mut wire, &json!({ "kind": "page", "url": "https://a.example" })).unwrap();
+        write_message(
+            &mut wire,
+            &json!({ "kind": "page", "url": "https://a.example" }),
+        )
+        .unwrap();
         write_message(&mut wire, &json!({ "ok": true })).unwrap();
         let mut input = Cursor::new(wire);
 
@@ -378,7 +388,10 @@ mod tests {
             read_message(&mut input).unwrap(),
             Some(json!({ "kind": "page", "url": "https://a.example" }))
         );
-        assert_eq!(read_message(&mut input).unwrap(), Some(json!({ "ok": true })));
+        assert_eq!(
+            read_message(&mut input).unwrap(),
+            Some(json!({ "ok": true }))
+        );
         assert_eq!(read_message(&mut input).unwrap(), None);
     }
 

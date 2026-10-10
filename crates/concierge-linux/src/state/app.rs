@@ -3,6 +3,7 @@
 //! window.
 
 mod automations;
+mod drafts;
 mod filing;
 mod grants;
 mod layout;
@@ -11,6 +12,7 @@ mod reads;
 mod restart;
 mod selection;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,8 +21,8 @@ use std::time::Duration;
 use concierge_client::{
     ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ProjectId, TaskId};
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
+use concierge_core::{ProjectId, Share, TaskId};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::layout::{Layout, LayoutFile};
@@ -45,7 +47,7 @@ const RETRY: Duration = Duration::from_secs(2);
 pub(crate) const NOT_CONNECTED: &str = "Concierge isn't connected to its daemon.";
 
 /// What starting a Task says when another is already being started.
-const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
+pub(crate) const ALREADY_STARTING: &str = "Concierge is already starting a Task.";
 
 /// What following the Task list reports.
 #[derive(Debug)]
@@ -63,6 +65,10 @@ pub(crate) enum ListFeed {
     /// tried again by itself.
     Failed(ClientError),
 }
+
+/// A Share is waiting for this Task's Composer to take it as a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DraftWaiting(pub(crate) TaskId);
 
 /// The state every window shares.
 #[expect(
@@ -106,6 +112,9 @@ pub(crate) struct AppState {
     creating_detached: bool,
     /// The Folder chooser is open for a new Cowork task.
     choosing: bool,
+    /// What other apps shared, by the Task whose Composer takes it as a
+    /// draft once it opens (ADR 0036).
+    drafts: HashMap<TaskId, Share>,
     /// How many times the daemon has answered, counting every reconnect. A
     /// Task view that gave up follows its Task again when this moves.
     generation: u64,
@@ -130,6 +139,8 @@ pub(crate) struct AppState {
     /// How many times the user changed the layout.
     layout_changes: u64,
 }
+
+impl EventEmitter<DraftWaiting> for AppState {}
 
 impl AppState {
     /// State that hasn't reached the daemon yet; [`AppState::connect`]
@@ -158,6 +169,7 @@ impl AppState {
             creating: false,
             creating_detached: false,
             choosing: false,
+            drafts: HashMap::new(),
             generation: 0,
             following: None,
             checking: None,
@@ -283,7 +295,7 @@ impl AppState {
         if self.is_busy() {
             return;
         }
-        self.start_task("Couldn't start a Chat", None, Vec::new(), cx);
+        self.start_task("Couldn't start a Chat", None, Vec::new(), None, cx);
     }
 
     /// Asks for a Folder, then starts a Cowork task in it and opens it.
@@ -299,7 +311,13 @@ impl AppState {
                 this.choosing = false;
                 match chosen {
                     Ok(Some(folder)) => {
-                        this.start_task("Couldn't start a Cowork task", None, vec![folder], cx);
+                        this.start_task(
+                            "Couldn't start a Cowork task",
+                            None,
+                            vec![folder],
+                            None,
+                            cx,
+                        );
                     }
                     Ok(None) => {}
                     Err(error) => this.report(error, cx),
@@ -316,16 +334,18 @@ impl AppState {
         if self.is_busy() {
             return;
         }
-        self.start_task("Couldn't start a Task", Some(project), Vec::new(), cx);
+        self.start_task("Couldn't start a Task", Some(project), Vec::new(), None, cx);
     }
 
-    /// Creates a Task and opens it. Reports it when one is already being
-    /// created, or a Computer use session holds back new Tasks.
+    /// Creates a Task and opens it, with `draft` in its Composer. Reports
+    /// it when one is already being created, or a Computer use session
+    /// holds back new Tasks.
     fn start_task(
         &mut self,
         failure: &'static str,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
+        draft: Option<Share>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.refuse_new_work(cx) {
@@ -342,7 +362,10 @@ impl AppState {
             |this, task, cx| {
                 let id = task.id;
                 this.tasks.changed(task);
-                this.select(Some(id), cx);
+                match draft {
+                    Some(draft) => this.share_to_task(id, draft, cx),
+                    None => this.select(Some(id), cx),
+                }
             },
             |this| this.creating = false,
             cx,

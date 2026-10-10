@@ -30,6 +30,7 @@ use crate::model::composer::{
     Edit, is_current_model, model_choice, model_label, position_of, shown_name, spaced_insert,
 };
 use crate::model::grants::HELD_BACK;
+use crate::state::app::DraftWaiting;
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::task::{Sent, TaskModel};
@@ -106,11 +107,24 @@ impl Composer {
                 |this, _, dictated: &Dictated, window, cx| this.dictated(dictated, window, cx),
             ));
         }
+        // What another app shares with this Task waits in the app until
+        // its Composer is open (ADR 0036). This one takes what is waiting
+        // now, and what comes while it is open.
+        let app = task.read(cx).app().clone();
+        subscriptions.push(cx.subscribe_in(
+            &app,
+            window,
+            |this, _, waiting: &DraftWaiting, window, cx| {
+                if waiting.0 == this.task.read(cx).id() {
+                    this.take_draft(window, cx);
+                }
+            },
+        ));
         let pasted_into = state.clone();
         let paste = PasteCatcher::new(input.clone(), move |pasted, cx| {
             pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
         });
-        Self {
+        let this = Self {
             task,
             state,
             input,
@@ -118,7 +132,45 @@ impl Composer {
             dictation,
             popup_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
+        };
+        this.take_draft(window, cx);
+        this
+    }
+
+    /// Puts what another app shared with this Task in the Composer: its
+    /// text after what the field holds, a blank line between them, and its
+    /// files as Attachments. It stays a draft until the user sends it.
+    fn take_draft(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (id, app) = {
+            let task = self.task.read(cx);
+            (task.id(), task.app().clone())
+        };
+        let Some(draft) = app.update(cx, |app, _| app.take_draft(id)) else {
+            return;
+        };
+        let text = draft.draft_text();
+        if !text.is_empty() {
+            let current = self.input.read(cx).value().to_string();
+            let text = if current.trim().is_empty() {
+                text
+            } else {
+                format!("{}\n\n{text}", current.trim_end())
+            };
+            self.apply(
+                Edit {
+                    cursor: text.len(),
+                    text,
+                },
+                window,
+                cx,
+            );
         }
+        if !draft.files().is_empty() {
+            let files = draft.files().to_vec();
+            self.state
+                .update(cx, |state, cx| state.add_attachments(files, cx));
+        }
+        self.focus(window, cx);
     }
 
     /// Puts the cursor in the text field.

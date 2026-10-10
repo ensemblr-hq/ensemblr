@@ -3,6 +3,11 @@
 # plus the daemon's systemd user unit, the desktop entries and the icon. The flake slices it into one package
 # per program.
 #
+# It also carries what puts "Send to Concierge" in other apps (ADR 0036): the
+# share desktop entry behind Open with, Dolphin's service menu, Nemo's
+# action, Thunar's Send To entry, the script home-manager links into
+# Nautilus's Scripts menu, and the browser extension's native messaging host.
+#
 # It builds the revision the flake is at; there is no release channel here
 # (phase 11). The AppImage is the build for everyone not on Nix.
 {
@@ -59,6 +64,8 @@ let
   # kill switch (ADR 0022). Its desktop entry names the daemon in the
   # desktop's shortcut settings and is hidden from menus.
   daemonAppId = "${appId}.daemon";
+  # "Send to Concierge": the share desktop entry and the file managers' menus.
+  shareId = "${appId}.share";
 in
 rustPlatform.buildRustPackage {
   pname = "concierge";
@@ -130,6 +137,33 @@ rustPlatform.buildRustPackage {
     install -Dm644 packaging/linux/${appId}.svg \
       $out/share/icons/hicolor/scalable/apps/${appId}.svg
 
+    # Sharing from other apps (ADR 0036). The file managers' menus start the
+    # app by its store path, so they work whatever PATH the file manager has.
+    app=$out/bin/concierge-linux
+    install -Dm644 packaging/linux/${shareId}.desktop \
+      $out/share/applications/${shareId}.desktop
+    # KIO runs a service menu outside the system directories only when it
+    # is executable, and a profile in the home directory is outside them.
+    install -Dm755 packaging/linux/dolphin/${shareId}.desktop \
+      $out/share/kio/servicemenus/${shareId}.desktop
+    install -Dm644 packaging/linux/nemo/${shareId}.nemo_action \
+      $out/share/nemo/actions/${shareId}.nemo_action
+    install -Dm644 packaging/linux/thunar/${shareId}.desktop \
+      $out/share/Thunar/sendto/${shareId}.desktop
+    install -Dm755 "packaging/linux/nautilus/Send to Concierge" \
+      "$out/share/concierge/nautilus/Send to Concierge"
+    for menu in $out/share/kio/servicemenus/${shareId}.desktop \
+        $out/share/nemo/actions/${shareId}.nemo_action \
+        $out/share/Thunar/sendto/${shareId}.desktop \
+        "$out/share/concierge/nautilus/Send to Concierge"; do
+      substituteInPlace "$menu" --replace-fail "concierge-linux --share" "$app --share"
+    done
+
+    # Browsers start a native messaging host with arguments of their own, so
+    # the host is a program that runs `concierge browser-host` with them.
+    makeBinaryWrapper $out/bin/concierge $out/libexec/concierge/browser-host \
+      --add-flags browser-host
+
     # Suffixed, so a distribution's bwrap on the login shell's PATH (with its
     # AppArmor profile, on Ubuntu) wins over this one.
     wrapProgram $out/bin/concierge-daemon \
@@ -160,6 +194,12 @@ rustPlatform.buildRustPackage {
 
     desktop-file-validate $out/share/applications/${appId}.desktop
     desktop-file-validate $out/share/applications/${daemonAppId}.desktop
+    desktop-file-validate $out/share/applications/${shareId}.desktop
+    test -x $out/share/kio/servicemenus/${shareId}.desktop
+    test -x "$out/share/concierge/nautilus/Send to Concierge"
+    grep -q "^Exec=$out/bin/concierge-linux --share %F$" \
+      $out/share/nemo/actions/${shareId}.nemo_action
+    test -x $out/libexec/concierge/browser-host
     grep -qx "ExecStart=$out/bin/concierge-daemon" \
       $out/lib/systemd/user/concierge-daemon.service
 

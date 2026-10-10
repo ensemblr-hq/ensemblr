@@ -2,8 +2,9 @@
 
 A WebExtension for Firefox and Chromium. Right-click a page, a link, an image
 or selected text and choose "Send to Concierge". The extension passes what you
-clicked to a native messaging host, the host calls `concierge share`, and the
-Task picker opens.
+clicked to a native messaging host, `concierge browser-host`, which hands it to
+the Linux app the way `concierge share` does, and the Share picker opens.
+Nothing reaches Claude until you press Send in the Task's Composer (ADR 0036).
 
 The extension requests two permissions, `contextMenus` and `nativeMessaging`.
 It has no content scripts and does not read the page. It sends only what the
@@ -61,11 +62,15 @@ Firefox:
 Chromium, Chrome, Brave:
 
 1. Open `chrome://extensions` and turn on Developer mode.
-2. Choose "Load unpacked" and select `share/concierge/browser/chromium` from
-   the package.
+2. Choose "Load unpacked" and select
+   `~/.local/share/concierge/browser/chromium`, where the home-manager module
+   links it. That path stays the same when the package updates; a path in the
+   Nix store doesn't.
 
 Both browsers also need the host manifest in their native messaging directory.
-The home-manager module installs it.
+The home-manager module installs it for the browsers in
+`programs.concierge.share.browsers`. The host itself is
+`libexec/concierge/browser-host` in the main package.
 
 ## Host contract
 

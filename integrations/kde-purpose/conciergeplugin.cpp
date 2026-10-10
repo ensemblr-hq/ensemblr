@@ -1,5 +1,5 @@
 // Purpose's Export job for Concierge: hands the shared URLs to
-// `concierge-linux --share`, which opens the Task picker. The picker does the
+// `concierge-linux --share`, which opens the Share picker. The picker does the
 // rest, so the job is done once the process has started.
 
 #include <KPluginFactory>

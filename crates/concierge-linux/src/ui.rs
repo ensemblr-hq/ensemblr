@@ -16,6 +16,7 @@ mod parts;
 mod paste;
 mod previews;
 pub(crate) mod quick_panel;
+pub(crate) mod share_picker;
 #[cfg(test)]
 mod snapshots;
 pub(crate) mod task_view;

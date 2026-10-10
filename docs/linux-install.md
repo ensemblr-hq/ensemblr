@@ -24,8 +24,10 @@ The flake has these packages for `x86_64-linux` and `aarch64-linux`:
 | --- | --- |
 | `concierge` (also `default`) | Every program below, the daemon's systemd user unit, both desktop entries and the icon. |
 | `concierge-daemon` | `concierge-daemon`, the helpers it starts (`concierge-sandbox-init` and `concierge-computer-use-mcp`), `lib/systemd/user/concierge-daemon.service` and the daemon's hidden desktop entry, which the GlobalShortcuts portal reads for Computer use's kill switch. |
-| `concierge-linux` | The app, its desktop entry and its icon. |
-| `concierge-cli` | `concierge`. |
+| `concierge-linux` | The app, its desktop entries and its icon, and the Dolphin, Nemo, Thunar and Nautilus menus that send files to it. |
+| `concierge-cli` | `concierge`, and the native messaging host the browser extension starts. |
+| `concierge-purpose` | "Send to Concierge" in KDE's Share menu: a Qt plugin, built on its own against the flake's KDE Frameworks. |
+| `concierge-browser` | The "Send to Concierge" browser extension for Firefox and Chromium. |
 
 The smaller packages are links into the one build, so installing two of them doesn't build twice.
 
@@ -69,6 +71,11 @@ With `enable = true`, the module installs the package, starts the daemon at logi
 | `programs.concierge.daemon.extraPath` | `[ ]` | Packages added to the end of the daemon's `PATH`, for tools your login shell doesn't put on it. |
 | `programs.concierge.daemon.environment` | `{ }` | More environment variables for the daemon, such as `CONCIERGE_WEBHOOK_PORT`. systemd expands `%` specifiers in them, so write a literal `%` as `%%`. |
 | `programs.concierge.ui.autostart` | `true` | Whether to start the app with the graphical session. |
+| `programs.concierge.share.nautilus` | `true` | Whether to put "Send to Concierge" in Nautilus's Scripts menu. |
+| `programs.concierge.share.browsers` | all four | The browsers among `firefox`, `chromium`, `google-chrome` and `brave` that get the browser extension's native messaging host. The extension is linked to `~/.local/share/concierge/browser`. |
+| `programs.concierge.share.kde.enable` | `false` | Whether to install `concierge-purpose`, for "Send to Concierge" in KDE's Share menu. The flake's `nixpkgs` should follow yours. |
+
+[Sending files, links and text to Concierge on Linux](linux-share.md) explains each way in.
 
 `home-manager switch` doesn't restart a daemon that is already running, because that would stop every running Task. The new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. The app isn't restarted either, so a switch doesn't close an open window; the new app starts at your next login, or when you quit it and run `systemctl --user start concierge-ui`.
 
@@ -106,7 +113,7 @@ The AppImage is for x86_64 distributions with glibc 2.39 or newer: Ubuntu 24.04,
 3. Start it. The first start installs:
    - the daemon's systemd user unit, `~/.config/systemd/user/concierge-daemon.service`, then enables and starts it;
    - a login autostart entry, `~/.config/autostart/com.theswisscheese.concierge.desktop`, which starts the app with its window hidden;
-   - desktop entries in `~/.local/share/applications` and the icon in `~/.local/share/icons`.
+   - desktop entries in `~/.local/share/applications` and the icon in `~/.local/share/icons`. One of them, "Send to Concierge", puts Concierge in Open with; the file managers' menus, KDE's Share menu and the browser extension come only with the Nix package.
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move those directories when they are set.
 

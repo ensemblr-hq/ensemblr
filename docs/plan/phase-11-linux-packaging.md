@@ -54,7 +54,7 @@ daemon at login and the UI in the tray.
   libpipewire to the host. The first build was 23 MB.
 - `concierge-linux`'s `install` module: started from an AppImage, the UI
   installs the daemon's unit, the autostart entry, the desktop entries (the
-  daemon's hidden one included) and the icon, then runs `systemctl --user
+  daemon's hidden one and "Send to Concierge" included) and the icon, then runs `systemctl --user
   enable --now`. Later starts rewrite the files when the AppImage moved or
   changed version, and leave an installation made another way alone.
   `--install` replaces whatever is there; `--uninstall` stops the daemon and

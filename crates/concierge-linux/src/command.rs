@@ -4,8 +4,10 @@
 
 use std::time::Instant;
 
+use concierge_core::{Share, TaskId};
+
 /// Something the user asked for from outside a window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UiCommand {
     /// Bring the Main window forward, opening it if it isn't open.
     OpenMain,
@@ -15,6 +17,30 @@ pub(crate) enum UiCommand {
     OpenQuickPanel,
     /// Open the Quick panel, or close it if it is open. The hotkey does this.
     ToggleQuickPanel,
+    /// Put what another app sent in a Task's Composer (ADR 0036).
+    Share(Box<ShareRequest>),
+    /// Open the Share picker with the text selected on screen, read once
+    /// the picker has the keyboard.
+    ShareSelection,
+}
+
+/// What another app sent, and where it goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ShareRequest {
+    pub(crate) share: Share,
+    pub(crate) target: ShareTarget,
+}
+
+/// Where a Share goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShareTarget {
+    /// The Share picker asks the user.
+    Picker,
+    /// This Task's Composer, without asking. Only the command line and the
+    /// session bus name one; a `concierge://share` link can't.
+    Task(TaskId),
+    /// A new Chat's Composer, without asking.
+    NewChat,
 }
 
 /// Where a command came from, for the latency log.
@@ -43,7 +69,7 @@ impl Source {
 }
 
 /// A command and when it reached this process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Received {
     pub(crate) command: UiCommand,
     pub(crate) source: Source,
