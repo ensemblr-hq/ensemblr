@@ -27,6 +27,7 @@ use gpui_component::{
 use crate::model::composer::{
     Edit, is_current_model, model_choice, model_label, position_of, shown_name, spaced_insert,
 };
+use crate::model::grants::HELD_BACK;
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::task::{Sent, TaskModel};
@@ -312,6 +313,7 @@ impl Composer {
             .info()
             .is_some_and(|info| info.status == TaskStatus::Working);
         let sending = task.is_sending();
+        let held_back = task.outside_session(cx);
         let can_send = self.state.read(cx).can_send(cx);
         let state = self.state.clone();
         let stopping = self.task.clone();
@@ -337,7 +339,7 @@ impl Composer {
                     .pl_1()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground.opacity(0.8))
-                    .child(HINT),
+                    .child(if held_back { HELD_BACK } else { HINT }),
             )
             .children(
                 self.dictation

@@ -20,6 +20,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use super::confirm::confirm_delete;
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
+use crate::model::grants::HELD_BACK;
 use crate::model::projects::ProjectGroup;
 use crate::state::app::AppState;
 use crate::ui::parts::brand;
@@ -255,7 +256,8 @@ impl MainWindow {
                 .into_any_element();
         }
         let row_id = ElementId::from(SharedString::from(format!("project-{id}")));
-        let busy = self.app.read(cx).is_busy();
+        let app = self.app.read(cx);
+        let (blocked, held_back) = (app.start_blocked(), app.new_work_held_back());
         let tooltip = project_tooltip(project);
         let name = SharedString::from(project.name.clone());
         let target = ProjectTarget {
@@ -324,8 +326,12 @@ impl MainWindow {
                             .ghost()
                             .xsmall()
                             .icon(IconName::Plus)
-                            .tooltip("New Task in this Project")
-                            .disabled(busy)
+                            .tooltip(if held_back {
+                                HELD_BACK
+                            } else {
+                                "New Task in this Project"
+                            })
+                            .disabled(blocked)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.app.update(cx, |app, cx| app.new_project_task(id, cx));
                             })),
@@ -336,10 +342,10 @@ impl MainWindow {
                             .xsmall()
                             .icon(IconName::Ellipsis)
                             .tooltip("Project actions")
-                            .dropdown_menu(move |menu, _, _| project_menu(menu, &menu_target)),
+                            .dropdown_menu(move |menu, _, cx| project_menu(menu, &menu_target, cx)),
                     ),
             )
-            .context_menu(move |menu, _, _| project_menu(menu, &target))
+            .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
             .into_any_element()
     }
 }
@@ -384,8 +390,9 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
 
 /// A Project's menu, from right-clicking its row or its actions button:
 /// rename it, open its Instructions, attach a Folder, and delete it.
-fn project_menu(menu: PopupMenu, target: &ProjectTarget) -> PopupMenu {
+fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu {
     let project = target.project;
+    let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
     let rename =
         PopupMenuItem::new("Rename")
@@ -433,10 +440,14 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget) -> PopupMenu {
         .item(
             PopupMenuItem::new("Attach Folder")
                 .icon(IconName::FolderOpen)
+                .disabled(held_back)
                 .on_click(move |_, _, cx| {
                     folder.update(cx, |app, cx| app.attach_project_folder(project, cx));
                 }),
         )
+        .when(held_back, |menu| {
+            menu.separator().item(PopupMenuItem::label(HELD_BACK))
+        })
         .separator()
         .item(delete)
 }
@@ -455,20 +466,38 @@ fn project_tooltip(project: &ProjectInfo) -> SharedString {
     }
 }
 
+/// The menu beside New Chat: New Cowork task and New Project.
+pub(super) fn new_menu(
+    view: WeakEntity<MainWindow>,
+    app: &Entity<AppState>,
+    connected: bool,
+    cx: &App,
+) -> impl IntoElement {
+    let app = app.clone();
+    super::raised(Button::new("new-menu"), cx)
+        .icon(IconName::ChevronDown)
+        .tooltip("More ways to start")
+        .disabled(!connected)
+        .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
+}
+
 /// The items of the menu beside New Chat: a Cowork task and a Project.
-pub(super) fn start_menu(
+fn start_menu(
     menu: PopupMenu,
     view: &WeakEntity<MainWindow>,
     app: &Entity<AppState>,
     cx: &App,
 ) -> PopupMenu {
-    let busy = app.read(cx).is_busy();
+    let (blocked, held_back) = {
+        let app = app.read(cx);
+        (app.start_blocked(), app.new_work_held_back())
+    };
     let cowork = app.clone();
     let naming = view.clone();
     menu.item(
         PopupMenuItem::new("New Cowork task")
             .icon(IconName::FolderOpen)
-            .disabled(busy)
+            .disabled(blocked)
             .on_click(move |_, _, cx| cowork.update(cx, AppState::new_cowork_task)),
     )
     .item(
@@ -479,6 +508,9 @@ pub(super) fn start_menu(
                 let _gone = naming.update(cx, |this, cx| this.start_naming(window, cx));
             }),
     )
+    .when(held_back, |menu| {
+        menu.separator().item(PopupMenuItem::label(HELD_BACK))
+    })
 }
 
 #[cfg(test)]

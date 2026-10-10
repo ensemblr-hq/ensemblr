@@ -22,15 +22,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    Client, ClientError, ComputerUseEvent, ComputerUseSubscription, EntryKind, FailureKind,
-    PermissionAnswer, TaskInfo, TurnOutcome, Update,
+    AutomationSpec, Client, ClientError, ComputerUseEvent, ComputerUseSubscription, EntryKind,
+    FailureKind, PermissionAnswer, RunCause, RunInfo, TaskInfo, TriggerSpec, TurnOutcome, Update,
 };
 use concierge_computer_use::wire::{self, CallReply, CallRequest, Hello, HelloReply};
 use concierge_computer_use::{
     Backend, FAKE_TRIGGER, FakeBackend, FakeCall, FakeKillSwitch, KillSwitch, ToolCall,
     ToolFailure, ToolOutput,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, TaskId};
 use concierge_daemon::ComputerUseSetup;
 use serde_json::Value;
 use support::{
@@ -40,7 +40,7 @@ use tokio::io::BufReader;
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 /// Where the tests say the MCP server is. The fake `claude` never runs it.
 const MCP: &str = "/nowhere/concierge-computer-use-mcp";
@@ -309,6 +309,35 @@ fn refusal(error: ClientError) -> String {
         ClientError::Daemon(failure) => failure.message,
         other => panic!("expected the daemon to refuse, got {other}"),
     }
+}
+
+/// An Automation called `name` that starts from `trigger`.
+fn automation(name: &str, trigger: TriggerSpec) -> AutomationSpec {
+    AutomationSpec {
+        name: name.to_owned(),
+        prompt: "Sort the new receipts".to_owned(),
+        project: None,
+        folders: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Auto,
+        trigger,
+    }
+}
+
+/// `automation`'s Runs, once it has at least one.
+async fn first_runs(client: &Client, automation: AutomationId) -> Vec<RunInfo> {
+    timeout(PATIENCE, async {
+        loop {
+            let runs = client.automation_runs(automation, 10).await.unwrap();
+            if !runs.is_empty() {
+                return runs;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a Run in time")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -780,6 +809,14 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
         .create_task_at(AccessLevel::HomeAccess, ApprovalMode::Ask, None, Vec::new())
         .await
         .unwrap();
+    let kept = rig.harness.folder("Receipts");
+    let wider = rig.harness.folder("Taxes");
+    let project = rig
+        .client
+        .create_project("Home", vec![kept.clone()])
+        .await
+        .unwrap();
+    rig.client.attach_folder(other.id, &kept).await.unwrap();
     let mut host = rig.client.subscribe_computer_use().await.unwrap();
     let _shim = start_session(&rig, &mut host, shim).await;
 
@@ -794,6 +831,11 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
         rig.client
             .set_grant(other.id, Grant::BrowserControl, true)
             .await,
+        rig.client.attach_folder(other.id, &wider).await,
+        rig.client
+            .attach_project_folder(project.id, &wider)
+            .await
+            .map(drop),
     ];
     for result in refused {
         let message = refusal(result.unwrap_err());
@@ -821,6 +863,11 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
         .set_access_level(other.id, AccessLevel::FolderAccess)
         .await
         .unwrap();
+    rig.client.detach_folder(other.id, &kept).await.unwrap();
+    rig.client
+        .detach_project_folder(project.id, &kept)
+        .await
+        .unwrap();
 
     rig.client.stop_computer_use(task).await.unwrap();
     assert_eq!(next_update(&mut host).await, hidden(task));
@@ -828,4 +875,100 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
         .set_approval_mode(other.id, ApprovalMode::Auto)
         .await
         .unwrap();
+    rig.client.attach_folder(other.id, &wider).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_no_work_starts_or_changes_outside_its_task() {
+    let rig = rig(Options::default()).await;
+    let (task, shim) = rig.granted().await;
+    let other = rig.task(Vec::new()).await;
+    let digest = rig
+        .client
+        .create_automation(automation("Digest", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+    let paused = rig
+        .client
+        .create_automation(automation("Paused", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+    rig.client
+        .set_automation_enabled(paused.id, false)
+        .await
+        .unwrap();
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+
+    let refused = [
+        rig.client.send_message(other.id, "go", Vec::new()).await,
+        rig.client.create_task(ApprovalMode::Ask).await.map(drop),
+        rig.client.run_automation_now(digest.id).await.map(drop),
+        rig.client.trigger_automation(digest.id).await.map(drop),
+        rig.client
+            .create_automation(automation("Another", TriggerSpec::TerminalCommand))
+            .await
+            .map(drop),
+        rig.client
+            .update_automation(
+                digest.id,
+                automation("Renamed", TriggerSpec::TerminalCommand),
+            )
+            .await
+            .map(drop),
+        rig.client
+            .set_automation_enabled(paused.id, true)
+            .await
+            .map(drop),
+    ];
+    for result in refused {
+        let message = refusal(result.unwrap_err());
+        assert!(
+            message.contains("no work can start or change outside its Task"),
+            "{message}"
+        );
+    }
+    assert_eq!(rig.client.list_tasks(false).await.unwrap().len(), 2);
+    assert_eq!(rig.client.automation_runs(digest.id, 10).await.unwrap(), []);
+    // Turning an Automation off is always safe.
+    rig.client
+        .set_automation_enabled(digest.id, false)
+        .await
+        .unwrap();
+
+    // The session's own Task still takes messages. Its turn ending ends
+    // the session, and the rest works again.
+    rig.run_a_turn(task).await;
+    assert_eq!(next_update(&mut host).await, hidden(task));
+    rig.run_a_turn(other.id).await;
+    rig.client
+        .set_automation_enabled(paused.id, true)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trigger_the_daemon_fires_still_starts_its_run_during_a_session() {
+    let rig = rig(Options::default()).await;
+    let (task, shim) = rig.granted().await;
+    let woken = rig
+        .client
+        .create_automation(automation("Morning", TriggerSpec::LoginOrWake))
+        .await
+        .unwrap();
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+
+    rig.harness.wake();
+
+    let runs = first_runs(&rig.client, woken.id).await;
+    assert_eq!(runs[0].cause, RunCause::LoginOrWake);
+    assert_ne!(runs[0].task, task);
+    // The session goes on: the Run is the Trigger's work, not the pointer's.
+    assert!(
+        timeout(Duration::from_millis(100), host.next())
+            .await
+            .is_err(),
+        "the overlay stays"
+    );
 }

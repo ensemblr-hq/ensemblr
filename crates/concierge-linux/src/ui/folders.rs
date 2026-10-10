@@ -12,6 +12,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
+use crate::model::grants::HELD_BACK;
 use crate::state::task::TaskModel;
 use crate::ui::parts::file_name;
 
@@ -19,13 +20,19 @@ use crate::ui::parts::file_name;
 const CHIP_HEIGHT: f32 = 24.;
 
 /// The button in the Task header that attaches a Folder.
-pub(crate) fn attach_button(model: &Entity<TaskModel>) -> impl IntoElement {
+pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoElement {
+    let held_back = model.read(cx).held_back(cx);
     let model = model.clone();
     Button::new("attach-folder")
         .small()
         .ghost()
         .icon(IconName::FolderOpen)
-        .tooltip("Attach a Folder")
+        .tooltip(if held_back {
+            HELD_BACK
+        } else {
+            "Attach a Folder"
+        })
+        .disabled(held_back)
         .on_click(move |_, _, cx| model.update(cx, TaskModel::attach_folder))
 }
 

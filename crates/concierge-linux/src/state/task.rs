@@ -195,14 +195,17 @@ impl TaskModel {
     /// Sends the user's next message, with `attachments`, which the daemon
     /// copies into the Task's Scratch. The text may be empty when there are
     /// Attachments. Returns whether the message went out: not while another
-    /// is on its way, nor with nothing in it.
+    /// is on its way, nor with nothing in it, nor while another Task is using
+    /// the computer.
     pub(crate) fn send(
         &mut self,
         text: String,
         attachments: Vec<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        if !can_send(&text, attachments.len(), self.sending) {
+        if !can_send(&text, attachments.len(), self.sending)
+            || self.refuse_held_back(self.outside_session(cx), cx)
+        {
             return false;
         }
         self.sending = true;
@@ -233,7 +236,7 @@ impl TaskModel {
 
     /// Answers a permission request.
     pub(crate) fn answer(&mut self, request: String, allow: bool, cx: &mut Context<'_, Self>) {
-        if self.refuse_held_back(self.answers_held_back(cx), cx)
+        if self.refuse_held_back(self.outside_session(cx), cx)
             || !self.answering.insert(request.clone())
         {
             return;
@@ -352,10 +355,11 @@ impl TaskModel {
         self.app.read(cx).computer_use_session().is_some()
     }
 
-    /// Whether this Task's permission requests can't be answered because
-    /// another Task is using the computer. The session's own Task can still
-    /// answer its own.
-    pub(crate) fn answers_held_back(&self, cx: &App) -> bool {
+    /// Whether another Task is using the computer, which holds back
+    /// answering this Task's permission requests and sending it a message
+    /// (the work would start outside the session's Task). The session's own
+    /// Task can still do both.
+    pub(crate) fn outside_session(&self, cx: &App) -> bool {
         self.app
             .read(cx)
             .computer_use_session()
@@ -371,8 +375,12 @@ impl TaskModel {
         held_back
     }
 
-    /// Asks for a Folder, then attaches it to the Task.
+    /// Asks for a Folder, then attaches it to the Task. Not while a Computer
+    /// use session runs: a Folder widens what the Task reaches.
     pub(crate) fn attach_folder(&mut self, cx: &mut Context<'_, Self>) {
+        if self.refuse_held_back(self.held_back(cx), cx) {
+            return;
+        }
         if self.app.read(cx).client().is_none() {
             self.error = Some(NOT_CONNECTED.to_owned());
             cx.notify();
@@ -388,6 +396,8 @@ impl TaskModel {
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
             let _gone = this.update(cx, |this, cx| match chosen {
+                // A session may have started while the chooser was open.
+                Ok(Some(_)) if this.refuse_held_back(this.held_back(cx), cx) => {}
                 Ok(Some(folder)) => {
                     let task = this.id;
                     this.request_failing_with(

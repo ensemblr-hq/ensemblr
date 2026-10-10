@@ -463,7 +463,7 @@ fn while_another_task_uses_the_computer_nothing_widens_and_its_requests_wait(
         model.set_grant(Grant::BrowserControl, true, cx);
     });
     model.read_with(cx, |model, cx| {
-        assert!(model.held_back(cx) && model.answers_held_back(cx));
+        assert!(model.held_back(cx) && model.outside_session(cx));
         assert_eq!(model.error(), Some(HELD_BACK));
         assert!(!model.is_switching(Grant::BrowserControl));
     });
@@ -492,13 +492,91 @@ fn the_task_using_the_computer_can_still_answer_its_own_requests(cx: &mut TestAp
 
     model.read_with(cx, |model, cx| {
         assert!(model.held_back(cx));
-        assert!(!model.answers_held_back(cx));
+        assert!(!model.outside_session(cx));
     });
     model.update(cx, |model, cx| model.answer("r1".to_owned(), true, cx));
     // The answer went for the daemon, which isn't here.
     model.read_with(cx, |model, _| {
         assert_eq!(model.error(), Some(NOT_CONNECTED));
     });
+}
+
+fn start_session(model: &Entity<TaskModel>, task: Option<TaskId>, cx: &mut TestAppContext) {
+    let app = model.read_with(cx, |model, _| model.app().clone());
+    app.update(cx, |app, cx| app.set_computer_use_session(task, cx));
+}
+
+#[gpui::test]
+fn while_another_task_uses_the_computer_no_message_goes_to_this_one(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+    let other = "0190f0e2-6c1e-7b1a-9f00-000000000002"
+        .parse::<TaskId>()
+        .unwrap();
+    start_session(&model, Some(other), cx);
+
+    let sent = model.update(cx, |model, cx| {
+        model.send("Hello".to_owned(), Vec::new(), cx)
+    });
+
+    assert!(!sent);
+    model.read_with(cx, |model, _| {
+        assert!(!model.is_sending());
+        assert_eq!(model.error(), Some(HELD_BACK));
+    });
+    assert_eq!(fake.requests("send_message").len(), 0);
+
+    // Once the session ends, the same message goes out.
+    start_session(&model, None, cx);
+    let sent = model.update(cx, |model, cx| {
+        model.send("Hello".to_owned(), Vec::new(), cx)
+    });
+    assert!(sent);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_sending()));
+    assert_eq!(fake.requests("send_message").len(), 1);
+}
+
+#[gpui::test]
+fn the_task_using_the_computer_can_still_be_sent_messages(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+    start_session(&model, Some(TASK.parse::<TaskId>().unwrap()), cx);
+
+    let sent = model.update(cx, |model, cx| {
+        model.send("Go on".to_owned(), Vec::new(), cx)
+    });
+
+    assert!(sent);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_sending()));
+    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+    assert_eq!(fake.requests("send_message").len(), 1);
+}
+
+#[gpui::test]
+fn while_any_task_uses_the_computer_no_folder_is_attached_to_this_one(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+    let other = "0190f0e2-6c1e-7b1a-9f00-000000000002"
+        .parse::<TaskId>()
+        .unwrap();
+
+    // The session's own Task gets no Folder either.
+    for session in [other, TASK.parse::<TaskId>().unwrap()] {
+        let (model, _runtime) = connected(&fake, cx);
+        start_session(&model, Some(session), cx);
+
+        model.update(cx, TaskModel::attach_folder);
+        cx.run_until_parked();
+
+        model.read_with(cx, |model, _| assert_eq!(model.error(), Some(HELD_BACK)));
+        assert!(!cx.did_prompt_for_paths());
+    }
+    assert_eq!(fake.requests("attach_folder").len(), 0);
 }
 
 /// Whether the app has the Task's Outputs panel hidden.

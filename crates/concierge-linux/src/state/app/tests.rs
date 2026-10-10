@@ -10,8 +10,10 @@ use tokio::runtime::Runtime;
 
 use super::{AppState, ListFeed, NOT_CONNECTED};
 use crate::layout::{Layout, LayoutFile};
+use crate::model::grants::HELD_BACK;
 use crate::model::status::{Connection, Hotkey, Remedy};
 use crate::runtime::{self, Io};
+use crate::state::fake_daemon::{FakeDaemon, refused};
 
 fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
@@ -371,6 +373,78 @@ fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext
     app.read_with(cx, |app, _| {
         assert_eq!(app.error(), Some("Concierge is already starting a Task."));
     });
+}
+
+/// An app connected to `fake`, which refuses everything: what a request
+/// that shouldn't go out would be answered with.
+fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    (app, runtime)
+}
+
+#[gpui::test]
+fn while_a_session_runs_no_task_is_started_and_no_folder_chosen(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+    let (app, _runtime) = connected(&fake, cx);
+    app.update(cx, |app, cx| {
+        app.set_computer_use_session(Some(task(1, 0).id), cx);
+    });
+
+    for start in [
+        AppState::new_chat as fn(&mut AppState, &mut gpui::Context<'_, AppState>),
+        AppState::new_cowork_task,
+        |app, cx| app.new_project_task(project(1, "Taxes").id, cx),
+        |app, cx| app.attach_project_folder(project(1, "Taxes").id, cx),
+    ] {
+        app.update(cx, AppState::dismiss_error);
+        app.update(cx, start);
+        cx.run_until_parked();
+
+        app.read_with(cx, |app, _| {
+            assert!(app.start_blocked());
+            assert!(!app.is_busy());
+            assert_eq!(app.error(), Some(HELD_BACK));
+            assert_eq!(app.selected(), None);
+        });
+        assert!(!cx.did_prompt_for_paths());
+    }
+    assert_eq!(fake.requests("create_task").len(), 0);
+    assert_eq!(fake.requests("attach_project_folder").len(), 0);
+
+    // Once the session ends, a Chat can be started again.
+    app.update(cx, |app, cx| app.set_computer_use_session(None, cx));
+    app.read_with(cx, |app, _| assert!(!app.start_blocked()));
+}
+
+#[gpui::test]
+fn while_a_session_runs_the_quick_panel_gets_no_new_chat_and_the_notice_stays_clear(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+    let (app, _runtime) = connected(&fake, cx);
+    app.update(cx, |app, cx| {
+        app.set_computer_use_session(Some(task(1, 0).id), cx);
+    });
+
+    let delivered = ask_for_chat(&app, true, cx);
+
+    assert_eq!(delivered.borrow().clone(), Some(Err(HELD_BACK.to_owned())));
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_creating_detached());
+        assert_eq!(app.error(), None);
+    });
+    assert_eq!(fake.requests("create_task").len(), 0);
 }
 
 #[gpui::test]

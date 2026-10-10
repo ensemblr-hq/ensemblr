@@ -17,7 +17,10 @@
 //!
 //! The session ends with the turn, with `StopComputerUse`, with the kill
 //! switch, which also interrupts the turn, and when the last host leaves.
+//! While it runs, [`guard`] refuses what Claude's pointer could do through
+//! the Concierge app itself.
 
+mod guard;
 pub(crate) mod launch;
 pub(crate) mod listener;
 mod session;
@@ -51,13 +54,6 @@ const HOST_GONE: &str = "The Concierge app closed, so Computer use stopped for t
 /// What a connection that doesn't host the prompt is told when it answers.
 const NOT_A_HOST: &str = "Only the Concierge app that shows the Computer use prompt and overlay \
     can answer them.";
-/// Why a widening change is refused while a session runs.
-pub(crate) const NO_WIDENING: &str = "Computer use is running, so no Task's Access level, \
-    Approval mode or Grants can be widened until it stops. Stop Computer use first.";
-/// Why an answer to another Task's permission prompt is refused while a
-/// session runs.
-pub(crate) const NO_OTHER_ANSWERS: &str = "Computer use is running for another Task, so only \
-    that Task's permission prompts can be answered until it stops. Stop Computer use first.";
 
 /// Holds every Task's Computer use for the daemon.
 pub(crate) struct Broker {
@@ -282,29 +278,8 @@ impl Broker {
         Ok(())
     }
 
-    /// Refuses a change that would widen what any Task may do while a
-    /// Computer use session runs: Claude's pointer could make it in the
-    /// Concierge app itself. Lowering and stopping are always allowed.
-    pub(crate) fn refuse_widening(&self) -> Result<(), Failure> {
-        if self.running().is_some() {
-            return Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING));
-        }
-        Ok(())
-    }
-
-    /// Refuses an answer to a permission prompt of `task` while another
-    /// Task's Computer use session runs. The session's own Task may still
-    /// answer: its pending tool call can't act until it is answered.
-    pub(crate) fn refuse_permission_answer(&self, task: TaskId) -> Result<(), Failure> {
-        match self.running() {
-            Some(running) if running != task => {
-                Err(Failure::new(FailureKind::InvalidRequest, NO_OTHER_ANSWERS))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// The Task whose session runs, if one does.
+    /// The Task whose session runs, if one does. What that holds back is
+    /// in [`guard`].
     fn running(&self) -> Option<TaskId> {
         self.lock()
             .tasks
