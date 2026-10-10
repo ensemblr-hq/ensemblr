@@ -58,6 +58,10 @@ _Avoid_: Engine, LLM
 How long Claude thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`. A new Task starts at the default thinking level from Settings, or at Claude Code's default when none is set. A model that doesn't offer the level gets the closest one it does.
 _Avoid_: Effort, Reasoning budget
 
+**Context window**:
+How much of a Task's conversation its Model can read at once, counted in tokens. When the conversation fills it, Claude Code compacts the conversation into a summary and carries on.
+_Avoid_: Context, Token budget, Memory
+
 **Title**:
 The name a Task goes by. Claude makes it from the first message, and the user can change it.
 _Avoid_: Name, Subject, Label

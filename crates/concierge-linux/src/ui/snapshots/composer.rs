@@ -1,21 +1,31 @@
 //! The composer in the Main window, in the states a person should look at:
-//! the "/" popup, the "@" popup with Attachments waiting to go, and the
-//! speech model downloading. The history ends with a message the user sent
-//! with Attachments.
+//! the "/" popup, the "@" popup with Attachments waiting to go, the speech
+//! model downloading, and the model picker on a model and thinking level,
+//! with its menu and a model's submenu of levels, and the context window
+//! meter with room left and mostly full, with its panel. The history ends
+//! with a message the user sent with Attachments.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, ClaudeOptions, CommandOption, Entry, EntryKind, FileMatch, ModelOption, Place,
-    TaskState,
+    Author, ClaudeOptions, CommandOption, ContextWindowUsage, Entry, EntryKind, FileMatch,
+    ModelOption, Place, TaskState,
 };
-use gpui::{AppContext as _, px, size};
-use gpui_component::{Theme, ThemeMode};
+use concierge_core::ThinkingLevel;
+use gpui::{
+    AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Window, div, px, size,
+};
+use gpui_component::menu::PopupMenu;
+use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeStyled as _, h_flex};
 
 use super::{entry, headless_app, history, projects, task_id, tasks};
+use crate::state::composer::ComposerState;
 use crate::state::dictation::{self, Phase, Progress};
 use crate::state::task::TaskFeed;
+use crate::ui::composer::context_window_meter::panel;
+use crate::ui::composer::model_menu::{Running, level_menu, model_menu};
 use crate::ui::main_window::MainWindow;
 
 /// What the composer shows.
@@ -27,7 +37,46 @@ enum Scene {
     Files,
     /// The speech model a third of the way down.
     Download,
+    /// The Task on Opus at High: the model picker says both.
+    Model,
+    /// The model picker's menu, and Opus's submenu of thinking levels
+    /// beside it, as they drop down.
+    ModelMenu,
+    /// A fifth of the context window used: the meter's ring in the
+    /// muted colour.
+    ContextWindow,
+    /// The context window mostly full: the ring in the brand's orange.
+    ContextWindowFull,
+    /// The meter's panel, with room left and mostly full, side by side.
+    ContextWindowPanel,
 }
+
+/// The context window in the [`Scene::ContextWindow`] scenes.
+const ROOM_LEFT: ContextWindowUsage = ContextWindowUsage {
+    used: 38_748,
+    window: 200_000,
+};
+
+/// The context window in the [`Scene::ContextWindowFull`] scenes.
+const MOSTLY_FULL: ContextWindowUsage = ContextWindowUsage {
+    used: 873_400,
+    window: 1_000_000,
+};
+
+impl Scene {
+    /// How full the Task's context window is in this scene.
+    const fn context_window(self) -> Option<ContextWindowUsage> {
+        match self {
+            Self::ContextWindow => Some(ROOM_LEFT),
+            Self::ContextWindowFull => Some(MOSTLY_FULL),
+            _ => None,
+        }
+    }
+}
+
+/// The Task's model and thinking level in the [`Scene::Model`] scenes.
+const MODEL: &str = "opus";
+const LEVEL: ThinkingLevel = ThinkingLevel::High;
 
 fn command(name: &str, description: &str, argument_hint: &str) -> CommandOption {
     CommandOption {
@@ -43,13 +92,29 @@ fn options() -> ClaudeOptions {
             ModelOption {
                 value: "default".to_owned(),
                 display_name: "Default (recommended)".to_owned(),
-                description: "Claude Code's own pick for this account".to_owned(),
-                thinking_levels: None,
+                description: "Opus 5.5 · Best for everyday, complex tasks".to_owned(),
+                thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
             },
             ModelOption {
                 value: "opus".to_owned(),
-                display_name: "Opus".to_owned(),
-                description: "The most capable, for complex work".to_owned(),
+                display_name: "Opus 5.5".to_owned(),
+                description: "For complex work and everyday tasks".to_owned(),
+                thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
+            },
+            ModelOption {
+                value: "sonnet".to_owned(),
+                display_name: "Sonnet 5.5".to_owned(),
+                description: "Most efficient for simpler tasks".to_owned(),
+                thinking_levels: Some(vec![
+                    ThinkingLevel::Low,
+                    ThinkingLevel::Medium,
+                    ThinkingLevel::High,
+                ]),
+            },
+            ModelOption {
+                value: "haiku".to_owned(),
+                display_name: "Haiku 4.5".to_owned(),
+                description: "Fastest for quick answers".to_owned(),
                 thinking_levels: None,
             },
         ],
@@ -128,6 +193,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             .composer()
             .clone()
     });
+    let on_model = matches!(scene, Scene::Model | Scene::ModelMenu);
+    let mut info = tasks().remove(0);
+    if on_model {
+        info.model = Some(MODEL.to_owned());
+        info.thinking_level = Some(LEVEL);
+    }
     cx.update(|cx| {
         let task = composer.read(cx).state().read(cx).task().clone();
         task.update(cx, |task, cx| {
@@ -135,12 +206,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 TaskFeed::Attached {
                     history: history_with_attachments(),
                     state: Box::new(TaskState {
-                        task: tasks().remove(0),
+                        task: info,
                         last_entry: None,
                         partial: None,
                         prompts: Vec::new(),
                         questions: Vec::new(),
                         options: options(),
+                        context_window: scene.context_window(),
                     }),
                 },
                 cx,
@@ -203,10 +275,107 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 });
             });
         }
+        Scene::Model
+        | Scene::ModelMenu
+        | Scene::ContextWindow
+        | Scene::ContextWindowFull
+        | Scene::ContextWindowPanel => {}
     }
+    let shot: AnyWindowHandle = match scene {
+        Scene::ModelMenu => {
+            let state = cx.update(|cx| composer.read(cx).state().clone());
+            menus_window(&mut cx, &state)
+        }
+        Scene::ContextWindowPanel => panels_window(&mut cx),
+        _ => window.into(),
+    };
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(shot).unwrap();
     image.save(path).unwrap();
+}
+
+/// The model picker's menu and Opus's submenu, side by side.
+struct ModelMenus {
+    models: Entity<PopupMenu>,
+    levels: Entity<PopupMenu>,
+}
+
+impl Render for ModelMenus {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        h_flex()
+            .size_full()
+            .items_start()
+            .gap_2()
+            .p_6()
+            .bg(cx.theme().background)
+            .child(self.models.clone())
+            .child(self.levels.clone())
+    }
+}
+
+/// A window with the menus `state`'s model picker drops down.
+fn menus_window(
+    cx: &mut gpui::HeadlessAppContext,
+    state: &Entity<ComposerState>,
+) -> AnyWindowHandle {
+    let opus = options()
+        .models
+        .into_iter()
+        .find(|model| model.value == MODEL)
+        .unwrap();
+    cx.open_window(size(px(680.), px(460.)), |window, cx| {
+        let models = PopupMenu::build(window, cx, |menu, window, cx| {
+            model_menu(menu, state, window, cx)
+        });
+        let levels = PopupMenu::build(window, cx, |menu, _, _| {
+            level_menu(menu, &opus, Some(Running(Some(LEVEL))), state)
+        });
+        let view = cx.new(|_| ModelMenus { models, levels });
+        cx.new(|cx| gpui::base::Root::new(view, window, cx))
+    })
+    .unwrap()
+    .into()
+}
+
+/// The context window meter's panel, as it opens over the composer, with
+/// room left and mostly full.
+struct ContextWindowPanels;
+
+impl Render for ContextWindowPanels {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        h_flex()
+            .size_full()
+            .items_start()
+            .gap_6()
+            .p_6()
+            .bg(cx.theme().background)
+            // Each under an id of its own, so the two bars don't share one
+            // value's transition.
+            .child(
+                div()
+                    .id("room-left")
+                    .popover_style(cx)
+                    .p_3()
+                    .child(panel(ROOM_LEFT, cx)),
+            )
+            .child(
+                div()
+                    .id("mostly-full")
+                    .popover_style(cx)
+                    .p_3()
+                    .child(panel(MOSTLY_FULL, cx)),
+            )
+    }
+}
+
+/// A window with the meter's two panels.
+fn panels_window(cx: &mut gpui::HeadlessAppContext) -> AnyWindowHandle {
+    cx.open_window(size(px(640.), px(200.)), |window, cx| {
+        let view = cx.new(|_| ContextWindowPanels);
+        cx.new(|cx| gpui::base::Root::new(view, window, cx))
+    })
+    .unwrap()
+    .into()
 }
 
 #[test]
@@ -218,6 +387,11 @@ fn render_the_composer() {
         (Scene::Commands, "composer-commands"),
         (Scene::Files, "composer-files"),
         (Scene::Download, "composer-download"),
+        (Scene::Model, "composer-model"),
+        (Scene::ModelMenu, "composer-model-menu"),
+        (Scene::ContextWindow, "composer-context-window"),
+        (Scene::ContextWindowFull, "composer-context-window-full"),
+        (Scene::ContextWindowPanel, "composer-context-window-panel"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

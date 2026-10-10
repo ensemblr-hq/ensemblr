@@ -124,6 +124,23 @@ pub struct TaskState {
     /// replace it.
     #[serde(default)]
     pub options: ClaudeOptions,
+    /// How full the Task's context window is, or `None` until its `claude`
+    /// has said, which it does with every answer. Later
+    /// [`Update::ContextWindowChanged`](crate::Update::ContextWindowChanged) updates
+    /// replace it.
+    #[serde(default)]
+    pub context_window: Option<ContextWindowUsage>,
+}
+
+/// How full a Task's context window is: how many tokens the conversation
+/// takes of how many its model reads (ADR 0042).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextWindowUsage {
+    /// The tokens the conversation takes: everything the model read for
+    /// Claude's latest answer, or what a compaction left since.
+    pub used: u64,
+    /// The tokens the model's context window holds.
+    pub window: u64,
 }
 
 /// Identifies an entry in a Task's history: the Machine that wrote it and
@@ -206,6 +223,13 @@ pub enum EntryKind {
     ModelChanged {
         /// Its model from now on, or `None` for Claude Code's default.
         model: Option<String>,
+    },
+    /// The user picked another thinking level for the Task.
+    ThinkingLevelChanged {
+        /// Its thinking level from now on, or `None` for Claude Code's
+        /// default.
+        #[serde(default, with = "wire::optional_thinking_level")]
+        level: Option<ThinkingLevel>,
     },
     /// The Task's Access level changed.
     AccessChanged {

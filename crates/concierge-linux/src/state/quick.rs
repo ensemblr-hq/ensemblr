@@ -7,6 +7,11 @@
 //!
 //! Files dropped or pasted on the panel go with the next question as its
 //! Attachments, as they do in the Main window's composer.
+//!
+//! What the box holds is a draft, saved in the app after every change
+//! (ADR 0043): the new Chat's until the first question makes the Chat, the
+//! Chat's after. A panel opened again starts from the new Chat's draft, and
+//! the Main window's composer finds the Chat's.
 
 use std::path::PathBuf;
 
@@ -15,6 +20,7 @@ use concierge_core::TaskId;
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription};
 
 use crate::model::attachments::Attachments;
+use crate::model::draft::{Draft, DraftFor, took_edit};
 use crate::model::quick::{Answer, Phase};
 use crate::model::timeline::{Item, Timeline};
 use crate::state::app::AppState;
@@ -40,6 +46,9 @@ impl Chat {
                 cx.observe(&model, |this, _, cx| this.refresh(cx)),
                 cx.subscribe(&model, |this, _, _: &Sent, cx| {
                     this.attachments.sent();
+                    this.text.clear();
+                    this.cursor = 0;
+                    this.save(cx);
                     cx.emit(Asked);
                     cx.notify();
                 }),
@@ -69,6 +78,11 @@ pub(crate) struct QuickPanelState {
     error: Option<String>,
     /// The first question is waiting for its Chat to be made.
     creating: bool,
+    /// What the box holds, and where its cursor is as a byte offset.
+    text: String,
+    cursor: usize,
+    /// Whether a question was on its way when the draft was last saved.
+    busy: bool,
 }
 
 impl EventEmitter<Asked> for QuickPanelState {}
@@ -87,6 +101,71 @@ impl QuickPanelState {
             answer: Answer::default(),
             error: None,
             creating: false,
+            text: String::new(),
+            cursor: 0,
+            busy: false,
+        }
+    }
+
+    /// Takes up the draft the box left when it was last open, and returns
+    /// it for the view to put in the box.
+    pub(crate) fn restore(&mut self, cx: &mut Context<'_, Self>) -> Draft {
+        let owner = self.owner(cx);
+        let draft = self
+            .app
+            .read(cx)
+            .composer_draft(owner)
+            .cloned()
+            .unwrap_or_default();
+        draft.text().clone_into(&mut self.text);
+        self.cursor = draft.cursor();
+        self.attachments.add(
+            draft
+                .files()
+                .iter()
+                .map(|path| (false, path.clone()))
+                .collect(),
+        );
+        cx.notify();
+        draft
+    }
+
+    /// Takes in the box's text and cursor after the user changed either.
+    pub(crate) fn edited(&mut self, text: &str, cursor: usize, cx: &mut Context<'_, Self>) {
+        if took_edit(&mut self.text, &mut self.cursor, text, cursor) {
+            self.save(cx);
+        }
+    }
+
+    /// Whose draft the box holds: the Chat's once it exists.
+    fn owner(&self, cx: &gpui::App) -> DraftFor {
+        self.chat_id(cx).map_or(DraftFor::NewChat, DraftFor::Task)
+    }
+
+    /// Keeps what the box holds as its draft. A question on its way has
+    /// left it, so only the Attachments added since stay; one that didn't
+    /// go out is saved again once that is known, from the box that still
+    /// holds it.
+    fn save(&mut self, cx: &mut Context<'_, Self>) {
+        self.busy = self.is_busy(cx);
+        let draft = if self.busy {
+            Draft::new(String::new(), 0, self.attachments.staying())
+        } else {
+            Draft::new(
+                self.text.clone(),
+                self.cursor,
+                self.attachments.files().to_vec(),
+            )
+        };
+        let owner = self.owner(cx);
+        self.app
+            .update(cx, |app, _| app.save_composer_draft(owner, draft));
+    }
+
+    /// Saves the draft when a question starts or stops being on its way.
+    fn save_when_busy_changes(&mut self, cx: &mut Context<'_, Self>) {
+        if self.is_busy(cx) != self.busy {
+            self.save(cx);
         }
     }
 
@@ -122,6 +201,7 @@ impl QuickPanelState {
                 );
             });
         }
+        self.save_when_busy_changes(cx);
         cx.notify();
     }
 
@@ -144,6 +224,7 @@ impl QuickPanelState {
                 self.error = Some(message);
             }
         }
+        self.save_when_busy_changes(cx);
         cx.notify();
     }
 
@@ -169,6 +250,7 @@ impl QuickPanelState {
             let looked_up = looked_up.await;
             let _gone = this.update(cx, |this, cx| {
                 this.attachments.add(looked_up);
+                this.save(cx);
                 cx.notify();
             });
         })
@@ -194,6 +276,7 @@ impl QuickPanelState {
     /// Takes Attachment `index` off the next question.
     pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         if self.attachments.remove(index) {
+            self.save(cx);
             cx.notify();
         }
     }
@@ -218,6 +301,7 @@ impl QuickPanelState {
         if self.phase == Phase::Asking && !chat.is_sending() && chat.error().is_some() {
             self.phase = Phase::after_failure(true);
         }
+        self.save_when_busy_changes(cx);
         cx.notify();
     }
 
@@ -313,6 +397,7 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::QuickPanelState;
+    use crate::model::draft::DraftFor;
     use crate::model::grants::HELD_BACK;
     use crate::model::quick::Phase;
     use crate::runtime::{self, Io};
@@ -425,6 +510,64 @@ mod tests {
 
         assert_eq!(popped, Some(chat_id()));
         app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(chat_id())));
+    }
+
+    #[gpui::test]
+    fn a_closed_panels_draft_comes_back_in_the_next_panel(cx: &mut TestAppContext) {
+        let (app, panel, _runtime) = panel(cx);
+        panel.update(cx, |panel, cx| {
+            panel.edited("Plan my week", 4, cx);
+            panel.add_attachments(vec![PathBuf::from("/tmp/calendar.ics")], cx);
+        });
+        cx.run_until_parked();
+        drop(panel);
+
+        let next = cx.new(|_| QuickPanelState::new(app.clone()));
+        let draft = next.update(cx, QuickPanelState::restore);
+
+        assert_eq!(draft.text(), "Plan my week");
+        assert_eq!(draft.cursor(), 4);
+        next.read_with(cx, |next, _| {
+            assert_eq!(next.attachments(), [PathBuf::from("/tmp/calendar.ics")]);
+        });
+    }
+
+    #[gpui::test]
+    fn a_first_question_leaves_the_new_chats_draft_and_comes_back_when_it_cant_go_out(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, panel, _runtime) = panel(cx);
+        let new_chat = |cx: &mut TestAppContext| {
+            app.read_with(cx, |app, _| {
+                app.composer_draft(DraftFor::NewChat)
+                    .map(|draft| draft.text().to_owned())
+            })
+        };
+        panel.update(cx, |panel, cx| panel.edited("Plan my week", 12, cx));
+        assert_eq!(new_chat(cx).as_deref(), Some("Plan my week"));
+
+        panel.update(cx, |panel, cx| panel.submit("Plan my week", cx));
+        assert_eq!(new_chat(cx), None);
+        cx.run_until_parked();
+
+        // No daemon made the Chat, so the question is still the draft.
+        assert_eq!(new_chat(cx).as_deref(), Some("Plan my week"));
+    }
+
+    #[gpui::test]
+    fn once_the_chat_exists_the_box_holds_the_chats_draft(cx: &mut TestAppContext) {
+        let (app, panel, _runtime) = panel(cx);
+        panel.update(cx, |panel, cx| {
+            panel.question = Some("Plan my week".to_owned());
+            panel.created(Ok(chat_id()), cx);
+            panel.edited("And the weekend?", 16, cx);
+        });
+
+        app.read_with(cx, |app, _| {
+            let draft = app.composer_draft(DraftFor::Task(chat_id())).unwrap();
+            assert_eq!(draft.text(), "And the weekend?");
+            assert_eq!(app.composer_draft(DraftFor::NewChat), None);
+        });
     }
 
     #[gpui::test]

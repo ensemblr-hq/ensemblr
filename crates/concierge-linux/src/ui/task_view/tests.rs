@@ -19,8 +19,8 @@ use super::TaskView;
 use crate::model::rows::Row;
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::dictation;
 use crate::state::task::{TaskFeed, TaskModel};
+use crate::state::{dictation, motion};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -175,6 +175,7 @@ fn attach(
                     prompts: Vec::new(),
                     questions: Vec::new(),
                     options: ClaudeOptions::default(),
+                    context_window: None,
                 }),
             },
             cx,
@@ -320,4 +321,40 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
     view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
     draw(cx);
     assert_eq!(cx.debug_bounds("first-lines"), None);
+}
+
+/// Which of the header's working marks are drawn: the spinner, the dot.
+fn working_marks(cx: &mut VisualTestContext) -> (bool, bool) {
+    (
+        cx.debug_bounds("working-spinner").is_some(),
+        cx.debug_bounds("working-dot").is_some(),
+    )
+}
+
+#[gpui::test]
+fn the_header_shows_a_spinner_while_claude_works_and_nothing_when_idle(cx: &mut TestAppContext) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Working, cx);
+    draw(cx);
+    assert_eq!(working_marks(cx), (true, false));
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::Status {
+                status: TaskStatus::Idle,
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+    assert_eq!(working_marks(cx), (false, false));
+}
+
+#[gpui::test]
+fn the_header_shows_a_still_dot_when_the_desktop_asks_for_reduced_motion(cx: &mut TestAppContext) {
+    let (_view, model, cx, kept) = task_view(cx);
+    cx.update(|_, cx| motion::set_for_test(true, cx));
+    attach(&model, history(kept.files.path()), TaskStatus::Working, cx);
+    draw(cx);
+    assert_eq!(working_marks(cx), (false, true));
 }

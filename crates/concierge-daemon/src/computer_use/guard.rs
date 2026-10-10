@@ -95,6 +95,7 @@ impl Broker {
             | Request::UnpinTask { .. }
             | Request::Unarchive { .. }
             | Request::SetModel { .. }
+            | Request::SetThinkingLevel { .. }
             | Request::CreateProject { .. }
             | Request::RenameProject { .. }
             | Request::PlaceProject { .. }

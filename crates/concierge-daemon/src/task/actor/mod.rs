@@ -7,12 +7,14 @@
 //! records it and tells subscribers.
 
 mod commands;
+mod context_window;
 mod events;
 mod filing;
 mod folders;
 mod model;
 mod session;
 mod state;
+mod thinking;
 
 use std::future::pending;
 use std::ops::ControlFlow;
@@ -24,7 +26,7 @@ use std::time::Duration;
 use concierge_claude::{
     CliSession, Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session,
 };
-use concierge_core::{ActionKind, RunId, Task};
+use concierge_core::{ActionKind, RunId, Task, ThinkingLevel};
 use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus};
 use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -38,6 +40,7 @@ use crate::connection::Subscriber;
 use crate::describe::describe;
 use crate::options;
 use crate::registry::Shared;
+use context_window::ContextWindowMeter;
 use filing::{Titling, next_title};
 
 /// Where a Task stands when its actor starts.
@@ -71,6 +74,10 @@ pub(crate) struct Initial {
 pub(crate) struct Warm {
     pub(crate) session: CliSession,
     pub(crate) working_directory: PathBuf,
+    /// The model it was started with, `None` for the default.
+    pub(crate) model: Option<String>,
+    /// The thinking level it was started with, `None` for the default.
+    pub(crate) effort: Option<ThinkingLevel>,
     /// How long the Task keeps the `claude` without a message. A Chat
     /// opened and abandoned would otherwise hold a process until the
     /// daemon stops.
@@ -89,18 +96,23 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         .warm
         .as_ref()
         .map(|warm| options::from_session(warm.session.options()));
-    let (session, working_directory, unused_until) = match initial.warm {
+    // A warm spare runs on what it was started with, which is what a new
+    // Chat starts with (ADR 0040), not what its handshake would fit now.
+    let (session, working_directory, unused_until, launched_model, effort) = match initial.warm {
         Some(warm) => (
             Slot::Running(Box::new(warm.session)),
             Some(warm.working_directory),
             Some(Instant::now() + warm.unused_after),
+            warm.model,
+            warm.effort,
         ),
-        None => (Slot::Stopped, None, None),
+        None => (Slot::Stopped, None, None, None, None),
     };
     let offered = shared.offered.watch();
     let actor = Actor {
         deleted: Arc::clone(&gone.deleted),
         offered,
+        context_window: ContextWindowMeter::default(),
         options: own_options,
         shared,
         task: initial.task,
@@ -122,7 +134,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         computer_use: None,
         failed_servers: Vec::new(),
         stale: Stale::default(),
-        launched_model: None,
+        launched_model,
+        effort,
         outputs,
         queued: Vec::new(),
         turn: Turn::default(),
@@ -181,6 +194,8 @@ struct Started {
     notices: Vec<String>,
     /// The model it was started with, `None` for the default.
     model: Option<String>,
+    /// The thinking level it was started with, `None` for the default.
+    effort: Option<ThinkingLevel>,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -216,6 +231,11 @@ struct Stale {
     /// name. A turn still running keeps what it has, and so does a message
     /// sent while it runs.
     settings: bool,
+    /// It runs at another thinking level than the Task's and can't take
+    /// the Task's while it runs: the Task went back to the default, or it
+    /// didn't take a switch. Cleared when the Task's level is the one it
+    /// runs at again before the next message. Otherwise like `settings`.
+    effort: bool,
     /// It may be on another model than the Task's: it went back to the
     /// default from `--model`, or didn't take a switch. A message sent
     /// while a turn runs waits in `queued` for the one that starts once
@@ -226,7 +246,7 @@ struct Stale {
 impl Stale {
     /// Whether it is out of date at all.
     const fn any(self) -> bool {
-        self.settings || self.model
+        self.settings || self.effort || self.model
     }
 }
 
@@ -287,8 +307,11 @@ struct Actor {
     /// again before the next message.
     stale: Stale,
     /// The model the running `claude` was started with, `None` for the
-    /// default. A warm spare is always started for the default.
+    /// default.
     launched_model: Option<String>,
+    /// The thinking level the running `claude` runs at, `None` for the
+    /// default: what it was started with, then what it took since.
+    effort: Option<ThinkingLevel>,
     outputs: Outputs,
     /// Messages for a `claude` that is still starting, or for the one that
     /// replaces a `claude` on the wrong model once its turn ends.
@@ -304,6 +327,8 @@ struct Actor {
     options: Option<ClaudeOptions>,
     /// The latest any `claude` offered, for until the Task's own runs.
     offered: watch::Receiver<ClaudeOptions>,
+    /// How full the Task's context window is, as far as its `claude` said.
+    context_window: ContextWindowMeter,
 }
 impl Actor {
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
@@ -368,22 +393,13 @@ impl Actor {
             } => {
                 let _gone = reply.send(self.answer_question(&request, answer).await);
             }
-            Command::SetApprovalMode { mode, reply } => {
-                let _gone = reply.send(self.set_approval_mode(mode).await);
-            }
-            Command::SetModel { model, reply } => {
-                let _gone = reply.send(self.set_model(model).await);
-            }
-            Command::SetAccessLevel { level, reply } => {
-                let _gone = reply.send(self.set_access_level(level).await);
-            }
-            Command::SetGrant {
-                grant,
-                enabled,
-                reply,
-            } => {
-                let _gone = reply.send(self.set_grant(grant, enabled).await);
-            }
+            setting @ (Command::SetApprovalMode { .. }
+            | Command::SetModel { .. }
+            | Command::SetThinkingLevel { .. }
+            | Command::SetAccessLevel { .. }
+            | Command::SetGrant { .. }
+            | Command::AttachFolder { .. }
+            | Command::DetachFolder { .. }) => self.change_setting(setting).await,
             Command::File { change, reply } => {
                 let _gone = reply.send(self.file(change).await);
             }
@@ -392,12 +408,6 @@ impl Actor {
             }
             Command::Unarchive { reply } => {
                 let _gone = reply.send(self.unarchive().await);
-            }
-            Command::AttachFolder { folder, reply } => {
-                let _gone = reply.send(self.attach_folder(folder).await);
-            }
-            Command::DetachFolder { candidates, reply } => {
-                let _gone = reply.send(self.detach_folder(&candidates).await);
             }
             Command::ComputerUseStopped { notice, reply } => {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
@@ -416,6 +426,43 @@ impl Actor {
             }
         }
         ControlFlow::Continue(())
+    }
+
+    /// Answers a command that changes what the Task's `claude` runs with:
+    /// its Approval mode, model, thinking level, Access level, Grants or
+    /// Folders.
+    async fn change_setting(&mut self, command: Command) {
+        // A client that hung up before its answer doesn't need it.
+        match command {
+            Command::SetApprovalMode { mode, reply } => {
+                let _gone = reply.send(self.set_approval_mode(mode).await);
+            }
+            Command::SetModel { model, reply } => {
+                let _gone = reply.send(self.set_model(model).await);
+            }
+            Command::SetThinkingLevel { level, reply } => {
+                let _gone = reply.send(self.set_thinking_level(level).await);
+            }
+            Command::SetAccessLevel { level, reply } => {
+                let _gone = reply.send(self.set_access_level(level).await);
+            }
+            Command::SetGrant {
+                grant,
+                enabled,
+                reply,
+            } => {
+                let _gone = reply.send(self.set_grant(grant, enabled).await);
+            }
+            Command::AttachFolder { folder, reply } => {
+                let _gone = reply.send(self.attach_folder(folder).await);
+            }
+            Command::DetachFolder { candidates, reply } => {
+                let _gone = reply.send(self.detach_folder(&candidates).await);
+            }
+            other => {
+                tracing::error!(task = %self.task.id(), command = ?other, "not a command that changes a setting; ignored");
+            }
+        }
     }
 
     /// Ends the actor on `command`: a Stop stops its `claude`, a Delete

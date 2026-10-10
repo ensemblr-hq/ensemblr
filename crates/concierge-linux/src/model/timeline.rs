@@ -260,6 +260,7 @@ impl Timeline {
             Update::TaskChanged { .. }
             | Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
+            | Update::ContextWindowChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. } => {}
@@ -311,28 +312,6 @@ impl Timeline {
                 failed,
             } => self.finish_tool(call, output, failed, at),
             EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
-            EntryKind::Created | EntryKind::Renamed { .. } => {}
-            EntryKind::ApprovalModeChanged { approval_mode } => {
-                self.notice(format!("Approval mode changed to {approval_mode}."), at);
-            }
-            EntryKind::ModelChanged { model } => {
-                let model = model.as_deref().unwrap_or("Claude Code's default");
-                self.notice(format!("Model changed to {model}."), at);
-            }
-            EntryKind::AccessChanged { access, .. } => {
-                self.notice(format!("Access level changed to {access}."), at);
-            }
-            EntryKind::FolderAttached { path } => {
-                self.notice(format!("Attached the Folder {}.", path.display()), at);
-            }
-            EntryKind::FolderDetached { path } => {
-                self.notice(format!("Detached the Folder {}.", path.display()), at);
-            }
-            EntryKind::Archived => self.notice("Archived.".to_owned(), at),
-            EntryKind::Unarchived => {
-                self.notice("Brought back from the archive.".to_owned(), at);
-            }
-            EntryKind::Notice { text } => self.notice(text, at),
             EntryKind::Questions {
                 call,
                 questions,
@@ -345,6 +324,11 @@ impl Timeline {
                 },
                 at,
             ),
+            kind => {
+                if let Some(text) = notice_text(kind) {
+                    self.notice(text, at);
+                }
+            }
         }
     }
 
@@ -415,6 +399,41 @@ impl Timeline {
     fn last_stamp(&self) -> u64 {
         self.stamps.last().copied().unwrap_or_default()
     }
+}
+
+/// The line the history shows for a change to the Task, such as its model
+/// or Access level; `None` for an entry that isn't one, or shows nothing.
+fn notice_text(kind: EntryKind) -> Option<String> {
+    let text = match kind {
+        EntryKind::ApprovalModeChanged { approval_mode } => {
+            format!("Approval mode changed to {approval_mode}.")
+        }
+        EntryKind::ModelChanged { model } => {
+            let model = model.as_deref().unwrap_or("Claude Code's default");
+            format!("Model changed to {model}.")
+        }
+        EntryKind::ThinkingLevelChanged { level } => {
+            let level = level.map_or_else(
+                || "Claude Code's default".to_owned(),
+                |level| level.to_string(),
+            );
+            format!("Thinking level changed to {level}.")
+        }
+        EntryKind::AccessChanged { access, .. } => format!("Access level changed to {access}."),
+        EntryKind::FolderAttached { path } => format!("Attached the Folder {}.", path.display()),
+        EntryKind::FolderDetached { path } => format!("Detached the Folder {}.", path.display()),
+        EntryKind::Archived => "Archived.".to_owned(),
+        EntryKind::Unarchived => "Brought back from the archive.".to_owned(),
+        EntryKind::Notice { text } => text,
+        EntryKind::Created
+        | EntryKind::Renamed { .. }
+        | EntryKind::Message { .. }
+        | EntryKind::ToolCall { .. }
+        | EntryKind::ToolResult { .. }
+        | EntryKind::Output { .. }
+        | EntryKind::Questions { .. } => return None,
+    };
+    Some(text)
 }
 
 /// Whether a Task with `status` is on a turn: working on it, or waiting for

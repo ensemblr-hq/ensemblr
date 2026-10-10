@@ -44,6 +44,7 @@ use crate::ui::quick_panel::{
     ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
 };
 
+mod automation;
 mod composer;
 mod hotkeys;
 mod questions;
@@ -81,7 +82,7 @@ impl Scene {
     /// history shows under the form.
     const fn height(self) -> f32 {
         match self {
-            Self::AutomationSchedule | Self::AutomationWebhook | Self::AutomationDisabled => 1080.,
+            Self::AutomationSchedule | Self::AutomationWebhook | Self::AutomationDisabled => 1560.,
             Self::Welcome
             | Self::Renaming
             | Self::Deleting
@@ -526,6 +527,7 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
                         prompts: vec![prompt()],
                         questions: Vec::new(),
                         options: concierge_client::ClaudeOptions::default(),
+                        context_window: None,
                     }),
                 },
                 cx,
@@ -645,6 +647,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
                             prompts: vec![prompt()],
                             questions: Vec::new(),
                             options: concierge_client::ClaudeOptions::default(),
+                            context_window: None,
                         }),
                     },
                     cx,

@@ -49,6 +49,7 @@ impl Actor {
                     .content
                     .iter()
                     .any(|block| matches!(block, ContentBlock::Text { .. }));
+                self.measure_answer(&message);
                 self.track_file_tools(&message).await;
                 let activities = record::assistant_activities(task, &message);
                 self.record_activities(activities).await;
@@ -77,7 +78,13 @@ impl Actor {
                 let outputs = self.file_tool_outputs(&message).await;
                 self.record_activities(outputs).await;
             }
-            ClaudeEvent::Result(result) => self.on_result(&result).await,
+            ClaudeEvent::Result(result) => {
+                self.measure_result(&result);
+                self.on_result(&result).await;
+            }
+            ClaudeEvent::System(message) if message.is_compact_boundary() => {
+                self.measure_compaction(&message);
+            }
             ClaudeEvent::PermissionRequest(request) => self.on_permission(request).await,
             ClaudeEvent::Question(request) => self.on_question(request),
             ClaudeEvent::PermissionCancelled(id) => {

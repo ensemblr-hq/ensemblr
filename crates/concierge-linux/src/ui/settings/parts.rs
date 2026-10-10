@@ -1,5 +1,7 @@
 //! The pieces every Settings pane is built from: a section with its title,
-//! a bordered group of rows, a row, a note, a status and key caps.
+//! a bordered group of rows, a row, a note, a status and key caps. The
+//! Automation editor builds its form from the same section, group, row,
+//! note and alert, so the two read alike.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -23,7 +25,7 @@ const DOT_GAP: f32 = 8.;
 const FACT_LABEL_WIDTH: f32 = 150.;
 
 /// A section: its title and an optional line under it, over `body`.
-pub(super) fn section(
+pub(crate) fn section(
     title: &'static str,
     line: Option<&'static str>,
     body: impl IntoElement,
@@ -46,7 +48,7 @@ pub(super) fn section(
 }
 
 /// Rows in a rounded box, a hairline between each two.
-pub(super) fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
+pub(crate) fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
     v_flex()
         .rounded_lg()
         .border_1()
@@ -62,7 +64,7 @@ pub(super) fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
 
 /// A row: its label and optional description on the left, `control` on
 /// the right, and `below` under both.
-pub(super) fn row(
+pub(crate) fn row(
     label: impl Into<SharedString>,
     description: Option<SharedString>,
     control: AnyElement,
@@ -74,7 +76,7 @@ pub(super) fn row(
 
 /// A [`row`] whose label is muted when it isn't `enabled`, so a control
 /// that can't be used doesn't read as one that can.
-pub(super) fn dimmable_row(
+pub(crate) fn dimmable_row(
     label: impl Into<SharedString>,
     description: Option<SharedString>,
     control: AnyElement,
@@ -145,7 +147,7 @@ pub(super) fn code(text: impl Into<SharedString>, cx: &App) -> Div {
 
 /// A message in `color` over the groups, such as the daemon refusing a
 /// change.
-pub(super) fn alert(
+pub(crate) fn alert(
     icon: IconName,
     color: Hsla,
     text: impl Into<SharedString>,
@@ -172,7 +174,7 @@ pub(super) fn alert(
 }
 
 /// A line of small muted text.
-pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> Div {
+pub(crate) fn note(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
@@ -181,7 +183,7 @@ pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 
 /// A [`note`] with each `backticked` part, a command or a path, in the code
 /// font, inline with the words around it.
-pub(super) fn note_with_code(text: &str, cx: &App) -> Div {
+pub(crate) fn note_with_code(text: &str, cx: &App) -> Div {
     let theme = cx.theme();
     let mut plain = String::with_capacity(text.len());
     let mut runs = Vec::new();

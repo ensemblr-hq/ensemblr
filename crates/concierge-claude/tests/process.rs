@@ -467,6 +467,40 @@ async fn set_model_asks_the_cli_and_refuses_a_name_that_isnt_a_model() {
 }
 
 #[tokio::test]
+async fn set_thinking_level_applies_the_effort_level_flag() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+<
+> {{"type":"control_response","response":{{"subtype":"error","request_id":"{{{{request_id}}}}","error":"not now"}}}}
+"#
+    ));
+    let mut session = fake.start().await;
+
+    session
+        .set_thinking_level(concierge_core::ThinkingLevel::Max)
+        .await
+        .unwrap();
+    let refused = session
+        .set_thinking_level(concierge_core::ThinkingLevel::Low)
+        .await;
+    session.stop().await.unwrap();
+
+    assert!(refused.is_err(), "{refused:?}");
+    let requests: Vec<_> = fake.stdin()[1..]
+        .iter()
+        .map(|line| line["request"].clone())
+        .collect();
+    assert_eq!(
+        requests,
+        [
+            json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "max"}}),
+            json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}}),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_title_arrives_without_holding_the_session() {
     let fake = Fake::with_environment(
         &format!(

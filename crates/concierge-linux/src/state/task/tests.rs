@@ -85,6 +85,7 @@ fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
                     prompts: Vec::new(),
                     questions: Vec::new(),
                     options: concierge_client::ClaudeOptions::default(),
+                    context_window: None,
                 }),
             },
             cx,
@@ -217,6 +218,7 @@ fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut 
                     prompts: Vec::new(),
                     questions: Vec::new(),
                     options: concierge_client::ClaudeOptions::default(),
+                    context_window: None,
                 }),
             },
             cx,
@@ -383,6 +385,7 @@ fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<TaskModel>, 
                     prompts: Vec::new(),
                     questions: Vec::new(),
                     options: concierge_client::ClaudeOptions::default(),
+                    context_window: None,
                 }),
             },
             cx,
@@ -626,4 +629,46 @@ fn a_task_with_outputs_hides_its_panel_and_shows_it_again(cx: &mut TestAppContex
 
     model.update(cx, TaskModel::toggle_outputs);
     assert!(!outputs_hidden(&model, cx));
+}
+
+#[gpui::test]
+fn the_context_window_reading_follows_each_answer_and_drops_after_a_compaction(
+    cx: &mut TestAppContext,
+) {
+    use concierge_client::ContextWindowUsage;
+
+    let (model, _runtime) = attached(cx);
+    model.read_with(cx, |model, _| assert_eq!(model.context_window(), None));
+
+    let full = ContextWindowUsage {
+        used: 170_000,
+        window: 200_000,
+    };
+    let compacted = ContextWindowUsage {
+        used: 19_848,
+        window: 200_000,
+    };
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::ContextWindowChanged {
+                context_window: Some(full),
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.context_window(), Some(full));
+    });
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::ContextWindowChanged {
+                context_window: Some(compacted),
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.context_window(), Some(compacted));
+    });
 }

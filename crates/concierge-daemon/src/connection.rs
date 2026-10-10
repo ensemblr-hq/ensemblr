@@ -348,6 +348,7 @@ impl Client {
             }
             command @ (Request::SendMessage { .. }
             | Request::SetModel { .. }
+            | Request::SetThinkingLevel { .. }
             | Request::Interrupt { .. }
             | Request::AnswerPermission { .. }
             | Request::AnswerQuestion { .. }
@@ -739,6 +740,7 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
     match request {
         Request::SendMessage { task, .. }
         | Request::SetModel { task, .. }
+        | Request::SetThinkingLevel { task, .. }
         | Request::Interrupt { task }
         | Request::AnswerPermission { task, .. }
         | Request::AnswerQuestion { task, .. }
@@ -789,8 +791,8 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
     }))
 }
 
-/// Queues a request the Task takes as it comes: a model, an interrupt, an
-/// answer, a Grant or the archive, or else filing it.
+/// Queues a request the Task takes as it comes: a model or thinking level,
+/// an interrupt, an answer, a Grant or the archive, or else filing it.
 async fn direct(
     registry: &Registry,
     handle: &TaskHandle,
@@ -798,6 +800,7 @@ async fn direct(
 ) -> Result<Pending<()>, Failure> {
     Ok(match request {
         Request::SetModel { model, .. } => handle.set_model(options::chosen_model(model)?),
+        Request::SetThinkingLevel { level, .. } => handle.set_thinking_level(level),
         Request::Interrupt { .. } => handle.interrupt(),
         Request::AnswerPermission {
             request, answer, ..

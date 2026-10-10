@@ -110,8 +110,10 @@ struct Inner {
     setup: WarmSpareSetup,
     spare: WarmSpare<CliBackend>,
     reservation: Mutex<Option<Reservation>>,
-    /// Held while the reservation changes. An adoption that finds it held
-    /// starts its own `claude` rather than wait for one to start.
+    /// Held while the reservation changes: while a spare starts, is taken
+    /// or is replaced, never while the keeper only checks it. An adoption
+    /// that finds it held starts its own `claude` rather than wait for one
+    /// to start.
     gate: tokio::sync::Mutex<()>,
     /// Wakes the keeper: the spare was taken.
     wake: Notify,
@@ -225,6 +227,8 @@ impl Inner {
             warm: Warm {
                 session,
                 working_directory: reservation.settings.working_directory,
+                model: reservation.settings.model,
+                effort: reservation.settings.effort,
                 unused_after: self.setup.unused_after,
             },
         })
@@ -277,22 +281,37 @@ impl Inner {
         (backend.cli().build().await != reservation.build).then_some(Reason::ClaudeChanged)
     }
 
+    /// Why the keeper should replace `reservation`, if it should, now that
+    /// a new Chat starts with `start`. Checked here, not when a Chat takes
+    /// the spare: a Chat that asked for the spare's mode outright can
+    /// still take it.
+    async fn check(&self, reservation: &Reservation, start: &ChatStart) -> Option<Reason> {
+        self.stale(reservation)
+            .await
+            .or_else(|| (*start != reservation.start).then_some(Reason::DefaultsChanged))
+    }
+
+    /// Whether the reservation is still the one made for `task`: no Chat
+    /// took it.
+    fn is_reserved(&self, task: TaskId) -> bool {
+        lock(&self.reservation)
+            .as_ref()
+            .is_some_and(|reservation| reservation.task == task)
+    }
+
     /// Checks the reservation and starts a new one when there is none or
     /// it is stale. Returns how long to wait before checking again.
+    ///
+    /// The check runs without the gate, which a Chat that finds held
+    /// starts its own `claude` rather than wait for: a Chat that comes
+    /// while the keeper looks still takes a ready spare. Only the keeper
+    /// starts a reservation, so all a Chat can do meanwhile is take it.
     async fn ensure(&self) -> Duration {
-        // Read before the gate, which a Chat that finds held starts its own
-        // `claude` rather than wait for.
         let start = self.chat_start().await;
-        let _gate = self.gate.lock().await;
         let current = lock(&self.reservation).clone();
-        if let Some(reservation) = current {
-            // Checked here, not when a Chat takes the spare: a Chat that
-            // asked for the spare's mode outright can still take it.
-            let reason = self
-                .stale(&reservation)
-                .await
-                .or_else(|| (start != reservation.start).then_some(Reason::DefaultsChanged));
-            match reason {
+        let stale = match &current {
+            None => None,
+            Some(reservation) => match self.check(reservation, &start).await {
                 None => {
                     return self
                         .setup
@@ -300,11 +319,17 @@ impl Inner {
                         .saturating_sub(reservation.since.elapsed())
                         .min(self.setup.check_every);
                 }
-                Some(reason) => {
-                    tracing::info!(%reason, "replacing the warm spare");
-                    self.forget().await;
-                }
-            }
+                Some(reason) => Some((reservation.task, reason)),
+            },
+        };
+        let _gate = self.gate.lock().await;
+        // A Chat that took the spare during the check leaves nothing to
+        // replace; a new one is started all the same.
+        if let Some((task, reason)) = stale
+            && self.is_reserved(task)
+        {
+            tracing::info!(%reason, "replacing the warm spare");
+            self.forget().await;
         }
         match self.prepare(start).await {
             Ok(()) => self.setup.check_every,

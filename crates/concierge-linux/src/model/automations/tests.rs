@@ -303,9 +303,25 @@ fn time_reads_as_a_person_says_it() {
     assert_eq!(relative(now + 20_000, now), "in under a minute");
     assert_eq!(relative(now - 20_000, now), "just now");
     assert_eq!(relative(now + 5 * MINUTE_MS, now), "in 5 min");
-    assert_eq!(relative(now - 90 * MINUTE_MS, now), "1 h ago");
+    assert_eq!(relative(now - 90 * MINUTE_MS, now), "2 h ago");
     assert_eq!(relative(now + 30 * HOUR_MS, now), "in 1 d");
     assert_eq!(relative(now - 3 * DAY_MS, now), "3 d ago");
+}
+
+#[test]
+fn time_rounds_to_the_nearest_unit_and_never_shows_60_min_or_24_h() {
+    let now = 10 * DAY_MS;
+    let later = |distance| relative(now + distance, now);
+    assert_eq!(later(MINUTE_MS), "in 1 min");
+    assert_eq!(later(HOUR_MS - MINUTE_MS), "in 59 min");
+    assert_eq!(later(HOUR_MS - MINUTE_MS / 2), "in 1 h");
+    assert_eq!(later(HOUR_MS + 29 * MINUTE_MS), "in 1 h");
+    assert_eq!(later(HOUR_MS + 30 * MINUTE_MS), "in 2 h");
+    assert_eq!(later(DAY_MS - HOUR_MS / 2), "in 1 d");
+    assert_eq!(later(DAY_MS - HOUR_MS), "in 23 h");
+    assert_eq!(later(DAY_MS + 11 * HOUR_MS), "in 1 d");
+    assert_eq!(later(DAY_MS + 12 * HOUR_MS), "in 2 d");
+    assert_eq!(later(45 * HOUR_MS), "in 2 d");
 }
 
 #[test]
@@ -313,7 +329,7 @@ fn a_row_says_the_problem_before_anything_else() {
     let now = 1_000_000;
     let mut receipts = info(1, "Receipts", schedule("0 9 * * *"));
     receipts.next_run = Some(now + 5 * MINUTE_MS);
-    assert_eq!(summary(&receipts, None, now).text, "Next run in 5 min");
+    assert_eq!(summary(&receipts, None, now).text, "Next Run in 5 min");
 
     receipts.problem = Some("The schedule has no next run.".to_owned());
     assert_eq!(
@@ -345,11 +361,11 @@ fn a_row_leads_with_its_projects_name() {
     assert_eq!(
         summary(&receipts, Some("Taxes 2026"), now),
         Summary {
-            text: "Taxes 2026 · Next run in 2 h".to_owned(),
+            text: "Taxes 2026 · Next Run in 2 h".to_owned(),
             problem: false
         }
     );
-    assert_eq!(summary(&receipts, None, now).text, "Next run in 2 h");
+    assert_eq!(summary(&receipts, None, now).text, "Next Run in 2 h");
 
     receipts.problem = Some("The schedule has no next run.".to_owned());
     assert_eq!(

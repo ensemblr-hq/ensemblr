@@ -1,9 +1,10 @@
-//! Talking to a Task: messages, the model, files to mention, permission
+//! Talking to a Task: messages, the model and thinking level, files to
+//! mention, permission
 //! and Question answers and the archive.
 
 use std::path::PathBuf;
 
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_core::{ApprovalMode, TaskId, ThinkingLevel};
 use concierge_protocol::{FileMatch, PermissionAnswer, QuestionAnswer, Request, Response};
 
 use super::Client;
@@ -47,6 +48,22 @@ impl Client {
     /// example because the name can't be a model.
     pub async fn set_model(&self, task: TaskId, model: Option<String>) -> Result<(), ClientError> {
         self.done(Request::SetModel { task, model }).await
+    }
+
+    /// Picks the thinking level `task` runs at from its next turn, or
+    /// `None` for Claude Code's default. Only this Task changes. Its
+    /// `claude` gets the closest level its model offers, by the model's
+    /// [`ModelOption::thinking_levels`](crate::ModelOption::thinking_levels).
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_thinking_level(
+        &self,
+        task: TaskId,
+        level: Option<ThinkingLevel>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::SetThinkingLevel { task, level }).await
     }
 
     /// The files `task` reaches whose path matches `query`, what the user

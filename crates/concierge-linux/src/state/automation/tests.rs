@@ -1,0 +1,497 @@
+use std::sync::{Arc, Mutex};
+
+use concierge_client::{
+    AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
+};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::json;
+use tokio::runtime::Runtime;
+
+use super::{AutomationModel, Pending};
+use crate::model::automations::form::Field;
+use crate::model::automations::{AutomationDraft, DraftError};
+use crate::model::grants::HELD_BACK;
+use crate::model::selection::Selection;
+use crate::runtime::{self, Io};
+use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+
+fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    (cx.new(|_| AppState::new(io)), runtime)
+}
+
+fn automation_id() -> AutomationId {
+    "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
+}
+
+fn task_id() -> TaskId {
+    "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
+}
+
+fn receipts() -> AutomationInfo {
+    AutomationInfo {
+        id: automation_id(),
+        spec: AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the new receipts".to_owned(),
+            project: None,
+            folders: vec!["/home/me/Receipts".into()],
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger: TriggerSpec::Schedule {
+                cron: "0 9 * * MON".to_owned(),
+            },
+        },
+        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
+            .parse::<MachineId>()
+            .unwrap(),
+        enabled: true,
+        armed: true,
+        problem: None,
+        next_run: Some(1),
+        last_run: None,
+        webhook: None,
+    }
+}
+
+fn run_task() -> TaskInfo {
+    TaskInfo {
+        id: task_id(),
+        title: Some("Sort the new receipts".to_owned()),
+        archived: false,
+        pinned: None,
+        project: None,
+        folders: Vec::new(),
+        access: AccessLevel::FolderAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Auto,
+        model: None,
+        thinking_level: None,
+        status: TaskStatus::Idle,
+        created: 0,
+        last_activity: 0,
+        place: 0,
+    }
+}
+
+#[gpui::test]
+fn an_open_automation_fills_the_form_from_what_the_daemon_has(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft(), &AutomationDraft::from_info(&receipts()));
+        assert_eq!(editor.draft().to_spec(), Ok(receipts().spec));
+        assert!(!editor.is_dirty());
+    });
+}
+
+#[gpui::test]
+fn saving_without_the_daemon_says_so_and_keeps_the_draft(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(
+            |draft| {
+                draft.name = "Receipts".to_owned();
+                draft.prompt = "Sort the new receipts".to_owned();
+                draft.schedule = "0 9 * * MON".to_owned();
+            },
+            cx,
+        );
+    });
+    let written = editor.read_with(cx, |editor, _| editor.draft().clone());
+
+    editor.update(cx, AutomationModel::save);
+    cx.run_until_parked();
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.error(), Some(NOT_CONNECTED));
+        assert_eq!(editor.draft(), &written);
+        assert_eq!(editor.pending(), None);
+        assert_eq!(editor.id(), None);
+        assert!(editor.is_dirty());
+    });
+    app.read_with(cx, |app, _| assert_eq!(app.selection(), None));
+}
+
+#[gpui::test]
+fn a_draft_that_lacks_something_is_not_sent(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+
+    editor.update(cx, AutomationModel::save);
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(
+            editor.error(),
+            Some("Can't save yet. Check the Name, the Prompt and the Schedule.")
+        );
+        assert_eq!(editor.field_error(Field::Name), Some(DraftError::BlankName));
+        assert_eq!(editor.pending(), None);
+    });
+}
+
+#[gpui::test]
+fn the_save_banner_follows_the_edits_after_a_refused_save(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    editor.update(cx, AutomationModel::save);
+
+    // Fixing the Name and the Prompt leaves only the Schedule to name.
+    editor.update(cx, |editor, cx| {
+        editor.edit(
+            |draft| {
+                draft.name = "Receipts".to_owned();
+                draft.prompt = "Sort them".to_owned();
+                draft.schedule = "0 9 * *".to_owned();
+            },
+            cx,
+        );
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.error(), Some("Can't save yet. Check the Schedule."));
+    });
+
+    // Fixing the last one clears the banner.
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.schedule = "0 9 * * MON".to_owned(), cx);
+    });
+    editor.read_with(cx, |editor, _| assert_eq!(editor.error(), None));
+}
+
+#[gpui::test]
+fn a_field_shows_its_error_once_it_is_left(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.schedule = "0 9 * *".to_owned(), cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.field_error(Field::Schedule), None);
+    });
+
+    editor.update(cx, |editor, cx| editor.leave(Field::Schedule, cx));
+    editor.read_with(cx, |editor, _| {
+        assert!(matches!(
+            editor.field_error(Field::Schedule),
+            Some(DraftError::BadSchedule(_))
+        ));
+        assert_eq!(editor.field_error(Field::Name), None);
+    });
+
+    // Typing on fixes it at once.
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.schedule = "0 9 * * MON".to_owned(), cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.field_error(Field::Schedule), None);
+    });
+}
+
+#[gpui::test]
+fn choosing_a_run_opens_its_task(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![run_task()])),
+            cx,
+        );
+        app.automations_loaded(vec![receipts()], cx);
+        app.select_automation(automation_id(), cx);
+    });
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.selection(),
+            Some(Selection::Automation(automation_id()))
+        );
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+    editor.update(cx, |editor, cx| editor.open_run(task_id(), cx));
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.selection(), Some(Selection::Task(task_id())));
+        assert_eq!(app.selected(), Some(task_id()));
+    });
+}
+
+#[gpui::test]
+fn running_now_and_deleting_wait_for_the_automation_to_be_saved(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+
+    editor.update(cx, |editor, cx| {
+        editor.run_now(cx);
+        editor.rotate_secret(cx);
+        editor.ask_to_delete(cx);
+    });
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.pending(), None);
+        assert!(!editor.is_confirming_delete());
+        assert_eq!(editor.error(), None);
+    });
+}
+
+#[gpui::test]
+fn deleting_asks_first_and_the_question_can_be_withdrawn(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+    editor.update(cx, AutomationModel::ask_to_delete);
+    editor.read_with(cx, |editor, _| assert!(editor.is_confirming_delete()));
+    editor.update(cx, AutomationModel::cancel_delete);
+    editor.read_with(cx, |editor, _| assert!(!editor.is_confirming_delete()));
+
+    // Confirmed, with no daemon to do it.
+    editor.update(cx, |editor, cx| {
+        editor.ask_to_delete(cx);
+        editor.delete(cx);
+    });
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| {
+        assert!(!editor.is_confirming_delete());
+        assert_eq!(editor.error(), Some(NOT_CONNECTED));
+        assert_eq!(editor.pending(), None);
+    });
+    app.read_with(cx, |app, _| {
+        assert!(app.automations().get(automation_id()).is_some());
+    });
+}
+
+#[gpui::test]
+fn while_a_session_runs_the_editor_saves_runs_and_turns_on_nothing(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let off = AutomationInfo {
+        enabled: false,
+        ..receipts()
+    };
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![off], cx);
+        app.set_computer_use_session(Some(task_id()), cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.prompt = "Sort them by month".to_owned(), cx);
+    });
+    editor.read_with(cx, |editor, cx| assert!(editor.held_back(cx)));
+
+    for ask in [
+        AutomationModel::save as fn(&mut AutomationModel, &mut gpui::Context<'_, AutomationModel>),
+        AutomationModel::run_now,
+        |editor, cx| editor.set_enabled(true, cx),
+    ] {
+        editor.update(cx, |editor, cx| {
+            editor.error = None;
+            ask(editor, cx);
+        });
+        cx.run_until_parked();
+
+        // Without the guard the answer would be that no daemon is here.
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.error(), Some(HELD_BACK));
+            assert_eq!(editor.pending(), None);
+        });
+    }
+
+    // Turning it off needs nothing the session could reach for: it goes
+    // for the daemon, which isn't here.
+    editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| {
+        assert_ne!(editor.error(), Some(HELD_BACK));
+    });
+}
+
+#[gpui::test]
+fn edits_typed_while_a_save_is_on_its_way_are_refused(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+    editor.update(cx, |editor, cx| {
+        editor.pending = Some(Pending::Saving);
+        editor.edit(|draft| draft.name = "Typed too late".to_owned(), cx);
+    });
+
+    editor.read_with(cx, |editor, _| {
+        assert!(!editor.is_editable());
+        assert_eq!(editor.draft().name, "Receipts");
+        assert!(!editor.has_unsaved_changes());
+    });
+}
+
+#[gpui::test]
+fn the_app_asks_before_opening_something_else_over_unsaved_edits(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![run_task()])),
+            cx,
+        );
+        app.automations_loaded(vec![receipts()], cx);
+        app.select_automation(automation_id(), cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+
+    // Nothing typed yet: a Run opens at once.
+    editor.update(cx, |editor, cx| editor.open_run(task_id(), cx));
+    app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
+
+    app.update(cx, |app, cx| app.select_automation(automation_id(), cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.prompt = "Sort them by month".to_owned(), cx);
+        editor.open_run(task_id(), cx);
+    });
+    app.read_with(cx, |app, _| {
+        assert!(app.is_asking_to_discard());
+        assert_eq!(
+            app.selection(),
+            Some(Selection::Automation(automation_id()))
+        );
+    });
+
+    // Saved edits are nothing to lose: the question goes away.
+    editor.update(cx, |editor, cx| {
+        editor.baseline = editor.draft.clone();
+        editor.sync_unsaved(cx);
+    });
+    app.read_with(cx, |app, _| assert!(!app.is_asking_to_discard()));
+}
+
+#[gpui::test]
+fn a_change_the_daemon_reports_comes_into_every_field_the_user_left_alone(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    let renamed = |name: &str| {
+        let mut changed = receipts();
+        changed.spec.name = name.to_owned();
+        changed
+    };
+
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![renamed("Receipts 2026")], cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft().name, "Receipts 2026");
+        assert!(!editor.has_unsaved_changes());
+    });
+
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.prompt = "Mine".to_owned(), cx);
+    });
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![renamed("Receipts 2027")], cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft().name, "Receipts 2027");
+        assert_eq!(editor.draft().prompt, "Mine");
+        assert!(editor.has_unsaved_changes());
+    });
+
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.name = "My receipts".to_owned(), cx);
+    });
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![renamed("Receipts 2028")], cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft().name, "My receipts");
+        assert_eq!(editor.draft().prompt, "Mine");
+    });
+}
+
+#[gpui::test]
+fn switching_the_automation_off_goes_out_at_once_and_spares_a_dirty_draft(cx: &mut TestAppContext) {
+    // What the daemon has, which the switch changes.
+    let known = Arc::new(Mutex::new(receipts()));
+    let fake = FakeDaemon::start(move |request| {
+        let mut known = known.lock().unwrap();
+        match request["type"].as_str() {
+            Some("list_automations") => {
+                json!({"ok": {"type": "automations", "automations": [*known]}})
+            }
+            Some("set_automation_enabled") => {
+                known.enabled = request["enabled"].as_bool().unwrap();
+                known.armed = known.enabled;
+                json!({"ok": {"type": "automation", "automation": *known}})
+            }
+            _ => refused("unsupported", "not in this test"),
+        }
+    });
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.automations().get(automation_id()).is_some()
+        })
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.prompt = "Mine".to_owned(), cx);
+    });
+
+    editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
+    // The switch shows what was asked while the daemon answers.
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.shows_enabled(cx), Some(false));
+    });
+    wait_until(cx, |cx| {
+        editor.read_with(cx, |editor, _| editor.pending().is_none())
+    });
+
+    assert_eq!(
+        fake.requests("set_automation_enabled"),
+        [json!({
+            "type": "set_automation_enabled",
+            "automation": automation_id().to_string(),
+            "enabled": false,
+        })]
+    );
+    assert_eq!(
+        fake.requests("update_automation"),
+        Vec::<serde_json::Value>::new()
+    );
+    app.read_with(cx, |app, _| {
+        assert!(!app.automations().get(automation_id()).unwrap().enabled);
+    });
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.shows_enabled(cx), Some(false));
+        assert_eq!(editor.error(), None);
+        assert_eq!(editor.draft().prompt, "Mine");
+        assert!(editor.has_unsaved_changes());
+    });
+}
+
+#[gpui::test]
+fn an_unsaved_automation_has_no_switch(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+
+    editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
+
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.shows_enabled(cx), None);
+        assert_eq!(editor.pending(), None);
+    });
+}

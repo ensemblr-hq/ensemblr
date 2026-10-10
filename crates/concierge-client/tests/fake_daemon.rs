@@ -13,7 +13,7 @@ use concierge_client::{
     EntryId, EntryKind, FileMatch, HistoryCursor, HistoryPage, Place, RunCause, RunInfo, RunState,
     SearchHit, SnippetPart, TaskEvent, TaskInfo, TaskState, TaskStatus, TriggerSpec, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId, ThinkingLevel};
 use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{Hello, HelloReply};
 use concierge_protocol::{ClientFrame, Outcome, Request, RequestId, Response, ServerFrame};
@@ -121,6 +121,7 @@ fn task_state(title: &str) -> TaskState {
         prompts: Vec::new(),
         questions: Vec::new(),
         options: ClaudeOptions::default(),
+        context_window: None,
     }
 }
 
@@ -438,12 +439,12 @@ async fn find_files_returns_the_matches_the_daemon_answers_with() {
 }
 
 #[tokio::test]
-async fn a_model_and_attachments_reach_the_daemon_as_asked() {
+async fn a_model_thinking_level_and_attachments_reach_the_daemon_as_asked() {
     let daemon = FakeDaemon::bind();
     let server = async {
         let mut peer = daemon.accept().await;
         let mut requests = Vec::new();
-        for _ in 0..2 {
+        for _ in 0..3 {
             let frame = peer.request().await;
             requests.push(frame.request);
             peer.respond(frame.id, Response::Done).await;
@@ -454,6 +455,10 @@ async fn a_model_and_attachments_reach_the_daemon_as_asked() {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
         client
             .set_model(task_id(), Some("opus".to_owned()))
+            .await
+            .unwrap();
+        client
+            .set_thinking_level(task_id(), Some(ThinkingLevel::Xhigh))
             .await
             .unwrap();
         client
@@ -470,6 +475,10 @@ async fn a_model_and_attachments_reach_the_daemon_as_asked() {
             Request::SetModel {
                 task: task_id(),
                 model: Some("opus".to_owned()),
+            },
+            Request::SetThinkingLevel {
+                task: task_id(),
+                level: Some(ThinkingLevel::Xhigh),
             },
             Request::SendMessage {
                 task: task_id(),

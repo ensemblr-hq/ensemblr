@@ -64,6 +64,7 @@ impl Actor {
                         computer_use,
                         notices,
                         model: settings.model,
+                        effort: settings.effort,
                     }),
                 Err(message) => Err(message),
             };
@@ -93,6 +94,7 @@ impl Actor {
                 computer_use,
                 notices,
                 model,
+                effort,
             }) => {
                 // Back to the default while it started on another model:
                 // `set_model` can't promise the real default to a `claude`
@@ -109,12 +111,16 @@ impl Actor {
                 tracing::info!(task = %self.task.id(), level = %self.task.access().level(), "claude started");
                 self.session = Slot::Running(session);
                 self.launched_model.clone_from(&model);
+                self.effort = effort;
                 self.refresh_options();
                 // The model changed while it started; it gets the new one
                 // before the messages that waited for it.
                 if model.as_deref() != self.task.model().map(Model::as_str) {
                     self.send_model().await;
                 }
+                // So did the thinking level, or what its model offers
+                // fits it differently.
+                self.send_thinking_level(false).await;
                 // It didn't take the model, or what it starts with changed
                 // while it started: a fresh one starts, and the messages
                 // waiting for it keep waiting for that one.
@@ -122,6 +128,7 @@ impl Actor {
                     tracing::info!(
                         task = %self.task.id(),
                         settings = self.stale.settings,
+                        effort = self.stale.effort,
                         model = self.stale.model,
                         "claude is out of date as it starts; starting it again"
                     );

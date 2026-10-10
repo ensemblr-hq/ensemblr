@@ -347,6 +347,9 @@ fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
         TaskEvent::ModelChanged { model, .. } => EntryKind::ModelChanged {
             model: model.as_ref().map(ToString::to_string),
         },
+        TaskEvent::ThinkingLevelChanged { level, .. } => {
+            EntryKind::ThinkingLevelChanged { level: *level }
+        }
         TaskEvent::Archived { .. } => EntryKind::Archived,
         TaskEvent::Unarchived { .. } => EntryKind::Unarchived,
         _ => return None,

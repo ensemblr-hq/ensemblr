@@ -17,6 +17,9 @@
 //!   nothing in them can narrow the user's own Claude Code setup.
 //! - [`WarmSpare`] keeps one process started ahead of time for the next
 //!   Chat.
+//! - [`context_window`], [`AssistantMessage::context_window_used`],
+//!   [`TurnResult::context_window`] and [`SystemMessage::compaction`] say how
+//!   full a session's context window is.
 //!
 //! Message shapes were checked against Claude Code 2.1.292 in live
 //! recordings (`tests/fixtures/`), the TypeScript Agent SDK 0.3.293 (built
@@ -27,6 +30,7 @@
 mod backend;
 mod cli;
 mod command;
+mod context_window;
 mod control;
 mod error;
 mod event;
@@ -42,6 +46,7 @@ mod version;
 
 pub use backend::{Backend, Exit, PendingTitle, Session};
 pub use cli::{Build, Cli, LoginStatus};
+pub use context_window::{Compaction, context_window};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
     AssistantError, AssistantMessage, ContentBlock, Delta, Event, Init, McpServer, Message,

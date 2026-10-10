@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::{ClaudeSessionId, Model};
+use concierge_core::{ClaudeSessionId, Model, ThinkingLevel};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::Value;
 use tokio::process::Child;
@@ -343,6 +343,12 @@ impl Session for CliSession {
             })
             .transpose()?;
         self.control(Request::SetModel(model), CONTROL_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    async fn set_thinking_level(&mut self, level: ThinkingLevel) -> Result<(), SessionError> {
+        self.control(Request::SetEffort(level), CONTROL_TIMEOUT)
             .await
             .map(drop)
     }

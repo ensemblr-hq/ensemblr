@@ -7,20 +7,19 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use concierge_client::{
-    ClaudeOptions, Client, ClientError, Entry, PermissionAnswer, TaskEvent, TaskInfo, TaskState,
-    Update,
+    ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, PermissionAnswer, TaskEvent,
+    TaskInfo, TaskState, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use concierge_core::{AccessLevel, Grant, TaskId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::latency;
 use crate::model::composer::can_send;
-use crate::model::grants::{HELD_BACK, widens_approval};
+use crate::model::grants::HELD_BACK;
 use crate::model::question::QuestionForm;
 use crate::model::timeline::{Timeline, is_on_a_turn};
 use crate::state::app::{AppState, NOT_CONNECTED};
-use crate::state::folder_chooser::choose_folder;
 
 /// The first pause before asking the daemon again after a transient
 /// failure. It doubles up to [`RETRY_MAX`].
@@ -63,6 +62,8 @@ pub(crate) struct TaskModel {
     timeline: Timeline,
     /// The models and slash commands the Task's `claude` offers.
     options: ClaudeOptions,
+    /// How full the Task's context window is, once its `claude` has said.
+    context_window: Option<ContextWindowUsage>,
     attached: bool,
     /// How many times the history was read afresh, so the view knows to
     /// lay every row out again.
@@ -115,6 +116,7 @@ impl TaskModel {
             info,
             timeline: Timeline::default(),
             options: ClaudeOptions::default(),
+            context_window: None,
             attached: false,
             rebuilds: 0,
             error: None,
@@ -165,6 +167,7 @@ impl TaskModel {
             TaskFeed::Attached { history, state } => {
                 self.timeline = Timeline::new(history, &state);
                 self.options = state.options.clone();
+                self.context_window = state.context_window;
                 self.info = Some(state.task);
                 self.attached = true;
                 self.rebuilds += 1;
@@ -189,6 +192,9 @@ impl TaskModel {
                     }
                     Update::TurnFinished { .. } => self.turn_started = None,
                     Update::OptionsChanged { options } => self.options = options.clone(),
+                    Update::ContextWindowChanged { context_window } => {
+                        self.context_window = *context_window;
+                    }
                     _ => {}
                 }
                 self.timeline.apply(update);
@@ -208,7 +214,8 @@ impl TaskModel {
     /// copies into the Task's Scratch. The text may be empty when there are
     /// Attachments. Returns whether the message went out: not while another
     /// is on its way, nor with nothing in it, nor while another Task is using
-    /// the computer.
+    /// the computer. A message the daemon refuses goes back into the Task's
+    /// draft, so it isn't lost when its composer closed in the meantime.
     pub(crate) fn send(
         &mut self,
         text: String,
@@ -223,13 +230,19 @@ impl TaskModel {
         self.sending = true;
         self.turn_started = Some(Instant::now());
         let task = self.id;
+        let returned = (text.clone(), attachments.clone());
         self.request(
             cx,
             move |client| async move { client.send_message(task, text, attachments).await },
-            |this, sent, cx| {
+            move |this, sent, cx| {
                 this.sending = false;
                 if sent {
                     cx.emit(Sent);
+                } else {
+                    // Back into the draft, in case its composer closed.
+                    let (text, files) = returned;
+                    this.app
+                        .update(cx, |app, _| app.give_back_draft(task, text, files));
                 }
             },
         );
@@ -273,94 +286,6 @@ impl TaskModel {
         );
     }
 
-    /// Changes the Task's Approval mode.
-    pub(crate) fn set_approval_mode(
-        &mut self,
-        approval_mode: ApprovalMode,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let current = self.info.as_ref().map(|info| info.approval_mode);
-        if current == Some(approval_mode) {
-            return;
-        }
-        let widens = current.is_some_and(|current| widens_approval(current, approval_mode));
-        if self.refuse_held_back(widens && self.held_back(cx), cx) {
-            return;
-        }
-        let task = self.id;
-        self.request(
-            cx,
-            move |client| async move { client.set_approval_mode(task, approval_mode).await },
-            |_, _, _| {},
-        );
-    }
-
-    /// Picks the model the Task runs on from its next turn: `None` for
-    /// Claude Code's default. The daemon reports the Task again with it.
-    pub(crate) fn set_model(&mut self, model: Option<String>, cx: &mut Context<'_, Self>) {
-        let current = self.info.as_ref().and_then(|info| info.model.clone());
-        if self.changing_model || current == model {
-            return;
-        }
-        self.changing_model = true;
-        let task = self.id;
-        self.request_failing_with(
-            cx,
-            "Couldn't change the model",
-            move |client| async move { client.set_model(task, model).await },
-            |this, _, _| this.changing_model = false,
-        );
-    }
-
-    /// Changes the Task's Access level. The daemon stops its `claude`,
-    /// switches off the Grants the new level doesn't permit, and says so in
-    /// the history; a level it can't provide here is refused, and the
-    /// refusal shows under the history.
-    pub(crate) fn set_access_level(&mut self, access: AccessLevel, cx: &mut Context<'_, Self>) {
-        let current = self.info.as_ref().map(|info| info.access);
-        if self.changing_access.is_some() || current == Some(access) {
-            return;
-        }
-        let widens = current.is_some_and(|current| access > current);
-        if self.refuse_held_back(widens && self.held_back(cx), cx) {
-            return;
-        }
-        self.changing_access = Some(access);
-        let task = self.id;
-        self.request_failing_with(
-            cx,
-            format!("Couldn't change the Access level to {access}"),
-            move |client| async move { client.set_access_level(task, access).await },
-            |this, _, _| this.changing_access = None,
-        );
-    }
-
-    /// Switches `grant` on or off for the Task. A Grant below its Access
-    /// level's floor, or one this machine can't provide, is refused by the
-    /// daemon, and the refusal shows under the history.
-    pub(crate) fn set_grant(&mut self, grant: Grant, enabled: bool, cx: &mut Context<'_, Self>) {
-        let held = self
-            .info
-            .as_ref()
-            .is_some_and(|info| info.grants.contains(&grant));
-        if held == enabled
-            || self.refuse_held_back(enabled && self.held_back(cx), cx)
-            || !self.switching.insert(grant)
-        {
-            return;
-        }
-        let task = self.id;
-        let verb = if enabled { "on" } else { "off" };
-        self.request_failing_with(
-            cx,
-            format!("Couldn't switch {grant} {verb}"),
-            move |client| async move { client.set_grant(task, grant, enabled).await },
-            move |this, _, _| {
-                this.switching.remove(&grant);
-            },
-        );
-    }
-
     /// Whether a Computer use session holds back anything that widens this
     /// Task: its pointer could choose it. The daemon refuses it too.
     pub(crate) fn held_back(&self, cx: &App) -> bool {
@@ -385,67 +310,6 @@ impl TaskModel {
             cx.notify();
         }
         held_back
-    }
-
-    /// Asks for a Folder, then attaches it to the Task. Not while a Computer
-    /// use session runs: a Folder widens what the Task reaches.
-    pub(crate) fn attach_folder(&mut self, cx: &mut Context<'_, Self>) {
-        if self.refuse_held_back(self.held_back(cx), cx) {
-            return;
-        }
-        if self.app.read(cx).client().is_none() {
-            self.error = Some(NOT_CONNECTED.to_owned());
-            cx.notify();
-            return;
-        }
-        self.choose_and_attach(cx);
-    }
-
-    /// Opens the Folder chooser and sends the Folder it returns.
-    fn choose_and_attach(&mut self, cx: &mut Context<'_, Self>) {
-        self.error = None;
-        let chosen = choose_folder(cx);
-        cx.spawn(async move |this, cx| {
-            let chosen = chosen.await;
-            let _gone = this.update(cx, |this, cx| match chosen {
-                // A session may have started while the chooser was open.
-                Ok(Some(_)) if this.refuse_held_back(this.held_back(cx), cx) => {}
-                Ok(Some(folder)) => {
-                    let task = this.id;
-                    this.request_failing_with(
-                        cx,
-                        "Couldn't attach the Folder",
-                        move |client| async move { client.attach_folder(task, folder).await },
-                        |_, _, _| {},
-                    );
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    this.error = Some(error);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Takes `folder` away from the Task. The Task view follows the daemon,
-    /// which reports the Task again without it. A Folder already being
-    /// detached is left alone.
-    pub(crate) fn detach_folder(&mut self, folder: PathBuf, cx: &mut Context<'_, Self>) {
-        if !self.detaching.insert(folder.clone()) {
-            return;
-        }
-        let task = self.id;
-        let detached = folder.clone();
-        self.request_failing_with(
-            cx,
-            "Couldn't detach the Folder",
-            move |client| async move { client.detach_folder(task, folder).await },
-            move |this, _, _| {
-                this.detaching.remove(&detached);
-            },
-        );
     }
 
     /// Runs `call` with the client on the runtime, then `done` here with
@@ -474,14 +338,17 @@ impl TaskModel {
         self.request_with(cx, Some(failure.into()), call, done);
     }
 
-    fn request_with<F>(
+    /// [`TaskModel::request`] for a `call` whose error says what failed
+    /// itself, prefixed with `failure` when there is one.
+    fn request_with<F, E>(
         &mut self,
         cx: &mut Context<'_, Self>,
         failure: Option<String>,
         call: impl FnOnce(Client) -> F,
         done: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
     ) where
-        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+        F: Future<Output = Result<(), E>> + Send + 'static,
+        E: std::fmt::Display + Send + 'static,
     {
         let Some(client) = self.app.read(cx).client().cloned() else {
             self.error = Some(NOT_CONNECTED.to_owned());
@@ -544,6 +411,12 @@ impl TaskModel {
     /// The models and slash commands the Task's `claude` offers.
     pub(crate) const fn options(&self) -> &ClaudeOptions {
         &self.options
+    }
+
+    /// How full the Task's context window is, or `None` until its `claude`
+    /// has said since the daemon started.
+    pub(crate) const fn context_window(&self) -> Option<ContextWindowUsage> {
+        self.context_window
     }
 
     /// Whether the history has been read.
@@ -664,5 +537,6 @@ where
 }
 
 mod question;
+mod settings;
 #[cfg(test)]
 mod tests;

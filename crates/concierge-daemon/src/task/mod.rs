@@ -20,7 +20,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use concierge_core::{AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId, TaskId, ThinkingLevel,
+};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
 };
@@ -63,6 +65,10 @@ enum Command {
     },
     SetModel {
         model: Option<Model>,
+        reply: Reply<()>,
+    },
+    SetThinkingLevel {
+        level: Option<ThinkingLevel>,
         reply: Reply<()>,
     },
     SetAccessLevel {
@@ -209,6 +215,12 @@ impl TaskHandle {
     /// Code's default with `None`.
     pub(crate) fn set_model(&self, model: Option<Model>) -> Pending<()> {
         self.enqueue(|reply| Command::SetModel { model, reply })
+    }
+
+    /// Picks the Task's thinking level from its next turn, or Claude
+    /// Code's default with `None`.
+    pub(crate) fn set_thinking_level(&self, level: Option<ThinkingLevel>) -> Pending<()> {
+        self.enqueue(|reply| Command::SetThinkingLevel { level, reply })
     }
 
     /// Changes the Access level. The Task's `claude` stops and starts again

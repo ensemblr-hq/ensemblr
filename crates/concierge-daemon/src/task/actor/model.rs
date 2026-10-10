@@ -56,6 +56,9 @@ impl Actor {
         }
         let failed = match timeout(WIND_DOWN, session.set_model(model)).await {
             Ok(Ok(())) => {
+                // The level the Task's level fits to may differ on this
+                // model, and the switch may have moved it.
+                self.send_thinking_level(true).await;
                 // It runs the Task's model now, so what waited for a fresh
                 // `claude` goes to this one.
                 if mem::take(&mut self.stale.model) {
