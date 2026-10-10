@@ -37,6 +37,9 @@ const FAKE_CLAUDE: &str = concat!(
 /// Long enough for a slow machine, short enough that a hang fails the test.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 
+/// The command Tasks at Full access are told runs the terminal client.
+pub(crate) const TERMINAL_CLIENT: &str = "concierge";
+
 /// Every session starts with the `initialize` handshake.
 pub(crate) const HANDSHAKE: &str = r#"<
 > {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
@@ -206,12 +209,16 @@ impl Harness {
             );
         }
         // One line per session, its process id: `exec` keeps it. The
-        // probe for the version isn't one.
+        // probe for the version isn't one. The command line goes on one
+        // line too, though the system prompt in it has several. It is
+        // written first, so a test that sees the start doesn't wait on it.
         writeln!(
             wrapper,
-            "case \"$*\" in *--session-id=*|*--resume=*) echo $$ >> '{}'; echo \"$*\" >> '{}' ;; esac",
-            path("starts"),
-            path("invocations")
+            "case \"$*\" in *--session-id=*|*--resume=*) \
+             printf '%s' \"$*\" | tr '\\n' ' ' >> '{}'; echo >> '{}'; echo $$ >> '{}' ;; esac",
+            path("invocations"),
+            path("invocations"),
+            path("starts")
         )
         .unwrap();
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
@@ -256,7 +263,8 @@ impl Harness {
             power: PowerSource::Events(self.power.clone()),
             webhook: self.webhook,
             tick: self.tick,
-        });
+        })
+        .with_terminal_client(TERMINAL_CLIENT);
         let config = if self.webhook {
             config.with_webhook_port(0)
         } else {
@@ -333,6 +341,25 @@ impl Harness {
     pub(crate) fn arguments(&self) -> Vec<String> {
         let arguments = fs::read_to_string(self.directory.path().join("arguments")).unwrap();
         arguments.lines().map(str::to_owned).collect()
+    }
+
+    /// The system prompt the last `claude` was given after Claude Code's
+    /// own, which spans several of the lines [`Harness::arguments`] splits.
+    pub(crate) fn system_prompt(&self) -> String {
+        self.try_system_prompt().expect("a system prompt")
+    }
+
+    /// [`Harness::system_prompt`], or `None` while no `claude` has written
+    /// one down.
+    pub(crate) fn try_system_prompt(&self) -> Option<String> {
+        let arguments = fs::read_to_string(self.directory.path().join("arguments")).ok()?;
+        let (_, prompt) = arguments.split_once("--append-system-prompt=")?;
+        // Every argument after it starts a line with `--`; the prompt's
+        // own lines never do. The last argument ends with a line break.
+        let prompt = prompt
+            .split_once("\n--")
+            .map_or(prompt, |(prompt, _)| prompt);
+        Some(prompt.strip_suffix('\n').unwrap_or(prompt).to_owned())
     }
 
     /// The process id of every `claude` that has started, in order.

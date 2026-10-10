@@ -42,7 +42,7 @@ const FIXED_ARGUMENTS: [&str; 12] = [
 /// `--add-dir` unless the first is set, and a Folder's `CLAUDE.md` should
 /// count (ADR 0006). The second asks Claude for a Markdown preview on a
 /// Question's options where one helps the user choose, as the TypeScript
-/// Agent SDK's `toolConfig.askUserQuestion.previewFormat` does (ADR 0035).
+/// Agent SDK's `toolConfig.askUserQuestion.previewFormat` does (ADR 0037).
 pub(crate) const ENVIRONMENT: [(&str, &str); 2] = [
     ("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"),
     ("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT", "markdown"),

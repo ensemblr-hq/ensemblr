@@ -107,6 +107,12 @@ const MIGRATIONS: &[&str] = &[
     // 6: where the user placed an Automation, NULL for one never placed.
     // Filled in when the projections rebuild.
     "ALTER TABLE automations ADD COLUMN rank INTEGER;",
+    // 7: the Task a Run is, so a Task's `claude` can be told it is one.
+    // Filled in when the projections rebuild.
+    r"
+    ALTER TABLE runs ADD COLUMN task BLOB;
+    CREATE INDEX runs_of_task ON runs (task);
+    ",
 ];
 
 /// The schema version this build writes.

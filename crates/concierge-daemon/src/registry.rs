@@ -51,6 +51,9 @@ pub(crate) struct Shared {
     pub(crate) triggers: TriggerBoard,
     /// Every Task's Computer use.
     pub(crate) computer_use: Arc<Broker>,
+    /// The command that runs the terminal client, which a Task at Full
+    /// access is told about, or `None` to tell no Task (ADR 0036).
+    pub(crate) terminal_client: Option<PathBuf>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -88,6 +91,7 @@ impl Shared {
             clock,
             triggers: TriggerBoard::default(),
             computer_use: Arc::new(Broker::unavailable()),
+            terminal_client: None,
             list: Mutex::default(),
             statuses: Mutex::default(),
             admissions: Admissions::default(),
@@ -102,6 +106,16 @@ impl Shared {
     pub(crate) fn with_computer_use(self, broker: Arc<Broker>) -> Self {
         Self {
             computer_use: broker,
+            ..self
+        }
+    }
+
+    /// This with Tasks at Full access told to run the terminal client as
+    /// `command`.
+    #[must_use]
+    pub(crate) fn with_terminal_client(self, command: Option<PathBuf>) -> Self {
+        Self {
+            terminal_client: command,
             ..self
         }
     }
@@ -455,9 +469,9 @@ impl Registry {
             .collect())
     }
 
-    /// Tells every running Task that `project`'s Folders changed. Those in
-    /// it start `claude` again before their next message, to pick the
-    /// Folders up.
+    /// Tells every running Task that `project`'s Folders or name changed.
+    /// Those in it start `claude` again before their next message, to pick
+    /// the change up.
     pub(crate) async fn project_changed(&self, project: ProjectId) {
         for handle in self.tasks.lock().await.values() {
             handle.project_changed(project);

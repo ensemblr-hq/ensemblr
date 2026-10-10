@@ -87,9 +87,9 @@ impl Actor {
         {
             self.drain_exited().await;
         }
-        // Folders changed since this `claude` started, or it may be on
-        // another model than the Task's; the next one starts right. For
-        // Folders, a turn still running keeps the one it has.
+        // What this `claude` starts with changed since it started, or it
+        // may be on another model than the Task's; the next one starts
+        // right. For the former, a turn still running keeps the one it has.
         if self.stale.any() && !self.is_working() {
             self.stop_session().await;
         }
@@ -379,6 +379,8 @@ impl Actor {
         ])
         .await?;
         self.task = self.task.clone().with_approval_mode(mode);
+        // Its system prompt names the mode (ADR 0036).
+        self.mark_stale();
         self.changed();
         // What the new mode doesn't ask about goes ahead now.
         let level = self.task.access().level();

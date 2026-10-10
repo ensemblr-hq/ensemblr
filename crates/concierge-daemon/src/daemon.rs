@@ -131,7 +131,8 @@ impl Daemon {
             webhook_address.map_or(config.webhook_port, |address| address.port()),
             Arc::clone(&config.triggers.clock),
         )
-        .with_computer_use(broker);
+        .with_computer_use(broker)
+        .with_terminal_client(config.terminal_client);
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(

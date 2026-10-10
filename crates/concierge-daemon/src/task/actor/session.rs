@@ -115,13 +115,13 @@ impl Actor {
                 if model.as_deref() != self.task.model().map(Model::as_str) {
                     self.send_model().await;
                 }
-                // It didn't take the model, or the Folders changed while it
-                // started: a fresh one starts, and the messages waiting for
-                // it keep waiting for that one.
+                // It didn't take the model, or what it starts with changed
+                // while it started: a fresh one starts, and the messages
+                // waiting for it keep waiting for that one.
                 if self.stale.any() {
                     tracing::info!(
                         task = %self.task.id(),
-                        folders = self.stale.folders,
+                        settings = self.stale.settings,
                         model = self.stale.model,
                         "claude is out of date as it starts; starting it again"
                     );

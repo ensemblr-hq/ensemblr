@@ -1,4 +1,4 @@
-//! Claude's Questions between `claude`, the store and clients (ADR 0035).
+//! Claude's Questions between `claude`, the store and clients (ADR 0037).
 
 use concierge_claude::{QuestionRequest, Reply};
 use concierge_core::TaskId;

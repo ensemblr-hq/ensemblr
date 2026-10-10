@@ -12,6 +12,7 @@ mod approval;
 pub(crate) mod attachments;
 pub(crate) mod launch;
 mod outputs;
+mod prompt;
 pub(crate) mod record;
 mod sandbox;
 
@@ -104,7 +105,7 @@ enum Command {
         notice: String,
         reply: Reply<()>,
     },
-    /// The Folders of `project` changed.
+    /// The Folders or the name of `project` changed.
     ProjectChanged {
         project: ProjectId,
     },
@@ -299,8 +300,8 @@ impl TaskHandle {
         self.enqueue(|reply| Command::ComputerUseStopped { notice, reply })
     }
 
-    /// Tells the Task that `project`'s Folders changed. A Task in that
-    /// Project starts `claude` again before its next message.
+    /// Tells the Task that `project`'s Folders or name changed. A Task in
+    /// that Project starts `claude` again before its next message.
     pub(crate) fn project_changed(&self, project: ProjectId) {
         // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::ProjectChanged { project });

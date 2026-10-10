@@ -25,7 +25,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 7;
+const FOLD_VERSION: i64 = 8;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -357,14 +357,15 @@ fn start_run(
     machine: Uuid,
 ) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT OR REPLACE INTO runs (id, automation, started, record, machine)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT OR REPLACE INTO runs (id, automation, started, record, machine, task)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             key(run.id),
             key(run.automation),
             at.to_sql(),
             json(run)?,
-            key(machine)
+            key(machine),
+            key(run.task)
         ],
     )?;
     Ok(())
