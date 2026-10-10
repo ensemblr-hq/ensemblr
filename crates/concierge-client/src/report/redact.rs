@@ -76,19 +76,24 @@ fn mask_bearer_tokens(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
-    while let Some(found) = lower[from..].find(WORD) {
+    // `lower` has `text`'s bytes where it matters: lowering ASCII keeps
+    // every character's length, so the offsets found in one fit the other.
+    while let Some(found) = lower.get(from..).and_then(|rest| rest.find(WORD)) {
         let start = from + found;
         let token_start = start + WORD.len();
-        let token_end = text[token_start..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
+        let token_end = text
+            .get(token_start..)
+            .and_then(|rest| {
+                rest.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
+            })
             .map_or(text.len(), |n| token_start + n);
-        out.push_str(&text[from..token_start]);
+        out.push_str(text.get(from..token_start).unwrap_or_default());
         if token_end > token_start {
             out.push_str(MASK);
         }
         from = token_end;
     }
-    out.push_str(&text[from..]);
+    out.push_str(text.get(from..).unwrap_or_default());
     out
 }
 
@@ -99,8 +104,9 @@ fn mask_api_keys(text: &str) -> String {
     let mut chars = text.char_indices().peekable();
     while let Some((index, c)) = chars.next() {
         let starts_word = previous.is_none_or(|p| !p.is_ascii_alphanumeric() && p != '_');
-        if starts_word && text[index..].starts_with("sk-") {
-            let run: usize = text[index..]
+        let key = text.get(index..).filter(|rest| rest.starts_with("sk-"));
+        if let Some(key) = key.filter(|_| starts_word) {
+            let run: usize = key
                 .chars()
                 .take_while(|c| is_key_char(*c))
                 .map(char::len_utf8)
@@ -140,7 +146,7 @@ fn mask_long_tokens(text: &str) -> String {
         } else {
             out.push(c);
             previous = Some(c);
-            rest = &rest[c.len_utf8()..];
+            rest = rest.get(c.len_utf8()..).unwrap_or_default();
         }
     }
     out
@@ -212,8 +218,9 @@ mod tests {
 
     #[test]
     fn an_anthropic_api_key_is_masked() {
-        let text = "key sk-ant-api03-AbCdEfGh1234567890_xyz-QRSTUV here";
-        assert_eq!(redact(text), "key [redacted] here");
+        // A made-up key, put together here so no scanner takes it for one.
+        let text = format!("key {}-ant-api03-AbCdEfGh1234567890_xyz-QRSTUV here", "sk");
+        assert_eq!(redact(&text), "key [redacted] here");
     }
 
     #[test]
@@ -341,7 +348,8 @@ mod tests {
 
     #[test]
     fn redacting_twice_changes_nothing_more() {
-        let once = redact("Bearer abc sk-ant-api03-AbCdEfGh1234567890 https://u:p@h/");
+        let key = ["sk", "ant-api03-AbCdEfGh1234567890"].join("-");
+        let once = redact(&format!("Bearer abc {key} https://u:p@h/"));
         assert_eq!(redact(&once), once);
     }
 

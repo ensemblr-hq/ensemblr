@@ -452,7 +452,8 @@ mod tests {
 
     #[test]
     fn a_key_anywhere_in_a_report_does_not_survive_to_the_text() {
-        let key = "sk-ant-api03-AbCdEfGh1234567890_xyzQRSTUV";
+        // A made-up key, put together here so no scanner takes it for one.
+        let key = ["sk", "ant-api03-AbCdEfGh1234567890_xyzQRSTUV"].join("-");
         let mut diagnostics = diagnostics();
         diagnostics.path = Some(format!("/usr/bin:/opt/bin?token={key}"));
         diagnostics.claude.status = ClaudeStatus::Unknown {

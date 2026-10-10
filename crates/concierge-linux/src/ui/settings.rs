@@ -1,5 +1,17 @@
-//! Settings in the Main window, one pane per section. `hotkeys` is the
-//! Hotkeys pane: the global shortcuts, the send key and the in-app
-//! shortcuts.
+//! Settings in the Main window (ADR 0040): `view` is the screen, with its
+//! list of sections, and each section has a pane. `hotkeys` holds the
+//! global shortcuts, the send key and the in-app shortcuts; `defaults` what
+//! new Tasks start with; `diagnostics` what Concierge, Claude Code and this
+//! machine report; `about` the version and who made it. `parts` are the
+//! rows and groups every pane is built from.
 
+mod about;
+mod defaults;
+mod diagnostics;
 pub(crate) mod hotkeys;
+mod parts;
+mod view;
+
+#[cfg(test)]
+pub(crate) use defaults::confirm as confirm_change;
+pub(crate) use view::SettingsView;

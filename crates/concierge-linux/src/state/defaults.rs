@@ -1,0 +1,226 @@
+//! [`DefaultsModel`]: the defaults new Tasks start with, as the daemon
+//! stores them, for Settings' "Defaults for new Tasks" (ADR 0040). Each
+//! change is saved at once; until the daemon answers, the pane shows what
+//! the user asked for.
+
+use concierge_client::{ClientError, FailureKind, NewTaskDefaults};
+use gpui::{Context, Entity, Subscription, Task};
+
+use crate::model::defaults::{
+    Confirmation, DefaultsChange, apply, confirmation, switched_off, switched_off_note,
+};
+use crate::state::app::{AppState, NOT_CONNECTED};
+
+/// The defaults and what became of the last change.
+pub(crate) struct DefaultsModel {
+    app: Entity<AppState>,
+    /// What the daemon stores, once it said.
+    stored: Option<NewTaskDefaults>,
+    /// What the user asked for, until the daemon answers.
+    asked: Option<NewTaskDefaults>,
+    /// Why the defaults couldn't be read.
+    load_failed: Option<String>,
+    /// Why the daemon refused the last change.
+    refusal: Option<String>,
+    /// What the last change did besides what was clicked, such as
+    /// switching a Grant off.
+    note: Option<String>,
+    /// Why this machine can't sandbox a Task, once the daemon said.
+    no_sandbox: Option<String>,
+    /// The connection the defaults were read on.
+    generation: u64,
+    /// Counts the saves, so only the latest one's answer is shown.
+    saves: u64,
+    loading: Option<Task<()>>,
+    saving: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DefaultsModel {
+    /// Reads the defaults now, and again whenever the daemon comes back.
+    pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![cx.observe(&app, |this, app, cx| {
+            if app.read(cx).generation() != this.generation {
+                this.load(cx);
+            }
+            cx.notify();
+        })];
+        let mut this = Self {
+            app,
+            stored: None,
+            asked: None,
+            load_failed: None,
+            refusal: None,
+            note: None,
+            no_sandbox: None,
+            generation: 0,
+            saves: 0,
+            loading: None,
+            saving: None,
+            _subscriptions: subscriptions,
+        };
+        this.load(cx);
+        this
+    }
+
+    /// Reads the defaults from the daemon.
+    pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        self.generation = app.generation();
+        let Some(client) = app.client().cloned() else {
+            return;
+        };
+        let read = app
+            .io()
+            .run(async move { client.new_task_defaults().await });
+        self.loading = Some(cx.spawn(async move |this, cx| {
+            let Some(read) = read.await else {
+                return;
+            };
+            let _gone = this.update(cx, |this, cx| {
+                this.loading = None;
+                match read {
+                    Ok(defaults) => {
+                        this.stored = Some(defaults);
+                        this.load_failed = None;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't read the defaults for new Tasks");
+                        this.load_failed = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// The defaults the pane shows: what the user asked for while it is
+    /// being saved, else what the daemon stores.
+    pub(crate) fn shown(&self) -> Option<&NewTaskDefaults> {
+        self.asked.as_ref().or(self.stored.as_ref())
+    }
+
+    /// The question `change` asks before it is saved, or `None` after
+    /// saving it at once.
+    pub(crate) fn ask(
+        &mut self,
+        change: DefaultsChange,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Confirmation> {
+        let asked = self.shown().and_then(|shown| confirmation(shown, change));
+        if asked.is_none() {
+            self.change(change, cx);
+        }
+        asked
+    }
+
+    /// Saves `change`, whether or not it would ask first: the user said yes.
+    pub(crate) fn change(&mut self, change: DefaultsChange, cx: &mut Context<'_, Self>) {
+        let Some(from) = self.shown().cloned() else {
+            return;
+        };
+        let to = apply(&from, change);
+        if to == from {
+            return;
+        }
+        self.note = switched_off_note(&switched_off(&from, &to), to.access);
+        self.save(to, cx);
+    }
+
+    fn save(&mut self, defaults: NewTaskDefaults, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let Some(client) = app.client().cloned() else {
+            self.refusal = Some(NOT_CONNECTED.to_owned());
+            cx.notify();
+            return;
+        };
+        self.saves += 1;
+        let save = self.saves;
+        self.refusal = None;
+        self.asked = Some(defaults.clone());
+        let saved = app
+            .io()
+            .run(async move { client.set_new_task_defaults(defaults).await });
+        self.saving = Some(cx.spawn(async move |this, cx| {
+            let Some(saved) = saved.await else {
+                return;
+            };
+            let _gone = this.update(cx, |this, cx| this.saved(save, saved, cx));
+        }));
+        cx.notify();
+    }
+
+    /// Takes in the daemon's answer to save number `save`. An answer to a
+    /// save that a later one overtook is dropped.
+    fn saved(
+        &mut self,
+        save: u64,
+        saved: Result<NewTaskDefaults, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if save != self.saves {
+            return;
+        }
+        self.saving = None;
+        self.asked = None;
+        match saved {
+            Ok(stored) => self.stored = Some(stored),
+            Err(error) => {
+                if let ClientError::Daemon(failure) = &error
+                    && failure.kind == FailureKind::SandboxUnavailable
+                {
+                    self.no_sandbox = Some(failure.message.clone());
+                }
+                tracing::warn!(%error, "couldn't save the defaults for new Tasks");
+                self.note = None;
+                self.refusal = Some(format!("Couldn't change the defaults: {error}"));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes in defaults read elsewhere, as the snapshots do.
+    #[cfg(test)]
+    pub(crate) fn loaded(&mut self, defaults: NewTaskDefaults, cx: &mut Context<'_, Self>) {
+        self.stored = Some(defaults);
+        cx.notify();
+    }
+
+    /// Records why this machine can't sandbox a Task, from diagnostics.
+    pub(crate) fn set_no_sandbox(&mut self, reason: Option<String>, cx: &mut Context<'_, Self>) {
+        if self.no_sandbox != reason {
+            self.no_sandbox = reason;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn no_sandbox(&self) -> Option<&str> {
+        self.no_sandbox.as_deref()
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
+    }
+
+    pub(crate) fn note(&self) -> Option<&str> {
+        self.note.as_deref()
+    }
+
+    pub(crate) fn load_failed(&self) -> Option<&str> {
+        self.load_failed.as_deref()
+    }
+
+    /// Whether a change is on its way to the daemon.
+    #[cfg(test)]
+    pub(crate) const fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,288 @@
+//! [`SettingsView`]: Settings in the Main window's content panel. A header
+//! with the way back, the list of sections, and the chosen section's pane
+//! in a scrolling column. Each pane is built the first time its section is
+//! shown and lives as long as this visit to Settings.
+
+use concierge_client::Support;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Window, div,
+    px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+
+use super::about::AboutPane;
+use super::defaults::DefaultsPane;
+use super::diagnostics::DiagnosticsPane;
+use super::hotkeys::HotkeysPane;
+use crate::model::selection::SettingsSection;
+use crate::model::shortcuts::Command;
+use crate::model::status::Tray;
+use crate::state::app::AppState;
+use crate::state::defaults::DefaultsModel;
+use crate::state::diagnostics::DiagnosticsModel;
+use crate::state::shortcuts;
+use crate::ui::parts::no_text_selection;
+use crate::ui::task_view::HEADER_HEIGHT;
+
+/// How wide the list of sections is.
+const LIST_WIDTH: f32 = 208.;
+
+/// How wide a pane gets, so lines stay readable.
+const PANE_WIDTH: f32 = 760.;
+
+/// Settings, while it is open.
+pub(crate) struct SettingsView {
+    app: Entity<AppState>,
+    focus: FocusHandle,
+    hotkeys: Option<Entity<HotkeysPane>>,
+    defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
+    diagnostics: Option<(Entity<DiagnosticsModel>, Entity<DiagnosticsPane>)>,
+    about: Option<Entity<AboutPane>>,
+    subscriptions: Vec<Subscription>,
+}
+
+impl SettingsView {
+    pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
+        Self {
+            app,
+            focus: cx.focus_handle(),
+            hotkeys: None,
+            defaults: None,
+            diagnostics: None,
+            about: None,
+            subscriptions,
+        }
+    }
+
+    /// Gives Settings the keyboard, so Esc goes back.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// The Diagnostics model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn diagnostics_model(&self) -> Option<&Entity<DiagnosticsModel>> {
+        self.diagnostics.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Defaults model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn defaults_model(&self) -> Option<&Entity<DefaultsModel>> {
+        self.defaults.as_ref().map(|(model, _)| model)
+    }
+
+    fn close(&mut self, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, AppState::close_settings);
+    }
+
+    /// Esc goes back, unless something inside took it first: the shortcut
+    /// recorder takes its keys before they get here.
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.key == "escape" && keystroke.modifiers.number_of_modifiers() == 0 {
+            cx.stop_propagation();
+            self.close(cx);
+        }
+    }
+
+    /// The pane for `section`, built the first time it is shown.
+    fn pane(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let app = self.app.clone();
+        match section {
+            SettingsSection::Hotkeys => self
+                .hotkeys
+                .get_or_insert_with(|| cx.new(|cx| HotkeysPane::new(app, window, cx)))
+                .clone()
+                .into_any_element(),
+            SettingsSection::Defaults => {
+                if self.defaults.is_none() {
+                    let model = cx.new(|cx| DefaultsModel::new(app, cx));
+                    self.share_sandbox(Some(&model), cx);
+                    let pane = cx.new(|cx| DefaultsPane::new(model.clone(), cx));
+                    self.defaults = Some((model, pane));
+                }
+                self.defaults.as_ref().map_or_else(
+                    || div().into_any_element(),
+                    |(_, pane)| pane.clone().into_any_element(),
+                )
+            }
+            SettingsSection::Diagnostics => {
+                if self.diagnostics.is_none() {
+                    let model = cx.new(|cx| DiagnosticsModel::new(app, cx));
+                    self.subscriptions
+                        .push(cx.observe(&model, |this, _, cx| this.share_sandbox(None, cx)));
+                    let pane = cx.new(|cx| DiagnosticsPane::new(model.clone(), cx));
+                    self.diagnostics = Some((model, pane));
+                }
+                self.diagnostics.as_ref().map_or_else(
+                    || div().into_any_element(),
+                    |(_, pane)| pane.clone().into_any_element(),
+                )
+            }
+            SettingsSection::About => self
+                .about
+                .get_or_insert_with(|| cx.new(|cx| AboutPane::new(app, cx)))
+                .clone()
+                .into_any_element(),
+        }
+    }
+
+    /// Tells the Defaults pane what Diagnostics found about the sandbox, so
+    /// it greys out the levels this machine can't run. `defaults` is the
+    /// model being built, before it is stored.
+    fn share_sandbox(&self, defaults: Option<&Entity<DefaultsModel>>, cx: &mut Context<'_, Self>) {
+        let Some(defaults) = defaults.or(self.defaults.as_ref().map(|(model, _)| model)) else {
+            return;
+        };
+        let Some((diagnostics, _)) = &self.diagnostics else {
+            return;
+        };
+        let Some(sandbox) = diagnostics
+            .read(cx)
+            .diagnostics()
+            .map(|diagnostics| diagnostics.sandbox.clone())
+        else {
+            return;
+        };
+        let reason = match sandbox {
+            Support::Available { .. } => None,
+            Support::Unavailable { reason } => Some(reason),
+        };
+        defaults.update(cx, |model, cx| model.set_no_sandbox(reason, cx));
+    }
+
+    /// The bar over Settings: the way back and the title.
+    fn header(cx: &Context<'_, Self>) -> impl IntoElement {
+        no_text_selection(h_flex().id("settings-header"))
+            .h(px(HEADER_HEIGHT))
+            .flex_none()
+            .gap_2()
+            .pl_2()
+            .pr_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                Button::new("settings-back")
+                    .small()
+                    .ghost()
+                    .icon(IconName::ArrowLeft)
+                    .tooltip("Back (Esc)")
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+            )
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Settings"),
+            )
+    }
+
+    /// The sections, the current one highlighted, and Quit at the foot while
+    /// the app has no tray icon to quit from.
+    fn list(&self, current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+        let show_quit = !matches!(self.app.read(cx).tray(), Tray::Shown);
+        no_text_selection(v_flex().id("settings-sections"))
+            .w(px(LIST_WIDTH))
+            .flex_none()
+            .h_full()
+            .gap_0p5()
+            // The sidebar's own padding, so the labels line up the same way.
+            .px_1p5()
+            .py_2()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .children(SettingsSection::ALL.map(|section| {
+                let chosen = section == current;
+                // The label fills the button, so it sits on the left: a
+                // button centres what it holds.
+                Button::new(section.id())
+                    .ghost()
+                    .w_full()
+                    .px_2()
+                    .child(div().flex_1().min_w_0().truncate().child(section.label()))
+                    .when(chosen, |button| {
+                        button
+                            .bg(cx.theme().sidebar_accent)
+                            .text_color(cx.theme().sidebar_accent_foreground)
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.app
+                            .update(cx, |app, cx| app.show_settings_section(section, cx));
+                    }))
+            }))
+            .child(div().flex_1())
+            .when(show_quit, |list| {
+                list.child(
+                    Button::new("settings-quit")
+                        .small()
+                        .ghost()
+                        .w_full()
+                        .px_2()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(div().flex_1().child("Quit Concierge"))
+                        .tooltip(format!(
+                            "Quit Concierge ({})",
+                            shortcuts::keys(Command::Quit, cx)
+                        ))
+                        .on_click(|_, _, cx| cx.quit()),
+                )
+            })
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let current = self.app.read(cx).settings_section();
+        let pane = self.pane(current, window, cx);
+        v_flex()
+            .id("settings")
+            .key_context("Settings")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .size_full()
+            .child(Self::header(cx))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.list(current, cx))
+                    .child(
+                        div()
+                            .id("settings-pane")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scrollbar()
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .max_w(px(PANE_WIDTH))
+                                    .gap_6()
+                                    .px_6()
+                                    .py_5()
+                                    .child(
+                                        div()
+                                            .text_lg()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(current.label()),
+                                    )
+                                    .child(pane),
+                            ),
+                    ),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests;

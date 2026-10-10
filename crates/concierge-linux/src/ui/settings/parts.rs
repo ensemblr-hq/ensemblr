@@ -1,15 +1,18 @@
-//! The pieces the Hotkeys pane is built from: a section with its title, a
-//! bordered group of rows, a row, a note and key caps.
+//! The pieces every Settings pane is built from: a section with its title,
+//! a bordered group of rows, a row, a note and key caps.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _,
-    div, px,
+    AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 /// A key cap's height.
 const CAP_HEIGHT: f32 = 20.;
+
+/// How wide a fact's label column is.
+const FACT_LABEL_WIDTH: f32 = 150.;
 
 /// A section: its title and an optional line under it, over `body`.
 pub(super) fn section(
@@ -52,8 +55,8 @@ pub(super) fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
 /// A row: its label and optional description on the left, `control` on
 /// the right, and `below` under both.
 pub(super) fn row(
-    label: &'static str,
-    description: Option<&'static str>,
+    label: impl Into<SharedString>,
+    description: Option<SharedString>,
     control: AnyElement,
     below: Option<AnyElement>,
     cx: &App,
@@ -70,12 +73,77 @@ pub(super) fn row(
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label.into()),
+                        )
                         .children(description.map(|description| note(description, cx))),
                 )
                 .child(control),
         )
         .children(below)
+        .into_any_element()
+}
+
+/// A fact: its label in a column on the left and its value beside it,
+/// wrapping, for Diagnostics and About.
+pub(super) fn fact(
+    label: impl Into<SharedString>,
+    value: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap_4()
+        .px_3()
+        .py_2()
+        .child(
+            div()
+                .w(px(FACT_LABEL_WIDTH))
+                .flex_none()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(label.into()),
+        )
+        .child(div().flex_1().min_w_0().text_sm().child(value))
+        .into_any_element()
+}
+
+/// Text in the code font, for paths and commands.
+pub(super) fn code(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_xs()
+        .child(text.into())
+}
+
+/// A message in `color` over the groups, such as the daemon refusing a
+/// change.
+pub(super) fn alert(
+    icon: IconName,
+    color: Hsla,
+    text: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(color.opacity(0.28))
+        .bg(color.opacity(0.08))
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .child(
+            div()
+                .pt_0p5()
+                .child(Icon::new(icon).small().text_color(color)),
+        )
+        .child(div().flex_1().min_w_0().child(text.into()))
         .into_any_element()
 }
 

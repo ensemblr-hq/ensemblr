@@ -17,10 +17,6 @@ mod paste;
 mod previews;
 mod question;
 pub(crate) mod quick_panel;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Settings screen mounts the Hotkeys pane")
-)]
 pub(crate) mod settings;
 pub(crate) mod share_picker;
 #[cfg(test)]

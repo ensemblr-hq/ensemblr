@@ -199,6 +199,12 @@ A button's icon follows the button's size: `.large()` gives 1.5 rem icons
 next to 1 rem labels. Small and medium buttons both use `text_sm`; small
 buttons and inputs are 1.5 rem tall, medium ones 2 rem.
 
+A `Button` centres what it holds, and the box that holds its label isn't
+styled from outside (`content_style` is crate-private); `justify_start` on
+the button moves nothing. For a left-aligned label, as in Settings' list of
+sections, give the button a `flex_1` child with the text instead of
+`label`.
+
 A `Button` draws a border only for the default and outline variants. A
 custom variant (`ButtonCustomVariant`) draws none, and mixes its normal
 colour towards black, so it comes out darker than the colour you gave it.

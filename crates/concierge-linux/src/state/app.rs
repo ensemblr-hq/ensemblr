@@ -31,7 +31,7 @@ use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
 use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
-use crate::model::selection::{Selection, Switch};
+use crate::model::selection::{Selection, SettingsSection, Switch};
 use crate::model::skew::Restart;
 use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
 use crate::model::tasks::TaskList;
@@ -112,6 +112,10 @@ pub(crate) struct AppState {
     /// The Task using the computer, while a Computer use session runs.
     computer_use_session: Option<TaskId>,
     selection: Option<Selection>,
+    /// What was open before Settings, which closing Settings opens again.
+    before_settings: Option<Selection>,
+    /// The Settings section the user last looked at.
+    settings_section: SettingsSection,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -183,6 +187,8 @@ impl AppState {
             grant_statuses: GrantStatuses::default(),
             computer_use_session: None,
             selection: None,
+            before_settings: None,
+            settings_section: SettingsSection::default(),
             unsaved_edits: false,
             pending_switch: None,
             error: None,
@@ -595,7 +601,8 @@ impl AppState {
     pub(crate) const fn selected(&self) -> Option<TaskId> {
         match self.selection {
             Some(Selection::Task(task)) => Some(task),
-            Some(Selection::Automation(_) | Selection::NewAutomation) | None => None,
+            Some(Selection::Automation(_) | Selection::NewAutomation | Selection::Settings(_))
+            | None => None,
         }
     }
 

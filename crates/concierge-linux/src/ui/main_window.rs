@@ -38,7 +38,7 @@ use crate::model::projects::sidebar;
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
 use crate::model::shortcuts::Command;
-use crate::model::status::{Connection, Notice, Remedy, Severity, Tray};
+use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
@@ -46,6 +46,7 @@ use crate::state::shortcuts;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, heading, muted, no_text_selection};
+use crate::ui::settings::SettingsView;
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
 use automations::AutomationRenaming;
@@ -80,6 +81,9 @@ const SEARCH_PAUSE: Duration = Duration::from_millis(200);
 
 /// The most results a search shows.
 const SEARCH_LIMIT: u32 = 50;
+
+/// The height of the sidebar's foot.
+const FOOTER_HEIGHT: f32 = 40.;
 
 /// The sidebar's width.
 const SIDEBAR_WIDTH: f32 = 252.;
@@ -120,6 +124,9 @@ pub(crate) struct MainWindow {
     task: Option<Entity<TaskView>>,
     /// The Automation open in the window, and what opened it.
     automation: Option<(Selection, Entity<AutomationView>)>,
+    /// Settings, while it is open. The Task open before it stays, so going
+    /// back finds it as it was.
+    settings: Option<Entity<SettingsView>>,
     search: Entity<InputState>,
     results: Search,
     searching: Option<Task<()>>,
@@ -179,6 +186,7 @@ impl MainWindow {
             app,
             task: None,
             automation: None,
+            settings: None,
             search,
             results: Search::Idle,
             searching: None,
@@ -197,6 +205,12 @@ impl MainWindow {
     #[cfg(test)]
     pub(crate) const fn task_view(&self) -> Option<&Entity<TaskView>> {
         self.task.as_ref()
+    }
+
+    /// Settings, while it is open in the window.
+    #[cfg(test)]
+    pub(crate) const fn settings_view(&self) -> Option<&Entity<SettingsView>> {
+        self.settings.as_ref()
     }
 
     /// The Automation view open in the window, if any.
@@ -218,20 +232,48 @@ impl MainWindow {
         }
     }
 
-    /// Opens the Task or Automation the app has selected, unless it is
-    /// already open.
+    /// Opens the Task, Automation or Settings the app has selected, unless
+    /// it is already open.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let selection = self.app.read(cx).selection();
+        let leaving_settings =
+            self.settings.is_some() && !matches!(selection, Some(Selection::Settings(_)));
         match selection {
+            Some(Selection::Settings(_)) => {
+                // The editor's edits are gone by now, so it goes; the Task
+                // stays for when the user comes back.
+                self.automation = None;
+                self.open_settings_view(window, cx);
+                return;
+            }
             Some(Selection::Automation(_) | Selection::NewAutomation) => {
                 self.task = None;
+                self.settings = None;
                 self.open_automation(selection, window, cx);
             }
             Some(Selection::Task(_)) | None => {
                 self.automation = None;
+                self.settings = None;
                 self.open_task(self.app.read(cx).selected(), window, cx);
             }
         }
+        if leaving_settings && let Some(task) = &self.task {
+            task.update(cx, |view, cx| view.focus_composer(window, cx));
+        }
+    }
+
+    /// Shows Settings, unless it is already shown, and gives it the
+    /// keyboard.
+    fn open_settings_view(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.settings.is_some() {
+            cx.notify();
+            return;
+        }
+        let app = self.app.clone();
+        let view = cx.new(|cx| SettingsView::new(app, cx));
+        view.update(cx, |view, cx| view.focus(window, cx));
+        self.settings = Some(view);
+        cx.notify();
     }
 
     /// Opens the editor for `selection`, a saved Automation or a new one.
@@ -254,7 +296,7 @@ impl MainWindow {
         }
         let id = match selection {
             Selection::Automation(id) => Some(id),
-            Selection::NewAutomation | Selection::Task(_) => None,
+            Selection::NewAutomation | Selection::Task(_) | Selection::Settings(_) => None,
         };
         let app = self.app.clone();
         let model = cx.new(|cx| AutomationModel::new(app.clone(), id, cx));
@@ -385,11 +427,7 @@ impl MainWindow {
                             .into_any_element(),
                     }),
             )
-            .children(connection_footer(
-                app.connection(),
-                !matches!(app.tray(), Tray::Shown),
-                cx,
-            ))
+            .child(sidebar_footer(app.connection(), app.settings_open(), cx))
     }
 
     /// The pinned Tasks, the Projects with theirs, the Tasks that stand
@@ -510,10 +548,11 @@ impl MainWindow {
                         cx.theme().background.opacity(PANEL_OPACITY),
                         cx,
                     ))
-                    .child(match (&self.automation, &self.task) {
-                        (Some((_, automation)), _) => automation.clone().into_any_element(),
-                        (None, Some(task)) => task.clone().into_any_element(),
-                        (None, None) => self.welcome(cx).into_any_element(),
+                    .child(match (&self.settings, &self.automation, &self.task) {
+                        (Some(settings), _, _) => settings.clone().into_any_element(),
+                        (None, Some((_, automation)), _) => automation.clone().into_any_element(),
+                        (None, None, Some(task)) => task.clone().into_any_element(),
+                        (None, None, None) => self.welcome(cx).into_any_element(),
                     }),
             )
     }
@@ -665,46 +704,40 @@ fn connection_problem(connection: &Connection, cx: &App) -> Option<(Hsla, &'stat
     }
 }
 
-/// The foot of the sidebar: a connection problem, if there is one, and the
-/// Quit button, if the app has no tray icon. Nothing when it has neither.
-fn connection_footer(
+/// The foot of the sidebar: the button that opens Settings, lit while
+/// Settings is open, and a connection problem beside it when there is one.
+fn sidebar_footer(
     connection: &Connection,
-    show_quit: bool,
-    cx: &App,
-) -> Option<impl IntoElement> {
+    settings_open: bool,
+    cx: &Context<'_, MainWindow>,
+) -> impl IntoElement {
     let problem = connection_problem(connection, cx);
-    if problem.is_none() && !show_quit {
-        return None;
-    }
-    let footer = h_flex()
-        .h(px(34.))
+    h_flex()
+        .h(px(FOOTER_HEIGHT))
         .flex_none()
-        .justify_end()
         .gap_2()
-        .px_4()
+        .px_2p5()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
+        .child(
+            Button::new("open-settings")
+                .small()
+                .ghost()
+                .icon(IconName::Settings)
+                .when(settings_open, |button| button.bg(cx.theme().sidebar_accent))
+                .tooltip(format!(
+                    "Settings ({})",
+                    shortcuts::keys(Command::OpenSettings, cx)
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.app.update(cx, AppState::open_settings);
+                })),
+        )
         .when_some(problem, |footer, (color, text)| {
             footer
-                .child(div().size(px(6.)).rounded_full().bg(color))
+                .child(div().size(px(6.)).flex_none().rounded_full().bg(color))
                 .child(div().flex_1().min_w_0().truncate().child(text))
         })
-        // Without a tray icon the window is the only way to end the app.
-        .when(show_quit, |footer| {
-            footer.child(
-                Button::new("quit")
-                    .xsmall()
-                    .ghost()
-                    .text_color(cx.theme().muted_foreground)
-                    .label("Quit")
-                    .tooltip(format!(
-                        "Quit Concierge ({})",
-                        shortcuts::keys(Command::Quit, cx)
-                    ))
-                    .on_click(|_, _, cx| cx.quit()),
-            )
-        });
-    Some(footer)
 }
 
 fn notice_banner(

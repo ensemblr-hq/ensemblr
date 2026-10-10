@@ -23,7 +23,8 @@ pub fn human_bytes(bytes: u64) -> String {
         size *= 1000;
         tenths = (bytes * 10 + size / 2) / size;
     }
-    format!("{}.{} {}", tenths / 10, tenths % 10, BYTE_UNITS[unit])
+    let name = BYTE_UNITS.get(unit).copied().unwrap_or("TB");
+    format!("{}.{} {name}", tenths / 10, tenths % 10)
 }
 
 /// A length of time to its two largest units, left to right: `45 s`,

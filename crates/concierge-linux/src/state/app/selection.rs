@@ -63,6 +63,10 @@ impl AppState {
         self.unsaved_edits = false;
         self.pending_switch = None;
         if self.selection != selection {
+            let into_settings = matches!(selection, Some(Selection::Settings(_)));
+            if into_settings && !self.settings_open() {
+                self.before_settings = self.selection;
+            }
             self.selection = selection;
             if let Some(Selection::Automation(automation)) = selection {
                 self.load_runs(automation, cx);

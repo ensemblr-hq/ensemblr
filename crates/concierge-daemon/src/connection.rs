@@ -551,19 +551,30 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
         },
-        Request::NewTaskDefaults => Response::NewTaskDefaults {
-            defaults: remembered::read(&registry.shared.store).await?,
-        },
-        Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
-            defaults: remembered::set(&registry.shared, defaults).await?,
-        },
-        Request::Diagnostics => Response::Diagnostics {
-            diagnostics: Box::new(diagnostics::gather(&registry).await),
-        },
+        settings @ (Request::NewTaskDefaults
+        | Request::SetNewTaskDefaults { .. }
+        | Request::Diagnostics) => return answer_settings(&registry, settings).await,
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
         automation => return answer_automation(&registry, automation).await,
+    })
+}
+
+/// Answers a request from Settings: the defaults new Tasks start with, and
+/// the daemon's diagnostics (ADR 0040).
+async fn answer_settings(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
+            defaults: remembered::set(&registry.shared, defaults).await?,
+        },
+        Request::Diagnostics => Response::Diagnostics {
+            diagnostics: Box::new(diagnostics::gather(registry).await),
+        },
+        // `NewTaskDefaults`, the one request from Settings left.
+        _ => Response::NewTaskDefaults {
+            defaults: remembered::read(&registry.shared.store).await?,
+        },
     })
 }
 

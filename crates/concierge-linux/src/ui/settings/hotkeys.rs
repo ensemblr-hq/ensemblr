@@ -6,8 +6,6 @@
 //! binding (`App::intercept_keystrokes`), so recording a key that is
 //! already a shortcut, Ctrl+Q included, doesn't run it.
 
-mod parts;
-
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, IntoElement, Keystroke, ParentElement as _,
@@ -19,13 +17,13 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
+use super::parts::{caps_of_trigger, group, key_caps, note, row, section};
 use crate::hotkey::{OFF_SWITCH, SHORTCUTS, Shortcut};
 use crate::model::shortcuts::{Command, Keys, Modifiers, SendKey, Shortcuts};
 use crate::model::status::Hotkey;
 use crate::state::app::AppState;
 use crate::state::shortcuts::{self, ShortcutsModel};
 use crate::ui::parts::{brand, muted};
-use parts::{caps_of_trigger, group, key_caps, note, row, section};
 
 /// What the recorder says while it waits.
 const RECORDING: &str = "Press the new shortcut · Esc cancels";
@@ -285,7 +283,7 @@ impl HotkeysPane {
         };
         row(
             command.label(),
-            Some(command.description()),
+            Some(command.description().into()),
             control,
             below,
             cx,

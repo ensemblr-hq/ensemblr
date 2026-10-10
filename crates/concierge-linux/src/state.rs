@@ -9,6 +9,8 @@ pub(crate) mod app;
 pub(crate) mod automation;
 pub(crate) mod composer;
 pub(crate) mod computer_use;
+pub(crate) mod defaults;
+pub(crate) mod diagnostics;
 pub(crate) mod dictation;
 #[cfg(test)]
 pub(crate) mod fake_daemon;

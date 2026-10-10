@@ -1,0 +1,146 @@
+use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::{Value, json};
+use tokio::runtime::Runtime;
+
+use super::DefaultsModel;
+use crate::model::defaults::DefaultsChange;
+use crate::runtime::{self, Io};
+use crate::state::app::{AppState, ListFeed};
+use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+
+/// What the fake stores before the test changes anything.
+fn stored() -> Value {
+    json!({
+        "access": "full_access",
+        "approval_mode": "ask",
+        "grants": ["browser_control", "computer_use"],
+        "follow_last_choice": true,
+    })
+}
+
+fn answer(defaults: &Value) -> Value {
+    json!({"ok": {"type": "new_task_defaults", "defaults": defaults}})
+}
+
+/// A daemon that stores what it is sent, unless `refusal` says otherwise.
+fn daemon(refusal: Option<(&'static str, &'static str)>) -> FakeDaemon {
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("new_task_defaults") => answer(&stored()),
+        Some("set_new_task_defaults") => match refusal {
+            Some((kind, message)) => refused(kind, message),
+            None => answer(&request["defaults"]),
+        },
+        _ => refused("unsupported", "not in this test"),
+    })
+}
+
+/// The defaults read from `fake`, with the app connected to it.
+fn loaded(
+    fake: &FakeDaemon,
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, Entity<DefaultsModel>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let model = cx.new(|cx| DefaultsModel::new(app.clone(), cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.shown().is_some())
+    });
+    (app, model, runtime)
+}
+
+#[gpui::test]
+fn a_change_shows_what_was_asked_until_the_daemon_stores_it(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Follow(false), cx);
+        assert!(!model.shown().unwrap().follow_last_choice);
+        assert!(model.is_saving());
+    });
+
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["defaults"]["follow_last_choice"], json!(false));
+    model.read_with(cx, |model, _| {
+        assert!(!model.shown().unwrap().follow_last_choice);
+        assert_eq!(model.refusal(), None);
+    });
+}
+
+#[gpui::test]
+fn lowering_the_level_switches_grants_off_and_says_so(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    let asked = model.update(cx, |model, cx| {
+        model.ask(DefaultsChange::Access(AccessLevel::FolderAccess), cx)
+    });
+
+    assert_eq!(asked, None);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(sent[0]["defaults"]["grants"], json!(["browser_control"]));
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.shown().unwrap().grants, [Grant::BrowserControl]);
+        assert_eq!(
+            model.note(),
+            Some("Computer use is now off: Folder access doesn't permit it.")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_widening_change_waits_for_the_user_to_confirm(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    let asked = model.update(cx, |model, cx| {
+        model.ask(DefaultsChange::Approval(ApprovalMode::Auto), cx)
+    });
+
+    assert_eq!(asked.unwrap().title, "Start every new Task in Auto?");
+    cx.run_until_parked();
+    assert_eq!(fake.requests("set_new_task_defaults").len(), 0);
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Approval(ApprovalMode::Auto), cx);
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    assert_eq!(fake.requests("set_new_task_defaults").len(), 1);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.shown().unwrap().approval_mode, ApprovalMode::Auto);
+    });
+}
+
+#[gpui::test]
+fn a_refusal_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
+    let fake = daemon(Some(("sandbox_unavailable", "bubblewrap isn't installed")));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Access(AccessLevel::HomeAccess), cx);
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.shown().unwrap().access, AccessLevel::FullAccess);
+        assert_eq!(
+            model.refusal(),
+            Some("Couldn't change the defaults: bubblewrap isn't installed")
+        );
+        assert_eq!(model.no_sandbox(), Some("bubblewrap isn't installed"));
+        assert_eq!(model.note(), None);
+    });
+}
