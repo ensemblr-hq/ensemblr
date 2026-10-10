@@ -46,7 +46,6 @@ pub(crate) fn system_prompt(
         Some(client) => terminal_client(&shell_word(client)),
         None => UNREACHABLE.to_owned(),
     });
-    paragraphs.push(UI_GAPS.to_owned());
     paragraphs.push(SCRATCH.to_owned());
     paragraphs.push(values(task, project, scratch, surroundings.run));
     paragraphs.join("\n\n")
@@ -63,9 +62,6 @@ const CONCIERGE: &str = "You are working in a Task in Concierge, a desktop app t
 /// one: below Full access, or with no client to offer.
 const UNREACHABLE: &str = "This Task can't drive Concierge itself. When the user wants an \
      Automation made, or a Task or Project changed, tell them to do it in the Concierge app.";
-
-/// What Concierge doesn't show yet, and what to do instead.
-const UI_GAPS: &str = "Concierge doesn't show AskUserQuestion yet, so ask the user in plain text.";
 
 /// Where Claude saves its files, so they land where the daemon looks for
 /// Outputs (ADR 0014).

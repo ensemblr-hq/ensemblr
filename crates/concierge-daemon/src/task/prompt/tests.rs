@@ -142,11 +142,13 @@ fn without_a_terminal_client_full_access_says_it_cant_drive_concierge() {
 }
 
 #[test]
-fn every_prompt_names_the_ui_gap_and_the_scratch() {
+fn every_prompt_names_the_scratch_and_leaves_claudes_questions_alone() {
     for level in LEVELS {
         let prompt = system_prompt(&task(1, level), None, scratch(), client());
 
-        assert!(prompt.contains("AskUserQuestion"), "{level}");
+        // Concierge shows Claude's Questions (ADR 0037), so the prompt
+        // no longer steers Claude away from AskUserQuestion.
+        assert!(!prompt.contains("AskUserQuestion"), "{level}");
         assert!(
             prompt.contains("- Scratch: /data/scratch/t"),
             "{level}: {prompt}"

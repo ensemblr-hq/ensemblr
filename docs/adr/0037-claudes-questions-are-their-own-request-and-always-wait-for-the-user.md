@@ -29,6 +29,7 @@ Claude Code asks the user clarifying questions with its `AskUserQuestion` tool: 
 ## Consequences
 
 - `PROTOCOL_VERSION` is 11.
+- The prompt every `claude` gets (ADR 0036) no longer tells Claude to ask in plain text because Concierge doesn't show AskUserQuestion.
 - `TaskStatus::is_busy` treats `AwaitingAnswer` like `Working` and `AwaitingApproval`, so a restart that waits and a Trigger that skips a busy Automation both count a Task with a waiting Question as busy. `RunState::AwaitingAnswer` reads "Awaiting answer".
 - The `Notifier` trait's method is `user_needed`, and a `Notice` says whether the Task needs an approval or an answer.
 - While Computer use runs for another Task, Questions can't be answered from the app, just like permission prompts (ADR 0022).
