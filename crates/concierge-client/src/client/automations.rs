@@ -7,7 +7,8 @@ use super::Client;
 use crate::error::ClientError;
 
 impl Client {
-    /// Every Automation, by name.
+    /// Every Automation: the ones the user placed in that order, then the
+    /// rest by name.
     ///
     /// # Errors
     ///
@@ -48,6 +49,42 @@ impl Client {
         spec: AutomationSpec,
     ) -> Result<AutomationInfo, ClientError> {
         self.automation(Request::UpdateAutomation { automation, spec })
+            .await
+    }
+
+    /// Turns `automation` on or off. A turned-off Automation's Trigger
+    /// starts no Runs; "Run now" still does. Turning one back on doesn't
+    /// catch up on the Runs its schedule missed.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation.
+    pub async fn set_automation_enabled(
+        &self,
+        automation: AutomationId,
+        enabled: bool,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::SetAutomationEnabled {
+            automation,
+            enabled,
+        })
+        .await
+    }
+
+    /// Puts `automation` just above `before` in the list of Automations,
+    /// or below all of them with `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because there's no such Automation.
+    pub async fn place_automation(
+        &self,
+        automation: AutomationId,
+        before: Option<AutomationId>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::PlaceAutomation { automation, before })
             .await
     }
 

@@ -241,6 +241,11 @@ Project row in `crates/concierge-linux/src/ui/main_window/projects.rs` folds
 on click, so the box around its buttons takes the click with
 `on_click(|_, _, cx| cx.stop_propagation())`.
 
+gpui-component's `Switch` is controlled. Its `on_click` reports the value
+the user asked for, and the switch doesn't move until its owner stores
+that value and draws it again. The Automation page's "Enabled" switch shows
+the value it asked the daemon for until the answer comes.
+
 Dragging a row and clicking it don't clash on one element: once the pointer
 passes the drag threshold the drag starts and the click is dropped. Several
 drop targets can nest, a row inside a section: the innermost one under the

@@ -119,6 +119,7 @@ pub struct Automation {
     definition: TaskDefinition,
     trigger: Trigger,
     home_machine: MachineId,
+    enabled: bool,
 }
 
 /// What starts a Run of an Automation.
@@ -332,7 +333,8 @@ pub struct RunIds {
 }
 
 impl Automation {
-    /// An Automation whose Runs happen on `home_machine`.
+    /// An Automation whose Runs happen on `home_machine`. It starts
+    /// turned on.
     #[must_use]
     pub const fn new(
         id: AutomationId,
@@ -347,7 +349,22 @@ impl Automation {
             definition,
             trigger,
             home_machine,
+            enabled: true,
         }
+    }
+
+    /// This Automation turned on or off. A turned-off Automation keeps its
+    /// definition and Trigger, but the Trigger doesn't start Runs; "Run now"
+    /// still does.
+    #[must_use]
+    pub fn with_enabled(self, enabled: bool) -> Self {
+        Self { enabled, ..self }
+    }
+
+    /// Whether the Automation is turned on, so its Trigger starts Runs.
+    #[must_use]
+    pub const fn enabled(&self) -> bool {
+        self.enabled
     }
 
     /// The Automation's id.
@@ -556,6 +573,18 @@ mod tests {
         assert_eq!(
             automation.fire(LAPTOP, ids()),
             Err(NotHomeMachine { home_machine: HOME })
+        );
+    }
+
+    #[test]
+    fn a_new_automation_is_turned_on_and_can_be_turned_off() {
+        let automation = automation(Trigger::LoginOrWake);
+
+        assert!(automation.enabled());
+        assert!(!automation.clone().with_enabled(false).enabled());
+        assert_eq!(
+            automation.clone().with_enabled(false).with_enabled(true),
+            automation
         );
     }
 

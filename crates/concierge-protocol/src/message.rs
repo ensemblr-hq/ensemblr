@@ -465,7 +465,7 @@ mod tests {
     }
 
     /// The Automation requests, for [`every_request_survives_the_wire`].
-    fn automation_requests() -> [Request; 8] {
+    fn automation_requests() -> [Request; 10] {
         [
             Request::ListAutomations,
             Request::CreateAutomation { spec: spec() },
@@ -475,6 +475,14 @@ mod tests {
             },
             Request::DeleteAutomation {
                 automation: automation(),
+            },
+            Request::SetAutomationEnabled {
+                automation: automation(),
+                enabled: false,
+            },
+            Request::PlaceAutomation {
+                automation: automation(),
+                before: Some(automation()),
             },
             Request::RotateWebhookSecret {
                 automation: automation(),

@@ -1,4 +1,5 @@
-//! The question the sidebar asks before it deletes a Task or a Project.
+//! The question the sidebar asks before it deletes a Task, a Project or an
+//! Automation.
 
 use std::rc::Rc;
 

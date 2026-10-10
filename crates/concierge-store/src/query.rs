@@ -216,12 +216,30 @@ fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
     })
 }
 
+/// The order Automations are listed in: the ones the user placed by rank,
+/// then the rest by name.
+const AUTOMATION_ORDER: &str = "rank IS NULL, rank, name COLLATE NOCASE, id";
+
 pub(crate) fn automations(connection: &Connection) -> Result<Vec<Automation>, StoreError> {
     collect(
         connection,
-        "SELECT record FROM automations ORDER BY name COLLATE NOCASE, id",
+        &format!("SELECT record FROM automations ORDER BY {AUTOMATION_ORDER}"),
         [],
         |row| Ok(record::<StoredAutomation>(row)?.to_automation()?),
+    )
+}
+
+pub(crate) fn automation_ranks(
+    connection: &Connection,
+) -> Result<Vec<(AutomationId, Option<i64>)>, StoreError> {
+    collect(
+        connection,
+        &format!("SELECT id, rank FROM automations ORDER BY {AUTOMATION_ORDER}"),
+        [],
+        |row| {
+            let id = Uuid::from_bytes(row.get(0)?);
+            Ok((AutomationId::from_uuid(id), row.get(1)?))
+        },
     )
 }
 

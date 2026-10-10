@@ -38,7 +38,8 @@ use self::spec::{invalid, new_secret};
 use crate::registry::{Registry, internal};
 
 impl Registry {
-    /// Every Automation, by name.
+    /// Every Automation: the ones the user placed by rank, then the rest by
+    /// name.
     pub(crate) async fn automations(&self) -> Result<Vec<AutomationInfo>, Failure> {
         let automations = self
             .shared
@@ -107,6 +108,25 @@ impl Registry {
         self.described(&updated).await
     }
 
+    /// Turns `automation` on or off. Saving it resets a schedule's
+    /// checkpoint, so turning one back on doesn't catch up on the matches
+    /// it missed. Turning it to what it already is changes nothing.
+    pub(crate) async fn set_automation_enabled(
+        &self,
+        automation: AutomationId,
+        enabled: bool,
+    ) -> Result<AutomationInfo, Failure> {
+        let _changing = self.automations.lock().await;
+        let current = self.automation(automation).await?;
+        if current.enabled() == enabled {
+            return self.described(&current).await;
+        }
+        let changed = current.with_enabled(enabled);
+        self.save_automation(&changed).await?;
+        tracing::info!(%automation, enabled, "turned an Automation on or off");
+        self.described(&changed).await
+    }
+
     /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
     pub(crate) async fn delete_automation(&self, automation: AutomationId) -> Result<(), Failure> {
         let _changing = self.automations.lock().await;
@@ -147,7 +167,8 @@ impl Registry {
             current.definition().clone(),
             Trigger::LocalWebhook(new_secret()?),
             current.home_machine(),
-        );
+        )
+        .with_enabled(current.enabled());
         self.save_automation(&rotated).await?;
         self.described(&rotated).await
     }

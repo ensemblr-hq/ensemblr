@@ -137,6 +137,135 @@ async fn an_automation_survives_editing_and_a_daemon_restart_until_it_is_deleted
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn turning_off_and_the_users_order_survive_an_edit_and_a_daemon_restart() {
+    let mut harness = Harness::start("");
+    let client = harness.client().await;
+    let receipts = client
+        .create_automation(spec("Receipts", TriggerSpec::LoginOrWake))
+        .await
+        .unwrap();
+    let digest = client
+        .create_automation(spec("Digest", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+    client
+        .place_automation(receipts.id, Some(digest.id))
+        .await
+        .unwrap();
+
+    let off = client
+        .set_automation_enabled(receipts.id, false)
+        .await
+        .unwrap();
+    // A rename, as the sidebar sends it: the spec it shows, one field
+    // changed.
+    let renamed = AutomationSpec {
+        name: "Zebra receipts".to_owned(),
+        ..off.spec.clone()
+    };
+    let edited = client
+        .update_automation(receipts.id, renamed)
+        .await
+        .unwrap();
+    drop(client);
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    let listed = client.list_automations().await.unwrap();
+
+    assert!(!off.enabled);
+    assert!(!off.armed);
+    assert!(!edited.enabled);
+    let order: Vec<AutomationId> = listed.iter().map(|automation| automation.id).collect();
+    assert_eq!(order, [receipts.id, digest.id]);
+    assert_eq!(listed[0].spec.name, "Zebra receipts");
+    assert!(!listed[0].enabled);
+    assert!(listed[1].enabled);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_an_automation_to_what_it_already_is_changes_nothing() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let made = client
+        .create_automation(spec("Digest", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+
+    let again = client.set_automation_enabled(made.id, true).await.unwrap();
+    let off = client.set_automation_enabled(made.id, false).await.unwrap();
+    let still_off = client.set_automation_enabled(made.id, false).await.unwrap();
+
+    assert!(made.enabled);
+    assert_eq!(again, made);
+    assert!(!off.enabled);
+    assert_eq!(still_off, off);
+    let unknown = "0190f0e2-6c1e-7b1a-9f00-00000000beef".parse().unwrap();
+    let refused = client
+        .set_automation_enabled(unknown, false)
+        .await
+        .unwrap_err();
+    assert!(
+        refused_as(&refused, FailureKind::UnknownAutomation),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn automations_keep_the_order_they_are_given() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let mut made = Vec::new();
+    for name in ["Gamma", "alpha", "Beta"] {
+        made.push(
+            client
+                .create_automation(spec(name, TriggerSpec::TerminalCommand))
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    let [gamma, alpha, beta] = made[..] else {
+        unreachable!("three Automations were made")
+    };
+    let order = async || {
+        client
+            .list_automations()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|automation| automation.id)
+            .collect::<Vec<_>>()
+    };
+    // Never placed: by name.
+    assert_eq!(order().await, [alpha, beta, gamma]);
+
+    client.place_automation(gamma, Some(alpha)).await.unwrap();
+    assert_eq!(order().await, [gamma, alpha, beta]);
+    client.place_automation(gamma, None).await.unwrap();
+    assert_eq!(order().await, [alpha, beta, gamma]);
+    client.place_automation(beta, Some(alpha)).await.unwrap();
+    assert_eq!(order().await, [beta, alpha, gamma]);
+
+    // A new Automation comes after the ones the user placed.
+    let delta = client
+        .create_automation(spec("Delta", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap()
+        .id;
+    assert_eq!(order().await, [beta, alpha, gamma, delta]);
+    client.place_automation(delta, Some(beta)).await.unwrap();
+    assert_eq!(order().await, [delta, beta, alpha, gamma]);
+
+    let unknown = "0190f0e2-6c1e-7b1a-9f00-00000000beef".parse().unwrap();
+    let refused = client.place_automation(unknown, None).await.unwrap_err();
+    assert!(
+        refused_as(&refused, FailureKind::UnknownAutomation),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn run_now_starts_a_run_whose_task_gets_the_prompt() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
@@ -221,6 +350,55 @@ async fn the_terminal_command_starts_only_an_automation_that_asks_for_it() {
     assert_eq!(client.automation_runs(scheduled.id, 20).await.unwrap(), []);
     assert_eq!(run.cause, RunCause::TerminalCommand);
     ended(&client, typed.id, &run).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_terminal_command_starts_nothing_while_the_automation_is_turned_off() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let typed = client
+        .create_automation(spec("Digest", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+    client
+        .set_automation_enabled(typed.id, false)
+        .await
+        .unwrap();
+
+    let refused = client.trigger_automation(typed.id).await.unwrap_err();
+
+    assert!(
+        refused_as(&refused, FailureKind::InvalidRequest),
+        "{refused:?}"
+    );
+    let message = message_of(&refused);
+    assert!(message.contains("is disabled"), "{message}");
+    assert_eq!(client.automation_runs(typed.id, 20).await.unwrap(), []);
+    client.set_automation_enabled(typed.id, true).await.unwrap();
+    let run = client.trigger_automation(typed.id).await.unwrap();
+    ended(&client, typed.id, &run).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_starts_an_automation_that_is_turned_off() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(spec("Receipts", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+    client
+        .set_automation_enabled(automation.id, false)
+        .await
+        .unwrap();
+
+    let run = client.run_automation_now(automation.id).await.unwrap();
+
+    assert_eq!(run.cause, RunCause::RunNow);
+    assert_eq!(
+        ended(&client, automation.id, &run).await,
+        RunOutcome::Completed
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

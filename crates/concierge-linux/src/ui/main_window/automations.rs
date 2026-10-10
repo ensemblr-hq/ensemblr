@@ -1,15 +1,26 @@
-//! The sidebar's Automations: a row for each, with what starts its Runs and
-//! when it runs next, and the button that starts a new one.
+//! The sidebar's Automations: a row for each, with its Project, what starts
+//! its Runs and when it runs next, its right-click menu, the box it is
+//! renamed in, dragging one to order them, and the button that starts a
+//! new one.
+
+use std::rc::Rc;
 
 use concierge_client::AutomationInfo;
+use concierge_core::{AutomationId, ProjectId};
+use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, AppContext as _, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use super::confirm::confirm_delete;
+use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
 use crate::model::automations::{TriggerKind, summary};
 use crate::model::selection::Selection;
@@ -22,6 +33,41 @@ const DISCARD_QUESTION: &str = "Discard unsaved changes?";
 
 /// The height of an Automation's row: its name over what starts it.
 const AUTOMATION_ROW_HEIGHT: f32 = 40.;
+
+/// An Automation row the user is dragging, and what its preview shows.
+#[derive(Debug, Clone)]
+pub(super) struct DraggedAutomation {
+    id: AutomationId,
+    name: SharedString,
+}
+
+impl Render for DraggedAutomation {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        drag_preview(self.name.clone(), cx)
+    }
+}
+
+/// The box an Automation is being renamed in, in place of its row.
+pub(super) struct AutomationRenaming {
+    automation: AutomationId,
+    /// The name the row showed, so an unchanged one sends nothing.
+    was: String,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
+/// What an Automation's right-click menu needs, taken when its row is
+/// drawn.
+#[derive(Clone)]
+struct AutomationTarget {
+    automation: AutomationId,
+    name: SharedString,
+    enabled: bool,
+    project: Option<ProjectId>,
+    projects: MenuProjects,
+    app: Entity<AppState>,
+    view: WeakEntity<MainWindow>,
+}
 
 impl MainWindow {
     /// The question that stands in the way of opening something else while
@@ -66,8 +112,77 @@ impl MainWindow {
         )
     }
 
-    /// The Automations section.
-    pub(super) fn automations_section(&self, cx: &Context<'_, Self>) -> AnyElement {
+    /// Shows the box to rename `automation` in place of its row, with its
+    /// name selected.
+    pub(crate) fn start_renaming_automation(
+        &mut self,
+        automation: AutomationId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(was) = self
+            .app
+            .read(cx)
+            .automations()
+            .get(automation)
+            .map(|info| info.spec.name.clone())
+        else {
+            return;
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |this, _, event: &InputEvent, _, cx| match event {
+                    // Clicking away keeps the name, as Enter does.
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                        this.finish_renaming_automation(cx);
+                    }
+                    InputEvent::Change | InputEvent::Focus => {}
+                },
+            );
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        self.renaming_automation = Some(AutomationRenaming {
+            automation,
+            was,
+            input,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Sends the name the box holds. A blank or unchanged one sends
+    /// nothing, and the Automation keeps its name; so does an Automation
+    /// deleted meanwhile.
+    pub(super) fn finish_renaming_automation(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(renaming) = self.renaming_automation.take() else {
+            return;
+        };
+        let name = renaming.input.read(cx).value().trim().to_owned();
+        if !name.is_empty() && name != renaming.was {
+            self.app.update(cx, |app, cx| {
+                app.rename_automation(renaming.automation, name, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    fn cancel_renaming_automation(&mut self, cx: &mut Context<'_, Self>) {
+        if self.renaming_automation.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The Automations section, in the order the daemon lists them.
+    pub(super) fn automations_section(
+        &self,
+        projects: &MenuProjects,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let app = self.app.read(cx);
         let selection = app.selection();
         let connected = app.client().is_some();
@@ -78,7 +193,7 @@ impl MainWindow {
         }
         rows.extend(app.automations().iter().map(|info| {
             let open = selection == Some(Selection::Automation(info.id));
-            Self::automation_row(info, open, now, cx)
+            self.automation_row(info, open, now, projects, cx)
         }));
         if rows.is_empty() {
             rows.push(placeholder(IconName::Calendar, "No Automations yet", cx));
@@ -111,23 +226,69 @@ impl MainWindow {
         section("Automations", None, rows, cx).into_any_element()
     }
 
-    /// An Automation's row. It is identified by the Automation, not its
-    /// place in the list, so hover state stays with it when the list changes.
+    /// What `info`'s right-click menu needs.
+    fn automation_target(
+        &self,
+        info: &AutomationInfo,
+        projects: &MenuProjects,
+        cx: &Context<'_, Self>,
+    ) -> AutomationTarget {
+        AutomationTarget {
+            automation: info.id,
+            name: info.spec.name.clone().into(),
+            enabled: info.enabled,
+            project: info.spec.project,
+            projects: Rc::clone(projects),
+            app: self.app.clone(),
+            view: cx.entity().downgrade(),
+        }
+    }
+
+    /// An Automation's row: its name over its Project and how it stands,
+    /// dimmed while it is turned off. Right-click opens its menu; dragging
+    /// it orders the Automations. While it's being renamed, the box takes
+    /// its place.
+    ///
+    /// The row is identified by the Automation, not its place in the list,
+    /// so hover and menu state stay with it when the list changes.
     fn automation_row(
+        &self,
         info: &AutomationInfo,
         open: bool,
         now: u64,
+        projects: &MenuProjects,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let id = info.id;
+        if let Some(renaming) = self
+            .renaming_automation
+            .as_ref()
+            .filter(|renaming| renaming.automation == id)
+        {
+            return div()
+                .py_0p5()
+                .on_action(
+                    cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_automation(cx)),
+                )
+                .child(Input::new(&renaming.input).small())
+                .into_any_element();
+        }
         let kind = TriggerKind::of(&info.spec.trigger);
-        let line = summary(info, now);
+        let line = summary(info, project_name(info, projects), now);
         let row_id = ElementId::from(SharedString::from(format!("automation-{id}")));
+        let muted = cx.theme().muted_foreground;
         let second = if line.problem {
             cx.theme().warning
         } else {
-            cx.theme().muted_foreground
+            muted
         };
+        let name = SharedString::from(info.spec.name.clone());
+        let dragged = DraggedAutomation {
+            id,
+            name: name.clone(),
+        };
+        let target = self.automation_target(info, projects, cx);
+        let app = self.app.clone();
         h_flex()
             .id(row_id)
             .h(px(AUTOMATION_ROW_HEIGHT))
@@ -146,13 +307,20 @@ impl MainWindow {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select_automation(id, cx));
             }))
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .drag_over::<DraggedAutomation>(|style, _, _, cx| {
+                style.bg(cx.theme().sidebar_accent.opacity(0.6))
+            })
+            .on_drop(move |dragged: &DraggedAutomation, _, cx| {
+                app.update(cx, |app, cx| app.drop_automation(dragged.id, id, cx));
+            })
             .child(
                 Icon::new(trigger_icon(kind))
                     .small()
                     .text_color(if info.armed {
                         cx.theme().sidebar_foreground
                     } else {
-                        cx.theme().muted_foreground.opacity(0.6)
+                        muted.opacity(0.6)
                     }),
             )
             .child(
@@ -163,12 +331,9 @@ impl MainWindow {
                         div()
                             .truncate()
                             .text_sm()
-                            .font_weight(if open {
-                                FontWeight::MEDIUM
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .child(info.spec.name.clone()),
+                            .when(open, |name| name.font_weight(FontWeight::MEDIUM))
+                            .when(!info.enabled, |name| name.text_color(muted))
+                            .child(name),
                     )
                     .child(
                         div()
@@ -178,8 +343,120 @@ impl MainWindow {
                             .child(line.text),
                     ),
             )
+            .context_menu(move |menu, window, cx| automation_menu(menu, &target, window, cx))
             .into_any_element()
     }
+}
+
+/// The name of `info`'s Project, when it has one the sidebar knows.
+fn project_name<'a>(info: &AutomationInfo, projects: &'a MenuProjects) -> Option<&'a str> {
+    let project = info.spec.project?;
+    projects
+        .iter()
+        .find(|(known, _)| *known == project)
+        .map(|(_, name)| name.as_ref())
+}
+
+/// An Automation's right-click menu: rename it, turn it off or on, move it
+/// into a Project or out of one, and delete it.
+fn automation_menu(
+    menu: PopupMenu,
+    target: &AutomationTarget,
+    window: &mut Window,
+    cx: &mut Context<'_, PopupMenu>,
+) -> PopupMenu {
+    let automation = target.automation;
+    let view = target.view.clone();
+    let rename =
+        PopupMenuItem::new("Rename")
+            .icon(Lucide::Pencil)
+            .on_click(move |_, window, cx| {
+                let view = view.clone();
+                // After the menu has closed and given focus back, so the box
+                // keeps it.
+                window.defer(cx, move |window, cx| {
+                    // The window is gone only when it closed.
+                    let _gone = view.update(cx, |this, cx| {
+                        this.start_renaming_automation(automation, window, cx);
+                    });
+                });
+            });
+    let app = target.app.clone();
+    let enabled = target.enabled;
+    let switch = PopupMenuItem::new(if enabled { "Disable" } else { "Enable" })
+        .icon(if enabled { Lucide::Pause } else { Lucide::Play })
+        .on_click(move |_, _, cx| {
+            app.update(cx, |app, cx| {
+                app.switch_automation(automation, !enabled, cx);
+            });
+        });
+    let moves = target.clone();
+    let (app, name) = (target.app.clone(), target.name.clone());
+    let delete =
+        PopupMenuItem::new("Delete…")
+            .icon(Lucide::Trash)
+            .on_click(move |_, window, cx| {
+                let (app, name) = (app.clone(), name.clone());
+                // After the menu has closed, so the question takes the focus.
+                window.defer(cx, move |window, cx| {
+                    confirm_delete(
+                        format!("Delete the Automation “{name}”?").into(),
+                        "Its Trigger goes with it. Its Runs stay, as Tasks.".into(),
+                        move |cx| {
+                            app.update(cx, |app, cx| {
+                                app.delete_automation_from_sidebar(automation, cx);
+                            });
+                        },
+                        window,
+                        cx,
+                    );
+                });
+            });
+    menu.item(rename)
+        .item(switch)
+        .separator()
+        .submenu_with_icon(
+            Some(Icon::new(Lucide::FolderInput)),
+            "Move to Project",
+            window,
+            cx,
+            move |menu, _, _| project_menu(menu, &moves),
+        )
+        .separator()
+        .item(delete)
+}
+
+/// The Projects an Automation's Runs can go into, and none, with the one it
+/// has checked.
+fn project_menu(menu: PopupMenu, target: &AutomationTarget) -> PopupMenu {
+    let automation = target.automation;
+    let app = target.app.clone();
+    let mut menu = menu.item(
+        PopupMenuItem::new("No Project")
+            .checked(target.project.is_none())
+            .on_click(move |_, _, cx| {
+                app.update(cx, |app, cx| app.move_automation(automation, None, cx));
+            }),
+    );
+    if target.projects.is_empty() {
+        return menu;
+    }
+    menu = menu.separator();
+    for (project, name) in target.projects.iter() {
+        let project = *project;
+        let app = target.app.clone();
+        menu = menu.item(
+            PopupMenuItem::new(name.clone())
+                .icon(IconName::Folder)
+                .checked(target.project == Some(project))
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        app.move_automation(automation, Some(project), cx);
+                    });
+                }),
+        );
+    }
+    menu
 }
 
 /// The row of the Automation being written, until it is saved.
@@ -234,6 +511,7 @@ mod tests {
             home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
                 .parse::<MachineId>()
                 .unwrap(),
+            enabled: true,
             armed: true,
             problem: None,
             next_run: None,
@@ -300,5 +578,48 @@ mod tests {
         app.update(cx, |app, cx| app.select(Some(task_id()), cx));
         cx.run_until_parked();
         assert_eq!(panes(cx), (false, true));
+    }
+
+    #[gpui::test]
+    fn a_blank_or_unchanged_automation_name_sends_nothing_and_a_new_one_goes_out(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = runtime::start().unwrap();
+        let io = Io::new(runtime.handle().clone());
+        cx.update(gpui_component::init);
+        let app = cx.new(|_| AppState::new(io));
+        app.update(cx, |app, cx| app.automations_loaded(vec![automation()], cx));
+        let mut main: Option<Entity<MainWindow>> = None;
+        let (_root, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            gpui::base::Root::new(view, window, cx)
+        });
+        let main = main.unwrap();
+        let rename = |value: &'static str, cx: &mut gpui::VisualTestContext| {
+            main.update_in(cx, |main, window, cx| {
+                main.start_renaming_automation(automation_id(), window, cx);
+            });
+            let input = main.read_with(cx, |main, _| {
+                main.renaming_automation.as_ref().unwrap().input.clone()
+            });
+            input.update_in(cx, |input, window, cx| input.set_value(value, window, cx));
+            main.update(cx, MainWindow::finish_renaming_automation);
+            assert!(main.read_with(cx, |main, _| main.renaming_automation.is_none()));
+        };
+
+        rename("   ", cx);
+        rename(" Receipts ", cx);
+        assert_eq!(
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            None
+        );
+
+        // The new name went to the daemon, which isn't there.
+        rename("Tax receipts", cx);
+        assert_eq!(
+            app.read_with(cx, |app, _| app.error().map(str::to_owned)),
+            Some("Concierge isn't connected to its daemon.".to_owned())
+        );
     }
 }

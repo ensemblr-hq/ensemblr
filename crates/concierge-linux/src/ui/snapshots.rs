@@ -65,6 +65,8 @@ enum Scene {
     AutomationSchedule,
     /// A webhook Automation open in the editor, with its URL and secret.
     AutomationWebhook,
+    /// A turned-off Automation open in the editor.
+    AutomationDisabled,
 }
 
 impl Scene {
@@ -72,7 +74,7 @@ impl Scene {
     /// history shows under the form.
     const fn height(self) -> f32 {
         match self {
-            Self::AutomationSchedule | Self::AutomationWebhook => 1080.,
+            Self::AutomationSchedule | Self::AutomationWebhook | Self::AutomationDisabled => 1080.,
             Self::Welcome
             | Self::Renaming
             | Self::Deleting
@@ -105,6 +107,7 @@ fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
             trigger,
         },
         home_machine: MACHINE.parse::<MachineId>().unwrap(),
+        enabled: true,
         armed: true,
         problem: None,
         next_run: None,
@@ -147,7 +150,10 @@ fn automations() -> Vec<AutomationInfo> {
     let mut brief = automation(4, "Morning brief", TriggerSpec::LoginOrWake);
     brief.armed = false;
     brief.problem = Some("Concierge can't see wake-ups: logind isn't answering.".to_owned());
-    let backup = automation(5, "Backup check", TriggerSpec::TerminalCommand);
+    let mut backup = automation(5, "Backup check", TriggerSpec::TerminalCommand);
+    backup.spec.project = Some(project_id(2));
+    backup.enabled = false;
+    backup.armed = false;
     vec![receipts, inbox, digest, brief, backup]
 }
 
@@ -419,7 +425,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             | Scene::Task
             | Scene::TaskCollapsed
             | Scene::AutomationSchedule
-            | Scene::AutomationWebhook => {
+            | Scene::AutomationWebhook
+            | Scene::AutomationDisabled => {
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
                 app.projects_loaded(projects(), cx);
                 app.automations_loaded(automations(), cx);
@@ -430,11 +437,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         app.toggle_sidebar(cx);
                         app.toggle_outputs(task_id(1), cx);
                     }
-                    Scene::AutomationSchedule | Scene::AutomationWebhook => {
-                        let open = if matches!(scene, Scene::AutomationSchedule) {
-                            1
-                        } else {
-                            3
+                    Scene::AutomationSchedule
+                    | Scene::AutomationWebhook
+                    | Scene::AutomationDisabled => {
+                        let open = match scene {
+                            Scene::AutomationSchedule => 1,
+                            Scene::AutomationWebhook => 3,
+                            _ => 5,
                         };
                         app.runs_loaded(automation_id(open), runs(open), cx);
                         app.select_automation(automation_id(open), cx);
@@ -659,6 +668,7 @@ fn render_the_main_window() {
         (Scene::NoDaemon, "no-daemon"),
         (Scene::AutomationSchedule, "automation-schedule"),
         (Scene::AutomationWebhook, "automation-webhook"),
+        (Scene::AutomationDisabled, "automation-disabled"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

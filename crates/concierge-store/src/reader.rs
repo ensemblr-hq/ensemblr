@@ -92,13 +92,24 @@ impl Reader {
         query::task(&self.connection, task)
     }
 
-    /// Every Automation, by name.
+    /// Every Automation: the ones the user placed by rank, then the rest by
+    /// name.
     ///
     /// # Errors
     ///
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn automations(&self) -> Result<Vec<Automation>, StoreError> {
         query::automations(&self.connection)
+    }
+
+    /// Each Automation of [`Reader::automations`], in the same order, with
+    /// the rank the user placed it at, or `None` for one never placed.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn automation_ranks(&self) -> Result<Vec<(AutomationId, Option<i64>)>, StoreError> {
+        query::automation_ranks(&self.connection)
     }
 
     /// The Runs of `automation`, newest first. They stay after the

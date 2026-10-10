@@ -616,6 +616,16 @@ async fn answer_automation(registry: &Registry, request: Request) -> Result<Resp
         Request::UpdateAutomation { automation, spec } => Response::Automation {
             automation: Box::new(registry.update_automation(automation, spec).await?),
         },
+        Request::SetAutomationEnabled {
+            automation,
+            enabled,
+        } => Response::Automation {
+            automation: Box::new(registry.set_automation_enabled(automation, enabled).await?),
+        },
+        Request::PlaceAutomation { automation, before } => {
+            registry.place_automation(automation, before).await?;
+            Response::Done
+        }
         Request::DeleteAutomation { automation } => {
             registry.delete_automation(automation).await?;
             Response::Done
@@ -623,6 +633,13 @@ async fn answer_automation(registry: &Registry, request: Request) -> Result<Resp
         Request::RotateWebhookSecret { automation } => Response::Automation {
             automation: Box::new(registry.rotate_webhook_secret(automation).await?),
         },
+        run => return answer_run(registry, run).await,
+    })
+}
+
+/// Answers a request about an Automation's Runs.
+async fn answer_run(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
         Request::AutomationRuns { automation, limit } => Response::Runs {
             runs: registry.automation_runs(automation, limit).await?,
         },

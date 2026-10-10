@@ -337,8 +337,8 @@ impl Engine {
         }
     }
 
-    /// Reads every Automation this Machine runs and follows its Trigger.
-    /// Answers the Folders that are still being set up.
+    /// Reads every Automation this Machine runs and follows the Trigger of
+    /// each one turned on. Answers the Folders that are still being set up.
     async fn reload(&mut self) -> HashSet<PathBuf> {
         let shared = Arc::clone(&self.registry.shared);
         let automations = match shared.store.read(Reader::automations).await {
@@ -354,7 +354,10 @@ impl Engine {
         let mut schedules = HashMap::new();
         let mut login_or_wake = Vec::new();
         let mut folders = HashMap::new();
-        for automation in automations.iter().filter(|found| found.runs_on(machine)) {
+        let followed = automations
+            .iter()
+            .filter(|found| found.runs_on(machine) && found.enabled());
+        for automation in followed {
             let id = automation.id();
             kinds.insert(id, automation.trigger().kind());
             match automation.trigger() {
@@ -770,15 +773,15 @@ async fn advance(registry: &Registry, meta: Vec<(String, String)>) {
 
 /// Answers a webhook call for `automation` that carried `token`.
 ///
-/// An id that names no Automation, or one without a webhook here, is
-/// refused exactly like a wrong secret, so a caller without the secret
-/// can't tell which ids exist.
+/// An id that names no Automation, one without a webhook here, or one
+/// turned off is refused exactly like a wrong secret, so a caller without
+/// the secret can't tell which ids exist.
 async fn called(registry: &Registry, automation: AutomationId, token: Option<String>) -> Answer {
     let secret = registry
         .automation(automation)
         .await
         .ok()
-        .filter(|found| found.runs_on(registry.shared.store.machine()))
+        .filter(|found| found.runs_on(registry.shared.store.machine()) && found.enabled())
         .and_then(|found| match found.trigger() {
             Trigger::LocalWebhook(secret) => Some(secret.clone()),
             _ => None,

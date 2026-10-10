@@ -544,6 +544,7 @@ fn automation_info() -> AutomationInfo {
         id: AUTOMATION.parse().unwrap(),
         spec: spec(),
         home_machine: MACHINE.parse().unwrap(),
+        enabled: true,
         armed: true,
         problem: None,
         next_run: None,
@@ -653,6 +654,57 @@ async fn an_automations_runs_come_back_as_the_daemon_lists_them() {
     let (_peer, runs) = within(async { tokio::join!(server, client) }).await;
 
     assert_eq!(runs.unwrap(), vec![run_info()]);
+}
+
+#[tokio::test]
+async fn turning_an_automation_off_and_placing_it_send_their_own_requests() {
+    let daemon = FakeDaemon::bind();
+    let automation: AutomationId = AUTOMATION.parse().unwrap();
+    let off = AutomationInfo {
+        enabled: false,
+        armed: false,
+        ..automation_info()
+    };
+    let answered = off.clone();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        assert_eq!(
+            frame.request,
+            Request::SetAutomationEnabled {
+                automation,
+                enabled: false
+            }
+        );
+        peer.respond(
+            frame.id,
+            Response::Automation {
+                automation: Box::new(answered),
+            },
+        )
+        .await;
+        let frame = peer.request().await;
+        assert_eq!(
+            frame.request,
+            Request::PlaceAutomation {
+                automation,
+                before: None
+            }
+        );
+        peer.respond(frame.id, Response::Done).await;
+        peer
+    };
+    let client = async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        let turned = client.set_automation_enabled(automation, false).await;
+        let placed = client.place_automation(automation, None).await;
+        (turned, placed)
+    };
+
+    let (_peer, (turned, placed)) = within(async { tokio::join!(server, client) }).await;
+
+    assert_eq!(turned.unwrap(), off);
+    placed.unwrap();
 }
 
 #[tokio::test]

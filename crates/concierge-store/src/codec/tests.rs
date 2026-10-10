@@ -1,12 +1,13 @@
 //! How events read and write as JSON, and what old or newer records read as.
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, ProjectId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, AutomationId, ClaudeSessionId, Folder, Grant, ProjectId,
+    Task, TaskId,
 };
 use uuid::Uuid;
 
 use super::{StoredEvent, from_json, to_json};
-use crate::event::{Event, TaskActivity, TaskEvent};
+use crate::event::{AutomationEvent, Event, TaskActivity, TaskEvent};
 
 fn task() -> Task {
     let access = Access::new(AccessLevel::FullAccess)
@@ -63,6 +64,28 @@ fn a_webhook_without_a_secret_is_corrupt() {
     let back: StoredEvent = from_json(json).unwrap();
 
     assert!(back.to_event().is_err());
+}
+
+#[test]
+fn an_automation_saved_before_it_could_be_turned_off_reads_as_turned_on() {
+    let json = r#"{"group":"automation","kind":"saved","automation":{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"p","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"ask","trigger":{"kind":"terminal_command"},"home_machine":"00000000-0000-0000-0000-000000000002"}}"#;
+    let back: StoredEvent = from_json(json).unwrap();
+
+    let Some(Event::Automation(AutomationEvent::Saved(automation))) = back.to_event().unwrap()
+    else {
+        panic!("not a saved Automation");
+    };
+    assert!(automation.enabled());
+}
+
+#[test]
+fn placing_an_automation_survives_a_round_trip_through_json() {
+    let event = Event::Automation(AutomationEvent::Placed {
+        automation: AutomationId::from_uuid(Uuid::from_u128(1)),
+        rank: -3,
+    });
+
+    assert_eq!(round_trip(&event), Some(event));
 }
 
 #[test]

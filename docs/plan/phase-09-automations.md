@@ -4,7 +4,7 @@
 - Milestone: M2 Linux app
 - Depends on: [phase 5](phase-05-projects-folders-scratch.md),
   [phase 7](phase-07-linux-main-window.md)
-- ADRs: 0003, 0007, 0021
+- ADRs: 0003, 0007, 0021, 0034
 - Crates: `concierge-core`, `concierge-daemon`, `concierge-store`,
   `concierge-cli`, `concierge-linux`
 
@@ -38,10 +38,17 @@ or not a UI is open.
   isn't there, a webhook port that is taken) and a schedule's next run, as
   the trigger engine knows them.
 - "Run now" from the UI or the CLI starts a Run without being a Trigger.
+- The user can disable an Automation from its page, the sidebar or
+  `concierge automation disable`. Its Trigger then starts nothing until it's
+  enabled again, a schedule doesn't catch up on what it missed meanwhile,
+  and "Run now" still starts it (ADR 0034).
 - A Run that hits a permission request in Ask mode waits and sends a desktop
   notification.
 - Runs go through the same event log as every other Task.
 - UI: an Automation list and editor, and Run history for each Automation.
+  The sidebar's Automations have a right-click menu (Rename, Disable or
+  Enable, Move to Project, Delete), name their Project, and keep the order
+  the user drags them into (ADR 0034).
 
 ## Done when
 
