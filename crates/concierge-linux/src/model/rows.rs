@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use concierge_client::Author;
 use concierge_core::OutputChange;
 
-use crate::model::timeline::{Item, Timeline, ToolCall};
+use crate::model::timeline::{ASK_USER_QUESTION, Item, Timeline, ToolCall};
 
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,7 +205,7 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
 pub(crate) enum Activity {
     /// The user's message is on its way to the daemon.
     Sending,
-    /// A permission request waits for the user.
+    /// A permission request or Questions wait for the user.
     Waiting,
     /// Claude is writing its answer.
     Writing,
@@ -238,7 +238,7 @@ impl Activity {
 /// What Claude is doing, from the history: `live` as in [`Fold`], and
 /// `sending` while the user's message is on its way.
 pub(crate) fn activity(timeline: &Timeline, live: bool, sending: bool) -> Activity {
-    if !timeline.prompts().is_empty() {
+    if timeline.waits_for_user() {
         return Activity::Waiting;
     }
     if !live && sending {
@@ -345,7 +345,12 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
     let shown: Vec<usize> = turn
         .clone()
         .skip(usize::from(opener))
-        .filter(|&index| !matches!(items.get(index), Some(Item::Output { .. })))
+        .filter(|&index| match items.get(index) {
+            Some(Item::Output { .. }) => false,
+            // Questions waiting show in their own card, not as a call.
+            Some(Item::Tool(tool)) => tool.tool != ASK_USER_QUESTION || tool.result.is_some(),
+            _ => true,
+        })
         .collect();
     let row = |index: usize, step: bool| match items.get(index) {
         Some(Item::Tool(tool)) => Row::Tool {
@@ -387,6 +392,11 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
         ),
         None => (work.to_vec(), answer.to_vec()),
     };
+    // What the user answered Claude's Questions stays in view, as their
+    // messages do.
+    let asked = |index: &usize| matches!(items.get(*index), Some(Item::Questions(_)));
+    let (questions, work): (Vec<usize>, Vec<usize>) = work.into_iter().partition(asked);
+    let answer: Vec<usize> = questions.into_iter().chain(answer).collect();
     let open = fold.open_turns.contains(&turn.start);
     let steps = work.iter().filter(|_| open).map(|&index| row(index, true));
     head.into_iter()

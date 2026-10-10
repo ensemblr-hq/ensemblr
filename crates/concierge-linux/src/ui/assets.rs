@@ -11,7 +11,7 @@ use gpui::{AssetSource, Result, SharedString};
 
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
-const EXTRA: [(&str, &[u8]); 20] = [
+const EXTRA: [(&str, &[u8]); 23] = [
     (
         "icons/file-archive.svg",
         include_bytes!("../../assets/icons/file-archive.svg"),
@@ -91,6 +91,18 @@ const EXTRA: [(&str, &[u8]); 20] = [
     (
         "icons/trash.svg",
         include_bytes!("../../assets/icons/trash.svg"),
+    ),
+    (
+        "icons/message-circle-question-mark.svg",
+        include_bytes!("../../assets/icons/message-circle-question-mark.svg"),
+    ),
+    (
+        "icons/sticky-note.svg",
+        include_bytes!("../../assets/icons/sticky-note.svg"),
+    ),
+    (
+        "icons/keyboard.svg",
+        include_bytes!("../../assets/icons/keyboard.svg"),
     ),
 ];
 

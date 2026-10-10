@@ -15,6 +15,7 @@ pub(crate) mod overlay;
 mod parts;
 mod paste;
 mod previews;
+mod question;
 pub(crate) mod quick_panel;
 #[cfg_attr(
     not(test),

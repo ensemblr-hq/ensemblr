@@ -62,6 +62,10 @@ _Avoid_: Name, Subject, Label
 A Task the user keeps above the others, in an order they choose, wherever it belongs.
 _Avoid_: Favorite, Starred Task, Bookmark
 
+**Question**:
+Something Claude asks the user partway through a Task, with options to pick from and room for an answer of the user's own. The Task waits until the user answers or declines, whatever its Approval mode.
+_Avoid_: Clarification, Elicitation, Poll, Survey
+
 ### Access
 
 **Access level**:

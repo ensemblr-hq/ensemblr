@@ -4,6 +4,7 @@ description = "UniFFI bindings over concierge-client for the SwiftUI app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 publish.workspace = true
 
 [lints]

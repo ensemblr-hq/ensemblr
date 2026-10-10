@@ -15,6 +15,7 @@ mod defaults;
 mod diagnostics;
 mod follow;
 mod project;
+mod questions;
 mod render;
 mod task_ref;
 
@@ -524,7 +525,7 @@ pub(crate) async fn attach_task(
 }
 
 /// What a new Task from `concierge chat` starts with. Anything left `None`
-/// is the default for new Tasks (ADR 0032, ADR 0036).
+/// is the default for new Tasks (ADR 0032, ADR 0039).
 struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
@@ -566,17 +567,15 @@ async fn chat(
 }
 
 /// Refuses to send to a Task that's still busy with a turn: the new
-/// message would interrupt it, or wait unseen behind a permission request.
+/// message would interrupt it, or wait unseen behind a permission request or a Question.
 fn refuse_busy(state: &TaskState) -> Result<(), CliError> {
-    match state.task.status {
-        TaskStatus::Idle | TaskStatus::Failed { .. } => Ok(()),
-        TaskStatus::Working | TaskStatus::AwaitingApproval => {
-            let task = state.task.id;
-            Err(CliError::Usage(format!(
-                "Task {task} is still working; `concierge attach {task}` follows it until it's done"
-            )))
-        }
+    if state.task.status.is_busy() {
+        let task = state.task.id;
+        return Err(CliError::Usage(format!(
+            "Task {task} is still working; `concierge attach {task}` follows it until it's done"
+        )));
     }
+    Ok(())
 }
 
 /// Writes to stdout at once. A closed stdout, as when piped into `head`,

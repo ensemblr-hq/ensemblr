@@ -17,6 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::latency;
 use crate::model::composer::can_send;
 use crate::model::grants::{HELD_BACK, widens_approval};
+use crate::model::question::QuestionForm;
 use crate::model::timeline::{Timeline, is_on_a_turn};
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::folder_chooser::choose_folder;
@@ -72,8 +73,15 @@ pub(crate) struct TaskModel {
     /// When the user's last message went out, until Claude's first token of
     /// the turn arrives. For the latency log.
     turn_started: Option<Instant>,
-    /// Permission requests answered and not yet resolved by the daemon.
+    /// Permission requests and Questions answered and not yet resolved by
+    /// the daemon.
     answering: HashSet<String>,
+    /// The user's answers to the oldest Questions waiting, as far as they
+    /// got.
+    form: Option<QuestionForm>,
+    /// The last answer to the prompt didn't reach Claude; the prompt says
+    /// so until the next one goes out.
+    answer_failed: bool,
     /// Folders asked to be detached and not yet answered by the daemon.
     detaching: HashSet<PathBuf>,
     /// The Access level asked for and not yet answered by the daemon.
@@ -113,6 +121,8 @@ impl TaskModel {
             sending: false,
             turn_started: None,
             answering: HashSet::new(),
+            form: None,
+            answer_failed: false,
             detaching: HashSet::new(),
             changing_access: None,
             changing_model: false,
@@ -168,7 +178,8 @@ impl TaskModel {
                             info.status = status.clone();
                         }
                     }
-                    Update::PermissionResolved { request, .. } => {
+                    Update::PermissionResolved { request, .. }
+                    | Update::QuestionResolved { request, .. } => {
                         self.answering.remove(request);
                     }
                     Update::Text { .. } => {
@@ -189,6 +200,7 @@ impl TaskModel {
                 self.stopped = true;
             }
         }
+        self.follow_questions();
         cx.notify();
     }
 
@@ -553,7 +565,7 @@ impl TaskModel {
     }
 
     /// Whether Claude is on a turn: working on it, or waiting for the user
-    /// to answer a permission request in it.
+    /// to answer a permission request or Questions in it.
     pub(crate) fn is_on_a_turn(&self) -> bool {
         self.info
             .as_ref()
@@ -651,5 +663,6 @@ where
     }
 }
 
+mod question;
 #[cfg(test)]
 mod tests;

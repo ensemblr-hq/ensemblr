@@ -2,13 +2,14 @@
 
 use concierge_claude::{
     AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, McpServer, PartialMessage,
-    PermissionDecision, PermissionRequest, Session, StreamEvent, TurnResult, UserMessage,
+    PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent, TurnResult,
+    UserMessage,
 };
 use concierge_core::AccessLevel;
-use concierge_protocol::{Resolution, TaskStatus, TurnOutcome, Update};
+use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 use concierge_store::TaskActivity;
 
-use super::{Actor, Slot, Waiting, describe};
+use super::{Actor, Asking, Slot, Waiting, describe};
 use crate::task::{approval, record, sandbox};
 
 impl Actor {
@@ -78,10 +79,18 @@ impl Actor {
             }
             ClaudeEvent::Result(result) => self.on_result(&result).await,
             ClaudeEvent::PermissionRequest(request) => self.on_permission(request).await,
+            ClaudeEvent::Question(request) => self.on_question(request),
             ClaudeEvent::PermissionCancelled(id) => {
                 if let Some(index) = self.prompts.iter().position(|waiting| waiting.id == id) {
                     let waiting = self.prompts.remove(index);
                     self.resolved(waiting.prompt.request, Resolution::Withdrawn);
+                } else if let Some(index) = self
+                    .questions
+                    .iter()
+                    .position(|asking| asking.request.id == id)
+                {
+                    let asking = self.questions.remove(index);
+                    self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
                 }
             }
             // A subagent's messages, status changes and the rest stay out
@@ -208,9 +217,28 @@ impl Actor {
         self.broadcast(&Update::PermissionRequested {
             prompt: prompt.clone(),
         });
-        self.set_status(TaskStatus::AwaitingApproval);
+        self.settle_status();
         if !watched {
             self.notify(&prompt);
+        }
+    }
+
+    /// Claude asks the user Questions. Unlike a tool call they wait for the
+    /// user whatever the Approval mode: only the user can answer them
+    /// (ADR 0038).
+    pub(super) fn on_question(&mut self, request: QuestionRequest) {
+        let watched = self.has_subscribers();
+        let prompt = record::questions::prompt(&request);
+        self.questions.push(Asking {
+            request,
+            prompt: prompt.clone(),
+        });
+        self.broadcast(&Update::QuestionAsked {
+            prompt: prompt.clone(),
+        });
+        self.settle_status();
+        if !watched {
+            self.notify_question(&prompt);
         }
     }
 }

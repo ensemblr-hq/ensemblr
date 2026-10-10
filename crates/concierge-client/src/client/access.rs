@@ -41,7 +41,7 @@ impl Client {
     /// one is given, with `folders` attached: the Access level, Approval
     /// mode and Grants set in Settings, or the level and mode the user last
     /// switched a Task to while the defaults follow that (ADR 0032,
-    /// ADR 0036). With nothing set, the Task starts at Full access and Ask
+    /// ADR 0039). With nothing set, the Task starts at Full access and Ask
     /// with no Grants.
     ///
     /// # Errors
@@ -138,7 +138,7 @@ impl Client {
     }
 
     /// Sets what a new Task starts with when its request leaves it out, and
-    /// returns what the daemon stored (ADR 0036).
+    /// returns what the daemon stored (ADR 0039).
     ///
     /// # Errors
     ///

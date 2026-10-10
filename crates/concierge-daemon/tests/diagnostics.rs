@@ -1,4 +1,4 @@
-//! What the daemon reports about itself and this machine (ADR 0036),
+//! What the daemon reports about itself and this machine (ADR 0039),
 //! driven through `concierge-client` with the fake `claude` from phase 2.
 #![expect(
     clippy::unwrap_used,

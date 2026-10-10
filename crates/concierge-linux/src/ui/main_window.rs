@@ -646,7 +646,7 @@ fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     match status {
         TaskStatus::Idle => None,
         TaskStatus::Working => Some(Spinner::new().xsmall().into_any_element()),
-        TaskStatus::AwaitingApproval => Some(dot(brand())),
+        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => Some(dot(brand())),
         TaskStatus::Failed { .. } => Some(dot(cx.theme().danger)),
     }
 }

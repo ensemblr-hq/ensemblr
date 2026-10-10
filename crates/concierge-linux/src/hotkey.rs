@@ -7,7 +7,7 @@
 //! `concierge-linux --quick-panel` in the compositor instead. It reports the
 //! keys the desktop put each shortcut on, and again whenever they change,
 //! and opens the desktop's own settings for them when Settings asks
-//! (ADR 0036). Run it on the tokio runtime.
+//! (ADR 0039). Run it on the tokio runtime.
 
 use std::env;
 

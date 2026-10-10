@@ -21,6 +21,9 @@ macOS 26 and later.
   [phase 9](phase-09-automations.md) and the Outputs list.
 - The Quick panel as a non-activating panel near the top of the screen,
   opened from the menu-bar icon or a global hotkey.
+- Claude's Questions in the Main window and the Quick panel, with the same
+  keyboard, "Other", notes, previews and review step as the Linux prompt
+  (ADR 0038, THE-257).
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.

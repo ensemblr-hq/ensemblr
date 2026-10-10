@@ -464,7 +464,7 @@ impl ComposerState {
         self.found(self.generation, Ok(files), cx);
     }
 
-    #[cfg(test)]
+    /// What is typed in the message box.
     pub(crate) fn text(&self) -> &str {
         &self.text
     }

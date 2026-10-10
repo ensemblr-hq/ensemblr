@@ -56,6 +56,11 @@ pub struct Config {
     /// Where the daemon's log goes, which its diagnostics report. The
     /// library doesn't set logging up; the binary does and says where.
     pub log: LogSink,
+    /// The command that runs the terminal client, `concierge`, which a
+    /// Task at Full access is told to drive Concierge with: `concierge`
+    /// when the login shell's `PATH` finds this daemon's own, its full
+    /// path otherwise. `None` tells no Task about it (ADR 0036).
+    pub terminal_client: Option<PathBuf>,
 }
 
 /// How long a warm spare lives before it is replaced, so an idle `claude`
@@ -237,6 +242,17 @@ impl Config {
             computer_use: ComputerUseSetup::default(),
             warm_spare: WarmSpareSetup::default(),
             log: LogSink::Stderr,
+            terminal_client: None,
+        }
+    }
+
+    /// This configuration telling Tasks at Full access to drive Concierge
+    /// with `command`, the terminal client.
+    #[must_use]
+    pub fn with_terminal_client(self, command: impl Into<PathBuf>) -> Self {
+        Self {
+            terminal_client: Some(command.into()),
+            ..self
         }
     }
 

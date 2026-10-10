@@ -34,6 +34,7 @@ mod grant;
 pub mod handshake;
 mod message;
 mod project;
+mod question;
 mod request;
 mod response;
 mod search;
@@ -54,6 +55,10 @@ pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 pub use project::{OutputInfo, ProjectInfo};
+pub use question::{
+    AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
+    QuestionResolution, RECOMMENDED, plain_label,
+};
 pub use request::Request;
 pub use response::Response;
 pub use search::{SearchHit, SnippetPart};

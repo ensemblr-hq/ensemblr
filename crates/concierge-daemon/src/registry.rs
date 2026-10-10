@@ -54,6 +54,9 @@ pub(crate) struct Shared {
     pub(crate) computer_use: Arc<Broker>,
     /// When the daemon started, the socket it bound and where it logs.
     pub(crate) process: Process,
+    /// The command that runs the terminal client, which a Task at Full
+    /// access is told about, or `None` to tell no Task (ADR 0036).
+    pub(crate) terminal_client: Option<PathBuf>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -92,6 +95,7 @@ impl Shared {
             triggers: TriggerBoard::default(),
             computer_use: Arc::new(Broker::unavailable()),
             process: Process::default(),
+            terminal_client: None,
             list: Mutex::default(),
             statuses: Mutex::default(),
             admissions: Admissions::default(),
@@ -115,6 +119,16 @@ impl Shared {
     #[must_use]
     pub(crate) fn with_process(self, process: Process) -> Self {
         Self { process, ..self }
+    }
+
+    /// This with Tasks at Full access told to run the terminal client as
+    /// `command`.
+    #[must_use]
+    pub(crate) fn with_terminal_client(self, command: Option<PathBuf>) -> Self {
+        Self {
+            terminal_client: command,
+            ..self
+        }
     }
 
     /// Whether the daemon is stopping, so what waits is about to be
@@ -164,7 +178,7 @@ impl Shared {
     pub(crate) fn busy_tasks(&self) -> usize {
         lock(&self.statuses)
             .values()
-            .filter(|status| matches!(status, TaskStatus::Working | TaskStatus::AwaitingApproval))
+            .filter(|status| status.is_busy())
             .count()
     }
 
@@ -262,7 +276,7 @@ impl Registry {
     /// Starts a new Task at `access`, in `project` if it's given and with
     /// `folders` attached. An Access level or Approval mode left `None` is
     /// the default for new Tasks: what the user set in Settings, or last
-    /// chose (ADR 0032, ADR 0036). Grants left `None` are the default Grants
+    /// chose (ADR 0032, ADR 0039). Grants left `None` are the default Grants
     /// its level permits; `Some`, even an empty list, are exactly those. A
     /// default level this machine can't sandbox fails like an explicit one:
     /// it is never widened.
@@ -469,9 +483,9 @@ impl Registry {
             .collect())
     }
 
-    /// Tells every running Task that `project`'s Folders changed. Those in
-    /// it start `claude` again before their next message, to pick the
-    /// Folders up.
+    /// Tells every running Task that `project`'s Folders or name changed.
+    /// Those in it start `claude` again before their next message, to pick
+    /// the change up.
     pub(crate) async fn project_changed(&self, project: ProjectId) {
         for handle in self.tasks.lock().await.values() {
             handle.project_changed(project);

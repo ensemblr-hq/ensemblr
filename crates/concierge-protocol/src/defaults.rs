@@ -1,5 +1,5 @@
 //! What a new Task starts with when its request leaves it out (ADR 0032,
-//! ADR 0036).
+//! ADR 0039).
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant};
 use serde::{Deserialize, Serialize};

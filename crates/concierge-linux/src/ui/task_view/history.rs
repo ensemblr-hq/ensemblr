@@ -1,6 +1,6 @@
-//! The rows of the Task's history: messages, tool calls, a finished turn's
-//! folded work, each turn's Outputs, the answer Claude is writing, and the
-//! row that says Claude is at work.
+//! The rows of the Task's history: messages, tool calls, answered
+//! Questions, a finished turn's folded work, each turn's Outputs, the
+//! answer Claude is writing, and the row that says Claude is at work.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -24,6 +24,7 @@ use crate::state::previews::Previews;
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
 use crate::ui::previews::{ToggleLines, attachment_thumbnail, outputs_block};
+use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, ROW_GAP, TaskView, readable, shortened};
 
 /// The height of a tool call's row, and of a finished turn's work row.
@@ -116,6 +117,7 @@ fn item_row(view: &Entity<TaskView>, item: usize, cx: &mut App) -> AnyElement {
             attachments,
         }) => message(item, author, &text, &attachments, &previews, cx),
         Some(Item::Notice(text)) => notice_row(&text, cx),
+        Some(Item::Questions(asked)) => answered_questions(&asked, cx),
         Some(Item::Tool(_) | Item::Output { .. }) | None => div().into_any_element(),
     }
 }

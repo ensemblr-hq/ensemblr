@@ -1,5 +1,5 @@
 //! `concierge diagnostics`: the daemon's report, as text for a bug report
-//! (ADR 0036).
+//! (ADR 0039).
 
 use concierge_client::Client;
 use concierge_client::report::{Report, Section, daemon_sections};

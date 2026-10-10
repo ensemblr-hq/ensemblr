@@ -1,0 +1,226 @@
+//! What a Task's `claude` is told about Concierge and about the Task, after
+//! Claude Code's own system prompt (ADR 0014, ADR 0036).
+//!
+//! The text every Task at one Access level shares comes first and the
+//! Task's own values come last, so the prompt cache stays valid from one
+//! Task to the next. It points at `concierge --help` rather than copying
+//! it, so it can't drift from the terminal client.
+
+use std::path::Path;
+
+use concierge_core::{
+    AccessLevel, ApprovalMode, Automation, Grant, Project, Run, RunCause, Task, Trigger,
+    TriggerKind,
+};
+
+/// What a Task's `claude` is told beyond the Task itself.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Surroundings<'a> {
+    /// The command that runs Concierge's terminal client: `concierge`, or
+    /// its full path when the login shell's `PATH` doesn't find it. `None`
+    /// when the daemon has none next to it.
+    pub(crate) terminal_client: Option<&'a Path>,
+    /// The Run the Task is, when an Automation started it.
+    pub(crate) run: Option<&'a RunOrigin>,
+}
+
+/// The Run a Task is and the Automation that started it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RunOrigin {
+    pub(crate) run: Run,
+    /// The Automation as it is now, or `None` once it's deleted.
+    pub(crate) automation: Option<Automation>,
+}
+
+/// The text appended to the system prompt of `task`'s `claude`. `project`
+/// is the Task's Project and `scratch` its Scratch.
+pub(crate) fn system_prompt(
+    task: &Task,
+    project: Option<&Project>,
+    scratch: &Path,
+    surroundings: Surroundings<'_>,
+) -> String {
+    let level = task.access().level();
+    let mut paragraphs = vec![CONCIERGE.to_owned()];
+    paragraphs.push(match usable_client(level, surroundings.terminal_client) {
+        Some(client) => terminal_client(&shell_word(client)),
+        None => UNREACHABLE.to_owned(),
+    });
+    paragraphs.push(SCRATCH.to_owned());
+    paragraphs.push(values(task, project, scratch, surroundings.run));
+    paragraphs.join("\n\n")
+}
+
+/// What Concierge is, in the terms the user sees.
+const CONCIERGE: &str = "You are working in a Task in Concierge, a desktop app that gives Claude \
+     work outside code repositories. A Project groups Tasks that share Folders, Instructions and \
+     Memory. An Automation is a saved Task that its Trigger (a schedule, a change in a watched \
+     Folder, a local webhook, the user logging in or the machine waking, or a terminal command) \
+     starts as a Run.";
+
+/// What a Task is told instead of the terminal client when it can't use
+/// one: below Full access, or with no client to offer.
+const UNREACHABLE: &str = "This Task can't drive Concierge itself. When the user wants an \
+     Automation made, or a Task or Project changed, tell them to do it in the Concierge app.";
+
+/// Where Claude saves its files, so they land where the daemon looks for
+/// Outputs (ADR 0014).
+const SCRATCH: &str = "Save the files you make in the Task's Scratch, a private directory, \
+     unless the user asks for another place, and tell the user where they are.";
+
+/// The paragraph that offers the terminal client, run as `client`.
+fn terminal_client(client: &str) -> String {
+    format!(
+        "`{client}`, Concierge's terminal client, drives the app: Tasks, Projects, Automations \
+         and their Runs. `{client} --help`, and `--help` after any command, say how. Make an \
+         Automation with `{client} automation create`, not with cron or a systemd timer."
+    )
+}
+
+/// The terminal client a Task at `level` can use. Below Full access the
+/// sandbox hides the daemon's socket and refuses Unix sockets (ADR 0017),
+/// so the client couldn't reach the daemon and isn't offered.
+fn usable_client(level: AccessLevel, client: Option<&Path>) -> Option<&Path> {
+    client.filter(|_| level == AccessLevel::FullAccess)
+}
+
+/// The Task's own values, one per line.
+fn values(
+    task: &Task,
+    project: Option<&Project>,
+    scratch: &Path,
+    run: Option<&RunOrigin>,
+) -> String {
+    let level = task.access().level();
+    let mode = task.approval_mode();
+    let project = project.map_or_else(
+        || "none".to_owned(),
+        |project| format!("{} (id {})", quoted(project.name().as_str()), project.id()),
+    );
+    let grants: Vec<&str> = task.access().grants().iter().map(grant).collect();
+    let grants = if grants.is_empty() {
+        "none".to_owned()
+    } else {
+        grants.join(", ")
+    };
+    let mut lines = vec![
+        "This Task:".to_owned(),
+        format!("- Task id: {}", task.id()),
+        format!("- Project: {project}"),
+        format!("- Access level: {level}. {}", reach(level)),
+        format!("- Approval mode: {mode}. {}", approval(mode)),
+        format!("- Grants: {grants}"),
+        format!("- Scratch: {}", scratch.display()),
+    ];
+    if let Some(run) = run {
+        lines.push(format!("- Run: {}", describe_run(run)));
+    }
+    lines.join("\n")
+}
+
+/// What `level` lets the Task reach.
+const fn reach(level: AccessLevel) -> &'static str {
+    match level {
+        AccessLevel::Sandboxed => {
+            "No shell, files only in the Scratch, and the web only through search and fetch."
+        }
+        AccessLevel::FolderAccess => {
+            "A contained shell, the Task's Folders, and the network through an allowlist."
+        }
+        AccessLevel::HomeAccess => {
+            "The home directory except secrets, a contained shell, and open network."
+        }
+        AccessLevel::FullAccess => "It acts as the user, with no containment.",
+    }
+}
+
+/// What `mode` asks the user about.
+const fn approval(mode: ApprovalMode) -> &'static str {
+    match mode {
+        ApprovalMode::Ask => "The user approves each write, shell command and outbound action.",
+        ApprovalMode::Auto => {
+            "Anything inside the Access level goes ahead without asking, except permanent \
+             deletes."
+        }
+    }
+}
+
+/// `grant` and what it lets Claude use.
+const fn grant(grant: Grant) -> &'static str {
+    match grant {
+        Grant::BrowserControl => "Browser control (the user's real, logged-in browser)",
+        Grant::ComputerUse => {
+            "Computer use (the screen, mouse and keyboard, with the user's consent each time)"
+        }
+    }
+}
+
+/// Which Automation started the Run, and why.
+fn describe_run(origin: &RunOrigin) -> String {
+    let automation = origin.automation.as_ref().map_or_else(
+        || {
+            format!(
+                "an Automation deleted since (id {})",
+                origin.run.automation()
+            )
+        },
+        |automation| {
+            format!(
+                "the Automation {} (id {})",
+                quoted(automation.name().as_str()),
+                automation.id()
+            )
+        },
+    );
+    let trigger = origin.automation.as_ref().map(Automation::trigger);
+    format!(
+        "of {automation}, {}.",
+        started_by(origin.run.cause(), trigger)
+    )
+}
+
+/// Why a Run started: `cause`, with the details of `trigger`, the
+/// Automation's Trigger now, when it is still of that kind. A webhook's
+/// secret stays out.
+fn started_by(cause: RunCause, trigger: Option<&Trigger>) -> String {
+    let RunCause::Trigger(kind) = cause else {
+        return "started by hand (\"Run now\")".to_owned();
+    };
+    match (kind, trigger) {
+        (TriggerKind::Schedule, Some(Trigger::Schedule(schedule))) => {
+            format!("started by its schedule, `{}`", schedule.cron())
+        }
+        (TriggerKind::Schedule, _) => "started by its schedule".to_owned(),
+        (TriggerKind::WatchedFolder, Some(Trigger::WatchedFolder(folder))) => format!(
+            "started by a change in its watched Folder, {}",
+            quoted(&folder.path().display().to_string())
+        ),
+        (TriggerKind::WatchedFolder, _) => "started by a change in its watched Folder".to_owned(),
+        (TriggerKind::LocalWebhook, _) => "started by a call to its local webhook".to_owned(),
+        (TriggerKind::LoginOrWake, _) => {
+            "started when the user logged in or the machine woke".to_owned()
+        }
+        (TriggerKind::TerminalCommand, _) => "started by a command from the terminal".to_owned(),
+    }
+}
+
+/// `text`, which the user wrote, in double quotes with its line breaks and
+/// other control characters escaped, so it can't pass for a line of the
+/// prompt.
+fn quoted(text: &str) -> String {
+    format!("{text:?}")
+}
+
+/// `path` as one word for a POSIX shell: as it is when every character is
+/// safe there, in single quotes otherwise.
+fn shell_word(path: &Path) -> String {
+    let text = path.display().to_string();
+    let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+:@%,=".contains(c);
+    if !text.is_empty() && text.chars().all(safe) {
+        return text;
+    }
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod tests;

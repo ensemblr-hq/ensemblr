@@ -16,8 +16,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod automation;
+mod question;
 
 pub(crate) use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
+pub(crate) use question::StoredAnsweredQuestion;
 
 use crate::event::{Author, Event, ProjectEvent, TaskActivity, TaskEvent};
 
@@ -174,6 +176,13 @@ pub(crate) enum StoredActivity {
     Notice {
         task: Uuid,
         text: String,
+    },
+    QuestionsAnswered {
+        task: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<String>,
+        questions: Vec<StoredAnsweredQuestion>,
+        declined: bool,
     },
     #[serde(other)]
     Unknown,
@@ -488,6 +497,20 @@ impl StoredActivity {
                 task,
                 text: text.clone(),
             },
+            TaskActivity::QuestionsAnswered {
+                call,
+                questions,
+                declined,
+                ..
+            } => Self::QuestionsAnswered {
+                task,
+                call: call.clone(),
+                questions: questions
+                    .iter()
+                    .map(StoredAnsweredQuestion::from_question)
+                    .collect(),
+                declined: *declined,
+            },
         }
     }
 
@@ -538,6 +561,20 @@ impl StoredActivity {
             Self::Notice { task: id, text } => TaskActivity::Notice {
                 task: task(id),
                 text: text.clone(),
+            },
+            Self::QuestionsAnswered {
+                task: id,
+                call,
+                questions,
+                declined,
+            } => TaskActivity::QuestionsAnswered {
+                task: task(id),
+                call: call.clone(),
+                questions: questions
+                    .iter()
+                    .map(StoredAnsweredQuestion::to_question)
+                    .collect(),
+                declined: *declined,
             },
             Self::Unknown => return Ok(None),
         }))

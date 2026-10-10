@@ -1,5 +1,5 @@
 //! The defaults a new Task starts with, set in Settings or with
-//! `concierge defaults` (ADR 0036), driven through `concierge-client` with
+//! `concierge defaults` (ADR 0039), driven through `concierge-client` with
 //! the fake `claude` from phase 2. Nothing here starts a `claude` below
 //! Full access, so the sandbox is a stand-in that never runs.
 

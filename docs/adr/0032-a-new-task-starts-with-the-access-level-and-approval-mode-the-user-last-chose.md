@@ -14,6 +14,8 @@ Every new Task started at Full access and Ask. The Linux UI hardcoded Ask, `conc
 
 **The warm spare still serves only Full access.** ADR 0023's spare is a `claude` started for a plain Chat at Full access. A Chat that starts at a remembered lower level isn't plain, so it starts its own `claude`, as a Cowork task does. The Approval mode doesn't matter to the spare: every `claude` starts with Claude Code's default permission mode and the daemon decides each request by the Task's mode, so a Chat in Auto takes a spare started for Ask.
 
+Update (ADR 0036): the Approval mode matters to the spare now. Every `claude`'s system prompt names the Task's mode, so the spare is started for the remembered mode and replaced when that changes.
+
 ## Considered options
 
 - **Remembering in the UI, in `main-window.json`.** That file keeps the Main window's layout. The Approval mode and Access level change what a Task may do, and the CLI and the Mac app would each need their own copy of the same rule. Behaviour both UIs need belongs in the daemon (ADR 0002, 0003).

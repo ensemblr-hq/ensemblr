@@ -1,6 +1,6 @@
 //! The Hotkeys pane of Settings: the global shortcuts the desktop owns, the
 //! key that sends from a composer, and the in-app shortcuts with a recorder
-//! to rebind each (ADR 0036).
+//! to rebind each (ADR 0039).
 //!
 //! The recorder takes the next keystroke before GPUI matches it to a
 //! binding (`App::intercept_keystrokes`), so recording a key that is

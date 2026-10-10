@@ -20,8 +20,8 @@ use concierge_core::{
     OutputChange, Project, Run, RunCause, RunId, TaskDefinition, Trigger, TriggerKind,
 };
 use concierge_store::{
-    Author, AutomationEvent, Event, Hlc, ProjectEvent, SnippetPart, Store, StoreError,
-    TaskActivity, TaskEvent,
+    AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, SnippetPart, Store,
+    StoreError, TaskActivity, TaskEvent,
 };
 use uuid::Uuid;
 
@@ -500,6 +500,44 @@ fn a_notice_shows_in_the_tasks_history_but_not_in_search() {
 
     assert_eq!(page.entries[0].event, notice);
     assert_eq!(reader.search("ledger", 10).unwrap(), Vec::new());
+}
+
+#[test]
+fn answered_questions_show_in_the_tasks_history_and_in_search() {
+    let (_directory, mut store, _) = store();
+    let answered = Event::Activity(TaskActivity::QuestionsAnswered {
+        task: task_id(1),
+        call: Some("toolu_1".to_owned()),
+        questions: vec![
+            AnsweredQuestion {
+                header: "Format".to_owned(),
+                question: "Which format should the report use?".to_owned(),
+                answer: Some("Spreadsheet".to_owned()),
+                notes: Some("Totals per quarter".to_owned()),
+            },
+            AnsweredQuestion {
+                header: "Audience".to_owned(),
+                question: "Who reads it?".to_owned(),
+                answer: None,
+                notes: None,
+            },
+        ],
+        declined: false,
+    });
+    store
+        .append_all([Event::Task(TaskEvent::Created(task(1))), answered.clone()])
+        .unwrap();
+
+    let reader = store.reader().unwrap();
+    let page = reader.history(task_id(1), None, 10).unwrap();
+
+    assert_eq!(page.entries[0].event, answered);
+    for words in ["spreadsheet", "quarter", "audience reads"] {
+        let hits = reader.search(words, 10).unwrap();
+        let expected = usize::from(words != "audience reads");
+        assert_eq!(hits.len(), expected, "{words}");
+    }
+    assert_eq!(reader.search("who reads", 10).unwrap().len(), 1);
 }
 
 #[test]

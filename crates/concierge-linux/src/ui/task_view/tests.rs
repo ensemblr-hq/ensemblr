@@ -172,6 +172,7 @@ fn attach(
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
+                    questions: Vec::new(),
                     options: ClaudeOptions::default(),
                 }),
             },

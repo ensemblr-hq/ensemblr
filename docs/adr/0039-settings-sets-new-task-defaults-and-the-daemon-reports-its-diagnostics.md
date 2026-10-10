@@ -31,7 +31,7 @@ The Main window gets a Settings screen (THE-261) with four sections: hotkeys, th
 
 ## Consequences
 
-- `PROTOCOL_VERSION` is 11.
+- `PROTOCOL_VERSION` is 12.
 - `Client::create_task_holding` takes `Option<Vec<Grant>>`. `create_task_at` sends no Grants, and `create_task_with_defaults` sends nothing, so it gets the default Grants.
 - `concierge chat` without `--grant` starts with the default Grants. `concierge defaults` shows and sets the defaults, and `concierge diagnostics` prints the daemon's part of the report.
 - A Task at Full access can change the defaults with `concierge defaults`, as the user could. A Task below it can't.

@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use concierge_claude::{PermissionDecision, Session, SessionError};
+use concierge_claude::{PermissionDecision, Reply, Session, SessionError};
 use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, Grant, Grants, Task};
 use concierge_protocol::{
-    Failure, FailureKind, PermissionAnswer, Resolution, TaskStatus, TurnOutcome, Update,
+    Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
+    TaskStatus, TurnOutcome, Update,
 };
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
 use tokio::time::timeout;
@@ -86,9 +87,9 @@ impl Actor {
         {
             self.drain_exited().await;
         }
-        // Folders changed since this `claude` started, or it may be on
-        // another model than the Task's; the next one starts right. For
-        // Folders, a turn still running keeps the one it has.
+        // What this `claude` starts with changed since it started, or it
+        // may be on another model than the Task's; the next one starts
+        // right. For the former, a turn still running keeps the one it has.
         if self.stale.any() && !self.is_working() {
             self.stop_session().await;
         }
@@ -220,6 +221,77 @@ impl Actor {
         Ok(())
     }
 
+    /// Answers, or declines, Claude's Questions. History keeps what the
+    /// user answered once Claude has it.
+    pub(super) async fn answer_question(
+        &mut self,
+        request: &str,
+        answer: QuestionAnswer,
+    ) -> Result<(), Failure> {
+        self.shared
+            .computer_use
+            .refuse_permission_answer(self.task.id())?;
+        let unknown = || {
+            Failure::new(
+                FailureKind::UnknownQuestion,
+                format!("No questions {request} are waiting; they were answered or withdrawn."),
+            )
+        };
+        let asking = self
+            .questions
+            .iter()
+            .find(|asking| asking.prompt.request == request)
+            .ok_or_else(unknown)?;
+        let (decision, activity, resolution) = match answer {
+            QuestionAnswer::Answered { replies } => {
+                let replies: Vec<Reply> =
+                    replies.into_iter().map(record::questions::reply).collect();
+                let answers = asking.request.answer(&replies).map_err(|error| {
+                    Failure::new(FailureKind::InvalidRequest, error.to_string())
+                })?;
+                let activity = record::questions::answered(
+                    self.task.id(),
+                    &asking.request,
+                    answers.answers,
+                    &replies,
+                );
+                (answers.decision, activity, QuestionResolution::Answered)
+            }
+            QuestionAnswer::Declined => (
+                asking.request.decline(),
+                record::questions::declined(self.task.id(), &asking.request),
+                QuestionResolution::Declined,
+            ),
+        };
+        let Slot::Running(session) = &mut self.session else {
+            return Err(unknown());
+        };
+        let Some(index) = self
+            .questions
+            .iter()
+            .position(|asking| asking.prompt.request == request)
+        else {
+            return Err(unknown());
+        };
+        let asking = self.questions.remove(index);
+        if let Err(error) = session
+            .answer_permission(&asking.request.id, decision)
+            .await
+        {
+            self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
+            return Err(match error {
+                SessionError::UnknownPermissionRequest(_) => unknown(),
+                other => Failure::new(
+                    FailureKind::Internal,
+                    format!("Couldn't pass the answer to Claude: {}", describe(&other)),
+                ),
+            });
+        }
+        self.question_resolved(asking.prompt.request, resolution);
+        self.record_activities(vec![activity]).await;
+        Ok(())
+    }
+
     /// The kill switch stopped the Task's Computer use: the history says
     /// so, and the turn stops.
     pub(super) async fn computer_use_stopped(&mut self, notice: String) -> Result<(), Failure> {
@@ -307,6 +379,8 @@ impl Actor {
         ])
         .await?;
         self.task = self.task.clone().with_approval_mode(mode);
+        // Its system prompt names the mode (ADR 0036).
+        self.mark_stale();
         self.changed();
         // What the new mode doesn't ask about goes ahead now.
         let level = self.task.access().level();

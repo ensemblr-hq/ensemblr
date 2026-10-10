@@ -1,5 +1,5 @@
 //! `concierge defaults`: what a new Task starts with when it names nothing
-//! (ADR 0032, ADR 0036).
+//! (ADR 0032, ADR 0039).
 
 use std::fmt::Write as _;
 

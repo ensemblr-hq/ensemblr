@@ -17,6 +17,8 @@ use concierge_store::{
 };
 use serde_json::Value;
 
+pub(crate) mod questions;
+
 /// The most characters of a title made from a first message, or taken
 /// from Claude Code.
 const TITLE_LENGTH: usize = 60;
@@ -313,6 +315,12 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             change: output.change(),
         },
         TaskActivity::Notice { text, .. } => EntryKind::Notice { text: text.clone() },
+        TaskActivity::QuestionsAnswered {
+            call,
+            questions,
+            declined,
+            ..
+        } => questions::entry_kind(call.as_ref(), questions, *declined),
         _ => return None,
     })
 }

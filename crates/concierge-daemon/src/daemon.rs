@@ -133,6 +133,7 @@ impl Daemon {
             Arc::clone(&config.triggers.clock),
         )
         .with_computer_use(broker)
+        .with_terminal_client(config.terminal_client)
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         let (shutdown, stopping) = watch::channel(false);

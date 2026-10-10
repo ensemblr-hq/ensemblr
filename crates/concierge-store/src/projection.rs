@@ -4,6 +4,7 @@
 //! to empty tables gives the same tables as applying each event as it was
 //! appended, which is what lets [`rebuild`] start from nothing.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -12,9 +13,9 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::codec::{
-    StoredActivity, StoredAuthor, StoredAutomation, StoredAutomationEvent, StoredEvent,
-    StoredOutputChange, StoredProject, StoredProjectEvent, StoredRun, StoredRunOutcome, StoredTask,
-    StoredTaskEvent, attach, detach, from_json, to_json,
+    StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
+    StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent, StoredRun,
+    StoredRunOutcome, StoredTask, StoredTaskEvent, attach, detach, from_json, to_json,
 };
 use crate::error::StoreError;
 use crate::hlc::Hlc;
@@ -24,7 +25,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 7;
+const FOLD_VERSION: i64 = 8;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -211,9 +212,17 @@ fn apply_activity(
             if *author == StoredAuthor::User {
                 set_place(transaction, *task, at.to_sql())?;
             }
-            (task, Some(text))
+            (task, Some(Cow::Borrowed(text.as_str())))
         }
-        StoredActivity::ToolFinished { task, output, .. } => (task, Some(output)),
+        StoredActivity::ToolFinished { task, output, .. } => {
+            (task, Some(Cow::Borrowed(output.as_str())))
+        }
+        StoredActivity::QuestionsAnswered {
+            task, questions, ..
+        } => (
+            task,
+            Some(Cow::Owned(StoredAnsweredQuestion::searchable(questions))),
+        ),
         StoredActivity::ToolCalled { task, .. } | StoredActivity::Notice { task, .. } => {
             (task, None)
         }
@@ -224,7 +233,7 @@ fn apply_activity(
         StoredActivity::Unknown => return Ok(()),
     };
     if let Some(text) = searchable {
-        index(transaction, position, text)?;
+        index(transaction, position, &text)?;
     }
     touch(transaction, *task, at)
 }
@@ -348,14 +357,15 @@ fn start_run(
     machine: Uuid,
 ) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT OR REPLACE INTO runs (id, automation, started, record, machine)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT OR REPLACE INTO runs (id, automation, started, record, machine, task)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             key(run.id),
             key(run.automation),
             at.to_sql(),
             json(run)?,
-            key(machine)
+            key(machine),
+            key(run.task)
         ],
     )?;
     Ok(())
