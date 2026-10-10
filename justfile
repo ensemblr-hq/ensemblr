@@ -202,7 +202,7 @@ concierge *args:
 # Build the daemon and (re)start it as a systemd user unit.
 [linux]
 daemon-start:
-    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use --bins
+    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
     mkdir -p "{{ config_directory() }}/systemd/user"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
         -e "s|^Description=.*|& (development build)|" \

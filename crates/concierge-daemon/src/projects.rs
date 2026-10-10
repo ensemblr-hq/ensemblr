@@ -73,7 +73,8 @@ impl Registry {
         Ok(info(&project))
     }
 
-    /// Renames `project`. Its directory stays where it is.
+    /// Renames `project`. Its directory stays where it is; its Tasks'
+    /// `claude` starts again with the new name in its prompt (ADR 0036).
     pub(crate) async fn rename_project(
         &self,
         project: ProjectId,
@@ -90,6 +91,7 @@ impl Registry {
             name: name.clone(),
         })
         .await?;
+        self.project_changed(project).await;
         Ok(info(&current.renamed(name)))
     }
 

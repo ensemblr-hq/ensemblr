@@ -102,6 +102,26 @@ impl Reader {
         query::automations(&self.connection)
     }
 
+    /// The Automation `automation`, or `None` if the store doesn't know it
+    /// or it was deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn automation(&self, automation: AutomationId) -> Result<Option<Automation>, StoreError> {
+        query::automation(&self.connection, automation)
+    }
+
+    /// The Run that the Task `task` is, or `None` when no Automation
+    /// started it. It stays after its Automation is deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn run_of_task(&self, task: TaskId) -> Result<Option<Run>, StoreError> {
+        query::run_of_task(&self.connection, task)
+    }
+
     /// Each Automation of [`Reader::automations`], in the same order, with
     /// the rank the user placed it at, or `None` for one never placed.
     ///

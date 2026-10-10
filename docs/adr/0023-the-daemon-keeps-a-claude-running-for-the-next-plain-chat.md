@@ -8,6 +8,8 @@ The daemon now keeps one reservation for the next plain Chat. A plain Chat is a 
 - that Task's Scratch directory, made ahead of time;
 - a `claude` already running with exactly the `SpawnSettings` a plain Chat with that id and Scratch gets. `launch::plain_chat_settings` builds them with the same function `launch` uses for every Task, so the two can't drift apart.
 
+  Update (ADR 0036): those settings include a system prompt that names the Task's Approval mode, so the spare is started for the mode a new Chat starts in and replaced when that mode changes.
+
 Nothing is written to the event log until a Chat takes the reservation. An unused reservation never appears in the Task list or the history.
 
 `Registry::create` offers the requested Task to the reservation first. The Chat takes it when all of these hold, and otherwise starts its own `claude` as before:
