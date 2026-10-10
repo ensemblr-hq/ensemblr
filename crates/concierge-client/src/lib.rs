@@ -20,6 +20,7 @@ mod client;
 mod computer_use;
 mod connection;
 mod error;
+pub mod report;
 mod subscription;
 
 pub use client::Client;

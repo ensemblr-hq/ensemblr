@@ -74,6 +74,7 @@ mod config;
 mod connection;
 mod daemon;
 mod describe;
+mod diagnostics;
 mod files;
 mod folder;
 mod grants;

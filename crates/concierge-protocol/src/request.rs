@@ -447,10 +447,7 @@ pub enum Request {
     /// fails with [`FailureKind::GrantNeedsHigherAccess`], and a level
     /// that needs a sandbox this machine can't run fails with
     /// [`FailureKind::SandboxUnavailable`](crate::FailureKind::SandboxUnavailable).
-    /// Refused with
-    /// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
-    /// from a Task's own process: only the user sets what every new Task
-    /// may do. Answered with
+    /// Answered with
     /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults),
     /// holding what was stored.
     SetNewTaskDefaults {

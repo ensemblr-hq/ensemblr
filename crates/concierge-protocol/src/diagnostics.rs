@@ -156,7 +156,10 @@ mod tests {
         };
         let json = serde_json::to_value(&answer).unwrap();
         assert_eq!(json["type"], json!("diagnostics"));
-        assert_eq!(json["diagnostics"]["log"], json!({"to": "journal", "identifier": "concierge-daemon"}));
+        assert_eq!(
+            json["diagnostics"]["log"],
+            json!({"to": "journal", "identifier": "concierge-daemon"})
+        );
         assert_eq!(
             json["diagnostics"]["sandbox"],
             json!({"state": "unavailable", "reason": "bwrap isn't installed"})

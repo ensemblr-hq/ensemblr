@@ -10,7 +10,7 @@ The Main window gets a Settings screen (THE-261) with four sections: hotkeys, th
 
 **Setting a default is checked like starting a Task.** A Grant the level doesn't permit fails with `GrantNeedsHigherAccess`. A level that needs a sandbox this machine can't run fails with `SandboxUnavailable`, so the user finds out in Settings rather than at their next Chat.
 
-**Only the user sets the defaults.** A default that widens Access, Approval or Grants changes what every Task started after it can do without asking. The daemon refuses `SetNewTaskDefaults` from a Task's own process, using the same parent-and-session check Computer use's host requests use (ADR 0022). Below Full access the sandbox's seccomp filter already keeps a Task away from every Unix socket, so this check is what covers a Task at Full access too. The UI asks before saving a default that moves to Full access, to Auto, or switches a Grant on, and says in plain words that every new Task gets it. While a Computer use session runs, the daemon refuses the change outright, because Claude's pointer could make it in the Settings screen.
+**The user confirms a default that widens, and the sandbox keeps Tasks out.** A default that widens Access, Approval or Grants changes what every Task started after it can do without asking. The UI asks before saving a default that moves to Full access, to Auto, or switches a Grant on, and says in plain words that every new Task gets it. Below Full access no Task can reach the daemon's socket (ADR 0017, ADR 0036), so none can change the defaults through `concierge defaults`. At Full access a Task acts as the user, as ADR 0036 settles for Automations, and the daemon doesn't second-guess it. While a Computer use session runs, the daemon refuses the change outright, because Claude's pointer could make it in the Settings screen.
 
 **The daemon reports its own diagnostics.** `Request::Diagnostics` answers with the daemon's version, process id, start time and socket, where its log goes, the `claude` it runs with that program's version and login state, the login shell's `PATH` it hands `claude` (ADR 0013), whether the sandbox works (bubblewrap and user namespaces, ADR 0016), each Grant's availability, and the paths and sizes of the database, the Projects and the Scratch. The daemon measures the sizes when asked, off its async threads, and leaves a size out when it can't read the place. The answer carries no environment value other than `PATH`.
 
@@ -25,7 +25,7 @@ The Main window gets a Settings screen (THE-261) with four sections: hotkeys, th
 - **Settings replaces remembering.** Fixed defaults would undo what the user asked for in ADR 0032.
 - **Settings only edits the remembered values, with no switch.** The next Task switch would quietly overwrite a default the user had just confirmed, which makes the confirmation pointless.
 - **Remembering Grants from a Task, like the level and mode.** Turning on Computer use for one job would make every new Task start with it. The user should choose that once and on purpose.
-- **Refusing only Tasks below Full access.** Those can't reach the socket at all, so the rule would do nothing. A Task at Full access can still edit files the daemon reads, but it shouldn't be able to widen every new Task through the daemon's own request.
+- **Refusing the change from any Task's process,** with the parent-and-session check Computer use's host requests use (ADR 0022). Tasks below Full access can't reach the socket anyway, and a Task at Full access is the user, who can edit the store directly. ADR 0036 turned down the same check for Automations.
 - **Building diagnostics from what the client can see.** The UI doesn't know which `claude` the daemon found, what `PATH` it got from the login shell, or how big the Scratch is. Each UI would need its own guess.
 - **Keeping the keymap in the daemon.** The CLI has no shortcuts, and Linux and the Mac don't share key names. It's presentation, like the Main window's layout.
 
@@ -34,5 +34,5 @@ The Main window gets a Settings screen (THE-261) with four sections: hotkeys, th
 - `PROTOCOL_VERSION` is 11.
 - `Client::create_task_holding` takes `Option<Vec<Grant>>`. `create_task_at` sends no Grants, and `create_task_with_defaults` sends nothing, so it gets the default Grants.
 - `concierge chat` without `--grant` starts with the default Grants. `concierge defaults` shows and sets the defaults, and `concierge diagnostics` prints the daemon's part of the report.
-- A Task at Full access can no longer change the defaults through the CLI. The user's own terminal still can.
+- A Task at Full access can change the defaults with `concierge defaults`, as the user could. A Task below it can't.
 - The Mac app (phase 15) gets the same defaults, refusal and report through the same requests.

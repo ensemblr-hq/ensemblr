@@ -44,7 +44,7 @@ use concierge_daemon::{
     ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS, StartError,
     WarmSpareSetup,
 };
-use concierge_protocol::{SocketPathError, default_socket_path};
+use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
 use concierge_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::level_filters::LevelFilter;
@@ -52,6 +52,9 @@ use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
+
+/// The syslog identifier of the daemon's journal entries.
+const JOURNAL_IDENTIFIER: &str = "concierge-daemon";
 
 /// The program that runs first inside every sandbox.
 const SANDBOX_INIT: &str = "concierge-sandbox-init";
@@ -83,8 +86,8 @@ async fn main() -> ExitCode {
     {
         return print_version();
     }
-    init_logging();
-    match run().await {
+    let log = init_logging();
+    match run(log).await {
         Ok(status) => status,
         Err(error) => {
             tracing::error!(error = %describe(&error), "the daemon stopped");
@@ -93,7 +96,7 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run() -> Result<ExitCode, MainError> {
+async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let socket = default_socket_path()?;
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
@@ -116,6 +119,7 @@ async fn run() -> Result<ExitCode, MainError> {
         .with_notifier(Arc::new(DesktopNotifier::new()))
         .with_sandbox(sandbox)
         .with_sandbox_settings(settings)
+        .with_log(log)
         .with_computer_use(ComputerUseSetup {
             mcp: find_computer_use_mcp(),
             ..ComputerUseSetup::default()
@@ -289,7 +293,8 @@ fn data_directory(home: &Path) -> PathBuf {
         .join("concierge")
 }
 
-fn init_logging() {
+/// Sets up logging and says where it goes.
+fn init_logging() -> LogSink {
     let filter = env::var("CONCIERGE_LOG")
         .ok()
         .and_then(|targets| targets.parse::<Targets>().ok())
@@ -302,11 +307,13 @@ fn init_logging() {
                 tracing_subscriber::registry()
                     .with(
                         journald
-                            .with_syslog_identifier("concierge-daemon".to_owned())
+                            .with_syslog_identifier(JOURNAL_IDENTIFIER.to_owned())
                             .with_filter(filter),
                     )
                     .init();
-                return;
+                return LogSink::Journal {
+                    identifier: JOURNAL_IDENTIFIER.to_owned(),
+                };
             }
             Err(error) => eprintln!("couldn't reach the journal, logging to stderr: {error}"),
         }
@@ -314,6 +321,7 @@ fn init_logging() {
     tracing_subscriber::registry()
         .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
         .init();
+    LogSink::Stderr
 }
 
 fn describe(error: &dyn std::error::Error) -> String {

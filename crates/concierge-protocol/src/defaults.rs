@@ -100,6 +100,8 @@ mod tests {
         );
         let none: Request =
             serde_json::from_value(json!({"type": "create_task", "grants": []})).unwrap();
-        assert!(matches!(none, Request::CreateTask { grants: Some(ref grants), .. } if grants.is_empty()));
+        assert!(
+            matches!(none, Request::CreateTask { grants: Some(ref grants), .. } if grants.is_empty())
+        );
     }
 }

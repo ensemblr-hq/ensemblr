@@ -22,6 +22,7 @@ use crate::automation::{Clock, TriggerBoard};
 use crate::computer_use::Broker;
 use crate::config::WarmSpareSetup;
 use crate::connection::{ConnectionId, Subscriber};
+use crate::diagnostics::Process;
 use crate::folder;
 use crate::grants;
 use crate::layout::Layout;
@@ -51,6 +52,8 @@ pub(crate) struct Shared {
     pub(crate) triggers: TriggerBoard,
     /// Every Task's Computer use.
     pub(crate) computer_use: Arc<Broker>,
+    /// When the daemon started, the socket it bound and where it logs.
+    pub(crate) process: Process,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task with an actor. A Task without one is idle.
@@ -88,6 +91,7 @@ impl Shared {
             clock,
             triggers: TriggerBoard::default(),
             computer_use: Arc::new(Broker::unavailable()),
+            process: Process::default(),
             list: Mutex::default(),
             statuses: Mutex::default(),
             admissions: Admissions::default(),
@@ -104,6 +108,13 @@ impl Shared {
             computer_use: broker,
             ..self
         }
+    }
+
+    /// This with `process` telling the diagnostics about the daemon's own
+    /// process.
+    #[must_use]
+    pub(crate) fn with_process(self, process: Process) -> Self {
+        Self { process, ..self }
     }
 
     /// Whether the daemon is stopping, so what waits is about to be
@@ -250,19 +261,22 @@ impl Registry {
 
     /// Starts a new Task at `access`, in `project` if it's given and with
     /// `folders` attached. An Access level or Approval mode left `None` is
-    /// the one the user last chose (ADR 0032). A remembered level this
-    /// machine can't sandbox fails like an explicit one: it is never widened.
+    /// the default for new Tasks: what the user set in Settings, or last
+    /// chose (ADR 0032, ADR 0036). Grants left `None` are the default Grants
+    /// its level permits; `Some`, even an empty list, are exactly those. A
+    /// default level this machine can't sandbox fails like an explicit one:
+    /// it is never widened.
     pub(crate) async fn create(
         &self,
         access: Option<AccessLevel>,
         approval_mode: Option<ApprovalMode>,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
-        grants: &[Grant],
+        grants: Option<Vec<Grant>>,
     ) -> Result<TaskInfo, Failure> {
-        let (access, approval_mode) =
-            remembered::access_and_mode(&self.shared.store, access, approval_mode).await?;
-        let access = grants::access_with(access, grants)?;
+        let (access, approval_mode, grants) =
+            remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
+        let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),

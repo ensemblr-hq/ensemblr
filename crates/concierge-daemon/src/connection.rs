@@ -22,6 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::diagnostics;
 use crate::files;
 use crate::folder;
 use crate::options;
@@ -524,13 +525,7 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
             grants,
         } => Response::Task {
             task: registry
-                .create(
-                    access,
-                    approval_mode,
-                    project,
-                    folders,
-                    grants.as_deref().unwrap_or_default(),
-                )
+                .create(access, approval_mode, project, folders, grants)
                 .await?,
         },
         Request::History {
@@ -554,6 +549,15 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         },
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
+        },
+        Request::NewTaskDefaults => Response::NewTaskDefaults {
+            defaults: remembered::read(&registry.shared.store).await?,
+        },
+        Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
+            defaults: remembered::set(&registry.shared, defaults).await?,
+        },
+        Request::Diagnostics => Response::Diagnostics {
+            diagnostics: Box::new(diagnostics::gather(&registry).await),
         },
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart

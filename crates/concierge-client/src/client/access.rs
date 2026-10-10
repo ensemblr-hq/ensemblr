@@ -146,9 +146,7 @@ impl Client {
     /// Grant `defaults.access` doesn't permit fails with
     /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess),
     /// a level that needs a sandbox this machine can't run with
-    /// [`FailureKind::SandboxUnavailable`](concierge_protocol::FailureKind::SandboxUnavailable),
-    /// and a request from a Task's own process with
-    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    /// [`FailureKind::SandboxUnavailable`](concierge_protocol::FailureKind::SandboxUnavailable).
     pub async fn set_new_task_defaults(
         &self,
         defaults: NewTaskDefaults,
