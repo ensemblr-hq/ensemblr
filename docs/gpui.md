@@ -277,6 +277,16 @@ Corner radii set on an `img` round the picture itself. A box with rounded
 corners and `overflow_hidden` doesn't clip a picture inside it, as
 "Rounded corners" says.
 
+An `img` takes its aspect ratio from the picture unless it's given one,
+and taffy lays a leaf out at least its width over that ratio tall, whatever
+its height says. So a picture taller than its box stretches the `img` past
+the box, and `ObjectFit::Cover` fills the stretched box, over whatever lies
+under it. `min_h_0` doesn't help, and neither would `max_h`: the leaf takes
+the larger height after clamping. `crates/concierge-linux/src/ui/previews.rs`
+gives each `img` its box's shape with `aspect_ratio`, so its width over the
+ratio never comes out taller than the box. Cover still crops by the
+picture's own size.
+
 ## Text fields
 
 `TextareaState` handles Up, Down, Enter, Tab and Escape itself, through the

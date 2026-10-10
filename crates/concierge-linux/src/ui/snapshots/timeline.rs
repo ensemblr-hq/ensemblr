@@ -1,6 +1,7 @@
 //! The Task's history in the states a person should look at: a finished
 //! Task, its work folded and its Outputs previewed; the same Task with the
-//! last turn's work opened; and Claude at work on a turn.
+//! last turn's work and a text file's first lines opened; and Claude at work
+//! on a turn.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -24,15 +25,16 @@ use crate::ui::parts::now_ms;
 enum Scene {
     /// Both turns over: the work folded, the answers and Outputs in view.
     Done,
-    /// The same, with the last turn's work opened.
+    /// The same, with the last turn's work and the write-up's first lines
+    /// opened.
     Opened,
     /// Claude running a command in the last turn.
     Working,
 }
 
-/// A bar chart in `colour`, as a picture a Task might make.
-fn chart(colour: [u8; 3], bars: &[u32]) -> RgbaImage {
-    let (width, height) = (960, 600);
+/// A bar chart in `colour`, `width` × `height`, as a picture a Task might
+/// make.
+fn chart(colour: [u8; 3], bars: &[u32], (width, height): (u32, u32)) -> RgbaImage {
     let slot = width / u32::try_from(bars.len()).unwrap();
     RgbaImage::from_fn(width, height, |x, y| {
         let bar = bars[usize::try_from(x / slot).unwrap()];
@@ -57,6 +59,7 @@ fn files(directory: &Path) -> Vec<PathBuf> {
         "march-summary.md",
         "totals.csv",
         "stand.stl",
+        "receipt.png",
     ]
     .iter()
     .map(|name| directory.join(name))
@@ -68,8 +71,12 @@ fn files(directory: &Path) -> Vec<PathBuf> {
         ([60, 170, 110], [12, 22, 28, 25, 38, 44]),
     ];
     for (path, (colour, bars)) in paths.iter().zip(pictures) {
-        chart(colour, &bars).save(path).unwrap();
+        chart(colour, &bars, (960, 600)).save(path).unwrap();
     }
+    // Taller than its tile, so it has to be cropped to fit.
+    chart([150, 90, 200], &[20, 45, 70, 95], (600, 900))
+        .save(&paths[7])
+        .unwrap();
     std::fs::write(
         &paths[4],
         "# March\n\nRevenue grew 14% on February.\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n",
@@ -206,6 +213,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         entry(89, EntryKind::Output { path: files[1].clone(), change: OutputChange::Created }),
         entry(89, EntryKind::Output { path: files[2].clone(), change: OutputChange::Created }),
         entry(89, EntryKind::Output { path: files[3].clone(), change: OutputChange::Changed }),
+        entry(89, EntryKind::Output { path: files[7].clone(), change: OutputChange::Created }),
         entry(89, EntryKind::Output { path: files[4].clone(), change: OutputChange::Created }),
         entry(89, EntryKind::Output { path: files[5].clone(), change: OutputChange::Created }),
         entry(89, EntryKind::Output { path: files[6].clone(), change: OutputChange::Changed }),
@@ -280,7 +288,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     if matches!(scene, Scene::Opened) {
         cx.update(|cx| {
             let view = main.read(cx).task_view().unwrap().clone();
-            view.update(cx, |view, cx| view.toggle_turn(4, cx));
+            view.update(cx, |view, cx| {
+                view.toggle_turn(4, cx);
+                view.toggle_lines(4, &files[4], cx);
+            });
         });
     }
     // The first frame asks for the previews; they're made off the main

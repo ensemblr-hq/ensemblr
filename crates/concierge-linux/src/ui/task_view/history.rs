@@ -3,6 +3,7 @@
 //! row that says Claude is at work.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::Author;
@@ -22,7 +23,7 @@ use crate::model::timeline::{Item, ToolCall};
 use crate::state::previews::Previews;
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
-use crate::ui::previews::{attachment_thumbnail, outputs_block};
+use crate::ui::previews::{ToggleLines, attachment_thumbnail, outputs_block};
 use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, ROW_GAP, TaskView, readable, shortened};
 
 /// The height of a tool call's row, and of a finished turn's work row.
@@ -64,9 +65,13 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             summary,
             open,
         } => work_row(&view, turn, &summary, open, cx),
-        Row::Outputs(files) => {
+        Row::Outputs { turn, files } => {
             let previews = view.read(cx).previews.clone();
-            outputs_block(index, &files, &previews, cx)
+            let weak = view.downgrade();
+            let toggle_lines: ToggleLines = Rc::new(move |path, cx| {
+                let _gone = weak.update(cx, |view, cx| view.toggle_lines(turn, path, cx));
+            });
+            outputs_block(index, &files, &previews, &toggle_lines, cx)
         }
         Row::Partial => {
             let model = view.read(cx).model.read(cx);

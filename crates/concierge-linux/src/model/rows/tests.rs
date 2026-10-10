@@ -2,6 +2,8 @@
 //! in view, where Outputs go, and what the working row says.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, TurnOutcome, Update};
 use concierge_core::{MachineId, OutputChange};
@@ -98,8 +100,12 @@ fn fold<'a>(
         working: live,
         open_turns,
         open_tools,
+        open_lines: &NO_OPEN_LINES,
     }
 }
+
+/// No Outputs with their first lines opened.
+static NO_OPEN_LINES: LazyLock<HashSet<(usize, PathBuf)>> = LazyLock::new(HashSet::new);
 
 fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
     rows(timeline, &fold(live, &HashSet::new(), &HashSet::new()))
@@ -303,27 +309,63 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
 
     assert_eq!(
         rows[3],
-        Row::Outputs(vec![
-            OutputFile {
-                path: "/s/chart.png".into(),
-                change: OutputChange::Created,
-                revision: 3,
-            },
-            OutputFile {
-                path: "/s/data.csv".into(),
-                change: OutputChange::Changed,
-                revision: 1,
-            },
-        ])
+        Row::Outputs {
+            turn: 0,
+            files: vec![
+                OutputFile {
+                    path: "/s/chart.png".into(),
+                    change: OutputChange::Created,
+                    revision: 3,
+                    open: false,
+                },
+                OutputFile {
+                    path: "/s/data.csv".into(),
+                    change: OutputChange::Changed,
+                    revision: 1,
+                    open: false,
+                },
+            ],
+        }
     );
     assert_eq!(
         rows[5],
-        Row::Outputs(vec![OutputFile {
-            path: "/s/chart.png".into(),
-            change: OutputChange::Changed,
-            revision: 3,
-        }])
+        Row::Outputs {
+            turn: 6,
+            files: vec![OutputFile {
+                path: "/s/chart.png".into(),
+                change: OutputChange::Changed,
+                revision: 3,
+                open: false,
+            }],
+        }
     );
+}
+
+#[test]
+fn a_files_first_lines_open_only_in_the_turn_the_user_opened_them_in() {
+    let timeline = timeline(vec![
+        says(Author::User, "Write it up"),
+        writes("/s/notes.md", OutputChange::Created),
+        says(Author::User, "Shorter"),
+        writes("/s/notes.md", OutputChange::Changed),
+    ]);
+    let (open_turns, open_tools) = (HashSet::new(), HashSet::new());
+    let open_lines = HashSet::from([(2, "/s/notes.md".into())]);
+    let fold = Fold {
+        open_lines: &open_lines,
+        ..fold(false, &open_turns, &open_tools)
+    };
+
+    let rows = rows(&timeline, &fold);
+
+    let opened: Vec<(usize, bool)> = rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Outputs { turn, files } => Some((*turn, files[0].open)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(opened, [(0, false), (2, true)]);
 }
 
 #[test]
@@ -339,7 +381,7 @@ fn the_answer_being_written_streams_in_before_the_turns_outputs() {
     let rows = shown(&timeline, true);
 
     assert_eq!(rows[1], Row::Partial);
-    assert!(matches!(rows[2], Row::Outputs(_)));
+    assert!(matches!(rows[2], Row::Outputs { .. }));
     assert_eq!(rows[3], Row::Working);
 }
 
@@ -443,6 +485,7 @@ fn a_turns_files_are_tallied_by_what_happened_to_them() {
         path: "/s/a".into(),
         change,
         revision: 1,
+        open: false,
     };
     assert_eq!(tally(&[file(OutputChange::Created)]), "1 file created");
     assert_eq!(

@@ -2,20 +2,24 @@
 //! tiles and file cards, and the pictures the user sent as thumbnails. Every
 //! one opens its file in the app the desktop picks.
 //!
-//! A picture's tile has a fixed size, read or not. A text file's card keeps
-//! room for its first lines until it's read; the Task view measures a
-//! turn's Outputs again whenever a preview arrives.
+//! A picture's tile has a fixed size, read or not. A text file's card folds
+//! its first lines away until the user opens them, and once open keeps room
+//! for them until they're read; the Task view measures a turn's Outputs
+//! again whenever a preview arrives or the user opens or folds a card.
 
 use std::path::Path;
+use std::rc::Rc;
 
 use concierge_core::OutputChange;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, SharedString, Styled as _, StyledImage as _, div, img, px,
+    MouseButton, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, div, img, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::previews::{Found, PreviewKind, SNIPPET_LINES, file_line};
 use crate::model::rows::{OutputFile, tally};
@@ -42,12 +46,16 @@ const SNIPPET_LINE: f32 = 16.;
 /// A picture the user sent, as a square thumbnail.
 const THUMBNAIL_SIDE: f32 = 112.;
 
+/// Opens or folds the first lines of the text file at the path it's given.
+pub(crate) type ToggleLines = Rc<dyn Fn(&Path, &mut App)>;
+
 /// The Outputs of one turn: a heading that tallies them, the pictures as
 /// tiles, and every other file as a card.
 pub(crate) fn outputs_block(
     row: usize,
     files: &[OutputFile],
     previews: &Entity<Previews>,
+    toggle_lines: &ToggleLines,
     cx: &mut App,
 ) -> AnyElement {
     let (pictures, others): (Vec<&OutputFile>, Vec<&OutputFile>) = files
@@ -78,9 +86,10 @@ pub(crate) fn outputs_block(
                 previews.get(&file.path, file.revision, cx)
             });
             file_card(
-                SharedString::from(format!("output-file-{row}-{n}")),
+                SharedString::from(format!("output-file-{row}-{n}")).into(),
                 file,
                 preview.as_ref(),
+                toggle_lines,
                 cx,
             )
         })
@@ -126,7 +135,7 @@ pub(crate) fn attachment_thumbnail(
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
-        .child(picture(path, preview.as_ref(), Corners::All, cx))
+        .child(picture(path, preview.as_ref(), Corners::All, 1., cx))
         .into_any_element()
 }
 
@@ -148,9 +157,16 @@ fn picture_tile(
         .bg(cx.theme().muted.opacity(0.4))
         .child(
             div()
+                .debug_selector(|| "picture-box".to_owned())
                 .w_full()
                 .h(px(height))
-                .child(picture(&file.path, preview, Corners::Top, cx)),
+                .child(picture(
+                    &file.path,
+                    preview,
+                    Corners::Top,
+                    width / height,
+                    cx,
+                )),
         )
         .child(
             h_flex()
@@ -179,21 +195,23 @@ fn picture_tile(
 }
 
 /// One other file a turn made: its icon, name and size, and for a text file
-/// its first lines.
+/// a button that opens its first lines under them.
 fn file_card(
-    id: SharedString,
+    id: ElementId,
     file: &OutputFile,
     preview: Option<&Preview>,
+    toggle_lines: &ToggleLines,
     cx: &App,
 ) -> AnyElement {
     let found = preview.map_or(Found::Pending, |preview| preview.found);
-    // A text file keeps room for its first lines until it's read, and loses
-    // it when it turns out to be missing or not text after all.
-    let lines = match preview.map(|preview| &preview.content) {
-        Some(Content::Text(lines)) => Some(lines.clone()),
+    // A text file has first lines to open before it's read, and loses them
+    // when it turns out to be missing or not text after all.
+    let lines: Option<&[String]> = match preview.map(|preview| &preview.content) {
+        Some(Content::Text(lines)) => Some(lines),
         Some(_) => None,
-        None => (PreviewKind::of(&file.path) == PreviewKind::Text).then(Vec::new),
+        None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
     };
+    let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
     opens(v_flex().id(id), &file.path, cx)
         .w(px(CARD_WIDTH))
         .flex_none()
@@ -221,6 +239,7 @@ fn file_card(
                 )
                 .child(
                     v_flex()
+                        .flex_1()
                         .min_w_0()
                         .child(
                             div()
@@ -236,20 +255,51 @@ fn file_card(
                                 .text_color(cx.theme().muted_foreground)
                                 .child(file_line(&file.path, Some(file.change), found)),
                         ),
-                ),
+                )
+                .children(toggle),
         )
-        .when_some(lines, |card, lines| card.child(first_lines(lines, cx)))
+        .when_some(lines.filter(|_| file.open), |card, lines| {
+            card.child(first_lines(lines, cx))
+        })
+        .into_any_element()
+}
+
+/// The button on a text file's card that opens its first lines, or folds
+/// them again. A press or a click on it is the button's, not the card's: it
+/// doesn't open the file.
+fn lines_toggle(card: ElementId, file: &OutputFile, toggle_lines: &ToggleLines) -> AnyElement {
+    let (icon, tooltip) = if file.open {
+        (IconName::ChevronDown, "Hide first lines")
+    } else {
+        (IconName::ChevronRight, "Show first lines")
+    };
+    let path = file.path.clone();
+    let toggle_lines = Rc::clone(toggle_lines);
+    h_flex()
+        .id((card.clone(), "lines"))
+        .flex_none()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(
+            Button::new((card, "lines-button"))
+                .ghost()
+                .xsmall()
+                .icon(icon)
+                .tooltip(tooltip)
+                .on_click(move |_, _, cx| toggle_lines(&path, cx)),
+        )
         .into_any_element()
 }
 
 /// A text file's first lines, in a box as tall as the most it shows.
-fn first_lines(lines: Vec<String>, cx: &App) -> impl IntoElement {
+fn first_lines(lines: &[String], cx: &App) -> impl IntoElement {
     #[expect(
         clippy::cast_precision_loss,
         reason = "SNIPPET_LINES is a handful of lines"
     )]
     let height = SNIPPET_LINE * SNIPPET_LINES as f32;
     div()
+        .debug_selector(|| "first-lines".to_owned())
         .mx_2()
         .mb_2()
         .px_2p5()
@@ -260,11 +310,16 @@ fn first_lines(lines: Vec<String>, cx: &App) -> impl IntoElement {
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(
-            v_flex().h(px(height)).overflow_hidden().children(
-                lines
-                    .into_iter()
-                    .map(|line| div().h(px(SNIPPET_LINE)).flex_none().truncate().child(line)),
-            ),
+            v_flex()
+                .h(px(height))
+                .overflow_hidden()
+                .children(lines.iter().map(|line| {
+                    div()
+                        .h(px(SNIPPET_LINE))
+                        .flex_none()
+                        .truncate()
+                        .child(line.clone())
+                })),
         )
 }
 
@@ -277,12 +332,27 @@ enum Corners {
     Top,
 }
 
-/// The picture at `path` filling its box, or its icon until it's read or
-/// when it can't be.
-fn picture(path: &Path, preview: Option<&Preview>, corners: Corners, cx: &App) -> AnyElement {
+/// The picture at `path` filling its box, whose width is `shape` times its
+/// height, or its icon until it's read or when it can't be.
+fn picture(
+    path: &Path,
+    preview: Option<&Preview>,
+    corners: Corners,
+    shape: f32,
+    cx: &App,
+) -> AnyElement {
     match preview.map(|preview| &preview.content) {
         Some(Content::Image(image)) => {
-            let picture = img(image.clone()).size_full().object_fit(ObjectFit::Cover);
+            // Taffy makes an image at least its width over its aspect ratio
+            // tall, and GPUI takes that ratio from the picture, so a picture
+            // taller than its box would stretch past it, over the caption
+            // and the cards under it. Given its box's shape it can't come
+            // out taller than the box; Cover still crops by the picture's own.
+            let picture = img(image.clone())
+                .debug_selector(|| "picture".to_owned())
+                .size_full()
+                .aspect_ratio(shape)
+                .object_fit(ObjectFit::Cover);
             match corners {
                 Corners::All => picture.rounded_lg(),
                 Corners::Top => picture.rounded_t_lg(),
@@ -322,5 +392,65 @@ const fn verb(change: OutputChange) -> &'static str {
     match change {
         OutputChange::Created => "Created",
         OutputChange::Changed => "Changed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use concierge_core::OutputChange;
+    use gpui::{Context, IntoElement, Render, RenderImage, TestAppContext, Window};
+    use image::{Frame, RgbaImage};
+
+    use super::{LONE_TILE, TILE, picture_tile};
+    use crate::model::previews::Found;
+    use crate::model::rows::OutputFile;
+    use crate::state::previews::{Content, Preview};
+
+    /// One picture's tile, at `size`.
+    struct Tile {
+        preview: Preview,
+        size: (f32, f32),
+    }
+
+    impl Render for Tile {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            let file = OutputFile {
+                path: "/s/picture.png".into(),
+                change: OutputChange::Created,
+                revision: 1,
+                open: false,
+            };
+            picture_tile("tile".into(), &file, Some(&self.preview), self.size, cx)
+        }
+    }
+
+    #[gpui::test]
+    fn a_picture_of_any_shape_fills_its_tile_and_no_more(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        for size in [TILE, LONE_TILE] {
+            for (width, height) in [(100, 400), (300, 300), (400, 100)] {
+                let thumbnail = RgbaImage::new(width, height);
+                let image = Arc::new(RenderImage::new(vec![Frame::new(thumbnail)]));
+                let preview = Preview {
+                    found: Found::Size(1),
+                    content: Content::Image(image),
+                };
+                let (_, cx) = cx.add_window_view(|_, _| Tile { preview, size });
+                cx.run_until_parked();
+                cx.update(|window, cx| {
+                    let _drawn = window.draw(cx);
+                });
+
+                let space = cx.debug_bounds("picture-box");
+                assert!(space.is_some());
+                assert_eq!(
+                    cx.debug_bounds("picture"),
+                    space,
+                    "a {width} × {height} picture in a {size:?} tile"
+                );
+            }
+        }
     }
 }
