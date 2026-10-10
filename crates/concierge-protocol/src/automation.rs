@@ -95,6 +95,11 @@ pub struct AutomationInfo {
     /// The one Machine where its Runs happen.
     #[serde(with = "wire::id")]
     pub home_machine: MachineId,
+    /// Whether it is turned on. A turned-off Automation's Trigger starts no
+    /// Runs, so it is never armed; "Run now" still starts one. Turned on and
+    /// off with its own request, never by saving the spec, so a Save from
+    /// an editor opened earlier doesn't undo it.
+    pub enabled: bool,
     /// Whether the daemon watches for its Trigger now.
     pub armed: bool,
     /// Why the Trigger isn't armed or can't fire, in words a person can
@@ -320,6 +325,7 @@ mod tests {
             id: AUTOMATION.parse().unwrap(),
             spec: spec(TriggerSpec::LocalWebhook),
             home_machine: MACHINE.parse().unwrap(),
+            enabled: true,
             armed: true,
             problem: None,
             next_run: None,

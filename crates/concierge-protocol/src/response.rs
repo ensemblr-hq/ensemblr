@@ -87,7 +87,8 @@ pub enum Response {
         /// The Project.
         project: ProjectInfo,
     },
-    /// Automations, by name.
+    /// Automations: the ones the user placed in that order, then the rest
+    /// by name.
     Automations {
         /// The Automations.
         automations: Vec<AutomationInfo>,

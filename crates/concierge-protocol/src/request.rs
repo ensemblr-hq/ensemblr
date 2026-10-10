@@ -141,7 +141,9 @@ pub enum Request {
         #[serde(with = "wire::id")]
         project: ProjectId,
     },
-    /// Every Automation, by name. Answered with [`Response::Automations`](crate::Response::Automations).
+    /// Every Automation: the ones the user placed in the order they placed
+    /// them, then the rest by name. Answered with
+    /// [`Response::Automations`](crate::Response::Automations).
     ListAutomations,
     /// Makes an Automation, with its Home machine this Machine and, for a
     /// webhook Trigger, a secret of the daemon's making. Answered with
@@ -159,6 +161,29 @@ pub enum Request {
         automation: AutomationId,
         /// What it becomes.
         spec: AutomationSpec,
+    },
+    /// Turns an Automation on or off. A turned-off Automation's Trigger
+    /// starts no Runs; "Run now" still does. Turning one back on doesn't
+    /// catch up on the Runs its schedule missed. Answered with
+    /// [`Response::Automation`](crate::Response::Automation).
+    SetAutomationEnabled {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+        /// Whether it is turned on from now on.
+        enabled: bool,
+    },
+    /// Puts an Automation just above `before` in the list of Automations,
+    /// or below all of them when `before` is `None` or isn't an
+    /// Automation. Answered with [`Response::Done`](crate::Response::Done);
+    /// the next [`Request::ListAutomations`] lists them in the new order.
+    PlaceAutomation {
+        /// The Automation.
+        #[serde(with = "wire::id")]
+        automation: AutomationId,
+        /// The Automation it goes above.
+        #[serde(default, with = "wire::optional_id")]
+        before: Option<AutomationId>,
     },
     /// Deletes an Automation. Its Runs, and the Tasks they are, stay.
     DeleteAutomation {

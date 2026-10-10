@@ -25,6 +25,10 @@ pub(crate) enum StoredAutomationEvent {
     Deleted {
         automation: Uuid,
     },
+    Placed {
+        automation: Uuid,
+        rank: i64,
+    },
     RunStarted {
         run: StoredRun,
     },
@@ -47,6 +51,13 @@ pub(crate) struct StoredAutomation {
     approval_mode: StoredApprovalMode,
     trigger: StoredTrigger,
     home_machine: Uuid,
+    /// Absent in an Automation saved before it could be turned off.
+    #[serde(default = "turned_on")]
+    enabled: bool,
+}
+
+const fn turned_on() -> bool {
+    true
 }
 
 impl StoredAutomation {
@@ -131,6 +142,10 @@ impl StoredAutomationEvent {
             AutomationEvent::Deleted { automation } => Self::Deleted {
                 automation: automation.uuid(),
             },
+            AutomationEvent::Placed { automation, rank } => Self::Placed {
+                automation: automation.uuid(),
+                rank: *rank,
+            },
             AutomationEvent::RunStarted(run) => Self::RunStarted {
                 run: StoredRun::from_run(*run),
             },
@@ -146,6 +161,10 @@ impl StoredAutomationEvent {
             Self::Saved { automation } => AutomationEvent::Saved(automation.to_automation()?),
             Self::Deleted { automation } => AutomationEvent::Deleted {
                 automation: AutomationId::from_uuid(*automation),
+            },
+            Self::Placed { automation, rank } => AutomationEvent::Placed {
+                automation: AutomationId::from_uuid(*automation),
+                rank: *rank,
             },
             Self::RunStarted { run } => AutomationEvent::RunStarted(run.to_run()),
             Self::RunEnded { run, outcome } => match outcome.to_outcome() {
@@ -173,6 +192,7 @@ impl StoredAutomation {
             approval_mode: StoredApprovalMode::from_mode(definition.approval_mode()),
             trigger: StoredTrigger::from_trigger(automation.trigger()),
             home_machine: automation.home_machine().uuid(),
+            enabled: automation.enabled(),
         }
     }
 
@@ -196,7 +216,8 @@ impl StoredAutomation {
             definition,
             self.trigger.to_trigger()?,
             MachineId::from_uuid(self.home_machine),
-        ))
+        )
+        .with_enabled(self.enabled))
     }
 }
 

@@ -11,7 +11,7 @@ use concierge_protocol::{
 };
 
 use super::schedule::parse_cron;
-use super::state::trigger_state;
+use super::state::{TriggerState, trigger_state};
 use crate::folder;
 use crate::grants;
 use crate::registry::Registry;
@@ -23,8 +23,9 @@ const SECRET_BYTES: usize = 32;
 
 impl Registry {
     /// The Automation `id` that `spec` describes, with its Home machine
-    /// `home`. A webhook Trigger keeps the secret `previous` had, and
-    /// otherwise gets a new one.
+    /// `home`. It stays turned on or off as `previous` was, and a new one
+    /// starts turned on. A webhook Trigger keeps the secret `previous` had,
+    /// and otherwise gets a new one.
     pub(super) async fn build_automation(
         &self,
         id: AutomationId,
@@ -64,25 +65,34 @@ impl Registry {
             TriggerSpec::LoginOrWake => Trigger::LoginOrWake,
             TriggerSpec::TerminalCommand => Trigger::TerminalCommand,
         };
-        Ok(Automation::new(id, name, definition, trigger, home))
+        let enabled = previous.is_none_or(Automation::enabled);
+        Ok(Automation::new(id, name, definition, trigger, home).with_enabled(enabled))
     }
 
     /// `automation` as a client sees it. `last_run` is when its latest Run
-    /// started.
+    /// started. One turned off isn't armed and has no next run.
     pub(super) fn automation_info(
         &self,
         automation: &Automation,
         last_run: Option<u64>,
     ) -> AutomationInfo {
-        let state = self
-            .shared
-            .triggers
-            .state(automation.id())
-            .unwrap_or_else(|| trigger_state(automation.trigger()));
+        let state = if automation.enabled() {
+            self.shared
+                .triggers
+                .state(automation.id())
+                .unwrap_or_else(|| trigger_state(automation.trigger()))
+        } else {
+            TriggerState {
+                armed: false,
+                problem: None,
+                next_run: None,
+            }
+        };
         AutomationInfo {
             id: automation.id(),
             spec: spec_of(automation),
             home_machine: automation.home_machine(),
+            enabled: automation.enabled(),
             armed: state.armed,
             problem: state.problem,
             next_run: state.next_run,

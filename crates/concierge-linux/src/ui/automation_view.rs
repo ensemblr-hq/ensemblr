@@ -18,13 +18,14 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::switch::Switch;
 use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::automations::AutomationDraft;
+use crate::model::automations::{AutomationDraft, DISABLED};
 use crate::model::grants::{access_items, grant_items, grants_label};
 use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
@@ -40,6 +41,34 @@ const PROMPT_HEIGHT: f32 = 120.;
 
 /// A Folder chip's height.
 const CHIP_HEIGHT: f32 = 24.;
+
+/// What the header's tag says about a saved Automation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Armed,
+    NotArmed,
+    Disabled,
+}
+
+impl Standing {
+    const fn of(enabled: bool, armed: bool) -> Self {
+        match (enabled, armed) {
+            (false, _) => Self::Disabled,
+            (true, true) => Self::Armed,
+            (true, false) => Self::NotArmed,
+        }
+    }
+
+    fn tag(self) -> Tag {
+        match self {
+            Self::Armed => Tag::success().outline().child("Armed"),
+            Self::NotArmed => Tag::secondary().child("Not armed"),
+            Self::Disabled => Tag::secondary().child(DISABLED),
+        }
+        .xsmall()
+        .rounded_full()
+    }
+}
 
 /// The open Automation.
 pub(crate) struct AutomationView {
@@ -148,7 +177,8 @@ impl AutomationView {
         &self.model
     }
 
-    /// The bar over the form: the name, whether the Trigger is armed, and
+    /// The bar over the form: the name, whether the Trigger is armed or the
+    /// Automation is turned off, the switch that turns it on and off, and
     /// Run now and Save.
     fn header(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
@@ -164,7 +194,9 @@ impl AutomationView {
         let pending = model.pending();
         let connected = self.app.read(cx).client().is_some();
         let saved = model.id().is_some();
-        let (last, armed) = info.map_or((None, None), |info| (info.last_run, Some(info.armed)));
+        let (last, standing) = info.map_or((None, None), |info| {
+            (info.last_run, Some(Standing::of(info.enabled, info.armed)))
+        });
         let (save, run) = (self.model.clone(), self.model.clone());
         h_flex()
             .id("automation-header")
@@ -188,17 +220,7 @@ impl AutomationView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .children(armed.map(|armed| {
-                        if armed {
-                            Tag::success()
-                                .outline()
-                                .child("Armed")
-                                .xsmall()
-                                .rounded_full()
-                        } else {
-                            Tag::secondary().child("Not armed").xsmall().rounded_full()
-                        }
-                    }))
+                    .children(standing.map(Standing::tag))
                     .when(model.is_dirty() && saved, |row| {
                         row.child(muted("Unsaved changes", cx))
                     })
@@ -212,6 +234,7 @@ impl AutomationView {
                         )
                     })),
             )
+            .children(self.enabled_switch(connected, cx))
             .child(
                 Button::new("run-now")
                     .small()
@@ -237,6 +260,32 @@ impl AutomationView {
                     .disabled(!model.is_dirty() || pending.is_some())
                     .on_click(move |_, _, cx| save.update(cx, AutomationModel::save)),
             )
+    }
+
+    /// The switch that turns the saved Automation on and off at once, apart
+    /// from the form and its Save.
+    fn enabled_switch(&self, connected: bool, cx: &Context<'_, Self>) -> Option<Switch> {
+        let model = self.model.read(cx);
+        let enabled = model.shows_enabled(cx)?;
+        let busy = model.pending().is_some();
+        let switch = self.model.clone();
+        Some(
+            Switch::new("automation-enabled")
+                .small()
+                .label("Enabled")
+                .checked(enabled)
+                .tooltip(if enabled {
+                    "Turn off to stop the Trigger starting Runs. Run now still works."
+                } else {
+                    "Turn on to let the Trigger start Runs again"
+                })
+                .disabled(!connected || busy)
+                .on_click(move |enabled, _, cx| {
+                    let enabled = *enabled;
+                    switch.update(cx, |model, cx| model.set_enabled(enabled, cx));
+                })
+                .mr_1(),
+        )
     }
 
     /// What the last request refused, or did, in one line under the header.
@@ -693,6 +742,7 @@ mod tests {
             home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
                 .parse::<MachineId>()
                 .unwrap(),
+            enabled: true,
             armed: true,
             problem: None,
             next_run: None,

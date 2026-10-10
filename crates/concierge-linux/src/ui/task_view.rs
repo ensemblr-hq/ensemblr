@@ -2,13 +2,14 @@
 //! its permission requests, its Outputs, and the composer the user writes
 //! in (`ui::composer`).
 //! The history folds a finished turn's work behind one row (`model::rows`);
-//! the user opens and folds it again, and opens each tool call.
+//! the user opens and folds it again, and opens each tool call and each
+//! text file's first lines among the Outputs.
 //! The user can hide the Outputs panel; each Task remembers whether it is
 //! hidden.
 
 use std::collections::HashSet;
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
@@ -81,6 +82,9 @@ pub(crate) struct TaskView {
     open_turns: HashSet<usize>,
     /// The tool calls the user opened.
     open_tools: HashSet<String>,
+    /// The Outputs whose first lines the user opened, by their turn's first
+    /// item and their path.
+    open_lines: HashSet<(usize, PathBuf)>,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
     /// Moves the working row's clock on while Claude works.
@@ -119,6 +123,7 @@ impl TaskView {
             shown: Vec::new(),
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
+            open_lines: HashSet::new(),
             previews,
             ticking: None,
             _subscriptions: subscriptions,
@@ -140,6 +145,7 @@ impl TaskView {
         // the turns the user opened may start elsewhere now.
         if rebuilt {
             self.open_turns.clear();
+            self.open_lines.clear();
         }
         let live = model.is_on_a_turn();
         let working = live || model.is_sending();
@@ -150,6 +156,7 @@ impl TaskView {
                 working,
                 open_turns: &self.open_turns,
                 open_tools: &self.open_tools,
+                open_lines: &self.open_lines,
             },
         );
         let before = mem::replace(&mut self.shown, shown);
@@ -187,7 +194,7 @@ impl TaskView {
             .shown
             .iter()
             .enumerate()
-            .filter(|(_, row)| matches!(row, Row::Outputs(_)))
+            .filter(|(_, row)| matches!(row, Row::Outputs { .. }))
             .map(|(index, _)| index)
             .collect();
         self.rows.update(cx, |rows, cx| {
@@ -224,6 +231,17 @@ impl TaskView {
     pub(crate) fn toggle_tool(&mut self, call: &str, cx: &mut Context<'_, Self>) {
         if !self.open_tools.remove(call) {
             self.open_tools.insert(call.to_owned());
+        }
+        self.lay_out(cx);
+        cx.notify();
+    }
+
+    /// Opens a text file's first lines among the Outputs of the turn whose
+    /// first item is `turn`, or folds them again.
+    pub(crate) fn toggle_lines(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
+        let key = (turn, path.to_path_buf());
+        if !self.open_lines.remove(&key) {
+            self.open_lines.insert(key);
         }
         self.lay_out(cx);
         cx.notify();

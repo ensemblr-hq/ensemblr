@@ -104,6 +104,9 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE projects ADD COLUMN rank INTEGER;
     ALTER TABLE projects ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
     ",
+    // 6: where the user placed an Automation, NULL for one never placed.
+    // Filled in when the projections rebuild.
+    "ALTER TABLE automations ADD COLUMN rank INTEGER;",
 ];
 
 /// The schema version this build writes.

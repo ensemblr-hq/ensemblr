@@ -265,6 +265,15 @@ pub enum AutomationEvent {
         /// The Automation.
         automation: AutomationId,
     },
+    /// The user put the Automation somewhere else in the list.
+    Placed {
+        /// The Automation.
+        automation: AutomationId,
+        /// Where it sits among the Automations the user placed: the lowest
+        /// rank first, and every one of them above the Automations never
+        /// placed.
+        rank: i64,
+    },
     /// The Automation started a Run. The Run's Task arrives in its own
     /// [`TaskEvent::Created`].
     RunStarted(Run),

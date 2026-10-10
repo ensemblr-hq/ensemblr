@@ -2,7 +2,7 @@
 //! flight and what the daemon last said about it.
 
 use concierge_core::{AutomationId, TaskId};
-use gpui::{Context, Entity, Subscription, Task};
+use gpui::{App, Context, Entity, Subscription, Task};
 
 use crate::model::automations::AutomationDraft;
 use crate::state::app::AppState;
@@ -15,6 +15,8 @@ pub(crate) enum Pending {
     Deleting,
     Starting,
     Rotating,
+    /// Turning the Automation on (`true`) or off.
+    Switching(bool),
 }
 
 /// What a request that finished says next to the form.
@@ -70,14 +72,14 @@ impl AutomationModel {
         }
     }
 
-    /// Takes in a change to the Automation the daemon reported, such as an
-    /// edit from another client, as long as the form has nothing the user
-    /// typed to lose.
+    /// Takes in a change to the Automation the daemon reported, such as a
+    /// rename from the sidebar or an edit from another client, in every
+    /// field the user hasn't changed in the form. What they typed stays.
     fn follow_daemon(&mut self, cx: &mut Context<'_, Self>) {
         let Some(id) = self.id else {
             return;
         };
-        if self.pending == Some(Pending::Saving) || self.draft != self.baseline {
+        if self.pending == Some(Pending::Saving) {
             return;
         }
         let Some(known) = self.app.read(cx).automations().get(id) else {
@@ -85,7 +87,7 @@ impl AutomationModel {
         };
         let known = AutomationDraft::from_info(known);
         if known != self.baseline {
-            self.draft = known.clone();
+            self.draft = self.draft.rebased(&self.baseline, &known);
             self.baseline = known;
             cx.notify();
         }
@@ -261,6 +263,32 @@ impl AutomationModel {
         );
     }
 
+    /// Whether the switch shows the saved Automation turned on: what was
+    /// asked while the daemon hasn't answered, else what it has. `None`
+    /// while the Automation isn't saved.
+    pub(crate) fn shows_enabled(&self, cx: &App) -> Option<bool> {
+        if let Some(Pending::Switching(enabled)) = self.pending {
+            return Some(enabled);
+        }
+        let id = self.id?;
+        self.app
+            .read(cx)
+            .automations()
+            .get(id)
+            .map(|info| info.enabled)
+    }
+
+    /// Turns the saved Automation on or off at once. It isn't part of the
+    /// draft: whatever the form holds, saved or not, stays as it is.
+    pub(crate) fn set_enabled(&mut self, enabled: bool, cx: &mut Context<'_, Self>) {
+        self.ask_daemon(
+            Pending::Switching(enabled),
+            move |app, id, cx| app.set_automation_enabled(id, enabled, cx),
+            |_, _switched, _| {},
+            cx,
+        );
+    }
+
     /// Makes up a new secret for the webhook.
     pub(crate) fn rotate_secret(&mut self, cx: &mut Context<'_, Self>) {
         self.ask_daemon(
@@ -327,11 +355,14 @@ impl AutomationModel {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use concierge_client::{
         AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
     };
     use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
+    use serde_json::json;
     use tokio::runtime::Runtime;
 
     use super::{AutomationModel, Pending};
@@ -339,6 +370,7 @@ mod tests {
     use crate::model::selection::Selection;
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+    use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
     fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
         let runtime = runtime::start().unwrap();
@@ -372,6 +404,7 @@ mod tests {
             home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
                 .parse::<MachineId>()
                 .unwrap(),
+            enabled: true,
             armed: true,
             problem: None,
             next_run: Some(1),
@@ -584,7 +617,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_change_the_daemon_reports_rebuilds_a_clean_form_and_spares_a_dirty_one(
+    fn a_change_the_daemon_reports_comes_into_every_field_the_user_left_alone(
         cx: &mut TestAppContext,
     ) {
         let (app, _runtime) = app(cx);
@@ -611,8 +644,107 @@ mod tests {
             app.automations_loaded(vec![renamed("Receipts 2027")], cx);
         });
         editor.read_with(cx, |editor, _| {
-            assert_eq!(editor.draft().name, "Receipts 2026");
+            assert_eq!(editor.draft().name, "Receipts 2027");
             assert_eq!(editor.draft().prompt, "Mine");
+            assert!(editor.has_unsaved_changes());
+        });
+
+        editor.update(cx, |editor, cx| {
+            editor.edit(|draft| draft.name = "My receipts".to_owned(), cx);
+        });
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![renamed("Receipts 2028")], cx);
+        });
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.draft().name, "My receipts");
+            assert_eq!(editor.draft().prompt, "Mine");
+        });
+    }
+
+    #[gpui::test]
+    fn switching_the_automation_off_goes_out_at_once_and_spares_a_dirty_draft(
+        cx: &mut TestAppContext,
+    ) {
+        // What the daemon has, which the switch changes.
+        let known = Arc::new(Mutex::new(receipts()));
+        let fake = FakeDaemon::start(move |request| {
+            let mut known = known.lock().unwrap();
+            match request["type"].as_str() {
+                Some("list_automations") => {
+                    json!({"ok": {"type": "automations", "automations": [*known]}})
+                }
+                Some("set_automation_enabled") => {
+                    known.enabled = request["enabled"].as_bool().unwrap();
+                    known.armed = known.enabled;
+                    json!({"ok": {"type": "automation", "automation": *known}})
+                }
+                _ => refused("unsupported", "not in this test"),
+            }
+        });
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| {
+                app.automations().get(automation_id()).is_some()
+            })
+        });
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+        editor.update(cx, |editor, cx| {
+            editor.edit(|draft| draft.prompt = "Mine".to_owned(), cx);
+        });
+
+        editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
+        // The switch shows what was asked while the daemon answers.
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.shows_enabled(cx), Some(false));
+        });
+        wait_until(cx, |cx| {
+            editor.read_with(cx, |editor, _| editor.pending().is_none())
+        });
+
+        assert_eq!(
+            fake.requests("set_automation_enabled"),
+            [json!({
+                "type": "set_automation_enabled",
+                "automation": automation_id().to_string(),
+                "enabled": false,
+            })]
+        );
+        assert_eq!(
+            fake.requests("update_automation"),
+            Vec::<serde_json::Value>::new()
+        );
+        app.read_with(cx, |app, _| {
+            assert!(!app.automations().get(automation_id()).unwrap().enabled);
+        });
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.shows_enabled(cx), Some(false));
+            assert_eq!(editor.error(), None);
+            assert_eq!(editor.draft().prompt, "Mine");
+            assert!(editor.has_unsaved_changes());
+        });
+    }
+
+    #[gpui::test]
+    fn an_unsaved_automation_has_no_switch(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+
+        editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
+
+        editor.read_with(cx, |editor, cx| {
+            assert_eq!(editor.shows_enabled(cx), None);
+            assert_eq!(editor.pending(), None);
         });
     }
 }

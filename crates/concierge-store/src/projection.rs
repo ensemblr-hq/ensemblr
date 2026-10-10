@@ -24,7 +24,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 6;
+const FOLD_VERSION: i64 = 7;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -244,6 +244,13 @@ fn apply_automation(
             )?;
             Ok(())
         }
+        StoredAutomationEvent::Placed { automation, rank } => {
+            transaction.execute(
+                "UPDATE automations SET rank = ?2 WHERE id = ?1",
+                params![key(*automation), rank],
+            )?;
+            Ok(())
+        }
         StoredAutomationEvent::RunStarted { run } => start_run(transaction, run, at, machine),
         StoredAutomationEvent::RunEnded { run, outcome } => end_run(transaction, *run, *outcome),
         StoredAutomationEvent::Unknown => Ok(()),
@@ -321,12 +328,14 @@ fn create_task(
     Ok(())
 }
 
+/// Writes `automation` down, keeping the place the user gave it.
 fn save_automation(
     transaction: &Transaction<'_>,
     automation: &StoredAutomation,
 ) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT OR REPLACE INTO automations (id, name, record) VALUES (?1, ?2, ?3)",
+        "INSERT INTO automations (id, name, record) VALUES (?1, ?2, ?3)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, record = excluded.record",
         params![key(automation.id), automation.name(), json(automation)?],
     )?;
     Ok(())

@@ -1,6 +1,7 @@
 //! The Task view's history as the user sees it: Claude's work folds once a
 //! turn is over and opens on a click, a last row says Claude is at work,
-//! and each turn's Outputs come together with their previews.
+//! and each turn's Outputs come together with their previews, a text
+//! file's first lines folded until the user opens them.
 
 use std::path::{Path, PathBuf};
 
@@ -246,7 +247,7 @@ fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestA
             step: false
         }
     );
-    assert!(matches!(&done[3], Row::Outputs(files) if files.len() == 2));
+    assert!(matches!(&done[3], Row::Outputs { files, .. } if files.len() == 2));
     assert_eq!(done.len(), 4);
 
     view.update(cx, |view, cx| view.toggle_turn(0, cx));
@@ -291,4 +292,30 @@ fn the_outputs_previews_are_made_from_the_files(cx: &mut TestAppContext) {
         ),
         "the chart has no thumbnail"
     );
+}
+
+#[gpui::test]
+fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    draw(cx);
+    assert_eq!(cx.debug_bounds("first-lines"), None);
+
+    let notes = kept.files.path().join("notes.md");
+    view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
+    draw(cx);
+    let opened = shown(&view, cx);
+    assert!(
+        matches!(
+            &opened[3],
+            Row::Outputs { turn: 0, files }
+                if files.iter().any(|file| file.path == notes && file.open)
+        ),
+        "{opened:?}"
+    );
+    assert!(cx.debug_bounds("first-lines").is_some());
+
+    view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
+    draw(cx);
+    assert_eq!(cx.debug_bounds("first-lines"), None);
 }

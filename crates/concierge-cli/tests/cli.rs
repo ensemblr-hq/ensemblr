@@ -480,6 +480,53 @@ async fn an_automation_made_on_the_command_line_runs_from_the_terminal_command()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn run_refuses_an_automation_turned_off_until_it_is_turned_on_again() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Digest",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--access",
+            "full",
+            "--terminal",
+        ])
+        .await;
+    assert!(made.status.success(), "{made:?}");
+
+    let disabled = harness
+        .concierge(&["automation", "disable", "digest"])
+        .await;
+    let listed = harness.concierge(&["automation", "list"]).await;
+    let refused = harness.concierge(&["run", "Digest"]).await;
+    let enabled = harness.concierge(&["automation", "enable", "Digest"]).await;
+    let ran = harness.concierge(&["run", "Digest"]).await;
+
+    assert!(disabled.status.success(), "{disabled:?}");
+    assert!(
+        text(&disabled.stdout).contains("Digest  terminal command  off"),
+        "{disabled:?}"
+    );
+    assert!(
+        text(&listed.stdout).contains("Digest  terminal command  off"),
+        "{listed:?}"
+    );
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("is disabled"), "{refused:?}");
+    assert!(enabled.status.success(), "{enabled:?}");
+    assert!(
+        text(&enabled.stdout).contains("Digest  terminal command  armed"),
+        "{enabled:?}"
+    );
+    assert!(ran.status.success(), "{ran:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn run_refuses_an_automation_that_starts_from_something_else_and_run_now_starts_it() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let made = harness

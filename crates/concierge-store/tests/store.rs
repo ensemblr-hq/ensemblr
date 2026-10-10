@@ -970,3 +970,83 @@ fn projects_go_by_the_users_order_then_by_name_and_a_deleted_one_leaves_the_list
     store.rebuild_projections().unwrap();
     check(&store);
 }
+
+fn named_automation(n: u128, called: &str, home: MachineId) -> Automation {
+    let definition = TaskDefinition::new(
+        "Summarise my inbox",
+        Access::new(AccessLevel::Sandboxed),
+        ApprovalMode::Auto,
+    )
+    .unwrap();
+    Automation::new(
+        AutomationId::from_uuid(Uuid::from_u128(0x300 + n)),
+        name(called),
+        definition,
+        Trigger::LoginOrWake,
+        home,
+    )
+}
+
+#[test]
+fn automations_go_by_the_users_order_then_by_name_and_a_save_keeps_the_place() {
+    let (_directory, mut store, _) = store();
+    let machine = store.machine();
+    let saved = |n: u128, called: &str| {
+        Event::Automation(AutomationEvent::Saved(named_automation(n, called, machine)))
+    };
+    let id = |n: u128| AutomationId::from_uuid(Uuid::from_u128(0x300 + n));
+    store
+        .append_all([
+            saved(1, "Garden"),
+            saved(2, "accounts"),
+            saved(3, "Trip"),
+            saved(4, "Budget"),
+        ])
+        .unwrap();
+    let ranks = |store: &Store| store.reader().unwrap().automation_ranks().unwrap();
+    assert_eq!(
+        ranks(&store),
+        [(id(2), None), (id(4), None), (id(1), None), (id(3), None)]
+    );
+
+    store
+        .append_all([
+            Event::Automation(AutomationEvent::Placed {
+                automation: id(3),
+                rank: 0,
+            }),
+            Event::Automation(AutomationEvent::Placed {
+                automation: id(1),
+                rank: -5,
+            }),
+            // Renamed and turned off: neither moves it.
+            Event::Automation(AutomationEvent::Saved(
+                named_automation(3, "Away", machine).with_enabled(false),
+            )),
+        ])
+        .unwrap();
+
+    let check = |store: &Store| {
+        assert_eq!(
+            ranks(store),
+            [
+                (id(1), Some(-5)),
+                (id(3), Some(0)),
+                (id(2), None),
+                (id(4), None)
+            ]
+        );
+        let listed: Vec<_> = store
+            .reader()
+            .unwrap()
+            .automations()
+            .unwrap()
+            .iter()
+            .map(Automation::id)
+            .collect();
+        assert_eq!(listed, [id(1), id(3), id(2), id(4)]);
+    };
+    check(&store);
+    store.rebuild_projections().unwrap();
+    check(&store);
+}

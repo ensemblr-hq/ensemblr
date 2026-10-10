@@ -1,12 +1,14 @@
 //! What [`AppState`] does with Automations: reading them and their Runs from
-//! the daemon, and the requests the editor makes.
+//! the daemon, the requests the editor makes, and renaming, moving,
+//! ordering, turning on and off and deleting one from the sidebar.
 
 use std::future::Future;
 
 use concierge_client::{AutomationInfo, AutomationSpec, Client, ClientError, RunInfo};
-use concierge_core::{AutomationId, TaskId};
+use concierge_core::{AutomationId, ProjectId, TaskId};
 use gpui::{Context, Task};
 
+use super::projects::Dropped;
 use super::{AppState, NOT_CONNECTED};
 use crate::model::selection::Selection;
 
@@ -141,13 +143,177 @@ impl AppState {
                     None => client.create_automation(spec).await,
                 }
             },
-            |this, saved, _| {
-                // A list read before this save would put the old one back.
-                this.loading_automations = None;
-                this.automations.changed(saved.clone());
-            },
+            |this, saved, cx| this.automation_changed(saved.clone(), cx),
             cx,
         )
+    }
+
+    /// Turns `automation` on or off, at once and apart from any edits the
+    /// editor holds: being on isn't part of what Save sends.
+    pub(crate) fn set_automation_enabled(
+        &mut self,
+        automation: AutomationId,
+        enabled: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<AutomationInfo, String>> {
+        self.automation_call(
+            if enabled {
+                "Couldn't enable the Automation"
+            } else {
+                "Couldn't disable the Automation"
+            },
+            move |client| async move { client.set_automation_enabled(automation, enabled).await },
+            |this, switched, cx| this.automation_changed(switched.clone(), cx),
+            cx,
+        )
+    }
+
+    /// Turns `automation` on or off from the sidebar, which shows what went
+    /// wrong in the Main window's notice.
+    pub(crate) fn switch_automation(
+        &mut self,
+        automation: AutomationId,
+        enabled: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let switched = self.set_automation_enabled(automation, enabled, cx);
+        Self::report_failure(switched, cx);
+    }
+
+    /// Gives `automation` the name the user typed, keeping the rest of what
+    /// the daemon has for it.
+    pub(crate) fn rename_automation(
+        &mut self,
+        automation: AutomationId,
+        name: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.update_spec(
+            automation,
+            "Couldn't rename the Automation",
+            |spec| spec.name = name,
+            cx,
+        );
+    }
+
+    /// Moves `automation`'s Runs into `project`, or out of any for `None`,
+    /// keeping the rest of what the daemon has for it.
+    pub(crate) fn move_automation(
+        &mut self,
+        automation: AutomationId,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.update_spec(
+            automation,
+            "Couldn't move the Automation",
+            |spec| spec.project = project,
+            cx,
+        );
+    }
+
+    /// Sends `automation`'s settings as the list shows them, with `change`
+    /// made to them, and shows the change straight away. An Automation the
+    /// list no longer has, or a change that changes nothing, sends nothing;
+    /// a refused one is undone by reading the list again.
+    fn update_spec(
+        &mut self,
+        automation: AutomationId,
+        failure: &'static str,
+        change: impl FnOnce(&mut AutomationSpec),
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(known) = self.automations.get(automation) else {
+            return;
+        };
+        let mut spec = known.spec.clone();
+        change(&mut spec);
+        if spec == known.spec {
+            return;
+        }
+        if self.client.is_none() {
+            self.report(NOT_CONNECTED.to_owned(), cx);
+            return;
+        }
+        // The list shows the change at once, so a second one made before
+        // the daemon answers builds on it instead of sending the first one
+        // back. A list read before it would put the old settings back.
+        let mut shown = known.clone();
+        shown.spec = spec.clone();
+        self.loading_automations = None;
+        self.automations.changed(shown);
+        cx.notify();
+        let updated = self.automation_call(
+            failure,
+            move |client| async move { client.update_automation(automation, spec).await },
+            |this, saved, cx| this.automation_changed(saved.clone(), cx),
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = updated.await {
+                // The daemon kept what it had, so the list reads it again.
+                let _gone = this.update(cx, |this, cx| {
+                    this.load_automations(cx);
+                    this.report(error, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The Automation `automation` was dropped on the Automation `target`:
+    /// it takes that place among the Automations (see
+    /// [`drop_place`](crate::model::projects::drop_place)).
+    pub(crate) fn drop_automation(
+        &mut self,
+        automation: AutomationId,
+        target: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let order = self.automations.iter().map(|shown| shown.id).collect();
+        self.place_dropped(
+            &Dropped {
+                order,
+                dragged: automation,
+                target,
+            },
+            "Couldn't move the Automation",
+            move |client, before| async move { client.place_automation(automation, before).await },
+            Self::load_automations,
+            cx,
+        );
+    }
+
+    /// Deletes `automation` from the sidebar, which shows what went wrong
+    /// in the Main window's notice.
+    pub(crate) fn delete_automation_from_sidebar(
+        &mut self,
+        automation: AutomationId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let deleted = self.delete_automation(automation, cx);
+        Self::report_failure(deleted, cx);
+    }
+
+    /// Takes in an Automation the daemon just answered with, then reads the
+    /// list again: nothing pushes Automations, and a new name or a new one
+    /// may move it among those listed by name.
+    fn automation_changed(&mut self, automation: AutomationInfo, cx: &mut Context<'_, Self>) {
+        // A list read before this would put the old one back.
+        self.loading_automations = None;
+        self.automations.changed(automation);
+        self.load_automations(cx);
+    }
+
+    /// Shows what `request` resolves to in the Main window's notice, when
+    /// it failed.
+    fn report_failure<T: 'static>(request: Task<Result<T, String>>, cx: &mut Context<'_, Self>) {
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = request.await {
+                let _gone = this.update(cx, |this, cx| this.report(error, cx));
+            }
+        })
+        .detach();
     }
 
     /// Deletes `automation`. Its Runs, and the Tasks they are, stay.
@@ -260,12 +426,14 @@ mod tests {
     use concierge_client::{
         AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TaskStatus, TriggerSpec,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
+    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, ProjectId, TaskId};
     use gpui::{AppContext as _, Entity, Task, TestAppContext};
+    use serde_json::{Value, json};
     use tokio::runtime::Runtime;
 
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed};
+    use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
     fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
         let runtime = runtime::start().unwrap();
@@ -299,6 +467,7 @@ mod tests {
             home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
                 .parse::<MachineId>()
                 .unwrap(),
+            enabled: true,
             armed: true,
             problem: None,
             next_run: None,
@@ -395,5 +564,161 @@ mod tests {
         });
 
         app.read_with(cx, |app, _| assert!(app.runs_stale));
+    }
+
+    fn numbered(n: u8, name: &str) -> AutomationInfo {
+        let mut info = receipts();
+        info.id = format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
+            .parse()
+            .unwrap();
+        info.spec.name = name.to_owned();
+        info
+    }
+
+    /// An app connected to a fake daemon that lists `listed` and answers
+    /// what `respond` does with everything else. Waits for the first list.
+    fn connected(
+        listed: Vec<AutomationInfo>,
+        respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
+        cx: &mut TestAppContext,
+    ) -> (Entity<AppState>, FakeDaemon, Runtime) {
+        let count = listed.len();
+        let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+            Some("list_automations") => {
+                json!({"ok": {"type": "automations", "automations": listed}})
+            }
+            _ => respond(request),
+        });
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| app.automations().iter().count() == count)
+        });
+        (app, fake, runtime)
+    }
+
+    #[gpui::test]
+    fn a_drop_places_the_automation_then_reads_the_list_again(cx: &mut TestAppContext) {
+        let [a, b, c] = [numbered(1, "A"), numbered(2, "B"), numbered(3, "C")];
+        let (app, fake, _runtime) = connected(
+            vec![a.clone(), b.clone(), c.clone()],
+            |request| match request["type"].as_str() {
+                Some("place_automation") => done(),
+                _ => refused("unsupported", "not in this test"),
+            },
+            cx,
+        );
+        let lists = fake.requests("list_automations").len();
+
+        app.update(cx, |app, cx| {
+            // On itself: nothing to ask.
+            app.drop_automation(a.id, a.id, cx);
+            // Down the list: below the target.
+            app.drop_automation(a.id, b.id, cx);
+            // Up the list: above it.
+            app.drop_automation(c.id, a.id, cx);
+            // Down onto the last one: last.
+            app.drop_automation(b.id, c.id, cx);
+        });
+        wait_until(cx, |_| {
+            fake.requests("place_automation").len() == 3
+                && fake.requests("list_automations").len() == lists + 3
+        });
+        // Long enough for a request that shouldn't have gone out to arrive.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
+
+        let [a, b, c] = [a.id, b.id, c.id].map(|id| id.to_string());
+        let places = fake.requests("place_automation");
+        assert_eq!(places.len(), 3);
+        for place in [
+            json!({"type": "place_automation", "automation": a, "before": c}),
+            json!({"type": "place_automation", "automation": c, "before": a}),
+            json!({"type": "place_automation", "automation": b, "before": null}),
+        ] {
+            assert!(places.contains(&place), "{place} wasn't asked for");
+        }
+    }
+
+    #[gpui::test]
+    fn a_move_made_before_a_rename_is_answered_keeps_the_new_name(cx: &mut TestAppContext) {
+        let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-0000000000bb".parse().unwrap();
+        let answer = receipts();
+        let (app, fake, _runtime) = connected(
+            vec![receipts()],
+            move |request| match request["type"].as_str() {
+                Some("update_automation") => {
+                    json!({"ok": {"type": "automation", "automation": answer}})
+                }
+                _ => refused("unsupported", "not in this test"),
+            },
+            cx,
+        );
+
+        app.update(cx, |app, cx| {
+            // What it already has: nothing to ask.
+            app.rename_automation(automation_id(), "Receipts".to_owned(), cx);
+            app.move_automation(automation_id(), None, cx);
+            app.rename_automation(automation_id(), "Receipts 2026".to_owned(), cx);
+            app.move_automation(automation_id(), Some(project), cx);
+        });
+        wait_until(cx, |_| fake.requests("update_automation").len() == 2);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
+
+        let mut renamed = receipts().spec;
+        renamed.name = "Receipts 2026".to_owned();
+        let mut moved = renamed.clone();
+        moved.project = Some(project);
+        let id = automation_id().to_string();
+        let updates = fake.requests("update_automation");
+        assert_eq!(updates.len(), 2);
+        for update in [
+            json!({"type": "update_automation", "automation": id, "spec": renamed}),
+            json!({"type": "update_automation", "automation": id, "spec": moved}),
+        ] {
+            assert!(updates.contains(&update), "{update} wasn't asked for");
+        }
+    }
+
+    #[gpui::test]
+    fn switching_from_the_sidebar_shows_a_refusal_in_the_notice(cx: &mut TestAppContext) {
+        let (app, fake, _runtime) = connected(
+            vec![receipts()],
+            |request| match request["type"].as_str() {
+                Some("set_automation_enabled") => refused("invalid_request", "Not today."),
+                _ => refused("unsupported", "not in this test"),
+            },
+            cx,
+        );
+
+        app.update(cx, |app, cx| {
+            app.switch_automation(automation_id(), false, cx);
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| app.error() == Some("Not today."))
+        });
+
+        assert_eq!(
+            fake.requests("set_automation_enabled"),
+            [json!({
+                "type": "set_automation_enabled",
+                "automation": automation_id().to_string(),
+                "enabled": false,
+            })]
+        );
+        app.read_with(cx, |app, _| {
+            assert!(app.automations().get(automation_id()).unwrap().enabled);
+        });
     }
 }

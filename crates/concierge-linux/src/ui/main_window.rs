@@ -43,6 +43,7 @@ use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, brand_mark, heading, muted, no_text_selection};
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
+use automations::AutomationRenaming;
 use projects::{Naming, ProjectRenaming, start_menu};
 use task_rows::Renaming;
 
@@ -128,6 +129,8 @@ pub(crate) struct MainWindow {
     renaming: Option<Renaming>,
     /// The box a Project is being renamed in.
     renaming_project: Option<ProjectRenaming>,
+    /// The box an Automation is being renamed in.
+    renaming_automation: Option<AutomationRenaming>,
     /// The title bar was pressed; moving the pointer now moves the window.
     moving_window: bool,
     _subscriptions: Vec<Subscription>,
@@ -182,6 +185,7 @@ impl MainWindow {
             naming: None,
             renaming: None,
             renaming_project: None,
+            renaming_automation: None,
             moving_window: false,
             _subscriptions: subscriptions,
         };
@@ -399,7 +403,7 @@ impl MainWindow {
             .children(self.pinned_section(&sidebar.pinned, selected, &projects, cx))
             .child(self.projects_section(&sidebar.projects, selected, &projects, cx))
             .child(self.tasks_section(&sidebar.standalone, selected, &projects, cx))
-            .child(self.automations_section(cx))
+            .child(self.automations_section(&projects, cx))
     }
 
     fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {

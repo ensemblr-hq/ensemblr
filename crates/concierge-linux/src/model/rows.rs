@@ -48,7 +48,12 @@ pub(crate) enum Row {
     },
     /// The files a turn created or changed, each once, in the order it first
     /// touched them.
-    Outputs(Vec<OutputFile>),
+    Outputs {
+        /// The turn, by the index of its first item in the timeline.
+        turn: usize,
+        /// The files.
+        files: Vec<OutputFile>,
+    },
     /// The answer Claude is writing.
     Partial,
     /// Claude is at work.
@@ -65,6 +70,9 @@ pub(crate) struct OutputFile {
     /// How many times the Task has created or changed it so far, so a
     /// preview of it is made again after each.
     pub(crate) revision: usize,
+    /// Whether the user opened its first lines. Only a text file has them,
+    /// and they start folded.
+    pub(crate) open: bool,
 }
 
 /// What a turn did to its files, as in "2 files created, 1 changed".
@@ -146,6 +154,9 @@ pub(crate) struct Fold<'a> {
     pub(crate) open_turns: &'a HashSet<usize>,
     /// The tool calls the user opened.
     pub(crate) open_tools: &'a HashSet<String>,
+    /// The Outputs whose first lines the user opened, by their turn's first
+    /// item and their path.
+    pub(crate) open_lines: &'a HashSet<(usize, PathBuf)>,
 }
 
 /// The rows the history shows, oldest first.
@@ -175,9 +186,9 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
         if last && timeline.partial().is_some() {
             rows.push(Row::Partial);
         }
-        let outputs = outputs(items, start..end, &revisions);
-        if !outputs.is_empty() {
-            rows.push(Row::Outputs(outputs));
+        let files = outputs(items, start..end, &revisions, fold.open_lines);
+        if !files.is_empty() {
+            rows.push(Row::Outputs { turn: start, files });
         }
     }
     if starts.is_empty() && timeline.partial().is_some() {
@@ -421,7 +432,9 @@ fn outputs(
     items: &[Item],
     turn: Range<usize>,
     revisions: &HashMap<&Path, usize>,
+    open_lines: &HashSet<(usize, PathBuf)>,
 ) -> Vec<OutputFile> {
+    let start = turn.start;
     let touched: Vec<(&Path, OutputChange)> = items
         .get(turn)
         .unwrap_or_default()
@@ -444,6 +457,7 @@ fn outputs(
                 OutputChange::Changed
             },
             revision: revisions.get(path).copied().unwrap_or_default(),
+            open: open_lines.contains(&(start, path.to_path_buf())),
         })
         .collect()
 }

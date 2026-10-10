@@ -234,7 +234,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
 
 fn automation_event(rng: &mut Rng) -> AutomationEvent {
     let n = id(rng);
-    match rng.below(4) {
+    match rng.below(5) {
         0 => {
             let definition =
                 TaskDefinition::new(text(rng), access(rng), approval_mode(rng)).unwrap();
@@ -243,18 +243,25 @@ fn automation_event(rng: &mut Rng) -> AutomationEvent {
             } else {
                 Trigger::LocalWebhook(WebhookSecret::new(format!("{:0>32}", id(rng))).unwrap())
             };
-            AutomationEvent::Saved(Automation::new(
-                automation_id(n),
-                name(label(rng)),
-                definition,
-                trigger,
-                MachineId::from_uuid(Uuid::from_u128(0x500)),
-            ))
+            AutomationEvent::Saved(
+                Automation::new(
+                    automation_id(n),
+                    name(label(rng)),
+                    definition,
+                    trigger,
+                    MachineId::from_uuid(Uuid::from_u128(0x500)),
+                )
+                .with_enabled(rng.chance()),
+            )
         }
         1 => AutomationEvent::Deleted {
             automation: automation_id(n),
         },
-        2 => {
+        2 => AutomationEvent::Placed {
+            automation: automation_id(n),
+            rank: i64::try_from(rng.below(100)).unwrap_or_default(),
+        },
+        3 => {
             let cause = if rng.chance() {
                 RunCause::RunNow
             } else {
@@ -295,6 +302,7 @@ struct Snapshot {
     every_project: Vec<Project>,
     tasks: Vec<TaskSummary>,
     automations: Vec<Automation>,
+    automation_ranks: Vec<(AutomationId, Option<i64>)>,
     runs: Vec<Vec<Run>>,
     run_histories: Vec<Vec<RunSummary>>,
     outputs: Vec<Vec<Output>>,
@@ -323,6 +331,7 @@ fn snapshot(reader: &Reader) -> Snapshot {
         every_project: reader.every_project().unwrap(),
         tasks: reader.tasks().unwrap(),
         automations: reader.automations().unwrap(),
+        automation_ranks: reader.automation_ranks().unwrap(),
         runs: ids
             .clone()
             .map(|n| reader.runs(automation_id(n)).unwrap())
@@ -392,12 +401,12 @@ fn replaying_the_log_reproduces_every_projection() {
 
 /// The seed whose log [`the_generated_logs_reach_every_projection`]
 /// checks: one that reaches every projection.
-const COVERING_SEED: u64 = 37;
+const COVERING_SEED: u64 = 59;
 
 /// The first projection `seen` leaves empty, or `None` when it reaches
 /// every one.
 fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
-    let checks: [(&str, bool); 14] = [
+    let checks: [(&str, bool); 16] = [
         ("project", !seen.projects.is_empty()),
         (
             "placed project",
@@ -446,6 +455,16 @@ fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
         ("long history", seen.histories.iter().any(|history| history.len() > 7)),
         ("search hit", seen.searches.iter().any(|hits| !hits.is_empty())),
         ("automation", !seen.automations.is_empty()),
+        (
+            "placed automation",
+            seen.automation_ranks.iter().any(|(_, rank)| rank.is_some()),
+        ),
+        (
+            "automation turned off",
+            seen.automations
+                .iter()
+                .any(|automation| !automation.enabled()),
+        ),
     ];
     checks
         .into_iter()

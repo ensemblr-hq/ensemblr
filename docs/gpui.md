@@ -241,6 +241,11 @@ Project row in `crates/concierge-linux/src/ui/main_window/projects.rs` folds
 on click, so the box around its buttons takes the click with
 `on_click(|_, _, cx| cx.stop_propagation())`.
 
+gpui-component's `Switch` is controlled. Its `on_click` reports the value
+the user asked for, and the switch doesn't move until its owner stores
+that value and draws it again. The Automation page's "Enabled" switch shows
+the value it asked the daemon for until the answer comes.
+
 Dragging a row and clicking it don't clash on one element: once the pointer
 passes the drag threshold the drag starts and the click is dropped. Several
 drop targets can nest, a row inside a section: the innermost one under the
@@ -276,6 +281,16 @@ is given and keeps the SVG's shape, up to 8192 pixels a side.
 Corner radii set on an `img` round the picture itself. A box with rounded
 corners and `overflow_hidden` doesn't clip a picture inside it, as
 "Rounded corners" says.
+
+An `img` takes its aspect ratio from the picture unless it's given one,
+and taffy lays a leaf out at least its width over that ratio tall, whatever
+its height says. So a picture taller than its box stretches the `img` past
+the box, and `ObjectFit::Cover` fills the stretched box, over whatever lies
+under it. `min_h_0` doesn't help, and neither would `max_h`: the leaf takes
+the larger height after clamping. `crates/concierge-linux/src/ui/previews.rs`
+gives each `img` its box's shape with `aspect_ratio`, so its width over the
+ratio never comes out taller than the box. Cover still crops by the
+picture's own size.
 
 ## Text fields
 

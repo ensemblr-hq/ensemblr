@@ -39,7 +39,8 @@ impl Registry {
     /// login or wake) that fires while the previous Run of the Automation
     /// is `Working` or `AwaitingApproval` is skipped and logged: the engine
     /// should still advance its checkpoint. "Run now" and the terminal
-    /// command always start.
+    /// command always start. No Trigger starts a Run of an Automation
+    /// turned off; "Run now" does.
     ///
     /// The Access level isn't checked against the sandbox here: a Run that
     /// can't start shows it as its Task's status and in the Run's outcome.
@@ -47,9 +48,10 @@ impl Registry {
     /// # Errors
     ///
     /// [`FailureKind::UnknownAutomation`] for an Automation that isn't
-    /// there, [`FailureKind::InvalidRequest`] for a Trigger kind the
-    /// Automation no longer has or an Automation whose Home machine is
-    /// another, and the store's or the Task's failure otherwise.
+    /// there, [`FailureKind::InvalidRequest`] for a Trigger of an Automation
+    /// turned off, a Trigger kind the Automation no longer has or an
+    /// Automation whose Home machine is another, and the store's or the
+    /// Task's failure otherwise.
     pub(crate) async fn start_run(
         &self,
         automation: AutomationId,
@@ -62,6 +64,13 @@ impl Registry {
         let _admitted = self.shared.admit()?;
         let automation = self.automation(automation).await?;
         if let RunCause::Trigger(kind) = cause {
+            if !automation.enabled() {
+                return Err(invalid(format!(
+                    "“{}” is disabled, so its Trigger starts no Runs until it is enabled \
+                     again.",
+                    automation.name()
+                )));
+            }
             if automation.trigger().kind() != kind {
                 return Err(invalid(format!(
                     "“{}” no longer starts from {}.",

@@ -41,6 +41,18 @@ pub(crate) enum AutomationCommand {
         #[command(flatten)]
         removals: Removals,
     },
+    /// Enable an Automation, so its Trigger starts Runs again. A schedule
+    /// doesn't catch up on the Runs it missed while disabled.
+    Enable {
+        /// The Automation: its name, its id, or the start of its id.
+        automation: AutomationRef,
+    },
+    /// Disable an Automation: its Trigger starts no Runs until it's enabled
+    /// again. `run-now` still starts one.
+    Disable {
+        /// The Automation: its name, its id, or the start of its id.
+        automation: AutomationRef,
+    },
     /// Delete an Automation. Its Runs stay.
     Delete {
         /// The Automation: its name, its id, or the start of its id.
@@ -244,31 +256,26 @@ pub(crate) async fn automation(
     command: AutomationCommand,
 ) -> Result<ExitCode, CliError> {
     match command {
-        AutomationCommand::List => list(client).await?,
-        AutomationCommand::Create { fields, trigger } => create(client, fields, trigger).await?,
+        AutomationCommand::List => list(client).await,
+        AutomationCommand::Create { fields, trigger } => create(client, fields, trigger).await,
         AutomationCommand::Edit {
             automation,
             fields,
             trigger,
             removals,
-        } => edit(client, &automation, fields, trigger, &removals).await?,
-        AutomationCommand::Delete { automation } => {
-            let id = automation.resolve(client).await?;
-            client.delete_automation(id).await?;
-        }
-        AutomationCommand::Runs { automation } => {
-            let id = automation.resolve(client).await?;
-            let runs = client.automation_runs(id, RUNS_SHOWN).await?;
-            out(&run_table(&runs, render::now_millis()));
-        }
+        } => edit(client, &automation, fields, trigger, &removals).await,
+        AutomationCommand::Enable { automation } => set_enabled(client, &automation, true).await,
+        AutomationCommand::Disable { automation } => set_enabled(client, &automation, false).await,
+        AutomationCommand::Delete { automation } => delete(client, &automation).await,
+        AutomationCommand::Runs { automation } => runs(client, &automation).await,
         AutomationCommand::RunNow { automation, follow } => {
             let id = automation.resolve(client).await?;
             return started(client, client.run_automation_now(id).await?, follow).await;
         }
         AutomationCommand::Secret { automation, rotate } => {
-            secret(client, &automation, rotate).await?;
+            secret(client, &automation, rotate).await
         }
-    }
+    }?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -283,8 +290,9 @@ async fn create(
     fields: Fields,
     trigger: TriggerArguments,
 ) -> Result<(), CliError> {
-    let spec = new_spec(client, fields, trigger).await?;
-    let made = client.create_automation(spec).await?;
+    let made = client
+        .create_automation(new_spec(client, fields, trigger).await?)
+        .await?;
     out(&automation_table(&[made], render::now_millis()));
     Ok(())
 }
@@ -305,6 +313,39 @@ async fn edit(
     let spec = edited_spec(current, fields, project, trigger, removals);
     let updated = client.update_automation(id, spec).await?;
     out(&automation_table(&[updated], render::now_millis()));
+    Ok(())
+}
+
+/// Turns the Automation on or off, and says what being off means.
+async fn set_enabled(
+    client: &Client,
+    automation: &AutomationRef,
+    enabled: bool,
+) -> Result<(), CliError> {
+    let id = automation.resolve(client).await?;
+    let changed = client.set_automation_enabled(id, enabled).await?;
+    let off = !changed.enabled;
+    out(&automation_table(&[changed], render::now_millis()));
+    if off {
+        eprintln!(
+            "Its Trigger starts no Runs until `concierge automation enable`; \
+             `concierge automation run-now` still starts one."
+        );
+    }
+    Ok(())
+}
+
+async fn delete(client: &Client, automation: &AutomationRef) -> Result<(), CliError> {
+    client
+        .delete_automation(automation.resolve(client).await?)
+        .await?;
+    Ok(())
+}
+
+async fn runs(client: &Client, automation: &AutomationRef) -> Result<(), CliError> {
+    let id = automation.resolve(client).await?;
+    let runs = client.automation_runs(id, RUNS_SHOWN).await?;
+    out(&run_table(&runs, render::now_millis()));
     Ok(())
 }
 
@@ -458,8 +499,8 @@ fn webhook_lines(info: &AutomationInfo) -> Result<String, CliError> {
 }
 
 /// Automations as a table: id and name, what starts them, whether the
-/// Trigger is armed, when they run next and last, then their problem if
-/// they have one.
+/// Trigger is armed, or "off" for one turned off, when they run next and
+/// last, then their problem if they have one.
 pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> String {
     if automations.is_empty() {
         return "No Automations yet. Make one with `concierge automation create --name … \
@@ -482,17 +523,22 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
             automation.id,
             render::visible(&automation.spec.name),
             render::visible(&trigger_summary(&automation.spec.trigger)),
-            if automation.armed {
-                "armed"
-            } else {
-                "not armed"
-            },
+            armed_word(automation),
         );
         if let Some(problem) = &automation.problem {
             let _infallible = writeln!(table, "    ! {}", render::visible(problem));
         }
     }
     table
+}
+
+/// Whether `automation`'s Trigger is armed, in a word.
+const fn armed_word(automation: &AutomationInfo) -> &'static str {
+    match (automation.enabled, automation.armed) {
+        (false, _) => "off",
+        (true, true) => "armed",
+        (true, false) => "not armed",
+    }
 }
 
 /// Runs as a table: when, why, how it went, its Task and its title.
@@ -595,6 +641,7 @@ mod tests {
                 },
             },
             home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa".parse().unwrap(),
+            enabled: true,
             armed: false,
             problem: None,
             next_run: Some(2 * 3_600_000),
@@ -662,6 +709,17 @@ mod tests {
         assert!(lines[0].contains("  armed  next"), "{table}");
         assert!(lines[1].contains("  not armed  next"), "{table}");
         assert_eq!(lines[2], "    ! The schedule has no next run.");
+    }
+
+    #[test]
+    fn the_table_says_off_for_an_automation_turned_off() {
+        let mut off = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
+        off.enabled = false;
+        off.next_run = None;
+
+        let table = automation_table(&[off], 0);
+
+        assert!(table.contains("  off  next -"), "{table}");
     }
 
     fn project() -> ProjectId {

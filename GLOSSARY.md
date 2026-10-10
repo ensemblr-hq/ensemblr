@@ -111,7 +111,7 @@ _Avoid_: Autonomous, Bypass, YOLO
 ### Automation
 
 **Automation**:
-A saved Task definition. Each time its Trigger fires, it starts a Run.
+A saved Task definition. Each time its Trigger fires, it starts a Run. A disabled Automation's Trigger starts nothing until the user enables it again; "Run now" still starts one.
 _Avoid_: Routine, Workflow, Scheduled task, Job
 
 **Trigger**:

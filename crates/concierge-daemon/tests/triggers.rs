@@ -377,6 +377,34 @@ async fn editing_a_schedule_counts_it_from_the_edit() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_turned_off_starts_nothing_and_turning_it_on_catches_nothing_up() {
+    let harness = replying();
+    let client = harness.client().await;
+    let made = client
+        .create_automation(spec("Receipts", every_minute()))
+        .await
+        .unwrap();
+
+    let off = client.set_automation_enabled(made.id, false).await.unwrap();
+    harness.clock.advance(TimeDelta::minutes(10));
+    sleep(SETTLE).await;
+    assert_eq!(runs(&client, made.id).await, []);
+    let on = client.set_automation_enabled(made.id, true).await.unwrap();
+    sleep(SETTLE).await;
+
+    assert_eq!(off.next_run, None);
+    assert_eq!(runs(&client, made.id).await, []);
+    // Turned on ten minutes after the start; the next minute after that.
+    let start = DateTime::parse_from_rfc3339(START).unwrap();
+    let next = u64::try_from(start.timestamp_millis()).unwrap() + 630_000;
+    assert!(on.armed, "{on:?}");
+    assert_eq!(on.next_run, Some(next));
+    harness.clock.advance(TimeDelta::seconds(31));
+    let started = exactly(&client, made.id, 1).await;
+    assert_eq!(started[0].cause, RunCause::Schedule);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn quick_writes_to_a_watched_folder_start_one_run() {
     let harness = replying();
     let client = harness.client().await;
@@ -587,6 +615,33 @@ async fn a_webhook_call_without_the_secret_or_from_a_browser_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_call_to_an_automation_turned_off_is_refused_like_a_wrong_secret() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        webhook: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let info = client
+        .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
+        .await
+        .unwrap();
+    let address = harness.webhook_address();
+    let secret = bearer(&info);
+    client.set_automation_enabled(info.id, false).await.unwrap();
+
+    let refused = call(address, &post(address, info.id, &[&secret], "")).await;
+    sleep(SETTLE).await;
+
+    assert_eq!(refused, 401);
+    assert_eq!(runs(&client, info.id).await, []);
+    client.set_automation_enabled(info.id, true).await.unwrap();
+    let served = call(address, &post(address, info.id, &[&secret], "")).await;
+    assert_eq!(served, 202);
+    exactly(&client, info.id, 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_login_fires_once_and_a_restart_in_the_same_login_does_not() {
     let mut harness = replying();
     let client = harness.client().await;
@@ -680,6 +735,35 @@ async fn every_kind_of_trigger_starts_a_run() {
     ] {
         let started = exactly(&client, automation, 1).await;
         assert_eq!(started[0].cause, cause, "{started:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_shows_an_automation_turned_off_as_not_armed_with_no_next_run() {
+    let harness = replying();
+    let client = harness.client().await;
+    let scheduled = client
+        .create_automation(spec("Scheduled", every_minute()))
+        .await
+        .unwrap();
+    let typed = client
+        .create_automation(spec("Typed", TriggerSpec::TerminalCommand))
+        .await
+        .unwrap();
+
+    for automation in [scheduled.id, typed.id] {
+        client
+            .set_automation_enabled(automation, false)
+            .await
+            .unwrap();
+    }
+
+    for automation in [scheduled.id, typed.id] {
+        let found = listed(&client, automation).await;
+        assert!(!found.enabled, "{found:?}");
+        assert!(!found.armed, "{found:?}");
+        assert_eq!(found.problem, None);
+        assert_eq!(found.next_run, None);
     }
 }
 

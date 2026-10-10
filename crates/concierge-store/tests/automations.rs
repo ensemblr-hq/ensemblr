@@ -113,6 +113,22 @@ fn a_webhook_secret_survives_reopening_the_database() {
 }
 
 #[test]
+fn an_automation_turned_off_stays_off_through_the_store() {
+    let (directory, mut store, _) = store();
+    let off = automation(1, store.machine(), Trigger::LoginOrWake).with_enabled(false);
+    store
+        .append(Event::Automation(AutomationEvent::Saved(off.clone())))
+        .unwrap();
+    drop(store);
+
+    let reopened = Store::open(directory.path().join("concierge.db")).unwrap();
+
+    let read = reopened.reader().unwrap().automations().unwrap();
+    assert_eq!(read, [off]);
+    assert!(!read[0].enabled());
+}
+
+#[test]
 fn run_history_lists_the_newest_run_first() {
     let (_directory, mut store, clock) = store();
     let automation = automation(1, store.machine(), Trigger::LoginOrWake);
