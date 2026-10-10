@@ -8,6 +8,7 @@ use crate::approval::ApprovalMode;
 use crate::folder::Folder;
 use crate::id::{AutomationId, ClaudeSessionId, MachineId, ProjectId, RunId, TaskId};
 use crate::name::Name;
+use crate::slug::Slug;
 use crate::task::Task;
 
 /// The Access level a new Automation starts with, in every front end. Runs
@@ -116,6 +117,7 @@ impl TaskDefinition {
 pub struct Automation {
     id: AutomationId,
     name: Name,
+    slug: Slug,
     definition: TaskDefinition,
     trigger: Trigger,
     home_machine: MachineId,
@@ -335,9 +337,9 @@ pub struct RunIds {
 
 impl Automation {
     /// An Automation whose Runs happen on `home_machine`. It starts
-    /// turned on.
+    /// turned on, with the slug its name makes.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         id: AutomationId,
         name: Name,
         definition: TaskDefinition,
@@ -346,6 +348,7 @@ impl Automation {
     ) -> Self {
         Self {
             id,
+            slug: Slug::of(name.as_str()),
             name,
             definition,
             trigger,
@@ -378,6 +381,20 @@ impl Automation {
     #[must_use]
     pub const fn name(&self) -> &Name {
         &self.name
+    }
+
+    /// This Automation known by `slug` instead of the one its name makes.
+    /// The daemon saves it with one no other Automation has, picked by
+    /// [`Slug::for_name`].
+    #[must_use]
+    pub fn with_slug(self, slug: Slug) -> Self {
+        Self { slug, ..self }
+    }
+
+    /// The one word the command line knows the Automation by.
+    #[must_use]
+    pub const fn slug(&self) -> &Slug {
+        &self.slug
     }
 
     /// What each Run starts from.

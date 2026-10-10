@@ -507,6 +507,7 @@ mod tests {
     fn automation() -> AutomationInfo {
         AutomationInfo {
             id: automation_id(),
+            slug: "receipts".to_owned(),
             spec: AutomationSpec {
                 name: "Receipts".to_owned(),
                 prompt: "Sort the new receipts".to_owned(),

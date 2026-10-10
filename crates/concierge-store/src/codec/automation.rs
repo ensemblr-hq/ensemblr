@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Automation, AutomationId, MachineId, ProjectId, Run, RunCause, RunId, RunOutcome, Schedule,
-    TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
+    Slug, TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -44,6 +44,10 @@ pub(crate) enum StoredAutomationEvent {
 pub(crate) struct StoredAutomation {
     pub(crate) id: Uuid,
     name: String,
+    /// Absent in an Automation saved before it had one, which goes by the
+    /// slug its name makes.
+    #[serde(default)]
+    slug: Option<String>,
     prompt: String,
     project: Option<Uuid>,
     folders: Vec<PathBuf>,
@@ -185,6 +189,7 @@ impl StoredAutomation {
         Self {
             id: automation.id().uuid(),
             name: automation.name().as_str().to_owned(),
+            slug: Some(automation.slug().as_str().to_owned()),
             prompt: definition.prompt().to_owned(),
             project: definition.project().map(ProjectId::uuid),
             folders: folder_paths(definition.folders()),
@@ -210,14 +215,18 @@ impl StoredAutomation {
         let definition = to_folders(&self.folders)?
             .into_iter()
             .fold(definition, TaskDefinition::with_folder);
-        Ok(Automation::new(
+        let automation = Automation::new(
             AutomationId::from_uuid(self.id),
             to_name(&self.name)?,
             definition,
             self.trigger.to_trigger()?,
             MachineId::from_uuid(self.home_machine),
         )
-        .with_enabled(self.enabled))
+        .with_enabled(self.enabled);
+        Ok(match &self.slug {
+            Some(slug) => automation.with_slug(Slug::new(slug.as_str()).map_err(corrupt)?),
+            None => automation,
+        })
     }
 }
 

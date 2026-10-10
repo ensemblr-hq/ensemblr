@@ -31,7 +31,7 @@ or not a UI is open.
   - login or wake: login is the daemon starting in a new login (boot id and
     logind's user timestamp), and wake comes from logind's `PrepareForSleep`
     signal over D-Bus (`zbus`), once per 30 s
-  - terminal command: `concierge run <automation>`
+  - terminal command: `concierge run <slug>`, by the Automation's slug (ADR 0045)
 - A Trigger that fires while the previous Run is still at work starts
   nothing. "Run now" and the terminal command always start.
 - The list shows whether each Trigger is armed, its problem (a Folder that

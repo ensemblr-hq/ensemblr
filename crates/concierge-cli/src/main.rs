@@ -234,7 +234,8 @@ enum Command {
     /// Prints the Run's Task id. Any other Automation is refused; `concierge
     /// automation run-now` starts those by hand.
     Run {
-        /// The Automation: its name, its id, or the start of its id.
+        /// The Automation: its slug (`hows-it-going`, as `concierge
+        /// automation list` shows), its name, its id, or the start of its id.
         automation: AutomationRef,
         /// Follow the Run's Task until it's idle.
         #[arg(long)]

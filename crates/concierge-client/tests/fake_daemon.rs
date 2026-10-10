@@ -553,6 +553,7 @@ fn spec() -> AutomationSpec {
 fn automation_info() -> AutomationInfo {
     AutomationInfo {
         id: AUTOMATION.parse().unwrap(),
+        slug: "receipts".to_owned(),
         spec: spec(),
         home_machine: MACHINE.parse().unwrap(),
         enabled: true,

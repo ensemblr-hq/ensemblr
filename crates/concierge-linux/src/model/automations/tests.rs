@@ -18,6 +18,7 @@ fn task_id(n: u8) -> TaskId {
 fn info(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
     AutomationInfo {
         id: automation_id(n),
+        slug: Slug::of(name).to_string(),
         spec: AutomationSpec {
             name: name.to_owned(),
             prompt: "Sort the new receipts".to_owned(),
@@ -443,46 +444,68 @@ fn a_run_started_by_hand_says_so() {
 }
 
 #[test]
-fn the_terminal_command_quotes_a_name_a_shell_would_split() {
+fn the_terminal_command_names_the_automation_by_its_slug() {
     let list = AutomationList::default();
 
     assert_eq!(
         terminal_command("receipts", None, &list),
-        "concierge run -- receipts"
+        "concierge run receipts"
     );
     assert_eq!(
-        terminal_command("Daily receipts", None, &list),
-        "concierge run -- 'Daily receipts'"
+        terminal_command("How's it going", None, &list),
+        "concierge run hows-it-going"
     );
+    assert_eq!(terminal_command("-x", None, &list), "concierge run x");
     assert_eq!(
-        terminal_command("Ada's", None, &list),
-        r"concierge run -- 'Ada'\''s'"
+        terminal_command("?!", None, &list),
+        "concierge run automation"
     );
-    assert_eq!(terminal_command("", None, &list), "concierge run -- ''");
-    assert_eq!(terminal_command("-x", None, &list), "concierge run -- -x");
+    // A new Automation with no name yet.
+    assert_eq!(terminal_command("", None, &list), "concierge run");
 }
 
 #[test]
-fn the_terminal_command_uses_the_id_when_another_automation_has_the_name() {
+fn the_terminal_command_numbers_a_slug_another_automation_has() {
     let mut list = AutomationList::default();
     list.reset(vec![
         info(1, "Receipts", TriggerSpec::TerminalCommand),
-        info(2, "receipts", TriggerSpec::TerminalCommand),
         info(3, "Digest", TriggerSpec::TerminalCommand),
     ]);
 
+    // A new Automation with a name another one has.
+    assert_eq!(
+        terminal_command("Receipts", None, &list),
+        "concierge run receipts-2"
+    );
+    // The one that has it keeps it.
     assert_eq!(
         terminal_command("Receipts", Some(automation_id(1)), &list),
-        format!("concierge run -- {}", automation_id(1))
+        "concierge run receipts"
+    );
+    // Another renamed to it.
+    assert_eq!(
+        terminal_command("receipts", Some(automation_id(3)), &list),
+        "concierge run receipts-2"
+    );
+}
+
+#[test]
+fn the_terminal_command_keeps_a_numbered_slug_while_the_name_makes_it() {
+    let mut second = info(2, "Receipts", TriggerSpec::TerminalCommand);
+    second.slug = "receipts-2".to_owned();
+    let mut list = AutomationList::default();
+    list.reset(vec![
+        info(1, "Receipts", TriggerSpec::TerminalCommand),
+        second,
+    ]);
+
+    assert_eq!(
+        terminal_command("RECEIPTS!", Some(automation_id(2)), &list),
+        "concierge run receipts-2"
     );
     assert_eq!(
-        terminal_command("Digest", Some(automation_id(3)), &list),
-        "concierge run -- Digest"
-    );
-    // A name being typed for a new Automation that is already taken.
-    assert_eq!(
-        terminal_command("digest", None, &list),
-        "concierge run -- digest"
+        terminal_command("Taxes", Some(automation_id(2)), &list),
+        "concierge run taxes"
     );
 }
 

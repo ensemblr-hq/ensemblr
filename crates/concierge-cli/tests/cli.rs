@@ -480,6 +480,45 @@ async fn an_automation_made_on_the_command_line_runs_from_the_terminal_command()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_second_automation_with_a_name_gets_the_next_slug() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let create = || {
+        harness.concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Digest",
+            "--prompt",
+            "Say hello",
+            "--auto",
+            "--access",
+            "full",
+            "--terminal",
+        ])
+    };
+
+    let first = create().await;
+    let second = create().await;
+    let listed = harness.concierge(&["automation", "list"]).await;
+    let shown = harness.concierge(&["automation", "runs", "digest-2"]).await;
+
+    assert!(
+        text(&first.stdout).contains("  digest  Digest  "),
+        "{first:?}"
+    );
+    assert!(
+        text(&second.stdout).contains("  digest-2  Digest  "),
+        "{second:?}"
+    );
+    assert!(
+        text(&listed.stdout).contains("  digest-2  Digest  "),
+        "{listed:?}"
+    );
+    assert!(shown.status.success(), "{shown:?}");
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn run_refuses_an_automation_turned_off_until_it_is_turned_on_again() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let made = harness
