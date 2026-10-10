@@ -18,6 +18,6 @@ An Automation saved before it had a slug reads with the one its name makes, and 
 ## Consequences
 
 - `concierge-core` has `Slug` and `Automation::slug`. The store writes the slug into the `Saved` event, and an old event without one still reads.
-- `AutomationInfo` has a `slug` field, so a client built with this change can't read the Automations of a daemon from before it. They ship together.
+- `AutomationInfo` has a `slug` field, and `PROTOCOL_VERSION` is 14. A daemon and a client from either side of the change refuse each other at the handshake; they ship together.
 - Once Machines sync Automations, two Machines can each make a `receipts-2`. Whatever merges them has to number one of them again.
 - `concierge-ffi` can expose `Slug::for_name` when the Mac app gets its editor (phase 12).
