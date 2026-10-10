@@ -380,6 +380,7 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         grants: grant_list(summary.task.access().grants()),
         approval_mode: summary.task.approval_mode(),
         model: summary.task.model().map(ToString::to_string),
+        thinking_level: summary.task.thinking_level(),
         status,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),

@@ -276,7 +276,8 @@ impl Registry {
     /// Starts a new Task at `access`, in `project` if it's given and with
     /// `folders` attached. An Access level or Approval mode left `None` is
     /// the default for new Tasks: what the user set in Settings, or last
-    /// chose (ADR 0032, ADR 0040). Grants left `None` are the default Grants
+    /// chose (ADR 0032, ADR 0040). The model and thinking level are always
+    /// the defaults, fitted to what the latest `claude` offers. Grants left `None` are the default Grants
     /// its level permits; `Some`, even an empty list, are exactly those. A
     /// default level this machine can't sandbox fails like an explicit one:
     /// it is never widened.
@@ -292,12 +293,17 @@ impl Registry {
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
         let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
+        let (model, thinking_level) =
+            remembered::model::for_new_task(&self.shared.store, &self.shared.offered.models())
+                .await?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
             access,
             approval_mode,
-        );
+        )
+        .with_model(model)
+        .with_thinking_level(thinking_level);
         if let Some(project) = project {
             self.project(project).await?;
             task = task.in_project(project);
@@ -322,7 +328,9 @@ impl Registry {
             warm.session.session_id(),
             task.access(),
             task.approval_mode(),
-        );
+        )
+        .with_model(task.model().cloned())
+        .with_thinking_level(task.thinking_level());
         let started = self
             .start_task_with(task, Beginning::default(), Some(warm))
             .await;
@@ -395,6 +403,7 @@ impl Registry {
             grants: record::grant_list(task.access().grants()),
             approval_mode: task.approval_mode(),
             model: task.model().map(ToString::to_string),
+            thinking_level: task.thinking_level(),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,

@@ -1,14 +1,15 @@
 //! What a new Task starts with when its request leaves it out (ADR 0032,
 //! ADR 0040).
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
 
-/// The Access level, Approval mode and Grants a new Task starts with when
-/// its [`Request::CreateTask`](crate::Request::CreateTask) leaves them out,
-/// on this Machine. Automations keep their own: a Run starts with what its
+/// The Access level, Approval mode, Grants, model and thinking level a new
+/// Task starts with when its
+/// [`Request::CreateTask`](crate::Request::CreateTask) leaves them out, on
+/// this Machine. Automations keep their own: a Run starts with what its
 /// Automation says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewTaskDefaults {
@@ -26,14 +27,26 @@ pub struct NewTaskDefaults {
     /// the default too, as ADR 0032 has it. On unless the user turned it
     /// off. Grants never follow a Task.
     pub follow_last_choice: bool,
+    /// The model, as a [`ModelOption::value`](crate::ModelOption::value),
+    /// or `None` for Claude Code's default. A model the latest `claude`
+    /// no longer offers is kept, and new Tasks start on Claude Code's
+    /// default until it is offered again.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The thinking level, or `None` for Claude Code's default. A Task on
+    /// a model that doesn't offer it starts at the closest level the model
+    /// does.
+    #[serde(default, with = "wire::optional_thinking_level")]
+    pub thinking_level: Option<ThinkingLevel>,
 }
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{AccessLevel, ApprovalMode, Grant};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
     use serde_json::json;
 
     use super::NewTaskDefaults;
+    use crate::composer::ModelOption;
     use crate::message::{ClientFrame, RequestId};
     use crate::request::Request;
     use crate::response::Response;
@@ -44,6 +57,8 @@ mod tests {
             approval_mode: ApprovalMode::Auto,
             grants: vec![Grant::BrowserControl],
             follow_last_choice: false,
+            model: Some("opus".to_owned()),
+            thinking_level: Some(ThinkingLevel::Xhigh),
         }
     }
 
@@ -56,8 +71,29 @@ mod tests {
                 "approval_mode": "auto",
                 "grants": ["browser_control"],
                 "follow_last_choice": false,
+                "model": "opus",
+                "thinking_level": "xhigh",
             })
         );
+    }
+
+    #[test]
+    fn defaults_from_before_models_and_levels_read_as_claude_codes_default() {
+        let read: NewTaskDefaults = serde_json::from_value(json!({
+            "access": "full_access",
+            "approval_mode": "ask",
+            "follow_last_choice": true,
+        }))
+        .unwrap();
+
+        assert_eq!((read.model, read.thinking_level), (None, None));
+        let unknown = serde_json::from_value::<NewTaskDefaults>(json!({
+            "access": "full_access",
+            "approval_mode": "ask",
+            "follow_last_choice": true,
+            "thinking_level": "ultra",
+        }));
+        assert!(unknown.is_err());
     }
 
     #[test]
@@ -78,6 +114,12 @@ mod tests {
         }
         let answer = Response::NewTaskDefaults {
             defaults: defaults(),
+            models: vec![ModelOption {
+                value: "opus".to_owned(),
+                display_name: "Opus 5.5".to_owned(),
+                description: String::new(),
+                thinking_levels: Some(vec![ThinkingLevel::Low, ThinkingLevel::Max]),
+            }],
         };
         let json = serde_json::to_value(&answer).unwrap();
         assert_eq!(json["type"], json!("new_task_defaults"));

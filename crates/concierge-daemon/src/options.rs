@@ -38,6 +38,11 @@ impl Offered {
         });
     }
 
+    /// The models offered now: empty until a `claude` has started.
+    pub(crate) fn models(&self) -> Vec<ModelOption> {
+        self.latest.borrow().models.clone()
+    }
+
     /// Hears of every later change.
     pub(crate) fn watch(&self) -> watch::Receiver<ClaudeOptions> {
         self.latest.subscribe()
@@ -70,6 +75,7 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
                 value: model.value.clone(),
                 display_name: model.display_name.clone(),
                 description: model.description.clone(),
+                thinking_levels: model.thinking_levels(),
             })
             .collect(),
         commands: options
@@ -212,6 +218,7 @@ mod tests {
                 value: value.to_owned(),
                 display_name: String::new(),
                 description: String::new(),
+                thinking_levels: None,
             }],
             commands: Vec::new(),
         }

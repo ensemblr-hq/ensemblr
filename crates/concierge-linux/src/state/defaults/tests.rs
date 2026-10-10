@@ -1,4 +1,4 @@
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -20,7 +20,10 @@ fn stored() -> Value {
 }
 
 fn answer(defaults: &Value) -> Value {
-    json!({"ok": {"type": "new_task_defaults", "defaults": defaults}})
+    json!({"ok": {"type": "new_task_defaults", "defaults": defaults, "models": [
+        {"value": "default", "display_name": "Default (recommended)"},
+        {"value": "opus", "display_name": "Opus 5.5", "thinking_levels": ["low", "max"]},
+    ]}})
 }
 
 /// A daemon that stores what it is sent, unless `refusal` says otherwise.
@@ -77,6 +80,53 @@ fn a_change_shows_what_was_asked_until_the_daemon_stores_it(cx: &mut TestAppCont
     model.read_with(cx, |model, _| {
         assert!(!model.shown().unwrap().follow_last_choice);
         assert_eq!(model.refusal(), None);
+    });
+}
+
+#[gpui::test]
+fn the_models_come_with_the_defaults_and_a_model_or_level_saves_without_asking(
+    cx: &mut TestAppContext,
+) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+    let offered: Vec<String> = model.read_with(cx, |model, _| {
+        model
+            .models()
+            .iter()
+            .map(|model| model.value.clone())
+            .collect()
+    });
+
+    let asked = model.update(cx, |model, cx| {
+        let asked = model.ask(DefaultsChange::Model(Some("opus".to_owned())), cx);
+        assert_eq!(model.shown().unwrap().model.as_deref(), Some("opus"));
+        asked
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    model.update(cx, |model, cx| {
+        assert_eq!(
+            model.ask(DefaultsChange::Thinking(Some(ThinkingLevel::Max)), cx),
+            None
+        );
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+
+    assert_eq!(offered, ["default", "opus"]);
+    assert_eq!(asked, None);
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["defaults"]["model"], json!("opus"));
+    assert_eq!(sent[1]["defaults"]["model"], json!("opus"));
+    assert_eq!(sent[1]["defaults"]["thinking_level"], json!("max"));
+    model.read_with(cx, |model, _| {
+        let shown = model.shown().unwrap();
+        assert_eq!(shown.model.as_deref(), Some("opus"));
+        assert_eq!(shown.thinking_level, Some(ThinkingLevel::Max));
+        assert_eq!(
+            model.models()[1].thinking_levels,
+            Some(vec![ThinkingLevel::Low, ThinkingLevel::Max])
+        );
+        assert_eq!(model.models()[0].thinking_levels, None);
     });
 }
 

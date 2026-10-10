@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeStatus;
-use crate::composer::FileMatch;
+use crate::composer::{FileMatch, ModelOption};
 use crate::computer_use::ComputerUseState;
 use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
@@ -67,6 +67,11 @@ pub enum Response {
     NewTaskDefaults {
         /// The defaults.
         defaults: NewTaskDefaults,
+        /// The models the latest `claude` offered, as the composer lists
+        /// them, so Settings can offer them too and tell when the default
+        /// model is gone. Empty until a `claude` has started.
+        #[serde(default)]
+        models: Vec<ModelOption>,
     },
     /// What the daemon knows about itself and this machine.
     Diagnostics {

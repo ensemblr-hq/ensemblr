@@ -1,7 +1,8 @@
 //! The "Defaults for new Tasks" pane of Settings: the Access level,
-//! Approval mode and Grants a new Task starts with, and whether switching a
-//! Task's level or mode makes it the default (ADR 0040). Each change saves
-//! at once; one that widens what every new Task can do asks first.
+//! Approval mode, Grants, model and thinking level a new Task starts with,
+//! and whether switching a Task's level or mode makes it the default
+//! (ADR 0040). Each change saves at once; one that widens what every new
+//! Task can do asks first.
 
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode};
@@ -17,6 +18,7 @@ use gpui_component::{
 };
 
 use super::parts::{alert, group, note, row, section};
+use crate::model::defaults::models::{THINKING_NOTE, THINKING_ROWS, chosen_level, model_choices};
 use crate::model::defaults::{
     APPLIES_TO, APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
 };
@@ -43,7 +45,9 @@ impl DefaultsPane {
 
     /// Saves `change`, or first asks about it when it widens.
     fn choose(&self, change: DefaultsChange, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let asked = self.model.update(cx, |model, cx| model.ask(change, cx));
+        let asked = self
+            .model
+            .update(cx, |model, cx| model.ask(change.clone(), cx));
         if let Some(asked) = asked {
             confirm(asked, self.model.clone(), change, window, cx);
         }
@@ -150,6 +154,73 @@ impl DefaultsPane {
         )
     }
 
+    fn model_section(
+        &self,
+        defaults: &NewTaskDefaults,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let choices = model_choices(defaults, self.model.read(cx).models());
+        let values: Vec<Option<String>> =
+            choices.rows.iter().map(|row| row.value.clone()).collect();
+        let pane = cx.entity().downgrade();
+        let radios = RadioGroup::vertical("default-model")
+            .selected_index(choices.chosen)
+            .disabled(locked)
+            .on_click(move |index, window, cx| {
+                let Some(value) = values.get(*index).cloned() else {
+                    return;
+                };
+                choose(&pane, DefaultsChange::Model(value), window, cx);
+            })
+            .children(choices.rows.into_iter().enumerate().map(|(index, row)| {
+                Radio::new(("default-model", index))
+                    .label(row.label)
+                    .children((!row.detail.is_empty()).then(|| note(row.detail, cx)))
+            }));
+        let body = v_flex()
+            .gap_3()
+            .children(
+                choices
+                    .warning
+                    .map(|warning| alert(IconName::TriangleAlert, cx.theme().warning, warning, cx)),
+            )
+            .child(boxed(radios, cx))
+            .children(choices.waiting.map(|waiting| note(waiting, cx)));
+        section("Model", Some("The model a new Task starts on."), body, cx)
+    }
+
+    fn thinking_section(
+        defaults: &NewTaskDefaults,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let pane = cx.entity().downgrade();
+        let radios = RadioGroup::vertical("default-thinking")
+            .selected_index(chosen_level(defaults))
+            .disabled(locked)
+            .on_click(move |index, window, cx| {
+                let Some(row) = THINKING_ROWS.get(*index) else {
+                    return;
+                };
+                choose(&pane, DefaultsChange::Thinking(row.level), window, cx);
+            })
+            .children(THINKING_ROWS.iter().enumerate().map(|(index, row)| {
+                Radio::new(("default-thinking", index))
+                    .label(row.label)
+                    .child(note(row.detail, cx))
+            }));
+        section(
+            "Thinking level",
+            Some("How long Claude thinks before it answers in a new Task."),
+            v_flex()
+                .gap_3()
+                .child(boxed(radios, cx))
+                .child(note(THINKING_NOTE, cx)),
+            cx,
+        )
+    }
+
     fn follow_group(
         defaults: &NewTaskDefaults,
         locked: bool,
@@ -234,6 +305,8 @@ impl Render for DefaultsPane {
             .child(self.access_section(&defaults, locked, cx))
             .child(Self::approval_section(&defaults, locked, cx))
             .child(self.grants_section(&defaults, locked, cx))
+            .child(self.model_section(&defaults, locked, cx))
+            .child(Self::thinking_section(&defaults, locked, cx))
             .child(
                 v_flex()
                     .gap_3()
@@ -264,12 +337,14 @@ pub(crate) fn confirm(
 ) {
     window.open_alert_dialog(cx, move |alert, _, _| {
         let model = model.clone();
+        let change = change.clone();
         alert
             .confirm()
             .title(asked.title.clone())
             .description(asked.detail)
             .ok_text(asked.confirm.clone())
             .on_ok(move |_, _, cx| {
+                let change = change.clone();
                 model.update(cx, |model, cx| model.change(change, cx));
                 true
             })

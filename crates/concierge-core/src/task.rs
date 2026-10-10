@@ -10,6 +10,7 @@ use crate::folder::Folder;
 use crate::id::{ClaudeSessionId, ProjectId, TaskId};
 use crate::model::Model;
 use crate::project::Project;
+use crate::thinking::ThinkingLevel;
 
 /// One piece of work given to Claude: a conversation and whatever it
 /// produces.
@@ -25,6 +26,7 @@ pub struct Task {
     access: Access,
     approval_mode: ApprovalMode,
     model: Option<Model>,
+    thinking_level: Option<ThinkingLevel>,
 }
 
 /// Whether a Task works with Folders.
@@ -84,6 +86,7 @@ impl Task {
             access,
             approval_mode,
             model: None,
+            thinking_level: None,
         }
     }
 
@@ -136,6 +139,16 @@ impl Task {
     #[must_use]
     pub fn with_model(self, model: Option<Model>) -> Self {
         Self { model, ..self }
+    }
+
+    /// This Task at `thinking_level`, or at Claude Code's default with
+    /// `None`. It reaches `claude` as `--effort` when `claude` starts.
+    #[must_use]
+    pub fn with_thinking_level(self, thinking_level: Option<ThinkingLevel>) -> Self {
+        Self {
+            thinking_level,
+            ..self
+        }
     }
 
     /// This Task with `grant` switched on. Like an Access level change, a
@@ -204,6 +217,13 @@ impl Task {
     #[must_use]
     pub const fn model(&self) -> Option<&Model> {
         self.model.as_ref()
+    }
+
+    /// How long Claude thinks in the Task, or `None` for Claude Code's
+    /// default.
+    #[must_use]
+    pub const fn thinking_level(&self) -> Option<ThinkingLevel> {
+        self.thinking_level
     }
 
     /// Every Folder the Task reaches: its Project's first, then its own, each
@@ -690,5 +710,17 @@ mod tests {
         assert_eq!(picked.model(), Some(&opus));
         assert_eq!(picked.clone().with_model(None).model(), None);
         assert_eq!(picked.access(), task.access());
+    }
+
+    #[test]
+    fn a_new_task_thinks_at_claude_codes_default_until_it_has_a_level() {
+        let task = task_at(AccessLevel::FullAccess);
+        let thorough = task
+            .clone()
+            .with_thinking_level(Some(crate::ThinkingLevel::Max));
+
+        assert_eq!(task.thinking_level(), None);
+        assert_eq!(thorough.thinking_level(), Some(crate::ThinkingLevel::Max));
+        assert_eq!(thorough.with_thinking_level(None).thinking_level(), None);
     }
 }

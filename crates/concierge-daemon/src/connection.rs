@@ -567,6 +567,7 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
     Ok(match request {
         Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
             defaults: remembered::set(&registry.shared, defaults).await?,
+            models: registry.shared.offered.models(),
         },
         Request::Diagnostics => Response::Diagnostics {
             diagnostics: Box::new(diagnostics::gather(registry).await),
@@ -574,6 +575,7 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         // `NewTaskDefaults`, the one request from Settings left.
         _ => Response::NewTaskDefaults {
             defaults: remembered::read(&registry.shared.store).await?,
+            models: registry.shared.offered.models(),
         },
     })
 }

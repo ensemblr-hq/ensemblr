@@ -1,15 +1,15 @@
 //! Settings in the Main window, open over a Task, on each of its sections,
-//! and the question Defaults asks before every new Task starts at Full
-//! access.
+//! the question Defaults asks before every new Task starts at Full access,
+//! and Defaults with a default model Claude Code no longer offers.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    ClaudeInstall, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink,
+    ClaudeInstall, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink, ModelOption,
     NewTaskDefaults, StorageKind, StorageUsage, Support,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
@@ -29,6 +29,8 @@ enum Scene {
     Defaults,
     /// Defaults, asking before every new Task starts at Full access.
     Confirming,
+    /// Defaults whose model Claude Code no longer offers.
+    ModelGone,
     Diagnostics,
     About,
 }
@@ -37,7 +39,7 @@ impl Scene {
     const fn section(self) -> SettingsSection {
         match self {
             Self::Hotkeys => SettingsSection::Hotkeys,
-            Self::Defaults | Self::Confirming => SettingsSection::Defaults,
+            Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
             Self::Diagnostics => SettingsSection::Diagnostics,
             Self::About => SettingsSection::About,
         }
@@ -49,7 +51,7 @@ impl Scene {
         match self {
             Self::Hotkeys => 1180.,
             Self::Diagnostics => 1720.,
-            Self::Defaults | Self::Confirming => 1040.,
+            Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::About => 860.,
         }
     }
@@ -63,7 +65,32 @@ fn defaults() -> NewTaskDefaults {
         approval_mode: ApprovalMode::Ask,
         grants: vec![Grant::BrowserControl],
         follow_last_choice: true,
+        model: Some("opus".to_owned()),
+        thinking_level: Some(ThinkingLevel::High),
     }
+}
+
+/// What the latest `claude` offered, as Claude Code 2.1.292 lists it for a
+/// Max subscription after the older versions are left out.
+fn models() -> Vec<ModelOption> {
+    [
+        (
+            "default",
+            "Default (recommended)",
+            "Use the default model (currently Opus 5.5)",
+        ),
+        ("opus", "Opus 5.5", "For complex work and everyday tasks"),
+        ("fable", "Fable 5.1", "For your toughest challenges"),
+        ("haiku", "Haiku 4.5", "Fastest for quick answers"),
+    ]
+    .into_iter()
+    .map(|(value, display_name, description)| ModelOption {
+        value: value.to_owned(),
+        display_name: display_name.to_owned(),
+        description: description.to_owned(),
+        thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
+    })
+    .collect()
 }
 
 fn grants() -> Vec<GrantStatus> {
@@ -186,7 +213,14 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             )
         };
         if let Some(model) = defaults_model {
-            model.update(cx, |model, cx| model.loaded(defaults(), cx));
+            let shown = match scene {
+                Scene::ModelGone => NewTaskDefaults {
+                    model: Some("sonnet".to_owned()),
+                    ..defaults()
+                },
+                _ => defaults(),
+            };
+            model.update(cx, |model, cx| model.loaded(shown, models(), cx));
         }
         if let Some(model) = diagnostics_model {
             model.update(cx, |model, cx| model.loaded(diagnostics(), cx));
@@ -196,7 +230,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         let model = cx.update(|cx| settings.read(cx).defaults_model().cloned().unwrap());
         let change = DefaultsChange::Access(AccessLevel::FullAccess);
         cx.update_window(window.into(), |_, window, cx| {
-            let asked = confirmation(&defaults(), change).unwrap();
+            let asked = confirmation(&defaults(), &change).unwrap();
             confirm_change(asked, model, change, window, cx);
         })
         .unwrap();
@@ -216,6 +250,7 @@ fn render_settings() {
         (Scene::Hotkeys, "settings-screen-hotkeys"),
         (Scene::Defaults, "settings-screen-defaults"),
         (Scene::Confirming, "settings-screen-defaults-confirm"),
+        (Scene::ModelGone, "settings-screen-defaults-model-gone"),
         (Scene::Diagnostics, "settings-screen-diagnostics"),
         (Scene::About, "settings-screen-about"),
     ] {

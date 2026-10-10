@@ -1,15 +1,18 @@
 //! What Settings' "Defaults for new Tasks" offers, as plain data: the
 //! defaults a change leads to, the question a widening change asks first,
-//! and what each Access level and Grant row says (ADR 0040).
+//! and what each Access level and Grant row says (ADR 0040). The model and
+//! thinking level rows are in [`models`].
 //!
 //! The daemon decides: it refuses a Grant below its floor and a level this
 //! machine can't sandbox. The pane greys out what it would refuse and says
 //! why, and still shows its refusal when it does.
 
 use concierge_client::NewTaskDefaults;
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
 use crate::model::grants::{LEVELS, describe_level, widens_approval};
+
+pub(crate) mod models;
 
 /// What the note under the groups says.
 pub(crate) const APPLIES_TO: &str = "Applies to new Tasks from the Main window, the Quick panel and \
@@ -20,7 +23,7 @@ pub(crate) const FOLLOW_NOTE: &str =
     "When you switch a Task's Access level or Approval mode, new Tasks start with it too.";
 
 /// One change the user makes to the defaults.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DefaultsChange {
     /// New Tasks start at this Access level.
     Access(AccessLevel),
@@ -30,6 +33,10 @@ pub(crate) enum DefaultsChange {
     Grant(Grant, bool),
     /// Switching a Task's level or mode makes it the default, or doesn't.
     Follow(bool),
+    /// New Tasks start on this model, or on Claude Code's default.
+    Model(Option<String>),
+    /// New Tasks think at this level, or at Claude Code's default.
+    Thinking(Option<ThinkingLevel>),
 }
 
 /// The defaults `change` turns `from` into. A level that doesn't permit a
@@ -65,6 +72,14 @@ pub(crate) fn apply(from: &NewTaskDefaults, change: DefaultsChange) -> NewTaskDe
         },
         DefaultsChange::Follow(follow_last_choice) => NewTaskDefaults {
             follow_last_choice,
+            ..from.clone()
+        },
+        DefaultsChange::Model(model) => NewTaskDefaults {
+            model,
+            ..from.clone()
+        },
+        DefaultsChange::Thinking(thinking_level) => NewTaskDefaults {
+            thinking_level,
             ..from.clone()
         },
     }
@@ -103,10 +118,14 @@ pub(crate) struct Confirmation {
 }
 
 /// The question `change` asks first, when it widens what every new Task
-/// can do: Full access, Auto, or a Grant switched on. Lowering never asks.
-pub(crate) fn confirmation(from: &NewTaskDefaults, change: DefaultsChange) -> Option<Confirmation> {
+/// can do: Full access, Auto, or a Grant switched on. Lowering never asks,
+/// and neither does a model or thinking level, which reach nothing new.
+pub(crate) fn confirmation(
+    from: &NewTaskDefaults,
+    change: &DefaultsChange,
+) -> Option<Confirmation> {
     match change {
-        DefaultsChange::Access(AccessLevel::FullAccess)
+        &DefaultsChange::Access(AccessLevel::FullAccess)
             if from.access != AccessLevel::FullAccess =>
         {
             Some(Confirmation {
@@ -115,7 +134,7 @@ pub(crate) fn confirmation(from: &NewTaskDefaults, change: DefaultsChange) -> Op
                 confirm: "Use Full access".to_owned(),
             })
         }
-        DefaultsChange::Approval(to) if widens_approval(from.approval_mode, to) => {
+        &DefaultsChange::Approval(to) if widens_approval(from.approval_mode, to) => {
             Some(Confirmation {
                 title: "Start every new Task in Auto?".to_owned(),
                 detail: "New Tasks will go ahead with anything inside their Access level \
@@ -123,23 +142,27 @@ pub(crate) fn confirmation(from: &NewTaskDefaults, change: DefaultsChange) -> Op
                 confirm: "Use Auto".to_owned(),
             })
         }
-        DefaultsChange::Grant(grant, true) if !from.grants.contains(&grant) => Some(Confirmation {
-            title: format!("Start every new Task with {grant}?"),
-            detail: match grant {
-                Grant::BrowserControl => {
-                    "New Tasks will be able to use your real, logged-in browser."
-                }
-                Grant::ComputerUse => {
-                    "New Tasks will be able to see your screen and drive the mouse and \
+        &DefaultsChange::Grant(grant, true) if !from.grants.contains(&grant) => {
+            Some(Confirmation {
+                title: format!("Start every new Task with {grant}?"),
+                detail: match grant {
+                    Grant::BrowserControl => {
+                        "New Tasks will be able to use your real, logged-in browser."
+                    }
+                    Grant::ComputerUse => {
+                        "New Tasks will be able to see your screen and drive the mouse and \
                          keyboard, after you allow it each turn."
-                }
-            },
-            confirm: format!("Switch on {grant}"),
-        }),
+                    }
+                },
+                confirm: format!("Switch on {grant}"),
+            })
+        }
         DefaultsChange::Access(_)
         | DefaultsChange::Approval(_)
         | DefaultsChange::Grant(..)
-        | DefaultsChange::Follow(_) => None,
+        | DefaultsChange::Follow(_)
+        | DefaultsChange::Model(_)
+        | DefaultsChange::Thinking(_) => None,
     }
 }
 
@@ -207,7 +230,7 @@ pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 2] = [
 #[cfg(test)]
 mod tests {
     use concierge_client::NewTaskDefaults;
-    use concierge_core::{AccessLevel, ApprovalMode, Grant};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
     use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
 
@@ -217,6 +240,8 @@ mod tests {
             approval_mode: ApprovalMode::Ask,
             grants,
             follow_last_choice: true,
+            model: None,
+            thinking_level: None,
         }
     }
 
@@ -260,7 +285,7 @@ mod tests {
             (&full, DefaultsChange::Grant(Grant::ComputerUse, true)),
         ];
         for (from, change) in asks {
-            assert!(confirmation(from, change).is_some(), "{change:?}");
+            assert!(confirmation(from, &change).is_some(), "{change:?}");
         }
         let quiet = [
             (&folder, DefaultsChange::Access(AccessLevel::HomeAccess)),
@@ -270,10 +295,31 @@ mod tests {
             (&full, DefaultsChange::Grant(Grant::BrowserControl, false)),
             (&full, DefaultsChange::Grant(Grant::BrowserControl, true)),
             (&folder, DefaultsChange::Follow(false)),
+            (&folder, DefaultsChange::Model(Some("opus".to_owned()))),
+            (&folder, DefaultsChange::Thinking(Some(ThinkingLevel::Max))),
         ];
         for (from, change) in quiet {
-            assert_eq!(confirmation(from, change), None, "{change:?}");
+            assert_eq!(confirmation(from, &change), None, "{change:?}");
         }
+    }
+
+    #[test]
+    fn the_model_and_thinking_level_change_alone() {
+        let from = defaults(AccessLevel::HomeAccess, vec![Grant::BrowserControl]);
+
+        let opus = apply(&from, DefaultsChange::Model(Some("opus".to_owned())));
+        let max = apply(&opus, DefaultsChange::Thinking(Some(ThinkingLevel::Max)));
+
+        assert_eq!(
+            max,
+            NewTaskDefaults {
+                model: Some("opus".to_owned()),
+                thinking_level: Some(ThinkingLevel::Max),
+                ..from.clone()
+            }
+        );
+        let back = apply(&max, DefaultsChange::Model(None));
+        assert_eq!(apply(&back, DefaultsChange::Thinking(None)), from);
     }
 
     #[test]
@@ -281,7 +327,7 @@ mod tests {
         let folder = defaults(AccessLevel::FolderAccess, Vec::new());
 
         let asked =
-            confirmation(&folder, DefaultsChange::Grant(Grant::BrowserControl, true)).unwrap();
+            confirmation(&folder, &DefaultsChange::Grant(Grant::BrowserControl, true)).unwrap();
 
         assert_eq!(asked.title, "Start every new Task with Browser control?");
         assert_eq!(asked.confirm, "Switch on Browser control");

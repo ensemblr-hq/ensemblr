@@ -44,11 +44,13 @@ fn options() -> ClaudeOptions {
                 value: "default".to_owned(),
                 display_name: "Default (recommended)".to_owned(),
                 description: "Claude Code's own pick for this account".to_owned(),
+                thinking_levels: None,
             },
             ModelOption {
                 value: "opus".to_owned(),
                 display_name: "Opus".to_owned(),
                 description: "The most capable, for complex work".to_owned(),
+                thinking_levels: None,
             },
         ],
         commands: vec![

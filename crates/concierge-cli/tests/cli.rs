@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use concierge_claude::Cli;
 use concierge_client::{Client, NewTaskDefaults, TaskEvent, TaskSubscription, Update};
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId, ThinkingLevel};
 use concierge_daemon::{Config, Daemon};
 use concierge_sandbox::Sandbox;
 use tempfile::TempDir;
@@ -780,6 +780,8 @@ fn defaults(
         approval_mode,
         grants: grants.to_vec(),
         follow_last_choice,
+        model: None,
+        thinking_level: None,
     }
 }
 
@@ -807,6 +809,8 @@ async fn defaults_shows_what_new_tasks_start_with() {
         "Access level              Full access\n\
          Approval mode             Ask\n\
          Grants                    none\n\
+         Model                     Claude Code's default\n\
+         Thinking level            Claude Code's default\n\
          Follows your last choice  yes\n"
     );
     assert_eq!(
@@ -814,6 +818,8 @@ async fn defaults_shows_what_new_tasks_start_with() {
         "Access level              Home access\n\
          Approval mode             Auto\n\
          Grants                    Browser control\n\
+         Model                     Claude Code's default\n\
+         Thinking level            Claude Code's default\n\
          Follows your last choice  no\n"
     );
     harness.stop().await;
@@ -844,6 +850,8 @@ async fn defaults_set_changes_what_is_named_and_prints_what_was_stored() {
         "Access level              Folder access\n\
          Approval mode             Auto\n\
          Grants                    Browser control\n\
+         Model                     Claude Code's default\n\
+         Thinking level            Claude Code's default\n\
          Follows your last choice  no\n"
     );
     assert!(kept.status.success(), "{kept:?}");
@@ -852,11 +860,78 @@ async fn defaults_set_changes_what_is_named_and_prints_what_was_stored() {
         "Access level              Folder access\n\
          Approval mode             Auto\n\
          Grants                    none\n\
+         Model                     Claude Code's default\n\
+         Thinking level            Claude Code's default\n\
          Follows your last choice  no\n"
     );
     assert_eq!(
-        harness.client().await.new_task_defaults().await.unwrap(),
+        harness
+            .client()
+            .await
+            .new_task_defaults()
+            .await
+            .unwrap()
+            .defaults,
         defaults(AccessLevel::FolderAccess, ApprovalMode::Auto, &[], false)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn defaults_set_changes_the_model_and_thinking_level_and_default_clears_them() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let set = harness
+        .concierge(&["defaults", "set", "--model", "opus", "--thinking", "xhigh"])
+        .await;
+    let stored = harness.client().await.new_task_defaults().await.unwrap();
+    let cleared = harness
+        .concierge(&[
+            "defaults",
+            "set",
+            "--model",
+            "default",
+            "--thinking",
+            "default",
+        ])
+        .await;
+
+    assert!(set.status.success(), "{set:?}");
+    assert!(
+        text(&set.stdout).contains(
+            "Model                     opus\n\
+             Thinking level            Extra high\n"
+        ),
+        "{}",
+        text(&set.stdout)
+    );
+    assert_eq!(stored.defaults.model.as_deref(), Some("opus"));
+    assert_eq!(stored.defaults.thinking_level, Some(ThinkingLevel::Xhigh));
+    assert!(cleared.status.success(), "{cleared:?}");
+    assert!(
+        text(&cleared.stdout).contains(
+            "Model                     Claude Code's default\n\
+             Thinking level            Claude Code's default\n"
+        ),
+        "{}",
+        text(&cleared.stdout)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn defaults_set_refuses_a_model_name_that_could_be_a_flag() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let output = harness
+        .concierge(&["defaults", "set", "--model=--bare"])
+        .await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        text(&output.stderr).contains("isn't a model name"),
+        "{}",
+        text(&output.stderr)
     );
     harness.stop().await;
 }

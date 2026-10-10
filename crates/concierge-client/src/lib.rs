@@ -23,7 +23,7 @@ mod error;
 pub mod report;
 mod subscription;
 
-pub use client::Client;
+pub use client::{Client, DefaultsWithModels};
 pub use concierge_protocol::{
     AnsweredQuestion, Author, AutomationInfo, AutomationSpec, ClaudeInstall, ClaudeOptions,
     ClaudeStatus, CommandOption, ComputerUseState, ConsentRequest, Diagnostics, Entry, EntryId,

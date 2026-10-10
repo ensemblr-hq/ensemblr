@@ -308,20 +308,21 @@ fn settings(
         // Checked when it was picked, and passed as `--model=<model>`, so
         // it stays a value whatever it holds.
         model: task.model().map(ToString::to_string),
+        effort: task.thinking_level(),
         ..SpawnSettings::new(working_directory)
     })
 }
 
 /// Whether `task` is a plain new Chat: no Project, no Folders, no Grants,
-/// no model of its own, at Full access. Its `claude` starts the same way
-/// for every such Chat in the same Approval mode but for the Task's own id
-/// and Scratch, which is what a warm spare relies on (ADR 0023, ADR 0036).
+/// at Full access. Its `claude` starts the same way for every such Chat
+/// with the same Approval mode, model and thinking level but for the
+/// Task's own id and Scratch, which is what a warm spare relies on
+/// (ADR 0023, ADR 0036, ADR 0040).
 pub(crate) fn is_plain_chat(task: &Task) -> bool {
     task.project().is_none()
         && task.own_folders().is_empty()
         && task.access().level() == AccessLevel::FullAccess
         && task.access().grants().is_empty()
-        && task.model().is_none()
 }
 
 /// What a plain Chat's `claude` starts with when its Scratch is `scratch`
@@ -457,6 +458,22 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_task_starts_on_its_model_and_thinking_level_and_stays_a_plain_chat() {
+        let task = task_at(AccessLevel::FullAccess)
+            .with_model(Some(concierge_core::Model::new("opus").unwrap()))
+            .with_thinking_level(Some(concierge_core::ThinkingLevel::Max));
+        let bare = task_at(AccessLevel::FullAccess);
+
+        let built = settings(&task, None, &places(), Surroundings::default()).unwrap();
+        let default = settings(&bare, None, &places(), Surroundings::default()).unwrap();
+
+        assert_eq!(built.model.as_deref(), Some("opus"));
+        assert_eq!(built.effort, Some(concierge_core::ThinkingLevel::Max));
+        assert_eq!((default.model, default.effort), (None, None));
+        assert!(is_plain_chat(&task));
     }
 
     #[test]

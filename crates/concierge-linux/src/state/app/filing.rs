@@ -209,6 +209,7 @@ mod tests {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             model: None,
+            thinking_level: None,
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,

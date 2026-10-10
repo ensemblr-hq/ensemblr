@@ -4,10 +4,20 @@
 use std::path::PathBuf;
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId, TaskId};
-use concierge_protocol::{GrantStatus, NewTaskDefaults, Request, Response, TaskInfo};
+use concierge_protocol::{GrantStatus, ModelOption, NewTaskDefaults, Request, Response, TaskInfo};
 
 use super::Client;
 use crate::error::ClientError;
+
+/// What new Tasks start with, and the models Settings can offer for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefaultsWithModels {
+    /// The defaults.
+    pub defaults: NewTaskDefaults,
+    /// The models the latest `claude` offered, as the composer lists them.
+    /// Empty until a `claude` has started.
+    pub models: Vec<ModelOption>,
+}
 
 // Choosing a Task's Access level.
 impl Client {
@@ -125,20 +135,24 @@ impl Client {
         }
     }
 
-    /// What a new Task starts with when its request leaves it out.
+    /// What a new Task starts with when its request leaves it out, and the
+    /// models the latest `claude` offered.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn new_task_defaults(&self) -> Result<NewTaskDefaults, ClientError> {
+    pub async fn new_task_defaults(&self) -> Result<DefaultsWithModels, ClientError> {
         match self.request(Request::NewTaskDefaults).await? {
-            Response::NewTaskDefaults { defaults } => Ok(defaults),
+            Response::NewTaskDefaults { defaults, models } => {
+                Ok(DefaultsWithModels { defaults, models })
+            }
             _ => Err(ClientError::Unexpected),
         }
     }
 
     /// Sets what a new Task starts with when its request leaves it out, and
-    /// returns what the daemon stored (ADR 0040).
+    /// returns what the daemon stored with the models the latest `claude`
+    /// offered (ADR 0040).
     ///
     /// # Errors
     ///
@@ -146,16 +160,20 @@ impl Client {
     /// Grant `defaults.access` doesn't permit fails with
     /// [`FailureKind::GrantNeedsHigherAccess`](concierge_protocol::FailureKind::GrantNeedsHigherAccess),
     /// a level that needs a sandbox this machine can't run with
-    /// [`FailureKind::SandboxUnavailable`](concierge_protocol::FailureKind::SandboxUnavailable).
+    /// [`FailureKind::SandboxUnavailable`](concierge_protocol::FailureKind::SandboxUnavailable),
+    /// and a name that can't be a model with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
     pub async fn set_new_task_defaults(
         &self,
         defaults: NewTaskDefaults,
-    ) -> Result<NewTaskDefaults, ClientError> {
+    ) -> Result<DefaultsWithModels, ClientError> {
         match self
             .request(Request::SetNewTaskDefaults { defaults })
             .await?
         {
-            Response::NewTaskDefaults { defaults } => Ok(defaults),
+            Response::NewTaskDefaults { defaults, models } => {
+                Ok(DefaultsWithModels { defaults, models })
+            }
             _ => Err(ClientError::Unexpected),
         }
     }

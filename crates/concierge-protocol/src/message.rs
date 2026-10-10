@@ -562,6 +562,7 @@ mod tests {
             grants: vec![Grant::BrowserControl],
             approval_mode: ApprovalMode::Ask,
             model: Some("opus".to_owned()),
+            thinking_level: Some(concierge_core::ThinkingLevel::High),
             status: TaskStatus::Failed {
                 message: "claude exited".to_owned(),
             },

@@ -44,6 +44,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
             model: None,
+            thinking_level: None,
             status: TaskStatus::Idle,
             created: 0,
             last_activity: 0,

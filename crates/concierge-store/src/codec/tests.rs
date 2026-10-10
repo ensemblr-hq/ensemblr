@@ -117,6 +117,7 @@ fn records_from_before_models_and_attachments_read_without_them() {
     };
     assert_eq!(attachments, Vec::<std::path::PathBuf>::new());
     assert_eq!(task.model(), None);
+    assert_eq!(task.thinking_level(), None);
 }
 
 #[test]
@@ -132,6 +133,42 @@ fn a_model_change_survives_a_round_trip_and_a_bad_one_is_corrupt() {
 
     assert_eq!(round_trip(&event), Some(event));
     assert!(bad.to_event().is_err());
+}
+
+#[test]
+fn a_thinking_level_change_is_written_as_claude_codes_word_and_an_unknown_one_is_corrupt() {
+    let event = Event::Task(TaskEvent::ThinkingLevelChanged {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        level: Some(concierge_core::ThinkingLevel::Xhigh),
+    });
+    let cleared = Event::Task(TaskEvent::ThinkingLevelChanged {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        level: None,
+    });
+    let unknown: StoredEvent = from_json(
+        r#"{"group":"task","kind":"thinking_level_changed","task":"00000000-0000-0000-0000-000000000001","level":"ultra"}"#,
+    )
+    .unwrap();
+
+    let written = serde_json::to_value(StoredEvent::from_event(&event)).unwrap();
+    assert_eq!(written["kind"], "thinking_level_changed");
+    assert_eq!(written["level"], "xhigh");
+    assert_eq!(round_trip(&event), Some(event));
+    assert_eq!(round_trip(&cleared), Some(cleared));
+    assert!(unknown.to_event().is_err());
+}
+
+#[test]
+fn a_task_created_with_a_model_and_a_thinking_level_keeps_both() {
+    let task = task()
+        .with_model(Some(concierge_core::Model::new("opus").unwrap()))
+        .with_thinking_level(Some(concierge_core::ThinkingLevel::Low));
+    let event = Event::Task(TaskEvent::Created(task));
+
+    let written = serde_json::to_value(StoredEvent::from_event(&event)).unwrap();
+
+    assert_eq!(written["task"]["thinking_level"], "low");
+    assert_eq!(round_trip(&event), Some(event));
 }
 
 #[test]

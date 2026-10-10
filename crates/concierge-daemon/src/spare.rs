@@ -4,10 +4,11 @@
 //! The daemon keeps one reservation for "the next Chat": a Task id and a
 //! Scratch made in advance, and a `claude` running with exactly what a
 //! plain new Chat with that id and Scratch starts with, in the Approval
-//! mode a new Chat starts in (ADR 0032, ADR 0036). Nothing is written
-//! to the history until a Chat adopts it, so an unused reservation never
-//! shows. A Chat that is not plain, or whose settings differ, starts its
-//! own `claude` as it always did.
+//! mode, on the model and at the thinking level a new Chat starts with
+//! (ADR 0032, ADR 0036, ADR 0040). Nothing is written to the history until
+//! a Chat adopts it, so an unused reservation never shows. A Chat that is
+//! not plain, or whose settings differ, starts its own `claude` as it
+//! always did.
 
 use std::fmt;
 use std::io;
@@ -17,7 +18,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use concierge_claude::{Build, CliBackend, SpawnSettings, WarmSpare};
-use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+use concierge_core::{
+    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Model, Task, TaskId, ThinkingLevel,
+};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
@@ -64,15 +67,35 @@ impl fmt::Debug for Reserve {
     }
 }
 
+/// What a new Chat starts with when its request names nothing, and so what
+/// the spare is started with. Only a Chat that starts with the same can
+/// take the spare: its `claude`'s prompt names the Approval mode
+/// (ADR 0036), and its command line the model and the thinking level.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChatStart {
+    approval_mode: ApprovalMode,
+    model: Option<Model>,
+    thinking_level: Option<ThinkingLevel>,
+}
+
+impl ChatStart {
+    /// What `task` starts with.
+    fn of(task: &Task) -> Self {
+        Self {
+            approval_mode: task.approval_mode(),
+            model: task.model().cloned(),
+            thinking_level: task.thinking_level(),
+        }
+    }
+}
+
 /// What the spare was started for.
 #[derive(Debug, Clone)]
 struct Reservation {
     task: TaskId,
     scratch: PathBuf,
-    /// The Approval mode a new Chat started in when the spare started.
-    /// Its `claude`'s prompt names it, so only a Chat in it can take the
-    /// spare (ADR 0036).
-    approval_mode: ApprovalMode,
+    /// What a new Chat started with when the spare started.
+    start: ChatStart,
     settings: SpawnSettings,
     /// The `claude` binary it was started from.
     build: Option<Build>,
@@ -102,7 +125,7 @@ enum Reason {
     Slept,
     Exited,
     ClaudeChanged,
-    ModeChanged,
+    DefaultsChanged,
 }
 
 impl fmt::Display for Reason {
@@ -112,7 +135,9 @@ impl fmt::Display for Reason {
             Self::Slept => "the machine slept since it started",
             Self::Exited => "it exited",
             Self::ClaudeChanged => "claude was updated",
-            Self::ModeChanged => "new Chats start in another Approval mode now",
+            Self::DefaultsChanged => {
+                "new Chats start in another Approval mode, on another model or at another thinking level now"
+            }
         })
     }
 }
@@ -180,9 +205,10 @@ impl Inner {
         let _gate = self.gate.try_lock().ok()?;
         let reservation = {
             let mut reserved = lock(&self.reservation);
-            // A Chat that asked for another mode can't take this spare,
-            // whose prompt names its own; the next Chat in it still can.
-            if reserved.as_ref()?.approval_mode != request.approval_mode() {
+            // A Chat that asked for another mode, or starts on another model
+            // or level, can't take this spare; the next Chat that matches
+            // it still can.
+            if reserved.as_ref()?.start != ChatStart::of(request) {
                 return None;
             }
             reserved.take()?
@@ -218,7 +244,8 @@ impl Inner {
             request.access(),
             request.approval_mode(),
         )
-        .with_model(request.model().cloned());
+        .with_model(request.model().cloned())
+        .with_thinking_level(request.thinking_level());
         let planned = launch::plain_chat_settings(
             &task,
             self.shared.layout.home(),
@@ -256,15 +283,16 @@ impl Inner {
     async fn ensure(&self) -> Duration {
         // Read before the gate, which a Chat that finds held starts its own
         // `claude` rather than wait for.
-        let approval_mode = self.chat_mode().await;
+        let start = self.chat_start().await;
         let _gate = self.gate.lock().await;
         let current = lock(&self.reservation).clone();
         if let Some(reservation) = current {
             // Checked here, not when a Chat takes the spare: a Chat that
             // asked for the spare's mode outright can still take it.
-            let reason = self.stale(&reservation).await.or_else(|| {
-                (approval_mode != reservation.approval_mode).then_some(Reason::ModeChanged)
-            });
+            let reason = self
+                .stale(&reservation)
+                .await
+                .or_else(|| (start != reservation.start).then_some(Reason::DefaultsChanged));
             match reason {
                 None => {
                     return self
@@ -279,7 +307,7 @@ impl Inner {
                 }
             }
         }
-        match self.prepare(approval_mode).await {
+        match self.prepare(start).await {
             Ok(()) => self.setup.check_every,
             Err(error) => {
                 tracing::warn!(error = %describe(&error), "couldn't start a warm spare; trying again later");
@@ -289,8 +317,8 @@ impl Inner {
     }
 
     /// Makes a Scratch and starts a `claude` for the next plain Chat, which
-    /// starts in `approval_mode`.
-    async fn prepare(&self, approval_mode: ApprovalMode) -> Result<(), PrepareError> {
+    /// starts with `start`.
+    async fn prepare(&self, start: ChatStart) -> Result<(), PrepareError> {
         let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
         let build = backend.cli().build().await;
         let task = TaskId::from_uuid(Uuid::now_v7());
@@ -304,8 +332,10 @@ impl Inner {
             task,
             ClaudeSessionId::from_uuid(Uuid::new_v4()),
             Access::new(AccessLevel::FullAccess),
-            approval_mode,
-        );
+            start.approval_mode,
+        )
+        .with_model(start.model.clone())
+        .with_thinking_level(start.thinking_level);
         let Some(settings) = launch::plain_chat_settings(
             &candidate,
             self.shared.layout.home(),
@@ -320,7 +350,7 @@ impl Inner {
         *lock(&self.reservation) = Some(Reservation {
             task,
             scratch: scratch.clone(),
-            approval_mode,
+            start,
             settings: settings.clone(),
             build,
             since: Instant::now(),
@@ -343,18 +373,34 @@ impl Inner {
         Ok(())
     }
 
-    /// The Approval mode a new Chat starts in when its request names none
-    /// (ADR 0032), which the spare is started for. A store that can't be
-    /// read gives Ask, the mode when nothing is remembered.
-    async fn chat_mode(&self) -> ApprovalMode {
-        let remembered =
-            remembered::access_and_mode(&self.shared.store, Some(AccessLevel::FullAccess), None)
-                .await;
-        match remembered {
-            Ok((_, mode)) => mode,
+    /// What a new Chat starts with when its request names nothing
+    /// (ADR 0032, ADR 0040), which the spare is started with: the remembered
+    /// Approval mode, and the default model and thinking level fitted to
+    /// what the latest `claude` offers, as `Registry::create` fits them. A
+    /// store that can't be read gives Ask on Claude Code's default model
+    /// and level, what a Chat starts with when nothing is stored.
+    async fn chat_start(&self) -> ChatStart {
+        let store = &self.shared.store;
+        let remembered = async {
+            let (_, approval_mode) =
+                remembered::access_and_mode(store, Some(AccessLevel::FullAccess), None).await?;
+            let (model, thinking_level) =
+                remembered::model::for_new_task(store, &self.shared.offered.models()).await?;
+            Ok::<_, concierge_protocol::Failure>(ChatStart {
+                approval_mode,
+                model,
+                thinking_level,
+            })
+        };
+        match remembered.await {
+            Ok(start) => start,
             Err(failure) => {
-                tracing::warn!(%failure, "couldn't read the Approval mode new Chats start in; starting the spare for Ask");
-                ApprovalMode::Ask
+                tracing::warn!(%failure, "couldn't read what new Chats start with; starting the spare for Ask on Claude Code's defaults");
+                ChatStart {
+                    approval_mode: ApprovalMode::Ask,
+                    model: None,
+                    thinking_level: None,
+                }
             }
         }
     }

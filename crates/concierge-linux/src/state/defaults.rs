@@ -3,7 +3,9 @@
 //! change is saved at once; until the daemon answers, the pane shows what
 //! the user asked for.
 
-use concierge_client::{ClientError, FailureKind, NewTaskDefaults};
+use concierge_client::{
+    ClientError, DefaultsWithModels, FailureKind, ModelOption, NewTaskDefaults,
+};
 use gpui::{Context, Entity, Subscription, Task};
 
 use crate::model::defaults::{
@@ -16,6 +18,8 @@ pub(crate) struct DefaultsModel {
     app: Entity<AppState>,
     /// What the daemon stores, once it said.
     stored: Option<NewTaskDefaults>,
+    /// The models the latest `claude` offered, as the daemon last said.
+    models: Vec<ModelOption>,
     /// What the user asked for, until the daemon answers.
     asked: Option<NewTaskDefaults>,
     /// Why the defaults couldn't be read.
@@ -48,6 +52,7 @@ impl DefaultsModel {
         let mut this = Self {
             app,
             stored: None,
+            models: Vec::new(),
             asked: None,
             load_failed: None,
             refusal: None,
@@ -80,8 +85,9 @@ impl DefaultsModel {
             let _gone = this.update(cx, |this, cx| {
                 this.loading = None;
                 match read {
-                    Ok(defaults) => {
+                    Ok(DefaultsWithModels { defaults, models }) => {
                         this.stored = Some(defaults);
+                        this.models = models;
                         this.load_failed = None;
                     }
                     Err(error) => {
@@ -101,6 +107,11 @@ impl DefaultsModel {
         self.asked.as_ref().or(self.stored.as_ref())
     }
 
+    /// The models the latest `claude` offered: empty until one started.
+    pub(crate) fn models(&self) -> &[ModelOption] {
+        &self.models
+    }
+
     /// The question `change` asks before it is saved, or `None` after
     /// saving it at once.
     pub(crate) fn ask(
@@ -108,7 +119,7 @@ impl DefaultsModel {
         change: DefaultsChange,
         cx: &mut Context<'_, Self>,
     ) -> Option<Confirmation> {
-        let asked = self.shown().and_then(|shown| confirmation(shown, change));
+        let asked = self.shown().and_then(|shown| confirmation(shown, &change));
         if asked.is_none() {
             self.change(change, cx);
         }
@@ -156,7 +167,7 @@ impl DefaultsModel {
     fn saved(
         &mut self,
         save: u64,
-        saved: Result<NewTaskDefaults, ClientError>,
+        saved: Result<DefaultsWithModels, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
         if save != self.saves {
@@ -165,7 +176,10 @@ impl DefaultsModel {
         self.saving = None;
         self.asked = None;
         match saved {
-            Ok(stored) => self.stored = Some(stored),
+            Ok(DefaultsWithModels { defaults, models }) => {
+                self.stored = Some(defaults);
+                self.models = models;
+            }
             Err(error) => {
                 if let ClientError::Daemon(failure) = &error
                     && failure.kind == FailureKind::SandboxUnavailable
@@ -180,10 +194,17 @@ impl DefaultsModel {
         cx.notify();
     }
 
-    /// Takes in defaults read elsewhere, as the snapshots do.
+    /// Takes in defaults and offered models read elsewhere, as the
+    /// snapshots do.
     #[cfg(test)]
-    pub(crate) fn loaded(&mut self, defaults: NewTaskDefaults, cx: &mut Context<'_, Self>) {
+    pub(crate) fn loaded(
+        &mut self,
+        defaults: NewTaskDefaults,
+        models: Vec<ModelOption>,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.stored = Some(defaults);
+        self.models = models;
         cx.notify();
     }
 

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use concierge_core::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 
 /// What a Task's `claude` offers: the models the user can switch to and the
@@ -34,6 +35,11 @@ pub struct ModelOption {
     /// A line about what it's for. May be empty.
     #[serde(default)]
     pub description: String,
+    /// The thinking levels it offers, the quickest first. Empty for a
+    /// model that takes none, so a Task on it starts without one; `None`
+    /// when Claude Code didn't say.
+    #[serde(default, with = "crate::wire::optional_thinking_levels")]
+    pub thinking_levels: Option<Vec<ThinkingLevel>>,
 }
 
 /// A slash command or skill the user can run by typing `/` and its name.
@@ -85,6 +91,7 @@ pub struct FileMatch {
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::ThinkingLevel;
     use serde_json::{Value, json};
 
     use super::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
@@ -111,6 +118,7 @@ mod tests {
                 value: "opus".to_owned(),
                 display_name: "Opus 5.5".to_owned(),
                 description: "For complex work".to_owned(),
+                thinking_levels: Some(vec![ThinkingLevel::High, ThinkingLevel::Max]),
             }],
             commands: vec![CommandOption {
                 name: "compact".to_owned(),
@@ -134,6 +142,30 @@ mod tests {
             json!({"type": "set_model", "task": TASK, "model": "opus"})
         );
         assert_eq!(default["model"], Value::Null);
+    }
+
+    #[test]
+    fn a_models_thinking_levels_are_claude_codes_words_and_unknown_ones_are_left_out() {
+        let written = round_trip(&options());
+        let read: ModelOption = serde_json::from_value(json!({
+            "value": "opus",
+            "thinking_levels": ["low", "ultra", "max"],
+        }))
+        .unwrap();
+        let none: ModelOption =
+            serde_json::from_value(json!({"value": "haiku", "thinking_levels": []})).unwrap();
+        let older: ModelOption = serde_json::from_value(json!({"value": "opus"})).unwrap();
+
+        assert_eq!(
+            written["models"][0]["thinking_levels"],
+            json!(["high", "max"])
+        );
+        assert_eq!(
+            read.thinking_levels,
+            Some(vec![ThinkingLevel::Low, ThinkingLevel::Max])
+        );
+        assert_eq!(none.thinking_levels, Some(Vec::new()));
+        assert_eq!(older.thinking_levels, None);
     }
 
     #[test]

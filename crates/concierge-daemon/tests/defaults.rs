@@ -33,6 +33,8 @@ fn defaults(
         approval_mode,
         grants: grants.to_vec(),
         follow_last_choice,
+        model: None,
+        thinking_level: None,
     }
 }
 
@@ -45,7 +47,7 @@ async fn with_nothing_stored_the_defaults_are_full_access_ask_no_grants_and_foll
     let harness = harness();
     let client = harness.client().await;
 
-    let stored = client.new_task_defaults().await.unwrap();
+    let stored = client.new_task_defaults().await.unwrap().defaults;
 
     assert_eq!(
         stored,
@@ -70,8 +72,9 @@ async fn the_defaults_set_are_read_back_in_grant_order_without_repeats() {
             false,
         ))
         .await
-        .unwrap();
-    let read = client.new_task_defaults().await.unwrap();
+        .unwrap()
+        .defaults;
+    let read = client.new_task_defaults().await.unwrap().defaults;
 
     let expected = defaults(
         AccessLevel::FullAccess,
@@ -100,7 +103,7 @@ async fn the_defaults_survive_a_daemon_restart() {
     harness.restart();
     let client = harness.client().await;
 
-    assert_eq!(client.new_task_defaults().await.unwrap(), set);
+    assert_eq!(client.new_task_defaults().await.unwrap().defaults, set);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -244,7 +247,7 @@ async fn switching_a_task_changes_the_defaults_while_they_follow_the_last_choice
 
     // The level and mode follow; the Grants stay where Settings put them.
     assert_eq!(
-        client.new_task_defaults().await.unwrap(),
+        client.new_task_defaults().await.unwrap().defaults,
         defaults(
             AccessLevel::HomeAccess,
             ApprovalMode::Auto,
@@ -280,7 +283,7 @@ async fn switching_a_task_changes_nothing_once_following_is_off() {
         .await
         .unwrap();
 
-    assert_eq!(client.new_task_defaults().await.unwrap(), set);
+    assert_eq!(client.new_task_defaults().await.unwrap().defaults, set);
     assert_eq!(next.access, AccessLevel::FolderAccess);
     assert_eq!(next.approval_mode, ApprovalMode::Ask);
 }
@@ -304,7 +307,7 @@ async fn a_level_lowered_by_following_leaves_grants_it_cannot_hold_off_new_tasks
         .await
         .unwrap();
 
-    let read = client.new_task_defaults().await.unwrap();
+    let read = client.new_task_defaults().await.unwrap().defaults;
     let next = client
         .create_task_with_defaults(None, Vec::new())
         .await
@@ -320,7 +323,7 @@ async fn a_level_lowered_by_following_leaves_grants_it_cannot_hold_off_new_tasks
 async fn a_grant_below_its_floor_is_refused_and_nothing_is_stored() {
     let harness = harness();
     let client = harness.client().await;
-    let before = client.new_task_defaults().await.unwrap();
+    let before = client.new_task_defaults().await.unwrap().defaults;
 
     let refused = client
         .set_new_task_defaults(defaults(
@@ -336,14 +339,14 @@ async fn a_grant_below_its_floor_is_refused_and_nothing_is_stored() {
         refused_as(&refused, FailureKind::GrantNeedsHigherAccess),
         "{refused:?}"
     );
-    assert_eq!(client.new_task_defaults().await.unwrap(), before);
+    assert_eq!(client.new_task_defaults().await.unwrap().defaults, before);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_level_this_machine_cannot_sandbox_is_refused_when_set() {
     let harness = Harness::start(HANDSHAKE);
     let client = harness.client().await;
-    let before = client.new_task_defaults().await.unwrap();
+    let before = client.new_task_defaults().await.unwrap().defaults;
 
     let refused = client
         .set_new_task_defaults(defaults(
@@ -362,7 +365,8 @@ async fn a_level_this_machine_cannot_sandbox_is_refused_when_set() {
             true,
         ))
         .await
-        .unwrap();
+        .unwrap()
+        .defaults;
 
     assert!(
         refused_as(&refused, FailureKind::SandboxUnavailable),

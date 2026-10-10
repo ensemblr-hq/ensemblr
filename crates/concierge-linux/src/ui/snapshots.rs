@@ -278,6 +278,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
         model: None,
+        thinking_level: None,
         status,
         created: 0,
         last_activity,

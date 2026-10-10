@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, ProjectId, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,9 @@ pub struct TaskInfo {
     /// The model picked for it, or `None` for Claude Code's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// How long Claude thinks in it, or `None` for Claude Code's default.
+    #[serde(default, with = "wire::optional_thinking_level")]
+    pub thinking_level: Option<ThinkingLevel>,
     /// What it's doing now.
     pub status: TaskStatus,
     /// When it started, in milliseconds since the Unix epoch.

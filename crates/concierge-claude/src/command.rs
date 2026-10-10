@@ -70,6 +70,9 @@ pub(crate) fn arguments(
     if let Some(model) = &settings.model {
         arguments.push(flag("--model", model.as_ref()));
     }
+    if let Some(effort) = settings.effort {
+        arguments.push(flag("--effort", effort.word().as_ref()));
+    }
     if let Some(prompt) = &settings.append_system_prompt {
         arguments.push(flag("--append-system-prompt", prompt.as_ref()));
     }
@@ -113,7 +116,7 @@ fn flag(name: &str, value: &OsStr) -> OsString {
 mod tests {
     use std::ffi::OsString;
 
-    use concierge_core::ClaudeSessionId;
+    use concierge_core::{ClaudeSessionId, ThinkingLevel};
     use uuid::Uuid;
 
     use super::arguments;
@@ -143,6 +146,7 @@ mod tests {
             additional_directories: vec!["/home/user/a".into(), "/home/user/b".into()],
             permission_mode: Some(PermissionMode::AcceptEdits),
             model: Some("opus".to_owned()),
+            effort: Some(ThinkingLevel::Xhigh),
             wrapper: None,
             chrome: true,
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
@@ -238,6 +242,7 @@ mod tests {
             [
                 "--permission-mode=acceptEdits",
                 "--model=opus",
+                "--effort=xhigh",
                 "--append-system-prompt=You are Concierge.",
                 r#"--settings={"permissions":{"deny":["Bash"]}}"#,
                 "--add-dir=/home/user/a",

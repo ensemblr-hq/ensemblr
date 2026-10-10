@@ -1,22 +1,25 @@
 //! What a new Task starts with when its request names nothing: the Access
-//! level, Approval mode and Grants the user set in Settings, or the Access
-//! level and Approval mode they last switched a Task to (ADR 0032,
-//! ADR 0040).
+//! level, Approval mode, Grants, model and thinking level the user set in
+//! Settings, or the Access level and Approval mode they last switched a
+//! Task to (ADR 0032, ADR 0040).
 //!
 //! They are a preference, not history, so they live in the store's meta
 //! table rather than the log, and never sync to another Machine. While
 //! following the last choice is on, which it is unless the user turned it
 //! off, a client's request to change a Task sets the level and mode; a Task
 //! started with explicit values, an Automation's Run and the daemon's own
-//! changes leave them alone. Grants never follow a Task: they change only
-//! when the user sets the defaults.
+//! changes leave them alone. Grants, the model and the thinking level never
+//! follow a Task: they change only when the user sets the defaults.
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant};
 use concierge_protocol::{Failure, NewTaskDefaults};
 
 use crate::grants;
+use crate::options;
 use crate::registry::{Shared, internal};
 use crate::store::StoreHandle;
+
+pub(crate) mod model;
 
 /// The meta key of the default Access level.
 const ACCESS_KEY: &str = "new_task_access";
@@ -129,21 +132,27 @@ pub(crate) async fn read(store: &StoreHandle) -> Result<NewTaskDefaults, Failure
         approval_mode: stored_mode(store).await?,
         grants: permitted(stored_grants(store).await?, access),
         follow_last_choice: follows_last_choice(store).await?,
+        model: model::stored_model(store)
+            .await?
+            .map(|model| model.as_str().to_owned()),
+        thinking_level: model::stored_level(store).await?,
     })
 }
 
 /// Replaces the defaults with `defaults` and answers with what was stored:
-/// the Grants without repeats, in the order of [`Grant::ALL`]. It is checked
-/// like starting a Task with them, so the user finds out now rather than at
-/// their next Chat.
+/// the Grants without repeats, in the order of [`Grant::ALL`], and Claude
+/// Code's `default` model as none. It is checked like starting a Task with
+/// them, so the user finds out now rather than at their next Chat. The
+/// model needn't be offered: the list may not be known yet.
 ///
 /// # Errors
 ///
 /// [`concierge_protocol::FailureKind::GrantNeedsHigherAccess`] for a Grant
 /// the Access level doesn't permit,
 /// [`concierge_protocol::FailureKind::SandboxUnavailable`] for a level that
-/// needs a sandbox this machine can't run, and the store's failure
-/// otherwise.
+/// needs a sandbox this machine can't run,
+/// [`concierge_protocol::FailureKind::InvalidRequest`] for a name that
+/// can't be a model, and the store's failure otherwise.
 pub(crate) async fn set(
     shared: &Shared,
     defaults: NewTaskDefaults,
@@ -151,16 +160,26 @@ pub(crate) async fn set(
     let grants = in_order(&defaults.grants);
     grants::access_with(defaults.access, &grants)?;
     shared.require_sandbox(defaults.access)?;
-    let stored = NewTaskDefaults { grants, ..defaults };
+    let chosen = options::chosen_model(defaults.model.clone())?;
+    let stored = NewTaskDefaults {
+        grants,
+        model: chosen.as_ref().map(|model| model.as_str().to_owned()),
+        ..defaults
+    };
+    let pairs = meta(&stored)
+        .into_iter()
+        .chain(model::meta(chosen.as_ref(), stored.thinking_level))
+        .collect();
     shared
         .store
-        .append_with_meta(Vec::new(), meta(&stored))
+        .append_with_meta(Vec::new(), pairs)
         .await
         .map_err(|error| internal(&error))?;
     Ok(stored)
 }
 
-/// The meta pairs that store `defaults`, all four.
+/// The meta pairs that store the defaults that aren't about the model: the
+/// Access level, Approval mode, Grants and the follow switch.
 fn meta(defaults: &NewTaskDefaults) -> Vec<(String, String)> {
     vec![
         (

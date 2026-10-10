@@ -3,9 +3,9 @@
 
 use std::fmt::Write as _;
 
-use clap::{Args, Subcommand};
-use concierge_client::{Client, NewTaskDefaults};
-use concierge_core::{ApprovalMode, Grant};
+use clap::{Args, Subcommand, ValueEnum};
+use concierge_client::{Client, ModelOption, NewTaskDefaults};
+use concierge_core::{ApprovalMode, Grant, ThinkingLevel};
 
 use crate::automation::GrantName;
 use crate::{CliError, Level, Switch, out, render};
@@ -44,7 +44,50 @@ pub(crate) struct Changes {
     /// the default for new Tasks too.
     #[arg(long, value_enum, value_name = "STATE")]
     follow_last: Option<Switch>,
+    /// The model new Tasks start on, as `claude` names it (such as `opus`),
+    /// or `default` for Claude Code's own pick.
+    #[arg(long, value_name = "MODEL")]
+    model: Option<String>,
+    /// How long Claude thinks in new Tasks, or `default` for Claude Code's
+    /// own. A model that doesn't offer the level uses the closest one it
+    /// does.
+    #[arg(long, value_enum, value_name = "LEVEL")]
+    thinking: Option<Thinking>,
 }
+
+/// A thinking level as `--thinking` takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Thinking {
+    /// Claude Code's default.
+    Default,
+    /// Quickest answers.
+    Low,
+    /// A balance of speed and depth.
+    Medium,
+    /// Thinks longer.
+    High,
+    /// Thinks longer still.
+    Xhigh,
+    /// Thinks the longest.
+    Max,
+}
+
+impl Thinking {
+    /// The level it stands for, `None` for Claude Code's default.
+    const fn level(self) -> Option<ThinkingLevel> {
+        match self {
+            Self::Default => None,
+            Self::Low => Some(ThinkingLevel::Low),
+            Self::Medium => Some(ThinkingLevel::Medium),
+            Self::High => Some(ThinkingLevel::High),
+            Self::Xhigh => Some(ThinkingLevel::Xhigh),
+            Self::Max => Some(ThinkingLevel::Max),
+        }
+    }
+}
+
+/// What the defaults show for Claude Code's own pick.
+const CLAUDE_CODE_DEFAULT: &str = "Claude Code's default";
 
 impl Changes {
     /// Whether it names nothing to change.
@@ -55,6 +98,8 @@ impl Changes {
             && self.grants.is_empty()
             && !self.no_grants
             && self.follow_last.is_none()
+            && self.model.is_none()
+            && self.thinking.is_none()
     }
 
     /// `current` with what this names changed.
@@ -80,6 +125,14 @@ impl Changes {
                 .map_or(current.follow_last_choice, |state| {
                     matches!(state, Switch::On)
                 }),
+            model: match self.model.as_deref() {
+                None => current.model,
+                Some("default") => None,
+                Some(model) => Some(model.to_owned()),
+            },
+            thinking_level: self
+                .thinking
+                .map_or(current.thinking_level, Thinking::level),
         }
     }
 }
@@ -89,28 +142,47 @@ pub(crate) async fn defaults(
     client: &Client,
     command: Option<DefaultsCommand>,
 ) -> Result<(), CliError> {
-    let stored = match command {
+    let answer = match command {
         None => client.new_task_defaults().await?,
         Some(DefaultsCommand::Set(changes)) => {
             if changes.is_empty() {
                 return Err(CliError::Usage(
                     "name what to change: --access, --ask or --auto, --grant or --no-grants, \
-                     --follow-last; `concierge defaults set --help` lists them"
+                     --follow-last, --model, --thinking; `concierge defaults set --help` lists \
+                     them"
                         .to_owned(),
                 ));
             }
-            let current = client.new_task_defaults().await?;
+            let current = client.new_task_defaults().await?.defaults;
             client
                 .set_new_task_defaults(changes.applied_to(current))
                 .await?
         }
     };
-    out(&table(&stored));
+    out(&table(&answer.defaults, &answer.models));
     Ok(())
 }
 
-/// The four defaults, one per line.
-fn table(defaults: &NewTaskDefaults) -> String {
+/// The default model as `defaults` shows it: its name where `models`
+/// offers it, and a warning where a known list doesn't.
+fn model_line(model: Option<&str>, models: &[ModelOption]) -> String {
+    let Some(model) = model else {
+        return CLAUDE_CODE_DEFAULT.to_owned();
+    };
+    match models.iter().find(|option| option.value == model) {
+        Some(option) if !option.display_name.is_empty() && option.display_name != model => {
+            format!("{} ({model})", option.display_name)
+        }
+        Some(_) => model.to_owned(),
+        None if models.is_empty() => model.to_owned(),
+        None => format!(
+            "{model}, which Claude Code no longer offers: new Tasks start on {CLAUDE_CODE_DEFAULT}"
+        ),
+    }
+}
+
+/// The defaults, one per line.
+fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {
     let mode = match defaults.approval_mode {
         ApprovalMode::Ask => "Ask",
         ApprovalMode::Auto => "Auto",
@@ -130,11 +202,17 @@ fn table(defaults: &NewTaskDefaults) -> String {
     } else {
         "no"
     };
+    let model = model_line(defaults.model.as_deref(), models);
+    let thinking = defaults
+        .thinking_level
+        .map_or_else(|| CLAUDE_CODE_DEFAULT.to_owned(), |level| level.to_string());
     let mut table = String::new();
     for (label, value) in [
         ("Access level", render::access_level(defaults.access)),
         ("Approval mode", mode),
         ("Grants", &grants),
+        ("Model", &model),
+        ("Thinking level", &thinking),
         ("Follows your last choice", follows),
     ] {
         // Writing to a String can't fail.
@@ -145,10 +223,10 @@ fn table(defaults: &NewTaskDefaults) -> String {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::NewTaskDefaults;
-    use concierge_core::{AccessLevel, ApprovalMode, Grant};
+    use concierge_client::{ModelOption, NewTaskDefaults};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
-    use super::{Changes, table};
+    use super::{Changes, Thinking, table};
     use crate::Level;
     use crate::Switch;
     use crate::automation::GrantName;
@@ -159,6 +237,17 @@ mod tests {
             approval_mode: ApprovalMode::Ask,
             grants: vec![Grant::BrowserControl],
             follow_last_choice: true,
+            model: None,
+            thinking_level: None,
+        }
+    }
+
+    fn offered(value: &str, display_name: &str) -> ModelOption {
+        ModelOption {
+            value: value.to_owned(),
+            display_name: display_name.to_owned(),
+            description: String::new(),
+            thinking_levels: None,
         }
     }
 
@@ -170,6 +259,8 @@ mod tests {
             grants: Vec::new(),
             no_grants: false,
             follow_last: None,
+            model: None,
+            thinking: None,
         }
     }
 
@@ -249,12 +340,40 @@ mod tests {
     }
 
     #[test]
-    fn the_table_names_the_four_defaults() {
+    fn the_model_and_thinking_level_change_alone_and_default_clears_them() {
+        let picked = Changes {
+            model: Some("opus".to_owned()),
+            thinking: Some(Thinking::Xhigh),
+            ..nothing()
+        };
+        let cleared = Changes {
+            model: Some("default".to_owned()),
+            thinking: Some(Thinking::Default),
+            ..nothing()
+        };
+
+        let applied = picked.applied_to(current());
         assert_eq!(
-            table(&current()),
+            applied,
+            NewTaskDefaults {
+                model: Some("opus".to_owned()),
+                thinking_level: Some(ThinkingLevel::Xhigh),
+                ..current()
+            }
+        );
+        assert_eq!(cleared.applied_to(applied), current());
+        assert!(!picked.is_empty() && !cleared.is_empty());
+    }
+
+    #[test]
+    fn the_table_names_every_default() {
+        assert_eq!(
+            table(&current(), &[]),
             "Access level              Folder access\n\
              Approval mode             Ask\n\
              Grants                    Browser control\n\
+             Model                     Claude Code's default\n\
+             Thinking level            Claude Code's default\n\
              Follows your last choice  yes\n"
         );
         let bare = NewTaskDefaults {
@@ -262,7 +381,27 @@ mod tests {
             follow_last_choice: false,
             ..current()
         };
-        assert!(table(&bare).contains("Grants                    none\n"));
-        assert!(table(&bare).ends_with("Follows your last choice  no\n"));
+        assert!(table(&bare, &[]).contains("Grants                    none\n"));
+        assert!(table(&bare, &[]).ends_with("Follows your last choice  no\n"));
+    }
+
+    #[test]
+    fn the_table_names_the_model_as_offered_and_warns_when_it_is_gone() {
+        let picked = NewTaskDefaults {
+            model: Some("opus".to_owned()),
+            thinking_level: Some(ThinkingLevel::Xhigh),
+            ..current()
+        };
+
+        let listed = table(&picked, &[offered("opus", "Opus 5.5")]);
+        let unknown = table(&picked, &[]);
+        let gone = table(&picked, &[offered("fable", "Fable 5.1")]);
+
+        assert!(listed.contains("Model                     Opus 5.5 (opus)\n"));
+        assert!(listed.contains("Thinking level            Extra high\n"));
+        assert!(unknown.contains("Model                     opus\n"));
+        assert!(gone.contains(
+            "opus, which Claude Code no longer offers: new Tasks start on Claude Code's default"
+        ));
     }
 }
