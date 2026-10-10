@@ -8,7 +8,7 @@ use concierge_client::{
     Author, ClaudeOptions, EntryKind, QuestionPrompt, TaskInfo, TaskListEvent, TaskState,
     TaskStatus, Update,
 };
-use gpui::{AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, Pixels, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{entry, headless_app, projects, task_id, tasks};
@@ -233,14 +233,30 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     image.save(path).unwrap();
 }
 
-/// The Quick panel asking one Question whose options preview a drawing.
+/// The Quick panel asking one Question whose options preview a drawing,
+/// in a window as tall as the panel fits itself to.
 fn render_quick_panel(mode: ThemeMode, path: &Path) {
+    // A headless window doesn't lay out again when the panel resizes it, so
+    // the panel first fits itself in the tallest window, then opens again
+    // at the height it chose.
+    let fitted = show_quick_panel(mode, px(ASKING_HEIGHT), |_, _| {});
+    show_quick_panel(mode, fitted, |cx, window| {
+        let image = cx.capture_screenshot(window).unwrap();
+        image.save(path).unwrap();
+    });
+}
+
+/// Opens the Quick panel `height` tall on a Chat whose Question waits, hands
+/// the window to `look`, and returns the height the panel fitted itself to.
+fn show_quick_panel(
+    mode: ThemeMode,
+    height: Pixels,
+    look: impl FnOnce(&mut HeadlessAppContext, AnyWindowHandle),
+) -> Pixels {
     let (mut cx, app, _runtime) = headless_app();
     let mut panel = None;
     let window = cx
-                // A headless window doesn't lay out again when the panel grows, so
-        // it opens as tall as the panel grows to here.
-        .open_window(size(px(WIDTH), px(ASKING_HEIGHT)), |window, cx| {
+        .open_window(size(px(WIDTH), height), |window, cx| {
             let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
             panel = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -294,12 +310,12 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
             state.show("Make me a header for the newsletter", chat, cx);
         });
     });
-    for _ in 0..3 {
+    for _ in 0..4 {
         cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
         cx.run_until_parked();
     }
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    look(&mut cx, window.into());
+    cx.update(|cx| panel.read(cx).fitted_height())
 }
 
 #[test]

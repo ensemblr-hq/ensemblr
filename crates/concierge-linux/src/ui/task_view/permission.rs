@@ -13,7 +13,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use super::shortened;
 use crate::model::grants::HELD_BACK;
 use crate::state::task::TaskModel;
-use crate::ui::parts::{attention_card, brand, tool_icon};
+use crate::ui::parts::{attention_card, tool_icon};
 
 pub(super) fn permission_card(
     model: &Entity<TaskModel>,
@@ -28,11 +28,11 @@ pub(super) fn permission_card(
         .unwrap_or_else(|| prompt.tool.clone());
     let allow = (model.clone(), prompt.request.clone());
     let deny = allow.clone();
-    attention_card()
+    attention_card(cx)
         .child(
             h_flex()
                 .gap_2()
-                .child(Icon::new(tool_icon(&prompt.tool)).text_color(brand()))
+                .child(Icon::new(tool_icon(&prompt.tool)).text_color(cx.theme().muted_foreground))
                 .child(
                     div()
                         .flex_1()

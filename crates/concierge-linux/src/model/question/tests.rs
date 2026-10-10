@@ -1,6 +1,6 @@
 use concierge_client::{Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply};
 
-use super::{Confirmed, PreviewStyle, QuestionForm, Step};
+use super::{Confirmed, PreviewStyle, QuestionForm, Step, unwrapped};
 
 fn option(label: &str) -> QuestionOption {
     QuestionOption {
@@ -248,6 +248,24 @@ fn drawn_previews_are_monospace_and_the_rest_markdown() {
         PreviewStyle::of("**Bold** summary with\n- a list"),
         PreviewStyle::Markdown
     );
+}
+
+#[test]
+fn a_padded_markdown_table_is_markdown_not_a_drawing() {
+    let table = "| Vendor    | Amount    |\n| --------- | --------: |\n| Linear    |    €96.00 |";
+    assert_eq!(PreviewStyle::of(table), PreviewStyle::Markdown);
+}
+
+#[test]
+fn markdown_fenced_as_markdown_comes_out_of_its_fence() {
+    let fenced = "```markdown\n# March 2026\n\n**Total: €1,419.12**\n```";
+    assert_eq!(unwrapped(fenced), "# March 2026\n\n**Total: €1,419.12**");
+    assert_eq!(PreviewStyle::of(fenced), PreviewStyle::Markdown);
+
+    // Other code stays in its fence, on its panel.
+    let code = "```csv\nvendor,amount\n```";
+    assert_eq!(unwrapped(code), code);
+    assert_eq!(PreviewStyle::of(code), PreviewStyle::Code);
 }
 
 #[test]

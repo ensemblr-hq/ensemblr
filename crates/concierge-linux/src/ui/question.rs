@@ -4,8 +4,7 @@
 //! changes to it; `keys` has the keyboard.
 //!
 //! The card measures itself: its width decides whether a preview goes
-//! beside the options or under them and how many key hints fit, and the
-//! Quick panel grows to its height.
+//! beside the options or under them and how many key hints fit.
 
 use std::time::Duration;
 
@@ -15,14 +14,17 @@ use gpui::{
     Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::input::{InputEvent, InputState};
+use gpui_component::v_flex;
 
 use crate::model::question::{QuestionForm, Step};
 use crate::state::task::TaskModel;
 use crate::ui::parts::attention_card;
 
 mod choices;
+mod footer;
 mod frame;
 mod keys;
+mod preview;
 #[cfg(test)]
 mod tests;
 
@@ -38,7 +40,8 @@ pub(crate) enum Placement {
 /// How wide the card must be for a preview to go beside the options.
 const SIDE_BY_SIDE_WIDTH: f32 = 720.;
 
-/// How wide the card's border is, which its measure leaves out.
+/// How wide the card's border is in the Main window, which its measure
+/// leaves out. In the Quick panel it has none.
 const CARD_BORDER: f32 = 1.;
 
 /// How long a first Esc waits for the second that declines.
@@ -53,8 +56,9 @@ pub(crate) type MayClaim = Box<dyn Fn(&Window, &App) -> bool>;
 struct Look {
     /// The preview goes beside the options.
     side_by_side: bool,
-    /// The card itself has the keyboard, not one of its fields, so the
-    /// choice the keyboard is on shows it.
+    /// The card itself has the keyboard, or "Other"'s field has it, so the
+    /// choice the keyboard is on shows it. The note's field leaves the
+    /// choices unlit.
     lit: bool,
     /// A first Esc asked whether to decline.
     armed: bool,
@@ -100,9 +104,8 @@ impl QuestionCard {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let other = cx.new(|cx| InputState::new(window, cx).placeholder("Type your own answer"));
-        let notes = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Add a note for Claude (optional)"));
+        let other = cx.new(|cx| InputState::new(window, cx).placeholder("Something else…"));
+        let notes = cx.new(|cx| InputState::new(window, cx).placeholder("Add a note for Claude"));
         let subscriptions = vec![
             cx.observe_in(&model, window, |this, _, window, cx| {
                 this.follow(window, cx);
@@ -153,11 +156,6 @@ impl QuestionCard {
         } else {
             self.other.clone()
         }
-    }
-
-    /// How tall the card was when last drawn.
-    pub(crate) const fn height(&self) -> Pixels {
-        self.size.height
     }
 
     /// Changes the answers with `change`.
@@ -247,7 +245,10 @@ impl QuestionCard {
     /// is the box inside the card's border, which the measuring element
     /// fills.
     fn measured(&mut self, inside: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
-        let border = px(2. * CARD_BORDER);
+        let border = match self.placement {
+            Placement::MainWindow => px(2. * CARD_BORDER),
+            Placement::QuickPanel => px(0.),
+        };
         let size = Size::new(inside.size.width + border, inside.size.height + border);
         if self.size != size {
             self.size = size;
@@ -255,10 +256,10 @@ impl QuestionCard {
         }
     }
 
-    fn look(&self, window: &Window) -> Look {
+    fn look(&self, window: &Window, cx: &App) -> Look {
         Look {
             side_by_side: self.size.width >= px(SIDE_BY_SIDE_WIDTH),
-            lit: self.focus.is_focused(window),
+            lit: self.focus.is_focused(window) || self.in_other(window, cx),
             armed: self.armed.is_some(),
             width: self.size.width,
             placement: self.placement,
@@ -276,7 +277,7 @@ impl Render for QuestionCard {
         };
         let sending = self.model.read(cx).is_sending_answers();
         let failed = self.model.read(cx).answer_failed();
-        let look = self.look(window);
+        let look = self.look(window, cx);
         let body = match form.step() {
             Step::Question(_) => choices::question(self, &form, look, cx),
             Step::Review => frame::review(&form, cx),
@@ -292,7 +293,13 @@ impl Render for QuestionCard {
         .top_0()
         .left_0()
         .size_full();
-        attention_card()
+        let frame = match self.placement {
+            Placement::MainWindow => attention_card(cx),
+            // The panel is the card's surface already: a frame of its own
+            // would nest one box in another.
+            Placement::QuickPanel => v_flex().gap_3().pt_1(),
+        };
+        frame
             .id("question-card")
             .key_context("QuestionCard")
             .track_focus(&self.focus)
@@ -311,7 +318,7 @@ impl Render for QuestionCard {
                     .child(body),
             )
             .children(failed.then(|| frame::failure(cx)))
-            .child(frame::footer(&form, look, sending, cx))
+            .child(footer::footer(&form, look, sending, cx))
             .into_any_element()
     }
 }

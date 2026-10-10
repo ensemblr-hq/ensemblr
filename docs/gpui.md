@@ -207,7 +207,11 @@ over the variant's normal state, while hover and press still take the
 variant's colours.
 
 `TextView` takes its font size from the surrounding text style. Set
-`text_size` on a wrapper to size markdown.
+`text_size` on a wrapper to size markdown. `TextView::style(TextViewStyle)` is folded onto
+the theme's style rather than replacing it: `heading_font_size` resizes
+headings (level 1 is otherwise 2 × `heading_base_font_size`), and `table`
+and `table_cell` take a `StyleRefinement`, e.g. a transparent background
+for a table on a tinted surface.
 
 Fonts load with `cx.text_system().add_fonts(...)` and are named by their
 typographic family. Static TTFs are what is known to work. An element's
@@ -273,6 +277,12 @@ stores the bounds on the view and notifies when they changed; the next frame
 uses them. An absolute child fills the box inside its parent's border, so
 add the border back for the parent's own size.
 
+To size a window to content that scrolls, measure the content, not the
+scroll area: put the canvas in a `relative` column inside the scrolling
+one. The scroll area is as tall as the window gives it; the column inside
+is as tall as its content. `crates/concierge-linux/src/ui/quick_panel.rs`
+fits the Quick panel to Claude's Questions this way.
+
 ## Images
 
 `img(path)` loads through the app's asset cache, keyed by the path, and
@@ -322,6 +332,11 @@ single-key shortcuts and a field inside it, such as
 field has the keyboard and takes Up, Down, Enter and Escape from the field
 with `capture_action`. A key handled by an action may also have moved the
 focus by the time the listeners run, so don't handle the same key in both.
+
+`Input::appearance(false)` drops the border and background but keeps the
+size's horizontal padding. Styles set on the `Input` itself refine its
+root after that, so `.px_0()` lines a borderless field's text up with the
+labels around it.
 
 `InputEvent::Change` fires only when the text changes, not when the cursor
 moves. To follow the cursor, `cx.observe` the state entity, which notifies

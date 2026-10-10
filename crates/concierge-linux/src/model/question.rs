@@ -430,10 +430,12 @@ pub(crate) enum PreviewStyle {
 }
 
 impl PreviewStyle {
-    /// How to set `preview`. Markdown unless it looks drawn: box-drawing
-    /// characters, ASCII frames, or runs of spaces that line text up. A
-    /// preview with code fences is Markdown, which sets them in monospace.
+    /// How to set `preview`, once [`unwrapped`]. Markdown unless it looks
+    /// drawn: box-drawing characters, ASCII frames, or runs of spaces that
+    /// line text up outside a Markdown table. A preview with code fences is
+    /// Markdown, which sets them in monospace.
     pub(crate) fn of(preview: &str) -> Self {
+        let preview = unwrapped(preview);
         let trimmed = preview.trim();
         if trimmed.matches("```").count() == 2
             && trimmed.starts_with("```")
@@ -448,13 +450,38 @@ impl PreviewStyle {
             let text = line.trim();
             line.chars().any(|c| ('\u{2500}'..='\u{259f}').contains(&c))
                 || text.starts_with("+-")
-                || text.contains("   ")
+                // A Markdown table pads its cells, and isn't drawn.
+                || (text.contains("   ") && !text.starts_with('|'))
         });
         if drawn {
             Self::Monospace
         } else {
             Self::Markdown
         }
+    }
+}
+
+/// `preview` as it is shown: Markdown fenced as a `markdown` or `md` code
+/// block, as Claude sometimes sends a mockup of a document, comes out of
+/// its fence so it reads as the document rather than as its source.
+pub(crate) fn unwrapped(preview: &str) -> &str {
+    let trimmed = preview.trim();
+    if trimmed.matches("```").count() != 2 {
+        return preview;
+    }
+    let Some((language, body)) = trimmed
+        .strip_prefix("```")
+        .and_then(|rest| rest.split_once('\n'))
+    else {
+        return preview;
+    };
+    let markdown = matches!(
+        language.trim().to_ascii_lowercase().as_str(),
+        "markdown" | "md"
+    );
+    match body.trim_end().strip_suffix("```") {
+        Some(body) if markdown => body.trim_end(),
+        _ => preview,
     }
 }
 

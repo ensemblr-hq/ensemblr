@@ -1,99 +1,81 @@
-//! Questions Claude asked, in the Task's history: each Question under its
-//! chip with what the user answered and the note they added, or that they
-//! declined.
+//! Questions Claude asked, in the Task's history, as a quiet block that
+//! reads like the rest of the conversation: each Question small and muted
+//! with what the user answered under it, the note they added in italics, or
+//! that they declined.
 
 use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use concierge_client::plain_label;
 
 use crate::model::timeline::AnsweredQuestions;
-use crate::ui::parts::{brand, no_answer};
+use crate::ui::parts::no_answer;
 
-/// How wide the chip column is, so the Questions line up.
-const CHIP_WIDTH: f32 = 96.;
+/// The size of the icon before the block's title, and the gap after it:
+/// how far the Questions sit in, to line up with the title.
+const ICON_SIZE: f32 = 14.;
+const ICON_GAP: f32 = 8.;
 
 /// The Questions and their answers as one compact block.
 pub(super) fn answered_questions(asked: &AnsweredQuestions, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let title = if asked.declined {
-        "Claude asked · You declined to answer"
-    } else {
-        "Claude asked · You answered"
+    let muted = theme.muted_foreground;
+    let count = asked.questions.len();
+    let title = match (asked.declined, count) {
+        (true, 1) => "You declined to answer Claude's question".to_owned(),
+        (true, _) => "You declined to answer Claude's questions".to_owned(),
+        (false, 1) => "Claude asked a question".to_owned(),
+        (false, count) => format!("Claude asked {count} questions"),
     };
     let rows = asked.questions.iter().map(|question| {
         let answer = match (&question.answer, asked.declined) {
-            (Some(answer), false) => div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(shown_answer(answer))
-                .into_any_element(),
-            (_, true) => div()
-                .italic()
-                .text_color(theme.muted_foreground)
-                .child("Declined")
-                .into_any_element(),
-            (None, false) => no_answer(cx),
-        };
-        h_flex()
-            .items_start()
-            .gap_3()
-            .child(
-                h_flex().w(px(CHIP_WIDTH)).flex_none().child(
-                    div()
-                        .min_w_0()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(theme.secondary)
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.secondary_foreground)
-                        .child(div().truncate().child(question.header.clone())),
-                ),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
+            (_, true) => None,
+            (Some(answer), false) => Some(
+                div()
                     .text_sm()
-                    .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(question.question.clone()),
-                    )
-                    .child(answer)
-                    .children(question.notes.clone().map(|notes| {
-                        h_flex()
-                            .gap_1p5()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(Icon::new(Lucide::StickyNote).size(px(12.)))
-                            .child(notes)
-                    })),
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.foreground)
+                    .child(shown_answer(answer))
+                    .into_any_element(),
+            ),
+            (None, false) => Some(no_answer(cx)),
+        };
+        v_flex()
+            .gap_0p5()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(question.question.clone()),
+            )
+            .children(answer)
+            .children(
+                question
+                    .notes
+                    .clone()
+                    .map(|notes| div().text_xs().italic().text_color(muted).child(notes)),
             )
     });
     v_flex()
-        .gap_2p5()
-        .p_3()
-        .rounded_xl()
-        .border_1()
-        .border_color(theme.border)
+        .gap_2()
         .child(
             h_flex()
-                .gap_2()
+                .gap(px(ICON_GAP))
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.muted_foreground)
-                .child(
-                    Icon::new(Lucide::MessageCircleQuestionMark)
-                        .size(px(14.))
-                        .text_color(brand()),
-                )
+                .text_color(muted)
+                .child(Icon::new(Lucide::MessageCircleQuestionMark).size(px(ICON_SIZE)))
                 .child(title),
         )
-        .children(rows)
+        .child(
+            v_flex()
+                // Declined, each Question is one line.
+                .map(|rows| if asked.declined { rows.gap_1p5() } else { rows.gap_3() })
+                .pl(px(ICON_SIZE + ICON_GAP))
+                .children(rows),
+        )
         .into_any_element()
 }
 

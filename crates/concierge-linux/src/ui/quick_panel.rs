@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
-    div, px, size,
+    canvas, div, px, size,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{InputEvent, Paste, Textarea, TextareaState};
@@ -52,9 +52,10 @@ pub(crate) const EXPANDED_HEIGHT: f32 = 420.;
 /// The most it grows to while Claude's Questions wait under the answer.
 pub(crate) const ASKING_HEIGHT: f32 = 640.;
 
-/// What it needs around Claude's Questions: the box, the answer above them,
-/// and the space between.
-const AROUND_QUESTIONS: f32 = 170.;
+/// What it needs around what it measures while Claude's Questions wait:
+/// its border and padding, top and bottom, and the line between the box and
+/// the answer with the space on either side of it.
+const AROUND_MEASURED: f32 = 2. * 1. + 2. * 12. + 8. + 1. + 8.;
 
 /// How much it grows before anything is asked, to say why a question didn't
 /// go out, or why an Attachment was turned away.
@@ -95,6 +96,10 @@ pub(crate) struct QuickPanel {
     height: Pixels,
     /// Keeps the panel as tall as the card.
     watching_card: Option<Subscription>,
+    /// How tall the box with what sits under it, and the answer with the
+    /// card, were when last drawn: the panel grows to fit them exactly
+    /// while Claude's Questions wait.
+    measured: Measured,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -157,6 +162,7 @@ impl QuickPanel {
             paste,
             height: px(COMPACT_HEIGHT),
             watching_card: None,
+            measured: Measured::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -165,6 +171,12 @@ impl QuickPanel {
     #[cfg(test)]
     pub(crate) const fn state(&self) -> &Entity<QuickPanelState> {
         &self.state
+    }
+
+    /// The height the window was last given.
+    #[cfg(test)]
+    pub(crate) const fn fitted_height(&self) -> Pixels {
+        self.height
     }
 
     /// Makes the card for the Chat's Questions once the Chat exists.
@@ -199,13 +211,48 @@ impl QuickPanel {
 
     /// Gives the window the height of what the panel shows.
     fn fit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let card = self.asking(cx).map(|card| card.read(cx).height());
-        let height = height(self.state.read(cx), card, cx);
+        self.resize(window, cx);
+        cx.notify();
+    }
+
+    /// Gives the window the height of what the panel shows, when it changed.
+    fn resize(&mut self, window: &mut Window, cx: &App) {
+        let natural = self.asking(cx).map(|_| self.measured.natural_height());
+        let height = height(self.state.read(cx), natural, cx);
         if height != self.height {
             self.height = height;
             window.resize(size(px(WIDTH), height));
         }
-        cx.notify();
+    }
+
+    /// Notes how tall `part` was drawn, and draws again when it changed.
+    fn measured(&mut self, part: Part, height: Pixels, cx: &mut Context<'_, Self>) {
+        let slot = match part {
+            Part::Above => &mut self.measured.above,
+            Part::Answer => &mut self.measured.answer,
+        };
+        if *slot != height {
+            *slot = height;
+            cx.notify();
+        }
+    }
+
+    /// A box that measures `part` of the panel as it is drawn: its parent
+    /// must be `relative`.
+    fn measure(part: Part, cx: &Context<'_, Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                let _gone = view.update(cx, |panel, cx| {
+                    panel.measured(part, bounds.size.height, cx);
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// The card for Claude's Questions, while they wait.
@@ -234,13 +281,10 @@ impl QuickPanel {
         let state = self.state.read(cx);
         let answer = state.answer();
         let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
-        v_flex()
-            .id("quick-answer")
-            .flex_1()
-            .min_h_0()
+        let content = v_flex()
+            .relative()
             .gap_2()
-            .px_1()
-            .overflow_y_scrollbar()
+            .child(Self::measure(Part::Answer, cx))
             .children(state.question().map(|question| {
                 div()
                     .text_sm()
@@ -296,7 +340,14 @@ impl QuickPanel {
             }))
             // Claude's Questions come under the answer and scroll with it
             // when the panel can't grow enough to show both.
-            .children(self.asking(cx))
+            .children(self.asking(cx));
+        v_flex()
+            .id("quick-answer")
+            .flex_1()
+            .min_h_0()
+            .px_1()
+            .overflow_y_scrollbar()
+            .child(content)
             .into_any_element()
     }
 
@@ -340,7 +391,8 @@ fn problem_line(problem: String, cx: &App) -> impl IntoElement {
 }
 
 impl Render for QuickPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.resize(window, cx);
         let state = self.state.read(cx);
         let has_chat = state.chat_id(cx).is_some();
         let expanded = state.phase().is_expanded();
@@ -352,6 +404,21 @@ impl Render for QuickPanel {
         let turned_away = state.attachment_problem().map(str::to_owned);
         let attachments = self.attachments(cx);
         let paste = self.paste.clone();
+        // The mark lines up with the text's first line, not with the middle
+        // of the taller field, and sits close to the text.
+        let above = h_flex()
+            .gap(px(MARK_GAP))
+            .items_start()
+            .child(div().pt(px(MARK_TOP)).child(brand_mark(px(MARK_SIZE))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
+            )
+            .when(has_chat, |row| {
+                row.child(pop_out_button("quick-pop-out", cx))
+            });
         v_flex()
             .id("quick-panel")
             .size_full()
@@ -381,25 +448,15 @@ impl Render for QuickPanel {
                 }
             }))
             .child(
-                // The mark lines up with the text's first line, not with the
-                // middle of the taller field, and sits close to the text.
-                h_flex()
-                    .gap(px(MARK_GAP))
-                    .items_start()
-                    .child(div().pt(px(MARK_TOP)).child(brand_mark(px(MARK_SIZE))))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Textarea::new(&self.composer).appearance(false).h(px(44.))),
-                    )
-                    .when(has_chat, |row| {
-                        row.child(pop_out_button("quick-pop-out", cx))
-                    }),
+                v_flex()
+                    .relative()
+                    .gap_2()
+                    .child(Self::measure(Part::Above, cx))
+                    .child(above)
+                    .children(attachments)
+                    .children(turned_away.map(|problem| problem_line(problem, cx)))
+                    .children(idle_error.map(|error| problem_line(error, cx))),
             )
-            .children(attachments)
-            .children(turned_away.map(|problem| problem_line(problem, cx)))
-            .children(idle_error.map(|error| problem_line(error, cx)))
             .when(expanded, |panel| {
                 panel
                     .child(div().h(px(1.)).w_full().bg(cx.theme().border))
@@ -425,14 +482,38 @@ fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoEl
         .on_click(cx.listener(|this, _, _, cx| this.pop_out(cx)))
 }
 
-/// The panel's height for what `state` shows: an answer, an answer and
-/// the card of Claude's Questions, `card` tall, up to [`ASKING_HEIGHT`], or
-/// the box with the Attachments, why one was turned away and why a question
-/// didn't go out, each where there is one.
-fn height(state: &QuickPanelState, card: Option<Pixels>, cx: &App) -> Pixels {
-    let asking = card.filter(|_| state.phase().is_expanded() && state.answer().asks);
-    if let Some(card) = asking {
-        return (card + px(AROUND_QUESTIONS)).clamp(px(EXPANDED_HEIGHT), px(ASKING_HEIGHT));
+/// Which part of the panel a measure is of.
+#[derive(Debug, Clone, Copy)]
+enum Part {
+    /// The box, with the Attachments and problems under it.
+    Above,
+    /// The answer with Claude's Questions, as tall as it is, not as tall as
+    /// the room it scrolls in.
+    Answer,
+}
+
+/// What the panel measured of itself on its last frame.
+#[derive(Debug, Clone, Copy, Default)]
+struct Measured {
+    above: Pixels,
+    answer: Pixels,
+}
+
+impl Measured {
+    /// How tall the panel would be to show all of it.
+    fn natural_height(self) -> Pixels {
+        self.above + self.answer + px(AROUND_MEASURED)
+    }
+}
+
+/// The panel's height for what `state` shows: an answer with the card of
+/// Claude's Questions, as tall as `natural` up to [`ASKING_HEIGHT`], an
+/// answer, or the box with the Attachments, why one was turned away and why
+/// a question didn't go out, each where there is one.
+fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels {
+    let asking = natural.filter(|_| state.phase().is_expanded() && state.answer().asks);
+    if let Some(natural) = asking {
+        return natural.clamp(px(COMPACT_HEIGHT), px(ASKING_HEIGHT));
     }
     if state.phase().is_expanded() {
         return px(EXPANDED_HEIGHT);

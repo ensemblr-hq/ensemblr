@@ -1,0 +1,103 @@
+//! The preview of the choice the keyboard is on: Markdown as Markdown, a
+//! drawing as it is in monospace, on a quiet surface under a small label.
+
+use concierge_client::Question;
+use gpui::{
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StyleRefinement, Styled as _, div, px, rems,
+};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::{ActiveTheme as _, v_flex};
+
+use crate::model::question::{PreviewStyle, unwrapped};
+
+/// How tall the preview gets before it scrolls.
+pub(super) const PREVIEW_HEIGHT: f32 = 260.;
+
+/// The preview of the choice the keyboard is on, when any of the Question's
+/// options has one, on a quiet surface under a small label. It stays in
+/// place while the keyboard is on a choice without one, so the list doesn't
+/// jump. One code block needs no surface of its own: Markdown sets it on a
+/// panel.
+pub(super) fn preview(question: &Question, focus: usize, cx: &App) -> Option<AnyElement> {
+    if !question
+        .options
+        .iter()
+        .any(|option| option.preview.is_some())
+    {
+        return None;
+    }
+    let text = question
+        .options
+        .get(focus)
+        .and_then(|option| option.preview.clone());
+    let framed = text
+        .as_deref()
+        .is_none_or(|text| PreviewStyle::of(text) != PreviewStyle::Code);
+    let muted = cx.theme().muted_foreground;
+    let content = match text {
+        Some(text) => preview_text(focus, &text, cx),
+        None => div()
+            .text_sm()
+            .text_color(muted)
+            .child("Nothing to preview for this choice.")
+            .into_any_element(),
+    };
+    let pane = v_flex()
+        .id("question-preview")
+        .max_h(px(PREVIEW_HEIGHT))
+        .gap_2()
+        .overflow_y_scrollbar()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(muted)
+                .child("Preview"),
+        )
+        .child(content);
+    Some(if framed {
+        pane.px_3()
+            .py_2p5()
+            .rounded_lg()
+            .bg(cx.theme().muted)
+            .into_any_element()
+    } else {
+        pane.into_any_element()
+    })
+}
+
+/// A preview's text: Markdown, its headings kept small to fit the pane, or
+/// a drawing set as it is in monospace.
+fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
+    let text = unwrapped(text).to_owned();
+    match PreviewStyle::of(&text) {
+        PreviewStyle::Markdown | PreviewStyle::Code => div()
+            .text_sm()
+            .child(
+                TextView::markdown(("question-preview-text", focus), text).style(
+                    TextViewStyle::default()
+                        .paragraph_gap(rems(0.5))
+                        .heading_font_size(|level, base| match level {
+                            1 | 2 => base,
+                            _ => base - px(1.),
+                        })
+                        // On the pane's own surface, not on a box of its own.
+                        .table(StyleRefinement::default().bg(gpui::transparent_black()))
+                        .table_cell(StyleRefinement::default().bg(gpui::transparent_black())),
+                ),
+            )
+            .into_any_element(),
+        PreviewStyle::Monospace => div()
+            .id(("question-preview-drawing", focus))
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_xs()
+            // Box-drawing lines join up only when the lines touch.
+            .line_height(gpui::relative(1.15))
+            .whitespace_nowrap()
+            .overflow_x_scrollbar()
+            .child(SharedString::from(text))
+            .into_any_element(),
+    }
+}

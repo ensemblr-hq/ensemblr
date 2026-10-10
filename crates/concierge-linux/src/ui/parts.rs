@@ -33,15 +33,18 @@ pub(crate) fn brand_text(cx: &App) -> Hsla {
 }
 
 /// The frame of a card that asks the user for something, above the
-/// composer: a permission request or Claude's Questions.
-pub(crate) fn attention_card() -> gpui::Div {
+/// composer: a permission request or Claude's Questions. It is the
+/// composer's neutral surface, so the two read as one place to answer in;
+/// the accent is left to what the user acts on inside it.
+pub(crate) fn attention_card(cx: &App) -> gpui::Div {
     gpui_component::v_flex()
-        .gap_2p5()
-        .p_3()
+        .gap_3()
+        .p_4()
         .rounded_xl()
         .border_1()
-        .border_color(brand().opacity(0.3))
-        .bg(brand().opacity(0.07))
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .shadow_sm()
 }
 
 /// A key as a small keycap, for the hints that say which keys do what.
