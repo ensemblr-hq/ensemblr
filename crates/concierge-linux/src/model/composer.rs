@@ -8,9 +8,6 @@
 
 use concierge_client::{CommandOption, ModelOption, Place};
 
-/// The most Attachments one message takes; the daemon refuses more.
-pub(crate) const MAX_ATTACHMENTS: usize = 20;
-
 /// The value Claude Code lists for its own pick of model.
 const DEFAULT_MODEL: &str = "default";
 

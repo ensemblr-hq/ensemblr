@@ -60,6 +60,7 @@ matter:
 | `just test` | `cargo nextest` plus doctests. |
 | `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just test-live-dictation` | Linux: `concierge-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
+| `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |

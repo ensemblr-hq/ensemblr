@@ -10,7 +10,8 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
-use super::{ComposerState, NO_FOLDERS, SEARCH_DELAY, Suggestions};
+use super::{ComposerState, SEARCH_DELAY, Suggestions};
+use crate::model::attachments::NO_FOLDERS;
 use crate::model::composer::Edit;
 use crate::model::grants::HELD_BACK;
 use crate::runtime::{self, Io};

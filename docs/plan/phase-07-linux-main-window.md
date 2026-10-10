@@ -63,9 +63,10 @@ what a Task needs to be driven without the terminal:
 - A Model picker per Task. A new Task starts on Claude Code's default; the
   list of Models, and of slash commands, comes from `claude`'s own handshake
   (ADR 0026).
-- Attachments, chosen through the file chooser portal or dropped on the
-  Composer. The daemon copies each into the Task's Scratch, outside its
-  Outputs (ADR 0026).
+- Attachments, chosen through the file chooser portal, dropped on the
+  Composer or pasted into it: Ctrl+V attaches the files a file manager
+  copied and a copied picture (ADR 0035). The daemon copies each into the
+  Task's Scratch, outside its Outputs (ADR 0026).
 - "/" completes the slash commands `claude` offers; Claude Code runs them.
 - "@" Mentions a file the Task can reach at its Access level: its Folders,
   its Project's directory, its Scratch and its Outputs, and the home

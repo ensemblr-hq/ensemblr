@@ -6,7 +6,8 @@
 //! `state::dictation`; this view renders them, hands them the text field's
 //! text and cursor, and puts what they return back in the field. The keys
 //! the popup and a recording take are caught before the text field sees
-//! them.
+//! them, and so is a paste, which attaches the files and pictures on the
+//! clipboard (`ui::paste`).
 
 use concierge_client::TaskStatus;
 use gpui::prelude::FluentBuilder as _;
@@ -17,7 +18,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{
-    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Position, Textarea, TextareaState,
+    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea,
+    TextareaState,
 };
 use gpui_component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_component::{
@@ -34,6 +36,7 @@ use crate::state::task::{Sent, TaskModel};
 use crate::ui::access::{MENU_WIDTH, choice};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::parts::brand;
+use crate::ui::paste::PasteCatcher;
 
 mod popup;
 mod voice;
@@ -49,6 +52,9 @@ pub(crate) struct Composer {
     task: Entity<TaskModel>,
     state: Entity<ComposerState>,
     input: Entity<TextareaState>,
+    /// Turns files and pictures pasted into the text field into
+    /// Attachments.
+    paste: PasteCatcher,
     dictation: Option<Entity<DictationModel>>,
     /// Keeps the popup's selected item in view.
     popup_scroll: ScrollHandle,
@@ -100,10 +106,15 @@ impl Composer {
                 |this, _, dictated: &Dictated, window, cx| this.dictated(dictated, window, cx),
             ));
         }
+        let pasted_into = state.clone();
+        let paste = PasteCatcher::new(input.clone(), move |pasted, cx| {
+            pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
+        });
         Self {
             task,
             state,
             input,
+            paste,
             dictation,
             popup_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -432,9 +443,11 @@ impl Render for Composer {
                 let _gone = view.update(cx, |this, cx| this.pick(index, window, cx));
             })
         });
+        let paste = self.paste.clone();
         v_flex()
             .relative()
             .w_full()
+            .capture_action(move |_: &Paste, window, cx| paste.catch(window, cx))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))

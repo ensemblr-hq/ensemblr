@@ -54,6 +54,8 @@ ADR 0020 records the decisions. In `concierge-linux`:
   Chat without opening it in the Main window, streams the answer as
   markdown, says when Claude needs permission, and pops the Chat out into the
   Main window. Esc closes it; the hotkey toggles it. It asks KWin for blur.
+  Files dropped on it, and files and pictures pasted into it, go with the
+  next question as Attachments (ADR 0035).
 - The tray menu has a "Quick panel" item. Clicking the icon still opens the
   Main window.
 - `latency`: logs `quick_panel_visible` and `first_token` under
