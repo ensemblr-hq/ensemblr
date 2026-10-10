@@ -4,6 +4,10 @@
 //! One accent, the amber of the mark, on warm greys. The chrome (title bar
 //! and sidebar) is translucent, so the compositor's blur shows through it
 //! where there is one; what the user reads sits on an opaque panel.
+//!
+//! `overlay` is transparent: gpui-component's dialogs paint it over the
+//! whole surface, the window's shadow included. The window frame dims the
+//! window under a dialog instead.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -104,5 +108,15 @@ mod tests {
         let set: ThemeSet = serde_json::from_str(THEMES).unwrap();
         let modes: Vec<ThemeMode> = set.themes.iter().map(|theme| theme.mode).collect();
         assert_eq!(modes, [ThemeMode::Light, ThemeMode::Dark]);
+    }
+
+    #[test]
+    fn dialogs_leave_the_dimming_to_the_window_frame() {
+        let set: ThemeSet = serde_json::from_str(THEMES).unwrap();
+        for theme in set.themes {
+            let overlay = theme.colors.overlay.unwrap();
+            let overlay = gpui::Rgba::try_from(overlay.as_ref()).unwrap();
+            assert!(overlay.a.abs() < f32::EPSILON, "{} dims", theme.name);
+        }
     }
 }

@@ -9,7 +9,7 @@ use gpui_component::button::ButtonVariant;
 /// Asks the user whether to delete what `title` names, saying in
 /// `description` what goes with it, and calls `delete` when they say yes.
 /// Cancel, Escape or clicking away deletes nothing.
-pub(super) fn confirm_delete(
+pub(crate) fn confirm_delete(
     title: SharedString,
     description: SharedString,
     delete: impl Fn(&mut App) + 'static,

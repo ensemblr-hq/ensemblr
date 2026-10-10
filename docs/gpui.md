@@ -29,9 +29,23 @@ surface of a window that asked for it, and one registered after it drops
 `window_border`'s wrapper and draws its own frame. A plugin can't be
 unregistered, and gpui-component's plugin type is private.
 
-Inside `RootPlugin::render` and its hooks you can't read the `Root` entity:
-it is being updated. Decide per window from state you set beforehand. The
-frame keys a global on the window id, set while the view is built.
+Inside a `RootPlugin`'s hooks you can't read the `Root` entity: they run
+inside `Root::render`, while it is being updated. Decide per window from
+state you set beforehand. The frame keys a global on the window id, set
+while the view is built. The plugin's own `Render::render` runs later, when
+the Root's layers lay out, so it can read the Root and what hangs off it,
+such as `window.has_active_dialog`.
+
+## Dialogs
+
+gpui-component lays a dialog out inside the client inset, but the backdrop
+under it comes from gpui-base's dialog host: a `deferred` `anchored` at the
+surface's origin, as large as the whole surface. It paints the theme's
+`overlay` over the shadow band and over the frame's rounded corners. The
+theme sets `overlay` transparent, so the backdrop still catches clicks and
+Escape but paints nothing, and the frame's plugin layer dims the window's
+own shape while a dialog is open. Sheets read the same colour, so a sheet
+opens without a dim.
 
 ## Rounded corners
 

@@ -18,7 +18,7 @@
         "ring": "#d97a2b",
         "caret": "#d97a2b",
         "selection.background": "#e8893a40",
-        "overlay": "#1c1b1926",
+        "overlay": "#00000000",
         "window.border": "#1c1b191a",
 
         "muted.background": "#f3f2ef",
@@ -115,7 +115,7 @@
         "ring": "#e8893a",
         "caret": "#e8893a",
         "selection.background": "#e8893a45",
-        "overlay": "#0000008c",
+        "overlay": "#00000000",
         "window.border": "#ffffff14",
 
         "muted.background": "#242321",
