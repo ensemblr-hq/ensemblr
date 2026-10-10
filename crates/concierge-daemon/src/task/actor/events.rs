@@ -1,5 +1,7 @@
 //! What the Task's `claude` says.
 
+use std::mem;
+
 use concierge_claude::{
     AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, McpServer, PartialMessage,
     PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent, TurnResult,
@@ -189,9 +191,11 @@ impl Actor {
 
     /// A turn ended. The Task stays at work if messages wait for Claude to
     /// take them, except that an interrupted turn ends whatever it had
-    /// queued too. The files the turn made in the Scratch are recorded
-    /// before clients hear it ended.
+    /// queued too; what was sent after the interrupt goes to Claude once it
+    /// ended. The files the turn made in the Scratch are recorded before
+    /// clients hear it ended.
     pub(super) async fn on_result(&mut self, result: &TurnResult) {
+        let held = mem::take(&mut self.turn.held);
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
         let outcome = if interrupted {
@@ -217,6 +221,7 @@ impl Actor {
         // A request still waiting belongs to the turn that just ended.
         self.withdraw_prompts();
         self.finish_turn(outcome).await;
+        self.deliver_held(held).await;
         self.settle_status();
         self.restart_for_model().await;
     }

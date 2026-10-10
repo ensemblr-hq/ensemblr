@@ -117,8 +117,9 @@ pub trait Session: Send + Sized {
     fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
 
     /// Ends the session now, whatever it is doing: asks the process and
-    /// everything it started to terminate, and kills them if they haven't
-    /// within a short grace. For a `claude` that won't end its turn.
+    /// everything it started to terminate, and kills them if the process
+    /// hasn't exited within a short grace. For a `claude` that won't end
+    /// its turn.
     fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
 }
 

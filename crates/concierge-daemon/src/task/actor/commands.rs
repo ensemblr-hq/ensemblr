@@ -119,6 +119,24 @@ impl Actor {
 
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);
+        // Written now, it would end with the interrupted turn, or with the
+        // `claude` stopped for not ending it.
+        if self.turn.stop_by.is_some() {
+            self.turn.held.push(text);
+            self.settle_status();
+            return Ok(());
+        }
+        self.deliver(text).await;
+        self.settle_status();
+        if matches!(self.session, Slot::Stopped) {
+            self.start_session().await;
+        }
+        Ok(())
+    }
+
+    /// Writes a message to the running `claude`, or keeps it for the next
+    /// one to start.
+    pub(super) async fn deliver(&mut self, text: String) {
         // A `claude` on the wrong model would merge it into its next turn;
         // it waits for the one that starts once the running turn ends.
         if matches!(self.session, Slot::Running(_)) && !self.stale.model {
@@ -126,11 +144,22 @@ impl Actor {
         } else {
             self.queued.push(text);
         }
+    }
+
+    /// Delivers the messages held while a turn was interrupted, now that
+    /// it ended or its `claude` was stopped, and starts one for them if
+    /// none runs.
+    pub(super) async fn deliver_held(&mut self, held: Vec<String>) {
+        if held.is_empty() {
+            return;
+        }
+        for text in held {
+            self.deliver(text).await;
+        }
         self.settle_status();
         if matches!(self.session, Slot::Stopped) {
             self.start_session().await;
         }
-        Ok(())
     }
 
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {

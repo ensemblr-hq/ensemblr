@@ -259,6 +259,9 @@ impl Actor {
     /// A turn in progress is interrupted first, and what Claude says until
     /// it ends is recorded like anything else.
     pub(super) async fn stop_session(&mut self) {
+        // Messages sent after an interrupt end with the turn they waited
+        // behind, as do those `claude` was already given.
+        self.turn.held.clear();
         if self.turn.is_running() {
             self.wind_down().await;
         }
@@ -274,10 +277,31 @@ impl Actor {
         self.session_stopped().await;
     }
 
+    /// The interrupted turn's deadline passed. What `claude` already said
+    /// is read first, since the turn may have ended in it; if it hasn't,
+    /// `claude` is stopped.
+    pub(super) async fn stop_overdue(&mut self) {
+        while self.turn.stop_by.is_some() {
+            let Slot::Running(session) = &mut self.session else {
+                break;
+            };
+            // Only what's there already: a zero timeout polls the event
+            // once, and reading events is cancel safe.
+            match timeout(Duration::ZERO, session.next_event()).await {
+                Ok(Some(event)) => self.on_session_event(event).await,
+                Ok(None) | Err(_) => break,
+            }
+        }
+        if self.turn.stop_by.is_some() {
+            self.force_stop().await;
+        }
+    }
+
     /// Stops a `claude` that didn't end its turn after an interrupt, or
     /// didn't take the interrupt at all: terminates it and everything it
     /// started, and ends the turn as interrupted. The next message starts
-    /// it again and resumes the session, as after an Access level change.
+    /// it again and resumes the session, as after an Access level change;
+    /// so do the messages sent after the interrupt, straight away.
     pub(super) async fn force_stop(&mut self) {
         tracing::warn!(task = %self.task.id(), "claude didn't end its turn after the interrupt; stopping it");
         if let Slot::Running(session) = mem::replace(&mut self.session, Slot::Stopped) {
@@ -291,15 +315,21 @@ impl Actor {
             }
         }
         self.session_stopped().await;
+        let held = mem::take(&mut self.turn.held);
+        self.deliver_held(held).await;
     }
 
     /// What follows stopping the Task's `claude`: the turn it was on ends
     /// as interrupted, with the messages waiting for it, and what that
-    /// `claude` ran in goes.
+    /// `claude` ran in goes. Messages held after an interrupt stay, so the
+    /// Task keeps working for them.
     async fn session_stopped(&mut self) {
         let working = self.is_working();
         self.queued.clear();
-        self.turn = Turn::default();
+        self.turn = Turn {
+            held: mem::take(&mut self.turn.held),
+            ..Turn::default()
+        };
         self.withdraw_prompts();
         if working {
             self.settle_outputs().await;

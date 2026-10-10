@@ -113,7 +113,7 @@ impl Actor {
     /// Whether Claude has a turn to work on: one it's on, an answer it
     /// owes, or a message waiting for it to start.
     pub(super) fn is_working(&self) -> bool {
-        self.turn.is_running() || !self.queued.is_empty()
+        self.turn.is_running() || !self.queued.is_empty() || !self.turn.held.is_empty()
     }
 
     /// Sets the status from what goes on: a request or Questions waiting

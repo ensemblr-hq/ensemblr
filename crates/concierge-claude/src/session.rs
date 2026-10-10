@@ -428,8 +428,10 @@ impl Session for CliSession {
     }
 
     /// Terminates the whole group, never the process alone: under a
-    /// sandbox or a wrapper the process is not `claude` itself. A group
-    /// that can't be signalled is killed once the grace is over.
+    /// sandbox or a wrapper the process is not `claude` itself. If the
+    /// process hasn't exited once the grace is over, the group is killed;
+    /// if it has, what it left running is its own business, as after
+    /// `stop`.
     async fn terminate(mut self) -> Result<Exit, SessionError> {
         if !self.signal_group(Signal::TERM) {
             tracing::debug!("couldn't terminate claude's process group");

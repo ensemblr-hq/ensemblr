@@ -191,8 +191,13 @@ look like plain text, and it shows and copies exactly as typed.
 
 `Root` binds Ctrl+C to copy the window's selection, trimmed, wherever the
 keyboard is. Ctrl+A is bound only in the `TextView` and `Input` contexts,
-so the history binds its own in a key context, and takes the keyboard on a
-press no control claims so that the binding is on the path.
+to `input::SelectAll`. Each `TextView` tracks its own focus, so a click
+into a message gives it the keyboard, and the history catches that
+`SelectAll` with `capture_action` to select the message under the pointer
+instead. Don't give the history a focus handle of its own: GPUI focuses a
+`track_focus` element on any left press inside it that no handler
+default-prevents, so clicking a tool call's row or an attachment chip would
+take the keyboard from the composer.
 
 ## Theme
 

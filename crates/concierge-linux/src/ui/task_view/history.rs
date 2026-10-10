@@ -150,6 +150,7 @@ fn work_row(
 ) -> AnyElement {
     let view = view.downgrade();
     no_text_selection(h_flex().id(("work", turn)))
+        .debug_selector(move || format!("work-{turn}"))
         .h(px(TOOL_ROW_HEIGHT))
         .gap_2()
         .px_2p5()

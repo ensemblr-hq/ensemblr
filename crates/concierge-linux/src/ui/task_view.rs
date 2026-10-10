@@ -21,9 +21,9 @@ use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
 use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled, Subscription, Task,
-    WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Styled, Subscription, Task, WeakEntity, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -62,7 +62,6 @@ mod transcript;
 
 #[cfg(test)]
 pub(crate) use self::menu::transcript_items;
-pub(crate) use self::transcript::{SelectMessage, bind_keys};
 
 use self::permission::permission_card;
 
@@ -119,9 +118,6 @@ pub(crate) struct TaskView {
     /// The answer copied a moment ago, by its item.
     copied: Option<usize>,
     clearing: Option<Task<()>>,
-    /// Takes the keyboard when the user clicks into the history, so Ctrl+A
-    /// and Ctrl+C act on its messages.
-    history_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -176,7 +172,6 @@ impl TaskView {
             newest_answer: None,
             copied: None,
             clearing: None,
-            history_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
         view.lay_out(cx);

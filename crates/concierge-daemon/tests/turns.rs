@@ -11,7 +11,7 @@ mod support;
 use std::fs;
 use std::time::Duration;
 
-use concierge_client::{TaskStatus, TurnOutcome, Update};
+use concierge_client::{Author, Entry, EntryKind, TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
 use support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
 use tokio::time::{Instant, timeout};
@@ -193,4 +193,117 @@ async fn an_acknowledged_interrupt_whose_turn_never_ends_stops_claude_and_the_ne
         }),
         "{next_turn:?}"
     );
+}
+
+/// The end of a turn Claude Code was interrupted in.
+const INTERRUPTED: &str = r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#;
+
+/// How many messages `text` the daemon wrote to any `claude`.
+fn written(harness: &Harness, text: &str) -> usize {
+    harness
+        .stdin()
+        .iter()
+        .filter(|line| line["type"] == "user" && line.to_string().contains(text))
+        .count()
+}
+
+/// Whether Claude's answer "Hello" is in `history`.
+fn answered(history: &[Entry]) -> bool {
+    history.iter().any(|entry| {
+        matches!(
+            &entry.kind,
+            EntryKind::Message { author: Author::Claude, text, .. } if text == "Hello"
+        )
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_an_interrupted_turn_never_ends_goes_to_the_claude_that_replaces_it() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+    timeout(PATIENCE, client.interrupt(task.id))
+        .await
+        .expect("an answer to the interrupt in time")
+        .unwrap();
+    harness.play(&format!("{HANDSHAKE}{REPLY}"));
+
+    client
+        .send_message(task.id, "are you there?", Vec::new())
+        .await
+        .unwrap();
+    let stopped = updates_until(&mut subscription, turn_finished).await;
+    let next_turn = updates_until(&mut subscription, turn_finished).await;
+    let after = updates_until(&mut subscription, is_idle).await;
+
+    assert!(stopped.iter().any(interrupted), "{stopped:?}");
+    assert!(!next_turn.iter().any(is_idle), "{next_turn:?}");
+    assert!(
+        next_turn.contains(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{next_turn:?}"
+    );
+    assert_eq!(
+        after,
+        [Update::Status {
+            status: TaskStatus::Idle
+        }]
+    );
+    let started = harness.started();
+    assert_eq!(started.len(), 2, "{:?}", harness.invocations());
+    assert!(harness.invocations()[1].contains("--resume="));
+    assert_eq!(written(&harness, "are you there?"), 1);
+    let history = client.history(task.id, None, 100).await.unwrap().entries;
+    assert!(answered(&history));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_an_interrupted_turn_winds_down_goes_to_the_same_claude_once_it_ends()
+{
+    // The interrupted turn ends a moment after the interrupt, and Claude
+    // then answers the message sent meanwhile.
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}sleep 1\n{INTERRUPTED}{REPLY}"
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+    timeout(PATIENCE, client.interrupt(task.id))
+        .await
+        .expect("an answer to the interrupt in time")
+        .unwrap();
+
+    client
+        .send_message(task.id, "are you there?", Vec::new())
+        .await
+        .unwrap();
+    let stopped = updates_until(&mut subscription, turn_finished).await;
+    let next_turn = updates_until(&mut subscription, turn_finished).await;
+    updates_until(&mut subscription, is_idle).await;
+
+    assert!(stopped.iter().any(interrupted), "{stopped:?}");
+    assert!(!next_turn.iter().any(is_idle), "{next_turn:?}");
+    assert!(
+        next_turn.contains(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{next_turn:?}"
+    );
+    assert_eq!(harness.started().len(), 1, "{:?}", harness.invocations());
+    assert_eq!(written(&harness, "are you there?"), 1);
+    let history = client.history(task.id, None, 100).await.unwrap().entries;
+    assert!(answered(&history));
 }

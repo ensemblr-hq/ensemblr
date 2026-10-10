@@ -9,11 +9,11 @@ use gpui::{
     AnyElement, App, ClipboardItem, Context, Div, Entity, InteractiveElement as _, IntoElement,
     StatefulInteractiveElement as _, WeakEntity, Window,
 };
-use gpui_component::input::Copy;
+use gpui_component::input::{Copy, SelectAll as SelectAllText};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{Icon, IconName};
 
-use crate::ui::task_view::{SelectMessage, TaskView};
+use crate::ui::task_view::TaskView;
 
 /// The hover group of a message's row, so what it shows on hover, such as
 /// an earlier answer's copy button, follows the whole row.
@@ -85,6 +85,6 @@ pub(super) fn copy_item(selected: &str) -> PopupMenuItem {
 fn select_all_item(select_all: SelectAll) -> PopupMenuItem {
     PopupMenuItem::new("Select All")
         .icon(Icon::empty())
-        .action(Box::new(SelectMessage))
+        .action(Box::new(SelectAllText))
         .on_click(move |_, window, cx| select_all(window, cx))
 }

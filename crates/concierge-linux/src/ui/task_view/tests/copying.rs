@@ -1,18 +1,20 @@
 //! Selecting and copying the history's text: the user's own messages select
 //! as typed, Select All and Ctrl+A take one message whole, the menu's Copy
 //! keeps what was selected when it opened, and the button under Claude's
-//! answer copies its Markdown for a moment's "Copied".
+//! answer copies its Markdown for a moment's "Copied". A click elsewhere in
+//! the history leaves the keyboard where it was.
 
 use std::time::Duration;
 
 use concierge_client::{Author, Entry, EntryKind, TaskStatus};
 use gpui::base::TextSelection;
-use gpui::{ClickEvent, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use gpui::{
+    ClickEvent, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
+};
 use gpui_component::menu::PopupMenuItem;
 
-use super::{attach, draw, entry, task_view};
+use super::{attach, draw, entry, history, task_view};
 use crate::state::diagnostics::COPIED_FOR;
-use crate::ui::task_view::bind_keys;
 use crate::ui::task_view::menu::copy_item;
 
 /// What the user typed: Markdown would make a heading and emphasis of it.
@@ -50,6 +52,14 @@ fn selected(cx: &mut VisualTestContext) -> String {
 fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| cx.read_from_clipboard())
         .and_then(|item| item.text())
+}
+
+/// A left click at `at`.
+fn click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    draw(cx);
 }
 
 #[gpui::test]
@@ -111,25 +121,50 @@ fn select_all_takes_a_message_whole_as_it_was_written(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn ctrl_a_selects_the_message_under_the_pointer_and_ctrl_c_copies_it(cx: &mut TestAppContext) {
-    let (view, model, cx, _kept) = task_view(cx);
-    cx.update(|_, cx| bind_keys(cx));
+fn ctrl_a_in_a_message_selects_the_one_under_the_pointer_and_ctrl_c_copies_it(
+    cx: &mut TestAppContext,
+) {
+    let (_view, model, cx, _kept) = task_view(cx);
     attach(&model, conversation(), TaskStatus::Idle, cx);
     draw(cx);
 
+    // A click into the user's message gives it the keyboard.
     let bubble = cx.debug_bounds("user-message-0").unwrap();
-    cx.simulate_mouse_move(bubble.center(), None, Modifiers::default());
-    draw(cx);
-    let focus = view.read_with(cx, |view, _| view.history_focus.clone());
-    cx.update(|window, cx| window.focus(&focus, cx));
-    draw(cx);
-
+    click(bubble.center(), cx);
     cx.simulate_keystrokes("ctrl-a");
     draw(cx);
     assert_eq!(selected(cx).trim_end(), ASKED);
-
     cx.simulate_keystrokes("ctrl-c");
     assert_eq!(clipboard(cx).as_deref(), Some(ASKED));
+
+    // With the pointer over Claude's answer, Ctrl+A takes the answer.
+    let button = cx.debug_bounds("copy-answer-1").unwrap();
+    cx.simulate_mouse_move(button.center(), None, Modifiers::default());
+    draw(cx);
+    cx.simulate_keystrokes("ctrl-a");
+    draw(cx);
+    assert_eq!(selected(cx).trim(), "Sorted them by date.");
+}
+
+#[gpui::test]
+fn a_click_on_a_row_that_is_not_a_message_leaves_the_composer_the_keyboard(
+    cx: &mut TestAppContext,
+) {
+    let (view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    draw(cx);
+    let composer = view.read_with(cx, |view, _| view.composer().clone());
+    composer.update_in(cx, |composer, window, cx| composer.focus(window, cx));
+    draw(cx);
+    let typing = cx.update(|window, cx| window.focused(cx));
+    assert!(typing.is_some());
+
+    // The turn's folded work, which a click opens.
+    let work = cx.debug_bounds("work-0").unwrap();
+    click(work.center(), cx);
+
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), typing);
+    assert!(view.read_with(cx, |view, _| view.open_turns.contains(&0)));
 }
 
 #[gpui::test]
