@@ -2,6 +2,7 @@
 //! one, with its Run history under it.
 
 mod history;
+mod standing;
 mod trigger;
 
 use std::path::Path;
@@ -19,19 +20,19 @@ use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaSta
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
-use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::automations::{AutomationDraft, DISABLED};
-use crate::model::grants::{access_items, grant_items, grants_label};
+use crate::model::automations::AutomationDraft;
+use crate::model::grants::{HELD_BACK, access_items, grant_items, grants_label};
 use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::parts::{file_name, muted, now_ms};
 use crate::ui::task_view::HEADER_HEIGHT;
+use standing::Standing;
 
 /// How wide the form gets, so lines stay readable.
 const FORM_WIDTH: f32 = 760.;
@@ -41,34 +42,6 @@ const PROMPT_HEIGHT: f32 = 120.;
 
 /// A Folder chip's height.
 const CHIP_HEIGHT: f32 = 24.;
-
-/// What the header's tag says about a saved Automation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    Armed,
-    NotArmed,
-    Disabled,
-}
-
-impl Standing {
-    const fn of(enabled: bool, armed: bool) -> Self {
-        match (enabled, armed) {
-            (false, _) => Self::Disabled,
-            (true, true) => Self::Armed,
-            (true, false) => Self::NotArmed,
-        }
-    }
-
-    fn tag(self) -> Tag {
-        match self {
-            Self::Armed => Tag::success().outline().child("Armed"),
-            Self::NotArmed => Tag::secondary().child("Not armed"),
-            Self::Disabled => Tag::secondary().child(DISABLED),
-        }
-        .xsmall()
-        .rounded_full()
-    }
-}
 
 /// The open Automation.
 pub(crate) struct AutomationView {
@@ -194,6 +167,7 @@ impl AutomationView {
         let pending = model.pending();
         let connected = self.app.read(cx).client().is_some();
         let saved = model.id().is_some();
+        let held_back = model.held_back(cx);
         let (last, standing) = info.map_or((None, None), |info| {
             (info.last_run, Some(Standing::of(info.enabled, info.armed)))
         });
@@ -241,13 +215,15 @@ impl AutomationView {
                     .outline()
                     .icon(IconName::Play)
                     .label("Run now")
-                    .tooltip(if model.is_dirty() {
+                    .tooltip(if held_back {
+                        HELD_BACK
+                    } else if model.is_dirty() {
                         "Starts a Run of the saved Automation, without your unsaved changes"
                     } else {
                         "Starts a Run now, without waiting for the Trigger"
                     })
                     .loading(pending == Some(Pending::Starting))
-                    .disabled(!saved || !connected || pending.is_some())
+                    .disabled(!saved || !connected || pending.is_some() || held_back)
                     .on_click(move |_, _, cx| run.update(cx, AutomationModel::run_now)),
             )
             .child(
@@ -257,7 +233,8 @@ impl AutomationView {
                     .icon(IconName::Check)
                     .label("Save")
                     .loading(pending == Some(Pending::Saving))
-                    .disabled(!model.is_dirty() || pending.is_some())
+                    .when(held_back, |button| button.tooltip(HELD_BACK))
+                    .disabled(!model.is_dirty() || pending.is_some() || held_back)
                     .on_click(move |_, _, cx| save.update(cx, AutomationModel::save)),
             )
     }
@@ -268,18 +245,20 @@ impl AutomationView {
         let model = self.model.read(cx);
         let enabled = model.shows_enabled(cx)?;
         let busy = model.pending().is_some();
+        let held_back = model.held_back(cx);
         let switch = self.model.clone();
         Some(
             Switch::new("automation-enabled")
                 .small()
                 .label("Enabled")
                 .checked(enabled)
-                .tooltip(if enabled {
-                    "Turn off to stop the Trigger starting Runs. Run now still works."
-                } else {
-                    "Turn on to let the Trigger start Runs again"
+                .tooltip(match (enabled, held_back) {
+                    (true, _) => "Turn off to stop the Trigger starting Runs. Run now still works.",
+                    (false, true) => HELD_BACK,
+                    (false, false) => "Turn on to let the Trigger start Runs again",
                 })
-                .disabled(!connected || busy)
+                // Turning one off stays possible.
+                .disabled(!connected || busy || (held_back && !enabled))
                 .on_click(move |enabled, _, cx| {
                     let enabled = *enabled;
                     switch.update(cx, |model, cx| model.set_enabled(enabled, cx));
@@ -301,6 +280,16 @@ impl AutomationView {
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small())
                     .child(div().flex_1().min_w_0().child(error.to_owned()))
+                    .into_any_element(),
+            );
+        }
+        if model.held_back(cx) {
+            return Some(
+                div()
+                    .id("automation-held-back")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(HELD_BACK)
                     .into_any_element(),
             );
         }

@@ -451,13 +451,11 @@ impl ComposerState {
         self.task.update(cx, |task, cx| task.set_model(model, cx));
     }
 
-    /// Whether Send would send something now.
+    /// Whether Send would send something now: not while another Task is
+    /// using the computer.
     pub(crate) fn can_send(&self, cx: &gpui::App) -> bool {
-        can_send(
-            &self.text,
-            self.attachments.len(),
-            self.task.read(cx).is_sending(),
-        )
+        let task = self.task.read(cx);
+        can_send(&self.text, self.attachments.len(), task.is_sending()) && !task.outside_session(cx)
     }
 
     pub(crate) fn attachments(&self) -> &[PathBuf] {

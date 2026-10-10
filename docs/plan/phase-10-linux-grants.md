@@ -93,6 +93,17 @@ it, with the consent prompt, overlay and kill switch that ADR 0008 requires.
    never takes the keyboard, sends `OverlayShown` from its first frame, and
    has Stop and the kill-switch shortcut on it. Closing either window, where
    the desktop lets you, counts as "Don't allow" or Stop.
+5. Holding back work outside the session's Task
+   ([THE-256](https://linear.app/theswisscheese/issue/THE-256)). Done: while
+   a session runs, the daemon refuses, from every client, a message to any
+   other Task, a new Task, Run now and the terminal command, saving an
+   Automation or turning one on, and attaching a Folder to a Task or a
+   Project, besides the widening changes and other Tasks' prompt answers it
+   already refused. One exhaustive check covers every request kind
+   (`crates/concierge-daemon/src/computer_use/guard.rs`). Runs the daemon's
+   own Triggers start go ahead. The Linux UI greys out the matching
+   controls with "Not while Claude is using your computer." ADR 0022 has
+   the list.
 
 ## Manual tests
 
@@ -136,6 +147,11 @@ Steps:
    the compositor's dialog, then Cancel in the shortcut dialog. Each time
    Claude gets a message saying why, and no portal session stays open.
 8. Close the app mid-session. The session ends as soon as the last UI goes.
+9. While the overlay shows, open the Main window. New Chat, another Task's
+   Send, Run now, the Automation editor's Save and attaching a Folder are
+   greyed out with "Not while Claude is using your computer." A question
+   in the Quick panel isn't sent and shows the same reason. The session's
+   own Task still takes a message.
 
 Record the desktop, its version, the display scale and what happened in
 the Linear issue.

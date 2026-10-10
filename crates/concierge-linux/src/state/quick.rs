@@ -237,6 +237,7 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::QuickPanelState;
+    use crate::model::grants::HELD_BACK;
     use crate::model::quick::Phase;
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, NOT_CONNECTED};
@@ -267,6 +268,47 @@ mod tests {
             assert_eq!(panel.question(), Some("What's on my calendar?"));
             assert_eq!(panel.error(cx), Some(NOT_CONNECTED));
             assert!(!panel.is_busy(cx));
+        });
+    }
+
+    #[gpui::test]
+    fn while_a_session_runs_a_first_question_makes_no_chat_and_says_why(cx: &mut TestAppContext) {
+        let (app, panel, _runtime) = panel(cx);
+        app.update(cx, |app, cx| {
+            app.set_computer_use_session(Some(chat_id()), cx);
+        });
+
+        panel.update(cx, |panel, cx| {
+            panel.submit("What's on my calendar?", cx);
+        });
+        cx.run_until_parked();
+
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.phase(), Phase::Idle);
+            assert_eq!(panel.question(), Some("What's on my calendar?"));
+            assert_eq!(panel.error(cx), Some(HELD_BACK));
+            assert_eq!(panel.chat_id(cx), None);
+        });
+        app.read_with(cx, |app, _| assert_eq!(app.error(), None));
+    }
+
+    #[gpui::test]
+    fn while_another_task_uses_the_computer_a_later_question_stays_unsent(cx: &mut TestAppContext) {
+        let (app, panel, _runtime) = panel(cx);
+        panel.update(cx, |panel, cx| {
+            panel.question = Some("Plan my week".to_owned());
+            panel.created(Ok(chat_id()), cx);
+        });
+        let other = "0190f0e2-6c1e-7b1a-9f00-000000000002".parse().unwrap();
+        app.update(cx, |app, cx| app.set_computer_use_session(Some(other), cx));
+
+        panel.update(cx, |panel, cx| panel.submit("And the weekend?", cx));
+        cx.run_until_parked();
+
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.error(cx), Some(HELD_BACK));
+            assert_eq!(panel.question(), Some("And the weekend?"));
+            assert_eq!(panel.phase(), Phase::Answering);
         });
     }
 

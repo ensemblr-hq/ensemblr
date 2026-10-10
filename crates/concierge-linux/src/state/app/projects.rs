@@ -156,7 +156,7 @@ impl AppState {
 
     /// Asks for a Folder, then attaches it to `project`.
     pub(crate) fn attach_project_folder(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
-        if self.client.is_none() {
+        if self.client.is_none() || self.refuse_new_work(cx) {
             return;
         }
         let chosen = choose_folder(cx);
@@ -178,6 +178,10 @@ impl AppState {
         folder: PathBuf,
         cx: &mut Context<'_, Self>,
     ) {
+        // A session may have started while the chooser was open.
+        if self.refuse_new_work(cx) {
+            return;
+        }
         self.request(
             "Couldn't attach the Folder",
             move |client| async move { client.attach_project_folder(project, folder).await },

@@ -25,7 +25,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
-use crate::model::grants::GrantStatuses;
+use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
 use crate::model::selection::{Selection, Switch};
 use crate::model::skew::Restart;
@@ -288,7 +288,7 @@ impl AppState {
 
     /// Asks for a Folder, then starts a Cowork task in it and opens it.
     pub(crate) fn new_cowork_task(&mut self, cx: &mut Context<'_, Self>) {
-        if self.client.is_none() || self.is_busy() {
+        if self.client.is_none() || self.is_busy() || self.refuse_new_work(cx) {
             return;
         }
         self.choosing = true;
@@ -320,7 +320,7 @@ impl AppState {
     }
 
     /// Creates a Task and opens it. Reports it when one is already being
-    /// created.
+    /// created, or a Computer use session holds back new Tasks.
     fn start_task(
         &mut self,
         failure: &'static str,
@@ -328,6 +328,9 @@ impl AppState {
         folders: Vec<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.refuse_new_work(cx) {
+            return;
+        }
         if self.creating {
             self.report(ALREADY_STARTING.to_owned(), cx);
             return;
@@ -360,6 +363,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         let started = match self.client.clone() {
+            _ if self.new_work_held_back() => Err(HELD_BACK.to_owned()),
             None => Err(NOT_CONNECTED.to_owned()),
             Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
             Some(client) => {
@@ -563,6 +567,12 @@ impl AppState {
     /// created. Starting another waits for it.
     pub(crate) const fn is_busy(&self) -> bool {
         self.creating || self.choosing
+    }
+
+    /// Whether the controls that start a Task are greyed out: one is being
+    /// set up, or a Computer use session holds new Tasks back.
+    pub(crate) const fn start_blocked(&self) -> bool {
+        self.is_busy() || self.new_work_held_back()
     }
 
     /// How many times the daemon has answered, reconnects included.

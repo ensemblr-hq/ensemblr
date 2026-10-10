@@ -12,6 +12,7 @@ use tokio::runtime::Runtime;
 
 use super::{ComposerState, NO_FOLDERS, SEARCH_DELAY, Suggestions};
 use crate::model::composer::Edit;
+use crate::model::grants::HELD_BACK;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, files, refused, wait_until};
@@ -253,6 +254,40 @@ fn attachments_are_kept_once_and_folders_are_turned_away(cx: &mut TestAppContext
         assert_eq!(composer.attachments(), std::slice::from_ref(&notes));
         assert_eq!(composer.problem(), None);
     });
+}
+
+#[gpui::test]
+fn while_another_task_uses_the_computer_the_composer_sends_nothing_and_keeps_its_text(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    type_text(&composer, "Hello", cx);
+    composer.read_with(cx, |composer, cx| assert!(composer.can_send(cx)));
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+    let app = task.read_with(cx, |task, _| task.app().clone());
+    let other = "0190f0e2-6c1e-7b1a-9f00-000000000002"
+        .parse::<TaskId>()
+        .unwrap();
+    app.update(cx, |app, cx| app.set_computer_use_session(Some(other), cx));
+
+    composer.read_with(cx, |composer, cx| assert!(!composer.can_send(cx)));
+    composer.update(cx, |composer, cx| composer.send("Hello".to_owned(), cx));
+    cx.run_until_parked();
+
+    task.read_with(cx, |task, _| {
+        assert_eq!(task.error(), Some(HELD_BACK));
+        assert!(!task.is_sending());
+    });
+    assert_eq!(fake.requests("send_message").len(), 0);
+
+    // The session's own Task is still written to.
+    let own = TASK.parse::<TaskId>().unwrap();
+    app.update(cx, |app, cx| app.set_computer_use_session(Some(own), cx));
+    composer.read_with(cx, |composer, cx| assert!(composer.can_send(cx)));
 }
 
 #[gpui::test]
