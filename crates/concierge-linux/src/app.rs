@@ -188,7 +188,15 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         quick_panel: None,
     });
 
-    let mut tray_events = io.forward(tray::run);
+    // The tray asks for attention while Tasks wait for the user.
+    let (waiting, waiting_seen) = tokio::sync::watch::channel(0);
+    let watched = cx.global::<Concierge>().app.clone();
+    cx.observe(&watched, move |app, cx| {
+        let count = app.read(cx).tasks().waiting_for_user();
+        waiting.send_if_modified(|seen| std::mem::replace(seen, count) != count);
+    })
+    .detach();
+    let mut tray_events = io.forward(move |sender| tray::run(sender, waiting_seen));
     cx.spawn(async move |cx| {
         while let Some(event) = tray_events.recv().await {
             cx.update(|cx| on_tray(event, cx));

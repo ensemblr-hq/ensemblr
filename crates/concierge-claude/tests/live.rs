@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use concierge_claude::{
     Backend, Cli, CliBackend, CliSession, ContentBlock, Delta, Event, LoginStatus,
-    PermissionDecision, PermissionMode, PermissionRequest, ResultSubtype, Session, SessionStart,
-    SpawnSettings, StreamEvent, TESTED_VERSIONS, TurnResult,
+    PermissionDecision, PermissionMode, PermissionRequest, Reply, ResultSubtype, Session,
+    SessionStart, SpawnSettings, StreamEvent, TESTED_VERSIONS, TurnResult,
 };
 use tokio::time::timeout;
 
@@ -170,4 +170,70 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     assert_eq!(result.session_id, start.session_id().to_string());
     assert!(answer.contains("note.txt"), "{answer:?}");
     resumed.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_question_gets_the_users_own_answer_back() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_CLAUDE=1 to run against the installed claude");
+        return;
+    }
+    let cli = Cli::locate().await.expect("claude is installed");
+    let backend = CliBackend::new(cli);
+    let directory = tempfile::tempdir().unwrap();
+    let settings = SpawnSettings {
+        permission_mode: Some(PermissionMode::Default),
+        model: Some(model()),
+        ..SpawnSettings::new(directory.path())
+    };
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    // The answer is typed under "Other", so Claude can only know it from
+    // the answers the session sends back.
+    session
+        .send_user_message(
+            "Use the AskUserQuestion tool to ask me one question: which colour I prefer, with the \
+             options Red and Blue. Use no other tool. Once I answer, reply with only the colour I \
+             gave, in lowercase.",
+        )
+        .await
+        .unwrap();
+    let mut asked = 0;
+    let result = loop {
+        match next(&mut session).await {
+            Event::Question(request) => {
+                asked += 1;
+                let replies: Vec<Reply> = request
+                    .questions
+                    .iter()
+                    .map(|_| Reply {
+                        other: Some("green".to_owned()),
+                        ..Reply::default()
+                    })
+                    .collect();
+                let answers = request.answer(&replies).unwrap();
+                session
+                    .answer_permission(&request.id, answers.decision)
+                    .await
+                    .unwrap();
+            }
+            Event::PermissionRequest(request) => {
+                session
+                    .answer_permission(&request.id, PermissionDecision::deny("not now"))
+                    .await
+                    .unwrap();
+            }
+            Event::Result(result) => break result,
+            _ => {}
+        }
+    };
+    session.stop().await.unwrap();
+
+    assert_eq!(asked, 1, "Claude asks once");
+    assert!(!result.is_error, "{result:?}");
+    let reply = result.result.unwrap_or_default().to_lowercase();
+    assert!(reply.contains("green"), "Claude replied {reply:?}");
 }

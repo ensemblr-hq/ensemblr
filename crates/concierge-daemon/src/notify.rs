@@ -1,4 +1,5 @@
-//! Desktop notifications for permission requests nobody is watching.
+//! Desktop notifications for permission requests and Questions nobody is
+//! watching.
 //!
 //! The daemon has no toolkit, so on Linux it calls the freedesktop
 //! notification interface on the session bus with systemd's `busctl`.
@@ -8,24 +9,41 @@ use std::fmt;
 
 use concierge_core::TaskId;
 
-/// A permission request that waits with no client subscribed to its Task.
+/// A permission request or Questions that wait with no client subscribed
+/// to their Task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     /// The Task that waits.
     pub task: TaskId,
     /// The Task's title, when it has one.
     pub title: Option<String>,
-    /// What Claude wants to do, such as the tool and the file it writes.
+    /// What the Task waits for.
+    pub need: Need,
+    /// What Claude wants: the tool and the file it writes, or the question
+    /// it asks.
     pub action: String,
+}
+
+/// What a Task waits for the user to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    /// Approve or refuse a tool call.
+    Approval,
+    /// Answer Claude's Questions.
+    Answer,
 }
 
 impl Notice {
     /// The notification's headline.
     #[must_use]
     pub fn summary(&self) -> String {
+        let headline = match self.need {
+            Need::Approval => "Claude needs your approval",
+            Need::Answer => "Claude has a question",
+        };
         match &self.title {
-            Some(title) => format!("Claude needs your approval in “{title}”"),
-            None => "Claude needs your approval".to_owned(),
+            Some(title) => format!("{headline} in “{title}”"),
+            None => headline.to_owned(),
         }
     }
 
@@ -42,7 +60,7 @@ impl Notice {
 /// Raises notifications. It must not block: the Task's actor calls it.
 pub trait Notifier: Send + Sync + fmt::Debug {
     /// Tells the user `notice` waits for them.
-    fn permission_needed(&self, notice: Notice);
+    fn user_needed(&self, notice: Notice);
 }
 
 /// A notifier that raises nothing, for tests and headless machines.
@@ -50,8 +68,8 @@ pub trait Notifier: Send + Sync + fmt::Debug {
 pub struct SilentNotifier;
 
 impl Notifier for SilentNotifier {
-    fn permission_needed(&self, notice: Notice) {
-        tracing::debug!(task = %notice.task, "a permission request waits; notifications are off");
+    fn user_needed(&self, notice: Notice) {
+        tracing::debug!(task = %notice.task, need = ?notice.need, "the user is needed; notifications are off");
     }
 }
 
@@ -108,7 +126,7 @@ mod desktop {
     }
 
     impl Notifier for DesktopNotifier {
-        fn permission_needed(&self, notice: Notice) {
+        fn user_needed(&self, notice: Notice) {
             if self.notices.send(notice).is_err() {
                 tracing::warn!("the notifier has stopped; no notification raised");
             }
@@ -192,8 +210,8 @@ mod desktop {
     }
 
     impl Notifier for DesktopNotifier {
-        fn permission_needed(&self, notice: Notice) {
-            tracing::info!(task = %notice.task, "a permission request waits for the user");
+        fn user_needed(&self, notice: Notice) {
+            tracing::info!(task = %notice.task, need = ?notice.need, "a Task waits for the user");
         }
     }
 }
@@ -202,7 +220,7 @@ mod desktop {
 mod tests {
     use concierge_core::TaskId;
 
-    use super::Notice;
+    use super::{Need, Notice};
 
     #[test]
     fn a_notice_names_the_task_and_how_to_answer() {
@@ -210,6 +228,7 @@ mod tests {
         let notice = Notice {
             task,
             title: Some("Tidy the invoices".to_owned()),
+            need: Need::Approval,
             action: "Write /home/user/invoices/2026.csv".to_owned(),
         };
 
@@ -225,12 +244,26 @@ mod tests {
         assert!(notice.body().contains(&format!("concierge attach {task}")));
     }
 
+    #[test]
+    fn a_question_says_claude_has_one() {
+        let notice = Notice {
+            task: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
+            title: Some("Plan the trip".to_owned()),
+            need: Need::Answer,
+            action: "Which city first?".to_owned(),
+        };
+
+        assert_eq!(notice.summary(), "Claude has a question in “Plan the trip”");
+        assert!(notice.body().starts_with("Which city first?\n"));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_notify_call_passes_every_value_as_a_value() {
         let notice = Notice {
             task: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
             title: None,
+            need: Need::Approval,
             action: "-rf: a description that starts with a dash".to_owned(),
         };
 

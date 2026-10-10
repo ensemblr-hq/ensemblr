@@ -28,7 +28,8 @@ mod store;
 
 pub use error::{DatabaseError, StoreError};
 pub use event::{
-    Author, AutomationEvent, Event, EventId, ProjectEvent, Recorded, TaskActivity, TaskEvent,
+    AnsweredQuestion, Author, AutomationEvent, Event, EventId, ProjectEvent, Recorded,
+    TaskActivity, TaskEvent,
 };
 pub use hlc::{Clock, Hlc, SystemClock};
 pub use query::{Cursor, HistoryPage, MAX_PAGE, RunSummary, SearchHit, SnippetPart, TaskSummary};

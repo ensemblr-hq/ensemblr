@@ -9,6 +9,8 @@ Until now the only Concierge text in a Task's system prompt was the Scratch sent
 1. One paragraph on what Concierge, a Project, an Automation, a Trigger and a Run are.
 2. At Full access, the terminal client: the command that runs it, that it drives Tasks, Projects, Automations and their Runs, that `--help` says how, and that an Automation is made with `automation create` rather than cron or a systemd timer. Below Full access, one sentence instead: the Task can't drive Concierge, so the user makes those changes in the app.
 3. AskUserQuestion isn't shown yet, so Claude asks in plain text. This sentence goes once THE-257 lands.
+
+   Update (ADR 0038): THE-257 landed and the sentence is gone. Concierge shows Claude's Questions, so the prompt has the other four parts.
 4. The Scratch rule from ADR 0014.
 5. The Task's own values, one per line: its id, its Project's name and id, its Access level and what that reaches, its Approval mode and what that asks about, its Grants, its Scratch, and for a Run, the Automation's name and id and what started the Run. A webhook's secret never appears.
 

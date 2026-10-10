@@ -243,6 +243,31 @@ pub enum TaskActivity {
         /// What it says.
         text: String,
     },
+    /// Claude asked the user Questions, and the user answered or declined.
+    QuestionsAnswered {
+        /// The Task.
+        task: TaskId,
+        /// The tool call that asked them, when Claude Code gave its id.
+        call: Option<String>,
+        /// Each Question with its answer, in the order Claude asked them.
+        questions: Vec<AnsweredQuestion>,
+        /// Whether the user declined to answer them all.
+        declined: bool,
+    },
+}
+
+/// One of Claude's Questions as history keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnsweredQuestion {
+    /// Its chip label.
+    pub header: String,
+    /// The whole question.
+    pub question: String,
+    /// What Claude was told the user answered, or `None` when the user
+    /// left it unanswered or declined.
+    pub answer: Option<String>,
+    /// The note the user added, if any.
+    pub notes: Option<String>,
 }
 
 /// Who wrote a message in a Task.
@@ -373,7 +398,8 @@ impl TaskActivity {
             | Self::ToolCalled { task, .. }
             | Self::ToolFinished { task, .. }
             | Self::OutputRecorded { task, .. }
-            | Self::Notice { task, .. } => *task,
+            | Self::Notice { task, .. }
+            | Self::QuestionsAnswered { task, .. } => *task,
         }
     }
 }

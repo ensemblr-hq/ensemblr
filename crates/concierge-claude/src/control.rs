@@ -87,7 +87,7 @@ pub(crate) fn parse_request(value: Value) -> Incoming {
         match CanUseTool::deserialize(Value::Object(request)) {
             Ok(fields) => {
                 let id = PermissionRequestId::new(request_id);
-                return Incoming::event(Event::PermissionRequest(fields.into_request(id)));
+                return Incoming::event(fields.into_event(id));
             }
             Err(error) => {
                 tracing::warn!(%error, "claude sent a permission request in an unexpected shape");

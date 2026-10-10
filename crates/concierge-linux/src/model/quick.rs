@@ -58,23 +58,23 @@ pub(crate) struct Answer {
     /// Claude waits for the user to allow something. The panel can't ask;
     /// the Main window can.
     pub(crate) needs_permission: bool,
+    /// Claude asked Questions the panel shows for the user to answer.
+    pub(crate) asks: bool,
 }
 
 impl Answer {
     /// The answer to the `question`th question of `timeline`, counting from
     /// one. Empty until that question is in the history.
     pub(crate) fn to_question(timeline: &Timeline, question: usize) -> Self {
-        let needs_permission = !timeline.prompts().is_empty();
-        let Some(start) = question_index(timeline.items(), question) else {
-            return Self {
-                needs_permission,
-                ..Self::default()
-            };
-        };
-        let mut answer = Self {
-            needs_permission,
+        let waiting = Self {
+            needs_permission: !timeline.prompts().is_empty(),
+            asks: !timeline.questions().is_empty(),
             ..Self::default()
         };
+        let Some(start) = question_index(timeline.items(), question) else {
+            return waiting;
+        };
+        let mut answer = waiting;
         let mut parts: Vec<&str> = Vec::new();
         for item in timeline.items().iter().skip(start + 1) {
             match item {
@@ -85,7 +85,7 @@ impl Answer {
                 } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
                 Item::Notice(text) => answer.notice = Some(text.clone()),
-                Item::Message { .. } | Item::Output { .. } => {}
+                Item::Message { .. } | Item::Output { .. } | Item::Questions(_) => {}
             }
         }
         if let Some(partial) = timeline.partial() {
@@ -98,7 +98,11 @@ impl Answer {
 
     /// Whether there is anything to show yet.
     pub(crate) const fn has_content(&self) -> bool {
-        !self.text.is_empty() || self.tools > 0 || self.notice.is_some() || self.needs_permission
+        !self.text.is_empty()
+            || self.tools > 0
+            || self.notice.is_some()
+            || self.needs_permission
+            || self.asks
     }
 }
 
@@ -177,6 +181,7 @@ mod tests {
             },
             partial: partial.map(str::to_owned),
             prompts,
+            questions: Vec::new(),
             last_entry: None,
             options: concierge_client::ClaudeOptions::default(),
         }

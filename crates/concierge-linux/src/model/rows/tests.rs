@@ -539,3 +539,58 @@ fn a_turn_began_with_the_users_message() {
     assert_eq!(turn_began(&timeline), Some(1_000));
     assert_eq!(turn_began(&Timeline::default()), None);
 }
+
+#[test]
+fn answered_questions_stay_in_view_when_the_turn_folds() {
+    let timeline = timeline(vec![
+        says(Author::User, "Write the report"),
+        says(Author::Claude, "One thing first."),
+        calls("q1", "AskUserQuestion"),
+        EntryKind::Questions {
+            call: Some("q1".to_owned()),
+            questions: Vec::new(),
+            declined: true,
+        },
+        returns("q1", false),
+        calls("c1", "Write"),
+        returns("c1", false),
+        says(Author::Claude, "Done."),
+    ]);
+
+    let rows = shown(&timeline, false);
+
+    assert_eq!(rows.first(), Some(&item(0)));
+    assert!(matches!(
+        rows.get(1),
+        Some(Row::Work {
+            summary: WorkSummary { tools: 1, .. },
+            ..
+        })
+    ));
+    assert_eq!(rows.get(2..), Some(&[item(2), item(4)][..]));
+}
+
+#[test]
+fn a_call_whose_questions_wait_hides_behind_their_card() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Write the report"),
+        calls("q1", "AskUserQuestion"),
+    ]);
+    assert_eq!(shown(&timeline, true), [item(0), Row::Working]);
+
+    // Withdrawn: the call has a result and no Questions in the history.
+    add(&mut timeline, 3, returns("q1", true));
+    assert_eq!(
+        shown(&timeline, true),
+        [
+            item(0),
+            Row::Tool {
+                item: 1,
+                done: true,
+                open: false,
+                step: false,
+            },
+            Row::Working,
+        ]
+    );
+}

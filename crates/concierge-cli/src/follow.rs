@@ -1,5 +1,5 @@
 //! Following a Task in the terminal: printing what it does and asking the
-//! user about its permission requests.
+//! user about its permission requests and Claude's Questions.
 
 use std::collections::{HashSet, VecDeque};
 use std::io::{self, IsTerminal};
@@ -8,12 +8,14 @@ use std::process::ExitCode;
 
 use concierge_client::{
     Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, PermissionAnswer,
-    PermissionPrompt, TaskEvent, TaskState, TaskStatus, TaskSubscription, TurnOutcome, Update,
+    PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
+    TaskSubscription, TurnOutcome, Update,
 };
 use concierge_core::ApprovalMode;
 use rustix::termios::QueueSelector;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
+use crate::questions::{self, Dialog, Step};
 use crate::{CliError, out, project, render};
 
 /// The exit code for a CLI that detached on Ctrl-C, as shells expect.
@@ -21,6 +23,9 @@ const DETACHED: u8 = 130;
 
 /// What the terminal asks about a permission request.
 const QUESTION: &str = "Allow? [y/n] ";
+
+/// The tool Claude Code asks its Questions with.
+const ASK_TOOL: &str = "AskUserQuestion";
 
 /// When following stops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +51,13 @@ pub(crate) struct Follow<'a> {
     /// Whether the user's own messages are printed.
     quote_user: bool,
     prompts: VecDeque<PermissionPrompt>,
+    /// Questions waiting for an answer.
+    questions: VecDeque<QuestionPrompt>,
+    /// The Questions the terminal is asking about now.
+    dialog: Option<Dialog>,
+    /// Calls of `AskUserQuestion`, whose entries the Questions block
+    /// replaces.
+    asked_calls: HashSet<String>,
     /// The request the terminal is asking about now.
     asking: Option<String>,
     /// The terminal, while the user can answer requests on it.
@@ -65,6 +77,9 @@ impl<'a> Follow<'a> {
             mid_line: false,
             quote_user: true,
             prompts: VecDeque::new(),
+            questions: VecDeque::new(),
+            dialog: None,
+            asked_calls: HashSet::new(),
             asking: None,
             terminal,
         }
@@ -86,6 +101,9 @@ impl<'a> Follow<'a> {
         for prompt in &state.prompts {
             self.prompt_arrived(prompt.clone());
         }
+        for prompt in &state.questions {
+            self.question_arrived(prompt.clone());
+        }
     }
 
     /// Follows the Task until `until`. Ctrl-C detaches, leaving the Task
@@ -102,7 +120,7 @@ impl<'a> Follow<'a> {
                         return Ok(code);
                     }
                 }
-                line = next_line(&mut self.terminal), if self.asking.is_some() => {
+                line = next_line(&mut self.terminal), if self.asking.is_some() || self.dialog.is_some() => {
                     self.on_answer(line).await?;
                 }
                 _ = tokio::signal::ctrl_c() => {
@@ -134,6 +152,8 @@ impl<'a> Follow<'a> {
                 self.streamed = false;
                 self.prompts.clear();
                 self.asking = None;
+                self.questions.clear();
+                self.dialog = None;
                 self.show_history(&history);
                 self.show_state(&state);
                 self.end_line();
@@ -151,6 +171,14 @@ impl<'a> Follow<'a> {
                 self.prompts.retain(|prompt| prompt.request != request);
                 if self.asking.as_deref() == Some(request.as_str()) {
                     self.asking = None;
+                    eprintln!("\n(answered elsewhere)");
+                }
+            }
+            Update::QuestionAsked { prompt } => self.question_arrived(prompt),
+            Update::QuestionResolved { request, .. } => {
+                self.questions.retain(|prompt| prompt.request != request);
+                if self.dialog.as_ref().map(Dialog::request) == Some(request.as_str()) {
+                    self.dialog = None;
                     eprintln!("\n(answered elsewhere)");
                 }
             }
@@ -212,6 +240,10 @@ impl<'a> Follow<'a> {
                 text,
                 ..
             } => self.show_claude_message(text),
+            EntryKind::ToolCall { call, tool, .. } if tool == ASK_TOOL => {
+                self.asked_calls.insert(call.clone());
+            }
+            EntryKind::ToolResult { call, .. } if self.asked_calls.contains(call) => {}
             EntryKind::ToolCall { tool, input, .. } => {
                 self.end_line();
                 eprintln!("{}", render::tool_call(tool, input));
@@ -276,6 +308,14 @@ impl<'a> Follow<'a> {
             EntryKind::FolderAttached { .. } | EntryKind::FolderDetached { .. } => {
                 self.show_folder(kind);
             }
+            EntryKind::Questions {
+                questions,
+                declined,
+                ..
+            } => {
+                self.end_line();
+                eprintln!("{}", questions::answered(questions, *declined));
+            }
             EntryKind::Archived => eprintln!("(archived)"),
             EntryKind::Unarchived => eprintln!("(back from the archive)"),
             _ => {}
@@ -310,13 +350,26 @@ impl<'a> Follow<'a> {
         self.prompts.push_back(prompt);
     }
 
+    fn question_arrived(&mut self, prompt: QuestionPrompt) {
+        if self.terminal.is_none() {
+            self.end_line();
+            eprintln!(
+                "{}\nWaiting for an answer: answer it in Concierge, or with `concierge attach {}` in a terminal.",
+                questions::prompt(&prompt),
+                self.subscription.task()
+            );
+        }
+        self.questions.push_back(prompt);
+    }
+
     /// Puts the oldest waiting request to the user, if nothing else is
     /// being asked.
     fn ask_next(&mut self) {
-        if self.asking.is_some() || self.terminal.is_none() {
+        if self.asking.is_some() || self.dialog.is_some() || self.terminal.is_none() {
             return;
         }
         let Some(prompt) = self.prompts.front().cloned() else {
+            self.ask_next_question();
             return;
         };
         self.end_line();
@@ -325,7 +378,74 @@ impl<'a> Follow<'a> {
         self.asking = Some(prompt.request);
     }
 
+    /// Puts the oldest waiting Questions to the user.
+    fn ask_next_question(&mut self) {
+        let Some(prompt) = self.questions.pop_front() else {
+            return;
+        };
+        self.end_line();
+        discard_typed_ahead();
+        let dialog = Dialog::new(prompt);
+        eprint!("\n{}", dialog.opening());
+        self.dialog = Some(dialog);
+    }
+
+    /// Feeds a line to the Questions being asked, and sends the answer once
+    /// it's complete.
+    async fn on_question_line(&mut self, line: io::Result<Option<String>>) -> Result<(), CliError> {
+        let Some(mut dialog) = self.dialog.take() else {
+            return Ok(());
+        };
+        let Ok(Some(line)) = line else {
+            // No terminal to answer on any more; the Questions wait.
+            self.terminal = None;
+            eprintln!(
+                "\nWaiting for an answer: answer it in Concierge, or with `concierge attach`."
+            );
+            self.questions.push_front(dialog.into_prompt());
+            return Ok(());
+        };
+        match dialog.feed(&line) {
+            Step::Ask(text) => {
+                eprint!("{text}");
+                self.dialog = Some(dialog);
+                Ok(())
+            }
+            Step::Send(answer) => self.send_answer(dialog.into_prompt(), answer).await,
+        }
+    }
+
+    /// Sends the answer. A refusal that leaves the Questions waiting puts
+    /// them back in front, so the user can answer or decline again.
+    async fn send_answer(
+        &mut self,
+        prompt: QuestionPrompt,
+        answer: QuestionAnswer,
+    ) -> Result<(), CliError> {
+        let task = self.subscription.task();
+        let request = prompt.request.clone();
+        match self.client.answer_question(task, request, answer).await {
+            Ok(()) => Ok(()),
+            Err(ClientError::Daemon(failure)) if !questions::still_waits(failure.kind) => {
+                eprintln!("Those questions no longer wait.");
+                Ok(())
+            }
+            Err(ClientError::Daemon(failure)) => {
+                eprintln!(
+                    "The daemon refused the answer: {}",
+                    render::visible(&failure.message)
+                );
+                self.questions.push_front(prompt);
+                Ok(())
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     async fn on_answer(&mut self, line: io::Result<Option<String>>) -> Result<(), CliError> {
+        if self.dialog.is_some() {
+            return self.on_question_line(line).await;
+        }
         let Some(request) = self.asking.take() else {
             return Ok(());
         };
@@ -390,7 +510,9 @@ fn settled(state: &TaskState, until: Until) -> Option<ExitCode> {
             );
             Some(ExitCode::FAILURE)
         }
-        (TaskStatus::Working | TaskStatus::AwaitingApproval, _) => None,
+        (TaskStatus::Working | TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer, _) => {
+            None
+        }
     }
 }
 

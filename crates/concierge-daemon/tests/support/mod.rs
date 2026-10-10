@@ -69,7 +69,7 @@ impl Recorder {
 }
 
 impl Notifier for Recorder {
-    fn permission_needed(&self, notice: Notice) {
+    fn user_needed(&self, notice: Notice) {
         self.notices.lock().unwrap().push(notice);
     }
 }

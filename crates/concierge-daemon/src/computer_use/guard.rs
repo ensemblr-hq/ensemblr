@@ -15,10 +15,10 @@ use super::Broker;
 /// Why a widening change is refused while a session runs.
 const NO_WIDENING: &str = "Computer use is running, so no Task's Access level, Approval mode, \
     Grants or Folders can be widened until it stops. Stop Computer use first.";
-/// Why an answer to another Task's permission prompt is refused while a
-/// session runs.
+/// Why an answer to another Task's permission prompt or Questions is
+/// refused while a session runs.
 const NO_OTHER_ANSWERS: &str = "Computer use is running for another Task, so only that Task's \
-    permission prompts can be answered until it stops. Stop Computer use first.";
+    permission prompts and questions can be answered until it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -29,8 +29,8 @@ impl Broker {
     /// work outside the session's Task, or widen the Folders a Task
     /// reaches. A change that widens a Task's Access level, Approval mode
     /// or Grants, or moves it into a Project, and an answer to another
-    /// Task's permission prompt pass here: the Task refuses those itself,
-    /// since only it knows what it holds now.
+    /// Task's permission prompt or Questions pass here: the Task refuses
+    /// those itself, since only it knows what it holds now.
     ///
     /// Every request is named, so a new one can't slip past unclassified.
     #[expect(
@@ -65,7 +65,8 @@ impl Broker {
             | Request::SetGrant { .. }
             | Request::MoveTask { .. }
             | Request::PlaceTask { .. }
-            | Request::AnswerPermission { .. } => Ok(()),
+            | Request::AnswerPermission { .. }
+            | Request::AnswerQuestion { .. } => Ok(()),
             // Stopping or lowering work is always safe.
             Request::Interrupt { .. }
             | Request::StopComputerUse { .. }
@@ -122,9 +123,10 @@ impl Broker {
         Ok(())
     }
 
-    /// Refuses an answer to a permission prompt of `task` while another
-    /// Task's Computer use session runs. The session's own Task may still
-    /// answer: its pending tool call can't act until it is answered.
+    /// Refuses an answer to a permission prompt or Questions of `task`
+    /// while another Task's Computer use session runs. The session's own
+    /// Task may still answer: its pending tool call can't act until it is
+    /// answered.
     pub(crate) fn refuse_permission_answer(&self, task: TaskId) -> Result<(), Failure> {
         match self.running() {
             Some(running) if running != task => {

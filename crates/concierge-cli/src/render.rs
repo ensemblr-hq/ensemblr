@@ -148,6 +148,7 @@ fn status_word(status: &TaskStatus) -> &'static str {
         TaskStatus::Idle => "idle",
         TaskStatus::Working => "working",
         TaskStatus::AwaitingApproval => "needs approval",
+        TaskStatus::AwaitingAnswer => "needs an answer",
         TaskStatus::Failed { .. } => "failed",
     }
 }
@@ -265,8 +266,8 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant};
 
     use super::{
-        ago, grant_table, grants_held, prompt, task_table, tool_call, tool_result, user_message,
-        visible,
+        ago, grant_table, grants_held, prompt, status_word, task_table, tool_call, tool_result,
+        user_message, visible,
     };
 
     #[test]
@@ -427,6 +428,11 @@ mod tests {
             table,
             "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  Full access    auto    3m ago  Tidy the invoices\n"
         );
+    }
+
+    #[test]
+    fn a_task_waiting_for_an_answer_says_so() {
+        assert_eq!(status_word(&TaskStatus::AwaitingAnswer), "needs an answer");
     }
 
     #[test]

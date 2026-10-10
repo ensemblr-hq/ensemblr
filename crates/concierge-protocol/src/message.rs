@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::composer::ClaudeOptions;
 pub use crate::failure::{Failure, FailureKind};
+use crate::question::{QuestionPrompt, QuestionResolution};
 use crate::request::Request;
 use crate::response::Response;
 use crate::task::{Entry, PermissionPrompt, Resolution, TaskInfo, TaskStatus, TurnOutcome};
@@ -97,6 +98,18 @@ pub enum Update {
         /// How it ended.
         resolution: Resolution,
     },
+    /// Claude asks the user Questions and waits for the answers.
+    QuestionAsked {
+        /// The Questions.
+        prompt: QuestionPrompt,
+    },
+    /// Questions no longer wait.
+    QuestionResolved {
+        /// The request, from [`QuestionPrompt::request`].
+        request: String,
+        /// How it ended.
+        resolution: QuestionResolution,
+    },
     /// Claude finished a turn.
     TurnFinished {
         /// How it ended.
@@ -164,6 +177,10 @@ mod tests {
     use crate::automation::{AutomationSpec, TriggerSpec};
     use crate::claude::ClaudeStatus;
     use crate::project::{OutputInfo, ProjectInfo};
+    use crate::question::{
+        AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
+        QuestionResolution,
+    };
     use crate::request::Request;
     use crate::response::Response;
     use crate::search::{SearchHit, SnippetPart};
@@ -598,6 +615,80 @@ mod tests {
             Update::TaskDeleted { task: task() },
         ];
         for update in updates {
+            round_trip(&ServerFrame::Update {
+                subscription: RequestId(2),
+                update,
+            });
+        }
+    }
+
+    #[test]
+    fn questions_their_answers_and_their_history_survive_the_wire() {
+        for request in [
+            Request::AnswerQuestion {
+                task: task(),
+                request: "q1".to_owned(),
+                answer: QuestionAnswer::Answered {
+                    replies: vec![QuestionReply {
+                        picked: vec!["Summary".to_owned()],
+                        other: None,
+                        notes: Some("keep it short".to_owned()),
+                    }],
+                },
+            },
+            Request::AnswerQuestion {
+                task: task(),
+                request: "q2".to_owned(),
+                answer: QuestionAnswer::Declined,
+            },
+        ] {
+            round_trip(&ClientFrame {
+                id: RequestId(4),
+                request,
+            });
+        }
+        let entry = Entry {
+            id: EntryId {
+                machine: MACHINE.parse::<MachineId>().unwrap(),
+                sequence: 12,
+            },
+            at: 3,
+            kind: EntryKind::Questions {
+                call: Some("toolu_1".to_owned()),
+                questions: vec![AnsweredQuestion {
+                    header: "Format".to_owned(),
+                    question: "How should I format it?".to_owned(),
+                    answer: Some("Summary, Both".to_owned()),
+                    notes: None,
+                }],
+                declined: false,
+            },
+        };
+        let prompt = QuestionPrompt {
+            request: "q1".to_owned(),
+            questions: vec![Question {
+                question: "How should I format it?".to_owned(),
+                header: "Format".to_owned(),
+                multi_select: true,
+                options: vec![QuestionOption {
+                    label: "Summary (Recommended)".to_owned(),
+                    description: "Brief".to_owned(),
+                    preview: Some("```\n# Title\n```".to_owned()),
+                    recommended: true,
+                }],
+            }],
+        };
+        for update in [
+            Update::Entry { entry },
+            Update::QuestionAsked { prompt },
+            Update::QuestionResolved {
+                request: "q1".to_owned(),
+                resolution: QuestionResolution::Declined,
+            },
+            Update::Status {
+                status: TaskStatus::AwaitingAnswer,
+            },
+        ] {
             round_trip(&ServerFrame::Update {
                 subscription: RequestId(2),
                 update,

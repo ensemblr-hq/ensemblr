@@ -39,10 +39,14 @@ const FIXED_ARGUMENTS: [&str; 12] = [
 /// Environment every process gets on top of the daemon's own.
 ///
 /// Claude Code skips the `CLAUDE.md` of a directory attached with
-/// `--add-dir` unless this is set, and a Folder's `CLAUDE.md` should count
-/// (ADR 0006).
-pub(crate) const ENVIRONMENT: [(&str, &str); 1] =
-    [("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1")];
+/// `--add-dir` unless the first is set, and a Folder's `CLAUDE.md` should
+/// count (ADR 0006). The second asks Claude for a Markdown preview on a
+/// Question's options where one helps the user choose, as the TypeScript
+/// Agent SDK's `toolConfig.askUserQuestion.previewFormat` does (ADR 0038).
+pub(crate) const ENVIRONMENT: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"),
+    ("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT", "markdown"),
+];
 
 /// The arguments after the program name. `knows_chrome` says whether this
 /// `claude` has `--chrome` and `--no-chrome`; one that doesn't would refuse

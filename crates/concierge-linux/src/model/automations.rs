@@ -505,7 +505,7 @@ const fn tone(state: RunState) -> Tone {
         RunState::Failed => Tone::Bad,
         RunState::Interrupted => Tone::Neutral,
         RunState::Running => Tone::Working,
-        RunState::AwaitingApproval => Tone::Attention,
+        RunState::AwaitingApproval | RunState::AwaitingAnswer => Tone::Attention,
     }
 }
 

@@ -1,10 +1,10 @@
 //! Talking to a Task: messages, the model, files to mention, permission
-//! answers and the archive.
+//! and Question answers and the archive.
 
 use std::path::PathBuf;
 
 use concierge_core::{ApprovalMode, TaskId};
-use concierge_protocol::{FileMatch, PermissionAnswer, Request, Response};
+use concierge_protocol::{FileMatch, PermissionAnswer, QuestionAnswer, Request, Response};
 
 use super::Client;
 use crate::error::ClientError;
@@ -98,6 +98,27 @@ impl Client {
         answer: PermissionAnswer,
     ) -> Result<(), ClientError> {
         self.done(Request::AnswerPermission {
+            task,
+            request: request.into(),
+            answer,
+        })
+        .await
+    }
+
+    /// Answers, or declines, Questions `task`'s Claude asked.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: the
+    /// Questions were already answered or withdrawn, or a reply doesn't fit
+    /// its Question, such as a label Claude didn't offer.
+    pub async fn answer_question(
+        &self,
+        task: TaskId,
+        request: impl Into<String>,
+        answer: QuestionAnswer,
+    ) -> Result<(), ClientError> {
+        self.done(Request::AnswerQuestion {
             task,
             request: request.into(),
             answer,
