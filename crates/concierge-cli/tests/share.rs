@@ -1,6 +1,8 @@
 //! `concierge share` and `concierge browser-host` against a fake
 //! `concierge-linux` (ADR 0038): what they write on its stdin, and what they
-//! make of the line it answers with. No daemon is involved.
+//! make of the line it answers with. No daemon is involved. Sharing works
+//! with the Linux app only, so these run on Linux.
+#![cfg(target_os = "linux")]
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -83,7 +85,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn share_hands_files_text_and_piped_text_to_the_app_on_stdin() {
+fn share_hands_files_and_text_to_the_app_on_stdin() {
     let fake = Fake::new();
     fs::write(fake.path().join("notes.md"), "# notes").unwrap();
     let notes = fs::canonicalize(fake.path().join("notes.md")).unwrap();
@@ -92,7 +94,7 @@ fn share_hands_files_text_and_piped_text_to_the_app_on_stdin() {
         "shared",
         "",
         &["share", "--text", "Look at this", "notes.md"],
-        b"piped words\n",
+        b"piped words that are not read\n",
     );
 
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -102,11 +104,24 @@ fn share_hands_files_text_and_piped_text_to_the_app_on_stdin() {
         json!({
             "files": [notes.to_string_lossy()],
             "links": [],
-            "text": "Look at this\n\npiped words"
+            "text": "Look at this"
         })
     );
     assert!(text(&output.stderr).contains("Share picker"));
     assert_eq!(text(&output.stdout), "");
+}
+
+#[test]
+fn share_with_nothing_else_shares_what_is_piped_in() {
+    let fake = Fake::new();
+
+    let output = fake.concierge("shared", "", &["share"], b"piped words\n");
+
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        fake.share(),
+        json!({ "files": [], "links": [], "text": "piped words" })
+    );
 }
 
 #[test]

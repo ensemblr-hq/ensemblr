@@ -17,7 +17,6 @@
 
 use std::env;
 use std::io::{self, IsTerminal as _, Read as _, Write as _};
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -45,7 +44,7 @@ use crate::launch::{self, Launch};
 use crate::layout::LayoutFile;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, ShareReturned};
 use crate::state::dictation;
 use crate::state::share::Picked;
 use crate::tray::{self, TrayEvent};
@@ -156,6 +155,9 @@ pub(crate) fn run() -> ExitCode {
     };
     // This process is the app now, and starts with what it was given.
     announce(launch.json, "opened");
+    if launch.json {
+        let_go_of_stdio();
+    }
     let startup = Startup {
         main_window: launch.opens_main_window(),
         quick_panel: launch.quick_panel.then_some(Received {
@@ -220,6 +222,13 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         quick_panel: None,
         share_picker: None,
     });
+
+    // A Share that couldn't go where it was sent comes back to the picker.
+    let shares = cx.global::<Concierge>().app.clone();
+    cx.subscribe(&shares, |_, returned: &ShareReturned, cx| {
+        open_share_picker(&returned.share, false, Some(returned.problem.clone()), cx);
+    })
+    .detach();
 
     let mut tray_events = io.forward(tray::run);
     cx.spawn(async move |cx| {
@@ -336,7 +345,7 @@ fn on_command(received: Received, cx: &mut App) {
         }
         UiCommand::ToggleQuickPanel => toggle_quick_panel(source, at, cx),
         UiCommand::Share(request) => share(*request, cx),
-        UiCommand::ShareSelection => open_share_picker(&Share::new(), true, cx),
+        UiCommand::ShareSelection => open_share_picker(&Share::new(), true, None, cx),
     }
 }
 
@@ -347,7 +356,7 @@ fn share(request: ShareRequest, cx: &mut App) {
     let ShareRequest { share, target } = request;
     let app = cx.global::<Concierge>().app.clone();
     match target {
-        ShareTarget::Picker => return open_share_picker(&share, false, cx),
+        ShareTarget::Picker => return open_share_picker(&share, false, None, cx),
         ShareTarget::Task(task) => {
             app.update(cx, |app, cx| app.share_to_task(task, share, cx));
         }
@@ -361,13 +370,16 @@ fn share(request: ShareRequest, cx: &mut App) {
 /// Opens the Share picker with `share`, reading the text selected on screen
 /// too when `for_selection`. A picker already open takes `share` in, reads
 /// the selection again when asked, and comes forward.
-fn open_share_picker(share: &Share, for_selection: bool, cx: &mut App) {
+fn open_share_picker(share: &Share, for_selection: bool, problem: Option<String>, cx: &mut App) {
     if let Some((window, view)) = cx.global::<Concierge>().share_picker.clone() {
         let added = window.update(cx, |_, window, cx| {
             let added = view.update(cx, |picker, cx| {
                 picker.add(share.clone(), cx);
                 if for_selection {
                     picker.read_selection_again(window, cx);
+                }
+                if let Some(problem) = problem.clone() {
+                    picker.refuse(problem, cx);
                 }
             });
             window.activate_window();
@@ -386,6 +398,9 @@ fn open_share_picker(share: &Share, for_selection: bool, cx: &mut App) {
     match opened {
         Ok((window, view, surface)) => {
             tracing::debug!(?surface, "opened the Share picker");
+            if let Some(problem) = problem {
+                view.update(cx, |picker, cx| picker.refuse(problem, cx));
+            }
             cx.subscribe(&view, |_, _: &Picked, cx| picked(cx)).detach();
             cx.global_mut::<Concierge>().share_picker = Some((window, view.downgrade()));
         }
@@ -532,7 +547,9 @@ fn in_main_window(cx: &mut App, act: impl FnOnce(&mut MainWindow, &mut Context<'
 /// The command line, with the Share `concierge share` wrote on stdin when
 /// it passed `--json`. An error says why the launch can't go ahead.
 fn read_launch() -> Result<Launch, String> {
-    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    // Without a working directory a relative path stays relative, and a
+    // Share takes no relative path.
+    let cwd = env::current_dir().unwrap_or_default();
     let launch = Launch::parse(env::args().skip(1), &cwd);
     let launch = if launch.json {
         let request = read_stdin_share()?;
@@ -569,6 +586,24 @@ fn launch_share(launch: &Launch) -> Option<UiCommand> {
     match &launch.share {
         Some(request) => Some(UiCommand::Share(Box::new(request.clone()))),
         None => launch.share_selection.then_some(UiCommand::ShareSelection),
+    }
+}
+
+/// Points stdout and stderr at `/dev/null`: an app `concierge share`
+/// started outlives the pipes it was given, and a write to one of those
+/// would fail, or kill a program the app starts that inherits it.
+fn let_go_of_stdio() {
+    let null = match std::fs::OpenOptions::new().write(true).open("/dev/null") {
+        Ok(null) => null,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't open /dev/null for the app's output");
+            return;
+        }
+    };
+    if let Err(error) =
+        rustix::stdio::dup2_stdout(&null).and_then(|()| rustix::stdio::dup2_stderr(&null))
+    {
+        tracing::warn!(%error, "couldn't let go of `concierge share`'s pipes");
     }
 }
 

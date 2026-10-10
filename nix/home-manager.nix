@@ -68,6 +68,14 @@ let
     brave = "BraveSoftware/Brave-Browser/NativeMessagingHosts";
   };
   chromiumBrowsers = lib.filter (name: chromiumHosts ? ${name}) cfg.share.browsers;
+
+  # The Share menu plugin runs this package's app by its store path, so it
+  # works whatever PATH Plasma and the app that hosts the menu have.
+  kdePlugin =
+    if cfg.share.kde.package ? override then
+      cfg.share.kde.package.override { conciergeLinux = "${cfg.package}/bin/concierge-linux"; }
+    else
+      cfg.share.kde.package;
 in
 {
   options.programs.concierge = {
@@ -204,7 +212,7 @@ in
       }
     ];
 
-    home.packages = [ cfg.package ] ++ lib.optional cfg.share.kde.enable cfg.share.kde.package;
+    home.packages = [ cfg.package ] ++ lib.optional cfg.share.kde.enable kdePlugin;
 
     xdg.dataFile = {
       "nautilus/scripts/Send to Concierge" = mkIf cfg.share.nautilus {

@@ -22,7 +22,7 @@ The flake has these packages for `x86_64-linux` and `aarch64-linux`:
 
 | Package | What it holds |
 | --- | --- |
-| `concierge` (also `default`) | Every program below, the daemon's systemd user unit, both desktop entries and the icon. |
+| `concierge` (also `default`) | Every program below, the daemon's systemd user unit, the three desktop entries (the app, the daemon and "Send to Concierge") and the icon. |
 | `concierge-daemon` | `concierge-daemon`, the helpers it starts (`concierge-sandbox-init` and `concierge-computer-use-mcp`), `lib/systemd/user/concierge-daemon.service` and the daemon's hidden desktop entry, which the GlobalShortcuts portal reads for Computer use's kill switch. |
 | `concierge-linux` | The app, its desktop entries and its icon, and the Dolphin, Nemo, Thunar and Nautilus menus that send files to it. |
 | `concierge-cli` | `concierge`, and the native messaging host the browser extension starts. |

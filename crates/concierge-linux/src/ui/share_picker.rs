@@ -131,6 +131,11 @@ impl SharePicker {
         self.state.update(cx, |state, cx| state.add(share, cx));
     }
 
+    /// Says why a Share came back to the picker.
+    pub(crate) fn refuse(&self, problem: String, cx: &mut Context<'_, Self>) {
+        self.state.update(cx, |state, cx| state.refuse(problem, cx));
+    }
+
     /// The picker's view model.
     #[cfg(test)]
     pub(crate) const fn state(&self) -> &Entity<SharePickerState> {

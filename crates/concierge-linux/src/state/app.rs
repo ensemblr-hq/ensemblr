@@ -70,6 +70,16 @@ pub(crate) enum ListFeed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DraftWaiting(pub(crate) TaskId);
 
+/// A Share couldn't go where it was sent, such as a new Task the daemon
+/// didn't start. The app opens the Share picker with it again, so nothing
+/// the user shared is lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ShareReturned {
+    pub(crate) share: Share,
+    /// Why, for the picker to say.
+    pub(crate) problem: String,
+}
+
 /// The state every window shares.
 #[expect(
     clippy::struct_excessive_bools,
@@ -115,6 +125,9 @@ pub(crate) struct AppState {
     /// What other apps shared, by the Task whose Composer takes it as a
     /// draft once it opens (ADR 0038).
     drafts: HashMap<TaskId, Share>,
+    /// A Share for a new Task in a Project, or a Chat, that waits for the
+    /// daemon to answer before the Task is started.
+    waiting_new_task: Option<(Option<ProjectId>, Share)>,
     /// How many times the daemon has answered, counting every reconnect. A
     /// Task view that gave up follows its Task again when this moves.
     generation: u64,
@@ -141,6 +154,8 @@ pub(crate) struct AppState {
 }
 
 impl EventEmitter<DraftWaiting> for AppState {}
+
+impl EventEmitter<ShareReturned> for AppState {}
 
 impl AppState {
     /// State that hasn't reached the daemon yet; [`AppState::connect`]
@@ -170,6 +185,7 @@ impl AppState {
             creating_detached: false,
             choosing: false,
             drafts: HashMap::new(),
+            waiting_new_task: None,
             generation: 0,
             following: None,
             checking: None,
@@ -221,6 +237,7 @@ impl AppState {
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
+                self.place_shares(cx);
                 self.refresh_open_runs(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
@@ -257,6 +274,7 @@ impl AppState {
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
+                self.place_shares(cx);
                 // The Runs shown may have missed some while it was away.
                 self.refresh_open_runs(cx);
             }
@@ -295,7 +313,7 @@ impl AppState {
         if self.is_busy() {
             return;
         }
-        self.start_task("Couldn't start a Chat", None, Vec::new(), None, cx);
+        self.start_task("Couldn't start a Chat", None, Vec::new(), cx);
     }
 
     /// Asks for a Folder, then starts a Cowork task in it and opens it.
@@ -311,13 +329,7 @@ impl AppState {
                 this.choosing = false;
                 match chosen {
                     Ok(Some(folder)) => {
-                        this.start_task(
-                            "Couldn't start a Cowork task",
-                            None,
-                            vec![folder],
-                            None,
-                            cx,
-                        );
+                        this.start_task("Couldn't start a Cowork task", None, vec![folder], cx);
                     }
                     Ok(None) => {}
                     Err(error) => this.report(error, cx),
@@ -334,18 +346,16 @@ impl AppState {
         if self.is_busy() {
             return;
         }
-        self.start_task("Couldn't start a Task", Some(project), Vec::new(), None, cx);
+        self.start_task("Couldn't start a Task", Some(project), Vec::new(), cx);
     }
 
-    /// Creates a Task and opens it, with `draft` in its Composer. Reports
-    /// it when one is already being created, or a Computer use session
-    /// holds back new Tasks.
+    /// Creates a Task and opens it. Reports it when one is already being
+    /// created, or a Computer use session holds back new Tasks.
     fn start_task(
         &mut self,
         failure: &'static str,
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
-        draft: Option<Share>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.refuse_new_work(cx) {
@@ -362,10 +372,7 @@ impl AppState {
             |this, task, cx| {
                 let id = task.id;
                 this.tasks.changed(task);
-                match draft {
-                    Some(draft) => this.share_to_task(id, draft, cx),
-                    None => this.select(Some(id), cx),
-                }
+                this.select(Some(id), cx);
             },
             |this| this.creating = false,
             cx,

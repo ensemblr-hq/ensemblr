@@ -130,6 +130,8 @@ rustPlatform.buildRustPackage {
 
     install -Dm644 packaging/linux/${appId}.desktop \
       $out/share/applications/${appId}.desktop
+    substituteInPlace $out/share/applications/${appId}.desktop \
+      --replace-fail Exec=concierge-linux Exec=$out/bin/concierge-linux
     install -Dm644 packaging/linux/${daemonAppId}.desktop \
       $out/share/applications/${daemonAppId}.desktop
     substituteInPlace $out/share/applications/${daemonAppId}.desktop \
@@ -142,6 +144,10 @@ rustPlatform.buildRustPackage {
     app=$out/bin/concierge-linux
     install -Dm644 packaging/linux/${shareId}.desktop \
       $out/share/applications/${shareId}.desktop
+    # Open with starts the app by its store path too: a GLib app, the OpenURI
+    # portal or xdg-open may not have the profile's bin on its PATH.
+    substituteInPlace $out/share/applications/${shareId}.desktop \
+      --replace-fail Exec=concierge-linux Exec=$app
     # KIO runs a service menu outside the system directories only when it
     # is executable, and a profile in the home directory is outside them.
     install -Dm755 packaging/linux/dolphin/${shareId}.desktop \
@@ -195,6 +201,8 @@ rustPlatform.buildRustPackage {
     desktop-file-validate $out/share/applications/${appId}.desktop
     desktop-file-validate $out/share/applications/${daemonAppId}.desktop
     desktop-file-validate $out/share/applications/${shareId}.desktop
+    grep -qx "Exec=$out/bin/concierge-linux --share %U" \
+      $out/share/applications/${shareId}.desktop
     test -x $out/share/kio/servicemenus/${shareId}.desktop
     test -x "$out/share/concierge/nautilus/Send to Concierge"
     grep -q "^Exec=$out/bin/concierge-linux --share %F$" \

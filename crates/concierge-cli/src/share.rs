@@ -25,7 +25,7 @@ use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use concierge_client::Client;
-use concierge_core::{MAX_SHARED_TEXT, Share, TaskId};
+use concierge_core::{MAX_SHARED_FILES, MAX_SHARED_TEXT, Share, TaskId};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::Command;
@@ -93,8 +93,11 @@ pub(crate) async fn share(
         shared = shared.merged(one);
     }
     check_files(shared.files())?;
+    // Piped text is the Share only when nothing else is, so a loop that
+    // shares one file at a time doesn't swallow the rest of its own input.
+    let reads_stdin = arguments.is_empty() && text.is_none() && !io::stdin().is_terminal();
     shared = shared.with_text(text.as_deref().unwrap_or_default());
-    if !io::stdin().is_terminal() {
+    if reads_stdin {
         shared = shared.with_text(&piped_text()?);
     }
     if shared.is_empty() {
@@ -108,6 +111,9 @@ pub(crate) async fn share(
         (None, false) => Target::Picker,
     };
     let handed = hand_over(&payload(&shared, target)).await?;
+    if let Some(note) = left_out(&shared) {
+        eprintln!("{note}");
+    }
     eprintln!("{}", said(handed, target));
     Ok(ExitCode::SUCCESS)
 }
@@ -272,8 +278,40 @@ fn payload(shared: &Share, target: Target) -> Value {
     Value::Object(object)
 }
 
+/// What the Share couldn't take, for the user to hear.
+fn left_out(shared: &Share) -> Option<String> {
+    let left_out = shared.left_out();
+    left_out.any().then(|| {
+        let mut parts = Vec::new();
+        if left_out.files > 0 {
+            parts.push(format!(
+                "{} file(s) left out: a message takes {MAX_SHARED_FILES} at most",
+                left_out.files
+            ));
+        }
+        if left_out.links > 0 {
+            parts.push(format!("{} link(s) left out", left_out.links));
+        }
+        if left_out.text_cut {
+            parts.push(format!("the text cut at {MAX_SHARED_TEXT} bytes"));
+        }
+        format!("Shared with {}.", parts.join(", "))
+    })
+}
+
 /// Starts the app with `payload` and waits for it to say it has it.
 async fn hand_over(payload: &Value) -> Result<Handed, CliError> {
+    tokio::time::timeout(PATIENCE, start_and_ask(payload))
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(CliError::App(format!(
+                "{APP} didn't say whether it took the Share; it may be older than this concierge"
+            )))
+        })
+}
+
+/// [`hand_over`] without its time limit.
+async fn start_and_ask(payload: &Value) -> Result<Handed, CliError> {
     let failed = CliError::App;
     let mut child = app_command()
         .args(["--share", "--json"])
@@ -296,13 +334,8 @@ async fn hand_over(payload: &Value) -> Result<Handed, CliError> {
     }
     let mut line = String::new();
     if let Some(stdout) = child.stdout.take() {
-        let read =
-            tokio::time::timeout(PATIENCE, BufReader::new(stdout).read_line(&mut line)).await;
-        if read.is_err() {
-            return Err(failed(format!(
-                "{APP} didn't say whether it took the Share; it may be older than this concierge"
-            )));
-        }
+        // A read that fails leaves the line empty, which says why below.
+        let _read = BufReader::new(stdout).read_line(&mut line).await;
     }
     match line.trim() {
         "shared" => {
@@ -336,12 +369,15 @@ fn app_command() -> Command {
     }
     // Inside an AppImage the app would lose its files when this command
     // exits and the image unmounts. The AppImage starts it in a mount of
-    // its own.
-    if let Some(appimage) = set("APPIMAGE") {
+    // its own. Every program an AppImage starts inherits `APPIMAGE`, so it
+    // counts only when this binary is inside the image's own mount.
+    let exe = env::current_exe().ok();
+    if let (Some(appimage), Some(appdir)) = (set("APPIMAGE"), set("APPDIR"))
+        && exe.as_ref().is_some_and(|exe| exe.starts_with(&appdir))
+    {
         return Command::new(appimage);
     }
-    let beside = env::current_exe()
-        .ok()
+    let beside = exe
         .and_then(|exe| exe.parent().map(|directory| directory.join(APP)))
         .filter(|program| program.is_file());
     Command::new(beside.as_deref().unwrap_or_else(|| Path::new(APP)))

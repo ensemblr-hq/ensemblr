@@ -368,7 +368,7 @@ fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext
 
     app.update(cx, |app, cx| {
         app.creating = true;
-        app.start_task("Couldn't start a Chat", None, Vec::new(), None, cx);
+        app.start_task("Couldn't start a Chat", None, Vec::new(), cx);
     });
 
     app.read_with(cx, |app, _| {

@@ -2,7 +2,7 @@
 
 Other apps can send files, links and text to Concierge. Whichever way they come in, the Share picker opens: pick a Task, or start a new one, and Concierge opens it in the Main window with what you sent in the Composer. Files become Attachments, and text and links go into the message field. Nothing reaches Claude until you press Send.
 
-What comes in is treated as untrusted. Concierge keeps at most 20 files and the first 100,000 bytes of text, drops control characters, and never sends anything by itself. ADR 0038 has the details.
+What comes in is treated as untrusted. Concierge keeps at most 20 files and the first 100,000 bytes of text, drops control characters and characters that show nothing, and never sends anything by itself. ADR 0038 has the details.
 
 ## The Share picker
 
@@ -22,11 +22,11 @@ On Hyprland the picker's layer namespace is `concierge-share-picker`, for a `lay
 
 ## Open with
 
-Concierge installs a second desktop entry, "Send to Concierge", for common file types: pictures, PDF, plain text, office documents, and common audio and video. It doesn't show in the app launcher, but it does show in Open with, so file managers, image viewers, screenshot tools such as Flameshot, mail attachments, and Flatpak apps (through the desktop portal's app chooser) can all send to Concierge. Files of a type the entry doesn't list, such as Markdown, usually still offer it among the related apps.
+Concierge installs a second desktop entry, "Send to Concierge", for common file types: pictures, PDF, plain text, office documents, and common audio and video. It doesn't show in the app launcher, but it does show in Open with, so file managers, image viewers, screenshot tools such as Flameshot, mail attachments, and Flatpak apps (through the desktop portal's app chooser) can all send to Concierge. The list has no HTML or archive types, because a desktop with no default for those could pick Concierge to open them. Files of a type the entry doesn't list, such as Markdown, usually still offer it among the related apps.
 
 The entry is never meant to become the app that opens a file when you double-click it. Desktops name their default apps in `mimeapps.list`, and Concierge doesn't touch that. If a file type opens the Share picker on double-click, set the default you want in your desktop's settings. `xdg-mime query default image/png` shows the default for a type.
 
-Dropping files on Concierge's icon in the Plasma task manager or the GNOME dash opens the picker with them too.
+Dropping files on Concierge's icon in Plasma's task manager, or in a dock that takes dropped files, opens the picker with them too.
 
 ## File managers
 
@@ -39,7 +39,7 @@ Dropping files on Concierge's icon in the Plasma task manager or the GNOME dash 
 
 All four come with the Nix package. The AppImage doesn't install them; use Open with instead.
 
-Dolphin may need a restart to find a new menu. Folders can't be shared: a message takes files only.
+Dolphin may need a restart to find a new menu. Folders can't be shared: a message takes files only. Dolphin hands remote files (`smb://`, `sftp://`, `mtp://`) over as links, not as Attachments.
 
 ## KDE's Share menu
 
@@ -68,7 +68,9 @@ The picker opens first and reads the selection once it has the keyboard: on Wayl
 The "Send to Concierge" extension adds a context menu item for a page, a link, an image and selected text in Firefox, Chromium, Chrome and Brave. It sends the page's address and title, a link's or picture's address, or the selected text; it doesn't read the page. The home-manager module installs the native messaging host the extension talks to, for the browsers in `programs.concierge.share.browsers` (all four by default), and links the extension to `~/.local/share/concierge/browser`.
 
 - Chromium, Chrome and Brave: open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick `~/.local/share/concierge/browser/chromium`.
-- Firefox: release builds install only extensions Mozilla has signed, and this one isn't signed yet. Load `~/.local/share/concierge/browser/firefox/manifest.json` from `about:debugging#/runtime/this-firefox` as a temporary add-on, which lasts until Firefox restarts, or use Developer Edition or Nightly with `xpinstall.signatures.required` set to `false` and install `concierge-firefox.xpi` from the same directory.
+- Firefox: release builds install only extensions Mozilla has signed, and this one isn't signed yet. Load `~/.local/share/concierge/browser/firefox/manifest.json` from `about:debugging#/runtime/this-firefox` as a temporary add-on, which lasts until Firefox restarts, or use Developer Edition or Nightly with `xpinstall.signatures.required` set to `false` and install `~/.local/share/concierge/browser/concierge-firefox.xpi`.
+
+Browsers installed as a snap or a Flatpak can't start native messaging hosts, so the extension can't reach Concierge from them. Ubuntu's default Firefox is a snap: use a Firefox from Mozilla's tarball or a distribution package.
 
 [integrations/browser/README.md](../integrations/browser/README.md) has the details, including the message the extension sends.
 

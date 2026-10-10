@@ -7,9 +7,8 @@
 use concierge_core::{ProjectId, Share};
 use gpui::{App, Context, Entity, EventEmitter, Subscription};
 
-use crate::model::grants::HELD_BACK;
 use crate::model::share::{PickerRow, project_after, rows};
-use crate::state::app::{ALREADY_STARTING, AppState};
+use crate::state::app::AppState;
 
 /// What the picker says when there is nothing to put in a Composer.
 const NOTHING: &str = "There's nothing to share.";
@@ -167,7 +166,11 @@ impl SharePickerState {
     /// picked. Says why not instead when there is nothing to share or no
     /// Task can start now.
     pub(crate) fn pick(&mut self, row: PickerRow, cx: &mut Context<'_, Self>) {
+        // A key pressed in the picker means it has the keyboard, whether or
+        // not the desktop said so: read the selection, and let the user see
+        // it before anything goes anywhere.
         if self.selection == SelectionRead::Waiting {
+            self.read_selection(cx);
             return;
         }
         if self.share.is_empty() {
@@ -178,15 +181,7 @@ impl SharePickerState {
         let share = self.share.clone();
         match row {
             PickerRow::NewTask => {
-                let app = self.app.read(cx);
-                let refusal = if app.new_work_held_back() {
-                    Some(HELD_BACK)
-                } else if app.is_busy() {
-                    Some(ALREADY_STARTING)
-                } else {
-                    None
-                };
-                if let Some(refusal) = refusal {
+                if let Some(refusal) = self.app.read(cx).new_task_refusal() {
                     self.problem = Some(refusal.to_owned());
                     cx.notify();
                     return;
@@ -202,6 +197,12 @@ impl SharePickerState {
             }
         }
         cx.emit(Picked);
+    }
+
+    /// Says why the Share came back to the picker.
+    pub(crate) fn refuse(&mut self, problem: String, cx: &mut Context<'_, Self>) {
+        self.problem = Some(problem);
+        cx.notify();
     }
 
     pub(crate) const fn share(&self) -> &Share {

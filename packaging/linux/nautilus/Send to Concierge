@@ -1,7 +1,9 @@
 #!/bin/sh
 # Nautilus's Scripts menu: puts the selected files in a Concierge Task's
 # Composer through the Share picker. Nautilus passes their URIs, one per
-# line, in NAUTILUS_SCRIPT_SELECTED_URIS.
+# line, in NAUTILUS_SCRIPT_SELECTED_URIS; it is empty when nothing is
+# selected, and then there is nothing to send.
+[ -n "$NAUTILUS_SCRIPT_SELECTED_URIS" ] || exit 0
 set -f
 IFS='
 '

@@ -12,6 +12,9 @@
   stdenv,
   cmake,
   kdePackages,
+  # What the plugin runs; null leaves it to look `concierge-linux` up on PATH.
+  # home-manager passes the Concierge package's binary.
+  conciergeLinux ? null,
 }:
 
 stdenv.mkDerivation {
@@ -32,6 +35,8 @@ stdenv.mkDerivation {
     kdePackages.kcoreaddons
     kdePackages.purpose
   ];
+
+  cmakeFlags = lib.optional (conciergeLinux != null) "-DCONCIERGE_LINUX=${conciergeLinux}";
 
   # A plugin, not a program: there is nothing to wrap.
   dontWrapQtApps = true;

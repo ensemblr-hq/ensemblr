@@ -8,7 +8,7 @@
     "X-Purpose-ActionDisplay": "Send to Concierge…",
     "X-Purpose-Configuration": [],
     "X-Purpose-Constraints": [
-        "exec:concierge-linux"
+        "exec:@CONCIERGE_LINUX@"
     ],
     "X-Purpose-PluginTypes": [
         "Export"

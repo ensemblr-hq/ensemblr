@@ -61,7 +61,9 @@ async function send(message, tab) {
   }
 }
 
-// removeAll first: Firefox keeps menus across restarts, so a plain create would hit duplicate ids.
+// removeAll first, so a reinstall or update never hits duplicate ids. Menus persist across
+// browser restarts, so only onInstalled creates them; a second listener on onStartup would
+// race removeAll against create.
 async function createMenus() {
   await api.contextMenus.removeAll();
   for (const menu of MENUS) {
@@ -70,7 +72,6 @@ async function createMenus() {
 }
 
 api.runtime.onInstalled.addListener(createMenus);
-api.runtime.onStartup?.addListener(createMenus);
 
 api.contextMenus.onClicked.addListener((info, tab) => {
   const message = messageFor(info, tab);

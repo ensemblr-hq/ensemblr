@@ -3,6 +3,7 @@
 // rest, so the job is done once the process has started.
 
 #include <KPluginFactory>
+#include <QDir>
 #include <QJsonArray>
 #include <QProcess>
 #include <QStandardPaths>
@@ -28,9 +29,12 @@ public:
 private:
     void share()
     {
-        const QString program = QStandardPaths::findExecutable(QStringLiteral("concierge-linux"));
+        // CONCIERGE_LINUX is the build's setting: an absolute path (a Nix
+        // build passes the app's store path) or a name to find on PATH.
+        const QString configured = QStringLiteral(CONCIERGE_LINUX);
+        const QString program = QDir::isAbsolutePath(configured) ? configured : QStandardPaths::findExecutable(configured);
         if (program.isEmpty()) {
-            fail(QStringLiteral("Concierge isn't installed: concierge-linux isn't on PATH."));
+            fail(QStringLiteral("Concierge isn't installed: %1 isn't on PATH.").arg(configured));
             return;
         }
 

@@ -131,10 +131,11 @@ pub(crate) fn left_out_note(share: &Share) -> Option<String> {
     match left_out.files {
         0 => {}
         1 => notes.push(format!(
-            "1 file was left out: a message takes {MAX_SHARED_FILES} at most."
+            "1 file was left out: a message takes {MAX_SHARED_FILES} files on this machine at most."
         )),
         count => notes.push(format!(
-            "{count} files were left out: a message takes {MAX_SHARED_FILES} at most."
+            "{count} files were left out: a message takes {MAX_SHARED_FILES} files on this machine \
+             at most."
         )),
     }
     match left_out.links {
@@ -335,7 +336,10 @@ mod tests {
         assert_eq!(left_out_note(&Share::new().with_text("x")), None);
         assert_eq!(
             left_out_note(&share).as_deref(),
-            Some("1 file was left out: a message takes 20 at most. 1 link was left out.")
+            Some(
+                "1 file was left out: a message takes 20 files on this machine at most. 1 link was \
+                 left out."
+            )
         );
     }
 
