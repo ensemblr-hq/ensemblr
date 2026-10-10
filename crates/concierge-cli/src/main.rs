@@ -15,6 +15,7 @@ mod follow;
 mod project;
 mod questions;
 mod render;
+mod share;
 mod task_ref;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -89,6 +90,31 @@ enum Command {
         /// Include archived Tasks.
         #[arg(long)]
         all: bool,
+    },
+    /// Put files, links or text in a Task's Composer in the Linux app. The
+    /// Share picker asks which Task, unless --task or --new says. Nothing
+    /// is sent until you press Send there.
+    Share {
+        /// Put it in this Task's Composer: its id, or the start of it.
+        #[arg(long, value_name = "TASK", conflicts_with = "new")]
+        task: Option<TaskRef>,
+        /// Put it in a new Chat's Composer.
+        #[arg(long)]
+        new: bool,
+        /// Text to share. Text piped to stdin is shared too.
+        #[arg(long, value_name = "TEXT")]
+        text: Option<String>,
+        /// Files to attach, or links to share.
+        #[arg(value_name = "FILE")]
+        files: Vec<String>,
+    },
+    /// The native messaging host the browser extension starts.
+    #[command(hide = true)]
+    BrowserHost {
+        /// What the browser passes: the extension's manifest and id, or its
+        /// origin. Ignored.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        caller: Vec<String>,
     },
     /// Show a Task's history, then follow it until it's idle.
     Attach {
@@ -252,6 +278,8 @@ pub(crate) enum CliError {
     Usage(String),
     #[error("couldn't read the message from stdin")]
     Stdin(#[source] io::Error),
+    #[error("{0}")]
+    App(String),
 }
 
 fn main() -> ExitCode {
@@ -282,6 +310,18 @@ fn main() -> ExitCode {
 }
 
 async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
+    // A Share goes to the app, not the daemon, which it reaches only to
+    // look up a Task by the start of its id.
+    match arguments.command {
+        Command::Share {
+            task,
+            new,
+            text,
+            files,
+        } => return share::share(arguments.socket, task, new, text, files).await,
+        Command::BrowserHost { .. } => return Ok(share::browser_host().await),
+        _ => {}
+    }
     let client = match arguments.socket {
         Some(socket) => Client::connect(socket, CLIENT_NAME).await?,
         None => Client::connect_default(CLIENT_NAME).await?,

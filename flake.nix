@@ -60,6 +60,7 @@
           {
             inherit concierge;
             default = concierge;
+            concierge-browser = pkgs.callPackage ./nix/concierge-browser.nix { };
             concierge-daemon = slice "concierge-daemon" {
               mainProgram = "concierge-daemon";
               paths = [
@@ -72,16 +73,26 @@
             };
             concierge-cli = slice "concierge-cli" {
               mainProgram = "concierge";
-              paths = [ "bin/concierge" ];
+              paths = [
+                "bin/concierge"
+                "libexec/concierge/browser-host"
+              ];
             };
             concierge-linux = slice "concierge-linux" {
               mainProgram = "concierge-linux";
               paths = [
                 "bin/concierge-linux"
                 "share/applications/${appId}.desktop"
+                "share/applications/${appId}.share.desktop"
                 "share/icons/hicolor/scalable/apps/${appId}.svg"
+                "share/kio/servicemenus/${appId}.share.desktop"
+                "share/nemo/actions/${appId}.share.nemo_action"
+                "share/Thunar/sendto/${appId}.share.desktop"
+                "share/concierge/nautilus/Send to Concierge"
               ];
             };
+            # KDE's Share menu; built on its own against KF6 (THE-260).
+            concierge-purpose = pkgs.callPackage ./nix/concierge-purpose.nix { };
           }
         )
       );

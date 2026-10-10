@@ -1,0 +1,7 @@
+{
+  "name": "dev.soldunov.concierge",
+  "description": "Concierge native messaging host for the Send to Concierge extension",
+  "path": "@host@",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://jicbjkfnggdimfalaojaaigifckdeaic/"]
+}

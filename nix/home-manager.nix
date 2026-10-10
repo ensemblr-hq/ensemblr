@@ -2,6 +2,11 @@
 # runs the daemon as a systemd user unit and starts the UI, hidden, with the
 # graphical session. `self` is this flake, for the default package.
 #
+# It also puts "Send to Concierge" where other apps look for it (ADR 0039):
+# the package brings the Open with entry and the Dolphin, Nemo and Thunar
+# menus; the module links Nautilus's script, the browser extension and its
+# native messaging host, and on request installs KDE's Share menu plugin.
+#
 # The daemon unit takes its [Service] keys from the one unit template,
 # crates/concierge-daemon/systemd/concierge-daemon.service, so every way of
 # installing Concierge stops and restarts the daemon the same way.
@@ -15,6 +20,7 @@ self:
 
 let
   cfg = config.programs.concierge;
+  system = pkgs.stdenv.hostPlatform.system;
   inherit (lib)
     literalExpression
     mkEnableOption
@@ -46,6 +52,30 @@ let
 
   # systemd reads `Environment="NAME=value"` with C-style escapes.
   quote = value: ''"${lib.replaceStrings [ "\\" "\"" ] [ "\\\\" "\\\"" ] value}"'';
+
+  # The browser extension, and the native messaging host's manifests
+  # pointing at this package's host.
+  browser = cfg.share.browserPackage.override {
+    hostPath = "${cfg.package}/libexec/concierge/browser-host";
+  };
+  hostManifest = "dev.soldunov.concierge.json";
+  hostOf = kind: "${browser}/share/concierge/browser/host/${kind}/${hostManifest}";
+  # Where each browser looks for native messaging hosts, under the home
+  # directory (Firefox) or the XDG config directory (the Chromium family).
+  chromiumHosts = {
+    chromium = "chromium/NativeMessagingHosts";
+    google-chrome = "google-chrome/NativeMessagingHosts";
+    brave = "BraveSoftware/Brave-Browser/NativeMessagingHosts";
+  };
+  chromiumBrowsers = lib.filter (name: chromiumHosts ? ${name}) cfg.share.browsers;
+
+  # The Share menu plugin runs this package's app by its store path, so it
+  # works whatever PATH Plasma and the app that hosts the menu have.
+  kdePlugin =
+    if cfg.share.kde.package ? override then
+      cfg.share.kde.package.override { conciergeLinux = "${cfg.package}/bin/concierge-linux"; }
+    else
+      cfg.share.kde.package;
 in
 {
   options.programs.concierge = {
@@ -113,6 +143,65 @@ in
         session, for the tray icon and the global hotkey.
       '';
     };
+
+    share = {
+      nautilus = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Whether to put "Send to Concierge" in Nautilus's Scripts menu. Open
+          with and the Dolphin, Nemo and Thunar menus come with the package.
+        '';
+      };
+
+      browsers = mkOption {
+        type = types.listOf (
+          types.enum [
+            "firefox"
+            "chromium"
+            "google-chrome"
+            "brave"
+          ]
+        );
+        default = [
+          "firefox"
+          "chromium"
+          "google-chrome"
+          "brave"
+        ];
+        description = ''
+          The browsers whose "Send to Concierge" extension may reach the app:
+          each gets the native messaging host's manifest. The extension
+          itself is linked to `$XDG_DATA_HOME/concierge/browser` and loaded
+          by hand; docs/linux-share.md says how.
+        '';
+      };
+
+      browserPackage = mkOption {
+        type = types.package;
+        default = self.packages.${system}.concierge-browser;
+        defaultText = literalExpression "concierge.packages.\${pkgs.stdenv.hostPlatform.system}.concierge-browser";
+        description = ''
+          The browser extension. It takes the host's path as `hostPath`
+          through `override`.
+        '';
+      };
+
+      kde = {
+        enable = mkEnableOption ''
+          "Send to Concierge" in KDE's Share menu, the one Spectacle, Gwenview
+          and Okular show. It is a Qt plugin, so the flake's nixpkgs must
+          follow the one your Plasma comes from
+        '';
+
+        package = mkOption {
+          type = types.package;
+          default = self.packages.${system}.concierge-purpose;
+          defaultText = literalExpression "concierge.packages.\${pkgs.stdenv.hostPlatform.system}.concierge-purpose";
+          description = "The Purpose plugin for KDE's Share menu.";
+        };
+      };
+    };
   };
 
   config = mkIf cfg.enable {
@@ -123,7 +212,31 @@ in
       }
     ];
 
-    home.packages = [ cfg.package ];
+    home.packages = [ cfg.package ] ++ lib.optional cfg.share.kde.enable kdePlugin;
+
+    xdg.dataFile = {
+      "nautilus/scripts/Send to Concierge" = mkIf cfg.share.nautilus {
+        source = "${cfg.package}/share/concierge/nautilus/Send to Concierge";
+      };
+      # A path that stays put across updates, for the browser's "Load
+      # unpacked", which remembers where it loaded from.
+      "concierge/browser" = mkIf (cfg.share.browsers != [ ]) {
+        source = "${browser}/share/concierge/browser";
+      };
+    };
+
+    home.file.".mozilla/native-messaging-hosts/${hostManifest}" =
+      mkIf (lib.elem "firefox" cfg.share.browsers)
+        {
+          source = hostOf "firefox";
+        };
+
+    xdg.configFile = lib.listToAttrs (
+      map (name: {
+        name = "${chromiumHosts.${name}}/${hostManifest}";
+        value.source = hostOf "chromium";
+      }) chromiumBrowsers
+    );
 
     systemd.user.services.concierge-daemon = {
       Unit = {

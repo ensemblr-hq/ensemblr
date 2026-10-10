@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use super::render::{self, Target};
-use super::{AppImage, Dirs, InstallError, Installed, MARKER, Mode, install, uninstall};
+use super::{
+    AppImage, Dirs, InstallError, Installed, MARKER, Mode, install, run_update_desktop_database,
+    uninstall,
+};
 
 /// A home directory in a temporary directory, and every `systemctl` call
 /// made against it.
@@ -347,4 +350,18 @@ fn a_symlink_left_where_the_temporary_file_goes_isnt_written_through() {
 
     assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
     assert!(home.unit().contains(MARKER));
+}
+
+#[test]
+fn a_missing_update_desktop_database_is_not_an_error() {
+    let home = Home::new();
+
+    run_update_desktop_database("concierge-test-no-such-program", &home.dirs.data);
+}
+
+#[test]
+fn a_failing_update_desktop_database_is_not_an_error() {
+    let home = Home::new();
+
+    run_update_desktop_database("false", &home.dirs.data);
 }

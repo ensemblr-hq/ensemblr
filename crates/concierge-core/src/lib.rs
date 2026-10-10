@@ -27,6 +27,7 @@
 //! | Machine | [`Machine`], identified by [`MachineId`] |
 //! | Pairing | [`Pairing`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
+//! | Share | [`Share`], and the `concierge://share` link [`Share::from_link`] reads |
 
 mod access;
 mod approval;
@@ -38,6 +39,7 @@ mod model;
 mod name;
 mod output;
 mod project;
+mod share;
 mod task;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
@@ -54,4 +56,8 @@ pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};
 pub use output::{Output, OutputChange};
 pub use project::{Instructions, Project};
+pub use share::{
+    LeftOut, MAX_LINK_LENGTH, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT,
+    MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,
+};
 pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};

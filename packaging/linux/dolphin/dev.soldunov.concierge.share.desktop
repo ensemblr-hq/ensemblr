@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/allfiles;
+Actions=send;
+X-KDE-Priority=TopLevel
+
+[Desktop Action send]
+Name=Send to Concierge
+Icon=dev.soldunov.concierge
+Exec=concierge-linux --share %U

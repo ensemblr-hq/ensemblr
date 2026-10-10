@@ -1148,6 +1148,8 @@ dependencies = [
 name = "concierge-core"
 version = "0.1.0"
 dependencies = [
+ "form_urlencoded",
+ "percent-encoding",
  "uuid",
 ]
 

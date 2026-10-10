@@ -266,7 +266,11 @@ type Systemctl<'a> = &'a mut dyn FnMut(&[&str]) -> Result<(), String>;
 pub(crate) fn run(request: Request) -> ExitCode {
     let result = Dirs::from_env().and_then(|dirs| match request {
         Request::Install => install_requested(&dirs),
-        Request::Uninstall => Ok(uninstall_report(uninstall(&dirs, &mut systemctl))),
+        Request::Uninstall => {
+            let uninstalled = uninstall(&dirs, &mut systemctl);
+            refresh_desktop_database(&dirs);
+            Ok(uninstall_report(uninstalled))
+        }
     });
     match result {
         Ok(report) => {
@@ -292,7 +296,11 @@ pub(crate) fn on_start() -> Option<String> {
             return Ok(None);
         };
         let dirs = Dirs::from_env()?;
-        install(&appimage, &dirs, Mode::Automatic, &mut systemctl).map(Some)
+        let installed = install(&appimage, &dirs, Mode::Automatic, &mut systemctl)?;
+        if matches!(installed, Installed::Written { .. }) {
+            refresh_desktop_database(&dirs);
+        }
+        Ok(Some(installed))
     });
     match outcome {
         Ok(None) => None,
@@ -332,6 +340,7 @@ pub(crate) fn on_start() -> Option<String> {
 fn install_requested(dirs: &Dirs) -> Result<String, InstallError> {
     let appimage = AppImage::from_env()?.ok_or(InstallError::NotAnAppImage)?;
     let installed = install(&appimage, dirs, Mode::Forced, &mut systemctl)?;
+    refresh_desktop_database(dirs);
     let mut report = String::new();
     if let Installed::Written { replaced } = installed {
         for path in replaced {
@@ -572,6 +581,26 @@ fn run_systemctl(systemctl: Systemctl<'_>, arguments: &[&str]) -> Result<(), Ins
         command: arguments.join(" "),
         message,
     })
+}
+
+/// Rebuilds `mimeinfo.cache` in the applications directory, so `GLib` apps, the
+/// `OpenURI` portal and `xdg-open` see the share entry and the
+/// `x-scheme-handler/concierge` handler. Best effort: without the tool the
+/// entries still work wherever the desktop scans the directory itself.
+fn refresh_desktop_database(dirs: &Dirs) {
+    run_update_desktop_database("update-desktop-database", &dirs.data.join("applications"));
+}
+
+fn run_update_desktop_database(program: &str, directory: &Path) {
+    match Command::new(program).arg(directory).output() {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => tracing::debug!(
+            status = %output.status,
+            directory = %directory.display(),
+            "{program} failed"
+        ),
+        Err(error) => tracing::debug!(%error, "couldn't run {program}"),
+    }
 }
 
 /// The real `systemctl --user`.
