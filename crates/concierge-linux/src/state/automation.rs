@@ -117,6 +117,12 @@ impl AutomationModel {
         self.confirming_delete
     }
 
+    /// Whether a Computer use session holds back what this editor asks the
+    /// daemon: Save, Run now and turning the Automation on.
+    pub(crate) fn held_back(&self, cx: &App) -> bool {
+        self.app.read(cx).new_work_held_back()
+    }
+
     /// Whether the form can be saved: it differs from what was last saved,
     /// or it is a new Automation, which is only saved once.
     pub(crate) fn is_dirty(&self) -> bool {
@@ -367,6 +373,7 @@ mod tests {
 
     use super::{AutomationModel, Pending};
     use crate::model::automations::AutomationDraft;
+    use crate::model::grants::HELD_BACK;
     use crate::model::selection::Selection;
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
@@ -557,6 +564,51 @@ mod tests {
         });
         app.read_with(cx, |app, _| {
             assert!(app.automations().get(automation_id()).is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn while_a_session_runs_the_editor_saves_runs_and_turns_on_nothing(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        let off = AutomationInfo {
+            enabled: false,
+            ..receipts()
+        };
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![off], cx);
+            app.set_computer_use_session(Some(task_id()), cx);
+        });
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+        editor.update(cx, |editor, cx| {
+            editor.edit(|draft| draft.prompt = "Sort them by month".to_owned(), cx);
+        });
+        editor.read_with(cx, |editor, cx| assert!(editor.held_back(cx)));
+
+        for ask in [
+            AutomationModel::save
+                as fn(&mut AutomationModel, &mut gpui::Context<'_, AutomationModel>),
+            AutomationModel::run_now,
+            |editor, cx| editor.set_enabled(true, cx),
+        ] {
+            editor.update(cx, |editor, cx| {
+                editor.error = None;
+                ask(editor, cx);
+            });
+            cx.run_until_parked();
+
+            // Without the guard the answer would be that no daemon is here.
+            editor.read_with(cx, |editor, _| {
+                assert_eq!(editor.error(), Some(HELD_BACK));
+                assert_eq!(editor.pending(), None);
+            });
+        }
+
+        // Turning it off needs nothing the session could reach for: it goes
+        // for the daemon, which isn't here.
+        editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, _| {
+            assert_ne!(editor.error(), Some(HELD_BACK));
         });
     }
 

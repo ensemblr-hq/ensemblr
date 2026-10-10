@@ -318,6 +318,12 @@ impl Client {
     /// Does what has to happen in arrival order: queues the request with
     /// its Task, or registers the subscription. Returns the rest.
     async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
+        // While Computer use runs, Claude's pointer could make the request
+        // in the Concierge app itself (ADR 0022).
+        self.registry
+            .shared
+            .computer_use
+            .refuse_during_session(&request)?;
         match request {
             Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
             Request::SubscribeTaskList => self.subscribe_list(id),

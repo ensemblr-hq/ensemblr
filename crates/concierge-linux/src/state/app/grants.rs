@@ -3,10 +3,10 @@
 
 use concierge_client::GrantStatus;
 use concierge_core::TaskId;
-use gpui::Context;
+use gpui::{Context, Task};
 
 use super::AppState;
-use crate::model::grants::GrantStatuses;
+use crate::model::grants::{GrantStatuses, HELD_BACK};
 
 impl AppState {
     /// Asks the daemon again which Grants this machine can provide. It runs
@@ -54,9 +54,36 @@ impl AppState {
     }
 
     /// The Task using the computer. While one does, nothing that widens a
-    /// Task's reach can be chosen, and only that Task's own permission
-    /// requests can be answered (the daemon refuses the rest too).
+    /// Task's reach can be chosen, only that Task's own permission requests
+    /// can be answered, and nothing that starts or changes work outside it
+    /// can be asked: a message to another Task, a new Task, an Automation
+    /// made, changed, turned on or run, a Folder attached. The daemon refuses
+    /// the same.
     pub(crate) const fn computer_use_session(&self) -> Option<TaskId> {
         self.computer_use_session
+    }
+
+    /// Whether a Computer use session holds back anything that starts or
+    /// changes work outside its Task: its pointer could reach Concierge's own
+    /// windows and ask for it.
+    pub(crate) const fn new_work_held_back(&self) -> bool {
+        self.computer_use_session.is_some()
+    }
+
+    /// Says why, and true, while `new_work_held_back`; the request doesn't go
+    /// out. The reason shows in the Main window's error notice.
+    pub(crate) fn refuse_new_work(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let held_back = self.new_work_held_back();
+        if held_back {
+            self.report(HELD_BACK.to_owned(), cx);
+        }
+        held_back
+    }
+
+    /// What a request resolves to while `new_work_held_back`, for the ones
+    /// that resolve to an answer: the reason, without a request going out.
+    pub(crate) fn refused_new_work<T: 'static>(&self) -> Option<Task<Result<T, String>>> {
+        self.new_work_held_back()
+            .then(|| Task::ready(Err(HELD_BACK.to_owned())))
     }
 }

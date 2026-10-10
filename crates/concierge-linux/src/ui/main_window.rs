@@ -7,6 +7,7 @@ mod confirm;
 mod projects;
 mod task_rows;
 mod title_bar;
+mod welcome;
 
 #[cfg(test)]
 pub(crate) use confirm::confirm_delete;
@@ -19,18 +20,18 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, WeakEntity, Window,
-    actions, div, hsla, px,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, Window, actions, div,
+    hsla, px,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex,
 };
 
+use crate::model::grants::HELD_BACK;
 use crate::model::projects::sidebar;
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
@@ -40,11 +41,11 @@ use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
-use crate::ui::parts::{brand, brand_mark, heading, muted, no_text_selection};
+use crate::ui::parts::{brand, heading, muted, no_text_selection};
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
 use automations::AutomationRenaming;
-use projects::{Naming, ProjectRenaming, start_menu};
+use projects::{Naming, ProjectRenaming, new_menu};
 use task_rows::Renaming;
 
 actions!(
@@ -98,9 +99,6 @@ const PANEL_RADIUS: f32 = 9.;
 /// How opaque the content panel is. It lets a little of the blurred desktop
 /// through the chrome; the composer and code blocks on it stay solid.
 const PANEL_OPACITY: f32 = 0.78;
-
-/// How wide the welcome line runs before it wraps, centred.
-const WELCOME_TEXT_WIDTH: f32 = 420.;
 
 /// What the search box has found.
 enum Search {
@@ -325,7 +323,7 @@ impl MainWindow {
     fn sidebar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let connected = *app.connection() == Connection::Ready;
-        let busy = app.is_busy();
+        let held_back = app.new_work_held_back();
         // No background of its own: the sidebar is the frame's chrome.
         no_text_selection(v_flex())
             .w(px(SIDEBAR_WIDTH))
@@ -345,8 +343,9 @@ impl MainWindow {
                                     .flex_1()
                                     .icon(IconName::Plus)
                                     .label("New Chat")
-                                    .disabled(!connected || busy)
+                                    .disabled(!connected || app.start_blocked())
                                     .loading(app.is_creating())
+                                    .when(held_back, |button| button.tooltip(HELD_BACK))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.app.update(cx, AppState::new_chat);
                                     })),
@@ -488,65 +487,6 @@ impl MainWindow {
         )
     }
 
-    fn welcome(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let app = self.app.read(cx);
-        let connected = *app.connection() == Connection::Ready;
-        let busy = app.is_busy();
-        v_flex()
-            .size_full()
-            .justify_center()
-            .items_center()
-            .gap_5()
-            .p_8()
-            .child(brand_mark(px(44.)))
-            .child(
-                v_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("What should Claude work on?"),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(WELCOME_TEXT_WIDTH))
-                            .text_center()
-                            .child(muted(
-                                "Start a Chat, work in one of your Folders, or pick up a Task \
-                         from the sidebar.",
-                                cx,
-                            )),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("welcome-new-chat")
-                            .primary()
-                            .icon(IconName::Plus)
-                            .label("New Chat")
-                            .disabled(!connected || busy)
-                            .loading(app.is_creating())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, AppState::new_chat);
-                            })),
-                    )
-                    .child(
-                        Button::new("welcome-new-cowork-task")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label("New Cowork task")
-                            .disabled(!connected || busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, AppState::new_cowork_task);
-                            })),
-                    ),
-            )
-    }
-
     /// The panel the open Task or Automation sits on. With no sidebar
     /// beside it, it clears the frame's left edge as it clears the right.
     fn content(&self, sidebar_hidden: bool, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -596,21 +536,6 @@ impl Render for MainWindow {
                     .child(self.content(sidebar_hidden, cx)),
             )
     }
-}
-
-/// The menu beside New Chat: New Cowork task and New Project.
-fn new_menu(
-    view: WeakEntity<MainWindow>,
-    app: &Entity<AppState>,
-    connected: bool,
-    cx: &App,
-) -> impl IntoElement {
-    let app = app.clone();
-    raised(Button::new("new-menu"), cx)
-        .icon(IconName::ChevronDown)
-        .tooltip("More ways to start")
-        .disabled(!connected)
-        .dropdown_menu(move |menu, _, cx| start_menu(menu, &view, &app, cx))
 }
 
 /// The fill of a control that sits on the translucent chrome, such as New

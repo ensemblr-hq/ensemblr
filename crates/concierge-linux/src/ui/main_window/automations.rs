@@ -23,6 +23,7 @@ use super::confirm::confirm_delete;
 use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
 use crate::model::automations::{TriggerKind, summary};
+use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
@@ -366,25 +367,28 @@ fn automation_menu(
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let automation = target.automation;
+    let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
-    let rename =
-        PopupMenuItem::new("Rename")
-            .icon(Lucide::Pencil)
-            .on_click(move |_, window, cx| {
-                let view = view.clone();
-                // After the menu has closed and given focus back, so the box
-                // keeps it.
-                window.defer(cx, move |window, cx| {
-                    // The window is gone only when it closed.
-                    let _gone = view.update(cx, |this, cx| {
-                        this.start_renaming_automation(automation, window, cx);
-                    });
+    let rename = PopupMenuItem::new("Rename")
+        .icon(Lucide::Pencil)
+        .disabled(held_back)
+        .on_click(move |_, window, cx| {
+            let view = view.clone();
+            // After the menu has closed and given focus back, so the box
+            // keeps it.
+            window.defer(cx, move |window, cx| {
+                // The window is gone only when it closed.
+                let _gone = view.update(cx, |this, cx| {
+                    this.start_renaming_automation(automation, window, cx);
                 });
             });
+        });
     let app = target.app.clone();
     let enabled = target.enabled;
     let switch = PopupMenuItem::new(if enabled { "Disable" } else { "Enable" })
         .icon(if enabled { Lucide::Pause } else { Lucide::Play })
+        // Turning one off stays possible.
+        .disabled(held_back && !enabled)
         .on_click(move |_, _, cx| {
             app.update(cx, |app, cx| {
                 app.switch_automation(automation, !enabled, cx);
@@ -420,20 +424,24 @@ fn automation_menu(
             "Move to Project",
             window,
             cx,
-            move |menu, _, _| project_menu(menu, &moves),
+            move |menu, _, _| project_menu(menu, &moves, held_back),
         )
+        .when(held_back, |menu| {
+            menu.separator().item(PopupMenuItem::label(HELD_BACK))
+        })
         .separator()
         .item(delete)
 }
 
 /// The Projects an Automation's Runs can go into, and none, with the one it
 /// has checked.
-fn project_menu(menu: PopupMenu, target: &AutomationTarget) -> PopupMenu {
+fn project_menu(menu: PopupMenu, target: &AutomationTarget, held_back: bool) -> PopupMenu {
     let automation = target.automation;
     let app = target.app.clone();
     let mut menu = menu.item(
         PopupMenuItem::new("No Project")
             .checked(target.project.is_none())
+            .disabled(held_back)
             .on_click(move |_, _, cx| {
                 app.update(cx, |app, cx| app.move_automation(automation, None, cx));
             }),
@@ -449,6 +457,7 @@ fn project_menu(menu: PopupMenu, target: &AutomationTarget) -> PopupMenu {
             PopupMenuItem::new(name.clone())
                 .icon(IconName::Folder)
                 .checked(target.project == Some(project))
+                .disabled(held_back)
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| {
                         app.move_automation(automation, Some(project), cx);

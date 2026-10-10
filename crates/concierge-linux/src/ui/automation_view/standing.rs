@@ -1,0 +1,35 @@
+//! What the header's tag says about a saved Automation.
+
+use gpui::ParentElement as _;
+use gpui_component::Sizable as _;
+use gpui_component::tag::Tag;
+
+use crate::model::automations::DISABLED;
+
+/// What the header's tag says about a saved Automation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Standing {
+    Armed,
+    NotArmed,
+    Disabled,
+}
+
+impl Standing {
+    pub(super) const fn of(enabled: bool, armed: bool) -> Self {
+        match (enabled, armed) {
+            (false, _) => Self::Disabled,
+            (true, true) => Self::Armed,
+            (true, false) => Self::NotArmed,
+        }
+    }
+
+    pub(super) fn tag(self) -> Tag {
+        match self {
+            Self::Armed => Tag::success().outline().child("Armed"),
+            Self::NotArmed => Tag::secondary().child("Not armed"),
+            Self::Disabled => Tag::secondary().child(DISABLED),
+        }
+        .xsmall()
+        .rounded_full()
+    }
+}

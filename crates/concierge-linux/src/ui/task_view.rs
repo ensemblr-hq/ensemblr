@@ -305,7 +305,7 @@ impl TaskView {
                     )
                     .children(info.map(|info| status_tag(&info.status))),
             )
-            .child(attach_button(&self.model))
+            .child(attach_button(&self.model, cx))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
             .children(info.map(|info| {
                 access_picker(&self.model, info, self.model.read(cx).is_changing_access())
@@ -385,7 +385,7 @@ impl TaskView {
                     &self.model,
                     prompt,
                     model.is_answering(&prompt.request),
-                    model.answers_held_back(cx),
+                    model.outside_session(cx),
                     cx,
                 ))
             }))

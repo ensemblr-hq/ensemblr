@@ -135,6 +135,9 @@ impl AppState {
         spec: AutomationSpec,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<AutomationInfo, String>> {
+        if let Some(refused) = self.refused_new_work() {
+            return refused;
+        }
         self.automation_call(
             "Couldn't save the Automation",
             move |client| async move {
@@ -156,6 +159,10 @@ impl AppState {
         enabled: bool,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<AutomationInfo, String>> {
+        // Turning one off stays possible.
+        if let Some(refused) = self.refused_new_work().filter(|_| enabled) {
+            return refused;
+        }
         self.automation_call(
             if enabled {
                 "Couldn't enable the Automation"
@@ -223,6 +230,9 @@ impl AppState {
         change: impl FnOnce(&mut AutomationSpec),
         cx: &mut Context<'_, Self>,
     ) {
+        if self.refuse_new_work(cx) {
+            return;
+        }
         let Some(known) = self.automations.get(automation) else {
             return;
         };
@@ -343,6 +353,9 @@ impl AppState {
         automation: AutomationId,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<RunInfo, String>> {
+        if let Some(refused) = self.refused_new_work() {
+            return refused;
+        }
         self.automation_call(
             "Couldn't start a Run",
             move |client| async move { client.run_automation_now(automation).await },
@@ -721,4 +734,6 @@ mod tests {
             assert!(app.automations().get(automation_id()).unwrap().enabled);
         });
     }
+
+    mod held_back;
 }
