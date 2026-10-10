@@ -3,7 +3,8 @@
 //! `claude` gets its Folders with `--add-dir` when it starts, and can't
 //! take new ones while it runs. So a change marks the running `claude` as
 //! stale, and it starts again, resuming the same session, before the next
-//! message. A turn in progress keeps going with the Folders it had.
+//! message. A turn in progress keeps going with the Folders it had. A
+//! change to what its system prompt says does the same (ADR 0036).
 
 use std::path::PathBuf;
 
@@ -62,6 +63,8 @@ impl Actor {
         Ok(())
     }
 
+    /// `project` changed its Folders or its name, which a `claude` in it
+    /// starts with.
     pub(super) fn project_changed(&mut self, project: ProjectId) {
         if self.task.project() == Some(project) {
             self.mark_stale();
@@ -73,10 +76,10 @@ impl Actor {
         self.changed();
     }
 
-    /// A running or starting `claude` has the old Folders.
-    fn mark_stale(&mut self) {
+    /// A running or starting `claude` has the old Folders or system prompt.
+    pub(super) fn mark_stale(&mut self) {
         if !matches!(self.session, Slot::Stopped) {
-            self.stale.folders = true;
+            self.stale.settings = true;
         }
     }
 }

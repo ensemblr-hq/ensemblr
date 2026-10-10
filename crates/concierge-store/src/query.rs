@@ -120,6 +120,19 @@ fn collect<T>(
     Ok(all)
 }
 
+/// The first row `sql` selects, read back through `decode`, or `None`
+/// when it selects none.
+fn first<T>(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl Params,
+    decode: impl FnOnce(&Row<'_>) -> Result<T, StoreError>,
+) -> Result<Option<T>, StoreError> {
+    let mut statement = connection.prepare_cached(sql)?;
+    let mut rows = statement.query(parameters)?;
+    rows.next()?.map(decode).transpose()
+}
+
 /// The JSON record in a row's first column.
 fn record<T: for<'de> serde::Deserialize<'de>>(row: &Row<'_>) -> Result<T, StoreError> {
     Ok(from_json(&row.get::<_, String>(0)?)?)
@@ -165,12 +178,12 @@ pub(crate) fn project(
     connection: &Connection,
     project: ProjectId,
 ) -> Result<Option<Project>, StoreError> {
-    let mut statement =
-        connection.prepare_cached("SELECT record FROM projects WHERE id = ?1 AND deleted = 0")?;
-    let mut rows = statement.query(params![key(project.uuid())])?;
-    rows.next()?
-        .map(|row| Ok(record::<StoredProject>(row)?.to_project()?))
-        .transpose()
+    first(
+        connection,
+        "SELECT record FROM projects WHERE id = ?1 AND deleted = 0",
+        params![key(project.uuid())],
+        |row| Ok(record::<StoredProject>(row)?.to_project()?),
+    )
 }
 
 pub(crate) fn tasks(connection: &Connection) -> Result<Vec<TaskSummary>, StoreError> {
@@ -251,6 +264,30 @@ pub(crate) fn runs(
         connection,
         "SELECT record FROM runs WHERE automation = ?1 ORDER BY started DESC, id",
         params![key(automation.uuid())],
+        |row| Ok(record::<StoredRun>(row)?.to_run()),
+    )
+}
+
+pub(crate) fn automation(
+    connection: &Connection,
+    automation: AutomationId,
+) -> Result<Option<Automation>, StoreError> {
+    first(
+        connection,
+        "SELECT record FROM automations WHERE id = ?1",
+        params![key(automation.uuid())],
+        |row| Ok(record::<StoredAutomation>(row)?.to_automation()?),
+    )
+}
+
+pub(crate) fn run_of_task(
+    connection: &Connection,
+    task: TaskId,
+) -> Result<Option<Run>, StoreError> {
+    first(
+        connection,
+        "SELECT record FROM runs WHERE task = ?1",
+        params![key(task.uuid())],
         |row| Ok(record::<StoredRun>(row)?.to_run()),
     )
 }
