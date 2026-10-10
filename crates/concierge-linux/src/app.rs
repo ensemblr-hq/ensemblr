@@ -48,7 +48,7 @@ use crate::runtime::{self, Io};
 use crate::shortcuts::ShortcutsFile;
 use crate::state::app::{AppState, ShareReturned};
 use crate::state::share::Picked;
-use crate::state::{dictation, shortcuts};
+use crate::state::{dictation, motion, shortcuts};
 use crate::tray::{self, TrayEvent};
 use crate::ui::computer_use;
 use crate::ui::main_window::{
@@ -207,6 +207,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     dictation::start(cx);
     // Files and pictures pasted into a composer.
     clipboard::start(cx);
+    // Whether the desktop asks for reduced motion.
+    motion::start(io, cx);
     cx.set_global(Concierge {
         app,
         main_window: None,

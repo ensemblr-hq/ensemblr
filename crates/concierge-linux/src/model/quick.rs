@@ -185,6 +185,7 @@ mod tests {
             questions: Vec::new(),
             last_entry: None,
             options: concierge_client::ClaudeOptions::default(),
+            context_window: None,
         }
     }
 

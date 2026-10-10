@@ -8,10 +8,15 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, Grant, InvalidSchedule, NEW_AUTOMATION_ACCESS_LEVEL,
+    ProjectId, Schedule, TaskId,
 };
 
 use crate::model::tasks::TaskList;
+
+pub(crate) mod form;
+
+use form::Field;
 
 /// What a new Automation starts with. Ask, as a new Task does.
 const NEW_APPROVAL_MODE: ApprovalMode = ApprovalMode::Ask;
@@ -89,15 +94,30 @@ pub(crate) const fn cause_label(cause: RunCause) -> &'static str {
 
 /// Why a draft can't be saved yet. The daemon checks these and more; these
 /// are the ones the editor can say before asking, because the form itself
-/// lacks them. What the daemon would refuse, such as a Grant above the
-/// Access level, is left to the daemon, whose words the editor shows.
+/// lacks them or, for a schedule, reads it as the daemon does. What the
+/// daemon would refuse, such as a Grant above the Access level, is left to
+/// the daemon, whose words the editor shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DraftError {
     BlankName,
     BlankPrompt,
     BlankSchedule,
+    /// The schedule isn't one the daemon can read.
+    BadSchedule(InvalidSchedule),
     NoWatchedFolder,
     RelativeWatchedFolder,
+}
+
+impl DraftError {
+    /// The field the error is shown under.
+    pub(crate) const fn field(&self) -> Field {
+        match self {
+            Self::BlankName => Field::Name,
+            Self::BlankPrompt => Field::Prompt,
+            Self::BlankSchedule | Self::BadSchedule(_) => Field::Schedule,
+            Self::NoWatchedFolder | Self::RelativeWatchedFolder => Field::WatchedFolder,
+        }
+    }
 }
 
 impl fmt::Display for DraftError {
@@ -106,8 +126,9 @@ impl fmt::Display for DraftError {
             Self::BlankName => f.write_str("Give the Automation a name."),
             Self::BlankPrompt => f.write_str("Write what Claude should do on each Run."),
             Self::BlankSchedule => {
-                f.write_str("Enter a schedule, such as 0 9 * * MON for Mondays at 9:00.")
+                f.write_str("Enter a schedule, such as 0 9 * * MON for Mondays at 09:00.")
             }
+            Self::BadSchedule(why) => write!(f, "Concierge can't read this schedule: {why}."),
             Self::NoWatchedFolder => f.write_str("Choose the Folder to watch."),
             Self::RelativeWatchedFolder => {
                 f.write_str("The watched Folder needs a full path, starting with /.")
@@ -211,15 +232,11 @@ impl AutomationDraft {
     ///
     /// A [`DraftError`] for the first thing the form lacks.
     pub(crate) fn to_spec(&self) -> Result<AutomationSpec, DraftError> {
-        let name = self.name.trim();
-        if name.is_empty() {
-            return Err(DraftError::BlankName);
-        }
-        if self.prompt.trim().is_empty() {
-            return Err(DraftError::BlankPrompt);
+        if let Some(first) = self.problems().into_iter().next() {
+            return Err(first);
         }
         Ok(AutomationSpec {
-            name: name.to_owned(),
+            name: self.name.trim().to_owned(),
             prompt: self.prompt.clone(),
             project: self.project,
             folders: self.folders.clone(),
@@ -230,12 +247,26 @@ impl AutomationDraft {
         })
     }
 
+    /// Everything the form lacks, in the order the fields show.
+    pub(crate) fn problems(&self) -> Vec<DraftError> {
+        let name = self.name.trim().is_empty().then_some(DraftError::BlankName);
+        let prompt = self
+            .prompt
+            .trim()
+            .is_empty()
+            .then_some(DraftError::BlankPrompt);
+        let trigger = self.trigger_spec().err();
+        [name, prompt, trigger].into_iter().flatten().collect()
+    }
+
     fn trigger_spec(&self) -> Result<TriggerSpec, DraftError> {
         Ok(match self.trigger {
             TriggerKind::Schedule => {
                 let cron = self.schedule.trim();
-                if cron.is_empty() {
-                    return Err(DraftError::BlankSchedule);
+                match Schedule::new(cron).parse() {
+                    Ok(_) => {}
+                    Err(InvalidSchedule::Blank) => return Err(DraftError::BlankSchedule),
+                    Err(why) => return Err(DraftError::BadSchedule(why)),
                 }
                 TriggerSpec::Schedule {
                     cron: cron.to_owned(),
@@ -409,7 +440,7 @@ fn state(info: &AutomationInfo, now: u64) -> (String, bool) {
         return (problem.to_owned(), true);
     }
     let text = match (&info.spec.trigger, info.next_run) {
-        (TriggerSpec::Schedule { .. }, Some(next)) => format!("Next run {}", relative(next, now)),
+        (TriggerSpec::Schedule { .. }, Some(next)) => format!("Next Run {}", relative(next, now)),
         (TriggerSpec::WatchedFolder { path }, _) => format!("Watching {}", file_name(path)),
         (trigger, _) => TriggerKind::of(trigger).label().to_owned(),
     };
@@ -423,6 +454,11 @@ fn file_name(path: &Path) -> String {
     )
 }
 
+/// `distance` in whole `unit`s, halves rounded up.
+const fn nearest(distance: u64, unit: u64) -> u64 {
+    (distance + unit / 2) / unit
+}
+
 /// `at` as a person says it next to `now`: "in 5 min", "2 h ago". Both are
 /// milliseconds since the Unix epoch.
 pub(crate) fn relative(at: u64, now: u64) -> String {
@@ -431,18 +467,21 @@ pub(crate) fn relative(at: u64, now: u64) -> String {
     } else {
         (now - at, false)
     };
-    let span = if distance < MINUTE_MS {
+    if distance < MINUTE_MS {
         return if later {
             "in under a minute".to_owned()
         } else {
             "just now".to_owned()
         };
-    } else if distance < HOUR_MS {
-        format!("{} min", distance / MINUTE_MS)
-    } else if distance < DAY_MS {
-        format!("{} h", distance / HOUR_MS)
+    }
+    // Rounded to the nearest unit, so 45 h reads "2 d" rather than "1 d",
+    // and 59.5 min moves up to "1 h" instead of "60 min".
+    let span = if distance < HOUR_MS - MINUTE_MS / 2 {
+        format!("{} min", nearest(distance, MINUTE_MS))
+    } else if distance < DAY_MS - HOUR_MS / 2 {
+        format!("{} h", nearest(distance, HOUR_MS))
     } else {
-        format!("{} d", distance / DAY_MS)
+        format!("{} d", nearest(distance, DAY_MS))
     };
     if later {
         format!("in {span}")

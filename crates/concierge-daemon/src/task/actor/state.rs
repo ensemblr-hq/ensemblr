@@ -282,6 +282,7 @@ impl Actor {
                 .map(|asking| asking.prompt.clone())
                 .collect(),
             options: self.current_options(),
+            context_window: self.context_window.usage(),
         }
     }
 }

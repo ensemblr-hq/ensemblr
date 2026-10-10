@@ -79,6 +79,7 @@ fn card(
                         questions,
                     }],
                     options: concierge_client::ClaudeOptions::default(),
+                    context_window: None,
                 }),
             },
             cx,

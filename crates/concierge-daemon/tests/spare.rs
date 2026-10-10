@@ -51,9 +51,22 @@ fn harness(setup: WarmSpareSetup) -> Harness {
 /// Waits until `starts` `claude` processes have started and the last has
 /// had time to finish its handshake: the daemon takes a spare for a Chat
 /// only once it is ready, and never waits for one that is still starting.
+/// The wait counts from the `initialize` request, which the fake answers
+/// at once, so a slow process start doesn't eat into it.
 async fn ready(harness: &Harness, starts: usize) {
-    eventually(|| harness.started().len() == starts).await;
+    eventually(|| harness.started().len() == starts && initialized(harness) >= starts).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
+/// How many `initialize` requests the daemon has written to a `claude`.
+fn initialized(harness: &Harness) -> usize {
+    harness
+        .stdin()
+        .iter()
+        .filter(|line| {
+            line["type"] == "control_request" && line["request"]["subtype"] == "initialize"
+        })
+        .count()
 }
 
 /// Whether process `pid` runs. A process that exited and wasn't reaped yet
@@ -175,6 +188,31 @@ async fn the_spare_follows_the_remembered_approval_mode_and_a_chat_in_it_takes_i
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_chat_takes_a_ready_spare_even_while_the_keeper_is_checking_it() {
+    // Checked without a pause, so the keeper is nearly always in the
+    // middle of a check when a Chat comes.
+    let harness = harness(WarmSpareSetup {
+        check_every: Duration::ZERO,
+        ..spare()
+    });
+    let client = harness.client().await;
+    let mut chats = Vec::new();
+
+    for spares in 1..=10 {
+        ready(&harness, spares).await;
+        let reserved: Vec<String> = harness
+            .scratches()
+            .into_iter()
+            .filter(|name| !chats.contains(name))
+            .collect();
+        let chat = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+        assert_eq!(reserved, vec![chat.id.to_string()], "Chat {spares}");
+        chats.push(chat.id.to_string());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_chat_that_asks_for_another_mode_leaves_the_spare_for_the_next_chat() {
     let harness = harness(spare());
     ready(&harness, 1).await;
@@ -220,7 +258,9 @@ async fn a_task_that_is_not_a_plain_chat_starts_its_own_claude_and_leaves_the_sp
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spare_that_died_is_replaced_and_its_scratch_removed() {
     let harness = harness(spare());
-    eventually(|| harness.started().len() == 1).await;
+    // Ready: a `claude` killed while it starts is a failed start, tried
+    // again only after a pause longer than this test waits.
+    ready(&harness, 1).await;
     let before = harness.scratches();
     let pid = harness.started()[0];
 
@@ -275,15 +315,18 @@ async fn a_spare_that_grew_old_is_replaced() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spare_the_machine_slept_through_is_replaced() {
     let harness = harness(spare());
-    // Ready, so the suspend comes after its start, not during it.
     ready(&harness, 1).await;
     let pid = harness.started()[0];
 
     // Ten minutes pass on the wall clock and none on the monotonic one, as
-    // over a suspend.
-    harness.clock.advance(TimeDelta::minutes(10));
-
-    eventually(|| harness.started().len() >= 2 && !alive(pid)).await;
+    // over a suspend. The spare's age restarts when its handshake ends, so
+    // a suspend that came before that doesn't count: the clock moves on
+    // every look, and one lands after it however slow the start was.
+    eventually(|| {
+        harness.clock.advance(TimeDelta::minutes(10));
+        harness.started().len() >= 2 && !alive(pid)
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

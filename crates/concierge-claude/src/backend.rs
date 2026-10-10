@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use concierge_core::ClaudeSessionId;
+use concierge_core::{ClaudeSessionId, ThinkingLevel};
 
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
@@ -71,6 +71,20 @@ pub trait Session: Send + Sized {
     fn set_model(
         &mut self,
         model: Option<&str>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Switches the thinking level, Claude Code's effort, from the next
+    /// request to the model on, so a turn under way may finish on it.
+    ///
+    /// There is no way back to Claude Code's default: the user's settings
+    /// can pick it, and Claude Code 2.1.292 only clears the session's own
+    /// level to `medium`. A session that should run on the default starts
+    /// again without `--effort`. Claude Code accepts a level the model
+    /// doesn't offer without a word, so pick one from
+    /// [`SessionOptions::models`].
+    fn set_thinking_level(
+        &mut self,
+        level: ThinkingLevel,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// The models and slash commands the session offers, as Claude Code

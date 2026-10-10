@@ -15,12 +15,13 @@ use gpui::{
     canvas, div, px, size,
 };
 use gpui_component::button::Button;
-use gpui_component::input::{Enter, Paste, Textarea, TextareaState};
+use gpui_component::input::{Enter, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::model::composer::position_of;
 use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
@@ -147,11 +148,27 @@ impl QuickPanel {
                 this.composer
                     .update(cx, |composer, cx| composer.set_value("", window, cx));
             }),
+            // Every change to the text or the cursor, for the draft.
+            cx.observe(&composer, |this, composer, cx| {
+                let composer = composer.read(cx);
+                let (text, cursor) = (composer.value(), composer.cursor());
+                this.state
+                    .update(cx, |state, cx| state.edited(&text, cursor, cx));
+            }),
         ];
         if let Some(shortcuts) = shortcuts::shortcuts(cx) {
             subscriptions.push(cx.observe(&shortcuts, |_, _, cx| cx.notify()));
         }
-        composer.update(cx, |composer, cx| composer.focus(window, cx));
+        // The box opens on the draft it left when it last closed.
+        let draft = state.update(cx, QuickPanelState::restore);
+        let (line, character) = position_of(draft.text(), draft.cursor());
+        composer.update(cx, |composer, cx| {
+            if !draft.text().is_empty() {
+                composer.replace_all(draft.text().to_owned(), window, cx);
+                composer.set_cursor_position(Position::new(line, character), window, cx);
+            }
+            composer.focus(window, cx);
+        });
         let pasted_into = state.clone();
         let paste = PasteCatcher::new(composer.clone(), move |pasted, cx| {
             pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));

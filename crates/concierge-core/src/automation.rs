@@ -171,7 +171,8 @@ impl Trigger {
 }
 
 /// When a [`Trigger::Schedule`] fires: a cron expression, kept as the user
-/// wrote it. The daemon's scheduler parses it and refuses one it can't read.
+/// wrote it. [`Schedule::parse`] reads it: the daemon refuses one it can't
+/// read, and the editors say so as it is typed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Schedule(String);
 

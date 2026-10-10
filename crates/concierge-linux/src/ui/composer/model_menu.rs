@@ -1,0 +1,150 @@
+//! The model picker's menu: the models Claude offers, each with a submenu
+//! of the thinking levels it offers, which the right arrow opens too. A
+//! model without levels is picked as it is.
+
+use concierge_client::ModelOption;
+use concierge_core::ThinkingLevel;
+use gpui::{Context, Entity, ParentElement as _, SharedString, Styled as _, Window, div, px};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme as _, Icon, IconName};
+
+use crate::model::composer::{
+    is_current_model, model_choice, offered_levels, shown_level, shown_name,
+};
+use crate::model::defaults::models::THINKING_ROWS;
+use crate::state::composer::ComposerState;
+use crate::ui::access::{MENU_WIDTH, choice};
+
+/// How wide the list of models is: their names, with each one's details
+/// in its submenu.
+const MODELS_WIDTH: f32 = 240.;
+
+/// How far a [`choice`]'s name sits from the menu's edge: its check column
+/// and the gap after it. The note lines up with the names.
+const NAME_INDENT: f32 = 20.;
+
+/// The thinking level the Task runs at, `None` inside for Claude Code's
+/// default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Running(pub(crate) Option<ThinkingLevel>);
+
+/// What the Task runs on now, as the menu checks it.
+#[derive(Debug, Clone, Default)]
+struct Current {
+    /// The Task's model, `None` for Claude Code's default.
+    model: Option<String>,
+    /// The Task's thinking level, `None` for Claude Code's default.
+    level: Option<ThinkingLevel>,
+}
+
+/// The models Claude offers, the current one checked.
+pub(crate) fn model_menu(
+    menu: PopupMenu,
+    state: &Entity<ComposerState>,
+    window: &mut Window,
+    cx: &mut Context<'_, PopupMenu>,
+) -> PopupMenu {
+    let task = state.read(cx).task().read(cx);
+    let current = task.info().map_or_else(Current::default, |info| Current {
+        model: info.model.clone(),
+        level: info.thinking_level,
+    });
+    let models = task.options().models.clone();
+    // The level each row is checked at: the Task's, as it runs on the
+    // current model.
+    let running = shown_level(&models, current.model.as_deref(), current.level);
+    models.into_iter().fold(
+        menu.min_w(px(MODELS_WIDTH)).max_w(px(MODELS_WIDTH)),
+        |menu, model| {
+            let checked = is_current_model(&model, current.model.as_deref());
+            if offered_levels(&model).is_empty() {
+                return menu.item(model_item(&model, checked, state));
+            }
+            // Every row keeps the check's column, checked or not.
+            let icon = if checked {
+                Icon::new(IconName::Check)
+            } else {
+                Icon::empty()
+            };
+            let name = shown_name(&model).to_owned();
+            let state = state.clone();
+            menu.submenu_with_icon(Some(icon), name, window, cx, move |menu, _, _| {
+                level_menu(menu, &model, checked.then_some(Running(running)), &state)
+            })
+        },
+    )
+}
+
+/// A model without thinking levels: picking it keeps the Task's level,
+/// which its `claude` then starts without.
+fn model_item(model: &ModelOption, checked: bool, state: &Entity<ComposerState>) -> PopupMenuItem {
+    let picked = model_choice(model);
+    let state = state.clone();
+    let item = PopupMenuItem::new(shown_name(model).to_owned());
+    let item = if checked {
+        item.checked(true)
+    } else {
+        item.icon(Icon::empty())
+    };
+    item.on_click(move |_, _, cx| {
+        if !checked {
+            let picked = picked.clone();
+            state.update(cx, |state, cx| state.set_model(picked, cx));
+        }
+    })
+}
+
+/// What `model` says about itself, then Claude Code's default and the
+/// levels `model` offers, as Settings words them. `running` is the level
+/// the Task runs at when `model` is its model; picking a row picks the
+/// model and the level together.
+pub(crate) fn level_menu(
+    menu: PopupMenu,
+    model: &ModelOption,
+    running: Option<Running>,
+    state: &Entity<ComposerState>,
+) -> PopupMenu {
+    let offered = offered_levels(model);
+    let menu = menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH));
+    let menu = if model.description.is_empty() {
+        menu
+    } else {
+        menu.item(note(model.description.clone().into()))
+            .separator()
+    };
+    THINKING_ROWS
+        .iter()
+        .filter(|row| row.level.is_none_or(|level| offered.contains(&level)))
+        .fold(menu, |menu, row| {
+            let checked = running == Some(Running(row.level));
+            let picked = model_choice(model);
+            let level = row.level;
+            let state = state.clone();
+            menu.item(
+                choice(row.label, row.detail, checked, false).on_click(move |_, _, cx| {
+                    if !checked {
+                        let picked = picked.clone();
+                        state.update(cx, |state, cx| {
+                            state.set_model_and_level(picked, level, cx);
+                        });
+                    }
+                }),
+            )
+        })
+}
+
+/// A line of small print at the top of a submenu, which can't be picked.
+fn note(text: SharedString) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        div()
+            .ml(px(NAME_INDENT))
+            .w(px(MENU_WIDTH - 40. - NAME_INDENT))
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(text.clone())
+    })
+    .disabled(true)
+}
+
+#[cfg(test)]
+mod tests;

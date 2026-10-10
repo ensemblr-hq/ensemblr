@@ -7,11 +7,11 @@
 //! pickers.
 
 mod about;
-mod choices;
+pub(crate) mod choices;
 mod defaults;
 mod diagnostics;
 pub(crate) mod hotkeys;
-mod parts;
+pub(crate) mod parts;
 mod view;
 
 #[cfg(test)]

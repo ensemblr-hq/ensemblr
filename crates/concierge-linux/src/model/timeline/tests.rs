@@ -55,6 +55,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
         prompts,
         questions: Vec::new(),
         options: concierge_client::ClaudeOptions::default(),
+        context_window: None,
     }
 }
 

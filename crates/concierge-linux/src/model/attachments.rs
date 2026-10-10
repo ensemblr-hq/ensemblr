@@ -74,6 +74,16 @@ impl Attachments {
         self.in_flight = sent;
     }
 
+    /// The Attachments that stay once the message on its way is in the
+    /// history: the ones added since it went.
+    pub(crate) fn staying(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|path| !self.in_flight.contains(path))
+            .cloned()
+            .collect()
+    }
+
     /// The message on its way is in the history: its Attachments leave,
     /// and ones added since stay for the next.
     pub(crate) fn sent(&mut self) {
@@ -165,6 +175,7 @@ mod tests {
         attachments.add(files(&["/home/me/a.txt"]));
         attachments.on_its_way(attachments.files().to_vec());
         attachments.add(files(&["/home/me/b.txt"]));
+        assert_eq!(attachments.staying(), [PathBuf::from("/home/me/b.txt")]);
 
         attachments.sent();
 

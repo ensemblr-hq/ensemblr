@@ -12,7 +12,8 @@ use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::AutomationView;
 use crate::model::automations::{RunRow, Tone, run_rows};
-use crate::ui::parts::{brand, heading, muted, now_ms};
+use crate::ui::parts::{brand, muted, now_ms};
+use crate::ui::settings::parts::section;
 
 /// What the history says before there is a Run.
 const NO_RUNS: &str = "No Runs yet. Choose Run now to try the Automation.";
@@ -56,11 +57,13 @@ impl AutomationView {
                 }
             }
         };
-        v_flex()
-            .gap_2()
-            .child(heading("Run history", cx))
-            .child(body)
-            .into_any_element()
+        section(
+            "Run history",
+            Some("Each Run is a Task. Choose one to open it."),
+            body,
+            cx,
+        )
+        .into_any_element()
     }
 
     /// What the history shows when its Runs couldn't be read, with the way to

@@ -10,10 +10,8 @@
 //! so a time the clock skips or repeats at a daylight-saving change still
 //! matches once.
 
-use std::str::FromStr;
-
 use chrono::{DateTime, TimeZone, Utc};
-use croner::Cron;
+use concierge_core::{ParsedSchedule, Schedule};
 
 /// What a schedule should do now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,26 +27,26 @@ pub(crate) enum Step {
 }
 
 /// Reads `expression` as a five-field cron expression, such as
-/// `0 9 * * MON`.
-pub(crate) fn parse_cron(expression: &str) -> Result<Cron, String> {
-    Cron::from_str(expression.trim()).map_err(|error| error.to_string())
+/// `0 9 * * MON`. The editors read it the same way as it is typed.
+pub(crate) fn parse_cron(expression: &str) -> Result<ParsedSchedule, String> {
+    Schedule::new(expression)
+        .parse()
+        .map_err(|error| error.to_string())
 }
 
 /// The first time after `after` that `cron` matches in `zone`, or `None`
 /// when it never matches again.
 pub(crate) fn next_after<Tz: TimeZone>(
-    cron: &Cron,
+    cron: &ParsedSchedule,
     after: DateTime<Utc>,
     zone: &Tz,
 ) -> Option<DateTime<Utc>> {
-    cron.find_next_occurrence(&after.with_timezone(zone), false)
-        .ok()
-        .map(|next| next.with_timezone(&Utc))
+    cron.next_after(after, zone)
 }
 
 /// What a schedule last checked at `checked` should do at `now`.
 pub(crate) fn evaluate<Tz: TimeZone>(
-    cron: &Cron,
+    cron: &ParsedSchedule,
     checked: DateTime<Utc>,
     now: DateTime<Utc>,
     zone: &Tz,

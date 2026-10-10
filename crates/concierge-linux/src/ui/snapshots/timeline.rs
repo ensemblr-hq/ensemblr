@@ -279,6 +279,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         prompts: Vec::new(),
                         questions: Vec::new(),
                         options: ClaudeOptions::default(),
+                        context_window: None,
                     }),
                 },
                 cx,

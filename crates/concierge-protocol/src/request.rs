@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, Grant, ProjectId, TaskId, ThinkingLevel,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
@@ -251,6 +253,22 @@ pub enum Request {
         /// A [`ModelOption::value`](crate::ModelOption::value), or `None`
         /// for the default.
         model: Option<String>,
+    },
+    /// Picks the Task's thinking level from its next turn, or Claude Code's
+    /// default with `None`. Answered with [`Response::Done`](crate::Response::Done).
+    ///
+    /// Any level is taken. The Task's `claude` gets the closest one its
+    /// model offers, by the model's
+    /// [`ModelOption::thinking_levels`](crate::ModelOption::thinking_levels),
+    /// so a UI offers only those.
+    SetThinkingLevel {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Claude Code's word for the level, `low` to `max`, or `null` for
+        /// the default.
+        #[serde(default, with = "wire::optional_thinking_level")]
+        level: Option<ThinkingLevel>,
     },
     /// The files a Task reaches whose path matches `query`, for "@".
     /// Answered with [`Response::Files`](crate::Response::Files).

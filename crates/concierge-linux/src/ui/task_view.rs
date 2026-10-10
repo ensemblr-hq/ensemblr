@@ -33,6 +33,7 @@ use crate::model::grants::{
 };
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::tasks;
+use crate::state::motion;
 use crate::state::previews::Previews;
 use crate::state::task::TaskModel;
 use crate::ui::access::{access_menu, grant_menu};
@@ -67,6 +68,9 @@ const ROW_GAP: f32 = 12.;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
+
+/// The width of the dot that stands for the spinner under reduced motion.
+const WORKING_DOT: f32 = 8.;
 
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
@@ -325,7 +329,7 @@ impl TaskView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .children(info.map(|info| status_tag(&info.status, cx))),
+                    .children(info.and_then(|info| status_mark(&info.status, cx))),
             )
             .child(attach_button(&self.model, cx))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
@@ -531,19 +535,38 @@ fn centered(content: AnyElement) -> impl IntoElement {
         .child(content)
 }
 
-fn status_tag(status: &TaskStatus, cx: &App) -> impl IntoElement {
+/// What the header says about the Task next to its title. Idle says
+/// nothing and Working is a small orange spinner, a still dot when the
+/// desktop asks for reduced motion.
+fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     let accent = brand();
     let needs = |text: &'static str| {
         Tag::custom(accent.opacity(0.14), brand_text(cx), accent.opacity(0.4)).child(text)
     };
     let tag = match status {
-        TaskStatus::Idle => Tag::secondary().child("Idle"),
-        TaskStatus::Working => Tag::info().outline().child("Working"),
+        TaskStatus::Idle => return None,
+        TaskStatus::Working => return Some(working_mark(motion::reduced(cx))),
         TaskStatus::AwaitingApproval => needs("Needs you"),
         TaskStatus::AwaitingAnswer => needs("Needs your answer"),
         TaskStatus::Failed { .. } => Tag::danger().outline().child("Failed"),
     };
-    tag.xsmall().rounded_full()
+    Some(tag.xsmall().rounded_full().into_any_element())
+}
+
+/// Claude is at work: the brand's orange spinner, or a dot that holds still.
+fn working_mark(reduced_motion: bool) -> AnyElement {
+    let mark = div().id("working-mark").flex_none();
+    if reduced_motion {
+        mark.size(px(WORKING_DOT))
+            .rounded_full()
+            .bg(brand())
+            .debug_selector(|| "working-dot".to_owned())
+            .into_any_element()
+    } else {
+        mark.child(Spinner::new().xsmall().color(brand()))
+            .debug_selector(|| "working-spinner".to_owned())
+            .into_any_element()
+    }
 }
 
 /// The Access level. The menu says what each level allows and which Grants

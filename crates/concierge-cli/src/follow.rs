@@ -218,6 +218,7 @@ impl<'a> Follow<'a> {
             Update::Status { .. }
             | Update::TaskChanged { .. }
             | Update::OptionsChanged { .. }
+            | Update::ContextWindowChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. } => {}
@@ -288,6 +289,13 @@ impl<'a> Follow<'a> {
                 self.end_line();
                 let model = model.as_deref().unwrap_or("Claude Code's default");
                 eprintln!("(Model is now {})", render::visible(model));
+            }
+            EntryKind::ThinkingLevelChanged { level } => {
+                self.end_line();
+                match level {
+                    Some(level) => eprintln!("(Thinking level is now {level})"),
+                    None => eprintln!("(Thinking level is now Claude Code's default)"),
+                }
             }
             EntryKind::AccessChanged { access, grants } => {
                 self.end_line();

@@ -258,4 +258,38 @@ mod tests {
 
         assert_eq!(json, json!({"type": "model_changed", "model": "opus"}));
     }
+
+    #[test]
+    fn a_thinking_level_change_is_a_history_entry() {
+        let picked = round_trip(&EntryKind::ThinkingLevelChanged {
+            level: Some(ThinkingLevel::Xhigh),
+        });
+        let default = round_trip(&EntryKind::ThinkingLevelChanged { level: None });
+
+        assert_eq!(
+            picked,
+            json!({"type": "thinking_level_changed", "level": "xhigh"})
+        );
+        assert_eq!(default["level"], Value::Null);
+    }
+
+    #[test]
+    fn set_thinking_level_names_the_level_or_null_for_the_default() {
+        let task = TASK.parse().unwrap();
+        let picked = round_trip(&Request::SetThinkingLevel {
+            task,
+            level: Some(ThinkingLevel::High),
+        });
+        let default = round_trip(&Request::SetThinkingLevel { task, level: None });
+        let unknown = serde_json::from_value::<Request>(
+            json!({"type": "set_thinking_level", "task": TASK, "level": "ultra"}),
+        );
+
+        assert_eq!(
+            picked,
+            json!({"type": "set_thinking_level", "task": TASK, "level": "high"})
+        );
+        assert_eq!(default["level"], Value::Null);
+        assert!(unknown.is_err(), "{unknown:?}");
+    }
 }

@@ -303,6 +303,10 @@ impl MainWindow {
         // A window opened over a closed one's edits starts clean.
         model.update(cx, |model, cx| model.sync_unsaved(cx));
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
+        if id.is_none() {
+            // A new Automation starts with its name.
+            view.update(cx, |view, cx| view.focus_name(window, cx));
+        }
         self.automation = Some((selection, view));
         cx.notify();
     }

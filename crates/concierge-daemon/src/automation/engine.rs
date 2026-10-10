@@ -24,10 +24,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
-use concierge_core::{AutomationId, RunCause, Trigger, TriggerKind};
+use concierge_core::{AutomationId, ParsedSchedule, RunCause, Trigger, TriggerKind};
 use concierge_protocol::FailureKind;
 use concierge_store::Reader;
-use croner::Cron;
 use subtle::ConstantTimeEq as _;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::{self, JoinError, JoinHandle, JoinSet};
@@ -99,7 +98,7 @@ pub(crate) fn checkpoint(automation: AutomationId, at: DateTime<Utc>) -> (String
 /// A schedule as the engine follows it.
 #[derive(Debug)]
 struct Scheduled {
-    cron: Result<Cron, String>,
+    cron: Result<ParsedSchedule, String>,
     /// When the schedule was last checked: it fires for what matched after.
     checked: DateTime<Utc>,
 }

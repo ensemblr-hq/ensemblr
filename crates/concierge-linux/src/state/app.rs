@@ -30,6 +30,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::hotkey::HotkeyRequest;
 use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
+use crate::model::draft::Drafts;
 use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
 use crate::model::selection::{Selection, SettingsSection, Switch};
@@ -134,9 +135,11 @@ pub(crate) struct AppState {
     creating_detached: bool,
     /// The Folder chooser is open for a new Cowork task.
     choosing: bool,
-    /// What other apps shared, by the Task whose Composer takes it as a
-    /// draft once it opens (ADR 0039).
-    drafts: HashMap<TaskId, Share>,
+    /// What other apps shared, by the Task whose Composer takes it into
+    /// its draft once it opens (ADR 0039).
+    shares: HashMap<TaskId, Share>,
+    /// What each composer holds and hasn't sent (ADR 0043).
+    composer_drafts: Drafts,
     /// A Share for a new Task in a Project, or a Chat, that waits for the
     /// daemon to answer before the Task is started.
     waiting_new_task: Option<(Option<ProjectId>, Share)>,
@@ -200,7 +203,8 @@ impl AppState {
             creating: false,
             creating_detached: false,
             choosing: false,
-            drafts: HashMap::new(),
+            shares: HashMap::new(),
+            composer_drafts: Drafts::default(),
             waiting_new_task: None,
             generation: 0,
             following: None,
@@ -271,6 +275,8 @@ impl AppState {
             }
             ListFeed::Event(TaskListEvent::Deleted(id)) => {
                 self.tasks.deleted(id);
+                // An archived Task can come back; a deleted one can't.
+                self.composer_drafts.forget(id);
                 // The window shows the welcome in its place.
                 if self.selection == Some(Selection::Task(id)) {
                     self.open(None, cx);
@@ -283,6 +289,10 @@ impl AppState {
                 self.connection = Connection::Ready;
                 self.generation += 1;
                 self.tasks.reset(tasks);
+                // Tasks deleted while it was away take their drafts along.
+                let tasks = &self.tasks;
+                self.composer_drafts
+                    .keep_tasks(|id| tasks.get(id).is_some());
                 // The daemon may have restarted with another build and
                 // another `claude`.
                 self.daemon_changed(cx);

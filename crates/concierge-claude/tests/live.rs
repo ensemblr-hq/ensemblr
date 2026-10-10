@@ -17,6 +17,7 @@ use concierge_claude::{
     PermissionDecision, PermissionMode, PermissionRequest, Reply, ResultSubtype, Session,
     SessionStart, SpawnSettings, StreamEvent, TESTED_VERSIONS, TurnResult,
 };
+use concierge_core::ThinkingLevel;
 use tokio::time::timeout;
 
 /// How long one turn may take before the test gives up on it.
@@ -59,6 +60,10 @@ async fn finish_turn(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one live session walked through every step in order, so it costs one login"
+)]
 async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_by_id() {
     if !enabled() {
         eprintln!("skipped: set CONCIERGE_LIVE_CLAUDE=1 to run against the installed claude");
@@ -109,7 +114,11 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     let note = std::fs::read_to_string(directory.path().join("note.txt")).unwrap();
     assert_eq!(note.trim(), "hello from concierge");
 
-    // A long answer, interrupted once it's under way.
+    // A long answer at another thinking level, interrupted once under way.
+    session
+        .set_thinking_level(ThinkingLevel::Low)
+        .await
+        .unwrap();
     session
         .send_user_message(
             "Write a numbered list of 300 short facts about the ocean, one per line, no preamble.",

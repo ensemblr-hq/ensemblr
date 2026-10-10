@@ -1,28 +1,35 @@
 //! The Trigger section of the editor: which kind starts the Runs, and the
-//! settings of that kind.
+//! settings of that kind. A schedule says in words what it means and when
+//! its next Run is, as it is typed.
 
-use concierge_client::{AutomationInfo, TriggerSpec};
+use chrono::{Local, Utc};
+use concierge_client::AutomationInfo;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::{Button, ButtonGroup};
 use gpui_component::input::Input;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+    v_flex,
 };
 
-use super::{AutomationView, copy_button, field};
-use crate::model::automations::{AutomationDraft, TriggerKind, relative, terminal_command};
+use super::{AutomationView, copy_button, field, field_error};
+use crate::model::automations::form::{Field, schedule_line};
+use crate::model::automations::{AutomationDraft, TriggerKind, terminal_command};
 use crate::state::automation::{AutomationModel, Pending};
-use crate::ui::parts::{now_ms, trigger_icon};
+use crate::ui::parts::{brand, brand_text, trigger_icon};
+use crate::ui::settings::parts::section;
 
 /// What the secret is drawn as. It is copied, not read off the screen.
 const SECRET_MASK: &str = "••••••••••••••••";
 
 impl AutomationView {
-    /// The kinds to choose from, and the settings of the chosen one.
+    /// The kinds to choose from, as one segmented control, and the settings
+    /// of the chosen one.
     pub(super) fn trigger_section(
         &self,
         draft: &AutomationDraft,
+        editable: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let saved = self
@@ -30,99 +37,174 @@ impl AutomationView {
             .read(cx)
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id).cloned());
-        let kinds = h_flex()
-            .flex_wrap()
-            .gap_1p5()
+        let model = self.model.clone();
+        // The chosen kind is tinted with the app's orange: the group's own
+        // selected style is too faint to find, in dark above all.
+        let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+        let kinds = ButtonGroup::new("trigger-kinds")
+            .outline()
+            .small()
+            .disabled(!editable)
             .children(TriggerKind::ALL.into_iter().map(|kind| {
-                let model = self.model.clone();
-                let chosen = kind == draft.trigger;
                 Button::new(("trigger-kind", kind as usize))
-                    .small()
                     .icon(trigger_icon(kind))
                     .label(kind.label())
-                    .when(chosen, ButtonVariants::primary)
-                    .when(!chosen, Button::outline)
-                    .on_click(move |_, _, cx| {
-                        model.update(cx, |model, cx| model.edit(|d| d.trigger = kind, cx));
+                    .selected(kind == draft.trigger)
+                    .when(kind == draft.trigger, |chosen| {
+                        chosen.bg(tint).text_color(ink)
                     })
-            }));
-        v_flex()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child("Trigger"),
-            )
-            .child(kinds)
-            .child(match draft.trigger {
-                TriggerKind::Schedule => self.schedule_settings(saved.as_ref(), cx),
-                TriggerKind::WatchedFolder => self.watched_settings(draft, cx),
-                TriggerKind::LocalWebhook => self.webhook_settings(saved.as_ref(), cx),
-                TriggerKind::LoginOrWake => note(
-                    "A Run starts when you log in, and when this computer wakes from sleep.",
-                    cx,
-                ),
-                TriggerKind::TerminalCommand => self.terminal_settings(draft, cx),
-            })
-            .into_any_element()
-    }
-
-    fn schedule_settings(
-        &self,
-        saved: Option<&AutomationInfo>,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
-        // The daemon's answer for the schedule it has, not the one being typed.
-        let next = saved
-            .filter(|info| matches!(info.spec.trigger, TriggerSpec::Schedule { .. }))
-            .and_then(|info| info.next_run)
-            .map(|next| format!("Next Run {}.", relative(next, now_ms())));
-        field(
-            "Schedule",
-            Some(
-                "Five fields: minute, hour, day of month, month, weekday. \
-                 0 9 * * MON is Mondays at 9:00.",
+            }))
+            .on_click(move |chosen: &Vec<usize>, _, cx| {
+                let Some(kind) = chosen
+                    .first()
+                    .and_then(|index| TriggerKind::ALL.get(*index))
+                else {
+                    return;
+                };
+                let kind = *kind;
+                model.update(cx, |model, cx| model.edit(|d| d.trigger = kind, cx));
+            });
+        let settings = match draft.trigger {
+            TriggerKind::Schedule => self.schedule_settings(draft, saved.as_ref(), editable, cx),
+            TriggerKind::WatchedFolder => self.watched_settings(draft, editable, cx),
+            TriggerKind::LocalWebhook => self.webhook_settings(saved.as_ref(), cx),
+            TriggerKind::LoginOrWake => note(
+                "A Run starts when you log in, and when this computer wakes from sleep.",
+                cx,
             ),
+            TriggerKind::TerminalCommand => self.terminal_settings(draft, cx),
+        };
+        section(
+            "Trigger",
+            Some("What starts a Run without you. Run now works whatever it is."),
             v_flex()
-                .gap_1p5()
-                .child(Input::new(&self.schedule).disabled(!self.model.read(cx).is_editable()))
-                .children(
-                    next.map(|next| div().text_xs().font_weight(FontWeight::MEDIUM).child(next)),
-                )
-                .into_any_element(),
+                .gap_4()
+                .child(h_flex().child(kinds))
+                .child(settings),
             cx,
         )
         .into_any_element()
     }
 
-    fn watched_settings(&self, draft: &AutomationDraft, cx: &Context<'_, Self>) -> AnyElement {
+    /// The schedule box, then what is wrong with it, or what it says in
+    /// words and when it next runs.
+    fn schedule_settings(
+        &self,
+        draft: &AutomationDraft,
+        saved: Option<&AutomationInfo>,
+        editable: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let error = self
+            .model
+            .read(cx)
+            .field_error(Field::Schedule)
+            .map(|error| error.to_string());
+        let invalid = error.is_some();
+        // A turned-off Automation's schedule starts nothing until it is on.
+        let enabled = saved.is_none_or(|info| info.enabled);
+        let line = schedule_line(&draft.schedule, enabled, Utc::now(), &Local);
+        let theme = cx.theme();
+        let below = match (error, line) {
+            (Some(error), _) => Some(field_error(error, theme.danger)),
+            (None, Some(line)) => Some(
+                h_flex()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        div().pt_0p5().child(
+                            Icon::new(IconName::Calendar)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        ),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(line.words),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(line.next),
+                            ),
+                    )
+                    .into_any_element(),
+            ),
+            (None, None) => None,
+        };
+        let danger = theme.danger;
+        let mono = theme.mono_font_family.clone();
+        field(
+            "Schedule",
+            Some(
+                "Minute, hour, day of the month, month and weekday. \
+                 `0 9 * * 1-5` is every weekday at 09:00.",
+            ),
+            Input::new(&self.schedule)
+                .font_family(mono)
+                .disabled(!editable)
+                .when(invalid, |input| input.border_color(danger))
+                .into_any_element(),
+            below,
+            cx,
+        )
+    }
+
+    fn watched_settings(
+        &self,
+        draft: &AutomationDraft,
+        editable: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let model = self.model.clone();
+        let error = self
+            .model
+            .read(cx)
+            .field_error(Field::WatchedFolder)
+            .map(|error| error.to_string());
+        let chosen = draft.watched.is_some();
         field(
             "Watched Folder",
             Some("A Run starts when something in this Folder changes."),
             h_flex()
                 .gap_2()
-                .child(div().flex_1().min_w_0().truncate().text_sm().child(
-                    draft.watched.as_ref().map_or_else(
-                        || "No Folder chosen".to_owned(),
-                        |p| p.display().to_string(),
-                    ),
-                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .when(!chosen, |text| text.text_color(cx.theme().muted_foreground))
+                        .child(draft.watched.as_ref().map_or_else(
+                            || "No Folder chosen".to_owned(),
+                            |p| p.display().to_string(),
+                        )),
+                )
                 .child(
                     Button::new("choose-watched-folder")
                         .small()
                         .outline()
                         .icon(IconName::FolderOpen)
-                        .label("Choose Folder")
+                        .label(if chosen {
+                            "Change Folder"
+                        } else {
+                            "Choose Folder"
+                        })
+                        .disabled(!editable)
                         .on_click(move |_, _, cx| {
                             model.update(cx, AutomationModel::choose_watched_folder);
                         }),
                 )
                 .into_any_element(),
+            error.map(|error| field_error(error, cx.theme().danger)),
             cx,
         )
-        .into_any_element()
     }
 
     fn webhook_settings(
@@ -149,6 +231,7 @@ impl AutomationView {
                     copy_button("copy-webhook-url", "URL", webhook.url),
                     cx,
                 ),
+                None,
                 cx,
             ))
             .child(field(
@@ -159,6 +242,7 @@ impl AutomationView {
                     copy_button("copy-webhook-secret", "secret", webhook.secret),
                     cx,
                 ),
+                None,
                 cx,
             ))
             .child(
@@ -191,9 +275,9 @@ impl AutomationView {
                 copy_button("copy-command", "command", command),
                 cx,
             ),
+            None,
             cx,
         )
-        .into_any_element()
     }
 }
 

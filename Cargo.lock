@@ -1148,6 +1148,8 @@ dependencies = [
 name = "concierge-core"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "croner",
  "form_urlencoded",
  "percent-encoding",
  "uuid",
@@ -1165,7 +1167,6 @@ dependencies = [
  "concierge-protocol",
  "concierge-sandbox",
  "concierge-store",
- "croner",
  "futures-util",
  "getrandom 0.4.3",
  "httparse",

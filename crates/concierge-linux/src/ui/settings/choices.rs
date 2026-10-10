@@ -206,17 +206,17 @@ pub(super) fn next_choice(enabled: &[bool], from: Option<usize>, forward: bool) 
 
 /// One item of a [`picker`]'s menu.
 #[derive(Debug, Clone)]
-pub(super) struct Pick {
-    pub(super) label: SharedString,
-    pub(super) detail: SharedString,
-    pub(super) checked: bool,
+pub(crate) struct Pick {
+    pub(crate) label: SharedString,
+    pub(crate) detail: SharedString,
+    pub(crate) checked: bool,
 }
 
 /// A button showing `shown` that drops down `picks`, each with its line
 /// and the current one checked, as the composer's Model picker does.
 /// `choose` runs with the index of the item picked, the checked one too:
 /// it may stand in for a saved choice that is gone.
-pub(super) fn picker(
+pub(crate) fn picker(
     id: &'static str,
     shown: impl Into<SharedString>,
     disabled: bool,

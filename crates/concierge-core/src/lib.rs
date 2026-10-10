@@ -21,7 +21,7 @@
 //! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
 //! | Approval mode, Ask, Auto | [`ApprovalMode`], [`ApprovalMode::asks_before`] |
 //! | Automation | [`Automation`], identified by [`AutomationId`] |
-//! | Trigger | [`Trigger`] |
+//! | Trigger | [`Trigger`]; a schedule is [`Schedule`], read by [`Schedule::parse`] |
 //! | Run | [`Run`], identified by [`RunId`] |
 //! | Home machine | [`Automation::home_machine`], [`Automation::runs_on`] |
 //! | Machine | [`Machine`], identified by [`MachineId`] |
@@ -40,6 +40,7 @@ mod model;
 mod name;
 mod output;
 mod project;
+mod schedule;
 mod share;
 mod task;
 mod thinking;
@@ -58,6 +59,7 @@ pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};
 pub use output::{Output, OutputChange};
 pub use project::{Instructions, Project};
+pub use schedule::{InvalidSchedule, ParsedSchedule};
 pub use share::{
     LeftOut, MAX_LINK_LENGTH, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT,
     MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,

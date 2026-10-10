@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use concierge_client::{
     ClaudeOptions, CommandOption, ModelOption, TaskInfo, TaskState, TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, TaskId, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -13,6 +13,7 @@ use tokio::runtime::Runtime;
 use super::{ComposerState, SEARCH_DELAY, Suggestions};
 use crate::model::attachments::NO_FOLDERS;
 use crate::model::composer::Edit;
+use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
@@ -87,6 +88,7 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                     prompts: Vec::new(),
                     questions: Vec::new(),
                     options: options(),
+                    context_window: None,
                 }),
             },
             cx,
@@ -427,6 +429,100 @@ fn an_attachment_taken_off_and_added_again_while_its_message_is_on_its_way_stays
     });
 }
 
+/// A daemon that holds its answer to a message until the test sends on the
+/// returned channel, then refuses it; and whether the message has arrived.
+fn refusing_when_released() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicBool>) {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let arrived = Arc::new(AtomicBool::new(false));
+    let arrival = Arc::clone(&arrived);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("send_message") => {
+            arrival.store(true, Ordering::SeqCst);
+            let _waited = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            refused("invalid_request", "the Task is busy")
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    (fake, release, arrived)
+}
+
+/// The text of the draft the app keeps for [`TASK`].
+fn draft_text(task: &Entity<TaskModel>, cx: &mut TestAppContext) -> Option<String> {
+    task.read_with(cx, |task, cx| {
+        task.app()
+            .read(cx)
+            .composer_draft(DraftFor::Task(task.id()))
+            .map(|draft| draft.text().to_owned())
+    })
+}
+
+#[gpui::test]
+fn a_message_refused_after_its_composer_closed_comes_back_in_the_tasks_draft(
+    cx: &mut TestAppContext,
+) {
+    let (fake, release, arrived) = refusing_when_released();
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+    let directory = tempfile::tempdir().unwrap();
+    let report = directory.path().join("report.pdf");
+    std::fs::write(&report, "pdf").unwrap();
+    composer.update(cx, |composer, cx| {
+        composer.add_attachments([report.clone()], cx);
+    });
+    cx.run_until_parked();
+    type_text(&composer, "Plan my week", cx);
+    composer.update(cx, |composer, cx| {
+        composer.send("Plan my week".to_owned(), cx);
+    });
+    wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+    // On its way, the message has left the draft.
+    assert_eq!(draft_text(&task, cx), None);
+
+    // The user clicks another Task: the composer goes, the Task stays.
+    drop(composer);
+    cx.run_until_parked();
+    release.send(()).unwrap();
+    wait_until(cx, |cx| task.read_with(cx, |task, _| !task.is_sending()));
+
+    assert_eq!(draft_text(&task, cx).as_deref(), Some("Plan my week"));
+    let reopened = cx.new(|cx| ComposerState::new(task.clone(), cx));
+    reopened.read_with(cx, |composer, _| {
+        assert_eq!(composer.text(), "Plan my week");
+        assert_eq!(composer.cursor(), "Plan my week".len());
+        assert_eq!(composer.attachments(), std::slice::from_ref(&report));
+    });
+}
+
+#[gpui::test]
+fn a_message_refused_while_its_composer_is_open_stays_in_the_draft_once(cx: &mut TestAppContext) {
+    let (fake, release, arrived) = refusing_when_released();
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+    composer.update(cx, |composer, cx| composer.edited("Plan my week", 4, cx));
+    composer.update(cx, |composer, cx| {
+        composer.send("Plan my week".to_owned(), cx);
+    });
+    wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+
+    release.send(()).unwrap();
+    wait_until(cx, |cx| task.read_with(cx, |task, _| !task.is_sending()));
+    cx.run_until_parked();
+
+    assert_eq!(draft_text(&task, cx).as_deref(), Some("Plan my week"));
+    let draft_cursor = task.read_with(cx, |task, cx| {
+        task.app()
+            .read(cx)
+            .composer_draft(DraftFor::Task(task.id()))
+            .map(crate::model::draft::Draft::cursor)
+    });
+    // The open field saved it again, cursor and all.
+    assert_eq!(draft_cursor, Some(4));
+    task.read_with(cx, |task, _| {
+        assert_eq!(task.error(), Some("the Task is busy"));
+    });
+}
+
 /// A daemon that finds one file named after each query, and takes its time
 /// over `slow`.
 fn finder(slow: &'static str) -> FakeDaemon {
@@ -513,6 +609,137 @@ fn picking_a_model_asks_the_daemon_once(cx: &mut TestAppContext) {
         fake.requests("set_model"),
         [json!({"type": "set_model", "task": TASK, "model": "opus"})]
     );
+}
+
+#[gpui::test]
+fn picking_a_model_and_level_asks_for_the_model_then_the_level(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_model" | "set_thinking_level") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| {
+        // What the Task already runs on: nothing to ask.
+        composer.set_model_and_level(None, None, cx);
+        composer.set_model_and_level(Some("opus".to_owned()), Some(ThinkingLevel::Xhigh), cx);
+    });
+    task.read_with(cx, |task, _| assert!(task.is_changing_model()));
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    task.read_with(cx, |task, _| assert_eq!(task.error(), None));
+    assert_eq!(
+        fake.requests("set_model"),
+        [json!({"type": "set_model", "task": TASK, "model": "opus"})]
+    );
+    assert_eq!(
+        fake.requests("set_thinking_level"),
+        [json!({"type": "set_thinking_level", "task": TASK, "level": "xhigh"})]
+    );
+    assert!(fake.id_of("set_model") < fake.id_of("set_thinking_level"));
+}
+
+#[gpui::test]
+fn a_new_level_on_the_same_model_asks_only_for_the_level(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_thinking_level") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| {
+        composer.set_model_and_level(None, Some(ThinkingLevel::Low), cx);
+    });
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    task.read_with(cx, |task, _| assert_eq!(task.error(), None));
+    assert_eq!(fake.requests("set_model"), Vec::<serde_json::Value>::new());
+    assert_eq!(
+        fake.requests("set_thinking_level"),
+        [json!({"type": "set_thinking_level", "task": TASK, "level": "low"})]
+    );
+}
+
+#[gpui::test]
+fn a_level_the_daemon_refuses_says_why(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_thinking_level") => refused("invalid_request", "no such level"),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| {
+        composer.set_model_and_level(None, Some(ThinkingLevel::Max), cx);
+    });
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    task.read_with(cx, |task, _| {
+        assert_eq!(
+            task.error(),
+            Some("Couldn't change the thinking level: no such level")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_level_refused_after_the_model_changed_says_the_level_failed(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_model") => done(),
+        Some("set_thinking_level") => refused("invalid_request", "no such level"),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| {
+        composer.set_model_and_level(Some("opus".to_owned()), Some(ThinkingLevel::Max), cx);
+    });
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    assert_eq!(fake.requests("set_model").len(), 1);
+    task.read_with(cx, |task, _| {
+        assert_eq!(
+            task.error(),
+            Some("Couldn't change the thinking level: no such level")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_model_refused_with_a_level_says_the_model_failed_and_asks_no_level(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_model") => refused("invalid_request", "no such model"),
+        Some("set_thinking_level") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| {
+        composer.set_model_and_level(Some("opus".to_owned()), Some(ThinkingLevel::Max), cx);
+    });
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    assert_eq!(fake.requests("set_thinking_level").len(), 0);
+    task.read_with(cx, |task, _| {
+        assert_eq!(
+            task.error(),
+            Some("Couldn't change the model: no such model")
+        );
+    });
 }
 
 #[gpui::test]

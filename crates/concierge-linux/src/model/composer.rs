@@ -1,12 +1,14 @@
 //! The composer's rules, as plain data: when "/" or "@" opens a popup and
 //! what it searches for, which slash commands match, what picking one does
-//! to the text, what the model picker says and when Send is enabled.
+//! to the text, what the model picker says and offers, and when Send is
+//! enabled.
 //!
 //! Offsets are byte offsets into the text, the way the text field counts
 //! its cursor. Each function takes the text and cursor as they are and
 //! never panics on an offset that isn't on a character boundary.
 
 use concierge_client::{CommandOption, ModelOption, Place};
+use concierge_core::ThinkingLevel;
 
 /// The value Claude Code lists for its own pick of model.
 const DEFAULT_MODEL: &str = "default";
@@ -167,6 +169,51 @@ pub(crate) fn is_current_model(model: &ModelOption, current: Option<&str>) -> bo
         Some(current) => model.value == current,
         None => model.value == DEFAULT_MODEL,
     }
+}
+
+/// What the model picker says: the model, then the thinking level the Task
+/// runs at on it after a dot, as in "Opus 5.5 · High". A Task on Claude
+/// Code's default level, or on a model without levels, shows the model
+/// alone.
+pub(crate) fn picker_label(
+    models: &[ModelOption],
+    current: Option<&str>,
+    level: Option<ThinkingLevel>,
+) -> String {
+    let model = model_label(models, current);
+    match shown_level(models, current, level) {
+        Some(level) => format!("{model} · {level}"),
+        None => model,
+    }
+}
+
+/// The level a Task at `level` runs at on the model `current`: `level` if
+/// the model offers it, the closest one it does otherwise, and none on a
+/// model that offers none. When Claude Code doesn't say what the model
+/// offers, `level` itself. The daemon fits the level the same way (ADR
+/// 0040); the Task keeps the one the user picked.
+pub(crate) fn shown_level(
+    models: &[ModelOption],
+    current: Option<&str>,
+    level: Option<ThinkingLevel>,
+) -> Option<ThinkingLevel> {
+    let level = level?;
+    let value = current.unwrap_or(DEFAULT_MODEL);
+    let supported = models
+        .iter()
+        .find(|model| model.value == value)
+        .and_then(|model| model.thinking_levels.as_deref());
+    match supported {
+        Some(supported) => level.closest_supported(supported),
+        None => Some(level),
+    }
+}
+
+/// The thinking levels the picker offers for `model`, the quickest first:
+/// the ones Claude Code lists for it. None for a model that has none or
+/// that Claude Code says nothing about, which is picked without a level.
+pub(crate) fn offered_levels(model: &ModelOption) -> &[ThinkingLevel] {
+    model.thinking_levels.as_deref().unwrap_or_default()
 }
 
 /// What picking `model` asks the daemon for: `None` for Claude Code's
@@ -378,6 +425,65 @@ mod tests {
         assert_eq!(model_label(&models, Some("haiku")), "haiku");
         assert_eq!(model_label(&models, Some("claude-x-1")), "claude-x-1");
         assert_eq!(model_label(&[], Some("opus")), "opus");
+    }
+
+    fn with_levels(
+        value: &str,
+        display_name: &str,
+        levels: Option<&[ThinkingLevel]>,
+    ) -> ModelOption {
+        ModelOption {
+            thinking_levels: levels.map(<[ThinkingLevel]>::to_vec),
+            ..model(value, display_name)
+        }
+    }
+
+    #[test]
+    fn the_picker_shows_the_model_and_the_level_it_runs_at() {
+        use ThinkingLevel::{High, Low, Max, Medium, Xhigh};
+        let models = [
+            with_levels(
+                "default",
+                "Default (recommended)",
+                Some(&[Low, Medium, High]),
+            ),
+            with_levels("opus", "Opus 5.5", Some(&ThinkingLevel::ALL)),
+            with_levels("plain", "Plain 1", Some(&[])),
+            with_levels("older", "Older 2", None),
+        ];
+
+        assert_eq!(
+            picker_label(&models, Some("opus"), Some(High)),
+            "Opus 5.5 · High"
+        );
+        assert_eq!(
+            picker_label(&models, Some("opus"), Some(Xhigh)),
+            "Opus 5.5 · Extra high"
+        );
+        assert_eq!(picker_label(&models, Some("opus"), None), "Opus 5.5");
+        // A level the model doesn't offer shows as the closest it does.
+        assert_eq!(picker_label(&models, None, Some(Max)), "Default · High");
+        assert_eq!(picker_label(&models, Some("plain"), Some(Max)), "Plain 1");
+        // Claude Code didn't say what the model offers: the level as set.
+        assert_eq!(
+            picker_label(&models, Some("older"), Some(Max)),
+            "Older 2 · Max"
+        );
+        assert_eq!(picker_label(&[], Some("opus"), Some(Low)), "opus · Low");
+    }
+
+    #[test]
+    fn only_a_model_that_lists_levels_offers_them() {
+        use ThinkingLevel::{High, Low};
+        assert_eq!(
+            offered_levels(&with_levels("opus", "Opus", Some(&[Low, High]))),
+            [Low, High]
+        );
+        assert_eq!(
+            offered_levels(&with_levels("plain", "Plain", Some(&[]))),
+            []
+        );
+        assert_eq!(offered_levels(&with_levels("older", "Older", None)), []);
     }
 
     #[test]

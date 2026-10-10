@@ -212,6 +212,11 @@ Styles set on the button itself (`.bg`, `.border_1`, `.border_color`) apply
 over the variant's normal state, while hover and press still take the
 variant's colours.
 
+A `ButtonGroup`'s selected outline button is barely tinted, and in dark
+mode it is hard to tell from the rest. The Automation editor's Trigger
+kinds keep `.selected(true)` for the toggled state and also set `.bg` and
+`.text_color` on the chosen button (`brand()` at 14% and `brand_text`).
+
 `TextView` takes its font size from the surrounding text style. Set
 `text_size` on a wrapper to size markdown. `TextView::style(TextViewStyle)` is folded onto
 the theme's style rather than replacing it: `heading_font_size` resizes
@@ -241,6 +246,16 @@ item, 4 px from its content. On an element item with a second line, that
 puts the check between the two lines. `crates/concierge-linux/src/ui/access.rs`
 leaves `checked` unset and draws the check beside the item's name itself.
 `checked` only draws the icon; it sets nothing for accessibility.
+
+A submenu row (`PopupMenu::submenu_with_icon`) is a plain label and a
+chevron. It takes no second line, no `checked` and no click, so the pick
+happens inside the submenu. It does take an icon, drawn in the check column.
+The model picker (`crates/concierge-linux/src/ui/composer/model_menu.rs`)
+gives the current row `IconName::Check` and the others `Icon::empty()`, so
+the column is there whichever row is current. A plain item next to them
+gets `Icon::empty()` too when it isn't checked: an item with an icon shows
+the icon instead of its check. The menu already binds the right arrow to
+open the selected row's submenu and the left arrow to go back.
 
 ## Clicks and drags
 
@@ -343,6 +358,12 @@ focus by the time the listeners run, so don't handle the same key in both.
 size's horizontal padding. Styles set on the `Input` itself refine its
 root after that, so `.px_0()` lines a borderless field's text up with the
 labels around it.
+
+`InputEvent::Blur` and `InputEvent::Focus` come from the field itself, so a
+form can tell when the user leaves a field without a focus handle of its
+own; the Automation editor shows a field's error from then on.
+`.border_color` on an `Input` or `Textarea` colours its border, and the
+focus ring still draws over it while the field has the keyboard.
 
 `InputEvent::Change` fires only when the text changes, not when the cursor
 moves. To follow the cursor, `cx.observe` the state entity, which notifies

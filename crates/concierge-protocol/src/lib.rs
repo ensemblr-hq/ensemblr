@@ -64,6 +64,6 @@ pub use response::Response;
 pub use search::{SearchHit, SnippetPart};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
 pub use task::{
-    Author, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage, PermissionAnswer,
-    PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+    Author, ContextWindowUsage, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage,
+    PermissionAnswer, PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
 };

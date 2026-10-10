@@ -1,47 +1,43 @@
 //! The Automation view: the editor for the open Automation, or for a new
-//! one, with its Run history under it.
+//! one, with its Run history under it. The form is built from the rows
+//! and sections Settings uses, and each field says what is wrong with it
+//! once the user has left it or tried to save.
 
 mod history;
+mod reach;
 mod standing;
 mod trigger;
 
-use std::path::Path;
-
-use concierge_client::ProjectInfo;
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
-use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::automations::AutomationDraft;
-use crate::model::grants::{HELD_BACK, access_items, grant_items, grants_label};
+use crate::model::automations::form::Field;
+use crate::model::automations::{AutomationDraft, relative};
+use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
-use crate::ui::access::{access_menu, grant_menu};
-use crate::ui::parts::{file_name, muted, now_ms};
+use crate::ui::parts::{muted, now_ms};
+use crate::ui::settings::parts::{alert, note_with_code};
 use crate::ui::task_view::HEADER_HEIGHT;
 use standing::Standing;
 
-/// How wide the form gets, so lines stay readable.
+/// How wide the form gets, so lines stay readable. Settings' panes are as
+/// wide.
 const FORM_WIDTH: f32 = 760.;
 
 /// How tall the prompt's box is.
 const PROMPT_HEIGHT: f32 = 120.;
-
-/// A Folder chip's height.
-const CHIP_HEIGHT: f32 = 24.;
 
 /// The open Automation.
 pub(crate) struct AutomationView {
@@ -63,7 +59,7 @@ impl AutomationView {
         let draft = model.read(cx).draft().clone();
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Name the Automation")
+                .placeholder("Weekly receipts")
                 .default_value(draft.name.clone())
         });
         let prompt = cx.new(|cx| {
@@ -73,7 +69,7 @@ impl AutomationView {
         });
         let schedule = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("0 9 * * MON")
+                .placeholder("0 9 * * 1-5")
                 .default_value(draft.schedule.clone())
         });
         let subscriptions = vec![
@@ -85,30 +81,20 @@ impl AutomationView {
             }),
             // The daemon's answers, such as the next Run, change what shows.
             cx.observe(&app, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&name, window, |this, input, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let value = input.read(cx).value().to_string();
-                    this.model
-                        .update(cx, |model, cx| model.edit(|d| d.name = value, cx));
-                }
-            }),
-            cx.subscribe_in(&prompt, window, |this, input, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let value = input.read(cx).value().to_string();
-                    this.model
-                        .update(cx, |model, cx| model.edit(|d| d.prompt = value, cx));
-                }
-            }),
-            cx.subscribe_in(
-                &schedule,
+            follow(&name, Field::Name, |d, value| d.name = value, window, cx),
+            follow(
+                &prompt,
+                Field::Prompt,
+                |d, value| d.prompt = value,
                 window,
-                |this, input, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        let value = input.read(cx).value().to_string();
-                        this.model
-                            .update(cx, |model, cx| model.edit(|d| d.schedule = value, cx));
-                    }
-                },
+                cx,
+            ),
+            follow(
+                &schedule,
+                Field::Schedule,
+                |d, value| d.schedule = value,
+                window,
+                cx,
             ),
         ];
         Self {
@@ -143,6 +129,11 @@ impl AutomationView {
             self.prompt.read(cx).value().to_string(),
             self.schedule.read(cx).value().to_string(),
         )
+    }
+
+    /// Gives the name box the keyboard, as a new Automation opens.
+    pub(crate) fn focus_name(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.name.update(cx, |input, cx| input.focus(window, cx));
     }
 
     /// The editor this view shows.
@@ -198,15 +189,11 @@ impl AutomationView {
                     .when(model.is_dirty() && saved, |row| {
                         row.child(muted("Unsaved changes", cx))
                     })
-                    .children(last.map(|last| {
-                        muted(
-                            format!(
-                                "Last Run {}",
-                                crate::model::automations::relative(last, now_ms())
-                            ),
-                            cx,
-                        )
-                    })),
+                    .children(
+                        last.map(|last| {
+                            muted(format!("Last Run {}", relative(last, now_ms())), cx)
+                        }),
+                    ),
             )
             .children(self.enabled_switch(connected, cx))
             .child(
@@ -267,222 +254,63 @@ impl AutomationView {
         )
     }
 
-    /// What the last request refused, or did, in one line under the header.
-    fn message(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+    /// What the last request refused, or did, and why the Trigger can't fire,
+    /// in the boxes Settings uses, over the form.
+    fn messages(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let model = self.model.read(cx);
-        if let Some(error) = model.error() {
-            return Some(
-                h_flex()
-                    .id("automation-error")
-                    .gap_2()
-                    .items_start()
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(Icon::new(IconName::CircleAlert).small())
-                    .child(div().flex_1().min_w_0().child(error.to_owned()))
+        let theme = cx.theme();
+        let said = if let Some(error) = model.error() {
+            Some(alert(
+                IconName::CircleAlert,
+                theme.danger,
+                error.to_owned(),
+                cx,
+            ))
+        } else if model.held_back(cx) {
+            Some(alert(IconName::Info, theme.muted_foreground, HELD_BACK, cx))
+        } else {
+            model
+                .note()
+                .map(|note| alert(IconName::CircleCheck, theme.success, note.to_owned(), cx))
+        };
+        let problem = model
+            .id()
+            .and_then(|id| self.app.read(cx).automations().get(id))
+            .and_then(|info| info.problem.clone())
+            .filter(|text| !text.is_empty())
+            .map(|problem| alert(IconName::TriangleAlert, theme.warning, problem, cx));
+        said.into_iter().chain(problem).collect()
+    }
+
+    /// The name and the prompt, the two things every Automation needs.
+    fn what_section(&self, editable: bool, cx: &Context<'_, Self>) -> impl IntoElement {
+        let model = self.model.read(cx);
+        let name_error = model.field_error(Field::Name).map(|e| e.to_string());
+        let prompt_error = model.field_error(Field::Prompt).map(|e| e.to_string());
+        let danger = cx.theme().danger;
+        v_flex()
+            .gap_5()
+            .child(field(
+                "Name",
+                Some("What the sidebar and the terminal command call it."),
+                Input::new(&self.name)
+                    .disabled(!editable)
+                    .when(name_error.is_some(), |input| input.border_color(danger))
                     .into_any_element(),
-            );
-        }
-        if model.held_back(cx) {
-            return Some(
-                div()
-                    .id("automation-held-back")
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(HELD_BACK)
+                name_error.map(|error| field_error(error, danger)),
+                cx,
+            ))
+            .child(field(
+                "Prompt",
+                Some("What Claude is asked on every Run."),
+                Textarea::new(&self.prompt)
+                    .disabled(!editable)
+                    .h(px(PROMPT_HEIGHT))
+                    .when(prompt_error.is_some(), |input| input.border_color(danger))
                     .into_any_element(),
-            );
-        }
-        model.note().map(|note| {
-            h_flex()
-                .id("automation-note")
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    Icon::new(IconName::CircleCheck)
-                        .small()
-                        .text_color(cx.theme().success),
-                )
-                .child(note.to_owned())
-                .into_any_element()
-        })
-    }
-
-    /// Why the Trigger isn't armed or can't fire, when the daemon says.
-    fn problem(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        let id = self.model.read(cx).id()?;
-        let problem = self
-            .app
-            .read(cx)
-            .automations()
-            .get(id)?
-            .problem
-            .clone()
-            .filter(|text| !text.is_empty())?;
-        let color = cx.theme().warning;
-        Some(
-            h_flex()
-                .id("automation-problem")
-                .gap_2()
-                .items_start()
-                .p_3()
-                .rounded_md()
-                .bg(color.opacity(0.12))
-                .border_1()
-                .border_color(color.opacity(0.3))
-                .text_sm()
-                .child(Icon::new(IconName::TriangleAlert).small().text_color(color))
-                .child(div().flex_1().min_w_0().child(problem))
-                .into_any_element(),
-        )
-    }
-
-    fn project_picker(&self, draft: &AutomationDraft, cx: &Context<'_, Self>) -> impl IntoElement {
-        let projects: Vec<(ProjectId, String)> = self
-            .app
-            .read(cx)
-            .projects()
-            .iter()
-            .map(|project| (project.id, project.name.clone()))
-            .collect();
-        let current = draft.project;
-        let label = current
-            .and_then(|id| projects.iter().find(|(known, _)| *known == id))
-            .map_or("No Project", |(_, name)| name.as_str())
-            .to_owned();
-        let model = self.model.clone();
-        Button::new("automation-project")
-            .small()
-            .outline()
-            .icon(IconName::Folder)
-            .label(label)
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                let none = model.clone();
-                let menu = menu.item(
-                    PopupMenuItem::new("No Project")
-                        .checked(current.is_none())
-                        .on_click(move |_, _, cx| {
-                            none.update(cx, |model, cx| model.edit(|d| d.project = None, cx));
-                        }),
-                );
-                projects.iter().fold(menu, |menu, (id, name)| {
-                    let (model, id) = (model.clone(), *id);
-                    menu.item(
-                        PopupMenuItem::new(name.clone())
-                            .checked(current == Some(id))
-                            .on_click(move |_, _, cx| {
-                                model.update(cx, |model, cx| {
-                                    model.edit(|d| d.project = Some(id), cx);
-                                });
-                            }),
-                    )
-                })
-            })
-    }
-
-    /// The Project's own Folders, which each Run gets from it, then the
-    /// Automation's, which can be removed, then the button that adds one.
-    fn folders(&self, draft: &AutomationDraft, cx: &Context<'_, Self>) -> impl IntoElement {
-        let project: Option<ProjectInfo> = draft
-            .project
-            .and_then(|id| self.app.read(cx).projects().get(id).cloned());
-        let inherited = project.as_ref().map_or(&[][..], |p| p.folders.as_slice());
-        let note = project
-            .as_ref()
-            .map(|project| format!("From the Project {}", project.name))
-            .unwrap_or_default();
-        let model = self.model.clone();
-        h_flex()
-            .flex_wrap()
-            .gap_1p5()
-            .children(
-                inherited.iter().enumerate().map(|(index, folder)| {
-                    chip(("project-folder", index), folder, &note, None, cx)
-                }),
-            )
-            .children(
-                draft.folders.iter().enumerate().map(|(index, folder)| {
-                    chip(("folder", index), folder, "", Some(&self.model), cx)
-                }),
-            )
-            .child(
-                Button::new("add-folder")
-                    .small()
-                    .outline()
-                    .icon(IconName::FolderOpen)
-                    .label("Add Folder")
-                    .on_click(move |_, _, cx| model.update(cx, AutomationModel::add_folder)),
-            )
-    }
-
-    fn approval_picker(&self, current: ApprovalMode) -> impl IntoElement {
-        let model = self.model.clone();
-        Button::new("automation-approval")
-            .small()
-            .outline()
-            .label(current.to_string())
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                [ApprovalMode::Ask, ApprovalMode::Auto]
-                    .into_iter()
-                    .fold(menu, |menu, mode| {
-                        let model = model.clone();
-                        menu.item(
-                            PopupMenuItem::new(mode.to_string())
-                                .checked(mode == current)
-                                .on_click(move |_, _, cx| {
-                                    model.update(cx, |model, cx| {
-                                        model.edit(|d| d.approval_mode = mode, cx);
-                                    });
-                                }),
-                        )
-                    })
-            })
-    }
-
-    fn access_picker(&self, current: AccessLevel) -> impl IntoElement {
-        let model = self.model.clone();
-        Button::new("automation-access")
-            .small()
-            .outline()
-            .label(current.to_string())
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, cx| {
-                // The draft's Grants, so a lower level says which it drops.
-                let items = access_items(current, &model.read(cx).draft().grants);
-                let model = model.clone();
-                access_menu(menu, items, None, false, move |level, cx| {
-                    model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
-                })
-            })
-    }
-
-    /// The Grants each Run starts with. One the Access level or this machine
-    /// doesn't allow is greyed out with the reason; the daemon checks them
-    /// again on save, and its refusal shows above the form.
-    fn grants_picker(&self, draft: &AutomationDraft) -> impl IntoElement {
-        let (model, app) = (self.model.clone(), self.app.clone());
-        Button::new("automation-grants")
-            .small()
-            .outline()
-            .label(grants_label(&draft.grants))
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, cx| {
-                let draft = model.read(cx).draft();
-                let items = grant_items(draft.access, &draft.grants, app.read(cx).grant_statuses());
-                let model = model.clone();
-                grant_menu(
-                    menu,
-                    items,
-                    Some("Each Run starts with these switched on."),
-                    |_| false,
-                    move |grant, on, cx| {
-                        model.update(cx, |model, cx| model.edit(|d| d.set_grant(grant, on), cx));
-                    },
-                )
-            })
+                prompt_error.map(|error| field_error(error, danger)),
+                cx,
+            ))
     }
 
     /// Delete, with the question before it.
@@ -537,63 +365,28 @@ impl AutomationView {
 impl Render for AutomationView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let editable = self.model.read(cx).is_editable();
-        let draft = self.model.read(cx).draft().clone();
+        let draft: AutomationDraft = self.model.read(cx).draft().clone();
+        let messages = self.messages(cx);
         let form = v_flex()
             .w_full()
             .max_w(px(FORM_WIDTH))
-            .gap_4()
-            .px_5()
+            .gap_8()
+            .px_6()
             .py_5()
-            .children(self.message(cx))
-            .children(self.problem(cx))
-            .child(field(
-                "Name",
-                None,
-                Input::new(&self.name)
-                    .disabled(!editable)
-                    .into_any_element(),
-                cx,
-            ))
-            .child(field(
-                "Prompt",
-                Some("What Claude is asked on every Run."),
-                Textarea::new(&self.prompt)
-                    .disabled(!editable)
-                    .h(px(PROMPT_HEIGHT))
-                    .into_any_element(),
-                cx,
-            ))
-            .child(field(
-                "Project",
-                None,
-                h_flex()
-                    .child(self.project_picker(&draft, cx))
-                    .into_any_element(),
-                cx,
-            ))
-            .child(field(
-                "Folders",
-                Some("Each Run can reach these, on top of its Project's."),
-                self.folders(&draft, cx).into_any_element(),
-                cx,
-            ))
-            .child(field(
-                "Access level and Approval mode",
-                Some("How far each Run can reach, and whether it asks first. Grants reach past that."),
-                h_flex()
-                    .gap_2()
-                    .child(self.access_picker(draft.access))
-                    .child(self.approval_picker(draft.approval_mode))
-                    .child(self.grants_picker(&draft))
-                    .into_any_element(),
-                cx,
-            ))
-            .child(self.trigger_section(&draft, cx))
+            .text_color(cx.theme().foreground)
+            .when(!messages.is_empty(), |form| {
+                form.child(v_flex().gap_3().children(messages))
+            })
+            .child(self.what_section(editable, cx))
+            .child(self.trigger_section(&draft, editable, cx))
+            .child(self.where_section(&draft, editable, cx))
+            .child(self.access_section(&draft, editable, cx))
+            .child(self.grants_section(&draft, editable, cx))
             .child(self.history(cx))
             // Deleting is set apart at the end, below everything it loses.
             .children(self.delete_row(cx).map(|row| {
                 div()
-                    .pt_3()
+                    .pt_4()
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .child(row)
@@ -611,23 +404,89 @@ impl Render for AutomationView {
     }
 }
 
-/// A form row: a label over `content`, with an optional hint under it.
+/// Keeps `field` of the draft in step with what `input` holds, and tells
+/// the editor when the user leaves it.
+fn follow<T>(
+    input: &Entity<T>,
+    field: Field,
+    set: impl Fn(&mut AutomationDraft, String) + 'static,
+    window: &mut Window,
+    cx: &mut Context<'_, AutomationView>,
+) -> Subscription
+where
+    T: gpui::EventEmitter<InputEvent> + InputText + 'static,
+{
+    cx.subscribe_in(
+        input,
+        window,
+        move |this, input, event: &InputEvent, _, cx| match event {
+            InputEvent::Change => {
+                let value = input.read(cx).text();
+                this.model
+                    .update(cx, |model, cx| model.edit(|d| set(d, value), cx));
+            }
+            InputEvent::Blur => {
+                this.model.update(cx, |model, cx| model.leave(field, cx));
+            }
+            InputEvent::PressEnter { .. } | InputEvent::Focus => {}
+        },
+    )
+}
+
+/// The text a one-line or many-line field holds.
+trait InputText {
+    fn text(&self) -> String;
+}
+
+impl InputText for InputState {
+    fn text(&self) -> String {
+        self.value().to_string()
+    }
+}
+
+impl InputText for TextareaState {
+    fn text(&self) -> String {
+        self.value().to_string()
+    }
+}
+
+/// A form field: its label with an optional hint under it, the hint's
+/// `backticked` parts in the code font, then `content`, then `below`: what
+/// is wrong with it, or what it means.
 fn field(
     label: &'static str,
-    hint: Option<&str>,
+    hint: Option<&'static str>,
     content: AnyElement,
+    below: Option<AnyElement>,
     cx: &App,
-) -> impl IntoElement {
+) -> AnyElement {
     v_flex()
         .gap_1p5()
-        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+        .child(
+            v_flex()
+                .gap_0p5()
+                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
+                .children(hint.map(|hint| note_with_code(hint, cx))),
+        )
         .child(content)
-        .children(hint.map(|hint| {
+        .children(below)
+        .into_any_element()
+}
+
+/// What is wrong with a field, in the danger colour under it.
+fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap_1p5()
+        .text_xs()
+        .text_color(color)
+        .child(
             div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(hint.to_owned())
-        }))
+                .pt_px()
+                .child(Icon::new(IconName::CircleAlert).xsmall()),
+        )
+        .child(div().flex_1().min_w_0().child(text.into()))
+        .into_any_element()
 }
 
 /// A button that puts `text` on the clipboard.
@@ -640,62 +499,6 @@ fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoE
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
         })
-}
-
-/// One Folder: its name, the full path in the tooltip before `note`, and,
-/// given the editor, a button that takes it out of the draft.
-fn chip(
-    id: (&'static str, usize),
-    folder: &Path,
-    note: &str,
-    remove: Option<&Entity<AutomationModel>>,
-    cx: &App,
-) -> AnyElement {
-    let tooltip = SharedString::from(if note.is_empty() {
-        folder.display().to_string()
-    } else {
-        format!("{}\n{note}", folder.display())
-    });
-    let removable = remove.is_some();
-    h_flex()
-        .id(id)
-        .h(px(CHIP_HEIGHT))
-        .gap_1p5()
-        .pl_2()
-        .pr(px(if removable { 2. } else { 10. }))
-        .rounded_full()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .text_xs()
-        .text_color(cx.theme().secondary_foreground)
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .child(
-            Icon::new(if removable {
-                IconName::Folder
-            } else {
-                IconName::FolderClosed
-            })
-            .xsmall()
-            .text_color(cx.theme().muted_foreground),
-        )
-        .child(file_name(folder))
-        .children(remove.map(|model| {
-            let model = model.clone();
-            let folder = folder.to_path_buf();
-            Button::new("remove-folder")
-                .ghost()
-                .xsmall()
-                .icon(IconName::Close)
-                .tooltip("Take this Folder out")
-                .on_click(move |_, _, cx| {
-                    let folder = folder.clone();
-                    model.update(cx, |model, cx| {
-                        model.edit(|d| d.remove_folder(&folder), cx);
-                    });
-                })
-        }))
-        .into_any_element()
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The composer under a Task's history: the Attachments, the text field
 //! with its "/" and "@" popup, dictation's status, and the row of buttons
-//! under them (attach, model, microphone, Stop, Send).
+//! under them (attach, model, context window meter, microphone, Stop,
+//! Send).
 //!
 //! What the composer decides lives in `state::composer` and
 //! `state::dictation`; this view renders them, hands them the text field's
@@ -21,25 +22,25 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{
     Enter, Escape, IndentInline, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
 };
-use gpui_component::menu::{DropdownMenu as _, PopupMenu};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::composer::{
-    Edit, is_current_model, model_choice, model_label, position_of, shown_name, spaced_insert,
-};
+use crate::model::composer::{Edit, picker_label, position_of, spaced_insert};
+use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::DraftWaiting;
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::shortcuts::{self, send_key};
 use crate::state::task::{Sent, TaskModel};
-use crate::ui::access::{MENU_WIDTH, choice};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::parts::brand;
 use crate::ui::paste::PasteCatcher;
 
+pub(crate) mod context_window_meter;
+pub(crate) mod model_menu;
 mod popup;
 mod voice;
 
@@ -135,8 +136,23 @@ impl Composer {
             popup_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
+        this.restore(window, cx);
         this.take_draft(window, cx);
         this
+    }
+
+    /// Puts the draft the composer left when last open back in the field,
+    /// with its cursor; the state already holds its Attachments.
+    fn restore(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        if state.text().is_empty() {
+            return;
+        }
+        let edit = Edit {
+            text: state.text().to_owned(),
+            cursor: state.cursor(),
+        };
+        self.apply(edit, window, cx);
     }
 
     /// Puts what another app shared with this Task in the Composer: its
@@ -153,19 +169,7 @@ impl Composer {
         let text = draft.draft_text();
         if !text.is_empty() {
             let current = self.input.read(cx).value().to_string();
-            let text = if current.trim().is_empty() {
-                text
-            } else {
-                format!("{}\n\n{text}", current.trim_end())
-            };
-            self.apply(
-                Edit {
-                    cursor: text.len(),
-                    text,
-                },
-                window,
-                cx,
-            );
+            self.apply(appended(&current, &text), window, cx);
         }
         if !draft.files().is_empty() {
             let files = draft.files().to_vec();
@@ -384,7 +388,8 @@ impl Composer {
             .child(self.buttons(cx))
     }
 
-    /// Attach, the model, the hint, the microphone, Stop and Send.
+    /// Attach, the model, the hint, the context window meter, the
+    /// microphone, Stop and Send.
     fn buttons(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let task = self.task.read(cx);
         let working = task
@@ -424,6 +429,10 @@ impl Composer {
                     }),
             )
             .children(
+                task.context_window()
+                    .map(|usage| context_window_meter::meter(usage, cx)),
+            )
+            .children(
                 self.dictation
                     .as_ref()
                     .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
@@ -455,55 +464,29 @@ impl Composer {
             )
     }
 
-    /// The model the Task runs on, and the menu that changes it.
+    /// The model and thinking level the Task runs on, and the menu that
+    /// changes them.
     fn model_picker(&self, cx: &App) -> impl IntoElement {
         let task = self.task.read(cx);
         let models = &task.options().models;
         let current = task.info().and_then(|info| info.model.as_deref());
+        let level = task.info().and_then(|info| info.thinking_level);
         let empty = models.is_empty();
         let state = self.state.clone();
         Button::new("model")
             .small()
             .ghost()
-            .label(model_label(models, current))
+            .label(picker_label(models, current, level))
             .dropdown_caret(true)
             .loading(task.is_changing_model())
             .disabled(empty)
             .tooltip(if empty {
                 "The models show up once Claude has started"
             } else {
-                "The model this Task runs on, from its next message"
+                "The model and thinking level this Task runs on, from its next message"
             })
-            .dropdown_menu(move |menu, _, cx| model_menu(menu, &state, cx))
+            .dropdown_menu(move |menu, window, cx| model_menu::model_menu(menu, &state, window, cx))
     }
-}
-
-/// The models Claude offers, each with its line, the current one checked.
-fn model_menu(menu: PopupMenu, state: &Entity<ComposerState>, cx: &App) -> PopupMenu {
-    let task = state.read(cx).task().read(cx);
-    let current = task.info().and_then(|info| info.model.clone());
-    task.options().models.iter().fold(
-        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
-        |menu, model| {
-            let checked = is_current_model(model, current.as_deref());
-            let picked = model_choice(model);
-            let state = state.clone();
-            menu.item(
-                choice(
-                    shown_name(model).to_owned(),
-                    model.description.clone(),
-                    checked,
-                    false,
-                )
-                .on_click(move |_, _, cx| {
-                    if !checked {
-                        let picked = picked.clone();
-                        state.update(cx, |state, cx| state.set_model(picked, cx));
-                    }
-                }),
-            )
-        },
-    )
 }
 
 impl Render for Composer {
@@ -529,5 +512,7 @@ impl Render for Composer {
     }
 }
 
+#[cfg(test)]
+mod draft_tests;
 #[cfg(test)]
 mod tests;

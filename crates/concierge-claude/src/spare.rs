@@ -315,6 +315,13 @@ mod tests {
             ready(Ok(()))
         }
 
+        fn set_thinking_level(
+            &mut self,
+            _level: concierge_core::ThinkingLevel,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
         fn options(&self) -> &SessionOptions {
             &self.options
         }

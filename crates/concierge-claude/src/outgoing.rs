@@ -1,9 +1,10 @@
 //! The lines a session writes to `claude`'s stdin, in the shapes the
 //! TypeScript Agent SDK 0.3.293 writes them. A test checks each against a
 //! line Claude Code 2.1.292 accepted in a live session, except the title
-//! request, whose shape is read from that version's handler and which the
-//! live smoke test sends.
+//! and effort requests, whose shapes are read from that version's handlers
+//! and which the live smoke test sends.
 
+use concierge_core::ThinkingLevel;
 use serde_json::{Map, Value, json};
 
 use crate::permission::PermissionDecision;
@@ -21,6 +22,9 @@ pub(crate) enum Request {
     /// Switches the model from the next turn on; `None` goes back to the
     /// default.
     SetModel(Option<String>),
+    /// Switches the effort from the next request to the model on. There is
+    /// no way back to the default: see [`control_request`].
+    SetEffort(ThinkingLevel),
     /// Asks for the session's title, made from this description by the
     /// small model Claude Code titles its own sessions with.
     GenerateTitle(String),
@@ -60,6 +64,16 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         // TypeScript Agent SDK's `setModel(undefined)` leaves it out too.
         Request::SetModel(Some(model)) => json!({"subtype": "set_model", "model": model}),
         Request::SetModel(None) => json!({"subtype": "set_model"}),
+        // Claude Code 2.1.292 has no request of its own for the effort.
+        // `apply_flag_settings` sets the session's effort from
+        // `effortLevel`, the way its own remote control does. It answers a
+        // word it doesn't know with a success and ignores it, and a null
+        // sets `medium` rather than the effort the user's settings pick, so
+        // the default is never sent.
+        Request::SetEffort(level) => json!({
+            "subtype": "apply_flag_settings",
+            "settings": {"effortLevel": level.word()},
+        }),
         // `persist` keeps the title in the session's transcript, as Claude
         // Code does for its own sessions, and joins the title Claude Code
         // is already making from the first message instead of making a
@@ -118,6 +132,7 @@ pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::ThinkingLevel;
     use serde_json::Value;
 
     use super::{AskedPermission, Request, control_request, permission_answer, user_message};
@@ -209,6 +224,27 @@ mod tests {
         assert_eq!(
             default["request"],
             serde_json::json!({"subtype": "set_model"})
+        );
+    }
+
+    #[test]
+    fn an_effort_switch_sets_the_effort_level_flag() {
+        let request: Value = serde_json::from_str(&control_request(
+            "concierge-6",
+            Request::SetEffort(ThinkingLevel::Xhigh),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            request,
+            serde_json::json!({
+                "type": "control_request",
+                "request_id": "concierge-6",
+                "request": {
+                    "subtype": "apply_flag_settings",
+                    "settings": {"effortLevel": "xhigh"},
+                },
+            })
         );
     }
 

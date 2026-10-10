@@ -1,14 +1,21 @@
-//! What other apps shared, on its way to a Task's Composer as a draft
-//! (ADR 0039). [`AppState`] keeps a Share until its Task's Composer opens
-//! and takes it, starts the new Task a Share asked for once the daemon
+//! The composers' drafts, and what other apps shared on its way into one
+//! (ADR 0039, 0043).
+//!
+//! Every composer saves what it holds here after each change, by its Task
+//! or as the Quick panel's new Chat, and finds it again when it opens.
+//! [`AppState`] keeps a Share until its Task's Composer opens and takes it
+//! into that draft, starts the new Task a Share asked for once the daemon
 //! answers, and hands a Share back to the Share picker when it can't go
 //! where it was sent, so nothing the user shared is lost. Nothing here sends
 //! anything.
+
+use std::path::PathBuf;
 
 use concierge_core::{ProjectId, Share, TaskId};
 use gpui::Context;
 
 use super::{ALREADY_STARTING, AppState, DraftWaiting, ShareReturned};
+use crate::model::draft::{Draft, DraftFor};
 use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
 use crate::model::status::Connection;
@@ -23,11 +30,11 @@ impl AppState {
             Self::return_share(share, no_such_task(task), cx);
             return;
         }
-        let draft = match self.drafts.remove(&task) {
+        let draft = match self.shares.remove(&task) {
             Some(waiting) => waiting.merged(share),
             None => share,
         };
-        self.drafts.insert(task, draft);
+        self.shares.insert(task, draft);
         cx.emit(DraftWaiting(task));
         self.select(Some(task), cx);
     }
@@ -82,9 +89,26 @@ impl AppState {
         cx.notify();
     }
 
-    /// Takes the draft waiting for `task`'s Composer.
+    /// Takes the Share waiting for `task`'s Composer.
     pub(crate) fn take_draft(&mut self, task: TaskId) -> Option<Share> {
-        self.drafts.remove(&task)
+        self.shares.remove(&task)
+    }
+
+    /// The draft `owner`'s composer left, if any.
+    pub(crate) fn composer_draft(&self, owner: DraftFor) -> Option<&Draft> {
+        self.composer_drafts.get(owner)
+    }
+
+    /// Keeps what `owner`'s composer holds now; an empty one clears it.
+    pub(crate) fn save_composer_draft(&mut self, owner: DraftFor, draft: Draft) {
+        self.composer_drafts.save(owner, draft);
+    }
+
+    /// Puts the message `task` couldn't send back into its draft, whether
+    /// or not a composer for it is open (ADR 0043).
+    pub(crate) fn give_back_draft(&mut self, task: TaskId, text: String, files: Vec<PathBuf>) {
+        self.composer_drafts
+            .give_back(DraftFor::Task(task), text, files);
     }
 
     /// Why no new Task can start now, if one can't.
@@ -103,7 +127,7 @@ impl AppState {
     /// doesn't have goes back to the picker.
     pub(super) fn place_shares(&mut self, cx: &mut Context<'_, Self>) {
         let unknown: Vec<TaskId> = self
-            .drafts
+            .shares
             .keys()
             .copied()
             .filter(|task| self.tasks.get(*task).is_none())
@@ -112,7 +136,7 @@ impl AppState {
             if self.selection == Some(Selection::Task(task)) {
                 self.open(None, cx);
             }
-            if let Some(share) = self.drafts.remove(&task) {
+            if let Some(share) = self.shares.remove(&task) {
                 Self::return_share(share, no_such_task(task), cx);
             }
         }
@@ -144,6 +168,7 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext};
     use tokio::runtime::Runtime;
 
+    use crate::model::draft::{Draft, DraftFor};
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, DraftWaiting, ListFeed, ShareReturned};
 
@@ -227,6 +252,33 @@ mod tests {
             assert_eq!(draft.files().len(), 1);
             assert_eq!(app.take_draft(id), None);
         });
+    }
+
+    #[gpui::test]
+    fn an_archived_tasks_draft_stays_and_a_deleted_ones_goes(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        connected(&app, cx);
+        let owner = DraftFor::Task(task(1).id);
+        app.update(cx, |app, cx| {
+            app.save_composer_draft(owner, Draft::new("half done".to_owned(), 4, Vec::new()));
+            let archived = TaskInfo {
+                archived: true,
+                ..task(1)
+            };
+            app.receive(ListFeed::Event(TaskListEvent::Changed(archived)), cx);
+        });
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.composer_draft(owner).map(Draft::text),
+                Some("half done")
+            );
+        });
+
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Deleted(task(1).id)), cx);
+        });
+
+        app.read_with(cx, |app, _| assert_eq!(app.composer_draft(owner), None));
     }
 
     #[gpui::test]
