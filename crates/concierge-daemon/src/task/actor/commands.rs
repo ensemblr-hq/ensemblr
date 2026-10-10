@@ -11,7 +11,7 @@ use concierge_protocol::{
     TaskStatus, TurnOutcome, Update,
 };
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::filing::Titling;
 use super::session::WIND_DOWN;
@@ -143,23 +143,23 @@ impl Actor {
         match &mut self.session {
             Slot::Running(session) => {
                 self.turn.interrupting = true;
-                // The interrupt stays on its way to Claude, so the turn
-                // that ends next still counts as interrupted.
-                let Ok(interrupted) = timeout(WIND_DOWN, session.interrupt()).await else {
-                    return Err(Failure::new(
-                        FailureKind::Internal,
-                        format!(
-                            "Claude didn't acknowledge the interrupt within {} seconds.",
-                            WIND_DOWN.as_secs()
-                        ),
-                    ));
-                };
-                if let Err(error) = interrupted {
-                    self.turn.interrupting = false;
-                    return Err(Failure::new(
-                        FailureKind::Internal,
-                        format!("Couldn't interrupt Claude: {}", describe(&error)),
-                    ));
+                match timeout(WIND_DOWN, session.interrupt()).await {
+                    // Claude took it; if the turn hasn't ended by the
+                    // deadline, `claude` is stopped. Claude Code takes an
+                    // interrupt even when it runs no turn, as after a local
+                    // slash command, and then no result follows.
+                    Ok(Ok(())) => {
+                        let deadline = Instant::now() + WIND_DOWN;
+                        self.turn.stop_by.get_or_insert(deadline);
+                    }
+                    Ok(Err(error)) => {
+                        tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't interrupt claude");
+                        self.force_stop().await;
+                    }
+                    Err(_) => {
+                        tracing::info!(task = %self.task.id(), "claude didn't acknowledge the interrupt in time");
+                        self.force_stop().await;
+                    }
                 }
             }
             Slot::Starting(_) | Slot::Stopped => {

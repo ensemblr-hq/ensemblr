@@ -70,6 +70,9 @@ what a Task needs to be driven without the terminal:
 - What another app shares lands in a Task's Composer, unsent: files as
   Attachments, text and links in the field (ADR 0039).
 - "/" completes the slash commands `claude` offers; Claude Code runs them.
+  Those that only work in Claude Code's terminal are dimmed and tagged, and
+  what a command Claude Code runs by itself prints shows as its Command
+  output, not as Claude's message (ADR 0046).
 - "@" Mentions a file the Task can reach at its Access level: its Folders,
   its Project's directory, its Scratch and its Outputs, and the home
   directory at Home access and Full access, searched by the daemon within

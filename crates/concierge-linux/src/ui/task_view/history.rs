@@ -117,6 +117,9 @@ fn item_row(view: &Entity<TaskView>, item: usize, cx: &mut App) -> AnyElement {
             attachments,
         }) => message(item, author, &text, &attachments, &previews, cx),
         Some(Item::Notice(text)) => notice_row(&text, cx),
+        Some(Item::CommandOutput { command, text }) => {
+            command_output(item, command.as_deref(), &text, cx)
+        }
         Some(Item::Questions(asked)) => answered_questions(&asked, cx),
         Some(Item::Tool(_) | Item::Output { .. }) | None => div().into_any_element(),
     }
@@ -402,6 +405,28 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
             .text_xs()
             .child(shortened(text)),
     )
+}
+
+/// What a local slash command printed: quieter than Claude's answers and
+/// set off from them by a rule, under the command's name. Its text is
+/// selectable, as a message's is.
+fn command_output(item: usize, command: Option<&str>, text: &str, cx: &App) -> AnyElement {
+    let label = command.map_or_else(|| "Command output".to_owned(), |name| format!("/{name}"));
+    v_flex()
+        .gap_1p5()
+        .pl_3()
+        .border_l_2()
+        .border_color(cx.theme().border)
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            div()
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .child(label),
+        )
+        .child(TextView::markdown(("command-output", item), text.to_owned()).selectable(true))
+        .into_any_element()
 }
 
 fn notice_row(text: &str, cx: &App) -> AnyElement {

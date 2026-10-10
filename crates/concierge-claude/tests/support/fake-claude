@@ -6,6 +6,8 @@
 # FAKE_CLAUDE_SCENARIO, one step per line:
 #
 #   <             read one line from stdin
+#   <!            read one line from stdin and never replay it, the way
+#                 Claude Code takes a local slash command such as /mcp
 #   > {json}      write a line to stdout. {{request_id}} becomes the
 #                 request_id of the last line read, {{session_id}} the id
 #                 from --session-id or --resume.
@@ -13,6 +15,8 @@
 #   run command   run a shell command in the working directory, the way a
 #                 tool would write files
 #   sleep N       wait N seconds, ignoring stdin meanwhile
+#   ignore-term   ignore SIGTERM from here on, it and what it runs, like a
+#                 claude stuck where a signal doesn't reach
 #   exit N        exit with code N
 #
 # After the last step it reads stdin until it closes, like an idle claude,
@@ -69,6 +73,7 @@ for argument in "$@"; do
 done
 
 request_id=""
+replaying=${FAKE_CLAUDE_REPLAY:-0}
 read_line() {
 	while :; do
 		IFS= read -r line || exit 0
@@ -81,7 +86,7 @@ read_line() {
 		*) break ;;
 		esac
 	done
-	if [ "${FAKE_CLAUDE_REPLAY:-0}" = 1 ]; then
+	if [ "$replaying" = 1 ]; then
 		replay
 	fi
 }
@@ -110,6 +115,11 @@ replay() {
 while IFS= read -r step <&3; do
 	case "$step" in
 	'<') read_line ;;
+	'<!')
+		replaying=0
+		read_line
+		replaying=${FAKE_CLAUDE_REPLAY:-0}
+		;;
 	'> '*)
 		printf '%s\n' "${step#> }" |
 			sed -e "s/{{request_id}}/$request_id/g" -e "s/{{session_id}}/$session_id/g"
@@ -117,6 +127,7 @@ while IFS= read -r step <&3; do
 	'stderr '*) printf '%s\n' "${step#stderr }" >&2 ;;
 	'run '*) sh -c "${step#run }" </dev/null ;;
 	'sleep '*) sleep "${step#sleep }" ;;
+	ignore-term) trap '' TERM ;;
 	'exit '*) exit "${step#exit }" ;;
 	esac
 done 3<"${FAKE_CLAUDE_SCENARIO:-/dev/null}"

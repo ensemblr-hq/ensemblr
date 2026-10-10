@@ -184,6 +184,12 @@ pub(crate) enum StoredActivity {
         task: Uuid,
         text: String,
     },
+    CommandOutput {
+        task: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        text: String,
+    },
     QuestionsAnswered {
         task: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -518,6 +524,11 @@ impl StoredActivity {
                 task,
                 text: text.clone(),
             },
+            TaskActivity::CommandOutput { command, text, .. } => Self::CommandOutput {
+                task,
+                command: command.clone(),
+                text: text.clone(),
+            },
             TaskActivity::QuestionsAnswered {
                 call,
                 questions,
@@ -581,6 +592,15 @@ impl StoredActivity {
             },
             Self::Notice { task: id, text } => TaskActivity::Notice {
                 task: task(id),
+                text: text.clone(),
+            },
+            Self::CommandOutput {
+                task: id,
+                command,
+                text,
+            } => TaskActivity::CommandOutput {
+                task: task(id),
+                command: command.clone(),
                 text: text.clone(),
             },
             Self::QuestionsAnswered {

@@ -115,6 +115,11 @@ pub trait Session: Send + Sized {
     /// Ends the session: lets the process exit by itself if it does so
     /// quickly, and kills it otherwise.
     fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
+
+    /// Ends the session now, whatever it is doing: asks the process and
+    /// everything it started to terminate, and kills them if they haven't
+    /// within a short grace. For a `claude` that won't end its turn.
+    fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
 }
 
 /// The title Claude Code is making for a session: the title, or `None`

@@ -348,6 +348,13 @@ mod tests {
                 stderr: String::new(),
             }))
         }
+
+        fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
+            ready(Ok(Exit {
+                code: None,
+                stderr: String::new(),
+            }))
+        }
     }
 
     fn chat() -> SpawnSettings {

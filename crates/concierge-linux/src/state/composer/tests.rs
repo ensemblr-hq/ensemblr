@@ -27,6 +27,7 @@ fn command(name: &str) -> CommandOption {
         name: name.to_owned(),
         description: format!("Runs {name}"),
         argument_hint: String::new(),
+        terminal_only: false,
     }
 }
 

@@ -23,6 +23,9 @@ const MAX_HEIGHT: f32 = 280.;
 /// The space between the popup and the composer under it.
 const GAP: f32 = 6.;
 
+/// The tag on a slash command that only works in Claude Code's terminal.
+const TERMINAL_ONLY: &str = "Terminal only";
+
 /// What picking item `index` does.
 type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -114,8 +117,10 @@ fn item(
         .into_any_element()
 }
 
-/// A slash command: its name, what it takes, and what it does.
+/// A slash command: its name, what it takes, and what it does. One that
+/// only works in Claude Code's terminal is dimmed and says so.
 fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
     h_flex()
         .flex_1()
         .min_w_0()
@@ -130,6 +135,7 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
             div()
                 .flex_none()
                 .font_weight(FontWeight::MEDIUM)
+                .when(command.terminal_only, |name| name.text_color(muted))
                 .child(format!("/{}", command.name)),
         )
         .when(!command.argument_hint.is_empty(), |row| {
@@ -148,9 +154,18 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
                 .min_w_0()
                 .truncate()
                 .text_xs()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(muted)
                 .child(command.description.clone()),
         )
+        .when(command.terminal_only, |row| {
+            row.child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(muted.opacity(0.8))
+                    .child(TERMINAL_ONLY),
+            )
+        })
 }
 
 /// A file: its icon, where it is relative to its place, and the place.

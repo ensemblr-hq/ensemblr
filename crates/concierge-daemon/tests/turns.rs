@@ -1,5 +1,5 @@
 //! How the daemon follows Claude's turns when messages arrive while one
-//! runs, and an interrupt Claude never answers, driven through
+//! runs, and an interrupt that doesn't end the turn, driven through
 //! `concierge-client` with the fake `claude` from phase 2.
 
 #[allow(
@@ -8,17 +8,22 @@
 )]
 mod support;
 
+use std::fs;
 use std::time::Duration;
 
-use concierge_client::{ClientError, FailureKind, TaskStatus, TurnOutcome, Update};
+use concierge_client::{TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
-use support::{HANDSHAKE, Harness, PATIENCE, eventually, turn_finished, updates_until};
-use tokio::time::timeout;
+use support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use tokio::time::{Instant, timeout};
 
 /// The start of a turn: Claude takes a message and starts answering.
 const STARTS_ANSWERING: &str = r#"<
 > {"type":"system","subtype":"init","session_id":"{{session_id}}"}
 > {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+"#;
+
+/// Claude Code takes an interrupt.
+const ACKNOWLEDGES: &str = r#"> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{"still_queued":[]}}}
 "#;
 
 /// The end of a turn that went well.
@@ -103,8 +108,24 @@ async fn a_message_claude_has_not_taken_keeps_the_task_working_until_its_own_res
     );
 }
 
+/// Whether the process is gone. A killed process that nobody has reaped yet
+/// is a zombie, which counts as gone.
+fn ended(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z'))
+    })
+}
+
+fn interrupted(update: &Update) -> bool {
+    *update
+        == Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted,
+        }
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn an_interrupt_claude_never_acknowledges_fails_and_leaves_the_task_answering() {
+async fn an_interrupt_claude_never_acknowledges_stops_claude_and_ends_the_turn() {
     let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
@@ -115,28 +136,61 @@ async fn an_interrupt_claude_never_acknowledges_fails_and_leaves_the_task_answer
         .unwrap();
     updates_until(&mut subscription, is_text).await;
 
-    let interrupted = timeout(PATIENCE, client.interrupt(task.id))
+    let answer = timeout(PATIENCE, client.interrupt(task.id))
         .await
         .expect("an answer to the interrupt in time");
-    eventually(|| {
+    let updates = updates_until(&mut subscription, is_idle).await;
+
+    assert!(answer.is_ok(), "{answer:?}");
+    assert!(updates.iter().any(interrupted), "{updates:?}");
+    assert!(
         harness
             .stdin()
             .iter()
             .any(|line| line["request"]["subtype"] == "interrupt")
-    })
-    .await;
-    let again = timeout(Duration::from_secs(2), client.subscribe_task(task.id))
-        .await
-        .expect("the subscription in time")
-        .unwrap();
-
-    assert!(
-        matches!(
-            &interrupted,
-            Err(ClientError::Daemon(failure))
-                if failure.kind == FailureKind::Internal && failure.message.contains("acknowledge")
-        ),
-        "{interrupted:?}"
     );
-    assert_eq!(again.state().task.status, TaskStatus::Working);
+    assert!(harness.started().iter().all(|&pid| ended(pid)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_acknowledged_interrupt_whose_turn_never_ends_stops_claude_and_the_next_message_resumes()
+{
+    // Claude Code takes the interrupt, as it does when it runs no turn,
+    // and no result follows.
+    let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+
+    let asked = Instant::now();
+    let answer = timeout(PATIENCE, client.interrupt(task.id))
+        .await
+        .expect("an answer to the interrupt in time");
+    let updates = updates_until(&mut subscription, is_idle).await;
+    let stopped_after = asked.elapsed();
+    harness.play(&format!("{HANDSHAKE}{REPLY}"));
+    client
+        .send_message(task.id, "again", Vec::new())
+        .await
+        .unwrap();
+    let next_turn = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(answer.is_ok(), "{answer:?}");
+    assert!(updates.iter().any(interrupted), "{updates:?}");
+    assert!(stopped_after < Duration::from_secs(15), "{stopped_after:?}");
+    let started = harness.started();
+    assert_eq!(started.len(), 2, "{:?}", harness.invocations());
+    assert!(ended(started[0]));
+    assert!(harness.invocations()[1].contains("--resume="));
+    assert!(
+        next_turn.contains(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{next_turn:?}"
+    );
 }

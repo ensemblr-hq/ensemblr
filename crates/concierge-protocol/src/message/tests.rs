@@ -439,6 +439,24 @@ fn updates_survive_the_wire() {
                 },
             ),
         },
+        Update::Entry {
+            entry: entry(
+                12,
+                EntryKind::CommandOutput {
+                    command: Some("mcp".to_owned()),
+                    text: "21 MCP server(s): 18 connected".to_owned(),
+                },
+            ),
+        },
+        Update::Entry {
+            entry: entry(
+                13,
+                EntryKind::CommandOutput {
+                    command: None,
+                    text: "Usage: 12%".to_owned(),
+                },
+            ),
+        },
         Update::Text {
             delta: "Hi".to_owned(),
         },

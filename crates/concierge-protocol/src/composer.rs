@@ -54,6 +54,10 @@ pub struct CommandOption {
     /// nothing or Claude Code didn't say.
     #[serde(default)]
     pub argument_hint: String,
+    /// Whether it only works in Claude Code's interactive terminal, so
+    /// running it in a Task does little or nothing.
+    #[serde(default)]
+    pub terminal_only: bool,
 }
 
 /// Where a [`FileMatch`] was found: one of the places the Task reaches at
@@ -124,6 +128,7 @@ mod tests {
                 name: "compact".to_owned(),
                 description: String::new(),
                 argument_hint: String::new(),
+                terminal_only: false,
             }],
         }
     }
@@ -166,6 +171,41 @@ mod tests {
         );
         assert_eq!(none.thinking_levels, Some(Vec::new()));
         assert_eq!(older.thinking_levels, None);
+    }
+
+    #[test]
+    fn a_command_says_whether_it_only_works_in_the_terminal_and_older_ones_read_as_not() {
+        let doctor = round_trip(&CommandOption {
+            name: "doctor".to_owned(),
+            description: String::new(),
+            argument_hint: String::new(),
+            terminal_only: true,
+        });
+        let older: CommandOption = serde_json::from_value(json!({"name": "compact"})).unwrap();
+
+        assert_eq!(doctor["terminal_only"], true);
+        assert!(!older.terminal_only);
+    }
+
+    #[test]
+    fn a_commands_output_names_the_command_only_when_claude_code_did() {
+        let named = round_trip(&EntryKind::CommandOutput {
+            command: Some("mcp".to_owned()),
+            text: "21 MCP server(s)".to_owned(),
+        });
+        let unnamed = round_trip(&EntryKind::CommandOutput {
+            command: None,
+            text: "Usage: 12%".to_owned(),
+        });
+
+        assert_eq!(
+            named,
+            json!({"type": "command_output", "command": "mcp", "text": "21 MCP server(s)"})
+        );
+        assert_eq!(
+            unnamed,
+            json!({"type": "command_output", "text": "Usage: 12%"})
+        );
     }
 
     #[test]

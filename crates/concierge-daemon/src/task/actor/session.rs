@@ -271,6 +271,32 @@ impl Actor {
             // Dropping the slot aborts the start.
             Slot::Starting(_) | Slot::Stopped => {}
         }
+        self.session_stopped().await;
+    }
+
+    /// Stops a `claude` that didn't end its turn after an interrupt, or
+    /// didn't take the interrupt at all: terminates it and everything it
+    /// started, and ends the turn as interrupted. The next message starts
+    /// it again and resumes the session, as after an Access level change.
+    pub(super) async fn force_stop(&mut self) {
+        tracing::warn!(task = %self.task.id(), "claude didn't end its turn after the interrupt; stopping it");
+        if let Slot::Running(session) = mem::replace(&mut self.session, Slot::Stopped) {
+            match (*session).terminate().await {
+                Ok(exit) => {
+                    tracing::info!(task = %self.task.id(), code = ?exit.code, "claude stopped");
+                }
+                Err(error) => {
+                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
+                }
+            }
+        }
+        self.session_stopped().await;
+    }
+
+    /// What follows stopping the Task's `claude`: the turn it was on ends
+    /// as interrupted, with the messages waiting for it, and what that
+    /// `claude` ran in goes.
+    async fn session_stopped(&mut self) {
         let working = self.is_working();
         self.queued.clear();
         self.turn = Turn::default();

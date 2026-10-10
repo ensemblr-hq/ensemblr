@@ -203,7 +203,9 @@ struct Started {
 /// Claude merges messages written while a turn runs into its next turn and
 /// answers them with one result, so results can't be counted against
 /// messages. Instead `claude` replays what it takes from stdin, and a
-/// replay acknowledges every message written before it.
+/// replay acknowledges every message written before it. A local slash
+/// command such as `/mcp` is the exception: Claude Code takes it without a
+/// replay, and its result, which names the command, acknowledges it.
 #[derive(Debug, Default)]
 struct Turn {
     /// Messages written to `claude` that no replay has acknowledged yet.
@@ -213,6 +215,9 @@ struct Turn {
     started: bool,
     /// A client interrupted it, so its end is an interruption.
     interrupting: bool,
+    /// When `claude` is stopped if the interrupted turn hasn't ended by
+    /// then. Set once `claude` takes the interrupt.
+    stop_by: Option<Instant>,
 }
 
 impl Turn {
@@ -344,7 +349,8 @@ impl Actor {
                     }
                     None => break,
                 },
-                () = unused(self.unused_until) => self.release_unused().await,
+                () = alarm(self.unused_until) => self.release_unused().await,
+                () = alarm(self.turn.stop_by) => self.force_stop().await,
                 title = next_title(&mut self.titling) => self.titled(title).await,
                 Ok(()) = self.offered.changed() => self.offered_changed(),
                 signal = next_signal(&mut self.session) => match signal {
@@ -492,7 +498,7 @@ impl Actor {
 }
 
 /// Resolves at `deadline`, never without one. Cancel safe.
-async fn unused(deadline: Option<Instant>) {
+async fn alarm(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => sleep_until(deadline).await,
         None => pending().await,

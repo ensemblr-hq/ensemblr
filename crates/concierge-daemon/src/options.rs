@@ -227,6 +227,7 @@ pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
                 name: command.name.clone(),
                 description: command.description.clone(),
                 argument_hint: command.argument_hint.clone(),
+                terminal_only: command.terminal_only,
             })
             .collect(),
     }

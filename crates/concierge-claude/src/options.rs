@@ -90,7 +90,15 @@ pub struct SlashCommand {
     /// or Claude Code didn't say.
     #[serde(default, rename = "argumentHint", deserialize_with = "text")]
     pub argument_hint: String,
+    /// Whether it only works in Claude Code's interactive terminal, as the
+    /// turn's [`Init`] says in `terminal_slash_commands`.
+    #[serde(skip)]
+    pub terminal_only: bool,
 }
+
+/// Where the turn's [`Init`] names the commands whose UX is bound to the
+/// local terminal. Claude Code 2.1.296 sends it there and nowhere else.
+const TERMINAL_COMMANDS_KEY: &str = "terminal_slash_commands";
 
 /// Follows what a session offers as Claude Code reports it.
 #[derive(Debug, Clone, Default)]
@@ -100,6 +108,8 @@ pub(crate) struct Tracker {
     listed: Vec<SlashCommand>,
     /// The names the latest [`Init`] gave.
     named: Vec<String>,
+    /// The commands the latest [`Init`] said only work in the terminal.
+    terminal: Vec<String>,
     current: SessionOptions,
 }
 
@@ -122,8 +132,13 @@ impl Tracker {
     /// Takes in what `event` says about the commands, if anything.
     pub(crate) fn observe(&mut self, event: &Event) {
         match event {
-            Event::Init(Init { slash_commands, .. }) if *slash_commands != self.named => {
-                self.named.clone_from(slash_commands);
+            Event::Init(init) => {
+                let terminal = terminal_commands(init);
+                if init.slash_commands == self.named && terminal == self.terminal {
+                    return;
+                }
+                self.named.clone_from(&init.slash_commands);
+                self.terminal = terminal;
             }
             // One without a list says nothing this crate can read; the
             // commands stay as they were.
@@ -151,8 +166,12 @@ impl Tracker {
                     name: name.clone(),
                     description: String::new(),
                     argument_hint: String::new(),
+                    terminal_only: false,
                 });
             }
+        }
+        for command in &mut commands {
+            command.terminal_only = self.terminal.contains(&command.name);
         }
         let current = SessionOptions {
             models: self.models.clone(),
@@ -160,6 +179,19 @@ impl Tracker {
         };
         Self { current, ..self }
     }
+}
+
+/// The names in `init`'s `terminal_slash_commands`; none when it has no
+/// such list.
+fn terminal_commands(init: &Init) -> Vec<String> {
+    init.extra
+        .get(TERMINAL_COMMANDS_KEY)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A text field that may be `null`, which reads as empty.
@@ -272,6 +304,7 @@ mod tests {
                 name: "example-skill".to_owned(),
                 description: "An example skill".to_owned(),
                 argument_hint: String::new(),
+                terminal_only: false,
             }]
         );
     }
@@ -341,6 +374,7 @@ mod tests {
                 name: "review".to_owned(),
                 description: String::new(),
                 argument_hint: String::new(),
+                terminal_only: false,
             }]
         );
     }
@@ -358,5 +392,37 @@ mod tests {
         tracker.observe(&without_list);
 
         assert_eq!(names(&tracker), ["example-skill"]);
+    }
+
+    #[test]
+    fn the_init_marks_the_commands_that_only_work_in_the_terminal() {
+        let mut tracker = Tracker::from_handshake(&json!({
+            "commands": [{"name": "review", "description": "Reviews a change"}],
+        }));
+        let init = event::parse_line(
+            r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["review","doctor","color","mcp"],"terminal_slash_commands":["doctor","color","focus","reload-plugins"]}"#,
+        )
+        .unwrap();
+        let Incoming::Event(init) = init else {
+            panic!("not an event: {init:?}");
+        };
+
+        tracker.observe(&init);
+
+        let terminal: Vec<(&str, bool)> = tracker
+            .options()
+            .commands
+            .iter()
+            .map(|command| (command.name.as_str(), command.terminal_only))
+            .collect();
+        assert_eq!(
+            terminal,
+            [
+                ("review", false),
+                ("doctor", true),
+                ("color", true),
+                ("mcp", false)
+            ]
+        );
     }
 }

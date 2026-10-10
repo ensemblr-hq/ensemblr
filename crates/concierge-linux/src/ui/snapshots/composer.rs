@@ -83,6 +83,7 @@ fn command(name: &str, description: &str, argument_hint: &str) -> CommandOption 
         name: name.to_owned(),
         description: description.to_owned(),
         argument_hint: argument_hint.to_owned(),
+        terminal_only: false,
     }
 }
 

@@ -78,11 +78,13 @@ impl Answer {
         let mut parts: Vec<&str> = Vec::new();
         for item in timeline.items().iter().skip(start + 1) {
             match item {
+                // A local slash command's output answers the question too.
                 Item::Message {
                     author: Author::Claude,
                     text,
                     ..
-                } => parts.push(text),
+                }
+                | Item::CommandOutput { text, .. } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
                 Item::Notice(text) => answer.notice = Some(text.clone()),
                 Item::Message { .. } | Item::Output { .. } | Item::Questions(_) => {}

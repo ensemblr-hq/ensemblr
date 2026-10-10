@@ -78,6 +78,10 @@ _Avoid_: Favorite, Starred Task, Bookmark
 Something Claude asks the user partway through a Task, with options to pick from and room for an answer of the user's own. The Task waits until the user answers or declines, whatever its Approval mode.
 _Avoid_: Clarification, Elicitation, Poll, Survey
 
+**Command output**:
+What a slash command Claude Code runs by itself, such as `/mcp` or `/context`, prints in a Task. No model wrote it, so the Task's history shows it apart from Claude's messages.
+_Avoid_: Local command output, Notice, System message
+
 ### Access
 
 **Access level**:

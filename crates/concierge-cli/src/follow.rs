@@ -309,6 +309,18 @@ impl<'a> Follow<'a> {
                 self.end_line();
                 eprintln!("({})", render::visible(text));
             }
+            // What the user asked for, so it goes where Claude's answers
+            // go; the line naming the command is a note like the others.
+            EntryKind::CommandOutput { command, text } => {
+                self.end_line();
+                match command {
+                    Some(command) => eprintln!("(/{})", render::visible(command)),
+                    None => eprintln!("(command output)"),
+                }
+                out(&render::visible(text));
+                self.mid_line = !text.ends_with('\n');
+                self.end_line();
+            }
             EntryKind::Output { path, change } => {
                 self.end_line();
                 eprintln!("  {}", project::output_line(path, *change));
