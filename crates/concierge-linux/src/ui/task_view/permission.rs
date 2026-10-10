@@ -8,14 +8,12 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::shortened;
 use crate::model::grants::HELD_BACK;
 use crate::state::task::TaskModel;
-use crate::ui::parts::{brand, tool_icon};
+use crate::ui::parts::{attention_card, brand, tool_icon};
 
 pub(super) fn permission_card(
     model: &Entity<TaskModel>,
@@ -30,13 +28,7 @@ pub(super) fn permission_card(
         .unwrap_or_else(|| prompt.tool.clone());
     let allow = (model.clone(), prompt.request.clone());
     let deny = allow.clone();
-    v_flex()
-        .gap_2p5()
-        .p_3()
-        .rounded_xl()
-        .border_1()
-        .border_color(brand().opacity(0.3))
-        .bg(brand().opacity(0.07))
+    attention_card()
         .child(
             h_flex()
                 .gap_2()

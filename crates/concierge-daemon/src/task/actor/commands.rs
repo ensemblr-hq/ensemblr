@@ -237,12 +237,11 @@ impl Actor {
                 format!("No questions {request} are waiting; they were answered or withdrawn."),
             )
         };
-        let index = self
+        let asking = self
             .questions
             .iter()
-            .position(|asking| asking.prompt.request == request)
+            .find(|asking| asking.prompt.request == request)
             .ok_or_else(unknown)?;
-        let asking = &self.questions[index];
         let (decision, activity, resolution) = match answer {
             QuestionAnswer::Answered { replies } => {
                 let replies: Vec<Reply> =
@@ -265,6 +264,13 @@ impl Actor {
             ),
         };
         let Slot::Running(session) = &mut self.session else {
+            return Err(unknown());
+        };
+        let Some(index) = self
+            .questions
+            .iter()
+            .position(|asking| asking.prompt.request == request)
+        else {
             return Err(unknown());
         };
         let asking = self.questions.remove(index);

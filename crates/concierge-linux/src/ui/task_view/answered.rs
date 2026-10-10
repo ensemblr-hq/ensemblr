@@ -9,7 +9,7 @@ use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use concierge_client::plain_label;
 
 use crate::model::timeline::AnsweredQuestions;
-use crate::ui::parts::brand;
+use crate::ui::parts::{brand, no_answer};
 
 /// How wide the chip column is, so the Questions line up.
 const CHIP_WIDTH: f32 = 96.;
@@ -26,15 +26,14 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, cx: &App) -> AnyElem
         let answer = match (&question.answer, asked.declined) {
             (Some(answer), false) => div()
                 .font_weight(FontWeight::MEDIUM)
-                .child(shown_answer(answer)),
+                .child(shown_answer(answer))
+                .into_any_element(),
             (_, true) => div()
                 .italic()
                 .text_color(theme.muted_foreground)
-                .child("Declined"),
-            (None, false) => div()
-                .italic()
-                .text_color(theme.muted_foreground)
-                .child("No answer"),
+                .child("Declined")
+                .into_any_element(),
+            (None, false) => no_answer(cx),
         };
         h_flex()
             .items_start()

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use concierge_client::Author;
 use concierge_core::OutputChange;
 
-use crate::model::timeline::{Item, Timeline, ToolCall};
+use crate::model::timeline::{ASK_USER_QUESTION, Item, Timeline, ToolCall};
 
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,7 +345,12 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
     let shown: Vec<usize> = turn
         .clone()
         .skip(usize::from(opener))
-        .filter(|&index| !matches!(items.get(index), Some(Item::Output { .. })))
+        .filter(|&index| match items.get(index) {
+            Some(Item::Output { .. }) => false,
+            // Questions waiting show in their own card, not as a call.
+            Some(Item::Tool(tool)) => tool.tool != ASK_USER_QUESTION || tool.result.is_some(),
+            _ => true,
+        })
         .collect();
     let row = |index: usize, step: bool| match items.get(index) {
         Some(Item::Tool(tool)) => Row::Tool {

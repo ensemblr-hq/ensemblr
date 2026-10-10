@@ -159,7 +159,6 @@ fn several_questions_step_through_to_a_review_before_sending() {
     assert!(form.has_review());
 
     form.press_number(1);
-    assert_eq!(form.confirm(), Confirmed::Moved);
     assert_eq!(form.step(), Step::Question(1));
     assert_eq!(form.confirm(), Confirmed::Moved);
     assert_eq!(form.step(), Step::Review);
@@ -184,7 +183,7 @@ fn several_questions_step_through_to_a_review_before_sending() {
 fn arrows_and_the_review_reopen_a_question_with_its_answer_in_focus() {
     let mut form = form(vec![format(), sections()]);
     form.press_number(3);
-    form.step_by(1);
+    assert_eq!(form.step(), Step::Question(1));
     form.step_by(1);
     assert_eq!(form.step(), Step::Review);
     form.step_by(1);
@@ -239,10 +238,72 @@ fn drawn_previews_are_monospace_and_the_rest_markdown() {
     );
     assert_eq!(
         PreviewStyle::of("```rust\nfn main() {}\n```"),
+        PreviewStyle::Code
+    );
+    assert_eq!(
+        PreviewStyle::of("Before:\n```\nold\n```\nAfter:\n```\nnew\n```"),
         PreviewStyle::Markdown
     );
     assert_eq!(
         PreviewStyle::of("**Bold** summary with\n- a list"),
         PreviewStyle::Markdown
+    );
+}
+
+#[test]
+fn a_number_picks_and_moves_on_in_a_single_choice_with_more_to_come() {
+    let mut form = form(vec![format(), sections(), format()]);
+    assert!(form.number_moves_on());
+
+    form.press_number(2);
+    assert_eq!(form.step(), Step::Question(1));
+    assert_eq!(form.summary(0).as_deref(), Some("Full report"));
+
+    // Multi-select toggles and stays.
+    assert!(!form.number_moves_on());
+    form.press_number(1);
+    assert_eq!(form.step(), Step::Question(1));
+
+    // The last single choice goes on to the review.
+    form.go_to(Step::Question(2));
+    form.press_number(1);
+    assert_eq!(form.step(), Step::Review);
+}
+
+#[test]
+fn the_number_for_other_waits_for_its_text() {
+    let mut form = form(vec![format(), sections()]);
+
+    form.press_number(4);
+
+    assert_eq!(form.step(), Step::Question(0));
+    assert!(form.is_on_other());
+}
+
+#[test]
+fn a_lone_question_picked_by_number_waits_for_enter() {
+    let mut form = form(vec![format()]);
+
+    form.press_number(2);
+
+    assert!(!form.number_moves_on());
+    assert_eq!(form.step(), Step::Question(0));
+}
+
+#[test]
+fn typing_under_other_puts_the_keyboard_on_it_so_enter_keeps_it() {
+    let mut form = form(vec![format()]);
+    assert_eq!(form.focus(), 0);
+
+    form.set_other("Both");
+    assert!(form.is_on_other());
+    assert_eq!(form.confirm(), Confirmed::Send);
+
+    assert_eq!(
+        replies(&form),
+        [QuestionReply {
+            other: Some("Both".to_owned()),
+            ..QuestionReply::default()
+        }]
     );
 }

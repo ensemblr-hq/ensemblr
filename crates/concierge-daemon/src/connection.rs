@@ -744,14 +744,6 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
             let copies = attachments::copy_in(registry, task, &attachments).await?;
             return Ok(sent(handle.send(text, copies.clone()), copies));
         }
-        Request::SetModel { model, .. } => handle.set_model(options::chosen_model(model)?),
-        Request::Interrupt { .. } => handle.interrupt(),
-        Request::AnswerPermission {
-            request, answer, ..
-        } => handle.answer(request, answer),
-        Request::AnswerQuestion {
-            request, answer, ..
-        } => handle.answer_question(request, answer),
         Request::SetApprovalMode { approval_mode, .. } => {
             let pending = handle.set_approval_mode(approval_mode);
             return Ok(remembering(
@@ -764,17 +756,37 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
             let pending = handle.set_access_level(access);
             return Ok(remembering(registry, pending, Choice::Access(access)));
         }
-        Request::SetGrant { grant, enabled, .. } => handle.set_grant(grant, enabled),
-        Request::Archive { .. } => handle.archive(),
-        Request::Unarchive { .. } => handle.unarchive(),
         Request::AttachFolder { path, .. } => handle.attach_folder(folder::resolve(&path).await?),
         Request::DetachFolder { path, .. } => handle.detach_folder(folder::candidates(&path).await),
-        filing => file(registry, &handle, filing).await?,
+        other => direct(registry, &handle, other).await?,
     };
     Ok(Box::pin(async move {
         pending.reply().await?;
         Ok(Response::Done)
     }))
+}
+
+/// Queues a request the Task takes as it comes: a model, an interrupt, an
+/// answer, a Grant or the archive, or else filing it.
+async fn direct(
+    registry: &Registry,
+    handle: &TaskHandle,
+    request: Request,
+) -> Result<Pending<()>, Failure> {
+    Ok(match request {
+        Request::SetModel { model, .. } => handle.set_model(options::chosen_model(model)?),
+        Request::Interrupt { .. } => handle.interrupt(),
+        Request::AnswerPermission {
+            request, answer, ..
+        } => handle.answer(request, answer),
+        Request::AnswerQuestion {
+            request, answer, ..
+        } => handle.answer_question(request, answer),
+        Request::SetGrant { grant, enabled, .. } => handle.set_grant(grant, enabled),
+        Request::Archive { .. } => handle.archive(),
+        Request::Unarchive { .. } => handle.unarchive(),
+        filing => file(registry, handle, filing).await?,
+    })
 }
 
 /// The answer to a change of a Task's Access level or Approval mode. Once

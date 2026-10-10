@@ -40,8 +40,12 @@ pub(crate) const COMPACT_HEIGHT: f32 = 76.;
 /// Its height once it shows an answer.
 pub(crate) const EXPANDED_HEIGHT: f32 = 420.;
 
-/// Its height while Claude's Questions wait, so they fit under the answer.
+/// The most it grows to while Claude's Questions wait under the answer.
 pub(crate) const ASKING_HEIGHT: f32 = 640.;
+
+/// What it needs around Claude's Questions: the box, the answer above them,
+/// and the space between.
+const AROUND_QUESTIONS: f32 = 170.;
 
 /// How much it grows before anything is asked, to say why a question didn't
 /// go out.
@@ -74,6 +78,8 @@ pub(crate) struct QuickPanel {
     questions: Option<Entity<QuestionCard>>,
     /// The height the window was last given.
     height: Pixels,
+    /// Keeps the panel as tall as the card.
+    watching_card: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -108,14 +114,9 @@ impl QuickPanel {
                 .submit_on_enter(true)
         });
         let subscriptions = vec![
-            cx.observe_in(&state, window, |this, state, window, cx| {
+            cx.observe_in(&state, window, |this, _, window, cx| {
                 this.follow_chat(window, cx);
-                let height = height(state.read(cx), cx);
-                if height != this.height {
-                    this.height = height;
-                    window.resize(size(px(WIDTH), height));
-                }
-                cx.notify();
+                this.fit(window, cx);
             }),
             // The box clears once the question is in the Chat, so one that
             // didn't go out is still there to send again.
@@ -135,6 +136,7 @@ impl QuickPanel {
             composer,
             questions: None,
             height: px(COMPACT_HEIGHT),
+            watching_card: None,
             _subscriptions: subscriptions,
         }
     }
@@ -155,7 +157,7 @@ impl QuickPanel {
         };
         // Questions take the keyboard unless the user is typing a question.
         let typing = self.composer.downgrade();
-        self.questions = Some(cx.new(|cx| {
+        let card = cx.new(|cx| {
             QuestionCard::new(
                 chat,
                 Placement::QuickPanel,
@@ -167,7 +169,23 @@ impl QuickPanel {
                 window,
                 cx,
             )
+        });
+        // The panel grows with the card.
+        self.watching_card = Some(cx.observe_in(&card, window, |this, _, window, cx| {
+            this.fit(window, cx);
         }));
+        self.questions = Some(card);
+    }
+
+    /// Gives the window the height of what the panel shows.
+    fn fit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let card = self.asking(cx).map(|card| card.read(cx).height());
+        let height = height(self.state.read(cx), card, cx);
+        if height != self.height {
+            self.height = height;
+            window.resize(size(px(WIDTH), height));
+        }
+        cx.notify();
     }
 
     /// The card for Claude's Questions, while they wait.
@@ -256,6 +274,9 @@ impl QuickPanel {
                     .child(Icon::new(IconName::CircleAlert).small())
                     .child(error.to_owned())
             }))
+            // Claude's Questions come under the answer and scroll with it
+            // when the panel can't grow enough to show both.
+            .children(self.asking(cx))
             .into_any_element()
     }
 }
@@ -269,7 +290,7 @@ impl Render for QuickPanel {
         let idle_error = (!expanded)
             .then(|| state.error(cx).map(str::to_owned))
             .flatten();
-        let asking = self.asking(cx);
+        let asking = self.asking(cx).is_some();
         v_flex()
             .id("quick-panel")
             .size_full()
@@ -283,13 +304,10 @@ impl Render for QuickPanel {
                 cx,
             ))
             .text_color(cx.theme().foreground)
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                // Esc in the Questions declines them or leaves their field.
-                let answering = this
-                    .questions
-                    .as_ref()
-                    .is_some_and(|card| card.read(cx).has_keyboard(window, cx));
-                if event.keystroke.key == "escape" && !answering {
+            // Esc closes the panel even over Claude's Questions: they keep
+            // waiting, and the tray says so.
+            .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
                     cx.stop_propagation();
                     window.remove_window();
                 }
@@ -318,14 +336,13 @@ impl Render for QuickPanel {
                 panel
                     .child(div().h(px(1.)).w_full().bg(cx.theme().border))
                     .child(self.answer(cx))
-                    .map(|panel| match asking {
-                        Some(card) => panel.child(div().flex_none().child(card)),
-                        None => panel.child(
+                    .when(!asking, |panel| {
+                        panel.child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child("Enter asks · Esc closes"),
-                        ),
+                        )
                     })
             })
     }
@@ -341,10 +358,12 @@ fn pop_out_button(id: &'static str, cx: &Context<'_, QuickPanel>) -> impl IntoEl
 }
 
 /// The panel's height for what `state` shows: the box, the box and why a
-/// question didn't go out, an answer, or an answer and Claude's Questions.
-fn height(state: &QuickPanelState, cx: &App) -> Pixels {
-    if state.phase().is_expanded() && state.answer().asks {
-        px(ASKING_HEIGHT)
+/// question didn't go out, an answer, or an answer and the card of Claude's
+/// Questions, `card` tall, up to [`ASKING_HEIGHT`].
+fn height(state: &QuickPanelState, card: Option<Pixels>, cx: &App) -> Pixels {
+    let asking = card.filter(|_| state.phase().is_expanded() && state.answer().asks);
+    if let Some(card) = asking {
+        (card + px(AROUND_QUESTIONS)).clamp(px(EXPANDED_HEIGHT), px(ASKING_HEIGHT))
     } else if state.phase().is_expanded() {
         px(EXPANDED_HEIGHT)
     } else if state.error(cx).is_some() {

@@ -411,28 +411,31 @@ impl<'a> Follow<'a> {
                 self.dialog = Some(dialog);
                 Ok(())
             }
-            Step::Send(answer) => self.send_answer(dialog.request().to_owned(), answer).await,
+            Step::Send(answer) => self.send_answer(dialog.into_prompt(), answer).await,
         }
     }
 
+    /// Sends the answer. A refusal that leaves the Questions waiting puts
+    /// them back in front, so the user can answer or decline again.
     async fn send_answer(
         &mut self,
-        request: String,
+        prompt: QuestionPrompt,
         answer: QuestionAnswer,
     ) -> Result<(), CliError> {
         let task = self.subscription.task();
+        let request = prompt.request.clone();
         match self.client.answer_question(task, request, answer).await {
             Ok(()) => Ok(()),
-            Err(ClientError::Daemon(failure)) if failure.kind == FailureKind::UnknownQuestion => {
+            Err(ClientError::Daemon(failure)) if !questions::still_waits(failure.kind) => {
                 eprintln!("Those questions no longer wait.");
                 Ok(())
             }
-            // The daemon refused the reply itself; say why and carry on.
             Err(ClientError::Daemon(failure)) => {
                 eprintln!(
                     "The daemon refused the answer: {}",
                     render::visible(&failure.message)
                 );
+                self.questions.push_front(prompt);
                 Ok(())
             }
             Err(error) => Err(error.into()),

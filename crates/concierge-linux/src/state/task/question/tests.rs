@@ -175,7 +175,6 @@ fn the_answers_go_to_the_daemon_once_after_the_review(cx: &mut TestAppContext) {
 
     model.update(cx, |model, cx| {
         model.edit_answers(|form| form.press_number(2), cx);
-        model.confirm_answers(cx);
         model.edit_answers(
             |form| {
                 form.press_number(2);
@@ -248,7 +247,7 @@ fn declining_tells_the_daemon_the_user_declined(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_answer_the_daemon_refuses_says_why_and_can_be_sent_again(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
-        Some("answer_question") => refused("unknown_question", "Those questions were withdrawn"),
+        Some("answer_question") => refused("internal", "The store is full"),
         _ => refused("unsupported", "not in this test"),
     });
     let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1")], cx);
@@ -259,11 +258,28 @@ fn an_answer_the_daemon_refuses_says_why_and_can_be_sent_again(cx: &mut TestAppC
     });
 
     model.read_with(cx, |model, _| {
-        assert_eq!(
-            model.error(),
-            Some("Couldn't answer Claude's questions: Those questions were withdrawn")
-        );
+        assert!(model.answer_failed());
+        assert_eq!(model.error(), None);
+        assert_eq!(model.question_form().unwrap().request(), "q1");
     });
     model.update(cx, TaskModel::send_answers);
+    model.read_with(cx, |model, _| assert!(!model.answer_failed()));
     wait_until(cx, |_| fake.requests("answer_question").len() == 2);
+}
+
+#[gpui::test]
+fn questions_answered_elsewhere_leave_quietly(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("answer_question") => refused("unknown_question", "No such Questions wait"),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1"), prompt("q2")], cx);
+
+    model.update(cx, TaskModel::send_answers);
+    wait_until(cx, |cx| shown_request(&model, cx).as_deref() == Some("q2"));
+
+    model.read_with(cx, |model, _| {
+        assert!(!model.answer_failed());
+        assert_eq!(model.error(), None);
+    });
 }

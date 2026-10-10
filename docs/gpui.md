@@ -264,6 +264,15 @@ side of several rows, like the guide beside a turn's opened steps, breaks
 at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
 reaches through the pad and the row keeps its height.
 
+## Measuring
+
+An element can't ask its own size while it renders. To lay a view out by
+its width, as `crates/concierge-linux/src/ui/question.rs` does, give it a
+`canvas` child with `absolute().top_0().left_0().size_full()` whose prepaint
+stores the bounds on the view and notifies when they changed; the next frame
+uses them. An absolute child fills the box inside its parent's border, so
+add the border back for the parent's own size.
+
 ## Images
 
 `img(path)` loads through the app's asset cache, keyed by the path, and
@@ -337,6 +346,10 @@ their own, so a scene that changes nothing after switching to dark keeps its
 first, light frame. Notify the window's root view after the switch, as
 `crates/concierge-linux/src/ui/snapshots.rs` does. The automation scenes were
 captured light in both modes until that was added.
+
+A headless window keeps laying out at the size it opened with after
+`window.resize`, while the screenshot takes the new size: the rest comes out
+black. Open a scene's window at the size the view grows to.
 
 Previews are made on the background executor. The timeline scenes in
 `crates/concierge-linux/src/ui/snapshots/timeline.rs` draw once to ask for

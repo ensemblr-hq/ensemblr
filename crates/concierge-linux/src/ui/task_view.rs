@@ -16,9 +16,9 @@ use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
 use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
-    div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StyleRefinement, Styled, Subscription, Task,
+    WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -40,7 +40,7 @@ use crate::ui::composer::Composer;
 use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
-use crate::ui::parts::{OUTPUTS_GLYPH, brand, muted, no_text_selection};
+use crate::ui::parts::{OUTPUTS_GLYPH, brand, brand_text, muted, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
@@ -231,6 +231,12 @@ impl TaskView {
         &self.composer
     }
 
+    /// The card of Claude's Questions above the composer.
+    #[cfg(test)]
+    pub(crate) const fn question_card(&self) -> &Entity<QuestionCard> {
+        &self.questions
+    }
+
     /// Puts the cursor in the message box.
     pub(crate) fn focus_composer(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.composer
@@ -319,7 +325,7 @@ impl TaskView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .children(info.map(|info| status_tag(&info.status))),
+                    .children(info.map(|info| status_tag(&info.status, cx))),
             )
             .child(attach_button(&self.model, cx))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
@@ -514,18 +520,16 @@ fn centered(content: AnyElement) -> impl IntoElement {
         .child(content)
 }
 
-fn status_tag(status: &TaskStatus) -> impl IntoElement {
+fn status_tag(status: &TaskStatus, cx: &App) -> impl IntoElement {
     let accent = brand();
+    let needs = |text: &'static str| {
+        Tag::custom(accent.opacity(0.14), brand_text(cx), accent.opacity(0.4)).child(text)
+    };
     let tag = match status {
         TaskStatus::Idle => Tag::secondary().child("Idle"),
         TaskStatus::Working => Tag::info().outline().child("Working"),
-        TaskStatus::AwaitingApproval => {
-            Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4)).child("Needs you")
-        }
-        TaskStatus::AwaitingAnswer => {
-            Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4))
-                .child("Needs your answer")
-        }
+        TaskStatus::AwaitingApproval => needs("Needs you"),
+        TaskStatus::AwaitingAnswer => needs("Needs your answer"),
         TaskStatus::Failed { .. } => Tag::danger().outline().child("Failed"),
     };
     tag.xsmall().rounded_full()

@@ -569,3 +569,28 @@ fn answered_questions_stay_in_view_when_the_turn_folds() {
     ));
     assert_eq!(rows.get(2..), Some(&[item(2), item(4)][..]));
 }
+
+#[test]
+fn a_call_whose_questions_wait_hides_behind_their_card() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Write the report"),
+        calls("q1", "AskUserQuestion"),
+    ]);
+    assert_eq!(shown(&timeline, true), [item(0), Row::Working]);
+
+    // Withdrawn: the call has a result and no Questions in the history.
+    add(&mut timeline, 3, returns("q1", true));
+    assert_eq!(
+        shown(&timeline, true),
+        [
+            item(0),
+            Row::Tool {
+                item: 1,
+                done: true,
+                open: false,
+                step: false,
+            },
+            Row::Working,
+        ]
+    );
+}

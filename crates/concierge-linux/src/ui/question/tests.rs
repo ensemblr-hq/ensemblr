@@ -10,7 +10,7 @@ use tokio::runtime::Runtime;
 use super::{Placement, QuestionCard};
 use crate::model::question::{QuestionForm, Step};
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::AppState;
 use crate::state::task::{TaskFeed, TaskModel};
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -121,7 +121,8 @@ fn the_keyboard_answers_each_question_then_reviews_them(cx: &mut TestAppContext)
         cx,
     );
 
-    cx.simulate_keystrokes("2 enter");
+    // A number picks a single choice and goes on.
+    cx.simulate_keystrokes("2");
     assert_eq!(summary(&model, 0, cx).as_deref(), Some("Full report"));
     assert_eq!(step(&model, cx), Some(Step::Question(1)));
 
@@ -153,7 +154,7 @@ fn numbers_typed_under_other_are_text_not_choices(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn esc_leaves_the_field_first_and_then_declines(cx: &mut TestAppContext) {
+fn esc_leaves_the_field_then_asks_and_a_second_esc_declines(cx: &mut TestAppContext) {
     let (model, card, cx, _runtime) = card(
         vec![question("Format", false, &["Summary", "Full report"])],
         cx,
@@ -171,14 +172,25 @@ fn esc_leaves_the_field_first_and_then_declines(cx: &mut TestAppContext) {
     };
     assert!(in_other(cx));
 
+    let armed = |cx: &mut VisualTestContext| card.read_with(cx, |card, _| card.armed.is_some());
+    let failed = |cx: &mut VisualTestContext| model.read_with(cx, |model, _| model.answer_failed());
+
     cx.simulate_keystrokes("escape");
     assert!(!in_other(cx));
-    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
+    assert!(!armed(cx));
 
-    // No daemon takes the refusal, so the model says so.
     cx.simulate_keystrokes("escape");
-    model.read_with(cx, |model, _| {
-        assert!(model.question_form().is_some());
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
-    });
+    assert!(armed(cx));
+    assert!(!failed(cx));
+
+    // Any other key lets the decline go.
+    cx.simulate_keystrokes("down escape");
+    assert!(armed(cx));
+    assert!(!failed(cx));
+
+    // No daemon takes the refusal, so the card says it didn't go out.
+    cx.simulate_keystrokes("escape");
+    assert!(!armed(cx));
+    assert!(failed(cx));
+    model.read_with(cx, |model, _| assert!(model.question_form().is_some()));
 }

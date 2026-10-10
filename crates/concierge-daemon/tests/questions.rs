@@ -9,8 +9,8 @@
 mod support;
 
 use concierge_client::{
-    AnsweredQuestion, ClientError, EntryKind, FailureKind, QuestionAnswer, QuestionPrompt,
-    QuestionReply, QuestionResolution, TaskStatus, Update,
+    AnsweredQuestion, ClientError, EntryKind, FailureKind, PermissionAnswer, QuestionAnswer,
+    QuestionPrompt, QuestionReply, QuestionResolution, TaskStatus, Update,
 };
 use concierge_core::ApprovalMode;
 use concierge_daemon::Need;
@@ -32,6 +32,25 @@ const ASKS_AND_WITHDRAWS: &str = r#"<
 > {"type":"system","subtype":"init","session_id":"{{session_id}}"}
 > {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","header":"Format","multiSelect":false,"options":[{"label":"Table","description":"Rows"}]}]},"tool_use_id":"call-1"}}
 > {"type":"control_cancel_request","request_id":"perm-1"}
+> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
+"#;
+
+/// Reads the message, asks a Question, and ends the turn without waiting
+/// for the answer.
+const ASKS_THEN_ENDS: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","header":"Format","multiSelect":false,"options":[{"label":"Table","description":"Rows"}]}]},"tool_use_id":"call-1"}}
+> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
+"#;
+
+/// Reads the message, asks to write a file and asks a Question at once,
+/// reads both answers and ends the turn.
+const ASKS_TO_WRITE_AND_ASKS: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/home/user/note.txt","content":"hi"},"tool_use_id":"call-1"}}
+> {"type":"control_request","request_id":"perm-2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","header":"Format","multiSelect":false,"options":[{"label":"Table","description":"Rows"}]}]},"tool_use_id":"call-2"}}
+<
+<
 > {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
 "#;
 
@@ -251,5 +270,57 @@ async fn questions_claude_takes_back_stop_waiting() {
         !updates
             .iter()
             .any(|update| matches!(update, Update::Entry { entry } if matches!(entry.kind, EntryKind::Questions { .. })))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn questions_still_waiting_when_the_turn_ends_are_withdrawn() {
+    let (harness, updates) = in_auto_mode(ASKS_THEN_ENDS, turn_finished).await;
+
+    assert!(updates.contains(&Update::QuestionResolved {
+        request: "perm-1".to_owned(),
+        resolution: QuestionResolution::Withdrawn,
+    }));
+    let client = harness.client().await;
+    let task = client.list_tasks(false).await.unwrap()[0].id;
+    let (_, subscription) = client.attach(task).await.unwrap();
+    assert_eq!(subscription.state().questions, []);
+    assert_eq!(subscription.state().task.status, TaskStatus::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_prompt_comes_before_questions_and_each_settles_the_status() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE_AND_ASKS}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "write and ask", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::QuestionAsked { .. })
+    })
+    .await;
+    let (_, attached) = client.attach(task.id).await.unwrap();
+    assert_eq!(attached.state().task.status, TaskStatus::AwaitingApproval);
+
+    client
+        .answer_permission(task.id, "perm-1", PermissionAnswer::Allow)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, awaiting_answer).await;
+    client
+        .answer_question(task.id, "perm-2", QuestionAnswer::Declined)
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(updates.contains(&Update::Status {
+        status: TaskStatus::Working,
+    }));
+    assert_eq!(
+        the_answer_to(&harness, "perm-2")["response"]["response"]["behavior"],
+        "deny"
     );
 }

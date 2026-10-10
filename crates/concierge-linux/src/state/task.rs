@@ -79,6 +79,9 @@ pub(crate) struct TaskModel {
     /// The user's answers to the oldest Questions waiting, as far as they
     /// got.
     form: Option<QuestionForm>,
+    /// The last answer to the prompt didn't reach Claude; the prompt says
+    /// so until the next one goes out.
+    answer_failed: bool,
     /// Folders asked to be detached and not yet answered by the daemon.
     detaching: HashSet<PathBuf>,
     /// The Access level asked for and not yet answered by the daemon.
@@ -119,6 +122,7 @@ impl TaskModel {
             turn_started: None,
             answering: HashSet::new(),
             form: None,
+            answer_failed: false,
             detaching: HashSet::new(),
             changing_access: None,
             changing_model: false,

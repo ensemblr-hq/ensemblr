@@ -4,10 +4,20 @@
 use std::fmt::Write as _;
 
 use concierge_client::{
-    AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
+    AnsweredQuestion, FailureKind, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
+    QuestionReply,
 };
 
 use crate::render::visible;
+
+/// What the terminal asks once every Question has an answer.
+const REVIEW: &str = "Send these answers? [y = send, n = start over, `decline` = refuse] ";
+
+/// Whether the daemon's refusal of an answer leaves the Questions waiting,
+/// so the user can answer again: only when they no longer exist is it final.
+pub(crate) fn still_waits(kind: FailureKind) -> bool {
+    kind != FailureKind::UnknownQuestion
+}
 
 /// What the user types to refuse to answer.
 const DECLINE: &str = "decline";
@@ -138,8 +148,8 @@ fn parse_choice(question: &Question, line: &str) -> Choice {
     }
     let picked: Vec<String> = numbers
         .iter()
-        .filter(|n| **n <= count)
-        .map(|n| question.options[*n - 1].label.clone())
+        .filter_map(|n| question.options.get(n.checked_sub(1)?))
+        .map(|option| option.label.clone())
         .collect();
     if numbers.iter().any(|n| *n == count + 1) {
         Choice::AskOther { picked }
@@ -238,10 +248,16 @@ impl Dialog {
                 "y" | "yes" => Step::Send(QuestionAnswer::Answered {
                     replies: std::mem::take(&mut self.replies),
                 }),
-                "n" | "no" | DECLINE => Step::Send(QuestionAnswer::Declined),
+                "n" | "no" => {
+                    self.index = 0;
+                    self.replies.clear();
+                    self.stage = Stage::Choose;
+                    Step::Ask(format!("\nStarting over.\n{}", self.current()))
+                }
+                DECLINE => Step::Send(QuestionAnswer::Declined),
                 _ => {
                     self.stage = Stage::Review;
-                    Step::Ask("Please answer y or n. Send these answers? [y/n] ".to_owned())
+                    Step::Ask(format!("Please answer y or n. {REVIEW}"))
                 }
             },
         }
@@ -251,7 +267,9 @@ impl Dialog {
         if line.eq_ignore_ascii_case(DECLINE) {
             return Step::Send(QuestionAnswer::Declined);
         }
-        let question = &self.prompt.questions[self.index];
+        let Some(question) = self.question() else {
+            return self.finish();
+        };
         match parse_choice(question, line) {
             Choice::Skip => self.push(QuestionReply::default()),
             Choice::Invalid(message) => Step::Ask(format!("{message}\n{}", self.hint())),
@@ -287,17 +305,29 @@ impl Dialog {
         }
         if self.prompt.questions.len() > 1 {
             self.stage = Stage::Review;
-            return Step::Ask(format!("\n{}\nSend these answers? [y/n] ", self.review()));
+            return Step::Ask(format!("\n{}\n{REVIEW}", self.review()));
         }
+        self.finish()
+    }
+
+    /// Sends the replies so far.
+    fn finish(&mut self) -> Step {
         Step::Send(QuestionAnswer::Answered {
             replies: std::mem::take(&mut self.replies),
         })
     }
 
+    /// The Question being asked, if any is left.
+    fn question(&self) -> Option<&Question> {
+        self.prompt.questions.get(self.index)
+    }
+
     /// The current Question and what to type for it.
     fn current(&self) -> String {
         let total = self.prompt.questions.len();
-        let question = &self.prompt.questions[self.index];
+        let Some(question) = self.question() else {
+            return String::new();
+        };
         format!(
             "{}\n{}",
             question_block(question, self.index, total),
@@ -306,9 +336,13 @@ impl Dialog {
     }
 
     fn hint(&self) -> String {
-        let question = &self.prompt.questions[self.index];
-        let last = question.options.len() + 1;
-        let how = if question.multi_select {
+        let last = self
+            .question()
+            .map_or(1, |question| question.options.len() + 1);
+        let multi_select = self
+            .question()
+            .is_some_and(|question| question.multi_select);
+        let how = if multi_select {
             format!("Pick any of 1-{last}, comma separated")
         } else {
             format!("Pick 1-{last}")
@@ -344,10 +378,11 @@ fn answer_text(reply: &QuestionReply) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use concierge_client::{
-        AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
+        AnsweredQuestion, FailureKind, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
+        QuestionReply,
     };
 
-    use super::{Choice, Dialog, Step, answered, parse_choice, prompt};
+    use super::{Choice, Dialog, Step, answered, parse_choice, prompt as prompt_text, still_waits};
 
     fn option(label: &str, preview: Option<&str>) -> QuestionOption {
         QuestionOption {
@@ -478,6 +513,12 @@ mod tests {
     }
 
     #[test]
+    fn only_a_question_that_no_longer_exists_is_given_up_on() {
+        assert!(still_waits(FailureKind::InvalidRequest));
+        assert!(!still_waits(FailureKind::UnknownQuestion));
+    }
+
+    #[test]
     fn a_bad_number_asks_the_same_question_again() {
         let mut dialog = Dialog::new(asked(vec![question("Format", false)]));
         assert!(matches!(dialog.feed("7"), Step::Ask(ask) if ask.contains("no option 7")));
@@ -531,21 +572,40 @@ mod tests {
     }
 
     #[test]
-    fn declining_at_a_question_or_at_the_review_sends_a_decline() {
+    fn n_at_the_review_starts_over_and_only_decline_declines() {
+        let mut dialog = Dialog::new(asked(vec![question("A", false), question("B", false)]));
+        for line in ["1", "", "1", ""] {
+            dialog.feed(line);
+        }
+        let Step::Ask(again) = dialog.feed("n") else {
+            panic!("expected the first question again");
+        };
+        assert!(again.contains("(1/2) [A]"), "{again}");
+        for line in ["2", "", "3", ""] {
+            dialog.feed(line);
+        }
+        assert_eq!(
+            dialog.feed("y"),
+            Step::Send(QuestionAnswer::Answered {
+                replies: vec![reply(&["Full"]), reply(&["Terse"])]
+            })
+        );
+        let mut dialog = Dialog::new(asked(vec![question("A", false), question("B", false)]));
+        for line in ["1", "", "1", ""] {
+            dialog.feed(line);
+        }
+        assert_eq!(dialog.feed("decline"), Step::Send(QuestionAnswer::Declined));
+    }
+
+    #[test]
+    fn declining_at_a_question_sends_a_decline() {
         let mut dialog = Dialog::new(asked(vec![question("Format", false)]));
         assert_eq!(dialog.feed("Decline"), Step::Send(QuestionAnswer::Declined));
-
-        let mut dialog = Dialog::new(asked(vec![question("A", false), question("B", false)]));
-        dialog.feed("1");
-        dialog.feed("");
-        dialog.feed("1");
-        dialog.feed("");
-        assert_eq!(dialog.feed("n"), Step::Send(QuestionAnswer::Declined));
     }
 
     #[test]
     fn a_prompt_shows_chips_numbered_options_previews_and_other() {
-        let text = prompt(&asked(vec![question("Format", false)]));
+        let text = prompt_text(&asked(vec![question("Format", false)]));
         assert_eq!(
             text,
             "Claude asks:\n[Format] Which Format?\n  1) Summary (recommended)\n       Summary (Recommended) described\n       │ # Title\n       │ body\n  2) Full\n       Full described\n  3) Terse\n       Terse described\n  4) Other (type your answer)"
@@ -553,10 +613,26 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_cant_repaint_the_terminal() {
-        let mut ask = question("Fo\u{1b}[2Jrmat", false);
-        ask.options[1].preview = Some("\u{1b}[31mred".to_owned());
-        assert!(!prompt(&asked(vec![ask])).contains('\u{1b}'));
+    fn every_text_field_of_a_prompt_is_shown_not_obeyed() {
+        let hostile = "x\u{1b}[2Jy\u{202E}z\u{9b}w";
+        let ask = Question {
+            question: format!("Q {hostile}"),
+            header: format!("H {hostile}"),
+            multi_select: false,
+            options: vec![QuestionOption {
+                label: format!("L {hostile}"),
+                description: format!("D {hostile}"),
+                preview: Some(format!("P {hostile}")),
+                recommended: false,
+            }],
+        };
+        let prompt = asked(vec![ask]);
+        let dialog = Dialog::new(prompt.clone());
+        for text in [prompt_text(&prompt), dialog.opening()] {
+            assert!(!text.contains(['\u{1b}', '\u{202E}', '\u{9b}']), "{text:?}");
+            assert_eq!(text.matches("\\u{1b}").count(), 5, "{text:?}");
+            assert_eq!(text.matches("\\u{202e}").count(), 5, "{text:?}");
+        }
     }
 
     #[test]

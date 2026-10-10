@@ -209,14 +209,25 @@ impl QuestionForm {
         }
     }
 
-    /// Picks the choice numbered `number` on screen, counting from one;
-    /// on the review, opens Question `number` instead.
+    /// Picks the choice numbered `number` on screen, counting from one. In
+    /// a Question that isn't multi-select an option picked that way also
+    /// moves on to the next Question or the review, when there is one;
+    /// "Other" waits for its text. On the review, opens Question `number`.
     pub(crate) fn press_number(&mut self, number: usize) {
         let Some(choice) = number.checked_sub(1) else {
             return;
         };
         match self.step {
-            Step::Question(_) => self.pick(choice),
+            Step::Question(index) => {
+                let moves_on = self.number_moves_on()
+                    && self
+                        .current()
+                        .is_some_and(|(_, question, _)| choice < question.options.len());
+                self.pick(choice);
+                if moves_on {
+                    self.go_to(self.next_step(index));
+                }
+            }
             Step::Review => {
                 if choice < self.prompt.questions.len() {
                     self.go_to(Step::Question(choice));
@@ -225,19 +236,39 @@ impl QuestionForm {
         }
     }
 
+    /// Whether a number picking an option of the open Question also moves
+    /// on: it isn't multi-select, and another Question or the review comes
+    /// after it.
+    pub(crate) fn number_moves_on(&self) -> bool {
+        self.current().is_some_and(|(index, question, _)| {
+            !question.multi_select && (index + 1 < self.prompt.questions.len() || self.has_review())
+        })
+    }
+
+    /// Where the prompt goes on to from Question `index`: the next
+    /// Question, or the review after the last.
+    fn next_step(&self, index: usize) -> Step {
+        if index + 1 < self.prompt.questions.len() {
+            Step::Question(index + 1)
+        } else {
+            Step::Review
+        }
+    }
+
     /// Space: picks the choice the keyboard is on.
     pub(crate) fn toggle_focused(&mut self) {
         self.pick(self.focus);
     }
 
-    /// Takes what is typed under "Other". Typing chooses it, which in a
-    /// Question that isn't multi-select drops the option picked; clearing
-    /// the field unchooses it.
+    /// Takes what is typed under "Other". Typing chooses it and puts the
+    /// keyboard on it, which in a Question that isn't multi-select drops the
+    /// option picked; clearing the field unchooses it.
     pub(crate) fn set_other(&mut self, text: &str) {
         let Some((index, question, _)) = self.current() else {
             return;
         };
         let multi = question.multi_select;
+        let other = question.options.len();
         let Some(draft) = self.drafts.get_mut(index) else {
             return;
         };
@@ -249,6 +280,9 @@ impl QuestionForm {
         draft.other_chosen = typed;
         if typed && !multi {
             draft.picked.clear();
+        }
+        if typed {
+            self.focus = other;
         }
     }
 
@@ -281,11 +315,8 @@ impl QuestionForm {
         if !question.multi_select && (!on_other || !draft.has_other()) {
             self.pick(self.focus);
         }
-        if index + 1 < self.prompt.questions.len() {
-            self.go_to(Step::Question(index + 1));
-            Confirmed::Moved
-        } else if self.has_review() {
-            self.go_to(Step::Review);
+        if index + 1 < self.prompt.questions.len() || self.has_review() {
+            self.go_to(self.next_step(index));
             Confirmed::Moved
         } else {
             Confirmed::Send
@@ -391,6 +422,9 @@ fn reply(question: &Question, draft: &Draft) -> QuestionReply {
 pub(crate) enum PreviewStyle {
     /// As Markdown, its code fences in monospace.
     Markdown,
+    /// One fenced code block and nothing else: Markdown sets it on a panel
+    /// of its own, so it needs no frame around it.
+    Code,
     /// As it is, in monospace: a drawing whose spaces line it up.
     Monospace,
 }
@@ -400,6 +434,13 @@ impl PreviewStyle {
     /// characters, ASCII frames, or runs of spaces that line text up. A
     /// preview with code fences is Markdown, which sets them in monospace.
     pub(crate) fn of(preview: &str) -> Self {
+        let trimmed = preview.trim();
+        if trimmed.matches("```").count() == 2
+            && trimmed.starts_with("```")
+            && trimmed.ends_with("```")
+        {
+            return Self::Code;
+        }
         if preview.contains("```") {
             return Self::Markdown;
         }

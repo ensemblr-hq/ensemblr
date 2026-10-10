@@ -66,6 +66,9 @@ pub(crate) struct ToolCall {
     pub(crate) result: Option<ToolResult>,
 }
 
+/// The tool Claude asks the user Questions with.
+pub(crate) const ASK_USER_QUESTION: &str = "AskUserQuestion";
+
 /// The input fields that say best what a tool call does, the most telling
 /// first.
 const SUMMARY_FIELDS: [&str; 8] = [
@@ -417,10 +420,7 @@ impl Timeline {
 /// Whether a Task with `status` is on a turn: working on it, or waiting for
 /// the user to answer a permission request or Questions in it.
 pub(crate) const fn is_on_a_turn(status: &TaskStatus) -> bool {
-    matches!(
-        status,
-        TaskStatus::Working | TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer
-    )
+    status.is_busy()
 }
 
 #[cfg(test)]

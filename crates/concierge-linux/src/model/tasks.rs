@@ -1,7 +1,7 @@
 //! The Task list the sidebar shows, kept current from the daemon's Task
 //! list subscription.
 
-use concierge_client::{TaskInfo, TaskStatus};
+use concierge_client::TaskInfo;
 use concierge_core::TaskId;
 
 /// What the sidebar calls a Task that has no title yet.
@@ -49,12 +49,7 @@ impl TaskList {
     pub(crate) fn waiting_for_user(&self) -> usize {
         self.tasks
             .iter()
-            .filter(|task| {
-                matches!(
-                    task.status,
-                    TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer
-                )
-            })
+            .filter(|task| task.status.awaits_user())
             .count()
     }
 

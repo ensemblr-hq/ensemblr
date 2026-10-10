@@ -1,23 +1,26 @@
-//! Claude's Questions in the states a person should look at: a single
-//! choice whose focused option previews code, a multi-select Question with
-//! two options and "Other" chosen, the review before sending, the Quick
-//! panel asking, and the answered Questions in the history.
+//! Claude's Questions in the states a person should look at, in the Main
+//! window and the Quick panel, and the history after the user answered or
+//! declined.
 
 use std::path::Path;
 
 use concierge_client::{
-    AnsweredQuestion, Author, ClaudeOptions, Entry, EntryKind, Question, QuestionOption,
-    QuestionPrompt, TaskInfo, TaskListEvent, TaskState, TaskStatus, Update,
+    Author, ClaudeOptions, EntryKind, QuestionPrompt, TaskInfo, TaskListEvent, TaskState,
+    TaskStatus, Update,
 };
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{entry, headless_app, projects, task_id, tasks};
-use crate::model::question::Step;
+use crate::model::question::{QuestionForm, Step};
 use crate::state::app::ListFeed;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
 use crate::ui::quick_panel::{ASKING_HEIGHT, QuickPanel, WIDTH};
+
+mod fixtures;
+
+use self::fixtures::{Transcript, four_prompt, history, long_prompt, prompt, quick_prompt};
 
 /// What the window shows.
 #[derive(Clone, Copy)]
@@ -25,161 +28,89 @@ enum Scene {
     /// The first of three Questions, a single choice whose focused option
     /// previews its layout as code.
     Single,
+    /// The same with option 2 picked and the keyboard on option 3.
+    Picked,
+    /// "Other" typed in, its field with the keyboard.
+    OtherTyped,
+    /// An option picked and the note open, its field with the keyboard.
+    NoteOpen,
     /// The second, multi-select, with two options and "Other" chosen.
     Multi,
     /// The review of all three, one left unanswered, one with a note.
     Review,
+    /// The review after the answers didn't go out.
+    Failed,
+    /// A long Question with long option descriptions.
+    Long,
+    /// One Question with four options, one recommended, and previews.
+    Four,
+    /// The first Question in a narrow window: the preview goes under.
+    Narrow,
+    /// The composer has the keyboard and a half-written message.
+    Composing,
     /// The history after the user answered.
     Answered,
+    /// The history after the user declined.
+    Declined,
 }
 
-fn option(label: &str, description: &str, preview: Option<&str>) -> QuestionOption {
-    QuestionOption {
-        label: label.to_owned(),
-        description: description.to_owned(),
-        preview: preview.map(str::to_owned),
-        recommended: label.ends_with("(Recommended)"),
+impl Scene {
+    fn prompt(self) -> Option<QuestionPrompt> {
+        match self {
+            Self::Answered | Self::Declined => None,
+            Self::Long => Some(long_prompt()),
+            Self::Four => Some(four_prompt()),
+            _ => Some(prompt()),
+        }
     }
-}
 
-/// What Claude asks before writing up the March invoices.
-fn prompt() -> QuestionPrompt {
-    QuestionPrompt {
-        request: "ask-1".to_owned(),
-        questions: vec![
-            Question {
-                question: "How should the summary for your accountant be laid out?".to_owned(),
-                header: "Layout".to_owned(),
-                multi_select: false,
-                options: vec![
-                    option(
-                        "One table (Recommended)",
-                        "Every invoice in one table, the total underneath",
-                        Some(
-                            "```markdown\n# March 2026\n\n| Vendor    | Amount    |\n| --------- | --------: |\n| ACME GmbH | €1,240.00 |\n| Linear    |    €96.00 |\n| Figma     |    €45.00 |\n| Hetzner   |    €38.12 |\n\n**Total: €1,419.12**\n```",
-                        ),
-                    ),
-                    option(
-                        "By category",
-                        "Software, hosting and services under their own headings",
-                        Some(
-                            "```markdown\n## Software\n- Linear: €96.00\n- Figma: €45.00\n\n## Hosting\n- Hetzner: €38.12\n```",
-                        ),
-                    ),
-                    option("Plain list", "One line per invoice, nothing else", None),
-                ],
-            },
-            Question {
-                question: "What should go in it besides the invoices?".to_owned(),
-                header: "Extras".to_owned(),
-                multi_select: true,
-                options: vec![
-                    option(
-                        "VAT breakdown",
-                        "The tax on each invoice in its own column",
-                        None,
-                    ),
-                    option("Due dates", "When each invoice has to be paid", None),
-                    option("PDF links", "A link to each invoice's file", None),
-                ],
-            },
-            Question {
-                question: "Where should I save it?".to_owned(),
-                header: "Location".to_owned(),
-                multi_select: false,
-                options: vec![
-                    option(
-                        "Next to the PDFs (Recommended)",
-                        "Invoices/2026-03/march-summary.md",
-                        None,
-                    ),
-                    option("Scratch only", "Keep it out of your Folders", None),
-                ],
-            },
-        ],
+    const fn transcript(self) -> Transcript {
+        match self {
+            Self::Answered => Transcript::Answered,
+            Self::Declined => Transcript::Declined,
+            _ => Transcript::Asking,
+        }
     }
-}
 
-/// The open Task's history up to Claude asking.
-fn history(answered: bool) -> Vec<Entry> {
-    let mut history = vec![
-        entry(
-            1,
-            EntryKind::Message {
-                author: Author::User,
-                text: "Write up March's invoices for my accountant.".to_owned(),
-                attachments: Vec::new(),
-            },
-        ),
-        entry(
-            2,
-            EntryKind::Message {
-                author: Author::Claude,
-                text: "I found four invoices for March. A few questions before I write it up."
-                    .to_owned(),
-                attachments: Vec::new(),
-            },
-        ),
-        entry(
-            3,
-            EntryKind::ToolCall {
-                call: "toolu_ask".to_owned(),
-                tool: "AskUserQuestion".to_owned(),
-                input: "{}".to_owned(),
-            },
-        ),
-    ];
-    if answered {
-        history.extend([
-            entry(
-                4,
-                EntryKind::Questions {
-                    call: Some("toolu_ask".to_owned()),
-                    questions: vec![
-                        AnsweredQuestion {
-                            header: "Layout".to_owned(),
-                            question: "How should the summary for your accountant be laid out?"
-                                .to_owned(),
-                            answer: Some("One table (Recommended)".to_owned()),
-                            notes: Some("She likes the total at the top".to_owned()),
-                        },
-                        AnsweredQuestion {
-                            header: "Extras".to_owned(),
-                            question: "What should go in it besides the invoices?".to_owned(),
-                            answer: Some("VAT breakdown, PDF links, Payment status".to_owned()),
-                            notes: None,
-                        },
-                        AnsweredQuestion {
-                            header: "Location".to_owned(),
-                            question: "Where should I save it?".to_owned(),
-                            answer: None,
-                            notes: None,
-                        },
-                    ],
-                    declined: false,
-                },
-            ),
-            entry(
-                5,
-                EntryKind::ToolResult {
-                    call: "toolu_ask".to_owned(),
-                    output: "User has answered your questions".to_owned(),
-                    failed: false,
-                },
-            ),
-            entry(
-                6,
-                EntryKind::Message {
-                    author: Author::Claude,
-                    text: "Got it: one table with the total on top, VAT and links to the PDFs, \
-                           and a column for whether each invoice is paid."
-                        .to_owned(),
-                    attachments: Vec::new(),
-                },
-            ),
-        ]);
+    const fn width(self) -> f32 {
+        match self {
+            Self::Narrow => 1_000.,
+            _ => 1_280.,
+        }
     }
-    history
+
+    /// Answers the way the scene shows them.
+    fn answer(self, form: &mut QuestionForm) {
+        match self {
+            Self::Picked => {
+                form.pick(1);
+                form.focus_on(2);
+            }
+            Self::OtherTyped => {
+                form.focus_on(3);
+                form.set_other("A short memo, no table");
+            }
+            Self::NoteOpen => {
+                form.pick(0);
+                form.open_note();
+                form.set_notes("She likes the total at the top");
+            }
+            Self::Multi | Self::Review | Self::Failed => {
+                form.pick(0);
+                form.open_note();
+                form.set_notes("She likes the total at the top");
+                form.go_to(Step::Question(1));
+                form.pick(0);
+                form.pick(2);
+                form.focus_on(3);
+                form.set_other("Payment status");
+                if !matches!(self, Self::Multi) {
+                    form.go_to(Step::Review);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The open Task's model.
@@ -192,52 +123,18 @@ fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskMo
     })
 }
 
-/// Answers the way the scene shows them.
-fn answer(scene: Scene, model: &Entity<TaskModel>, cx: &mut HeadlessAppContext) {
-    cx.update(|cx| {
-        model.update(cx, |model, cx| {
-            model.edit_answers(
-                |form| match scene {
-                    Scene::Single | Scene::Answered => {}
-                    Scene::Multi | Scene::Review => {
-                        form.press_number(1);
-                        form.open_note();
-                        form.set_notes("She likes the total at the top");
-                        form.go_to(Step::Question(1));
-                        form.press_number(1);
-                        form.press_number(3);
-                        form.focus_on(3);
-                        form.set_other("Payment status");
-                        if matches!(scene, Scene::Review) {
-                            form.go_to(Step::Review);
-                        }
-                    }
-                },
-                cx,
-            );
-        });
-    });
-}
-
-fn render(scene: Scene, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
-    let models = tempfile::tempdir().unwrap();
-    cx.update(|cx| crate::state::dictation::install(models.path(), cx));
-    let asking = !matches!(scene, Scene::Answered);
-    let status = if asking {
-        TaskStatus::AwaitingAnswer
-    } else {
-        TaskStatus::Idle
-    };
-    let info = TaskInfo {
-        status: status.clone(),
-        title: Some("Write up the March invoices".to_owned()),
-        ..tasks().remove(0)
-    };
+/// Opens the Main window on the Task the scene shows.
+fn open(
+    scene: Scene,
+    mode: ThemeMode,
+    cx: &mut HeadlessAppContext,
+    app: &Entity<crate::state::app::AppState>,
+) -> (Entity<MainWindow>, AnyWindowHandle) {
+    let info = info(scene);
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             let mut listed = tasks();
-            listed[0] = info.clone();
+            listed[0] = info;
             app.receive(ListFeed::Event(TaskListEvent::Resubscribed(listed)), cx);
             app.projects_loaded(projects(), cx);
             app.select(Some(task_id(1)), cx);
@@ -245,42 +142,94 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     let mut main = None;
     let window = cx
-        .open_window(size(px(1280.), px(900.)), |window, cx| {
+        .open_window(size(px(scene.width()), px(900.)), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
         })
         .unwrap();
-    let main = main.unwrap();
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
     });
+    (main.unwrap(), window.into())
+}
+
+fn info(scene: Scene) -> TaskInfo {
+    let status = if scene.prompt().is_some() {
+        TaskStatus::AwaitingAnswer
+    } else {
+        TaskStatus::Idle
+    };
+    TaskInfo {
+        status,
+        title: Some("Write up the March invoices".to_owned()),
+        ..tasks().remove(0)
+    }
+}
+
+fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    let models = tempfile::tempdir().unwrap();
+    cx.update(|cx| crate::state::dictation::install(models.path(), cx));
+    let (main, window) = open(scene, mode, &mut cx, &app);
     let model = task(&main, &mut cx);
+    if matches!(scene, Scene::Composing) {
+        cx.update_window(window, |_, window, cx| {
+            let view = main.read(cx).task_view().unwrap().clone();
+            let composer = view.read(cx).composer().clone();
+            composer.update(cx, |composer, cx| {
+                composer.type_text("Also add the receipts from", window, cx);
+                composer.focus(window, cx);
+            });
+        })
+        .unwrap();
+    }
+    let status = info(scene).status;
     cx.update(|cx| {
         model.update(cx, |model, cx| {
             model.receive(
                 TaskFeed::Attached {
-                    history: history(!asking),
+                    history: history(scene.transcript()),
                     state: Box::new(TaskState {
-                        task: info,
+                        task: info(scene),
                         last_entry: None,
                         partial: None,
                         prompts: Vec::new(),
-                        questions: if asking { vec![prompt()] } else { Vec::new() },
+                        questions: scene.prompt().into_iter().collect(),
                         options: ClaudeOptions::default(),
                     }),
                 },
                 cx,
             );
             model.receive(TaskFeed::Update(Update::Status { status }), cx);
+            model.edit_answers(|form| scene.answer(form), cx);
+            if matches!(scene, Scene::Failed) {
+                // No daemon takes them, so they don't go out.
+                model.send_answers(cx);
+            }
         });
     });
-    answer(scene, &model, &mut cx);
     cx.run_until_parked();
-    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let field = match scene {
+        Scene::OtherTyped => Some(false),
+        Scene::NoteOpen => Some(true),
+        _ => None,
+    };
+    if let Some(notes) = field {
+        cx.update_window(window, |_, window, cx| {
+            let view = main.read(cx).task_view().unwrap().clone();
+            let field = view.read(cx).question_card().read(cx).field(notes);
+            field.update(cx, |field, cx| field.focus(window, cx));
+        })
+        .unwrap();
+    }
+    // The card measures itself on its first frame and settles on the next.
+    for _ in 0..3 {
+        cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+    }
+    let image = cx.capture_screenshot(window).unwrap();
     image.save(path).unwrap();
 }
 
@@ -289,6 +238,8 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let mut panel = None;
     let window = cx
+                // A headless window doesn't lay out again when the panel grows, so
+        // it opens as tall as the panel grows to here.
         .open_window(size(px(WIDTH), px(ASKING_HEIGHT)), |window, cx| {
             let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
             panel = Some(view.clone());
@@ -303,24 +254,24 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     cx.update(|cx| {
         let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
         chat.update(cx, |chat, cx| {
+            let message = |sequence, author, text: &str| {
+                entry(
+                    sequence,
+                    EntryKind::Message {
+                        author,
+                        text: text.to_owned(),
+                        attachments: Vec::new(),
+                    },
+                )
+            };
             chat.receive(
                 TaskFeed::Attached {
                     history: vec![
-                        entry(
-                            1,
-                            EntryKind::Message {
-                                author: Author::User,
-                                text: "Make me a header for the newsletter".to_owned(),
-                                attachments: Vec::new(),
-                            },
-                        ),
-                        entry(
+                        message(1, Author::User, "Make me a header for the newsletter"),
+                        message(
                             2,
-                            EntryKind::Message {
-                                author: Author::Claude,
-                                text: "Happy to. Which layout do you have in mind?".to_owned(),
-                                attachments: Vec::new(),
-                            },
+                            Author::Claude,
+                            "Happy to. Which layout do you have in mind?",
                         ),
                     ],
                     state: Box::new(TaskState {
@@ -331,30 +282,7 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
                         last_entry: None,
                         partial: None,
                         prompts: Vec::new(),
-                        questions: vec![QuestionPrompt {
-                            request: "ask-2".to_owned(),
-                            questions: vec![Question {
-                                question: "Which layout should the header use?".to_owned(),
-                                header: "Header".to_owned(),
-                                multi_select: false,
-                                options: vec![
-                                    option(
-                                        "Logo left (Recommended)",
-                                        "The logo beside the issue's title",
-                                        Some(
-                                            "┌──────────────────────────────┐\n│ [logo]  The Weekly · No. 12  │\n├──────────────────────────────┤\n│ Lead story                   │\n└──────────────────────────────┘",
-                                        ),
-                                    ),
-                                    option(
-                                        "Centred",
-                                        "The logo above a centred title",
-                                        Some(
-                                            "┌──────────────────────────────┐\n│            [logo]            │\n│     The Weekly · No. 12      │\n├──────────────────────────────┤\n│ Lead story                   │\n└──────────────────────────────┘",
-                                        ),
-                                    ),
-                                ],
-                            }],
-                        }],
+                        questions: vec![quick_prompt()],
                         options: ClaudeOptions::default(),
                     }),
                 },
@@ -366,9 +294,10 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
             state.show("Make me a header for the newsletter", chat, cx);
         });
     });
-    cx.run_until_parked();
-    cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
-    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+    }
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
 }
@@ -381,9 +310,18 @@ fn render_the_questions() {
     for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
         for (scene, name) in [
             (Scene::Single, "questions-single"),
+            (Scene::Picked, "questions-picked"),
+            (Scene::OtherTyped, "questions-other"),
+            (Scene::NoteOpen, "questions-note"),
             (Scene::Multi, "questions-multi"),
             (Scene::Review, "questions-review"),
+            (Scene::Failed, "questions-failed"),
+            (Scene::Long, "questions-long"),
+            (Scene::Four, "questions-four"),
+            (Scene::Narrow, "questions-narrow"),
+            (Scene::Composing, "questions-composing"),
             (Scene::Answered, "questions-answered"),
+            (Scene::Declined, "questions-declined"),
         ] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
         }
