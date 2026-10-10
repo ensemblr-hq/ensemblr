@@ -27,3 +27,4 @@ pub(crate) mod skew;
 pub(crate) mod status;
 pub(crate) mod tasks;
 pub(crate) mod timeline;
+pub(crate) mod transcript;

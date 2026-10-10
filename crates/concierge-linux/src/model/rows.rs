@@ -25,6 +25,9 @@ pub(crate) enum Row {
         item: usize,
         /// Whether it is one of the steps of a finished turn's opened work.
         step: bool,
+        /// Whether it is Claude's answer: its last message in a turn that is
+        /// over.
+        answer: bool,
     },
     /// A tool call.
     Tool {
@@ -352,6 +355,14 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
             _ => true,
         })
         .collect();
+    // Claude's answer is what it said last, once the turn is over, even when
+    // a tool call came after it.
+    let answer = shown
+        .iter()
+        .rev()
+        .find(|&&index| items.get(index).is_some_and(is_claudes))
+        .copied()
+        .filter(|_| finished);
     let row = |index: usize, step: bool| match items.get(index) {
         Some(Item::Tool(tool)) => Row::Tool {
             item: index,
@@ -359,11 +370,16 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
             open: fold.open_tools.contains(&tool.call),
             step,
         },
-        _ => Row::Item { item: index, step },
+        _ => Row::Item {
+            item: index,
+            step,
+            answer: answer == Some(index),
+        },
     };
     let head = opener.then_some(Row::Item {
         item: turn.start,
         step: false,
+        answer: false,
     });
     let last_tool = shown
         .iter()

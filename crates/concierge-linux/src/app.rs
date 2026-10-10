@@ -58,7 +58,7 @@ use crate::ui::main_window::{
 use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
 use crate::ui::share_picker::SharePicker;
-use crate::ui::{assets, theme};
+use crate::ui::{assets, task_view, theme};
 
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
@@ -180,6 +180,7 @@ pub(crate) fn run() -> ExitCode {
 
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
     theme::init(cx);
+    task_view::bind_keys(cx);
     Theme::sync_system_appearance(None, cx);
     start_shortcuts(cx);
     let app = cx.new(|_| AppState::new(io.clone()));

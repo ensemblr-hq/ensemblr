@@ -2,30 +2,26 @@
 //! Questions, a finished turn's folded work, each turn's Outputs, the
 //! answer Claude is writing, and the row that says Claude is at work.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use concierge_client::Author;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled,
-    WeakEntity, div, px,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled, WeakEntity, div, px,
 };
 use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::previews::PreviewKind;
 use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_began};
 use crate::model::timeline::{Item, ToolCall};
-use crate::state::previews::Previews;
-use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
-use crate::ui::previews::{ToggleLines, attachment_thumbnail, outputs_block};
+use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
-use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, ROW_GAP, TaskView, readable, shortened};
+use crate::ui::task_view::menu::message_row;
+use crate::ui::task_view::message::{command_output, message};
+use crate::ui::task_view::{CHAT_TEXT_SIZE, ROW_GAP, TaskView, readable, shortened};
 
 /// The height of a tool call's row, and of a finished turn's work row.
 const TOOL_ROW_HEIGHT: f32 = 30.;
@@ -48,8 +44,13 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         row,
         Row::Item { step: true, .. } | Row::Tool { step: true, .. }
     );
+    // A message's row takes its menu and notes the pointer over it.
+    let message_at = match row {
+        Row::Item { item, .. } if has_text(&view, item, cx) => Some(item),
+        _ => None,
+    };
     let content = match row {
-        Row::Item { item, .. } => item_row(&view, item, cx),
+        Row::Item { item, answer, .. } => item_row(&view, item, answer, cx),
         Row::Tool {
             item, open, step, ..
         } => {
@@ -81,14 +82,27 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
         }
         Row::Working => working_row(&view, cx),
     };
-    h_flex()
+    let row = h_flex()
         .w_full()
         .justify_center()
         .px_5()
         .when(index == 0, Styled::pt_5)
         .text_size(px(CHAT_TEXT_SIZE))
-        .child(readable(if step { step_row(content, cx) } else { content }))
-        .into_any_element()
+        .child(readable(if step { step_row(content, cx) } else { content }));
+    match message_at {
+        Some(item) => message_row(row, &view, item, cx),
+        None => row.into_any_element(),
+    }
+}
+
+/// Whether the item at `item` is a message or a command's output with text
+/// to select.
+fn has_text(view: &Entity<TaskView>, item: usize, cx: &App) -> bool {
+    match view.read(cx).model.read(cx).timeline().items().get(item) {
+        Some(Item::Message { text, .. }) => !text.is_empty(),
+        Some(Item::CommandOutput { .. }) => true,
+        _ => false,
+    }
 }
 
 /// One of a finished turn's opened steps, set in under its work row. Its
@@ -104,100 +118,24 @@ fn step_row(content: AnyElement, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A message or a notice. Elements that keep state between frames, such as
-/// a message's text and its selection, are keyed by the item, not the row:
+/// A message or a notice; `answer` when it is Claude's answer to a turn
+/// that is over. Elements that keep state between frames, such as a
+/// message's text and its selection, are keyed by the item, not the row:
 /// rows move when a turn folds or opens.
-fn item_row(view: &Entity<TaskView>, item: usize, cx: &mut App) -> AnyElement {
+fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) -> AnyElement {
     let this = view.read(cx);
-    let previews = this.previews.clone();
     match this.model.read(cx).timeline().items().get(item).cloned() {
         Some(Item::Message {
             author,
             text,
             attachments,
-        }) => message(item, author, &text, &attachments, &previews, cx),
+        }) => message(view, item, author, &text, &attachments, answer, cx),
         Some(Item::Notice(text)) => notice_row(&text, cx),
         Some(Item::CommandOutput { command, text }) => {
-            command_output(item, command.as_deref(), &text, cx)
+            command_output(view, item, command.as_deref(), &text, cx)
         }
         Some(Item::Questions(asked)) => answered_questions(&asked, cx),
         Some(Item::Tool(_) | Item::Output { .. }) | None => div().into_any_element(),
-    }
-}
-
-fn message(
-    item: usize,
-    author: Author,
-    text: &str,
-    attachments: &[PathBuf],
-    previews: &Entity<Previews>,
-    cx: &mut App,
-) -> AnyElement {
-    match author {
-        Author::User => {
-            let (pictures, files): (Vec<&PathBuf>, Vec<&PathBuf>) = attachments
-                .iter()
-                .partition(|path| PreviewKind::of(path) == PreviewKind::Image);
-            let thumbnails: Vec<AnyElement> = pictures
-                .iter()
-                .enumerate()
-                .map(|(n, path)| {
-                    attachment_thumbnail(
-                        SharedString::from(format!("sent-picture-{item}-{n}")),
-                        path,
-                        previews,
-                        cx,
-                    )
-                })
-                .collect();
-            v_flex()
-                .items_end()
-                .gap_1p5()
-                .pt_1()
-                .when(!thumbnails.is_empty(), |message| {
-                    message.child(
-                        h_flex()
-                            .max_w(px(READING_WIDTH * 0.8))
-                            .flex_wrap()
-                            .justify_end()
-                            .gap_1p5()
-                            .children(thumbnails),
-                    )
-                })
-                .when(!text.is_empty(), |message| {
-                    message.child(
-                        div()
-                            .max_w(px(READING_WIDTH * 0.8))
-                            .px_3p5()
-                            .py_2()
-                            .rounded_xl()
-                            .bg(cx.theme().secondary)
-                            .text_color(cx.theme().secondary_foreground)
-                            .child(text.to_owned()),
-                    )
-                })
-                .when(!files.is_empty(), |message| {
-                    message.child(
-                        h_flex()
-                            .max_w(px(READING_WIDTH * 0.8))
-                            .flex_wrap()
-                            .justify_end()
-                            .gap_1p5()
-                            .children(files.iter().enumerate().map(|(n, path)| {
-                                attachment_chip(
-                                    SharedString::from(format!("sent-{item}-{n}")),
-                                    path,
-                                    ChipAction::Open,
-                                    cx,
-                                )
-                            })),
-                    )
-                })
-                .into_any_element()
-        }
-        Author::Claude => TextView::markdown(("message", item), text.to_owned())
-            .selectable(true)
-            .into_any_element(),
     }
 }
 
@@ -405,28 +343,6 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
             .text_xs()
             .child(shortened(text)),
     )
-}
-
-/// What a local slash command printed: quieter than Claude's answers and
-/// set off from them by a rule, under the command's name. Its text is
-/// selectable, as a message's is.
-fn command_output(item: usize, command: Option<&str>, text: &str, cx: &App) -> AnyElement {
-    let label = command.map_or_else(|| "Command output".to_owned(), |name| format!("/{name}"));
-    v_flex()
-        .gap_1p5()
-        .pl_3()
-        .border_l_2()
-        .border_color(cx.theme().border)
-        .text_sm()
-        .text_color(cx.theme().muted_foreground)
-        .child(
-            div()
-                .text_xs()
-                .font_family(cx.theme().mono_font_family.clone())
-                .child(label),
-        )
-        .child(TextView::markdown(("command-output", item), text.to_owned()).selectable(true))
-        .into_any_element()
 }
 
 fn notice_row(text: &str, cx: &App) -> AnyElement {

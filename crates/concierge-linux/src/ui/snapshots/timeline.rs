@@ -1,17 +1,23 @@
 //! The Task's history in the states a person should look at: a finished
 //! Task, its work folded and its Outputs previewed; the same Task with the
-//! last turn's work and a text file's first lines opened; and Claude at work
-//! on a turn.
+//! last turn's work and a text file's first lines opened; Claude's last
+//! answer selected whole, with the button that copies it; the menu a right
+//! click on a message opens; and Claude at work on a turn.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{
     Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskState, TaskStatus, Update,
 };
 use concierge_core::{MachineId, OutputChange};
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{
+    AppContext as _, Context, Entity, HeadlessAppContext, IntoElement, ParentElement as _, Render,
+    Styled as _, Window, div, px, size,
+};
+use gpui_component::menu::PopupMenu;
+use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 use image::{Rgba, RgbaImage};
 
 use super::{MACHINE, headless_app, projects, task_id, tasks};
@@ -19,6 +25,7 @@ use crate::state::dictation;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
 use crate::ui::parts::now_ms;
+use crate::ui::task_view::transcript_items;
 
 /// What the history shows.
 #[derive(Clone, Copy)]
@@ -28,6 +35,9 @@ enum Scene {
     /// The same, with the last turn's work and the write-up's first lines
     /// opened.
     Opened,
+    /// The same as `Done`, with Claude's last answer selected whole, as
+    /// Select All leaves it.
+    Selected,
     /// Claude running a command in the last turn.
     Working,
 }
@@ -300,11 +310,54 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     // thread, then a later frame shows them.
     cx.run_until_parked();
     let _first = cx.capture_screenshot(window.into()).unwrap();
+    // A message can be selected once the history has drawn it.
+    if matches!(scene, Scene::Selected) {
+        let view = cx.update(|cx| main.read(cx).task_view().unwrap().clone());
+        cx.update_window(window.into(), |_, window, cx| {
+            view.update(cx, |view, cx| view.select_newest_answer(window, cx));
+        })
+        .unwrap();
+    }
     for _ in 0..20 {
         std::thread::sleep(Duration::from_millis(50));
         cx.run_until_parked();
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    image.save(path).unwrap();
+}
+
+/// The menu a right click on a message opens, with text selected.
+struct MessageMenu {
+    menu: Entity<PopupMenu>,
+}
+
+impl Render for MessageMenu {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p_6()
+            .bg(cx.theme().background)
+            .child(self.menu.clone())
+    }
+}
+
+fn render_menu(mode: ThemeMode, path: &Path) {
+    let (mut cx, _app, _runtime) = headless_app();
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    let window = cx
+        .open_window(size(px(320.), px(160.)), |window, cx| {
+            let menu = PopupMenu::build(window, cx, |menu, _, _| {
+                transcript_items(menu, "Revenue is up 14%", Rc::new(|_, _| {}))
+            });
+            let view = cx.new(|_| MessageMenu { menu });
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
     image.save(path).unwrap();
@@ -318,10 +371,14 @@ fn render_the_timeline() {
     for (scene, name) in [
         (Scene::Done, "timeline-done"),
         (Scene::Opened, "timeline-opened"),
+        (Scene::Selected, "timeline-selected"),
         (Scene::Working, "timeline-working"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
         }
+    }
+    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        render_menu(mode, &directory.join(format!("timeline-menu-{suffix}.png")));
     }
 }

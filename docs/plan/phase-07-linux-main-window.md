@@ -131,6 +131,13 @@ The Task view's history then grew ways to follow a long turn (ADR 0031):
 - Each turn's Outputs come together at its end: pictures as tiles, text
   files with their first lines, other files with their type and size. A
   picture the user sent shows as a thumbnail.
+- The text of every message can be selected, the user's own as they typed
+  it. Right-clicking a message opens Copy, greyed out with nothing
+  selected, and Select All, which selects that message. Ctrl+C and Ctrl+A
+  do the same from the keyboard; Cmd waits for the Mac's history (phase 12).
+- Under Claude's answer to a finished turn, a button copies the answer as
+  Markdown, without its tool calls, and shows a check for a moment. It
+  always shows under the newest answer, and under earlier ones on hover.
 
 A new Task now starts with the Access level and Approval mode the user last
 switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,

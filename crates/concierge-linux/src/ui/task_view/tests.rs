@@ -247,7 +247,8 @@ fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestA
         done[2],
         Row::Item {
             item: 2,
-            step: false
+            step: false,
+            answer: true,
         }
     );
     assert!(matches!(&done[3], Row::Outputs { files, .. } if files.len() == 2));
@@ -372,3 +373,5 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
         assert_eq!(model.error(), None);
     });
 }
+
+mod copying;

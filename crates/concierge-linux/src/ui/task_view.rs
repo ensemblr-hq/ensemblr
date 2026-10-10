@@ -6,23 +6,28 @@
 //! text file's first lines among the Outputs.
 //! The user can hide the Outputs panel; each Task remembers whether it is
 //! hidden.
+//! The text of every message can be selected and copied: a right click on a
+//! message offers Copy and Select All, Ctrl+A selects the message under the
+//! pointer, and Claude's answer to a turn has a button that copies it.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
 use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StyleRefinement, Styled, Subscription, Task,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled, Subscription, Task,
     WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -36,6 +41,7 @@ use crate::model::tasks;
 use crate::state::motion;
 use crate::state::previews::Previews;
 use crate::state::task::TaskModel;
+use crate::state::transcript::Messages;
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::composer::Composer;
 use crate::ui::folders::{attach_button, folder_strip};
@@ -47,11 +53,17 @@ use crate::ui::question::{Placement, QuestionCard};
 mod answered;
 mod deleted;
 mod history;
+mod menu;
+mod message;
 mod permission;
 #[cfg(test)]
 mod tests;
+mod transcript;
 
-use self::history::render_row;
+#[cfg(test)]
+pub(crate) use self::menu::transcript_items;
+pub(crate) use self::transcript::{SelectMessage, bind_keys};
+
 use self::permission::permission_card;
 
 /// The longest tool input or output the Task view shows before cutting it.
@@ -98,6 +110,18 @@ pub(crate) struct TaskView {
     previews: Entity<Previews>,
     /// Moves the working row's clock on while Claude works.
     ticking: Option<Task<()>>,
+    /// The messages' text, which the user selects and copies.
+    messages: Messages,
+    /// The message the pointer is over, by its item, for Ctrl+A.
+    pointed: Rc<Cell<Option<usize>>>,
+    /// Claude's newest answer to a turn that is over, by its item.
+    newest_answer: Option<usize>,
+    /// The answer copied a moment ago, by its item.
+    copied: Option<usize>,
+    clearing: Option<Task<()>>,
+    /// Takes the keyboard when the user clicks into the history, so Ctrl+A
+    /// and Ctrl+C act on its messages.
+    history_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -147,6 +171,12 @@ impl TaskView {
             open_lines: HashSet::new(),
             previews,
             ticking: None,
+            messages: Messages::default(),
+            pointed: Rc::default(),
+            newest_answer: None,
+            copied: None,
+            clearing: None,
+            history_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
         view.lay_out(cx);
@@ -167,6 +197,9 @@ impl TaskView {
         if rebuilt {
             self.open_turns.clear();
             self.open_lines.clear();
+            self.messages.clear();
+            self.pointed.set(None);
+            self.copied = None;
         }
         let live = model.is_on_a_turn();
         let working = live || model.is_sending();
@@ -180,6 +213,12 @@ impl TaskView {
                 open_lines: &self.open_lines,
             },
         );
+        self.newest_answer = shown.iter().rev().find_map(|row| match row {
+            Row::Item {
+                item, answer: true, ..
+            } => Some(*item),
+            _ => None,
+        });
         let before = mem::replace(&mut self.shown, shown);
         let shown = &self.shown;
         let streaming = shown.iter().position(|row| *row == Row::Partial);
@@ -376,15 +415,6 @@ impl TaskView {
                     menu
                 }
             })
-    }
-
-    fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let view = cx.entity().downgrade();
-        MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
-            render_row(&view, index, cx)
-        })
-        .with_row_style(StyleRefinement::default().pb(px(ROW_GAP)))
-        .size_full()
     }
 
     /// Claude's Questions, the permission requests, what went wrong, and

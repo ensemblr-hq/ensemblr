@@ -21,3 +21,4 @@ pub(crate) mod quick;
 pub(crate) mod share;
 pub(crate) mod shortcuts;
 pub(crate) mod task;
+pub(crate) mod transcript;

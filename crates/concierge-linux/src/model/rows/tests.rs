@@ -112,7 +112,20 @@ fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
 }
 
 fn item(item: usize) -> Row {
-    Row::Item { item, step: false }
+    Row::Item {
+        item,
+        step: false,
+        answer: false,
+    }
+}
+
+/// Claude's answer to a turn that is over.
+fn answer(item: usize) -> Row {
+    Row::Item {
+        item,
+        step: false,
+        answer: true,
+    }
 }
 
 fn tool(item: usize, step: bool) -> Row {
@@ -141,7 +154,7 @@ fn a_finished_turn_folds_its_work_behind_one_row_and_keeps_the_answer() {
                 },
                 open: false,
             },
-            item(4),
+            answer(4),
         ]
     );
 }
@@ -177,11 +190,12 @@ fn an_opened_turn_shows_its_steps_under_its_row() {
         [
             Row::Item {
                 item: 1,
-                step: true
+                step: true,
+                answer: false,
             },
             tool(2, true),
             tool(3, true),
-            item(4),
+            answer(4),
         ]
     );
 }
@@ -193,7 +207,7 @@ fn a_turn_without_tool_calls_has_nothing_to_fold() {
         says(Author::Claude, "Hello"),
     ]);
 
-    assert_eq!(shown(&timeline, false), [item(0), item(1)]);
+    assert_eq!(shown(&timeline, false), [item(0), answer(1)]);
 }
 
 #[test]
@@ -257,18 +271,19 @@ fn claudes_last_words_stay_out_of_the_fold_when_a_tool_call_came_after_them() {
     ]);
     let open_turns = HashSet::from([0]);
 
-    assert_eq!(shown(&timeline, false)[2..], [item(3)]);
+    assert_eq!(shown(&timeline, false)[2..], [answer(3)]);
     let opened = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
     assert_eq!(
         opened[2..],
         [
             Row::Item {
                 item: 1,
-                step: true
+                step: true,
+                answer: false,
             },
             tool(2, true),
             tool(4, true),
-            item(3),
+            answer(3),
         ]
     );
 }
@@ -567,7 +582,7 @@ fn answered_questions_stay_in_view_when_the_turn_folds() {
             ..
         })
     ));
-    assert_eq!(rows.get(2..), Some(&[item(2), item(4)][..]));
+    assert_eq!(rows.get(2..), Some(&[item(2), answer(4)][..]));
 }
 
 #[test]
@@ -593,4 +608,67 @@ fn a_call_whose_questions_wait_hides_behind_their_card() {
             Row::Working,
         ]
     );
+}
+
+/// The items of `rows` marked as Claude's answer.
+fn answers(rows: &[Row]) -> Vec<usize> {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Item {
+                item, answer: true, ..
+            } => Some(*item),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn only_claudes_last_message_of_a_finished_turn_is_its_answer() {
+    let mut timeline = timeline(finished_turn());
+    assert_eq!(answers(&shown(&timeline, true)), [] as [usize; 0]);
+
+    finish(&mut timeline);
+    add(&mut timeline, 8, says(Author::User, "And March?"));
+    add(&mut timeline, 9, says(Author::Claude, "Checking March."));
+
+    // The earlier turn is over; the one Claude is on has no answer yet.
+    assert_eq!(answers(&shown(&timeline, true)), [4]);
+    // Its words between tool calls never are, even with the work opened.
+    let open_turns = HashSet::from([0]);
+    let opened = rows(&timeline, &fold(true, &open_turns, &HashSet::new()));
+    assert_eq!(answers(&opened), [4]);
+}
+
+#[test]
+fn claudes_last_words_are_the_answer_when_tool_calls_came_after_them() {
+    let timeline = timeline(vec![
+        says(Author::User, "Tidy up"),
+        says(Author::Claude, "Looking."),
+        calls("c1", "Bash"),
+        returns("c1", false),
+        says(Author::Claude, "All tidy."),
+        calls("c2", "TodoWrite"),
+        returns("c2", false),
+    ]);
+
+    assert_eq!(answers(&shown(&timeline, false)), [3]);
+}
+
+#[test]
+fn a_stopped_turn_answers_with_what_claude_said_last() {
+    let mut said = timeline(vec![
+        says(Author::User, "Go"),
+        says(Author::Claude, "Starting."),
+        calls("c1", "Bash"),
+    ]);
+    said.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Interrupted,
+    });
+    assert_eq!(answers(&shown(&said, false)), [1]);
+
+    let mut silent = timeline(vec![says(Author::User, "Go"), calls("c1", "Bash")]);
+    silent.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Interrupted,
+    });
+    assert_eq!(answers(&shown(&silent, false)), [] as [usize; 0]);
 }

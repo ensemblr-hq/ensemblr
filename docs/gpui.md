@@ -168,6 +168,32 @@ The claim has to run before the selection's own listener, which sits on the
 anything inside the view or painted over it, and does nothing on a
 `RootPlugin::decorate` wrapper such as the frame's outer `div`.
 
+Every left press clears every selection in the window, in the capture
+phase, before anything under the pointer hears it; a right press doesn't.
+So a context menu's Copy finds nothing selected when it runs. Read
+`TextSelection::selected_text` while the menu is built and copy that, as
+`crates/concierge-linux/src/ui/task_view/menu.rs` does.
+
+`TextView::markdown(id, text)` keeps its `TextViewState` in element state,
+out of reach. To select a message whole (`TextViewState::select_all`), make
+the state yourself and draw it with `TextView::new(&state)`;
+`crates/concierge-linux/src/state/transcript.rs` keeps one per message.
+
+`SelectableText` can't select all: it paints no selection for a select-all
+and copies nothing for one. Its runs also take `document_order` 0 unless
+told otherwise, while each selectable `TextView` takes its order from a
+counter only gpui-base can read. The order decides which participants a
+drag across several of them covers, and from which end, so plain text
+between `TextView`s gets the wrong part selected. The user's messages are
+`TextView`s too: their text goes in a Markdown code block
+(`model::transcript::verbatim`) restyled with `TextViewStyle::code_block` to
+look like plain text, and it shows and copies exactly as typed.
+
+`Root` binds Ctrl+C to copy the window's selection, trimmed, wherever the
+keyboard is. Ctrl+A is bound only in the `TextView` and `Input` contexts,
+so the history binds its own in a key context, and takes the keyboard on a
+press no control claims so that the binding is on the path.
+
 ## Theme
 
 `ThemeConfig` JSON keys don't always match the field names: `link`,
