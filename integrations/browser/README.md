@@ -4,7 +4,7 @@ A WebExtension for Firefox and Chromium. Right-click a page, a link, an image
 or selected text and choose "Send to Concierge". The extension passes what you
 clicked to a native messaging host, `concierge browser-host`, which hands it to
 the Linux app the way `concierge share` does, and the Share picker opens.
-Nothing reaches Claude until you press Send in the Task's Composer (ADR 0038).
+Nothing reaches Claude until you press Send in the Task's Composer (ADR 0039).
 
 The extension requests two permissions, `contextMenus` and `nativeMessaging`.
 It has no content scripts and does not read the page. It sends only what the

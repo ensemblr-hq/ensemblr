@@ -1,7 +1,7 @@
 //! The command line, parsed by hand: it has a few flags, and a second launch
 //! has to exit fast.
 //!
-//! Besides its flags it takes what another app shares (ADR 0038): the files
+//! Besides its flags it takes what another app shares (ADR 0039): the files
 //! and links a desktop passes for `%U`, a `concierge://share` link, and
 //! `--share` with its options. `concierge share` passes the Share as JSON on
 //! stdin instead (`--json`), in the shape [`json_share`] reads.

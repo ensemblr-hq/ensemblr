@@ -2,7 +2,7 @@
 # runs the daemon as a systemd user unit and starts the UI, hidden, with the
 # graphical session. `self` is this flake, for the default package.
 #
-# It also puts "Send to Concierge" where other apps look for it (ADR 0038):
+# It also puts "Send to Concierge" where other apps look for it (ADR 0039):
 # the package brings the Open with entry and the Dolphin, Nemo and Thunar
 # menus; the module links Nautilus's script, the browser extension and its
 # native messaging host, and on request installs KDE's Share menu plugin.

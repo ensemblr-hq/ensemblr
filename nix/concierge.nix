@@ -3,7 +3,7 @@
 # plus the daemon's systemd user unit, the desktop entries and the icon. The flake slices it into one package
 # per program.
 #
-# It also carries what puts "Send to Concierge" in other apps (ADR 0038): the
+# It also carries what puts "Send to Concierge" in other apps (ADR 0039): the
 # share desktop entry behind Open with, Dolphin's service menu, Nemo's
 # action, Thunar's Send To entry, the script home-manager links into
 # Nautilus's Scripts menu, and the browser extension's native messaging host.
@@ -139,7 +139,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 packaging/linux/${appId}.svg \
       $out/share/icons/hicolor/scalable/apps/${appId}.svg
 
-    # Sharing from other apps (ADR 0038). The file managers' menus start the
+    # Sharing from other apps (ADR 0039). The file managers' menus start the
     # app by its store path, so they work whatever PATH the file manager has.
     app=$out/bin/concierge-linux
     install -Dm644 packaging/linux/${shareId}.desktop \

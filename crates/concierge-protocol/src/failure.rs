@@ -35,6 +35,8 @@ pub enum FailureKind {
     UnknownAutomation,
     /// The Task has no permission request with that id waiting.
     UnknownPermissionRequest,
+    /// The Task has no Questions with that id waiting.
+    UnknownQuestion,
     /// This connection has no subscription with that id.
     UnknownSubscription,
     /// The Task is archived; unarchive it first.

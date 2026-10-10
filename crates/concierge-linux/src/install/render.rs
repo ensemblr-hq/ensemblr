@@ -16,7 +16,7 @@ const UNIT_TEMPLATE: &str =
 const APP_ENTRY: &str = include_str!("../../../../packaging/linux/dev.soldunov.concierge.desktop");
 
 /// "Send to Concierge", hidden from menus, which puts the app in Open with
-/// for the files it can share (ADR 0038).
+/// for the files it can share (ADR 0039).
 const SHARE_ENTRY: &str =
     include_str!("../../../../packaging/linux/dev.soldunov.concierge.share.desktop");
 

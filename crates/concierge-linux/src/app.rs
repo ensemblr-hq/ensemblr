@@ -13,7 +13,7 @@
 //!
 //! What another app shares arrives the same way, as a launch or over
 //! D-Bus, and opens the Share picker, or goes straight to a Task's Composer
-//! when the launch named one (ADR 0038).
+//! when the launch named one (ADR 0039).
 
 use std::env;
 use std::io::{self, IsTerminal as _, Read as _, Write as _};
@@ -230,7 +230,15 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     })
     .detach();
 
-    let mut tray_events = io.forward(tray::run);
+    // The tray asks for attention while Tasks wait for the user.
+    let (waiting, waiting_seen) = tokio::sync::watch::channel(0);
+    let watched = cx.global::<Concierge>().app.clone();
+    cx.observe(&watched, move |app, cx| {
+        let count = app.read(cx).tasks().waiting_for_user();
+        waiting.send_if_modified(|seen| std::mem::replace(seen, count) != count);
+    })
+    .detach();
+    let mut tray_events = io.forward(move |sender| tray::run(sender, waiting_seen));
     cx.spawn(async move |cx| {
         while let Some(event) = tray_events.recv().await {
             cx.update(|cx| on_tray(event, cx));

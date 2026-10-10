@@ -2,7 +2,7 @@
 
 Other apps can send files, links and text to Concierge. Whichever way they come in, the Share picker opens: pick a Task, or start a new one, and Concierge opens it in the Main window with what you sent in the Composer. Files become Attachments, and text and links go into the message field. Nothing reaches Claude until you press Send.
 
-What comes in is treated as untrusted. Concierge keeps at most 20 files and the first 100,000 bytes of text, drops control characters and characters that show nothing, and never sends anything by itself. ADR 0038 has the details.
+What comes in is treated as untrusted. Concierge keeps at most 20 files and the first 100,000 bytes of text, drops control characters and characters that show nothing, and never sends anything by itself. ADR 0039 has the details.
 
 ## The Share picker
 

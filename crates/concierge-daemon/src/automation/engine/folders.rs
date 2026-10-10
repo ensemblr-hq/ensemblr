@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use concierge_core::{AutomationId, TriggerKind};
-use concierge_protocol::TaskStatus;
 use tokio::task;
 use tokio::time::Instant;
 
@@ -92,10 +91,8 @@ fn at_work(
     automation: AutomationId,
 ) -> bool {
     firing.values().any(|starting| *starting == automation)
-        || shared.triggers.newest_task(automation).is_some_and(|task| {
-            matches!(
-                shared.status(task),
-                TaskStatus::Working | TaskStatus::AwaitingApproval
-            )
-        })
+        || shared
+            .triggers
+            .newest_task(automation)
+            .is_some_and(|task| shared.status(task).is_busy())
 }

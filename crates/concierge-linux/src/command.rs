@@ -17,7 +17,7 @@ pub(crate) enum UiCommand {
     OpenQuickPanel,
     /// Open the Quick panel, or close it if it is open. The hotkey does this.
     ToggleQuickPanel,
-    /// Put what another app sent in a Task's Composer (ADR 0038).
+    /// Put what another app sent in a Task's Composer (ADR 0039).
     Share(Box<ShareRequest>),
     /// Open the Share picker with the text selected on screen, read once
     /// the picker has the keyboard.

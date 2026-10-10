@@ -9,7 +9,7 @@ use concierge_core::{
     Automation, AutomationId, ClaudeSessionId, NotHomeMachine, RunCause, RunId, RunIds, RunOutcome,
     TaskId, TriggerKind,
 };
-use concierge_protocol::{Failure, FailureKind, RunInfo, TaskStatus};
+use concierge_protocol::{Failure, FailureKind, RunInfo};
 use concierge_store::{AutomationEvent, RunSummary};
 use uuid::Uuid;
 
@@ -37,7 +37,7 @@ impl Registry {
     ///
     /// A Trigger of the engine (a schedule, a watched Folder, the webhook,
     /// login or wake) that fires while the previous Run of the Automation
-    /// is `Working` or `AwaitingApproval` is skipped and logged: the engine
+    /// is busy (working, or waiting for the user) is skipped and logged: the engine
     /// should still advance its checkpoint. "Run now" and the terminal
     /// command always start. No Trigger starts a Run of an Automation
     /// turned off; "Run now" does.
@@ -195,12 +195,7 @@ impl Registry {
         Ok(newest
             .first()
             .map(|summary| summary.run.task())
-            .filter(|task| {
-                matches!(
-                    self.shared.status(*task),
-                    TaskStatus::Working | TaskStatus::AwaitingApproval
-                )
-            }))
+            .filter(|task| self.shared.status(*task).is_busy()))
     }
 
     /// Records the Run and its Task, starts the Task's actor and gives it
@@ -293,7 +288,7 @@ mod tests {
     use std::sync::Arc;
 
     use concierge_core::{AccessLevel, ApprovalMode, TriggerKind};
-    use concierge_protocol::{AutomationSpec, TaskInfo, TriggerSpec};
+    use concierge_protocol::{AutomationSpec, TaskInfo, TaskStatus, TriggerSpec};
     use tempfile::TempDir;
 
     use super::*;
@@ -391,7 +386,11 @@ mod tests {
                 .unwrap(),
         );
 
-        for busy in [TaskStatus::Working, TaskStatus::AwaitingApproval] {
+        for busy in [
+            TaskStatus::Working,
+            TaskStatus::AwaitingApproval,
+            TaskStatus::AwaitingAnswer,
+        ] {
             work_on(registry, &first, busy);
             let again = registry
                 .start_run(id, RunCause::Trigger(TriggerKind::LoginOrWake), Vec::new())

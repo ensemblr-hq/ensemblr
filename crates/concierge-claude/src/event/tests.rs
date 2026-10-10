@@ -63,6 +63,7 @@ fn event_kind(event: &Event) -> String {
         Event::Partial(partial) => partial_kind(&partial.event),
         Event::Result(result) => format!("result:{:?}", result.subtype),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
+        Event::Question(_) => "question".to_owned(),
         Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
         Event::Unknown(raw) => format!("unknown:{}", raw["type"].as_str().unwrap_or("?")),
     }
@@ -580,6 +581,53 @@ fn a_permission_request_whose_optional_text_changed_type_still_reads() {
     };
     assert_eq!(request.display_name, None);
     assert_eq!(request.description.as_deref(), Some("note.txt"));
+}
+
+#[test]
+fn claude_asking_questions_is_its_own_event() {
+    let line = json!({
+        "type": "control_request",
+        "request_id": "perm-4",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "AskUserQuestion",
+            "input": {"questions": [{
+                "question": "Which format?",
+                "header": "Format",
+                "multiSelect": false,
+                "options": [
+                    {"label": "Summary", "description": "Brief"},
+                    {"label": "Detailed", "description": "Long"}
+                ]
+            }]},
+            "tool_use_id": "toolu_9",
+        },
+    });
+
+    let Event::Question(request) = parse_event(&line) else {
+        panic!("not a question");
+    };
+    assert_eq!(request.id.as_str(), "perm-4");
+    assert_eq!(request.tool_use_id.as_deref(), Some("toolu_9"));
+    assert_eq!(request.questions[0].options[1].label, "Detailed");
+}
+
+#[test]
+fn questions_this_crate_cant_read_go_to_the_user_as_a_permission_request() {
+    let line = json!({
+        "type": "control_request",
+        "request_id": "perm-5",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "AskUserQuestion",
+            "input": {"questions": "Which format?"},
+        },
+    });
+
+    let Event::PermissionRequest(request) = parse_event(&line) else {
+        panic!("not a permission request");
+    };
+    assert_eq!(request.tool_name, "AskUserQuestion");
 }
 
 #[test]

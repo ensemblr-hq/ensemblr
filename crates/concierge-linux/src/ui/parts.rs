@@ -22,6 +22,64 @@ pub(crate) fn brand() -> Hsla {
     hsla(28. / 360., 0.79, 0.57, 1.)
 }
 
+/// The brand's orange for text: [`brand`] in dark mode, and a darker burnt
+/// orange in light mode, where the bright one is too faint to read.
+pub(crate) fn brand_text(cx: &App) -> Hsla {
+    if cx.theme().is_dark() {
+        brand()
+    } else {
+        gpui::rgb(0x009a_5218).into()
+    }
+}
+
+/// The frame of a card that asks the user for something, above the
+/// composer: a permission request or Claude's Questions. It is the
+/// composer's neutral surface, so the two read as one place to answer in;
+/// the accent is left to what the user acts on inside it.
+pub(crate) fn attention_card(cx: &App) -> gpui::Div {
+    gpui_component::v_flex()
+        .gap_3()
+        .p_4()
+        .rounded_xl()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+        .shadow_sm()
+}
+
+/// A key as a small keycap, for the hints that say which keys do what.
+pub(crate) fn keycap(key: impl Into<SharedString>, cx: &App) -> impl IntoElement {
+    div()
+        .flex_none()
+        .px_1()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_xs()
+        .text_color(cx.theme().foreground)
+        .child(key.into())
+}
+
+/// A Question left unanswered: plain italic text behind a warning sign.
+pub(crate) fn no_answer(cx: &App) -> gpui::AnyElement {
+    gpui_component::h_flex()
+        .gap_1p5()
+        .text_sm()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size(px(13.))
+                .text_color(cx.theme().warning),
+        )
+        .child(
+            div()
+                .italic()
+                .text_color(cx.theme().foreground)
+                .child("No answer"),
+        )
+        .into_any_element()
+}
+
 /// The light where the mark's discs overlap.
 fn brand_glow() -> Hsla {
     hsla(36. / 360., 1., 0.74, 1.)

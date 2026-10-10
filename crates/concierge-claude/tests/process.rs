@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use concierge_claude::{
     Backend, Cli, CliBackend, CliSession, CliVersion, Event, LoginStatus, PermissionDecision,
-    PermissionMode, Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
+    PermissionMode, Reply, Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -279,6 +279,58 @@ async fn a_permission_request_is_answered_with_the_input_claude_asked_for() {
                     "toolUseID": "toolu_1",
                 },
             },
+        })
+    );
+}
+
+#[tokio::test]
+async fn questions_are_answered_by_allowing_the_call_with_the_answers_in_its_input() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+> {{"type":"control_request","request_id":"perm-6","request":{{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{{"questions":[{{"question":"Which format?","header":"Format","multiSelect":false,"options":[{{"label":"Summary","description":"Brief"}},{{"label":"Detailed","description":"Long"}}]}}]}},"tool_use_id":"toolu_6"}}}}
+<
+{}
+"#,
+        result_line()
+    ));
+    let mut session = fake.start().await;
+    session.send_user_message("ask me").await.unwrap();
+
+    let Some(Event::Question(request)) = next(&mut session).await else {
+        panic!("no question");
+    };
+    let answers = request
+        .answer(&[Reply {
+            picked: vec!["Detailed".to_owned()],
+            other: None,
+            notes: Some("with examples".to_owned()),
+        }])
+        .unwrap();
+    session
+        .answer_permission(&request.id, answers.decision)
+        .await
+        .unwrap();
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
+    session.stop().await.unwrap();
+
+    assert_eq!(
+        fake.stdin()[2]["response"]["response"],
+        json!({
+            "behavior": "allow",
+            "updatedInput": {
+                "questions": [{
+                    "question": "Which format?",
+                    "header": "Format",
+                    "multiSelect": false,
+                    "options": [
+                        {"label": "Summary", "description": "Brief"},
+                        {"label": "Detailed", "description": "Long"},
+                    ],
+                }],
+                "answers": {"Which format?": "Detailed"},
+                "annotations": {"Which format?": {"notes": "with examples"}},
+            },
+            "toolUseID": "toolu_6",
         })
     );
 }

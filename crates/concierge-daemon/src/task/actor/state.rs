@@ -4,14 +4,14 @@ use std::mem;
 
 use concierge_core::RunOutcome;
 use concierge_protocol::{
-    Failure, FailureKind, PermissionPrompt, RequestId, Resolution, TaskInfo, TaskState, TaskStatus,
-    TurnOutcome, Update,
+    Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
+    Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
 };
 use concierge_store::{AutomationEvent, Event, TaskActivity, TaskEvent};
 
 use super::{Actor, describe};
 use crate::connection::ConnectionId;
-use crate::notify::Notice;
+use crate::notify::{Need, Notice};
 use crate::task::record;
 
 impl Actor {
@@ -116,11 +116,13 @@ impl Actor {
         self.turn.is_running() || !self.queued.is_empty()
     }
 
-    /// Sets the status from what goes on: a request waiting for a client,
-    /// a turn, or nothing.
+    /// Sets the status from what goes on: a request or Questions waiting
+    /// for a client, a turn, or nothing.
     pub(super) fn settle_status(&mut self) {
         let status = if !self.prompts.is_empty() {
             TaskStatus::AwaitingApproval
+        } else if !self.questions.is_empty() {
+            TaskStatus::AwaitingAnswer
         } else if self.is_working() {
             TaskStatus::Working
         } else {
@@ -134,17 +136,34 @@ impl Actor {
             request,
             resolution,
         });
-        if self.prompts.is_empty() && matches!(self.status, TaskStatus::AwaitingApproval) {
+        if self.prompts.is_empty() && self.status.awaits_user() {
             self.settle_status();
         }
     }
 
-    /// Withdraws every waiting request. The caller settles the status.
+    pub(super) fn question_resolved(&mut self, request: String, resolution: QuestionResolution) {
+        self.broadcast(&Update::QuestionResolved {
+            request,
+            resolution,
+        });
+        if self.questions.is_empty() && self.status.awaits_user() {
+            self.settle_status();
+        }
+    }
+
+    /// Withdraws every waiting request and Question. The caller settles the
+    /// status.
     pub(super) fn withdraw_prompts(&mut self) {
         for waiting in mem::take(&mut self.prompts) {
             self.broadcast(&Update::PermissionResolved {
                 request: waiting.prompt.request,
                 resolution: Resolution::Withdrawn,
+            });
+        }
+        for asking in mem::take(&mut self.questions) {
+            self.broadcast(&Update::QuestionResolved {
+                request: asking.prompt.request,
+                resolution: QuestionResolution::Withdrawn,
             });
         }
     }
@@ -183,26 +202,41 @@ impl Actor {
         }
     }
 
-    /// Raises a notification for the oldest waiting request if the last
-    /// subscriber just left: nobody else would see it.
+    /// Raises a notification for the oldest waiting request, or else the
+    /// oldest Questions, if the last subscriber just left: nobody else
+    /// would see them.
     fn unwatched(&self) {
-        if self.subscribers.is_empty()
-            && let Some(oldest) = self.prompts.first()
-        {
+        if !self.subscribers.is_empty() {
+            return;
+        }
+        if let Some(oldest) = self.prompts.first() {
             self.notify(&oldest.prompt);
+        } else if let Some(oldest) = self.questions.first() {
+            self.notify_question(&oldest.prompt);
         }
     }
 
     /// Tells the user `prompt` waits, unless the daemon is stopping and
     /// it's about to be withdrawn.
     pub(super) fn notify(&self, prompt: &PermissionPrompt) {
+        self.raise(Need::Approval, record::prompt_summary(prompt));
+    }
+
+    /// Tells the user Claude's Questions wait, unless the daemon is
+    /// stopping and they're about to be withdrawn.
+    pub(super) fn notify_question(&self, prompt: &QuestionPrompt) {
+        self.raise(Need::Answer, record::questions::summary(prompt));
+    }
+
+    fn raise(&self, need: Need, action: String) {
         if self.shared.is_stopping() {
             return;
         }
-        self.shared.notifier.permission_needed(Notice {
+        self.shared.notifier.user_needed(Notice {
             task: self.task.id(),
             title: self.title.clone(),
-            action: record::prompt_summary(prompt),
+            need,
+            action,
         });
     }
 
@@ -240,6 +274,11 @@ impl Actor {
                 .prompts
                 .iter()
                 .map(|waiting| waiting.prompt.clone())
+                .collect(),
+            questions: self
+                .questions
+                .iter()
+                .map(|asking| asking.prompt.clone())
                 .collect(),
             options: self.current_options(),
         }

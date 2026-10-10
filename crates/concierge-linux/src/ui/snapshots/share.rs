@@ -1,4 +1,4 @@
-//! The Share picker (ADR 0038), in the states a person should look at:
+//! The Share picker (ADR 0039), in the states a person should look at:
 //! files sent with Open with, a page and its selected text from the browser
 //! with a search typed, and a new Task in a Project.
 

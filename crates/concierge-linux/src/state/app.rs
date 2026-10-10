@@ -123,7 +123,7 @@ pub(crate) struct AppState {
     /// The Folder chooser is open for a new Cowork task.
     choosing: bool,
     /// What other apps shared, by the Task whose Composer takes it as a
-    /// draft once it opens (ADR 0038).
+    /// draft once it opens (ADR 0039).
     drafts: HashMap<TaskId, Share>,
     /// A Share for a new Task in a Project, or a Chat, that waits for the
     /// daemon to answer before the Task is started.

@@ -5,6 +5,9 @@ use std::fmt;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::event::Event;
+use crate::question::{self, QuestionRequest};
+
 /// Identifies one permission request within its session. Claude Code picks
 /// it; it means nothing outside the process that asked.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -87,7 +90,20 @@ fn string_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<S
 }
 
 impl CanUseTool {
-    pub(crate) fn into_request(self, id: PermissionRequestId) -> PermissionRequest {
+    /// The event the request is: Questions when Claude calls
+    /// `AskUserQuestion` with Questions this crate can read, a permission
+    /// request otherwise.
+    pub(crate) fn into_event(self, id: PermissionRequestId) -> Event {
+        if self.tool_name == question::TOOL
+            && let Some(request) =
+                QuestionRequest::read(id.clone(), &self.input, self.tool_use_id.clone())
+        {
+            return Event::Question(request);
+        }
+        Event::PermissionRequest(self.into_request(id))
+    }
+
+    fn into_request(self, id: PermissionRequestId) -> PermissionRequest {
         PermissionRequest {
             id,
             tool_name: self.tool_name,

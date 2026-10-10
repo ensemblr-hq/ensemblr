@@ -118,6 +118,7 @@ fn task_state(title: &str) -> TaskState {
         last_entry: None,
         partial: None,
         prompts: Vec::new(),
+        questions: Vec::new(),
         options: ClaudeOptions::default(),
     }
 }

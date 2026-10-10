@@ -207,7 +207,11 @@ over the variant's normal state, while hover and press still take the
 variant's colours.
 
 `TextView` takes its font size from the surrounding text style. Set
-`text_size` on a wrapper to size markdown.
+`text_size` on a wrapper to size markdown. `TextView::style(TextViewStyle)` is folded onto
+the theme's style rather than replacing it: `heading_font_size` resizes
+headings (level 1 is otherwise 2 × `heading_base_font_size`), and `table`
+and `table_cell` take a `StyleRefinement`, e.g. a transparent background
+for a table on a tinted surface.
 
 Fonts load with `cx.text_system().add_fonts(...)` and are named by their
 typographic family. Static TTFs are what is known to work. An element's
@@ -264,6 +268,21 @@ side of several rows, like the guide beside a turn's opened steps, breaks
 at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
 reaches through the pad and the row keeps its height.
 
+## Measuring
+
+An element can't ask its own size while it renders. To lay a view out by
+its width, as `crates/concierge-linux/src/ui/question.rs` does, give it a
+`canvas` child with `absolute().top_0().left_0().size_full()` whose prepaint
+stores the bounds on the view and notifies when they changed; the next frame
+uses them. An absolute child fills the box inside its parent's border, so
+add the border back for the parent's own size.
+
+To size a window to content that scrolls, measure the content, not the
+scroll area: put the canvas in a `relative` column inside the scrolling
+one. The scroll area is as tall as the window gives it; the column inside
+is as tall as its content. `crates/concierge-linux/src/ui/quick_panel.rs`
+fits the Quick panel to Claude's Questions this way.
+
 ## Images
 
 `img(path)` loads through the app's asset cache, keyed by the path, and
@@ -303,6 +322,21 @@ they get the key before the field does. When the popup is closed, leave the
 action alone and the field gets it as before.
 `crates/concierge-linux/src/ui/composer.rs` does this for the "/" and "@"
 popup and for a recording.
+
+A key goes to the actions its bindings name first, and only then to
+`on_key_down` listeners, which see it whether or not an action ran unless
+that action stopped it. Letters and digits typed into a field have no
+binding, so a parent's `on_key_down` sees them too: a view with
+single-key shortcuts and a field inside it, such as
+`crates/concierge-linux/src/ui/question.rs`, ignores its shortcuts while the
+field has the keyboard and takes Up, Down, Enter and Escape from the field
+with `capture_action`. A key handled by an action may also have moved the
+focus by the time the listeners run, so don't handle the same key in both.
+
+`Input::appearance(false)` drops the border and background but keeps the
+size's horizontal padding. Styles set on the `Input` itself refine its
+root after that, so `.px_0()` lines a borderless field's text up with the
+labels around it.
 
 `InputEvent::Change` fires only when the text changes, not when the cursor
 moves. To follow the cursor, `cx.observe` the state entity, which notifies
@@ -346,6 +380,10 @@ their own, so a scene that changes nothing after switching to dark keeps its
 first, light frame. Notify the window's root view after the switch, as
 `crates/concierge-linux/src/ui/snapshots.rs` does. The automation scenes were
 captured light in both modes until that was added.
+
+A headless window keeps laying out at the size it opened with after
+`window.resize`, while the screenshot takes the new size: the rest comes out
+black. Open a scene's window at the size the view grows to.
 
 Previews are made on the background executor. The timeline scenes in
 `crates/concierge-linux/src/ui/snapshots/timeline.rs` draw once to ask for

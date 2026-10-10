@@ -49,7 +49,7 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         command: UiCommand::ToggleQuickPanel,
     },
     // The Share picker opens first and reads the selection once it has the
-    // keyboard: on Wayland only the focused client gets it (ADR 0038).
+    // keyboard: on Wayland only the focused client gets it (ADR 0039).
     Shortcut {
         id: "share-selection",
         description: "Send selection to Concierge",

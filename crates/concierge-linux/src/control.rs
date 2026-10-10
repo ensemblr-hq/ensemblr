@@ -6,7 +6,7 @@
 //! taken, asks the owner to do what it was launched for and exits. That is
 //! how `concierge-linux --quick-panel`, bound to a key in a compositor
 //! without the `GlobalShortcuts` portal, reaches the running UI, and how
-//! every app that shares something with Concierge does (ADR 0038). Run it on
+//! every app that shares something with Concierge does (ADR 0039). Run it on
 //! the tokio runtime.
 //!
 //! `share` is an `a{sv}`: `files` and `links` (`as`), `text` and `title`

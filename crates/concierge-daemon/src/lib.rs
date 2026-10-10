@@ -95,6 +95,6 @@ mod task;
 pub use automation::{Clock, PowerEvent, SystemClock};
 pub use config::{ComputerUseSetup, Config, LoginSource, PowerSource, Triggers, WarmSpareSetup};
 pub use daemon::{Daemon, StartError};
-pub use notify::{DesktopNotifier, Notice, Notifier, SilentNotifier};
+pub use notify::{DesktopNotifier, Need, Notice, Notifier, SilentNotifier};
 pub use restart::EXIT_STATUS as RESTART_EXIT_STATUS;
 pub use socket::SocketError;

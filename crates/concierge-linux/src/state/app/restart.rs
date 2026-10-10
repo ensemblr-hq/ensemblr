@@ -3,7 +3,6 @@
 
 use std::process::Command;
 
-use concierge_client::TaskStatus;
 use gpui::Context;
 
 use super::AppState;
@@ -177,12 +176,7 @@ impl AppState {
     pub(crate) fn busy_tasks(&self) -> usize {
         self.tasks
             .all()
-            .filter(|task| {
-                matches!(
-                    task.status,
-                    TaskStatus::Working | TaskStatus::AwaitingApproval
-                )
-            })
+            .filter(|task| task.status.is_busy())
             .count()
     }
 

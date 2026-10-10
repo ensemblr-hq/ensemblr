@@ -108,7 +108,7 @@ impl Composer {
             ));
         }
         // What another app shares with this Task waits in the app until
-        // its Composer is open (ADR 0038). This one takes what is waiting
+        // its Composer is open (ADR 0039). This one takes what is waiting
         // now, and what comes while it is open.
         let app = task.read(cx).app().clone();
         subscriptions.push(cx.subscribe_in(
@@ -176,6 +176,11 @@ impl Composer {
     /// Puts the cursor in the text field.
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Whether nothing is typed in the message box.
+    pub(crate) fn is_empty(&self, cx: &App) -> bool {
+        self.state.read(cx).text().trim().is_empty()
     }
 
     /// Types `text` into the field, with the cursor at its end, for the
