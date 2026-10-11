@@ -10,11 +10,11 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, Keystroke, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    Window, div,
+    AnyElement, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Keystroke,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::clipboard::Clipboard;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
@@ -439,14 +439,10 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                         .child(command),
                 )
                 .child(
-                    Button::new(("copy-command", index))
+                    Clipboard::new(("copy-command", index))
                         .small()
-                        .ghost()
-                        .icon(IconName::Copy)
-                        .tooltip("Copy the command")
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(command.to_owned()));
-                        }),
+                        .value(command)
+                        .tooltip("Copy the command"),
                 ),
         )
         .into_any_element()

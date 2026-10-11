@@ -255,6 +255,12 @@ headings (level 1 is otherwise 2 × `heading_base_font_size`), and `table`
 and `table_cell` take a `StyleRefinement`, e.g. a transparent background
 for a table on a tinted surface.
 
+Text in a row (`h_flex`) doesn't wrap. A flex child is at least as wide as
+its content, so one long line runs past the window's edge. Give the text's
+element `min_w_0` to let it shrink and wrap, as a notice in the Task's
+history does (`crates/concierge-linux/src/ui/task_view/history.rs`). For a
+single line cut short, use `truncate`.
+
 Fonts load with `cx.text_system().add_fonts(...)` and are named by their
 typographic family. Static TTFs are what is known to work. An element's
 `font_family("monospace")` goes through fontconfig; use
@@ -499,6 +505,13 @@ focus handle while your capture listener lets that one through:
 `crates/concierge-linux/src/ui/paste.rs` does this. The field's own paste
 does more than `insert` (one undo step, a line per cursor), so send it on
 rather than inserting the text yourself.
+
+For an icon button that copies a value, use gpui-component's `Clipboard`.
+It shows a check mark for two seconds after a copy and keeps that state in
+the element. A button with a label, or one that builds its text on click,
+keeps a `copied` flag of its own for `COPIED_FOR` and shows
+`IconName::Check` while it's set. The button under Claude's answer and
+Settings' Copy diagnostics work this way.
 
 ## Checking the look
 
