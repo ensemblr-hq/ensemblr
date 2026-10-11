@@ -22,6 +22,9 @@ pub(crate) enum UiCommand {
     /// Open the Share picker with the text selected on screen, read once
     /// the picker has the keyboard.
     ShareSelection,
+    /// Open this Task in the Main window and bring the window forward: the
+    /// user clicked a notification the daemon raised for it (ADR 0049).
+    OpenTask(TaskId),
 }
 
 /// What another app sent, and where it goes.
