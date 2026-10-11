@@ -32,7 +32,11 @@ through `concierge-client`.
 - New Chat, new Cowork task, new Project, and attaching a Folder through the
   XDG file chooser portal (`ashpd`). Instructions open in the user's editor.
 - Clear states for an unreachable daemon, a version mismatch and a `claude`
-  that isn't logged in.
+  that isn't logged in. A `claude` that is missing or signed out gets the
+  setup screen instead of the sidebar (ADR 0050, THE-268): it shows whether
+  Claude Code is installed and signed in, links to the setup guide, starts
+  `claude auth login` for a Claude subscription or the Anthropic Console,
+  and moves on by itself once both pass. The Quick panel points to it.
 - No behaviour in the UI. If the SwiftUI app would need the same logic, it
   belongs in the daemon.
 - View-model tests with GPUI's test context.

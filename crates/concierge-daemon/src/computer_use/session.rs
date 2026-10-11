@@ -71,6 +71,9 @@ impl Broker {
                 ));
             }
         }
+        // Claude's pointer could finish a sign-in left waiting in the
+        // browser, as another account (ADR 0050).
+        registry.cancel_sign_in().await;
         let armed = match self.setup.kill_switch.arm().await {
             Ok(armed) => armed,
             Err(error) => {

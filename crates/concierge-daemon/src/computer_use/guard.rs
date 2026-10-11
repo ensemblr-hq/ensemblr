@@ -29,6 +29,10 @@ const NO_NEW_DEFAULTS: &str = "Computer use is running, so what new Tasks start 
 /// make it in the Settings screen.
 const NO_NEW_HOSTS: &str = "Computer use is running, so the hosts Tasks may reach can't change \
     until it stops. Stop Computer use first.";
+/// Why a sign-in to Claude Code is refused while a session runs: Claude's
+/// pointer could sign every Task in to another account.
+const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signed in to \
+    another account until it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -74,6 +78,9 @@ impl Broker {
             Request::SetNetworkSettings { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_HOSTS))
             }
+            Request::SignInClaude { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_SIGN_IN))
+            }
             // The Task refuses these itself when they widen or answer for
             // another Task.
             Request::SetAccessLevel { .. }
@@ -95,7 +102,8 @@ impl Broker {
             | Request::DeleteAutomation { .. }
             | Request::RotateWebhookSecret { .. }
             | Request::RestartWhenIdle { .. }
-            | Request::CancelRestart => Ok(()),
+            | Request::CancelRestart
+            | Request::CancelSignIn => Ok(()),
             // Filing and naming change no work: a Task that isn't sent a
             // message doesn't start one, whatever its model.
             Request::RenameTask { .. }

@@ -8,8 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    ClaudeInstall, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink, ModelOption,
-    NetworkSettings, NewTaskDefaults, ServerException, StorageKind, StorageUsage, Support,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability,
+    GrantStatus, LogSink, ModelOption, NetworkSettings, NewTaskDefaults, ServerException,
+    StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
@@ -205,10 +206,20 @@ fn diagnostics() -> Diagnostics {
         log: LogSink::Journal {
             identifier: "concierge-daemon".to_owned(),
         },
-        claude: ClaudeInstall {
-            program: Some(PathBuf::from("/home/me/.local/bin/claude")),
-            version: Some("2.1.4 (Claude Code)".to_owned()),
+        claude: ClaudeCheck {
             status: ClaudeStatus::Ready,
+            program: Some(PathBuf::from("/home/me/.local/bin/claude")),
+            version: Some("2.1.296".to_owned()),
+            oldest_supported: "2.1.290".to_owned(),
+            outdated: false,
+            account: Some(ClaudeAccount {
+                method: AuthMethod::ClaudeAi,
+                email: None,
+                organization: None,
+                subscription: Some("max".to_owned()),
+            }),
+            sign_in: None,
+            restarting: false,
         },
         path: Some(
             "/home/me/.local/bin:/home/me/.nix-profile/bin:/run/current-system/sw/bin:/usr/bin"

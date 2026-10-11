@@ -309,13 +309,15 @@ async fn a_save_lets_schedules_follow_a_clock_left_behind_by_a_jump_forward() {
         .await
         .unwrap();
     assert_eq!(listed(&client, automation.id).await.problem, None);
-    // The checkpoint the jump left ten days ahead rewinds to the clock,
-    // and the next match fires.
+    // A schedule counts from its save (ADR 0021), here 08:01:31, whatever
+    // checkpoint the jump left ten days ahead: 08:02 is the first match
+    // after the save and fires, then 08:03.
     harness.clock.advance(TimeDelta::seconds(61));
-    sleep(SETTLE).await;
+    let second = exactly(&client, automation.id, 2).await;
+    ended(&client, automation.id, &second[0]).await;
     harness.clock.advance(TimeDelta::seconds(60));
 
-    exactly(&client, automation.id, 2).await;
+    exactly(&client, automation.id, 3).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

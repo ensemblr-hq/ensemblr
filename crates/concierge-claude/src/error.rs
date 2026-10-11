@@ -9,9 +9,10 @@ use crate::permission::PermissionRequestId;
 /// Why a `claude` process couldn't be started.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    /// The user isn't logged in to Claude Code. The UIs tell them to run
-    /// `claude /login`; Concierge never signs anyone in (ADR 0001).
-    #[error("Claude Code isn't logged in; run `claude /login`")]
+    /// The user isn't logged in to Claude Code. The UIs offer to start
+    /// `claude auth login`, which signs them in; Concierge never sees how
+    /// (ADR 0001, ADR 0050).
+    #[error("Claude Code isn't signed in; sign in from Concierge, or run `claude auth login`")]
     NotLoggedIn,
     /// The working directory is missing or isn't a directory.
     #[error("can't run claude in {}", path.display())]

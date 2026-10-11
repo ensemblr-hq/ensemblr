@@ -9,9 +9,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{
-    AutomationInfo, AutomationSpec, ClaudeOptions, ClaudeStatus, Client, ClientError, Entry,
-    EntryId, EntryKind, FileMatch, HistoryCursor, HistoryPage, Place, RunCause, RunInfo, RunState,
-    SearchHit, SnippetPart, TaskEvent, TaskInfo, TaskState, TaskStatus, TriggerSpec, Update,
+    AutomationInfo, AutomationSpec, ClaudeCheck, ClaudeOptions, ClaudeStatus, Client, ClientError,
+    Entry, EntryId, EntryKind, FileMatch, HistoryCursor, HistoryPage, Place, RunCause, RunInfo,
+    RunState, SearchHit, SnippetPart, TaskEvent, TaskInfo, TaskState, TaskStatus, TriggerSpec,
+    Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId, ThinkingLevel};
 use concierge_protocol::frame::{read_message, write_message};
@@ -518,7 +519,16 @@ async fn a_claude_check_returns_the_status_the_daemon_answers_with() {
         peer.respond(
             frame.id,
             Response::Claude {
-                status: ClaudeStatus::LoggedOut,
+                check: Box::new(ClaudeCheck {
+                    status: ClaudeStatus::LoggedOut,
+                    program: Some("/usr/bin/claude".into()),
+                    version: Some("2.1.296".to_owned()),
+                    oldest_supported: "2.1.290".to_owned(),
+                    outdated: false,
+                    account: None,
+                    sign_in: None,
+                    restarting: false,
+                }),
             },
         )
         .await;
@@ -529,9 +539,9 @@ async fn a_claude_check_returns_the_status_the_daemon_answers_with() {
         client.check_claude().await
     };
 
-    let (_peer, status) = within(async { tokio::join!(server, client) }).await;
+    let (_peer, check) = within(async { tokio::join!(server, client) }).await;
 
-    assert_eq!(status.unwrap(), ClaudeStatus::LoggedOut);
+    assert_eq!(check.unwrap().status, ClaudeStatus::LoggedOut);
 }
 
 const AUTOMATION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
