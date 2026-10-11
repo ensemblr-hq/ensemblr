@@ -112,7 +112,7 @@ struct Inner {
     spare: WarmSpare<CliBackend>,
     reservation: Mutex<Option<Reservation>>,
     /// The Tasks of reservations a Chat took and hasn't recorded yet: their
-    /// Scratch belongs to no Task the store knows meanwhile (ADR 0050).
+    /// Scratch belongs to no Task the store knows meanwhile (ADR 0051).
     adopting: Mutex<HashSet<TaskId>>,
     /// Held while the reservation changes: while a spare starts, is taken
     /// or is replaced, never while the keeper only checks it. An adoption

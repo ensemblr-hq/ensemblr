@@ -16,6 +16,7 @@
 //! with [`TaskEvent::Resubscribed`]. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
 
+pub mod claude;
 mod client;
 mod computer_use;
 mod connection;
@@ -26,17 +27,18 @@ mod subscription;
 
 pub use client::{Client, DefaultsWithModels};
 pub use concierge_protocol::{
-    AnsweredQuestion, Author, AutomationInfo, AutomationSpec, ClaudeInstall, ClaudeOptions,
-    ClaudeStatus, CommandOption, ComputerUseState, ConsentRequest, ContextWindowUsage, Diagnostics,
-    Entry, EntryId, EntryKind, Failure, FailureKind, FileMatch, GrantAvailability, GrantStatus,
-    HistoryCursor, HistoryPage, LogSink, ModelOption, NetworkSettings, NewTaskDefaults,
-    NoticeRemedy, OutputInfo, OverlayInfo, PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt,
-    Place, ProjectInfo, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
-    QuestionResolution, RECOMMENDED, Resolution, RunCause, RunInfo, RunOutcome, RunState,
-    SearchHit, ServerException, ServerHosts, SnippetPart, SocketPathError, StorageItem,
-    StorageItemKind, StorageKind, StorageReport, StorageTotals, StorageUsage, Support, TaskInfo,
-    TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome,
-    Update, WebhookInfo, default_socket_path, plain_label,
+    AnsweredQuestion, AuthMethod, Author, AutomationInfo, AutomationSpec, ClaudeAccount,
+    ClaudeCheck, ClaudeOptions, ClaudeStatus, CommandOption, ComputerUseState, ConsentRequest,
+    ContextWindowUsage, Diagnostics, Entry, EntryId, EntryKind, Failure, FailureKind, FileMatch,
+    GrantAvailability, GrantStatus, HistoryCursor, HistoryPage, LogSink, ModelOption,
+    NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo, PROTOCOL_VERSION,
+    PermissionAnswer, PermissionPrompt, Place, ProjectInfo, Question, QuestionAnswer,
+    QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED, Resolution,
+    RunCause, RunInfo, RunOutcome, RunState, SearchHit, ServerException, ServerHosts, SignInMethod,
+    SignInProgress, SnippetPart, SocketPathError, StorageItem, StorageItemKind, StorageKind,
+    StorageReport, StorageTotals, StorageUsage, Support, TaskInfo, TaskState, TaskStatus,
+    TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome, Update, WebhookInfo,
+    default_socket_path, plain_label,
 };
 pub use error::ClientError;
 pub use size::readable_size;

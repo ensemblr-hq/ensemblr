@@ -1,7 +1,7 @@
 //! The question the sidebar asks before it deletes a Task, a Project or an
 //! Automation. Deleting a Task also lists the files it made outside its
 //! Scratch, each with a checkbox, unchecked: the ones the user checks go to
-//! the trash with it (ADR 0050).
+//! the trash with it (ADR 0051).
 
 use std::path::PathBuf;
 use std::rc::Rc;

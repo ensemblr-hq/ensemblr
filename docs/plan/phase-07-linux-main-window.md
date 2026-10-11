@@ -32,7 +32,11 @@ through `concierge-client`.
 - New Chat, new Cowork task, new Project, and attaching a Folder through the
   XDG file chooser portal (`ashpd`). Instructions open in the user's editor.
 - Clear states for an unreachable daemon, a version mismatch and a `claude`
-  that isn't logged in.
+  that isn't logged in. A `claude` that is missing or signed out gets the
+  setup screen instead of the sidebar (ADR 0050, THE-268): it shows whether
+  Claude Code is installed and signed in, links to the setup guide, starts
+  `claude auth login` for a Claude subscription or the Anthropic Console,
+  and moves on by itself once both pass. The Quick panel points to it.
 - No behaviour in the UI. If the SwiftUI app would need the same logic, it
   belongs in the daemon.
 - View-model tests with GPUI's test context.
@@ -143,7 +147,7 @@ A new Task now starts with the Access level and Approval mode the user last
 switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,
 New Cowork task, a Project's new Task and the Quick panel all use them.
 
-Settings has a Storage section (ADR 0050, THE-267): the space Scratch,
+Settings has a Storage section (ADR 0051, THE-267): the space Scratch,
 attachments, Outputs outside Scratch, Claude Code session files, the speech
 model and the database take; every Task, deleted ones included, with its
 files; the orphans; and ways to move any of it to the trash. Deleting a Task

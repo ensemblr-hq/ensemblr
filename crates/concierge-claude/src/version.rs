@@ -15,10 +15,14 @@ pub struct CliVersion {
     pub patch: u32,
 }
 
+/// The oldest Claude Code release Concierge supports: the first it was
+/// checked against. An older one is offered an update.
+pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(2, 1, 290);
+
 /// The releases the protocol was checked against: Claude Code 2.1.29x.
 /// Move it when the fixtures and the live smoke test move to a newer CLI.
 pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
-    CliVersion::new(2, 1, 290)..=CliVersion::new(2, 1, 299);
+    OLDEST_SUPPORTED..=CliVersion::new(2, 1, 299);
 
 impl CliVersion {
     /// The version `major.minor.patch`.
@@ -35,6 +39,13 @@ impl CliVersion {
     #[must_use]
     pub fn is_tested(self) -> bool {
         TESTED_VERSIONS.contains(&self)
+    }
+
+    /// Whether this version is older than [`OLDEST_SUPPORTED`]. A newer one
+    /// that wasn't tested is still supported.
+    #[must_use]
+    pub fn is_outdated(self) -> bool {
+        self < OLDEST_SUPPORTED
     }
 }
 
@@ -104,5 +115,13 @@ mod tests {
         assert!(!CliVersion::new(2, 1, 300).is_tested());
         assert!(!CliVersion::new(3, 0, 0).is_tested());
         assert_eq!(TESTED_VERSIONS.start().to_string(), "2.1.290");
+    }
+
+    #[test]
+    fn only_a_version_before_the_oldest_supported_is_outdated() {
+        assert!(CliVersion::new(2, 1, 289).is_outdated());
+        assert!(CliVersion::new(1, 9, 999).is_outdated());
+        assert!(!CliVersion::new(2, 1, 290).is_outdated());
+        assert!(!CliVersion::new(2, 2, 0).is_outdated());
     }
 }

@@ -1,4 +1,4 @@
-//! Storage driven through `concierge-client` (ADR 0050): what Concierge
+//! Storage driven through `concierge-client` (ADR 0051): what Concierge
 //! keeps on disk, deleted Tasks included, and moving it to the trash only
 //! where the daemon recorded it.
 #![expect(

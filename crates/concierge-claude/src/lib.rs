@@ -5,8 +5,9 @@
 //! TypeScript SDK and drifts between CLI releases, so it stays behind a small
 //! backend trait and nothing outside this crate parses its messages.
 //!
-//! - [`Cli`] finds the user's `claude` the way their login shell would, and
-//!   reads its version and whether they're logged in.
+//! - [`Cli`] finds the user's `claude` the way their login shell would,
+//!   reads its version and whether they're logged in ([`AuthStatus`]), and
+//!   starts `claude auth login` for them ([`SignIn`]).
 //! - [`Backend`] starts a [`Session`]; [`CliBackend`] is the one
 //!   implementation, over the CLI. A session reads [`Event`]s, answers
 //!   [`PermissionRequest`]s and Claude's [`QuestionRequest`]s, switches
@@ -27,6 +28,7 @@
 //! is the range the daemon warns outside of. A live smoke test runs against
 //! the installed CLI with `CONCIERGE_LIVE_CLAUDE=1`; see `tests/live.rs`.
 
+mod auth;
 mod backend;
 mod cli;
 mod command;
@@ -41,9 +43,11 @@ mod permission;
 mod question;
 mod session;
 mod settings;
+mod sign_in;
 mod spare;
 mod version;
 
+pub use auth::{Account, AuthMethod, AuthStatus};
 pub use backend::{Backend, Exit, PendingTitle, Session};
 pub use cli::{Build, Cli, LoginStatus};
 pub use context_window::{Compaction, context_window};
@@ -60,5 +64,6 @@ pub use question::{
 };
 pub use session::{CliBackend, CliSession};
 pub use settings::{PermissionMode, SessionStart, SpawnSettings, Wrapper};
+pub use sign_in::{SignIn, SignInEnd, SignInMethod};
 pub use spare::WarmSpare;
-pub use version::{CliVersion, ParseVersionError, TESTED_VERSIONS};
+pub use version::{CliVersion, OLDEST_SUPPORTED, ParseVersionError, TESTED_VERSIONS};

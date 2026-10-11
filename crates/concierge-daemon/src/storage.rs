@@ -1,5 +1,5 @@
 //! What Concierge and its Tasks keep on disk, deleted Tasks included, and
-//! moving it to the trash when the user asks (ADR 0050): Settings' Storage
+//! moving it to the trash when the user asks (ADR 0051): Settings' Storage
 //! section and `concierge storage`.
 //!
 //! - `inventory` reads what the history knows: every Task, live and

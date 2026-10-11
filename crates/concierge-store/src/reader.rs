@@ -114,7 +114,7 @@ impl Reader {
     }
 
     /// Every Task the user deleted, the most recently deleted first, with
-    /// the record it had then (ADR 0050).
+    /// the record it had then (ADR 0051).
     ///
     /// # Errors
     ///

@@ -144,7 +144,7 @@ impl Registry {
                 .await
                 .map_err(|error| internal(&error))?;
         }
-        self.shared.triggers.reload().await;
+        self.shared.triggers.reload(None).await;
         tracing::info!(%automation, "deleted an Automation");
         Ok(())
     }
@@ -255,28 +255,30 @@ impl Registry {
     /// Trigger has no checkpoint, so a stale one is removed.
     ///
     /// It waits for a Run being started, which writes the checkpoint too,
-    /// so that Run can't put an older one back on top of this one.
+    /// so that Run can't put an older one back on top of this one. The
+    /// clock is read once it holds the lock: a Run whose checkpoint landed
+    /// first was then fired before the save.
     async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
         // Its Project, checked again where no deletion can slip in.
         let _alive = self.shared.project_deletions.read().await;
         if let Some(project) = automation.definition().project() {
             self.project(project).await?;
         }
-        let now = self.shared.clock.now();
-        let checkpoint = match automation.trigger() {
-            Trigger::Schedule(_) => engine::checkpoint(automation.id(), now),
-            _ => engine::forget_checkpoint(automation.id()),
-        };
-        // A save also makes now the latest time seen, so a time seen after a
-        // one-off jump of the clock stops holding the schedules back
-        // (ADR 0021).
-        let seen = (
-            engine::CLOCK_KEY.to_owned(),
-            clock::to_millis(now).to_string(),
-        );
-        let meta = vec![checkpoint, seen];
         {
             let _starting = self.starting.lock().await;
+            let now = self.shared.clock.now();
+            let checkpoint = match automation.trigger() {
+                Trigger::Schedule(_) => engine::checkpoint(automation.id(), now),
+                _ => engine::forget_checkpoint(automation.id()),
+            };
+            // A save also makes now the latest time seen, so a time seen
+            // after a one-off jump of the clock stops holding the schedules
+            // back (ADR 0021).
+            let seen = (
+                engine::CLOCK_KEY.to_owned(),
+                clock::to_millis(now).to_string(),
+            );
+            let meta = vec![checkpoint, seen];
             self.shared
                 .store
                 .append_with_meta(
@@ -286,7 +288,7 @@ impl Registry {
                 .await
                 .map_err(|error| internal(&error))?;
         }
-        self.shared.triggers.reload().await;
+        self.shared.triggers.reload(Some(automation.id())).await;
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 //! What Concierge and its Tasks keep on disk, as Settings' Storage section
 //! and `concierge storage` show it, and what the daemon moves to the trash
-//! when the user asks (ADR 0050).
+//! when the user asks (ADR 0051).
 
 use std::path::PathBuf;
 

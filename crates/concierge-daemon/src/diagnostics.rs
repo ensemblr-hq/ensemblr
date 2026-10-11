@@ -10,9 +10,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use concierge_claude::CliBackend;
 use concierge_protocol::{
-    ClaudeInstall, ClaudeStatus, Diagnostics, LogSink, StorageKind, StorageUsage, Support,
+    ClaudeAccount, ClaudeCheck, Diagnostics, LogSink, StorageKind, StorageUsage, Support,
 };
 use tokio::task::spawn_blocking;
 
@@ -63,9 +62,8 @@ impl Default for Process {
 /// It never fails: what can't be found out is reported as such.
 pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
     let shared = &registry.shared;
-    let (status, version, grants, storage) = tokio::join!(
+    let (claude, grants, storage) = tokio::join!(
         registry.check_claude(),
-        claude_version(shared),
         registry.check_grants(),
         storage(&shared.layout, MEASURE_LIMIT),
     );
@@ -75,7 +73,7 @@ pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
         started: shared.process.started,
         socket: shared.process.socket.clone(),
         log: shared.process.log.clone(),
-        claude: claude_install(shared.backend.as_ref(), version, status),
+        claude: for_report(claude),
         path: shared
             .backend
             .as_ref()
@@ -91,29 +89,17 @@ fn lossy(text: &OsString) -> String {
     text.to_string_lossy().into_owned()
 }
 
-/// What `claude --version` says, or `None` when there is no `claude` or it
-/// said nothing usable.
-async fn claude_version(shared: &Shared) -> Option<String> {
-    let backend = shared.backend.as_ref()?;
-    match backend.cli().version().await {
-        Ok(version) => Some(version.to_string()),
-        Err(error) => {
-            tracing::debug!(%error, "couldn't read the version of claude for the diagnostics");
-            None
-        }
-    }
-}
-
-/// The `claude` the daemon runs: the program, its version and `status`.
-fn claude_install(
-    backend: Option<&CliBackend>,
-    version: Option<String>,
-    status: ClaudeStatus,
-) -> ClaudeInstall {
-    ClaudeInstall {
-        program: backend.map(|backend| backend.cli().program().to_path_buf()),
-        version,
-        status,
+/// `check` without who the account is: its email and organization. A
+/// report goes into bug reports; how Claude Code signs in, and its plan,
+/// are what a bug needs.
+fn for_report(check: ClaudeCheck) -> ClaudeCheck {
+    ClaudeCheck {
+        account: check.account.map(|account| ClaudeAccount {
+            email: None,
+            organization: None,
+            ..account
+        }),
+        ..check
     }
 }
 

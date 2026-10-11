@@ -4,7 +4,7 @@ Concierge runs every Task through the `claude` binary the user already has insta
 
 Claude Code is a prerequisite: Concierge doesn't install it and doesn't sign anyone in. Every Task inherits the user's whole Claude Code setup, including settings, `CLAUDE.md`, skills, plugins, MCP servers, hooks and login, so a skill or connector the user adds to Claude Code shows up in Concierge without any extra step. The daemon never passes `--bare` or anything else that narrows where settings come from. The only things it adds are an extra system prompt and the deny rules a Task's Access level needs (see ADR 0004).
 
-The app never reads, stores or proxies Claude credentials, and it never ships a modified binary. Anthropic's legal-and-compliance page forbids third-party apps from intermediating Claude.ai logins. It does allow an end user to sign in to the unmodified Claude Code binary themselves. If someone isn't logged in, the app tells them to run `claude /login`.
+The app never reads, stores or proxies Claude credentials, and it never ships a modified binary. Anthropic's legal-and-compliance page forbids third-party apps from intermediating Claude.ai logins. It does allow an end user to sign in to the unmodified Claude Code binary themselves. If someone isn't logged in, the app tells them to run `claude /login`. ADR 0050 has the app start `claude auth login` for them instead, which signs them in through the browser without Concierge seeing a code or a token.
 
 ## Considered options
 

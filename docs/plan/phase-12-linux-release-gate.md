@@ -27,8 +27,8 @@ before any Swift work starts. The whole macOS track waits on this phase.
 - At least 80% test coverage on `concierge-core`, `concierge-claude`,
   `concierge-store` and `concierge-sandbox`.
 - Two weeks of daily use by us, then a bug bash.
-- User docs: install, the `claude /login` prerequisite, and what each Access
-  level and Grant allows.
+- User docs: install, the Claude Code prerequisite (the setup screen checks
+  it and signs in, ADR 0050), and what each Access level and Grant allows.
 
 ## Done when
 

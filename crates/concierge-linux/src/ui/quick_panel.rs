@@ -62,7 +62,7 @@ const AROUND_MEASURED: f32 = 2. * 1. + 2. * 12. + 8. + 1. + 8.;
 
 /// How much it grows before anything is asked, to say why a question didn't
 /// go out, or why an Attachment was turned away.
-const ERROR_HEIGHT: f32 = 24.;
+pub(crate) const ERROR_HEIGHT: f32 = 24.;
 
 /// How much it grows for the row of Attachments: a chip and the gap above
 /// it.
@@ -82,8 +82,8 @@ const BACKGROUND_OPACITY: f32 = 0.88;
 /// `layerrule = blur, concierge-quick-panel`.
 pub(crate) const NAMESPACE: &str = "concierge-quick-panel";
 
-/// The user asked to see the Chat in the Main window. The panel has already
-/// selected it there.
+/// The user asked to see the Main window: the Chat, which the panel has
+/// already selected there, or the Setup screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PopOut;
 
@@ -103,6 +103,8 @@ pub(crate) struct QuickPanel {
     /// card, were when last drawn: the panel grows to fit them exactly
     /// while Claude's Questions wait.
     measured: Measured,
+    /// Whether it points to the Setup screen, as last drawn.
+    needs_setup: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -130,6 +132,16 @@ impl QuickPanel {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let needs_setup = app.read(cx).setup().is_some();
+        // Claude Code being set up, or no longer, changes the line that
+        // points to the Setup screen.
+        let setup_changed = cx.observe_in(&app, window, |this, app, window, cx| {
+            let needs_setup = app.read(cx).setup().is_some();
+            if needs_setup != this.needs_setup {
+                this.needs_setup = needs_setup;
+                this.fit(window, cx);
+            }
+        });
         let state = cx.new(|_| QuickPanelState::new(app));
         // Every Enter the panel doesn't take adds a new line.
         let composer = cx.new(|cx| {
@@ -138,6 +150,7 @@ impl QuickPanel {
                 .submit_on_enter(false)
         });
         let mut subscriptions = vec![
+            setup_changed,
             cx.observe_in(&state, window, |this, _, window, cx| {
                 this.follow_chat(window, cx);
                 this.fit(window, cx);
@@ -181,6 +194,7 @@ impl QuickPanel {
             height: px(COMPACT_HEIGHT),
             watching_card: None,
             measured: Measured::default(),
+            needs_setup,
             _subscriptions: subscriptions,
         }
     }
@@ -417,6 +431,22 @@ fn problem_line(problem: String, cx: &App) -> impl IntoElement {
     div().text_xs().text_color(cx.theme().danger).child(problem)
 }
 
+/// The line under the box that points to the Setup screen while Claude
+/// Code isn't set up, and opens it.
+fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
+    let color = cx.theme().warning;
+    h_flex()
+        .id("quick-setup")
+        .gap_1p5()
+        .text_xs()
+        .text_color(color)
+        .cursor_pointer()
+        .hover(move |line| line.text_color(color.opacity(0.75)))
+        .child(Icon::new(IconName::TriangleAlert).xsmall())
+        .child("Claude Code isn't set up yet. Open Concierge to finish.")
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(PopOut)))
+}
+
 impl Render for QuickPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.resize(window, cx);
@@ -430,6 +460,7 @@ impl Render for QuickPanel {
         let asking = self.asking(cx).is_some();
         let turned_away = state.attachment_problem().map(str::to_owned);
         let attachments = self.attachments(cx);
+        let needs_setup = self.needs_setup && !expanded;
         let paste = self.paste.clone();
         // The mark lines up with the text's first line, not with the middle
         // of the taller field, and sits close to the text.
@@ -485,7 +516,8 @@ impl Render for QuickPanel {
                     .child(above)
                     .children(attachments)
                     .children(turned_away.map(|problem| problem_line(problem, cx)))
-                    .children(idle_error.map(|error| problem_line(error, cx))),
+                    .children(idle_error.map(|error| problem_line(error, cx)))
+                    .when(needs_setup, |above| above.child(setup_line(cx))),
             )
             .when(expanded, |panel| {
                 panel
@@ -556,6 +588,9 @@ fn height(state: &QuickPanelState, natural: Option<Pixels>, cx: &App) -> Pixels 
         height += ERROR_HEIGHT;
     }
     if state.error(cx).is_some() {
+        height += ERROR_HEIGHT;
+    }
+    if state.needs_setup(cx) {
         height += ERROR_HEIGHT;
     }
     px(height)

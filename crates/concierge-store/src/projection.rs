@@ -308,7 +308,7 @@ fn set_place(transaction: &Transaction<'_>, task: Uuid, place: i64) -> Result<()
 
 /// Moves `task` from the Tasks to the deleted Tasks, marked deleted `at`,
 /// and forgets what search finds of it (ADR 0030). Its Outputs stay, so
-/// Storage still lists the files it left (ADR 0050).
+/// Storage still lists the files it left (ADR 0051).
 fn delete_task(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(), StoreError> {
     let task = key(task);
     transaction.execute(

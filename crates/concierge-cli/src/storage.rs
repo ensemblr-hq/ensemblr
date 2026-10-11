@@ -1,6 +1,6 @@
 //! `concierge storage`: what Concierge and its Tasks keep on disk, deleted
 //! Tasks included, and `storage clean`, which moves deleted Tasks' Scratch
-//! and Claude Code files, or the orphans, to the trash (ADR 0050).
+//! and Claude Code files, or the orphans, to the trash (ADR 0051).
 
 use std::fmt::Write as _;
 use std::io::{self, BufRead as _, IsTerminal as _};

@@ -135,6 +135,7 @@ impl Daemon {
         )
         .with_computer_use(broker)
         .with_terminal_client(config.terminal_client)
+        .with_claude_search(config.claude_search)
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         let (shutdown, stopping) = watch::channel(false);
@@ -207,6 +208,9 @@ impl Daemon {
             tracing::warn!(%error, "the trigger engine failed");
         }
         self.registry.stop().await;
+        // A `claude auth login` would outlive the daemon, waiting for a
+        // browser nobody watches.
+        self.registry.cancel_sign_in().await;
         // The actors and connections held the last handles on the store, so
         // its thread finishes once they're gone.
         drop(self.registry);

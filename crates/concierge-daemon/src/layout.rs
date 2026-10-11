@@ -51,7 +51,7 @@ const OWN_NAME: &str = "concierge";
 pub(crate) struct Layout {
     data: PathBuf,
     home: PathBuf,
-    /// The user's home trash, which Storage moves files to (ADR 0050).
+    /// The user's home trash, which Storage moves files to (ADR 0051).
     trash: PathBuf,
     /// Directories whose contents are written by `claude` or by Concierge
     /// itself, never by the user: a watched Folder doesn't see them change.
@@ -197,7 +197,7 @@ impl Layout {
         self.home.join(CLAUDE_DIRECTORY).join("projects")
     }
 
-    /// The user's home trash (ADR 0050).
+    /// The user's home trash (ADR 0051).
     pub(crate) fn trash(&self) -> &Path {
         &self.trash
     }

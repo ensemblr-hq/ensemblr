@@ -39,4 +39,4 @@ Deleting a Task removed its rows from the projections and its Scratch from disk,
 - The scan walks every Scratch and stats every Output. Each measurement stops after 30 seconds and reports 0, so a huge folder can't hold the answer back forever, but the number is then too low.
 - The speech model's folder is the data directory's `models/`, where `concierge-dictation` puts it. If dictation ever moves its models, Storage has to follow.
 - Claude Code's directory is taken to be `~/.claude`, as the sandbox takes it (ADR 0018). Transcripts under a `CLAUDE_CONFIG_DIR` elsewhere aren't listed.
-- `PROTOCOL_VERSION` is 17.
+- `PROTOCOL_VERSION` is 18; THE-268 took 17 while this was in flight.

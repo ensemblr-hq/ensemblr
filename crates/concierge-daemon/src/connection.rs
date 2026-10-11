@@ -548,9 +548,9 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         Request::Search { query, limit } => Response::SearchResults {
             hits: registry.search(query, limit).await?,
         },
-        Request::CheckClaude => Response::Claude {
-            status: registry.check_claude().await,
-        },
+        claude @ (Request::CheckClaude | Request::SignInClaude { .. } | Request::CancelSignIn) => {
+            return answer_claude(&registry, claude).await;
+        }
         Request::CheckGrants => Response::Grants {
             statuses: registry.check_grants().await,
         },
@@ -566,6 +566,25 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
         automation => return answer_automation(&registry, automation).await,
+    })
+}
+
+/// Answers a request about the user's `claude`: checking it, and signing
+/// in to it (ADR 0050).
+async fn answer_claude(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::SignInClaude { method } => {
+            registry.sign_in_claude(method).await?;
+            Response::Done
+        }
+        Request::CancelSignIn => {
+            registry.cancel_sign_in().await;
+            Response::Done
+        }
+        // `CheckClaude`, the one request about `claude` left.
+        _ => Response::Claude {
+            check: Box::new(registry.check_claude().await),
+        },
     })
 }
 
@@ -595,7 +614,7 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
     })
 }
 
-/// Answers a request about what Concierge keeps on disk (ADR 0050).
+/// Answers a request about what Concierge keeps on disk (ADR 0051).
 async fn answer_storage(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::TaskStorage { task } => Response::TaskStorage {

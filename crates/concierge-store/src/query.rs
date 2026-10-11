@@ -41,7 +41,7 @@ pub struct TaskSummary {
     pub place: i64,
 }
 
-/// A Task the user deleted, as Storage lists it (ADR 0050).
+/// A Task the user deleted, as Storage lists it (ADR 0051).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeletedTask {
     /// The Task as it was when it was deleted.

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
-use crate::claude::ClaudeStatus;
+use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
@@ -645,25 +645,49 @@ fn search_results_keep_their_shape() {
 }
 
 #[test]
-fn the_claude_status_names_its_state() {
+fn the_claude_check_names_its_state() {
     let unknown = Response::Claude {
-        status: ClaudeStatus::Unknown {
-            message: "it timed out".to_owned(),
+        check: Box::new(ClaudeCheck {
+            status: ClaudeStatus::Unknown {
+                message: "it timed out".to_owned(),
+            },
+            program: None,
+            version: None,
+            oldest_supported: "2.1.290".to_owned(),
+            outdated: false,
+            account: None,
+            sign_in: Some(SignInProgress::Waiting {
+                method: SignInMethod::Subscription,
+            }),
+            restarting: false,
+        }),
+    };
+
+    let json = round_trip(&unknown);
+
+    assert_eq!(json["type"], json!("claude"));
+    assert_eq!(
+        json["check"]["status"],
+        json!({"state": "unknown", "message": "it timed out"})
+    );
+    assert_eq!(
+        json["check"]["sign_in"],
+        json!({"state": "waiting", "method": "subscription"})
+    );
+}
+
+#[test]
+fn signing_in_names_what_to_sign_in_to() {
+    let frame = ClientFrame {
+        id: RequestId(3),
+        request: Request::SignInClaude {
+            method: SignInMethod::Console,
         },
     };
 
     assert_eq!(
-        round_trip(&unknown),
-        json!({
-            "type": "claude",
-            "status": {"state": "unknown", "message": "it timed out"},
-        })
-    );
-    assert_eq!(
-        round_trip(&Response::Claude {
-            status: ClaudeStatus::LoggedOut
-        }),
-        json!({"type": "claude", "status": {"state": "logged_out"}})
+        serde_json::to_value(&frame).unwrap()["request"],
+        json!({"type": "sign_in_claude", "method": "console"})
     );
 }
 

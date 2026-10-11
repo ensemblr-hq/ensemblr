@@ -8,6 +8,7 @@ use concierge_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
+use crate::claude::SignInMethod;
 use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
 use crate::network::ServerHosts;
@@ -434,7 +435,7 @@ pub enum Request {
     /// list, search and every other answer but
     /// [`Request::Storage`] and Run history. Its Scratch and its Claude
     /// Code session go to the trash, and so do the Outputs `trash` names
-    /// (ADR 0050). Its subscribers and the Task list's get
+    /// (ADR 0051). Its subscribers and the Task list's get
     /// [`Update::TaskDeleted`](crate::Update::TaskDeleted). Answered with
     /// [`Response::Done`](crate::Response::Done).
     DeleteTask {
@@ -477,9 +478,23 @@ pub enum Request {
         /// The most hits to return. The daemon caps it.
         limit: u32,
     },
-    /// Asks whether the user's `claude` can run Tasks. Answered with
+    /// Asks whether the user's `claude` can run Tasks: whether it is
+    /// installed, recent enough and signed in. A daemon that started
+    /// without one looks for it again. Answered with
     /// [`Response::Claude`](crate::Response::Claude).
     CheckClaude,
+    /// Starts `claude auth login` for `method`, which opens the browser for
+    /// the user to sign in to Claude Code. It replaces a sign-in already
+    /// waiting. [`Request::CheckClaude`] says how it goes. Answered with
+    /// [`Response::Done`](crate::Response::Done) once it has started.
+    SignInClaude {
+        /// What to sign in to.
+        method: SignInMethod,
+    },
+    /// Stops the sign-in the daemon started, and forgets how the last one
+    /// failed. Answered with [`Response::Done`](crate::Response::Done),
+    /// whether or not one was waiting.
+    CancelSignIn,
     /// Asks whether each Grant can work on this machine. Answered with
     /// [`Response::Grants`](crate::Response::Grants).
     CheckGrants,
@@ -525,7 +540,7 @@ pub enum Request {
         servers: Vec<ServerHosts>,
     },
     /// Everything Concierge and its Tasks keep on disk, deleted Tasks
-    /// included, measured now (ADR 0050). Answered with
+    /// included, measured now (ADR 0051). Answered with
     /// [`Response::Storage`](crate::Response::Storage).
     Storage,
     /// One Task's files on disk, as [`Request::Storage`] lists them, for
@@ -538,7 +553,7 @@ pub enum Request {
         #[serde(with = "wire::id")]
         task: TaskId,
     },
-    /// Moves files to the trash (ADR 0050). The daemon measures again and
+    /// Moves files to the trash (ADR 0051). The daemon measures again and
     /// takes only paths its own [`Request::Storage`] answer lists as
     /// removable, inside a Scratch, a Task's Folders, a Project directory,
     /// the home directory, `~/.claude/projects` or the speech models'

@@ -16,9 +16,11 @@ mod units;
 use std::path::Path;
 
 use concierge_protocol::{
-    ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink, StorageKind, StorageUsage,
-    Support,
+    ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink,
+    SignInProgress, StorageKind, StorageUsage, Support,
 };
+
+use crate::claude::{how_signed_in, sign_in_target, version_text};
 
 pub use redact::redact;
 pub use units::{human_bytes, human_duration};
@@ -151,16 +153,28 @@ fn daemon_section(diagnostics: &Diagnostics, now_ms: u64) -> Section {
 
 fn claude_section(diagnostics: &Diagnostics) -> Section {
     let claude = &diagnostics.claude;
-    Section::new("Claude Code")
+    let program = claude
+        .program
+        .as_deref()
+        .map_or_else(|| "not found".to_owned(), path_text);
+    let section = Section::new("Claude Code")
         .row(
             "Program",
-            claude
-                .program
-                .as_deref()
-                .map_or_else(|| "not found".to_owned(), path_text),
+            if claude.restarting {
+                format!("{program} (found since the daemon started; it restarts to use it)")
+            } else {
+                program
+            },
         )
-        .row("Version", claude.version.as_deref().unwrap_or("unknown"))
-        .row("Signed in", signed_in_text(&claude.status))
+        .row(
+            "Version",
+            version_text(claude).unwrap_or_else(|| "unknown".to_owned()),
+        )
+        .row("Signed in", signed_in_text(claude));
+    match &claude.sign_in {
+        Some(progress) => section.row("Sign-in", sign_in_text(progress)),
+        None => section,
+    }
 }
 
 fn environment_section(diagnostics: &Diagnostics) -> Section {
@@ -200,12 +214,26 @@ fn log_text(log: &LogSink) -> String {
     }
 }
 
-fn signed_in_text(status: &ClaudeStatus) -> String {
-    match status {
-        ClaudeStatus::Ready => "yes".to_owned(),
-        ClaudeStatus::LoggedOut => "no (run `claude` and log in)".to_owned(),
+fn signed_in_text(claude: &ClaudeCheck) -> String {
+    match &claude.status {
+        ClaudeStatus::Ready => claude.account.as_ref().map_or_else(
+            || "yes".to_owned(),
+            |account| format!("yes, with {}", how_signed_in(account)),
+        ),
+        ClaudeStatus::LoggedOut => {
+            "no (sign in from Concierge, or run `claude auth login`)".to_owned()
+        }
         ClaudeStatus::Missing => "unknown (claude isn't installed)".to_owned(),
         ClaudeStatus::Unknown { message } => format!("unknown ({message})"),
+    }
+}
+
+fn sign_in_text(progress: &SignInProgress) -> String {
+    match progress {
+        SignInProgress::Waiting { method } => {
+            format!("waiting for the browser, to {}", sign_in_target(*method))
+        }
+        SignInProgress::Failed { message, .. } => format!("failed: {message}"),
     }
 }
 
@@ -247,8 +275,8 @@ mod tests {
 
     use concierge_core::Grant;
     use concierge_protocol::{
-        ClaudeInstall, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink,
-        StorageKind, StorageUsage, Support,
+        AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability,
+        GrantStatus, LogSink, SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
     };
 
     use super::{Report, Section, daemon_sections};
@@ -264,10 +292,20 @@ mod tests {
             log: LogSink::Journal {
                 identifier: "concierge-daemon".to_owned(),
             },
-            claude: ClaudeInstall {
+            claude: ClaudeCheck {
+                status: ClaudeStatus::Ready,
                 program: Some(PathBuf::from("/home/u/.local/bin/claude")),
                 version: Some("2.1.0".to_owned()),
-                status: ClaudeStatus::Ready,
+                oldest_supported: "2.1.290".to_owned(),
+                outdated: true,
+                account: Some(ClaudeAccount {
+                    method: AuthMethod::ClaudeAi,
+                    email: None,
+                    organization: None,
+                    subscription: Some("pro".to_owned()),
+                }),
+                sign_in: None,
+                restarting: false,
             },
             path: Some("/home/u/.local/bin:/usr/bin".to_owned()),
             sandbox: Support::Available {
@@ -363,6 +401,8 @@ mod tests {
         let signed_in = |d: &Diagnostics| {
             row(&daemon_sections(d, STARTED), "Claude Code", "Signed in").to_owned()
         };
+        assert_eq!(signed_in(&diagnostics), "yes, with Claude Pro");
+        diagnostics.claude.account = None;
         assert_eq!(signed_in(&diagnostics), "yes");
         diagnostics.claude.status = ClaudeStatus::LoggedOut;
         assert!(signed_in(&diagnostics).starts_with("no"));
@@ -375,15 +415,37 @@ mod tests {
     #[test]
     fn a_missing_claude_has_no_program_or_version() {
         let mut diagnostics = diagnostics();
-        diagnostics.claude = ClaudeInstall {
+        diagnostics.claude = ClaudeCheck {
+            status: ClaudeStatus::Missing,
             program: None,
             version: None,
-            status: ClaudeStatus::Missing,
+            outdated: false,
+            account: None,
+            ..diagnostics.claude
         };
         let sections = daemon_sections(&diagnostics, STARTED);
         assert_eq!(row(&sections, "Claude Code", "Program"), "not found");
         assert_eq!(row(&sections, "Claude Code", "Version"), "unknown");
         assert!(row(&sections, "Claude Code", "Signed in").starts_with("unknown"));
+    }
+
+    #[test]
+    fn an_outdated_claude_and_a_failed_sign_in_say_so() {
+        let mut diagnostics = diagnostics();
+        diagnostics.claude.status = ClaudeStatus::LoggedOut;
+        diagnostics.claude.sign_in = Some(SignInProgress::Failed {
+            method: SignInMethod::Console,
+            message: "claude auth login exited with code 1.".to_owned(),
+        });
+        let sections = daemon_sections(&diagnostics, STARTED);
+        assert_eq!(
+            row(&sections, "Claude Code", "Version"),
+            "2.1.0, older than 2.1.290"
+        );
+        assert_eq!(
+            row(&sections, "Claude Code", "Sign-in"),
+            "failed: claude auth login exited with code 1."
+        );
     }
 
     #[test]

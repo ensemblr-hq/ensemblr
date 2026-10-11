@@ -1,6 +1,6 @@
 //! What Concierge and its Tasks keep on disk, deleted Tasks included, and
 //! moving it to the trash, as Settings' Storage section and
-//! `concierge storage` do it (ADR 0050).
+//! `concierge storage` do it (ADR 0051).
 
 use std::path::PathBuf;
 

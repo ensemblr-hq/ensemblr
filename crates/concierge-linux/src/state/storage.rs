@@ -1,5 +1,5 @@
 //! [`StorageModel`]: what Concierge and its Tasks keep on disk, as the
-//! daemon measures it, for Settings' Storage section (ADR 0050). It reads
+//! daemon measures it, for Settings' Storage section (ADR 0051). It reads
 //! the report when the pane opens, when the daemon comes back and when the
 //! user asks, and runs the user's requests to move files to the trash, one
 //! at a time. Each answer carries the report measured again, which takes

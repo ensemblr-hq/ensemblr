@@ -1,4 +1,4 @@
-//! The last check before a path goes to the trash (ADR 0050): it has to be
+//! The last check before a path goes to the trash (ADR 0051): it has to be
 //! a plain absolute path below one of the places it may be moved from, and
 //! no link may stand between that place and the path's folder. The place
 //! itself may be reached through links, as a home directory under a linked

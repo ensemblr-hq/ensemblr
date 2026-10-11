@@ -1,4 +1,4 @@
-//! What the question before deleting a Task says goes with it (ADR 0050):
+//! What the question before deleting a Task says goes with it (ADR 0051):
 //! its Scratch and its Claude Code session, which the daemon moves to the
 //! trash, and the files it created outside its Scratch, which stay unless
 //! the user picks them one by one.

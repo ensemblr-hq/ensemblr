@@ -114,7 +114,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX runs_of_task ON runs (task);
     ",
     // 8: the Tasks the user deleted, kept for Storage with the record they
-    // had, so their files on disk stay known (ADR 0050). Their Outputs stay
+    // had, so their files on disk stay known (ADR 0051). Their Outputs stay
     // in `outputs`. Filled in when the projections rebuild.
     r"
     CREATE TABLE deleted_tasks (

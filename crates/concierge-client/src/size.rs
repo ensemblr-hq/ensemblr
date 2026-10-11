@@ -1,5 +1,5 @@
 //! A number of bytes the way a file manager says it, so `concierge` and the
-//! Linux UI print the same sizes (ADR 0050).
+//! Linux UI print the same sizes (ADR 0051).
 
 /// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB",
 /// in powers of 1000.

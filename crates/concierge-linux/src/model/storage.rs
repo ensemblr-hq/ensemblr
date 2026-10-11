@@ -1,4 +1,4 @@
-//! Settings' Storage section as plain data (ADR 0050): which Tasks the list
+//! Settings' Storage section as plain data (ADR 0051): which Tasks the list
 //! shows and in what order, the totals as shares of the whole, what each
 //! item is, what a bulk action takes, and the lines the pane says.
 //! `deletion` is what the question before deleting a Task says goes.

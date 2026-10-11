@@ -42,8 +42,8 @@ use std::sync::Arc;
 
 use concierge_claude::Cli;
 use concierge_daemon::{
-    ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS, StartError,
-    WarmSpareSetup,
+    ClaudeSearch, ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS,
+    StartError, WarmSpareSetup,
 };
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
 use concierge_sandbox::{Sandbox, Unavailable, candidates};
@@ -123,6 +123,7 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let trash = data_home(&home).join("Trash");
     let config = Config::new(socket, data, home, cli.clone())
         .with_trash(trash)
+        .with_claude_search(ClaudeSearch::LoginShell)
         .with_notifier(Arc::new(DesktopNotifier::new()))
         .with_sandbox(sandbox)
         .with_sandbox_settings(settings)
@@ -195,7 +196,7 @@ async fn find_claude() -> Option<Cli> {
     match Cli::locate().await {
         Ok(cli) => Some(cli),
         Err(error) => {
-            tracing::error!(error = %describe(&error), "couldn't find claude; Tasks can't run until it's installed and the daemon restarts");
+            tracing::error!(error = %describe(&error), "couldn't find claude; Tasks can't run until it's installed, which the next check notices");
             None
         }
     }

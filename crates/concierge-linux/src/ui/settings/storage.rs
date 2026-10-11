@@ -1,4 +1,4 @@
-//! The Storage pane of Settings (ADR 0050): everything Concierge and its
+//! The Storage pane of Settings (ADR 0051): everything Concierge and its
 //! Tasks keep on disk. The totals at the top, "Clean up deleted Tasks",
 //! the Tasks live and deleted with their files, the orphans and the speech
 //! model. Everything it removes goes to the trash, and only after a

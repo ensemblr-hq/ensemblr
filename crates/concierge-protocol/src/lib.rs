@@ -48,11 +48,13 @@ pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TriggerSpec,
     WebhookInfo,
 };
-pub use claude::ClaudeStatus;
+pub use claude::{
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress,
+};
 pub use composer::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
 pub use defaults::NewTaskDefaults;
-pub use diagnostics::{ClaudeInstall, Diagnostics, LogSink, StorageKind, StorageUsage, Support};
+pub use diagnostics::{Diagnostics, LogSink, StorageKind, StorageUsage, Support};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};

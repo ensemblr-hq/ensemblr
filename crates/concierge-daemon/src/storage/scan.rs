@@ -210,7 +210,7 @@ fn output_item(
 
 /// The folders an Output of `known` may be moved to the trash from: its
 /// Scratch, its Folders and its Project's, its Project's directory and the
-/// home directory (ADR 0050).
+/// home directory (ADR 0051).
 fn output_roots(known: &Known, inventory: &Inventory, layout: &Layout) -> Vec<PathBuf> {
     let project = known
         .task

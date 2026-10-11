@@ -2,7 +2,8 @@
 //! pattern: a capitalised word with a tone for its dot, and the reason, if
 //! any, for the line under it.
 
-use concierge_client::{ClaudeStatus, GrantAvailability, Support};
+use concierge_client::claude::{how_signed_in, sign_in_target, version_text};
+use concierge_client::{ClaudeCheck, ClaudeStatus, GrantAvailability, SignInProgress, Support};
 
 use super::{LayerShell, connection_text};
 use crate::hotkey::OFF_SWITCH;
@@ -50,14 +51,45 @@ pub(crate) fn daemon(connection: &Connection) -> Status {
     }
 }
 
-/// Whether `claude` is logged in.
-pub(crate) fn signed_in(status: &ClaudeStatus) -> Status {
-    match status {
-        ClaudeStatus::Ready => Status::new(Tone::Good, "Yes", None),
+/// The version of `claude` when Concierge doesn't support it, with how to
+/// update it. `None` when it is recent enough and the version is a fact.
+pub(crate) fn outdated(check: &ClaudeCheck) -> Option<Status> {
+    if !check.outdated {
+        return None;
+    }
+    let version = check.version.as_deref().unwrap_or("Unknown");
+    Some(Status::new(
+        Tone::Warning,
+        version,
+        Some(format!(
+            "Older than {}, the oldest version Concierge supports. Update it with \"claude \
+             update\", or the way you installed it",
+            check.oldest_supported
+        )),
+    ))
+}
+
+/// The version `claude` reports, as a fact: "Unknown" when it said none.
+pub(crate) fn version(check: &ClaudeCheck) -> String {
+    version_text(check).unwrap_or_else(|| "Unknown".to_owned())
+}
+
+/// Whether `claude` is signed in, and how. The account's email isn't
+/// there: the daemon leaves it out of its diagnostics.
+pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
+    match &check.status {
+        ClaudeStatus::Ready => Status::new(
+            Tone::Good,
+            "Yes",
+            check
+                .account
+                .as_ref()
+                .map(|account| format!("With {}", how_signed_in(account))),
+        ),
         ClaudeStatus::LoggedOut => Status::new(
             Tone::Warning,
             "No",
-            Some("Run claude in a terminal and log in".to_owned()),
+            Some("Sign in on the Setup screen, or run claude auth login in a terminal".to_owned()),
         ),
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
@@ -66,6 +98,23 @@ pub(crate) fn signed_in(status: &ClaudeStatus) -> Status {
         ),
         ClaudeStatus::Unknown { message } => {
             Status::new(Tone::Muted, "Unknown", Some(message.clone()))
+        }
+    }
+}
+
+/// Where the sign-in the daemon started stands.
+pub(crate) fn sign_in(progress: &SignInProgress) -> Status {
+    match progress {
+        SignInProgress::Waiting { method } => Status::new(
+            Tone::Muted,
+            "Waiting",
+            Some(format!(
+                "Signing in to {} in the browser",
+                sign_in_target(*method)
+            )),
+        ),
+        SignInProgress::Failed { message, .. } => {
+            Status::new(Tone::Warning, "Failed", Some(message.clone()))
         }
     }
 }
@@ -176,12 +225,29 @@ fn capitalised(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{ClaudeStatus, GrantAvailability, Support};
+    use concierge_client::{
+        AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, GrantAvailability, SignInMethod,
+        SignInProgress, Support,
+    };
 
     use super::{
-        LayerShell, Status, Tone, daemon, display, grant, layer_shell, signed_in, support,
+        LayerShell, Status, Tone, daemon, display, grant, layer_shell, outdated, sign_in,
+        signed_in, support, version,
     };
     use crate::model::status::Connection;
+
+    fn check(status: ClaudeStatus) -> ClaudeCheck {
+        ClaudeCheck {
+            status,
+            program: None,
+            version: Some("2.1.296".to_owned()),
+            oldest_supported: "2.1.290".to_owned(),
+            outdated: false,
+            account: None,
+            sign_in: None,
+            restarting: false,
+        }
+    }
 
     fn status(tone: Tone, word: &str, reason: Option<&str>) -> Status {
         Status {
@@ -198,7 +264,7 @@ mod tests {
             status(Tone::Good, "Running", None)
         );
         assert_eq!(
-            signed_in(&ClaudeStatus::Ready),
+            signed_in(&check(ClaudeStatus::Ready)),
             status(Tone::Good, "Yes", None)
         );
         assert_eq!(
@@ -224,7 +290,7 @@ mod tests {
             )
         );
         assert_eq!(
-            signed_in(&ClaudeStatus::Missing),
+            signed_in(&check(ClaudeStatus::Missing)),
             status(Tone::Warning, "Unknown", Some("claude isn't installed."))
         );
         assert_eq!(
@@ -232,6 +298,72 @@ mod tests {
                 message: "the socket is gone".to_owned()
             }),
             status(Tone::Warning, "Not reachable", Some("The socket is gone."))
+        );
+    }
+
+    #[test]
+    fn claude_says_how_it_is_signed_in_without_the_account() {
+        let mut ready = check(ClaudeStatus::Ready);
+        ready.account = Some(ClaudeAccount {
+            method: AuthMethod::ApiKey {
+                source: Some("ANTHROPIC_API_KEY".to_owned()),
+            },
+            email: None,
+            organization: None,
+            subscription: None,
+        });
+
+        assert_eq!(
+            signed_in(&ready),
+            status(
+                Tone::Good,
+                "Yes",
+                Some("With an API key from ANTHROPIC_API_KEY.")
+            )
+        );
+        assert_eq!(
+            signed_in(&check(ClaudeStatus::LoggedOut)).tone,
+            Tone::Warning
+        );
+    }
+
+    #[test]
+    fn an_old_claude_warns_and_says_how_to_update() {
+        let mut old = check(ClaudeStatus::Ready);
+        assert_eq!(outdated(&old), None);
+        assert_eq!(version(&old), "2.1.296");
+
+        old.version = Some("2.1.250".to_owned());
+        old.outdated = true;
+        let warned = outdated(&old).unwrap();
+
+        assert_eq!(warned.tone, Tone::Warning);
+        assert_eq!(warned.word, "2.1.250");
+        assert!(warned.reason.unwrap().contains("claude update"));
+    }
+
+    #[test]
+    fn a_sign_in_says_where_it_stands() {
+        assert_eq!(
+            sign_in(&SignInProgress::Waiting {
+                method: SignInMethod::Console
+            }),
+            status(
+                Tone::Muted,
+                "Waiting",
+                Some("Signing in to the Anthropic Console in the browser.")
+            )
+        );
+        assert_eq!(
+            sign_in(&SignInProgress::Failed {
+                method: SignInMethod::Subscription,
+                message: "claude auth login exited with code 1".to_owned(),
+            }),
+            status(
+                Tone::Warning,
+                "Failed",
+                Some("claude auth login exited with code 1.")
+            )
         );
     }
 

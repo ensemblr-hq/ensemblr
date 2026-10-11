@@ -1,5 +1,5 @@
 //! How much space a file or folder takes, not following symlinks: what
-//! Diagnostics (ADR 0040) and Storage (ADR 0050) report.
+//! Diagnostics (ADR 0040) and Storage (ADR 0051) report.
 
 use std::fs;
 use std::io::ErrorKind;

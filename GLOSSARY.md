@@ -170,6 +170,10 @@ _Avoid_: Popover, Launcher, Spotlight, HUD
 The full window with the Task sidebar. A Task popped out of the Quick panel moves here.
 _Avoid_: Full window, App window, Task window
 
+**Setup screen**:
+What the Main window shows in place of the sidebar and the open Task while Claude Code isn't installed or isn't signed in. It checks both, helps fix what's missing, and moves on by itself once both pass.
+_Avoid_: Welcome screen, Onboarding, First-run wizard
+
 **Share picker**:
 The small window where the user picks which Task a Share goes to, or starts a new one for it.
 _Avoid_: Share sheet, Chooser, Task picker

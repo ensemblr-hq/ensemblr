@@ -1,5 +1,5 @@
 //! Moving a file or folder to the user's trash instead of unlinking it
-//! (ADR 0050): the XDG trash on Linux, the Trash on macOS.
+//! (ADR 0051): the XDG trash on Linux, the Trash on macOS.
 //!
 //! Only renames: a symlink goes to the trash as the link, never as what it
 //! points to, and a folder goes whole. On Linux a path on the home trash's

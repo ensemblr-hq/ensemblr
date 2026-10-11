@@ -1,8 +1,9 @@
 //! Where the UI stands with the daemon, `claude`, the tray and the global
 //! hotkey, and the notices that tell the user what to do about it.
 
-use concierge_client::{ClaudeStatus, ClientError};
+use concierge_client::{ClaudeCheck, ClaudeStatus, ClientError};
 
+use super::setup::setup;
 use super::skew::incompatible_notice;
 
 /// The UI's connection to the daemon.
@@ -211,15 +212,16 @@ impl Notice {
 /// The notices the Main window shows, the most pressing first.
 pub(crate) fn notices(
     connection: &Connection,
-    claude: Option<&ClaudeStatus>,
+    claude: Option<&ClaudeCheck>,
     tray: &Tray,
     can_return: bool,
 ) -> Vec<Notice> {
     let mut notices = Vec::new();
     notices.extend(connection_notice(connection));
-    // What `claude` says only matters once the daemon answers.
-    if *connection == Connection::Ready {
-        notices.extend(claude.and_then(claude_notice));
+    // What `claude` says only matters once the daemon answers, and the Setup
+    // screen says it while it shows.
+    if *connection == Connection::Ready && setup(connection, claude).is_none() {
+        notices.extend(claude.into_iter().flat_map(claude_notices));
     }
     if let Tray::Unavailable { reason } = tray {
         let consequence = if can_return {
@@ -302,32 +304,47 @@ fn connection_notice(connection: &Connection) -> Option<Notice> {
     })
 }
 
-fn claude_notice(claude: &ClaudeStatus) -> Option<Notice> {
-    Some(match claude {
-        ClaudeStatus::Ready => return None,
-        ClaudeStatus::LoggedOut => Notice::new(
-            Severity::Error,
-            "Claude Code isn't logged in.",
-            Some("Run \"claude\" in a terminal and log in, then check again.".to_owned()),
+/// What the Main window says about `claude` while the Setup screen doesn't
+/// show: that the check couldn't tell, or that the version is too old.
+/// Missing and signed out are the Setup screen's.
+fn claude_notices(check: &ClaudeCheck) -> Vec<Notice> {
+    let mut notices = Vec::new();
+    if let ClaudeStatus::Unknown { message } = &check.status {
+        notices.push(Notice::new(
+            Severity::Warning,
+            "Concierge couldn't tell whether Claude Code is signed in.",
+            Some(capitalised(message)),
             Some(Remedy::CheckClaude),
-        ),
-        ClaudeStatus::Missing => Notice::new(
-            Severity::Error,
-            "Concierge can't find Claude Code.",
+        ));
+    }
+    if check.outdated {
+        let oldest = &check.oldest_supported;
+        let title = check.version.as_ref().map_or_else(
+            || format!("This Claude Code is older than {oldest}, the oldest version Concierge supports."),
+            |version| format!("Claude Code {version} is older than {oldest}, the oldest version Concierge supports."),
+        );
+        notices.push(Notice::new(
+            Severity::Warning,
+            &title,
             Some(
-                "Install Claude Code so \"claude\" is on your login shell's PATH, restart the \
-                 daemon, then check again."
+                "Update it with \"claude update\", or the way you installed it, then check again."
                     .to_owned(),
             ),
             Some(Remedy::CheckClaude),
-        ),
-        ClaudeStatus::Unknown { message } => Notice::new(
-            Severity::Warning,
-            "Concierge couldn't tell whether Claude Code is logged in.",
-            Some(capitalised(message)),
-            Some(Remedy::CheckClaude),
-        ),
-    })
+        ));
+    }
+    notices
+}
+
+/// What the Main window says when the daemon couldn't be asked about
+/// `claude` at all, such as a request that timed out.
+pub(crate) fn claude_failure_notice(message: &str) -> Notice {
+    Notice::new(
+        Severity::Warning,
+        "Concierge couldn't ask its daemon about Claude Code.",
+        Some(capitalised(message)),
+        Some(Remedy::CheckClaude),
+    )
 }
 
 /// `text` with its first letter in upper case, for an error message that
@@ -344,7 +361,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use concierge_client::{ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError};
+    use concierge_client::{
+        ClaudeCheck, ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError,
+    };
 
     use super::{
         Connection, Hotkey, Remedy, Severity, Tray, Trigger, can_return, hotkey_notice, notices,
@@ -417,21 +436,46 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_claude_that_isnt_logged_in_says_so_once_the_daemon_answers() {
-        let logged_out = ClaudeStatus::LoggedOut;
+    fn check(status: ClaudeStatus) -> ClaudeCheck {
+        ClaudeCheck {
+            status,
+            program: Some(PathBuf::from("/home/ada/.local/bin/claude")),
+            version: Some("2.1.296".to_owned()),
+            oldest_supported: "2.1.290".to_owned(),
+            outdated: false,
+            account: None,
+            sign_in: None,
+            restarting: false,
+        }
+    }
 
-        let ready = notices(&Connection::Ready, Some(&logged_out), &Tray::Shown, true);
+    #[test]
+    fn a_missing_or_signed_out_claude_is_left_to_the_setup_screen() {
+        for status in [ClaudeStatus::LoggedOut, ClaudeStatus::Missing] {
+            let shown = notices(&Connection::Ready, Some(&check(status)), &Tray::Shown, true);
+            assert_eq!(shown, []);
+        }
+    }
+
+    #[test]
+    fn a_claude_that_couldnt_be_checked_says_so_once_the_daemon_answers() {
+        let unknown = check(ClaudeStatus::Unknown {
+            message: "claude auth status timed out".to_owned(),
+        });
+
+        let ready = notices(&Connection::Ready, Some(&unknown), &Tray::Shown, true);
         assert_eq!(ready.len(), 1);
-        assert_eq!(ready[0].title, "Claude Code isn't logged in.");
+        assert_eq!(
+            ready[0].title,
+            "Concierge couldn't tell whether Claude Code is signed in."
+        );
+        assert_eq!(
+            ready[0].detail.as_deref(),
+            Some("Claude auth status timed out")
+        );
         assert_eq!(ready[0].remedy, Some(Remedy::CheckClaude));
 
-        let connecting = notices(
-            &Connection::Connecting,
-            Some(&logged_out),
-            &Tray::Shown,
-            true,
-        );
+        let connecting = notices(&Connection::Connecting, Some(&unknown), &Tray::Shown, true);
         assert!(
             connecting
                 .iter()
@@ -440,11 +484,34 @@ mod tests {
     }
 
     #[test]
+    fn an_old_claude_says_which_version_concierge_needs_and_how_to_update() {
+        let mut outdated = check(ClaudeStatus::Ready);
+        outdated.version = Some("2.1.250".to_owned());
+        outdated.outdated = true;
+
+        let shown = notices(&Connection::Ready, Some(&outdated), &Tray::Shown, true);
+
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            shown[0].title,
+            "Claude Code 2.1.250 is older than 2.1.290, the oldest version Concierge supports."
+        );
+        assert!(
+            shown[0]
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("claude update")
+        );
+        assert_eq!(shown[0].remedy, Some(Remedy::CheckClaude));
+    }
+
+    #[test]
     fn a_ready_claude_and_a_shown_tray_leave_nothing_to_say() {
         assert_eq!(
             notices(
                 &Connection::Ready,
-                Some(&ClaudeStatus::Ready),
+                Some(&check(ClaudeStatus::Ready)),
                 &Tray::Shown,
                 true
             ),
@@ -458,7 +525,12 @@ mod tests {
             reason: "no StatusNotifierHost exists".to_owned(),
         };
 
-        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray, false);
+        let shown = notices(
+            &Connection::Ready,
+            Some(&check(ClaudeStatus::Ready)),
+            &tray,
+            false,
+        );
 
         assert_eq!(shown.len(), 1);
         let detail = shown[0].detail.as_deref().unwrap();
@@ -472,7 +544,12 @@ mod tests {
             reason: "no StatusNotifierHost exists".to_owned(),
         };
 
-        let shown = notices(&Connection::Ready, Some(&ClaudeStatus::Ready), &tray, true);
+        let shown = notices(
+            &Connection::Ready,
+            Some(&check(ClaudeStatus::Ready)),
+            &tray,
+            true,
+        );
 
         let detail = shown[0].detail.as_deref().unwrap();
         assert!(detail.contains("leaves Concierge running"), "{detail}");

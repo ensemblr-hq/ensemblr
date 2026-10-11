@@ -75,7 +75,7 @@ impl Client {
 
     /// [`Client::delete_task`], moving the files in `trash` to the trash as
     /// well: files the Task created outside its Scratch that the user picked
-    /// one by one (ADR 0050). Any other path, a file it only changed
+    /// one by one (ADR 0051). Any other path, a file it only changed
     /// included, stays where it is.
     ///
     /// # Errors

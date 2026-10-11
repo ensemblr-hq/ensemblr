@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::claude::ClaudeStatus;
+use crate::claude::ClaudeCheck;
 use crate::grant::GrantStatus;
 
 /// The daemon, the user's `claude` and what this machine supports, as the
@@ -25,8 +25,10 @@ pub struct Diagnostics {
     pub socket: PathBuf,
     /// Where the daemon's log goes.
     pub log: LogSink,
-    /// The `claude` the daemon runs.
-    pub claude: ClaudeInstall,
+    /// The `claude` the daemon runs, checked as the setup screen checks
+    /// it, without the account's email and organization: a report goes
+    /// into bug reports.
+    pub claude: ClaudeCheck,
     /// The `PATH` the daemon hands `claude`: the login shell's (ADR 0013),
     /// or `None` when it couldn't read one and `claude` gets the daemon's
     /// own.
@@ -39,17 +41,6 @@ pub struct Diagnostics {
     /// Where the history, the Projects and the Scratch live, and how much
     /// space each takes.
     pub storage: Vec<StorageUsage>,
-}
-
-/// The user's `claude`, as the daemon runs it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaudeInstall {
-    /// The program the daemon runs, or `None` when it found none.
-    pub program: Option<PathBuf>,
-    /// What `claude --version` said, or `None` when it said nothing usable.
-    pub version: Option<String>,
-    /// Whether it can run Tasks: installed and logged in.
-    pub status: ClaudeStatus,
 }
 
 /// Whether something this machine needs is there.
@@ -112,8 +103,8 @@ mod tests {
     use concierge_core::Grant;
     use serde_json::json;
 
-    use super::{ClaudeInstall, Diagnostics, LogSink, StorageKind, StorageUsage, Support};
-    use crate::claude::ClaudeStatus;
+    use super::{Diagnostics, LogSink, StorageKind, StorageUsage, Support};
+    use crate::claude::{ClaudeCheck, ClaudeStatus};
     use crate::grant::{GrantAvailability, GrantStatus};
     use crate::message::{ClientFrame, RequestId};
     use crate::request::Request;
@@ -128,10 +119,15 @@ mod tests {
             log: LogSink::Journal {
                 identifier: "concierge-daemon".to_owned(),
             },
-            claude: ClaudeInstall {
+            claude: ClaudeCheck {
+                status: ClaudeStatus::Ready,
                 program: Some(PathBuf::from("/home/u/.local/bin/claude")),
                 version: Some("2.1.0".to_owned()),
-                status: ClaudeStatus::Ready,
+                oldest_supported: "2.1.290".to_owned(),
+                outdated: true,
+                account: None,
+                sign_in: None,
+                restarting: false,
             },
             path: Some("/home/u/.local/bin:/usr/bin".to_owned()),
             sandbox: Support::Unavailable {
