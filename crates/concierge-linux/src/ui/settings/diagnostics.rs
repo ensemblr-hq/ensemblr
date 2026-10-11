@@ -168,8 +168,9 @@ impl DiagnosticsPane {
             .into_any_element()
     }
 
-    /// The `claude` the daemon runs: where it is, its version and whether
-    /// it is signed in.
+    /// The `claude` the daemon runs: where it is, its version, whether it
+    /// is signed in and how, and a sign-in the daemon started. The same
+    /// check the Setup screen shows.
     fn claude_section(diagnostics: &Diagnostics, cx: &App) -> impl IntoElement {
         let claude = &diagnostics.claude;
         let program = match &claude.program {
@@ -183,22 +184,21 @@ impl DiagnosticsPane {
                 cx,
             ),
         };
-        let rows = vec![
+        let version = match found::outdated(claude) {
+            Some(outdated) => status(&outdated, cx),
+            None => found::version(claude).into_any_element(),
+        };
+        let mut rows = vec![
             fact("Program", program, cx),
-            fact(
-                "Version",
-                claude
-                    .version
-                    .clone()
-                    .unwrap_or_else(|| "Unknown".to_owned()),
-                cx,
-            ),
-            fact(
-                "Signed in",
-                status(&found::signed_in(&claude.status), cx),
-                cx,
-            ),
+            fact("Version", version, cx),
+            fact("Signed in", status(&found::signed_in(claude), cx), cx),
         ];
+        rows.extend(
+            claude
+                .sign_in
+                .as_ref()
+                .map(|progress| fact("Sign-in", status(&found::sign_in(progress), cx), cx)),
+        );
         section("Claude Code", None, group(rows, cx), cx)
     }
 

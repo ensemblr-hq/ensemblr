@@ -1097,7 +1097,7 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
     );
     for line in [
         &format!("Socket: {}", harness.socket().display()),
-        "Signed in: yes",
+        "Signed in: yes, with a Claude subscription",
         "Sandbox: available (/nowhere/bwrap)",
         "Browser control: available",
     ] {

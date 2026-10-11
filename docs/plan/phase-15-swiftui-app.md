@@ -26,6 +26,17 @@ macOS 26 and later.
   (ADR 0038, THE-257).
 - Settings' Network section, which lists the hosts a sandbox reaches and
   edits the user's own through the daemon (ADR 0048, THE-266).
+- The setup screen from the Linux UI (ADR 0050, THE-268), plus installing
+  Claude Code on macOS 13 or later: "Install with Homebrew"
+  (`brew install --cask claude-code`, with a note that Homebrew installs
+  don't update themselves) when `brew` is on the login shell's `PATH` or in
+  `/opt/homebrew/bin` or `/usr/local/bin`, and the native installer
+  (`curl -fsSL https://claude.ai/install.sh | bash`) otherwise or as the
+  second option. The screen shows the exact command, runs it only after a
+  click and streams its output; a failure links to
+  https://code.claude.com/docs/en/troubleshoot-install. An outdated `claude`
+  is offered `claude update`, or `brew upgrade claude-code` for a Homebrew
+  install.
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.

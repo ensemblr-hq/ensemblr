@@ -1,7 +1,7 @@
 //! The daemon itself, and what it keeps rather than one Task: its build,
 //! restarting it, its diagnostics, search and the state of `claude`.
 
-use concierge_protocol::{ClaudeStatus, Diagnostics, Request, Response, SearchHit};
+use concierge_protocol::{ClaudeCheck, Diagnostics, Request, Response, SearchHit, SignInMethod};
 
 use super::Client;
 use crate::error::ClientError;
@@ -104,17 +104,38 @@ impl Client {
         }
     }
 
-    /// Asks whether the user's `claude` is installed and logged in, so Tasks
-    /// can run.
+    /// Asks whether the user's `claude` is installed, recent enough and
+    /// logged in, so Tasks can run, and how a sign-in it started goes.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses. A
     /// `claude` that is missing or logged out is an `Ok` answer.
-    pub async fn check_claude(&self) -> Result<ClaudeStatus, ClientError> {
+    pub async fn check_claude(&self) -> Result<ClaudeCheck, ClientError> {
         match self.request(Request::CheckClaude).await? {
-            Response::Claude { status } => Ok(status),
+            Response::Claude { check } => Ok(*check),
             _ => Err(ClientError::Unexpected),
         }
+    }
+
+    /// Has the daemon start `claude auth login` for `method`, which opens
+    /// the browser for the user to sign in. [`Client::check_claude`] says
+    /// how it goes.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached, or refuses:
+    /// there is no `claude` to sign in to, or it couldn't start.
+    pub async fn sign_in_claude(&self, method: SignInMethod) -> Result<(), ClientError> {
+        self.done(Request::SignInClaude { method }).await
+    }
+
+    /// Stops the sign-in the daemon started, if one waits.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached.
+    pub async fn cancel_sign_in(&self) -> Result<(), ClientError> {
+        self.done(Request::CancelSignIn).await
     }
 }

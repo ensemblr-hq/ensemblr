@@ -167,7 +167,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use concierge_client::{
-        ClaudeInstall, ClaudeStatus, Diagnostics, LogSink, StorageKind, StorageUsage, Support,
+        AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Diagnostics, LogSink, StorageKind,
+        StorageUsage, Support,
     };
 
     use super::{AppFacts, data_directory, path_entries, report};
@@ -182,10 +183,20 @@ mod tests {
             log: LogSink::Journal {
                 identifier: "concierge-daemon".to_owned(),
             },
-            claude: ClaudeInstall {
+            claude: ClaudeCheck {
+                status: ClaudeStatus::Ready,
                 program: Some(PathBuf::from("/home/u/.local/bin/claude")),
                 version: Some("2.1.0 (Claude Code)".to_owned()),
-                status: ClaudeStatus::Ready,
+                oldest_supported: "2.1.290".to_owned(),
+                outdated: false,
+                account: Some(ClaudeAccount {
+                    method: AuthMethod::ClaudeAi,
+                    email: None,
+                    organization: None,
+                    subscription: Some("max".to_owned()),
+                }),
+                sign_in: None,
+                restarting: false,
             },
             path: Some("/home/u/.local/bin:/usr/bin:/bin".to_owned()),
             sandbox: Support::Available { detail: None },

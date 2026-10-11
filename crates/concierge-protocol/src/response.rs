@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::automation::{AutomationInfo, RunInfo};
-use crate::claude::ClaudeStatus;
+use crate::claude::ClaudeCheck;
 use crate::composer::{FileMatch, ModelOption};
 use crate::computer_use::ComputerUseState;
 use crate::defaults::NewTaskDefaults;
@@ -56,8 +56,9 @@ pub enum Response {
     },
     /// What the daemon found out about the user's `claude`.
     Claude {
-        /// Whether it can run Tasks.
-        status: ClaudeStatus,
+        /// Whether it is installed, recent enough and signed in. Boxed: it
+        /// is among the larger answers.
+        check: Box<ClaudeCheck>,
     },
     /// Whether each Grant can work on this machine.
     Grants {

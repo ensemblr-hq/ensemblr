@@ -762,7 +762,10 @@ async fn checking_claude_reports_a_logged_in_claude_as_ready() {
     let harness = Harness::start(HANDSHAKE);
     let client = harness.client().await;
 
-    assert_eq!(client.check_claude().await.unwrap(), ClaudeStatus::Ready);
+    assert_eq!(
+        client.check_claude().await.unwrap().status,
+        ClaudeStatus::Ready
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -781,6 +784,9 @@ async fn checking_claude_without_one_reports_it_missing() {
         .await
         .unwrap();
 
-    assert_eq!(client.check_claude().await.unwrap(), ClaudeStatus::Missing);
+    assert_eq!(
+        client.check_claude().await.unwrap().status,
+        ClaudeStatus::Missing
+    );
     daemon.shutdown().await;
 }

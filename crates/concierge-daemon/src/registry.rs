@@ -5,13 +5,13 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use concierge_claude::{CliBackend, LoginStatus, Session as _};
+use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
     AccessLevel, ApprovalMode, ClaudeSessionId, Grant, ProjectId, RunId, Task, TaskId,
 };
 use concierge_protocol::{
-    ClaudeStatus, EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage,
-    OutputInfo, RequestId, SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
+    EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage, OutputInfo, RequestId,
+    SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
 };
 use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
 use tokio::task::JoinSet;
@@ -19,8 +19,9 @@ use uuid::Uuid;
 
 use crate::admission::{Admissions, Admitted};
 use crate::automation::{Clock, TriggerBoard};
+use crate::claude_setup::ClaudeSetup;
 use crate::computer_use::Broker;
-use crate::config::WarmSpareSetup;
+use crate::config::{ClaudeSearch, WarmSpareSetup};
 use crate::connection::{ConnectionId, Subscriber};
 use crate::diagnostics::Process;
 use crate::folder;
@@ -39,6 +40,9 @@ pub(crate) struct Shared {
     pub(crate) store: StoreHandle,
     /// Runs `claude`, or `None` when it couldn't be found.
     pub(crate) backend: Option<CliBackend>,
+    /// Looking for a `claude` the daemon started without, and the sign-in
+    /// it started (ADR 0050).
+    pub(crate) claude_setup: ClaudeSetup,
     pub(crate) layout: Layout,
     pub(crate) notifier: Arc<dyn Notifier>,
     /// What Tasks below Full access run in.
@@ -95,6 +99,7 @@ impl Shared {
         Self {
             store,
             backend,
+            claude_setup: ClaudeSetup::default(),
             layout,
             notifier,
             sandboxing,
@@ -120,6 +125,15 @@ impl Shared {
     pub(crate) fn with_computer_use(self, broker: Arc<Broker>) -> Self {
         Self {
             computer_use: broker,
+            ..self
+        }
+    }
+
+    /// This with a `claude` it started without looked for as `search` says.
+    #[must_use]
+    pub(crate) fn with_claude_search(self, search: ClaudeSearch) -> Self {
+        Self {
+            claude_setup: ClaudeSetup::new(search),
             ..self
         }
     }
@@ -573,21 +587,6 @@ impl Registry {
         .await
     }
 
-    /// Whether the user's `claude` can run Tasks. It never fails: a `claude`
-    /// that won't say is [`ClaudeStatus::Unknown`].
-    pub(crate) async fn check_claude(&self) -> ClaudeStatus {
-        let Some(backend) = &self.shared.backend else {
-            return ClaudeStatus::Missing;
-        };
-        match backend.cli().login_status().await {
-            Ok(LoginStatus::LoggedIn) => ClaudeStatus::Ready,
-            Ok(LoginStatus::LoggedOut) => ClaudeStatus::LoggedOut,
-            Err(error) => ClaudeStatus::Unknown {
-                message: explain(&error),
-            },
-        }
-    }
-
     /// Adds a subscriber to the Task list. Add it before reading the list
     /// it starts from, so a change made meanwhile arrives as an update
     /// rather than going missing.
@@ -705,7 +704,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 const EXPLANATION_LENGTH: usize = 500;
 
 /// `error` and every cause under it, in one line a client can show.
-fn explain(error: &dyn std::error::Error) -> String {
+pub(crate) fn explain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut cause = error.source();
     while let Some(source) = cause {

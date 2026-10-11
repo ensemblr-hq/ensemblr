@@ -6,6 +6,7 @@ mod automations;
 mod confirm;
 mod keys;
 mod projects;
+mod setup;
 mod task_rows;
 mod title_bar;
 mod welcome;
@@ -168,6 +169,7 @@ impl MainWindow {
                         app.load_projects(cx);
                         app.load_automations(cx);
                         app.check_grants(cx);
+                        app.check_claude_on_return(cx);
                     });
                 }
             }),
@@ -531,42 +533,61 @@ impl MainWindow {
         )
     }
 
-    /// The panel the open Task or Automation sits on. With no sidebar
-    /// beside it, it clears the frame's left edge as it clears the right.
+    /// The open Task or Automation, Settings, or the welcome, on the panel.
     fn content(&self, sidebar_hidden: bool, cx: &Context<'_, Self>) -> impl IntoElement {
-        div()
-            .flex_1()
-            .h_full()
-            .min_w_0()
-            .when(sidebar_hidden, |panel| panel.pl(px(PANEL_INSET)))
-            .pr(px(PANEL_INSET))
-            .pb(px(PANEL_INSET))
-            .child(
-                div()
-                    .size_full()
-                    .overflow_hidden()
-                    .rounded(px(PANEL_RADIUS))
-                    .border_1()
-                    .border_color(cx.theme().sidebar_border)
-                    .bg(window_frame::see_through(
-                        cx.theme().background.opacity(PANEL_OPACITY),
-                        cx,
-                    ))
-                    .child(match (&self.settings, &self.automation, &self.task) {
-                        (Some(settings), _, _) => settings.clone().into_any_element(),
-                        (None, Some((_, automation)), _) => automation.clone().into_any_element(),
-                        (None, None, Some(task)) => task.clone().into_any_element(),
-                        (None, None, None) => self.welcome(cx).into_any_element(),
-                    }),
-            )
+        let shown = match (&self.settings, &self.automation, &self.task) {
+            (Some(settings), _, _) => settings.clone().into_any_element(),
+            (None, Some((_, automation)), _) => automation.clone().into_any_element(),
+            (None, None, Some(task)) => task.clone().into_any_element(),
+            (None, None, None) => self.welcome(cx).into_any_element(),
+        };
+        panel(sidebar_hidden, shown, cx)
     }
+}
+
+/// The panel the window's content sits on. With no sidebar beside it, it
+/// clears the frame's left edge as it clears the right.
+fn panel(sidebar_hidden: bool, content: AnyElement, cx: &App) -> impl IntoElement {
+    div()
+        .flex_1()
+        .h_full()
+        .min_w_0()
+        .when(sidebar_hidden, |panel| panel.pl(px(PANEL_INSET)))
+        .pr(px(PANEL_INSET))
+        .pb(px(PANEL_INSET))
+        .child(
+            div()
+                .size_full()
+                .overflow_hidden()
+                .rounded(px(PANEL_RADIUS))
+                .border_1()
+                .border_color(cx.theme().sidebar_border)
+                .bg(window_frame::see_through(
+                    cx.theme().background.opacity(PANEL_OPACITY),
+                    cx,
+                ))
+                .child(content),
+        )
 }
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let sidebar_hidden = self.app.read(cx).layout().sidebar_hidden();
+        let app = self.app.read(cx);
+        let sidebar_hidden = app.layout().sidebar_hidden();
+        let setup = app.setup();
         // The frame paints the chrome behind the title bar and the sidebar;
         // the open Task or Automation sits on an opaque panel inset from it.
+        // The Setup screen takes the whole width until Claude Code is set up.
+        let body = match setup {
+            Some(setup) => {
+                panel(true, self.setup_screen(setup, cx).into_any_element(), cx).into_any_element()
+            }
+            None => h_flex()
+                .size_full()
+                .when(!sidebar_hidden, |row| row.child(self.sidebar(cx)))
+                .child(self.content(sidebar_hidden, cx))
+                .into_any_element(),
+        };
         v_flex()
             .size_full()
             .text_color(cx.theme().foreground)
@@ -574,13 +595,7 @@ impl Render for MainWindow {
             .child(self.title_bar(window, cx))
             .child(self.notices(cx))
             .children(self.discard_prompt(cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .when(!sidebar_hidden, |row| row.child(self.sidebar(cx)))
-                    .child(self.content(sidebar_hidden, cx)),
-            )
+            .child(h_flex().flex_1().min_h_0().child(body))
     }
 }
 

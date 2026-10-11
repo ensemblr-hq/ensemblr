@@ -8,13 +8,14 @@ use std::process::{Output, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use serde::Deserialize;
 use tokio::process::Command;
 use tokio::time;
 
+use crate::auth::{AuthStatus, parse_auth_status};
 use crate::error::{CliError, LocateError};
 use crate::locate;
 use crate::settings::Wrapper;
+use crate::sign_in::{SignIn, SignInMethod};
 use crate::version::{CliVersion, TESTED_VERSIONS};
 
 /// How long `claude --version` and `claude auth status` get.
@@ -53,7 +54,7 @@ impl fmt::Debug for Cli {
 pub enum LoginStatus {
     /// Claude Code can make requests.
     LoggedIn,
-    /// The user needs to run `claude /login`.
+    /// The user needs to sign in.
     LoggedOut,
 }
 
@@ -181,6 +182,16 @@ impl Cli {
 
     /// Whether the user is logged in, from `claude auth status --json`.
     ///
+    /// # Errors
+    ///
+    /// The same as [`Cli::auth_status`].
+    pub async fn login_status(&self) -> Result<LoginStatus, CliError> {
+        self.auth_status().await.map(|status| status.login())
+    }
+
+    /// Whether the user is logged in, and as whom, from
+    /// `claude auth status --json`.
+    ///
     /// Claude Code checks its own credentials and reports only the
     /// outcome; Concierge never reads them (ADR 0001).
     ///
@@ -188,9 +199,31 @@ impl Cli {
     ///
     /// A [`CliError`] when the binary can't be run, takes too long, or
     /// prints something this crate can't read.
-    pub async fn login_status(&self) -> Result<LoginStatus, CliError> {
+    pub async fn auth_status(&self) -> Result<AuthStatus, CliError> {
         let output = self.probe(&["auth", "status", "--json"]).await?;
         parse_auth_status(&output.stdout).ok_or_else(|| self.unexpected(&output))
+    }
+
+    /// Starts `claude auth login` for `method`. Claude Code opens the
+    /// browser for the user to sign in, and keeps the credentials itself
+    /// (ADR 0050). Call it inside the runtime.
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Run`] when the binary can't be started.
+    pub fn sign_in(&self, method: SignInMethod) -> Result<SignIn, CliError> {
+        let mut command = self.command();
+        command
+            .args(["auth", "login", method.flag()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let child = command.spawn().map_err(|source| CliError::Run {
+            program: self.program.clone(),
+            source,
+        })?;
+        Ok(SignIn::watch(child))
     }
 
     /// Whether this `claude` can drive the user's browser (`--chrome`),
@@ -316,29 +349,12 @@ fn help_lists_chrome(help: &str) -> bool {
         .any(|line| line.trim_start().starts_with("--chrome"))
 }
 
-/// Reads `claude auth status --json`. It exits non-zero when logged out, so
-/// only its output counts.
-fn parse_auth_status(stdout: &[u8]) -> Option<LoginStatus> {
-    #[derive(Deserialize)]
-    struct AuthStatus {
-        #[serde(rename = "loggedIn")]
-        logged_in: bool,
-    }
-
-    let status: AuthStatus = serde_json::from_slice(stdout).ok()?;
-    Some(if status.logged_in {
-        LoginStatus::LoggedIn
-    } else {
-        LoginStatus::LoggedOut
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::{Cli, LoginStatus, help_lists_chrome, parse_auth_status};
+    use super::{Cli, help_lists_chrome};
     use crate::settings::Wrapper;
 
     fn cli_with(variables: &[(&str, &str)]) -> Cli {
@@ -485,34 +501,5 @@ mod tests {
 
         assert!(printed.contains("ANTHROPIC_API_KEY"));
         assert!(!printed.contains("sk-secret"));
-    }
-
-    #[test]
-    fn a_logged_out_cli_reads_as_logged_out() {
-        // What Claude Code 2.1.292 prints, minus its paths.
-        let stdout = br#"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}"#;
-
-        assert_eq!(parse_auth_status(stdout), Some(LoginStatus::LoggedOut));
-    }
-
-    #[test]
-    fn an_api_key_or_a_cloud_provider_counts_as_logged_in() {
-        for stdout in [
-            br#"{"loggedIn": true, "authMethod": "api_key"}"#.as_slice(),
-            br#"{"loggedIn": true, "authMethod": "third_party", "apiProvider": "bedrock"}"#,
-        ] {
-            assert_eq!(parse_auth_status(stdout), Some(LoginStatus::LoggedIn));
-        }
-    }
-
-    #[test]
-    fn output_without_a_login_state_is_not_read_as_either() {
-        for stdout in [
-            b"".as_slice(),
-            b"Usage: claude auth",
-            br#"{"authMethod": "none"}"#,
-        ] {
-            assert_eq!(parse_auth_status(stdout), None);
-        }
     }
 }

@@ -349,6 +349,12 @@ impl QuickPanelState {
             .or_else(|| self.chat.as_ref()?.model.read(cx).error())
     }
 
+    /// Whether the Main window shows the Setup screen: Claude Code isn't
+    /// installed or signed in, and the panel points there.
+    pub(crate) fn needs_setup(&self, cx: &gpui::App) -> bool {
+        self.app.read(cx).setup().is_some()
+    }
+
     /// The Chat's model, once it exists.
     pub(crate) fn chat(&self) -> Option<&Entity<TaskModel>> {
         self.chat.as_ref().map(|chat| &chat.model)

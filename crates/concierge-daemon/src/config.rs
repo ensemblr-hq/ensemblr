@@ -31,6 +31,9 @@ pub struct Config {
     /// The user's `claude`, or `None` when it couldn't be found. Every Task
     /// then fails to start with a message that says so.
     pub cli: Option<Cli>,
+    /// How the daemon looks for `claude` again when it started without
+    /// one. Finding it restarts the daemon (ADR 0050).
+    pub claude_search: ClaudeSearch,
     /// What raises a notification for a permission request nobody is
     /// watching.
     pub notifier: Arc<dyn Notifier>,
@@ -61,6 +64,21 @@ pub struct Config {
     /// when the login shell's `PATH` finds this daemon's own, its full
     /// path otherwise. `None` tells no Task about it (ADR 0036).
     pub terminal_client: Option<PathBuf>,
+}
+
+/// How a daemon that started without `claude` looks for it again, each
+/// time a client checks (ADR 0050).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ClaudeSearch {
+    /// It doesn't. [`Config::new`] starts here, so a daemon in a test never
+    /// finds the `claude` of the machine it runs on.
+    #[default]
+    Off,
+    /// The way the binary looked at start: the login shell's `PATH`, then
+    /// where the installers put it (ADR 0013).
+    LoginShell,
+    /// At this path alone, once an executable is there.
+    At(PathBuf),
 }
 
 /// How long a warm spare lives before it is replaced, so an idle `claude`
@@ -231,6 +249,7 @@ impl Config {
             data: data.into(),
             home: home.into(),
             cli,
+            claude_search: ClaudeSearch::default(),
             notifier: Arc::new(SilentNotifier),
             sandbox: Err(Unavailable {
                 reason: "the daemon was started without one".to_owned(),
@@ -243,6 +262,16 @@ impl Config {
             warm_spare: WarmSpareSetup::default(),
             log: LogSink::Stderr,
             terminal_client: None,
+        }
+    }
+
+    /// This configuration looking for `claude` again as `search` says, when
+    /// it starts without one.
+    #[must_use]
+    pub fn with_claude_search(self, search: ClaudeSearch) -> Self {
+        Self {
+            claude_search: search,
+            ..self
         }
     }
 

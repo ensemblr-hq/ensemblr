@@ -13,6 +13,7 @@ mod reads;
 mod restart;
 mod selection;
 mod settings;
+mod setup;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -21,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    ClaudeStatus, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
+    ClaudeCheck, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
 use concierge_core::{ProjectId, Share, TaskId};
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
@@ -35,7 +36,9 @@ use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
 use crate::model::selection::{Selection, SettingsSection, Switch};
 use crate::model::skew::Restart;
-use crate::model::status::{Connection, Hotkey, Notice, Tray, can_return, hotkey_notice, notices};
+use crate::model::status::{
+    Connection, Hotkey, Notice, Tray, can_return, claude_failure_notice, hotkey_notice, notices,
+};
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::state::folder_chooser::choose_folder;
@@ -93,7 +96,12 @@ pub(crate) struct AppState {
     io: Io,
     client: Option<Client>,
     connection: Connection,
-    claude: Option<ClaudeStatus>,
+    /// What the daemon last said about `claude`, once it has.
+    claude: Option<ClaudeCheck>,
+    /// Why the last request about `claude` failed, until one succeeds.
+    claude_failure: Option<String>,
+    /// A sign-in request is on its way to the daemon.
+    signing_in: bool,
     /// The version the daemon said it is, once it has.
     daemon_version: Option<String>,
     /// A restart of the daemon the user asked for.
@@ -150,7 +158,10 @@ pub(crate) struct AppState {
     /// Task view that gave up follows its Task again when this moves.
     generation: u64,
     following: Option<Task<()>>,
+    /// Asking the daemon about `claude`.
     checking: Option<Task<()>>,
+    /// Asks about `claude` every few seconds while the Setup screen shows.
+    polling_claude: Option<Task<()>>,
     checking_version: Option<Task<()>>,
     /// Asking the daemon whether a restart is already pending.
     checking_restart: Option<Task<()>>,
@@ -184,6 +195,8 @@ impl AppState {
             client: None,
             connection: Connection::Connecting,
             claude: None,
+            claude_failure: None,
+            signing_in: false,
             daemon_version: None,
             restart: Restart::None,
             tray: Tray::Starting,
@@ -213,6 +226,7 @@ impl AppState {
             generation: 0,
             following: None,
             checking: None,
+            polling_claude: None,
             checking_version: None,
             checking_restart: None,
             restarting: None,
@@ -257,7 +271,7 @@ impl AppState {
                 self.generation += 1;
                 self.tasks.reset(tasks);
                 self.daemon_changed(cx);
-                self.check_claude(cx);
+                self.recheck_claude(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
@@ -302,7 +316,7 @@ impl AppState {
                 // The daemon may have restarted with another build and
                 // another `claude`.
                 self.daemon_changed(cx);
-                self.check_claude(cx);
+                self.recheck_claude(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_automations(cx);
@@ -318,28 +332,6 @@ impl AppState {
         cx.notify();
     }
 
-    /// Asks the daemon again whether `claude` can run Tasks.
-    pub(crate) fn check_claude(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
-        let checked = self.io.run(async move { client.check_claude().await });
-        self.checking = Some(cx.spawn(async move |this, cx| {
-            let status = match checked.await {
-                Some(Ok(status)) => status,
-                Some(Err(error)) => ClaudeStatus::Unknown {
-                    message: error.to_string(),
-                },
-                None => return,
-            };
-            // The state is gone when the app is quitting.
-            let _gone = this.update(cx, |this, cx| {
-                this.claude = Some(status);
-                cx.notify();
-            });
-        }));
-    }
-
     /// Starts a new Chat and opens it.
     pub(crate) fn new_chat(&mut self, cx: &mut Context<'_, Self>) {
         if self.is_busy() {
@@ -350,7 +342,11 @@ impl AppState {
 
     /// Asks for a Folder, then starts a Cowork task in it and opens it.
     pub(crate) fn new_cowork_task(&mut self, cx: &mut Context<'_, Self>) {
-        if self.client.is_none() || self.is_busy() || self.refuse_new_work(cx) {
+        if self.client.is_none()
+            || self.is_busy()
+            || self.refuse_new_work(cx)
+            || self.refuse_while_setting_up(cx)
+        {
             return;
         }
         self.choosing = true;
@@ -390,7 +386,7 @@ impl AppState {
         folders: Vec<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.refuse_new_work(cx) {
+        if self.refuse_new_work(cx) || self.refuse_while_setting_up(cx) {
             return;
         }
         if self.creating {
@@ -648,6 +644,7 @@ impl AppState {
             self.can_return(),
         );
         if self.connection == Connection::Ready {
+            shown.extend(self.claude_failure.as_deref().map(claude_failure_notice));
             shown.extend(self.skew_notice());
         }
         if !self.hotkey_notice_hidden {
