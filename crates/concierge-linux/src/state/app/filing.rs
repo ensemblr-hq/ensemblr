@@ -3,11 +3,19 @@
 //! a dragged Task in the sidebar asks for. The daemon's Task list
 //! subscription brings the change back.
 
+use std::path::PathBuf;
+use std::time::Duration;
+
+use concierge_client::TaskStorage;
 use concierge_core::{ProjectId, TaskId};
-use gpui::Context;
+use gpui::{Context, Task};
 
 use super::AppState;
 use crate::model::projects::{DropPlace, drop_place, sidebar};
+
+/// How long the question before deleting a Task waits for the daemon to
+/// measure its files before it asks without them.
+const STORAGE_LOOKUP_WAIT: Duration = Duration::from_secs(3);
 
 impl AppState {
     /// Gives `task` the title the user typed. The daemon tidies it and
@@ -69,16 +77,51 @@ impl AppState {
         );
     }
 
-    /// Deletes `task`. The Task list takes it out when the daemon says it's
-    /// gone, and the window closes it if it was open.
-    pub(crate) fn delete_task(&mut self, task: TaskId, cx: &mut Context<'_, Self>) {
+    /// Deletes `task`, which moves its Scratch and Claude Code session to
+    /// the trash, and the Outputs in `trash` with them: files outside its
+    /// Scratch the user picked one by one. The Task list takes it out when
+    /// the daemon says it's gone, and the window closes it if it was open.
+    pub(crate) fn delete_task(
+        &mut self,
+        task: TaskId,
+        trash: Vec<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.request(
             "Couldn't delete the Task",
-            move |client| async move { client.delete_task(task).await },
+            move |client| async move { client.delete_task_trashing(task, trash).await },
             |_, (), _| {},
             |_| {},
             cx,
         );
+    }
+
+    /// `task`'s files on disk, for the question before it is deleted, or
+    /// `None` when the daemon can't say in time: the question then asks
+    /// without them.
+    pub(crate) fn task_storage(
+        &self,
+        task: TaskId,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Option<TaskStorage>> {
+        let Some(client) = self.client.clone() else {
+            return Task::ready(None);
+        };
+        let asked = self.io.run(async move {
+            tokio::time::timeout(STORAGE_LOOKUP_WAIT, client.task_storage(task)).await
+        });
+        cx.spawn(async move |_, _| match asked.await {
+            Some(Ok(Ok(storage))) => Some(storage),
+            Some(Ok(Err(error))) => {
+                tracing::debug!(%error, "couldn't measure the Task's files");
+                None
+            }
+            Some(Err(_)) => {
+                tracing::debug!("the daemon didn't measure the Task's files in time");
+                None
+            }
+            None => None,
+        })
     }
 
     /// Moves `task` into `project`, or out of its Project with `None`.
@@ -190,7 +233,9 @@ mod tests {
     use crate::model::selection::Selection;
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed};
-    use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+    use crate::state::fake_daemon::{
+        FakeDaemon, done, refused, storage_item, task_storage, wait_until,
+    };
 
     const PINNED: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const LOOSE: &str = "0190f0e2-6c1e-7b1a-9f00-000000000002";
@@ -307,7 +352,7 @@ mod tests {
             // In from the pinned Tasks and another Project: above it. The
             // daemon unpins and moves it on the way.
             app.drop_on_task(pinned, loose, cx);
-            app.delete_task(other, cx);
+            app.delete_task(other, Vec::new(), cx);
         });
         wait_until(cx, |_| {
             fake.requests("place_task").len() == 2 && fake.requests("delete_task").len() == 1
@@ -355,5 +400,58 @@ mod tests {
             assert_eq!(app.selection(), None);
             assert_eq!(app.tasks().all().count(), 0);
         });
+    }
+
+    #[gpui::test]
+    fn deleting_a_task_reads_its_files_then_sends_the_picked_ones_to_the_trash(
+        cx: &mut TestAppContext,
+    ) {
+        let notes = "/home/ada/notes.md";
+        let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+            Some("task_storage") => task_storage(&json!({
+                "id": OTHER, "title": "Receipts", "created": 0, "last_activity": 0,
+                "size": 400,
+                "items": [storage_item(
+                    notes,
+                    &json!({"type": "output", "change": "created", "in_scratch": false}),
+                    400,
+                    false,
+                )],
+            })),
+            Some("delete_task") => done(),
+            _ => refused("unsupported", "not in this test"),
+        });
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let other: TaskId = OTHER.parse().unwrap();
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: vec![task(OTHER)],
+                },
+                cx,
+            );
+        });
+
+        let asked = app.update(cx, |app, cx| app.task_storage(other, cx));
+        let found = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let seen = found.clone();
+        cx.spawn(async move |_| *seen.borrow_mut() = asked.await)
+            .detach();
+        wait_until(cx, |_| found.borrow().is_some());
+        let storage = found.borrow_mut().take().unwrap();
+        assert_eq!(storage.items[0].path, std::path::PathBuf::from(notes));
+
+        app.update(cx, |app, cx| {
+            app.delete_task(other, vec![storage.items[0].path.clone()], cx);
+        });
+        wait_until(cx, |_| fake.requests("delete_task").len() == 1);
+
+        assert_eq!(
+            fake.requests("delete_task"),
+            [json!({"type": "delete_task", "task": OTHER, "trash": [notes]})]
+        );
     }
 }

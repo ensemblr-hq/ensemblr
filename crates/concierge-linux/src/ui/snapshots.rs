@@ -39,7 +39,7 @@ use crate::ui::access::{access_menu, grant_menu, preview};
 use crate::ui::computer_use::{
     ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
 };
-use crate::ui::main_window::{MainWindow, confirm_delete};
+use crate::ui::main_window::{MainWindow, confirm_delete_task};
 use crate::ui::parts::now_ms;
 use crate::ui::quick_panel::{
     ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
@@ -52,6 +52,7 @@ mod questions;
 mod settings;
 mod setup;
 mod share;
+mod storage;
 mod timeline;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -490,12 +491,11 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     if matches!(scene, Scene::Deleting) {
         cx.update_window(window.into(), |_, window, cx| {
-            confirm_delete(
+            confirm_delete_task(
                 "Delete “Plan the Lisbon trip”?".into(),
-                "Its conversation goes, and so do the files Claude made in its Scratch. \
-                 Files it changed in your Folders stay."
-                    .into(),
-                |_| {},
+                Some(storage::lisbon_deletion()),
+                None,
+                |_, _| {},
                 window,
                 cx,
             );

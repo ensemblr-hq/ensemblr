@@ -41,6 +41,21 @@ pub struct TaskSummary {
     pub place: i64,
 }
 
+/// A Task the user deleted, as Storage lists it (ADR 0051).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedTask {
+    /// The Task as it was when it was deleted.
+    pub task: Task,
+    /// Its title, if it had one.
+    pub title: Option<Name>,
+    /// When it started.
+    pub created: Hlc,
+    /// When anything last happened in it before it was deleted.
+    pub last_activity: Hlc,
+    /// When it was deleted.
+    pub deleted: Hlc,
+}
+
 /// A Run as the Automation's history lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunSummary {
@@ -211,16 +226,39 @@ pub(crate) fn task(
     rows.next()?.map(task_summary).transpose()
 }
 
-fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
-    let stored: StoredTask = record(row)?;
-    let title = row
-        .get::<_, Option<String>>(1)?
+pub(crate) fn deleted_tasks(connection: &Connection) -> Result<Vec<DeletedTask>, StoreError> {
+    collect(
+        connection,
+        "SELECT record, title, created, last_activity, deleted FROM deleted_tasks
+         ORDER BY deleted DESC, id",
+        [],
+        |row| {
+            let stored: StoredTask = record(row)?;
+            Ok(DeletedTask {
+                task: stored.to_task()?,
+                title: title(row)?,
+                created: hlc(row.get(2)?)?,
+                last_activity: hlc(row.get(3)?)?,
+                deleted: hlc(row.get(4)?)?,
+            })
+        },
+    )
+}
+
+/// The title in column 1 of `row`, if it has one.
+fn title(row: &Row<'_>) -> Result<Option<Name>, StoreError> {
+    row.get::<_, Option<String>>(1)?
         .map(|title| {
             Name::new(title).map_err(|error| StoreError::Corrupt {
                 reason: error.to_string(),
             })
         })
-        .transpose()?;
+        .transpose()
+}
+
+fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
+    let stored: StoredTask = record(row)?;
+    let title = title(row)?;
     Ok(TaskSummary {
         task: stored.to_task()?,
         title,

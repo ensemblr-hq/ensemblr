@@ -31,6 +31,7 @@ use crate::peer;
 use crate::registry::Registry;
 use crate::remembered::{self, Choice};
 use crate::restart::PendingRestart;
+use crate::storage;
 use crate::task::{Pending, TaskHandle, attachments, record};
 use order::Line;
 
@@ -382,11 +383,11 @@ impl Client {
     /// stops the messages still on their way, whose copies are removed.
     async fn act_in_order(&mut self, request: Request) -> Result<Answer, Failure> {
         let task = task_of(&request)?;
-        if let Request::DeleteTask { .. } = request {
+        if let Request::DeleteTask { trash, .. } = request {
             self.line.stop(task);
             let registry = Arc::clone(&self.registry);
             return Ok(Box::pin(async move {
-                registry.delete_task(task).await?;
+                registry.delete_task(task, trash).await?;
                 Ok(Response::Done)
             }));
         }
@@ -558,6 +559,9 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         | Request::Diagnostics
         | Request::NetworkSettings
         | Request::SetNetworkSettings { .. }) => return answer_settings(&registry, settings).await,
+        storage @ (Request::Storage | Request::TaskStorage { .. } | Request::TrashFiles { .. }) => {
+            return answer_storage(&registry, storage).await;
+        }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
@@ -606,6 +610,22 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         _ => Response::NewTaskDefaults {
             defaults: remembered::read(&registry.shared.store).await?,
             models: registry.shared.offered.models(),
+        },
+    })
+}
+
+/// Answers a request about what Concierge keeps on disk (ADR 0051).
+async fn answer_storage(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::TaskStorage { task } => Response::TaskStorage {
+            task: Box::new(storage::task_storage(registry, task).await?),
+        },
+        Request::TrashFiles { paths } => Response::Trashed {
+            outcome: Box::new(storage::trash(registry, paths).await?),
+        },
+        // `Storage`, the one request about storage left.
+        _ => Response::Storage {
+            report: Box::new(storage::report(registry).await?),
         },
     })
 }
@@ -783,7 +803,7 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::MoveTask { task, .. }
         | Request::Archive { task }
         | Request::Unarchive { task }
-        | Request::DeleteTask { task }
+        | Request::DeleteTask { task, .. }
         | Request::AttachFolder { task, .. }
         | Request::DetachFolder { task, .. } => Ok(*task),
         other => Err(misrouted(other)),

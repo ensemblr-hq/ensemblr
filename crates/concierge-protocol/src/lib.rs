@@ -40,6 +40,7 @@ mod request;
 mod response;
 mod search;
 mod socket;
+mod storage;
 mod task;
 mod wire;
 
@@ -67,6 +68,10 @@ pub use request::Request;
 pub use response::Response;
 pub use search::{SearchHit, SnippetPart};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
+pub use storage::{
+    StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
+    TrashRefusal,
+};
 pub use task::{
     Author, ContextWindowUsage, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage,
     PermissionAnswer, PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,

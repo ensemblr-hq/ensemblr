@@ -27,6 +27,7 @@ pub(crate) mod share;
 pub(crate) mod shortcuts;
 pub(crate) mod skew;
 pub(crate) mod status;
+pub(crate) mod storage;
 pub(crate) mod tasks;
 pub(crate) mod timeline;
 pub(crate) mod transcript;

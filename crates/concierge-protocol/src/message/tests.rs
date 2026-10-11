@@ -1,5 +1,7 @@
 //! The wire shape of every frame, request, response and update.
 
+use std::path::PathBuf;
+
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, OutputChange, ProjectId, TaskId,
 };
@@ -279,7 +281,6 @@ fn every_request_survives_the_wire() {
         },
         Request::Archive { task: task() },
         Request::Unarchive { task: task() },
-        Request::DeleteTask { task: task() },
         Request::PlaceTask {
             task: task(),
             next_to: task(),
@@ -306,12 +307,33 @@ fn every_request_survives_the_wire() {
             subscription: RequestId(1),
         },
     ];
-    for request in requests.into_iter().chain(automation_requests()) {
+    let more = automation_requests().into_iter().chain(storage_requests());
+    for request in requests.into_iter().chain(more) {
         round_trip(&ClientFrame {
             id: RequestId(1),
             request,
         });
     }
+}
+
+/// Deleting a Task and the Storage requests, for
+/// [`every_request_survives_the_wire`].
+fn storage_requests() -> [Request; 5] {
+    [
+        Request::DeleteTask {
+            task: task(),
+            trash: Vec::new(),
+        },
+        Request::DeleteTask {
+            task: task(),
+            trash: vec![PathBuf::from("/home/ada/notes.md")],
+        },
+        Request::Storage,
+        Request::TaskStorage { task: task() },
+        Request::TrashFiles {
+            paths: vec![PathBuf::from("/data/scratch/t")],
+        },
+    ]
 }
 
 /// The Automation requests, for [`every_request_survives_the_wire`].

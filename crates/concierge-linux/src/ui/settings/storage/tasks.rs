@@ -1,0 +1,257 @@
+//! The Storage pane's list of Tasks, live and deleted: the filters and the
+//! sort over it, and each Task's row, which expands to show its files.
+
+use std::path::Path;
+
+use concierge_client::TaskStorage;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+};
+use gpui_component::button::{Button, ButtonGroup};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, h_flex};
+
+use super::super::choices::{Pick, picker};
+use super::super::parts::{group, note, section};
+use super::items::{ItemRow, NESTED_INDENT, item_row};
+use crate::model::previews::size;
+use crate::model::storage::{
+    ProjectFilter, Shown, Sort, TASKS_LINE, project_label, task_facts, title,
+};
+use crate::state::storage::StorageModel;
+use crate::ui::parts::{brand, brand_text, no_text_selection, now_ms};
+
+/// The Tasks' section.
+pub(super) fn tasks(
+    model: &Entity<StorageModel>,
+    home: Option<&Path>,
+    locked: bool,
+    cx: &App,
+) -> AnyElement {
+    let listed = model.read(cx).listed();
+    let now = now_ms();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for task in listed {
+        rows.push(task_row(task, model, now, cx));
+        if model.read(cx).is_expanded(task.id) {
+            rows.extend(task_items(task, model, home, locked, cx));
+        }
+    }
+    if rows.is_empty() {
+        let none = model
+            .read(cx)
+            .report()
+            .is_none_or(|report| report.tasks.is_empty());
+        let text = if none {
+            "No Tasks yet."
+        } else {
+            "No Tasks match."
+        };
+        rows.push(
+            div()
+                .px_3()
+                .py_2p5()
+                .child(note(text, cx))
+                .into_any_element(),
+        );
+    }
+    let body = gpui_component::v_flex()
+        .gap_3()
+        .child(filters(model, cx))
+        .child(group(rows, cx));
+    section("Tasks", Some(TASKS_LINE), body, cx).into_any_element()
+}
+
+/// Which Tasks show, their Project, and their order.
+fn filters(model: &Entity<StorageModel>, cx: &App) -> impl IntoElement {
+    let listing = *model.read(cx).listing();
+    let (tint, ink) = (brand().opacity(0.14), brand_text(cx));
+    let segmented = |id: &'static str, labels: Vec<&'static str>, chosen: usize| {
+        ButtonGroup::new(id)
+            .outline()
+            .small()
+            .children(labels.into_iter().enumerate().map(move |(index, label)| {
+                Button::new((id, index))
+                    .label(label)
+                    .selected(index == chosen)
+                    .when(index == chosen, |button| button.bg(tint).text_color(ink))
+            }))
+    };
+    let shown_index = Shown::ALL.iter().position(|shown| *shown == listing.shown);
+    let sort_index = Sort::ALL.iter().position(|sort| *sort == listing.sort);
+    let (shown_model, sort_model) = (model.downgrade(), model.downgrade());
+    h_flex()
+        .flex_wrap()
+        .gap_3()
+        .child(
+            segmented(
+                "storage-shown",
+                Shown::ALL.map(Shown::label).to_vec(),
+                shown_index.unwrap_or_default(),
+            )
+            .on_click(move |chosen: &Vec<usize>, _, cx| {
+                if let Some(shown) = chosen.first().and_then(|index| Shown::ALL.get(*index)) {
+                    let _gone = shown_model.update(cx, |model, cx| model.set_shown(*shown, cx));
+                }
+            }),
+        )
+        .child(project_picker(model, listing.project, cx))
+        .child(div().flex_1())
+        .child(note("Sort by", cx))
+        .child(
+            segmented(
+                "storage-sort",
+                Sort::ALL.map(Sort::label).to_vec(),
+                sort_index.unwrap_or_default(),
+            )
+            .on_click(move |chosen: &Vec<usize>, _, cx| {
+                if let Some(sort) = chosen.first().and_then(|index| Sort::ALL.get(*index)) {
+                    let _gone = sort_model.update(cx, |model, cx| model.set_sort(*sort, cx));
+                }
+            }),
+        )
+}
+
+/// The Project filter: all Projects, each Project in the report, and the
+/// Tasks in none.
+fn project_picker(
+    model: &Entity<StorageModel>,
+    current: ProjectFilter,
+    cx: &App,
+) -> impl IntoElement {
+    let choices = model.read(cx).project_choices();
+    let filters: Vec<ProjectFilter> = std::iter::once(ProjectFilter::Any)
+        .chain(choices.iter().map(|choice| choice.filter))
+        .collect();
+    let picks = filters
+        .iter()
+        .map(|filter| Pick {
+            label: project_label(*filter, &choices).into(),
+            detail: SharedString::default(),
+            checked: *filter == current,
+        })
+        .collect();
+    let model = model.downgrade();
+    picker(
+        "storage-project",
+        project_label(current, &choices),
+        choices.is_empty(),
+        picks,
+        move |index, _, cx| {
+            if let Some(filter) = filters.get(index) {
+                let _gone = model.update(cx, |model, cx| model.set_project(*filter, cx));
+            }
+        },
+    )
+}
+
+/// A Task's row: the chevron, its title over its Project and dates, a
+/// Deleted mark, and its size. A click shows or hides its files.
+fn task_row(task: &TaskStorage, model: &Entity<StorageModel>, now: u64, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let expanded = model.read(cx).is_expanded(task.id);
+    let id = task.id;
+    let toggled = model.downgrade();
+    no_text_selection(
+        h_flex()
+            .id(SharedString::from(format!("storage-task-{id}")))
+            .gap_2p5()
+            .px_3()
+            .py_2()
+            .cursor_pointer()
+            .hover(|row| row.bg(theme.muted.opacity(0.6)))
+            .on_click(move |_, _, cx| {
+                let _gone = toggled.update(cx, |model, cx| model.toggle(id, cx));
+            }),
+    )
+    .child(
+        Icon::new(if expanded {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .small()
+        .text_color(theme.muted_foreground),
+    )
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .when(task.title.is_none(), |title| {
+                                title.text_color(theme.muted_foreground)
+                            })
+                            .child(title(task).to_owned()),
+                    )
+                    .children(task.deleted.map(|_| deleted_mark(cx))),
+            )
+            .child(note(task_facts(task, now).join(" · "), cx)),
+    )
+    .child(
+        div()
+            .flex_none()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(size(task.size)),
+    )
+    .into_any_element()
+}
+
+/// The small mark beside a deleted Task's title.
+fn deleted_mark(cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .flex_none()
+        .px_1p5()
+        .rounded(theme.radius * 0.5)
+        .border_1()
+        .border_color(theme.danger.opacity(0.35))
+        .bg(theme.danger.opacity(0.08))
+        .text_xs()
+        .text_color(theme.danger)
+        .child("Deleted")
+        .into_any_element()
+}
+
+/// The rows of `task`'s files, indented under it.
+fn task_items(
+    task: &TaskStorage,
+    model: &Entity<StorageModel>,
+    home: Option<&Path>,
+    locked: bool,
+    cx: &App,
+) -> Vec<AnyElement> {
+    if task.items.is_empty() {
+        return vec![
+            div()
+                .pl(gpui::px(12. + NESTED_INDENT))
+                .py_2()
+                .child(note("Nothing on disk.", cx))
+                .into_any_element(),
+        ];
+    }
+    task.items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let row = ItemRow {
+                key: format!("{}-{index}", task.id),
+                model,
+                home,
+                locked,
+                indent: NESTED_INDENT,
+                labelled: true,
+            };
+            item_row(item, &row, cx)
+        })
+        .collect()
+}

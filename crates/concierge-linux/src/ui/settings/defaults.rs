@@ -7,16 +7,15 @@
 use concierge_client::NewTaskDefaults;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window, div,
+    Styled as _, Subscription, WeakEntity, Window,
 };
-use gpui_component::button::Button;
 use gpui_component::switch::Switch;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, v_flex};
 
 use super::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
-use super::parts::{alert, dimmable_row, group, note, note_with_code, row, section};
+use super::parts::{
+    Waiting, alert, dimmable_row, group, note, note_with_code, row, section, waiting,
+};
 use crate::model::defaults::models::{
     CLAUDE_CODE_DEFAULT, THINKING_NOTE, THINKING_ROWS, chosen_level, model_choices,
 };
@@ -25,9 +24,14 @@ use crate::model::defaults::{
 };
 use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
 use crate::model::status::Connection;
-use crate::state::app::NOT_CONNECTED;
 use crate::state::defaults::DefaultsModel;
-use crate::ui::parts::muted;
+
+/// What the pane says while it has no defaults to show.
+const WAITING: Waiting = Waiting {
+    retry: "reload-defaults",
+    failed: "Couldn't read the defaults",
+    loading: "Reading the defaults…",
+};
 
 /// The pane.
 pub(crate) struct DefaultsPane {
@@ -314,37 +318,6 @@ impl DefaultsPane {
             cx,
         )
     }
-
-    /// What shows while there are no defaults to show.
-    fn waiting(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let model = self.model.read(cx);
-        if *model.app().read(cx).connection() != Connection::Ready {
-            return muted(NOT_CONNECTED, cx).into_any_element();
-        }
-        match model.load_failed() {
-            Some(failed) => v_flex()
-                .gap_3()
-                .child(alert(
-                    IconName::CircleAlert,
-                    cx.theme().danger,
-                    format!("Couldn't read the defaults: {failed}"),
-                    cx,
-                ))
-                .child(
-                    div().child(
-                        Button::new("reload-defaults")
-                            .small()
-                            .outline()
-                            .label("Try again")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.model.update(cx, DefaultsModel::load);
-                            })),
-                    ),
-                )
-                .into_any_element(),
-            None => muted("Reading the defaults…", cx).into_any_element(),
-        }
-    }
 }
 
 impl Render for DefaultsPane {
@@ -352,11 +325,11 @@ impl Render for DefaultsPane {
         let scope = note_with_code(APPLIES_TO, cx);
         let model = self.model.read(cx);
         let Some(defaults) = model.shown().cloned() else {
-            return v_flex()
-                .w_full()
-                .gap_8()
-                .child(scope)
-                .child(self.waiting(cx));
+            return v_flex().w_full().gap_8().child(scope).child(waiting(
+                &self.model,
+                &WAITING,
+                cx,
+            ));
         };
         let app = model.app().read(cx);
         // The daemon refuses every change while Claude uses the computer:

@@ -1,0 +1,291 @@
+use std::path::PathBuf;
+
+use concierge_client::{
+    StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
+};
+use concierge_core::{OutputChange, ProjectId, TaskId};
+
+use super::{
+    Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction, item_facts,
+    kind_label, listed, project_choices, project_label, shares, task_facts, title, trash_button,
+    trashed_message,
+};
+
+const HOUR: u64 = 60 * 60 * 1000;
+const NOW: u64 = 1_000 * HOUR;
+
+fn id(n: u8) -> TaskId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
+        .parse()
+        .unwrap()
+}
+
+fn project(n: u8) -> ProjectId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
+        .parse()
+        .unwrap()
+}
+
+/// A Task `n` of `size` bytes, last active `active` hours ago, deleted
+/// `deleted` hours ago when given, in Project `in_project` when given.
+fn task(
+    n: u8,
+    size: u64,
+    active: u64,
+    deleted: Option<u64>,
+    in_project: Option<u8>,
+) -> TaskStorage {
+    TaskStorage {
+        id: id(n),
+        title: Some(format!("Task {n}")),
+        project: in_project.map(project),
+        project_name: in_project.map(|n| format!("Project {n}")),
+        created: 0,
+        last_activity: NOW - active * HOUR,
+        deleted: deleted.map(|hours| NOW - hours * HOUR),
+        size,
+        items: Vec::new(),
+    }
+}
+
+fn tasks() -> Vec<TaskStorage> {
+    vec![
+        task(1, 300, 1, None, Some(2)),
+        task(2, 9_000, 2, Some(30), None),
+        task(3, 50, 40, Some(5), Some(1)),
+        task(4, 1_200, 3, None, None),
+    ]
+}
+
+fn ids(tasks: &[&TaskStorage]) -> Vec<TaskId> {
+    tasks.iter().map(|task| task.id).collect()
+}
+
+fn item(kind: StorageItemKind, exists: bool, size: u64) -> StorageItem {
+    StorageItem {
+        path: PathBuf::from("/home/ada/notes.md"),
+        kind,
+        exists,
+        directory: false,
+        size,
+        removable: true,
+        cleanup: false,
+    }
+}
+
+#[test]
+fn the_list_starts_with_every_task_largest_first() {
+    let tasks = tasks();
+
+    assert_eq!(
+        ids(&listed(&tasks, &Listing::default())),
+        [id(2), id(4), id(1), id(3)]
+    );
+}
+
+#[test]
+fn by_date_a_deleted_task_counts_from_its_deletion() {
+    let tasks = tasks();
+    let listing = Listing {
+        sort: Sort::Date,
+        ..Listing::default()
+    };
+
+    // Task 3 was last active 40 h ago but deleted 5 h ago; Task 2 deleted
+    // 30 h ago comes last.
+    assert_eq!(ids(&listed(&tasks, &listing)), [id(1), id(4), id(3), id(2)]);
+}
+
+#[test]
+fn the_filters_keep_deleted_or_live_tasks_and_one_project() {
+    let tasks = tasks();
+    let only = |shown, project| Listing {
+        shown,
+        project,
+        sort: Sort::Size,
+    };
+
+    assert_eq!(
+        ids(&listed(&tasks, &only(Shown::Deleted, ProjectFilter::Any))),
+        [id(2), id(3)]
+    );
+    assert_eq!(
+        ids(&listed(&tasks, &only(Shown::Live, ProjectFilter::Any))),
+        [id(4), id(1)]
+    );
+    assert_eq!(
+        ids(&listed(&tasks, &only(Shown::All, ProjectFilter::NoProject))),
+        [id(2), id(4)]
+    );
+    assert_eq!(
+        ids(&listed(
+            &tasks,
+            &only(Shown::Deleted, ProjectFilter::Project(project(1)))
+        )),
+        [id(3)]
+    );
+}
+
+#[test]
+fn the_project_filter_offers_the_reports_projects_by_name_then_no_project() {
+    let mut tasks = tasks();
+    tasks.push(task(5, 1, 1, None, Some(1)));
+    let choices = project_choices(&tasks);
+
+    let names: Vec<&str> = choices.iter().map(|choice| choice.name.as_str()).collect();
+    assert_eq!(names, ["Project 1", "Project 2", "No Project"]);
+    assert_eq!(project_label(ProjectFilter::Any, &choices), "All Projects");
+    assert_eq!(
+        project_label(ProjectFilter::Project(project(2)), &choices),
+        "Project 2"
+    );
+}
+
+#[test]
+fn no_project_is_offered_only_when_a_task_has_none() {
+    let tasks = vec![task(1, 1, 1, None, Some(1))];
+
+    assert_eq!(project_choices(&tasks).len(), 1);
+}
+
+#[test]
+fn a_task_says_its_project_and_when_it_was_deleted_or_active() {
+    assert_eq!(
+        task_facts(&task(3, 0, 40, Some(5), Some(1)), NOW),
+        ["Project 1", "Deleted 5 h ago"]
+    );
+    assert_eq!(
+        task_facts(&task(4, 0, 3, None, None), NOW),
+        ["Active 3 h ago"]
+    );
+}
+
+#[test]
+fn a_task_without_a_title_is_untitled() {
+    let mut untitled = task(1, 0, 0, None, None);
+    untitled.title = None;
+    assert_eq!(title(&untitled), "Untitled");
+    untitled.title = Some("  ".to_owned());
+    assert_eq!(title(&untitled), "Untitled");
+}
+
+#[test]
+fn the_shares_follow_the_totals_and_add_up_to_their_sum() {
+    let totals = StorageTotals {
+        scratch: 1,
+        attachments: 2,
+        outputs_elsewhere: 4,
+        claude_sessions: 8,
+        speech_models: 16,
+        database: 32,
+    };
+    let shares = shares(&totals);
+
+    assert_eq!(
+        shares.iter().map(|share| share.bytes).sum::<u64>(),
+        totals.sum()
+    );
+    assert_eq!(shares[3].label, "Claude Code sessions");
+    assert!((fraction(16, 64) - 0.25).abs() < f32::EPSILON);
+    assert!(fraction(5, 0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn an_item_says_what_it_is_its_size_or_that_it_is_missing() {
+    let created = StorageItemKind::Output {
+        change: OutputChange::Created,
+        in_scratch: false,
+    };
+    let changed_in_scratch = StorageItemKind::Output {
+        change: OutputChange::Changed,
+        in_scratch: true,
+    };
+    let scratch = StorageItemKind::Scratch { attachments: 1_500 };
+
+    assert_eq!(kind_label(&item(created, true, 0)), "Created");
+    assert_eq!(item_facts(&item(created, true, 2_100)), "2.1 KB");
+    assert_eq!(item_facts(&item(created, false, 0)), "Missing");
+    assert_eq!(kind_label(&item(changed_in_scratch, true, 0)), "Changed");
+    assert_eq!(
+        item_facts(&item(changed_in_scratch, true, 10)),
+        "10 bytes · In its Scratch"
+    );
+    assert_eq!(
+        item_facts(&item(scratch, true, 9_000)),
+        "9.0 KB · 1.5 KB in attachments"
+    );
+    assert_eq!(
+        kind_label(&item(StorageItemKind::ClaudeCode, true, 0)),
+        "Claude Code"
+    );
+}
+
+#[test]
+fn a_batch_lists_its_paths_and_adds_up_their_size() {
+    let first = item(StorageItemKind::ClaudeCode, true, 1_000);
+    let second = StorageItem {
+        path: PathBuf::from("/scratch/a"),
+        ..item(StorageItemKind::Scratch { attachments: 0 }, true, 1_100)
+    };
+    let batch = Batch::of(&[&first, &second]);
+
+    assert_eq!(batch.paths.len(), 2);
+    assert_eq!(batch.summary(), "2 items, 2.1 KB");
+    assert!(Batch::of(&[]).is_empty());
+}
+
+#[test]
+fn the_trash_says_how_much_it_took_or_nothing_when_nothing_went() {
+    let report = StorageReport {
+        totals: StorageTotals::default(),
+        tasks: Vec::new(),
+        orphans: Vec::new(),
+        speech_model: None,
+    };
+    let outcome = TrashOutcome {
+        trashed: vec![PathBuf::from("/a")],
+        freed: 78_000_000,
+        refused: Vec::new(),
+        report,
+    };
+
+    assert_eq!(
+        trashed_message(&outcome).as_deref(),
+        Some("Moved 1 item (78 MB) to the trash.")
+    );
+    let nothing = TrashOutcome {
+        trashed: Vec::new(),
+        ..outcome
+    };
+    assert_eq!(trashed_message(&nothing), None);
+}
+
+#[test]
+fn a_kept_item_says_why_it_stays_and_a_missing_one_has_no_button() {
+    let created = StorageItemKind::Output {
+        change: OutputChange::Created,
+        in_scratch: false,
+    };
+    let kept = |kind| StorageItem {
+        removable: false,
+        ..item(kind, true, 10)
+    };
+
+    assert_eq!(
+        trash_button(&item(created, true, 10)),
+        Some(TrashButton::Offered)
+    );
+    assert_eq!(
+        trash_button(&kept(StorageItemKind::Scratch { attachments: 0 })),
+        Some(TrashButton::Unavailable(IN_USE))
+    );
+    assert_eq!(
+        trash_button(&kept(StorageItemKind::ClaudeCode)),
+        Some(TrashButton::Unavailable(IN_USE))
+    );
+    assert_eq!(
+        trash_button(&kept(created)),
+        Some(TrashButton::Unavailable(OUTSIDE))
+    );
+    assert_eq!(trash_button(&item(created, false, 0)), None);
+}

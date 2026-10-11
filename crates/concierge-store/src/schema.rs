@@ -113,6 +113,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN task BLOB;
     CREATE INDEX runs_of_task ON runs (task);
     ",
+    // 8: the Tasks the user deleted, kept for Storage with the record they
+    // had, so their files on disk stay known (ADR 0051). Their Outputs stay
+    // in `outputs`. Filled in when the projections rebuild.
+    r"
+    CREATE TABLE deleted_tasks (
+        id BLOB PRIMARY KEY,
+        title TEXT,
+        created INTEGER NOT NULL,
+        last_activity INTEGER NOT NULL,
+        deleted INTEGER NOT NULL,
+        record TEXT NOT NULL
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this build writes.

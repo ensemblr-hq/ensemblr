@@ -92,6 +92,7 @@ mod remembered;
 mod restart;
 mod socket;
 mod spare;
+mod storage;
 mod store;
 mod task;
 

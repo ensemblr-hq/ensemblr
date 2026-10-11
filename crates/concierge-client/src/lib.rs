@@ -22,6 +22,7 @@ mod computer_use;
 mod connection;
 mod error;
 pub mod report;
+mod size;
 mod subscription;
 
 pub use client::{Client, DefaultsWithModels};
@@ -34,11 +35,13 @@ pub use concierge_protocol::{
     PermissionAnswer, PermissionPrompt, Place, ProjectInfo, Question, QuestionAnswer,
     QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED, Resolution,
     RunCause, RunInfo, RunOutcome, RunState, SearchHit, ServerException, ServerHosts, SignInMethod,
-    SignInProgress, SnippetPart, SocketPathError, StorageKind, StorageUsage, Support, TaskInfo,
-    TaskState, TaskStatus, TriggerSpec, TurnOutcome, Update, WebhookInfo, default_socket_path,
-    plain_label,
+    SignInProgress, SnippetPart, SocketPathError, StorageItem, StorageItemKind, StorageKind,
+    StorageReport, StorageTotals, StorageUsage, Support, TaskInfo, TaskState, TaskStatus,
+    TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome, Update, WebhookInfo,
+    default_socket_path, plain_label,
 };
 pub use error::ClientError;
+pub use size::readable_size;
 pub use subscription::{
     ComputerUseEvent, ComputerUseSubscription, TaskEvent, TaskListEvent, TaskListSubscription,
     TaskSubscription,

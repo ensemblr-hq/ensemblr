@@ -1,0 +1,134 @@
+//! One file or folder in the Storage pane: its path, what it is and its
+//! size, and the ways to open it, show it in the file manager and move it
+//! to the trash.
+
+use std::path::Path;
+
+use concierge_client::StorageItem;
+use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
+
+use super::super::parts::{code, note};
+use super::confirm::{TrashQuestion, confirm_trash};
+use crate::model::network::shown_path;
+use crate::model::storage::{TrashButton, item_facts, kind_label, trash_button};
+use crate::state::storage::StorageModel;
+
+/// How far an item's row is indented under its Task, past the chevron.
+pub(super) const NESTED_INDENT: f32 = 30.;
+
+/// What an item's row needs besides the item.
+pub(super) struct ItemRow<'a> {
+    /// A name for its element ids, unique in the pane.
+    pub(super) key: String,
+    pub(super) model: &'a Entity<StorageModel>,
+    pub(super) home: Option<&'a Path>,
+    /// Whether its Move to Trash can't be used now.
+    pub(super) locked: bool,
+    /// How far it is indented.
+    pub(super) indent: f32,
+    /// Whether to name what it is before its size.
+    pub(super) labelled: bool,
+}
+
+/// `item`'s row: an icon, the path over what it is, and its buttons.
+pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let icon = if item.directory {
+        IconName::Folder
+    } else {
+        IconName::File
+    };
+    let facts = if row.labelled {
+        format!("{} · {}", kind_label(item), item_facts(item))
+    } else {
+        item_facts(item)
+    };
+    h_flex()
+        .items_start()
+        .gap_2p5()
+        .pl(px(12. + row.indent))
+        .pr_2()
+        .py_2()
+        .child(
+            div()
+                .pt_0p5()
+                .child(Icon::new(icon).small().text_color(theme.muted_foreground)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    code(shown_path(&item.path, row.home), cx).text_color(if item.exists {
+                        theme.foreground
+                    } else {
+                        theme.muted_foreground
+                    }),
+                )
+                .child(note(facts, cx).when(!item.exists, |line| line.text_color(theme.warning))),
+        )
+        .child(actions(item, row))
+        .into_any_element()
+}
+
+/// Open, Show in the file manager and Move to Trash, for what is there.
+fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
+    let id = |what: &str| SharedString::from(format!("{what}-{}", row.key));
+    let (opened, revealed) = (item.path.clone(), item.path.clone());
+    h_flex().flex_none().gap_0p5().when(item.exists, |actions| {
+        actions
+            .child(
+                Button::new(id("open"))
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::ExternalLink)
+                    .tooltip("Open")
+                    .on_click(move |_, _, cx| cx.open_with_system(&opened)),
+            )
+            .child(
+                Button::new(id("reveal"))
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::FolderOpen)
+                    .tooltip("Show in file manager")
+                    .on_click(move |_, _, cx| cx.reveal_path(&revealed)),
+            )
+            .children(trash_action(item, row, id("trash")))
+    })
+}
+
+/// Move to Trash, behind its question; disabled, saying why, for what
+/// can't go; none for what is gone.
+fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Option<Button> {
+    let (tooltip, offered) = match trash_button(item)? {
+        TrashButton::Offered => ("Move to trash", true),
+        TrashButton::Unavailable(why) => (why, false),
+    };
+    let model = row.model.clone();
+    let asked = item.clone();
+    let button = Button::new(id)
+        .xsmall()
+        .ghost()
+        .icon(Lucide::Trash)
+        .tooltip(tooltip)
+        .disabled(row.locked || !offered)
+        .on_click(move |_, window, cx| {
+            let name = asked.path.file_name().map_or_else(
+                || asked.path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            let question = TrashQuestion {
+                title: format!("Move “{name}” to the trash?").into(),
+                detail: None,
+                items: vec![asked.clone()],
+            };
+            confirm_trash(question, model.clone(), window, cx);
+        });
+    Some(button)
+}

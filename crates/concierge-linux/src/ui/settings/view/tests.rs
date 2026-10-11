@@ -119,6 +119,7 @@ fn each_section_builds_its_pane_once(cx: &mut TestAppContext) {
     for section in [
         SettingsSection::Defaults,
         SettingsSection::Diagnostics,
+        SettingsSection::Storage,
         SettingsSection::Defaults,
     ] {
         app.update(cx, |app, cx| app.show_settings_section(section, cx));
@@ -128,6 +129,7 @@ fn each_section_builds_its_pane_once(cx: &mut TestAppContext) {
     view.read_with(cx, |view, _| {
         assert!(view.defaults_model().is_some());
         assert!(view.diagnostics_model().is_some());
+        assert!(view.storage_model().is_some());
     });
     let first = view.read_with(cx, |view, _| view.defaults_model().cloned().unwrap());
     app.update(cx, |app, cx| {

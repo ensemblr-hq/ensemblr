@@ -268,5 +268,19 @@ impl DefaultsModel {
     }
 }
 
+impl crate::state::loading::Loading for DefaultsModel {
+    fn app(&self) -> &Entity<AppState> {
+        DefaultsModel::app(self)
+    }
+
+    fn load_failed(&self) -> Option<&str> {
+        DefaultsModel::load_failed(self)
+    }
+
+    fn load(&mut self, cx: &mut Context<'_, Self>) {
+        DefaultsModel::load(self, cx);
+    }
+}
+
 #[cfg(test)]
 mod tests;

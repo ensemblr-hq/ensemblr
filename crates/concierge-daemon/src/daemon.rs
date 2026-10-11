@@ -92,7 +92,8 @@ impl Daemon {
             source,
         })?;
         let layout = Layout::new(data, config.home)
-            .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory));
+            .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
+            .with_trash(config.trash);
         let database = layout.database();
         let (store, store_thread) =
             StoreHandle::open(&database).map_err(|source| StartError::Store {

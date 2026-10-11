@@ -181,6 +181,51 @@ pub(crate) fn refused(kind: &str, message: &str) -> Value {
     json!({"err": {"kind": kind, "message": message}})
 }
 
+/// The outcome of a `storage` request that measured `report`.
+pub(crate) fn storage(report: &Value) -> Value {
+    json!({"ok": {"type": "storage", "report": report}})
+}
+
+/// The outcome of a `task_storage` request that found `task`.
+pub(crate) fn task_storage(task: &Value) -> Value {
+    json!({"ok": {"type": "task_storage", "task": task}})
+}
+
+/// The outcome of a `trash_files` request that moved `trashed`, taking
+/// `freed` bytes, left each of `refused` with its reason, and measured
+/// `report` afterwards.
+pub(crate) fn trashed(
+    trashed: &[&str],
+    freed: u64,
+    refused: &[(&str, &str)],
+    report: &Value,
+) -> Value {
+    let refused: Vec<Value> = refused
+        .iter()
+        .map(|(path, reason)| json!({"path": path, "reason": reason}))
+        .collect();
+    json!({"ok": {"type": "trashed", "outcome": {
+        "trashed": trashed,
+        "freed": freed,
+        "refused": refused,
+        "report": report,
+    }}})
+}
+
+/// A `StorageItem` as the daemon sends it: `kind` is its tagged kind, such
+/// as `{"type": "scratch"}`.
+pub(crate) fn storage_item(path: &str, kind: &Value, size: u64, cleanup: bool) -> Value {
+    json!({
+        "path": path,
+        "kind": kind,
+        "exists": true,
+        "directory": kind["type"] == "scratch",
+        "size": size,
+        "removable": true,
+        "cleanup": cleanup,
+    })
+}
+
 /// The outcome of a `find_files` request that found `found`, each a path
 /// in the Task's Scratch, shown and mentioned as it is given.
 pub(crate) fn files(found: &[&str]) -> Value {

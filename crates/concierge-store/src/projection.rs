@@ -25,7 +25,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 8;
+const FOLD_VERSION: i64 = 9;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -53,6 +53,7 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
     transaction.execute_batch(
         "DELETE FROM projects;
          DELETE FROM tasks;
+         DELETE FROM deleted_tasks;
          DELETE FROM automations;
          DELETE FROM runs;
          DELETE FROM outputs;
@@ -199,7 +200,7 @@ fn apply_task(
         }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
-        StoredTaskEvent::Deleted { task } => delete_task(transaction, *task),
+        StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),
         StoredTaskEvent::Unknown => Ok(()),
     }
 }
@@ -305,15 +306,20 @@ fn set_place(transaction: &Transaction<'_>, task: Uuid, place: i64) -> Result<()
     Ok(())
 }
 
-/// Forgets `task` everywhere but the log: its row, its Outputs and what
-/// search finds of it (ADR 0030).
-fn delete_task(transaction: &Transaction<'_>, task: Uuid) -> Result<(), StoreError> {
+/// Moves `task` from the Tasks to the deleted Tasks, marked deleted `at`,
+/// and forgets what search finds of it (ADR 0030). Its Outputs stay, so
+/// Storage still lists the files it left (ADR 0051).
+fn delete_task(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(), StoreError> {
     let task = key(task);
+    transaction.execute(
+        "INSERT OR REPLACE INTO deleted_tasks (id, title, created, last_activity, deleted, record)
+         SELECT id, title, created, last_activity, ?2, record FROM tasks WHERE id = ?1",
+        params![task, at.to_sql()],
+    )?;
     transaction.execute(
         "DELETE FROM search WHERE rowid IN (SELECT position FROM events WHERE task = ?1)",
         params![task],
     )?;
-    transaction.execute("DELETE FROM outputs WHERE task = ?1", params![task])?;
     transaction.execute("DELETE FROM tasks WHERE id = ?1", params![task])?;
     Ok(())
 }

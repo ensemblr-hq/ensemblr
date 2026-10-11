@@ -37,6 +37,10 @@ macOS 26 and later.
   https://code.claude.com/docs/en/troubleshoot-install. An outdated `claude`
   is offered `claude update`, or `brew upgrade claude-code` for a Homebrew
   install.
+- Settings' Storage section and the Task delete confirmation with its
+  checkboxes, which show what Concierge keeps on disk, deleted Tasks
+  included, and move files to the Trash through the daemon (ADR 0051,
+  THE-267).
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.

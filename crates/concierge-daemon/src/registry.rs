@@ -32,6 +32,7 @@ use crate::options::Offered;
 use crate::remembered;
 use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
+use crate::storage;
 use crate::store::{StoreFailure, StoreHandle};
 use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
 
@@ -83,6 +84,9 @@ pub(crate) struct Shared {
     /// Held while the hosts in `sandbox.json` change, from reading the file
     /// to replacing it, so two changes can't drop each other's hosts.
     pub(crate) network_settings: tokio::sync::Mutex<()>,
+    /// Held while files go to the trash, from the scan that allows each to
+    /// the move (ADR 0051).
+    pub(crate) storage: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -117,6 +121,7 @@ impl Shared {
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),
+            storage: tokio::sync::Mutex::default(),
         }
     }
 
@@ -357,6 +362,8 @@ impl Registry {
         let started = self
             .start_task_with(task, Beginning::default(), Some(warm))
             .await;
+        // Recorded or gone: either way no longer the spare's to guard.
+        self.reserve.adopted(reserved);
         match started {
             Ok((info, _handle, _recorded)) => Ok(info),
             Err(failure) => {
@@ -475,21 +482,25 @@ impl Registry {
     }
 
     /// Deletes `task`. Its actor stops its `claude` and records the
-    /// deletion, then ends; its Scratch, and the files Claude made there,
-    /// go too.
-    pub(crate) async fn delete_task(&self, task: TaskId) -> Result<(), Failure> {
+    /// deletion, then ends. Its Scratch, with the files Claude made there,
+    /// and its Claude Code session go to the trash, and so do those of
+    /// `trash` that are its Outputs outside the Scratch (ADR 0051).
+    pub(crate) async fn delete_task(
+        &self,
+        task: TaskId,
+        trash: Vec<PathBuf>,
+    ) -> Result<(), Failure> {
         let handle = self.task(task).await?;
         handle.delete().reply().await?;
         self.tasks.lock().await.remove(&task);
-        let scratch = self.shared.layout.scratch(task);
-        match tokio::fs::remove_dir_all(&scratch).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(task = %task, scratch = %scratch.display(), %error, "couldn't remove a deleted Task's Scratch");
-            }
-        }
+        storage::trash_deleted_task(self, task, trash).await;
         Ok(())
+    }
+
+    /// The Tasks the warm spare holds a Scratch for, until a Chat that
+    /// took one is recorded.
+    pub(crate) fn reserved_tasks(&self) -> Vec<TaskId> {
+        self.reserve.reserved()
     }
 
     /// The files `task` created or changed, by path.

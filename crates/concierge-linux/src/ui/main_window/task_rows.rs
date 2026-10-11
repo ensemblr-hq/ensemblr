@@ -17,8 +17,9 @@ use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
-use super::confirm::confirm_delete;
+use super::confirm::confirm_delete_task;
 use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
+use crate::model::storage::deletion::Deletion;
 use crate::model::tasks;
 use crate::state::app::AppState;
 
@@ -368,23 +369,7 @@ fn task_menu(
                 let (app, title) = (app.clone(), title.clone());
                 // After the menu has closed, so the question takes the focus.
                 window.defer(cx, move |window, cx| {
-                    // The question doesn't wait for the answer to whether the
-                    // Task is a Run: without it, it is the plain question.
-                    let note = app.update(cx, |app, cx| app.run_deletion_note(task, cx));
-                    window
-                        .spawn(cx, async move |cx| {
-                            let note = note.await;
-                            let _closed = cx.update(|window, cx| {
-                                confirm_delete(
-                                    format!("Delete “{title}”?").into(),
-                                    delete_description(note.as_deref()).into(),
-                                    move |cx| app.update(cx, |app, cx| app.delete_task(task, cx)),
-                                    window,
-                                    cx,
-                                );
-                            });
-                        })
-                        .detach();
+                    ask_to_delete(app, task, title, window, cx);
                 });
             });
     menu.item(rename)
@@ -430,12 +415,34 @@ fn project_menu(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
     menu
 }
 
-/// What deleting a Task says goes with it, then `note` when the Task is a
-/// Run.
-fn delete_description(note: Option<&str>) -> String {
-    const GOES: &str = "Its conversation goes, and so do the files Claude made in its Scratch. \
-                        Files it changed in your Folders stay.";
-    note.map_or_else(|| GOES.to_owned(), |note| format!("{GOES} {note}"))
+/// Asks whether to delete `task`, once the daemon said whether it is a Run
+/// and what it keeps on disk. Neither answer holds the question up for
+/// long: without them, it is the plain question.
+fn ask_to_delete(
+    app: Entity<AppState>,
+    task: TaskId,
+    title: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (note, storage) = app.update(cx, |app, cx| {
+        (app.run_deletion_note(task, cx), app.task_storage(task, cx))
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let (note, storage) = (note.await, storage.await);
+            let _closed = cx.update(|window, cx| {
+                confirm_delete_task(
+                    format!("Delete “{title}”?").into(),
+                    storage.as_ref().map(Deletion::of),
+                    note.as_deref(),
+                    move |trash, cx| app.update(cx, |app, cx| app.delete_task(task, trash, cx)),
+                    window,
+                    cx,
+                );
+            });
+        })
+        .detach();
 }
 
 #[cfg(test)]
@@ -515,9 +522,11 @@ mod tests {
 
     #[test]
     fn deleting_a_task_adds_what_its_run_keeps_only_for_a_run() {
-        assert!(!super::delete_description(None).contains("Run history"));
+        use crate::model::storage::deletion::description;
+
+        assert!(!description(None, None).contains("Run history"));
         let note = crate::model::automations::run_deletion_note("Receipts");
-        let description = super::delete_description(Some(&note));
+        let description = description(None, Some(&note));
         assert!(description.starts_with("Its conversation goes"));
         assert!(description.ends_with("Run history keeps the Run, without its conversation."));
     }

@@ -14,6 +14,7 @@ use crate::grant::GrantStatus;
 use crate::network::NetworkSettings;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::search::SearchHit;
+use crate::storage::{StorageReport, TaskStorage, TrashOutcome};
 use crate::task::{HistoryPage, TaskInfo, TaskState};
 
 /// A successful answer.
@@ -85,6 +86,22 @@ pub enum Response {
         /// What `sandbox.json` says about them. Boxed: it is among the
         /// largest answers.
         settings: Box<NetworkSettings>,
+    },
+    /// Everything Concierge keeps on disk.
+    Storage {
+        /// What the daemon measured. Boxed: it is among the largest answers.
+        report: Box<StorageReport>,
+    },
+    /// One Task's files on disk.
+    TaskStorage {
+        /// The Task and its files.
+        task: Box<TaskStorage>,
+    },
+    /// What moving files to the trash did.
+    Trashed {
+        /// The paths that went and those that stayed, and the report
+        /// measured afterwards.
+        outcome: Box<TrashOutcome>,
     },
     /// The daemon will restart.
     Restarting {

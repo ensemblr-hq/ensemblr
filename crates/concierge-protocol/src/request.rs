@@ -432,14 +432,21 @@ pub enum Request {
         task: TaskId,
     },
     /// Deletes a Task, stopping its `claude` if it runs. It leaves the Task
-    /// list, search and every other answer, and its Scratch goes with it.
-    /// Its subscribers and the Task list's get
+    /// list, search and every other answer but
+    /// [`Request::Storage`] and Run history. Its Scratch and its Claude
+    /// Code session go to the trash, and so do the Outputs `trash` names
+    /// (ADR 0051). Its subscribers and the Task list's get
     /// [`Update::TaskDeleted`](crate::Update::TaskDeleted). Answered with
     /// [`Response::Done`](crate::Response::Done).
     DeleteTask {
         /// The Task.
         #[serde(with = "wire::id")]
         task: TaskId,
+        /// Files the Task created outside its Scratch to move to the trash
+        /// with it, as the user picked them one by one. Any other path,
+        /// a file it only changed included, stays where it is.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        trash: Vec<PathBuf>,
     },
     /// A page of a Task's history. Answered with [`Response::History`](crate::Response::History).
     History {
@@ -531,6 +538,30 @@ pub enum Request {
         /// its hosts.
         #[serde(default)]
         servers: Vec<ServerHosts>,
+    },
+    /// Everything Concierge and its Tasks keep on disk, deleted Tasks
+    /// included, measured now (ADR 0051). Answered with
+    /// [`Response::Storage`](crate::Response::Storage).
+    Storage,
+    /// One Task's files on disk, as [`Request::Storage`] lists them, for
+    /// the confirmation before it is deleted. Answered with
+    /// [`Response::TaskStorage`](crate::Response::TaskStorage), or
+    /// [`FailureKind::UnknownTask`](crate::FailureKind::UnknownTask) for a
+    /// Task the history doesn't know.
+    TaskStorage {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
+    /// Moves files to the trash (ADR 0051). The daemon measures again and
+    /// takes only paths its own [`Request::Storage`] answer lists as
+    /// removable, inside a Scratch, a Task's Folders, a Project directory,
+    /// the home directory, `~/.claude/projects` or the speech models'
+    /// folder, reached without a symlink. Every other path stays, with the
+    /// reason. Answered with [`Response::Trashed`](crate::Response::Trashed).
+    TrashFiles {
+        /// The paths, as the report lists them.
+        paths: Vec<PathBuf>,
     },
     /// Asks the daemon to restart, so an upgraded binary replaces the one
     /// that runs. Answered with [`Response::Restarting`](crate::Response::Restarting) at once; the daemon

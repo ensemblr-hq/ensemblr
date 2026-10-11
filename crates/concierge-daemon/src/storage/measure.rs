@@ -1,0 +1,173 @@
+//! How much space a file or folder takes, not following symlinks: what
+//! Diagnostics (ADR 0040) and Storage (ADR 0051) report.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::time::Instant;
+
+/// The history database's size with its write-ahead log and shared memory
+/// file, whichever are there. `None` when the database itself can't be read.
+pub(crate) fn measure_database(database: &Path, deadline: Instant) -> Option<u64> {
+    let journal = |suffix: &str| {
+        let mut name = database.as_os_str().to_owned();
+        name.push(suffix);
+        measure(Path::new(&name), deadline).unwrap_or(0)
+    };
+    Some(measure(database, deadline)? + journal("-wal") + journal("-shm"))
+}
+
+/// The bytes of the regular files at or under `root`, not following
+/// symlinks. A `root` that isn't there holds nothing: 0. `None` when `root`
+/// can't be read, or when the walk isn't done by `deadline`; an entry below
+/// it that can't be read is skipped.
+pub(crate) fn measure(root: &Path, deadline: Instant) -> Option<u64> {
+    let metadata = match fs::symlink_metadata(root) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Some(0),
+        Err(_) => return None,
+    };
+    if metadata.is_file() {
+        return Some(metadata.len());
+    }
+    if !metadata.is_dir() {
+        return Some(0);
+    }
+    fs::read_dir(root).ok()?;
+    let mut total = 0_u64;
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file()
+                && let Ok(metadata) = entry.metadata()
+            {
+                total = total.saturating_add(metadata.len());
+            }
+        }
+    }
+    Some(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use std::time::{Duration, Instant};
+
+    use super::{measure, measure_database};
+
+    /// A deadline the tests' small trees never reach.
+    fn later() -> Instant {
+        Instant::now() + Duration::from_secs(3600)
+    }
+
+    #[test]
+    fn a_directory_is_the_sum_of_the_files_under_it() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("a/b")).unwrap();
+        fs::write(root.path().join("one"), [0_u8; 10]).unwrap();
+        fs::write(root.path().join("a/two"), [0_u8; 20]).unwrap();
+        fs::write(root.path().join("a/b/three"), [0_u8; 300]).unwrap();
+
+        assert_eq!(measure(root.path(), later()), Some(330));
+    }
+
+    #[test]
+    fn a_file_is_its_own_size() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("concierge.db");
+        fs::write(&file, [0_u8; 42]).unwrap();
+
+        assert_eq!(measure(&file, later()), Some(42));
+    }
+
+    #[test]
+    fn a_place_that_is_not_there_yet_holds_nothing() {
+        let root = tempfile::tempdir().unwrap();
+
+        assert_eq!(measure(&root.path().join("projects"), later()), Some(0));
+    }
+
+    #[test]
+    fn symlinks_are_not_followed() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("big"), [0_u8; 1000]).unwrap();
+        fs::write(root.path().join("small"), [0_u8; 5]).unwrap();
+        symlink(outside.path(), root.path().join("directory")).unwrap();
+        symlink(outside.path().join("big"), root.path().join("file")).unwrap();
+
+        assert_eq!(measure(root.path(), later()), Some(5));
+    }
+
+    #[test]
+    fn a_directory_that_cannot_be_read_is_not_measured() {
+        let root = tempfile::tempdir().unwrap();
+        let locked = root.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("file"), [0_u8; 9]).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads everything; the test can only say something as a user.
+        let readable = fs::read_dir(&locked).is_ok();
+
+        let measured = measure(&locked, later());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
+        if !readable {
+            assert_eq!(measured, None);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_directory_below_the_root_is_skipped() {
+        let root = tempfile::tempdir().unwrap();
+        let locked = root.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("file"), [0_u8; 9]).unwrap();
+        fs::write(root.path().join("seen"), [0_u8; 4]).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = fs::read_dir(&locked).is_ok();
+
+        let measured = measure(root.path(), later());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_eq!(measured, Some(if readable { 13 } else { 4 }));
+    }
+
+    #[test]
+    fn a_walk_that_runs_past_its_deadline_stops_and_reports_no_size() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("a")).unwrap();
+        fs::write(root.path().join("one"), [0_u8; 10]).unwrap();
+        fs::write(root.path().join("a/two"), [0_u8; 20]).unwrap();
+
+        assert_eq!(measure(root.path(), Instant::now()), None);
+        assert_eq!(measure(root.path(), later()), Some(30));
+    }
+
+    #[test]
+    fn the_database_counts_its_write_ahead_log_and_shared_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("concierge.db");
+        fs::write(&database, [0_u8; 100]).unwrap();
+        assert_eq!(measure_database(&database, later()), Some(100));
+
+        fs::write(root.path().join("concierge.db-wal"), [0_u8; 20]).unwrap();
+        fs::write(root.path().join("concierge.db-shm"), [0_u8; 3]).unwrap();
+        fs::write(root.path().join("unrelated"), [0_u8; 999]).unwrap();
+
+        assert_eq!(measure_database(&database, later()), Some(123));
+    }
+}

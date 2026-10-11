@@ -18,6 +18,7 @@ mod history;
 mod messages;
 mod network;
 mod projects;
+mod storage;
 
 pub use access::DefaultsWithModels;
 
