@@ -3,15 +3,25 @@
 
 use concierge_client::StorageTotals;
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div, hsla, px,
-    relative,
+    AnyElement, App, Font, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _,
+    div, font, hsla, px, relative, rems,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::super::parts::{group, note, section};
+use super::super::parts::{group, section};
 use crate::model::previews::size;
 use crate::model::storage::{Share, fraction, shares};
 use crate::ui::parts::brand;
+
+/// How big the total is, in rems: `text_xl`.
+const TOTAL_SIZE: f32 = 1.25;
+
+/// How big the "in total" after it is, in rems: `text_xs`.
+const NOTE_SIZE: f32 = 0.75;
+
+/// How tall the line the total and its note share is, in rems: Tailwind's
+/// for `text_xl`.
+const TOTAL_LINE_HEIGHT: f32 = 1.75;
 
 /// How tall the bar is.
 const BAR_HEIGHT: f32 = 10.;
@@ -46,23 +56,55 @@ pub(super) fn totals(totals: &StorageTotals, cx: &App) -> AnyElement {
             .gap_3()
             .px_3()
             .py_3()
-            .child(
-                h_flex()
-                    .items_baseline()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(size(whole)),
-                    )
-                    .child(note("in total", cx)),
-            )
+            .child(sum(whole, cx))
             .child(bar(&shares, &colors, whole, cx))
             .child(legend(&shares, &colors, cx))
             .into_any_element(),
     ];
     section("On disk", None, group(rows, cx), cx).into_any_element()
+}
+
+/// The total, with "in total" after it on the same baseline.
+///
+/// GPUI's text tells Taffy no baseline, so `items_baseline` lines up the
+/// bottoms of the two lines instead, and the smaller note sits low. Both
+/// share one line height here, and the note moves down by [`note_drop`].
+fn sum(whole: u64, cx: &App) -> impl IntoElement {
+    h_flex()
+        .gap_2()
+        .line_height(rems(TOTAL_LINE_HEIGHT))
+        .child(
+            div()
+                .text_size(rems(TOTAL_SIZE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(size(whole)),
+        )
+        .child(
+            div()
+                .relative()
+                .top(note_drop(cx))
+                .text_size(rems(NOTE_SIZE))
+                .text_color(cx.theme().muted_foreground)
+                .child("in total"),
+        )
+}
+
+/// How far the note's baseline sits above the total's on lines of the same
+/// height. GPUI centres a line's ascent and descent in its height, so a
+/// baseline sits half of ascent less descent below the line's middle.
+fn note_drop(cx: &App) -> Pixels {
+    let theme = cx.theme();
+    let text = cx.text_system();
+    let rise = |weight: FontWeight, rem_size: f32| {
+        let font_id = text.resolve_font(&Font {
+            weight,
+            ..font(theme.font_family.clone())
+        });
+        let font_size = theme.font_size * rem_size;
+        // Linux's font metrics give the descent as negative.
+        text.ascent(font_id, font_size) - text.descent(font_id, font_size).abs()
+    };
+    (rise(FontWeight::SEMIBOLD, TOTAL_SIZE) - rise(FontWeight::NORMAL, NOTE_SIZE)) / 2.
 }
 
 /// The bar, each kind as wide as its share of `whole`.
