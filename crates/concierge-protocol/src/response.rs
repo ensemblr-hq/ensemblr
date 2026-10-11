@@ -120,6 +120,11 @@ pub enum Response {
         /// The Runs.
         runs: Vec<RunInfo>,
     },
+    /// The Run a Task is, or `None` when no Automation started it.
+    RunOfTask {
+        /// The Run.
+        run: Option<RunInfo>,
+    },
     /// One Run.
     Run {
         /// The Run.

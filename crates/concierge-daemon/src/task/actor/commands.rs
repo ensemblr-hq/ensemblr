@@ -11,7 +11,7 @@ use concierge_protocol::{
     TaskStatus, TurnOutcome, Update,
 };
 use concierge_store::{Author, Event, TaskActivity, TaskEvent};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::filing::Titling;
 use super::session::WIND_DOWN;
@@ -119,6 +119,24 @@ impl Actor {
 
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);
+        // Written now, it would end with the interrupted turn, or with the
+        // `claude` stopped for not ending it.
+        if self.turn.stop_by.is_some() {
+            self.turn.held.push(text);
+            self.settle_status();
+            return Ok(());
+        }
+        self.deliver(text).await;
+        self.settle_status();
+        if matches!(self.session, Slot::Stopped) {
+            self.start_session().await;
+        }
+        Ok(())
+    }
+
+    /// Writes a message to the running `claude`, or keeps it for the next
+    /// one to start.
+    pub(super) async fn deliver(&mut self, text: String) {
         // A `claude` on the wrong model would merge it into its next turn;
         // it waits for the one that starts once the running turn ends.
         if matches!(self.session, Slot::Running(_)) && !self.stale.model {
@@ -126,11 +144,22 @@ impl Actor {
         } else {
             self.queued.push(text);
         }
+    }
+
+    /// Delivers the messages held while a turn was interrupted, now that
+    /// it ended or its `claude` was stopped, and starts one for them if
+    /// none runs.
+    pub(super) async fn deliver_held(&mut self, held: Vec<String>) {
+        if held.is_empty() {
+            return;
+        }
+        for text in held {
+            self.deliver(text).await;
+        }
         self.settle_status();
         if matches!(self.session, Slot::Stopped) {
             self.start_session().await;
         }
-        Ok(())
     }
 
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {
@@ -143,23 +172,23 @@ impl Actor {
         match &mut self.session {
             Slot::Running(session) => {
                 self.turn.interrupting = true;
-                // The interrupt stays on its way to Claude, so the turn
-                // that ends next still counts as interrupted.
-                let Ok(interrupted) = timeout(WIND_DOWN, session.interrupt()).await else {
-                    return Err(Failure::new(
-                        FailureKind::Internal,
-                        format!(
-                            "Claude didn't acknowledge the interrupt within {} seconds.",
-                            WIND_DOWN.as_secs()
-                        ),
-                    ));
-                };
-                if let Err(error) = interrupted {
-                    self.turn.interrupting = false;
-                    return Err(Failure::new(
-                        FailureKind::Internal,
-                        format!("Couldn't interrupt Claude: {}", describe(&error)),
-                    ));
+                match timeout(WIND_DOWN, session.interrupt()).await {
+                    // Claude took it; if the turn hasn't ended by the
+                    // deadline, `claude` is stopped. Claude Code takes an
+                    // interrupt even when it runs no turn, as after a local
+                    // slash command, and then no result follows.
+                    Ok(Ok(())) => {
+                        let deadline = Instant::now() + WIND_DOWN;
+                        self.turn.stop_by.get_or_insert(deadline);
+                    }
+                    Ok(Err(error)) => {
+                        tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't interrupt claude");
+                        self.force_stop().await;
+                    }
+                    Err(_) => {
+                        tracing::info!(task = %self.task.id(), "claude didn't acknowledge the interrupt in time");
+                        self.force_stop().await;
+                    }
                 }
             }
             Slot::Starting(_) | Slot::Stopped => {
@@ -417,6 +446,9 @@ impl Actor {
     /// the actor ends once this returns `Ok`.
     pub(super) async fn delete(&mut self) -> Result<(), Failure> {
         self.stop_session().await;
+        // A Run whose Task goes before its first turn ended is over: it
+        // stays in history, interrupted, without its conversation.
+        self.end_run(&TurnOutcome::Interrupted).await;
         let task = self.task.id();
         self.shared
             .store

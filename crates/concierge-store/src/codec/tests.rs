@@ -45,6 +45,19 @@ fn a_notice_survives_a_round_trip_through_json() {
 }
 
 #[test]
+fn a_commands_output_survives_a_round_trip_through_json() {
+    for command in [Some("mcp".to_owned()), None] {
+        let event = Event::Activity(TaskActivity::CommandOutput {
+            task: TaskId::from_uuid(Uuid::from_u128(1)),
+            command,
+            text: "| Server | Status |\n| --- | --- |\n| ledger | connected |".to_owned(),
+        });
+
+        assert_eq!(round_trip(&event), Some(event));
+    }
+}
+
+#[test]
 fn the_json_names_the_group_and_the_kind_of_event() {
     let event = Event::Task(TaskEvent::Archived {
         task: TaskId::from_uuid(Uuid::from_u128(1)),

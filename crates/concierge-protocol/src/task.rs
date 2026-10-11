@@ -267,6 +267,15 @@ pub enum EntryKind {
         /// What it says.
         text: String,
     },
+    /// What a slash command Claude Code runs itself printed, such as
+    /// `/mcp` or `/context`. Not something Claude said.
+    CommandOutput {
+        /// The command, without the slash, when Claude Code named it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        /// What it printed, usually Markdown.
+        text: String,
+    },
     /// The user archived the Task.
     Archived,
     /// The user brought the Task back from the archive.

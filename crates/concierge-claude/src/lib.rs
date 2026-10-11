@@ -49,8 +49,8 @@ pub use cli::{Build, Cli, LoginStatus};
 pub use context_window::{Compaction, context_window};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
-    AssistantError, AssistantMessage, ContentBlock, Delta, Event, Init, McpServer, Message,
-    MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
+    AssistantError, AssistantMessage, CommandOutput, ContentBlock, Delta, Event, Init, McpServer,
+    Message, MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
     UserContent, UserMessage,
 };
 pub use options::{ModelOption, SessionOptions, SlashCommand};

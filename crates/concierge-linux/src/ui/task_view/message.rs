@@ -1,0 +1,205 @@
+//! The history's messages: the user's in a bubble, exactly as typed;
+//! Claude's as Markdown, its answer to a turn with a button under it that
+//! copies the answer; and what a local command printed. The text of all of
+//! them can be selected, together or one message at a time.
+
+use std::path::PathBuf;
+
+use concierge_client::Author;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StyleRefinement, Styled, div, px, transparent_black,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+
+use crate::model::previews::PreviewKind;
+use crate::state::transcript::Shown;
+use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::previews::attachment_thumbnail;
+use crate::ui::task_view::menu::ROW_GROUP;
+use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, TaskView};
+
+/// A message, at `item` in the timeline; `answer` when it is Claude's answer
+/// to a turn that is over.
+pub(super) fn message(
+    view: &Entity<TaskView>,
+    item: usize,
+    author: Author,
+    text: &str,
+    attachments: &[PathBuf],
+    answer: bool,
+    cx: &mut App,
+) -> AnyElement {
+    match author {
+        Author::User => users(view, item, text, attachments, cx),
+        Author::Claude => {
+            let messages = view.read(cx).messages.clone();
+            let state = messages.state(item, text, Shown::Markdown, cx);
+            let body = TextView::new(&state).selectable(true);
+            if answer {
+                v_flex()
+                    .gap_1()
+                    .child(body)
+                    .child(copy_answer(view, item, cx))
+                    .into_any_element()
+            } else {
+                body.into_any_element()
+            }
+        }
+    }
+}
+
+fn users(
+    view: &Entity<TaskView>,
+    item: usize,
+    text: &str,
+    attachments: &[PathBuf],
+    cx: &mut App,
+) -> AnyElement {
+    let this = view.read(cx);
+    let previews = this.previews.clone();
+    let messages = this.messages.clone();
+    let (pictures, files): (Vec<&PathBuf>, Vec<&PathBuf>) = attachments
+        .iter()
+        .partition(|path| PreviewKind::of(path) == PreviewKind::Image);
+    let thumbnails: Vec<AnyElement> = pictures
+        .iter()
+        .enumerate()
+        .map(|(n, path)| {
+            attachment_thumbnail(
+                SharedString::from(format!("sent-picture-{item}-{n}")),
+                path,
+                &previews,
+                cx,
+            )
+        })
+        .collect();
+    let body = (!text.is_empty()).then(|| {
+        let state = messages.state(item, text, Shown::Verbatim, cx);
+        TextView::new(&state)
+            .selectable(true)
+            .style(verbatim_style(cx))
+    });
+    v_flex()
+        .items_end()
+        .gap_1p5()
+        .pt_1()
+        .when(!thumbnails.is_empty(), |message| {
+            message.child(
+                h_flex()
+                    .max_w(px(READING_WIDTH * 0.8))
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_1p5()
+                    .children(thumbnails),
+            )
+        })
+        .when_some(body, |message, body| {
+            message.child(
+                div()
+                    .debug_selector(move || format!("user-message-{item}"))
+                    .max_w(px(READING_WIDTH * 0.8))
+                    .px_3p5()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(cx.theme().secondary)
+                    .child(body),
+            )
+        })
+        .when(!files.is_empty(), |message| {
+            message.child(
+                h_flex()
+                    .max_w(px(READING_WIDTH * 0.8))
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_1p5()
+                    .children(files.iter().enumerate().map(|(n, path)| {
+                        attachment_chip(
+                            SharedString::from(format!("sent-{item}-{n}")),
+                            path,
+                            ChipAction::Open,
+                            cx,
+                        )
+                    })),
+            )
+        })
+        .into_any_element()
+}
+
+/// How the user's message is drawn. Its text is a Markdown code block, so
+/// it shows as typed (`model::transcript::verbatim`), drawn as the bubble's
+/// plain text rather than as code.
+fn verbatim_style(cx: &App) -> TextViewStyle {
+    let block = StyleRefinement::default()
+        .p_0()
+        .bg(transparent_black())
+        .font_family(cx.theme().font_family.clone())
+        .text_size(px(CHAT_TEXT_SIZE))
+        .text_color(cx.theme().secondary_foreground);
+    TextViewStyle::default().code_block(block)
+}
+
+/// The button under Claude's answer at `item` that copies it as Markdown.
+/// It always shows under the newest answer and, under earlier ones, while
+/// the pointer is over the answer, so a long history doesn't fill up with
+/// them; its line is there either way, so the row keeps its height.
+fn copy_answer(view: &Entity<TaskView>, item: usize, cx: &App) -> AnyElement {
+    let this = view.read(cx);
+    let copied = this.copied == Some(item);
+    let shown = copied || this.newest_answer == Some(item);
+    let view = view.downgrade();
+    h_flex()
+        .debug_selector(move || format!("copy-answer-{item}"))
+        .when(!shown, |row| {
+            row.invisible().group_hover(ROW_GROUP, Styled::visible)
+        })
+        .child(
+            Button::new(("copy-answer", item))
+                .ghost()
+                .xsmall()
+                .icon(if copied {
+                    IconName::Check
+                } else {
+                    IconName::Copy
+                })
+                .tooltip(if copied { "Copied" } else { "Copy" })
+                .on_click(move |_, _, cx| {
+                    // The view is gone only when its window closed.
+                    let _gone = view.update(cx, |view, cx| view.copy_answer(item, cx));
+                }),
+        )
+        .into_any_element()
+}
+
+/// What a local slash command printed, at `item`: quieter than Claude's
+/// answers and set off from them by a rule, under the command's name. Its
+/// text is selectable, as a message's is.
+pub(super) fn command_output(
+    view: &Entity<TaskView>,
+    item: usize,
+    command: Option<&str>,
+    text: &str,
+    cx: &mut App,
+) -> AnyElement {
+    let label = command.map_or_else(|| "Command output".to_owned(), |name| format!("/{name}"));
+    let messages = view.read(cx).messages.clone();
+    let state = messages.state(item, text, Shown::Markdown, cx);
+    v_flex()
+        .gap_1p5()
+        .pl_3()
+        .border_l_2()
+        .border_color(cx.theme().border)
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            div()
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .child(label),
+        )
+        .child(TextView::new(&state).selectable(true))
+        .into_any_element()
+}

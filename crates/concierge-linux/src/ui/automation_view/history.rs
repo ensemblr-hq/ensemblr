@@ -26,7 +26,7 @@ const NOT_SAVED: &str = "Runs show up here once the Automation is saved.";
 
 impl AutomationView {
     /// The Runs of the open Automation, newest first. A click opens the
-    /// Task a Run is.
+    /// Task a Run is, unless it was deleted.
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> AnyElement {
         let body = match self.model.read(cx).id() {
             None => muted(NOT_SAVED, cx).into_any_element(),
@@ -59,7 +59,7 @@ impl AutomationView {
         };
         section(
             "Run history",
-            Some("Each Run is a Task. Choose one to open it."),
+            Some("Choose a Run to open its Task. A Run stays here after its Task is deleted."),
             body,
             cx,
         )
@@ -88,17 +88,18 @@ impl AutomationView {
     fn run_row(&self, index: usize, row: RunRow, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.clone();
         let task = row.task;
-        h_flex()
+        let deleted = task.is_none();
+        let title_color = if deleted {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().foreground
+        };
+        let line = h_flex()
             .id(("run", index))
             .h(px(40.))
             .gap_3()
             .px_2()
             .rounded_md()
-            .cursor_pointer()
-            .hover(|style| style.bg(cx.theme().accent.opacity(0.5)))
-            .on_click(move |_, _, cx| {
-                model.update(cx, |model, cx| model.open_run(task, cx));
-            })
             .child(state_tag(row.state, row.tone))
             .child(
                 div()
@@ -106,6 +107,7 @@ impl AutomationView {
                     .min_w_0()
                     .truncate()
                     .text_sm()
+                    .text_color(title_color)
                     .font_weight(FontWeight::MEDIUM)
                     .child(row.title),
             )
@@ -115,7 +117,16 @@ impl AutomationView {
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{} · {}", row.cause, row.started)),
-            )
+            );
+        // A deleted Run has nothing to open: no pointer, no hover, no click.
+        if deleted {
+            return line.into_any_element();
+        }
+        line.cursor_pointer()
+            .hover(|style| style.bg(cx.theme().accent.opacity(0.5)))
+            .on_click(move |_, _, cx| {
+                model.update(cx, |model, cx| model.open_run(task, cx));
+            })
             .into_any_element()
     }
 }

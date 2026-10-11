@@ -6,7 +6,7 @@ use concierge_core::{
 use serde_json::{Value, json};
 
 use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
-use crate::automation::{AutomationSpec, TriggerSpec};
+use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use crate::claude::ClaudeStatus;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::question::{
@@ -315,7 +315,7 @@ fn every_request_survives_the_wire() {
 }
 
 /// The Automation requests, for [`every_request_survives_the_wire`].
-fn automation_requests() -> [Request; 10] {
+fn automation_requests() -> [Request; 11] {
     [
         Request::ListAutomations,
         Request::CreateAutomation { spec: spec() },
@@ -341,6 +341,7 @@ fn automation_requests() -> [Request; 10] {
             automation: automation(),
             limit: 20,
         },
+        Request::RunOfTask { task: task() },
         Request::RunAutomationNow {
             automation: automation(),
         },
@@ -348,6 +349,35 @@ fn automation_requests() -> [Request; 10] {
             automation: automation(),
         },
     ]
+}
+
+#[test]
+fn the_run_of_a_task_is_asked_for_by_task_and_answered_with_a_run_or_none() {
+    assert_eq!(
+        round_trip(&Request::RunOfTask { task: task() }),
+        json!({"type": "run_of_task", "task": TASK})
+    );
+    assert_eq!(
+        round_trip(&Response::RunOfTask { run: None }),
+        json!({"type": "run_of_task", "run": null})
+    );
+    let run = RunInfo {
+        id: "0190f0e2-6c1e-7b1a-9f00-0000000000c1".parse().unwrap(),
+        automation: automation(),
+        task: task(),
+        cause: RunCause::RunNow,
+        started: 5,
+        title: None,
+        task_deleted: true,
+        status: TaskStatus::Idle,
+        outcome: None,
+        state: RunState::Interrupted,
+    };
+
+    let json = round_trip(&Response::RunOfTask { run: Some(run) });
+
+    assert_eq!(json["run"]["task_deleted"], json!(true));
+    assert_eq!(json["run"]["state"], json!("interrupted"));
 }
 
 #[test]
@@ -436,6 +466,24 @@ fn updates_survive_the_wire() {
                 11,
                 EntryKind::Notice {
                     text: "MCP server notes did not start".to_owned(),
+                },
+            ),
+        },
+        Update::Entry {
+            entry: entry(
+                12,
+                EntryKind::CommandOutput {
+                    command: Some("mcp".to_owned()),
+                    text: "21 MCP server(s): 18 connected".to_owned(),
+                },
+            ),
+        },
+        Update::Entry {
+            entry: entry(
+                13,
+                EntryKind::CommandOutput {
+                    command: None,
+                    text: "Usage: 12%".to_owned(),
                 },
             ),
         },

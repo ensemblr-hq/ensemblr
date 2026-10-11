@@ -4,7 +4,7 @@ mod pipes;
 
 use std::future::{Future, ready};
 use std::io::{self, ErrorKind};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -44,6 +44,9 @@ const TITLE_DESCRIPTION: usize = 1000;
 
 /// How long a stopping process gets to exit by itself before it's killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// How long a terminated process group gets to exit before it's killed.
+const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 
 /// The [`Backend`] over the user's `claude` CLI: one long-lived process per
 /// session, spoken to in stream-json.
@@ -282,23 +285,54 @@ impl CliSession {
     }
 
     /// Kills the process group, or the process alone if that fails.
+    fn kill(&mut self) {
+        let killed = self.signal_group(Signal::KILL);
+        if !killed && let Err(error) = self.child.start_kill() {
+            tracing::debug!(%error, "couldn't kill claude");
+        }
+    }
+
+    /// Sends `signal` to the process group, and says whether it went.
     ///
     /// Only while the child isn't reaped: until then its pid, and with it
     /// the group's id, can't belong to anything else. That holds as long as
     /// nothing else in the daemon reaps children behind tokio's back. Once
     /// Claude Code has exited by itself, what it left running is its own
     /// business.
-    fn kill(&mut self) {
-        let Some(pid) = self.child.id() else {
-            return;
-        };
-        let group = i32::try_from(pid)
-            .ok()
+    fn signal_group(&self, signal: Signal) -> bool {
+        self.child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
             .filter(|&pid| pid > 1)
-            .and_then(Pid::from_raw);
-        let killed = group.is_some_and(|group| kill_process_group(group, Signal::KILL).is_ok());
-        if !killed && let Err(error) = self.child.start_kill() {
-            tracing::debug!(%error, "couldn't kill claude");
+            .and_then(Pid::from_raw)
+            .is_some_and(|group| kill_process_group(group, signal).is_ok())
+    }
+
+    /// Reaps the child after `wait`, or kills its group and reaps it if it
+    /// hasn't exited by the end of `grace`.
+    async fn reap(&mut self, grace: Duration) -> Result<ExitStatus, SessionError> {
+        if let Ok(status) = time::timeout(grace, self.child.wait()).await {
+            return status.map_err(SessionError::Wait);
+        }
+        self.kill();
+        self.child.wait().await.map_err(SessionError::Wait)
+    }
+
+    /// How the reaped process ended, with the end of its stderr.
+    async fn exit(&mut self, status: ExitStatus) -> Exit {
+        // stderr ends with the process; let its reader drain it. Something
+        // claude left running that still holds the pipe doesn't get to
+        // block the stop.
+        if time::timeout(STOP_GRACE, &mut self.stderr_reader)
+            .await
+            .is_err()
+        {
+            self.stderr_reader.abort();
+        }
+        let stderr = std::mem::take(&mut *lock(&self.stderr));
+        Exit {
+            code: status.code(),
+            stderr,
         }
     }
 }
@@ -389,26 +423,21 @@ impl Session for CliSession {
         // A print-mode session ends when its stdin does: the writer sends
         // what's queued, closes stdin, and Claude Code finishes and exits.
         self.stdin = None;
-        let status = if let Ok(status) = time::timeout(STOP_GRACE, self.child.wait()).await {
-            status.map_err(SessionError::Wait)?
-        } else {
-            self.kill();
-            self.child.wait().await.map_err(SessionError::Wait)?
-        };
-        // stderr ends with the process; let its reader drain it. Something
-        // claude left running that still holds the pipe doesn't get to
-        // block the stop.
-        if time::timeout(STOP_GRACE, &mut self.stderr_reader)
-            .await
-            .is_err()
-        {
-            self.stderr_reader.abort();
+        let status = self.reap(STOP_GRACE).await?;
+        Ok(self.exit(status).await)
+    }
+
+    /// Terminates the whole group, never the process alone: under a
+    /// sandbox or a wrapper the process is not `claude` itself. If the
+    /// process hasn't exited once the grace is over, the group is killed;
+    /// if it has, what it left running is its own business, as after
+    /// `stop`.
+    async fn terminate(mut self) -> Result<Exit, SessionError> {
+        if !self.signal_group(Signal::TERM) {
+            tracing::debug!("couldn't terminate claude's process group");
         }
-        let stderr = std::mem::take(&mut *lock(&self.stderr));
-        Ok(Exit {
-            code: status.code(),
-            stderr,
-        })
+        let status = self.reap(TERMINATE_GRACE).await?;
+        Ok(self.exit(status).await)
     }
 }
 

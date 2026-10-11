@@ -557,10 +557,13 @@ pub(crate) fn run_table(runs: &[RunInfo], now: u64) -> String {
     }
     let mut table = String::new();
     for run in runs {
-        let title = run
-            .title
-            .as_deref()
-            .map_or_else(|| "(untitled)".to_owned(), render::one_line);
+        let title = if run.task_deleted {
+            "(task deleted)".to_owned()
+        } else {
+            run.title
+                .as_deref()
+                .map_or_else(|| "(untitled)".to_owned(), render::one_line)
+        };
         let when = render::ago(now.saturating_sub(run.started));
         // Writing to a String can't fail.
         let _infallible = writeln!(
@@ -888,6 +891,7 @@ mod tests {
             cause: RunCause::Schedule,
             started: 0,
             title: Some("Sort receipts".to_owned()),
+            task_deleted: false,
             status: TaskStatus::Idle,
             outcome,
             state,
@@ -922,6 +926,26 @@ mod tests {
             "{table}"
         );
         assert!(run_table(&[], 0).starts_with("No Runs yet."));
+    }
+
+    #[test]
+    fn the_run_table_names_a_run_whose_task_was_deleted() {
+        let deleted = RunInfo {
+            task_deleted: true,
+            title: None,
+            ..run(
+                "0190f0e2-6c1e-7b1a-9f00-000000000001",
+                RunState::Interrupted,
+                None,
+            )
+        };
+
+        let table = run_table(&[deleted], 0);
+
+        assert!(
+            table.contains("  Interrupted        (task deleted)"),
+            "{table}"
+        );
     }
 
     #[test]

@@ -347,8 +347,12 @@ impl AutomationModel {
         self.start(pending, asked, done, cx);
     }
 
-    /// Opens the Task a Run is.
-    pub(crate) fn open_run(&self, task: TaskId, cx: &mut Context<'_, Self>) {
+    /// Opens the Task a Run is. A Run whose Task was deleted has none, and
+    /// opens nothing.
+    pub(crate) fn open_run(&self, task: Option<TaskId>, cx: &mut Context<'_, Self>) {
+        let Some(task) = task else {
+            return;
+        };
         self.app.update(cx, |app, cx| app.select(Some(task), cx));
     }
 

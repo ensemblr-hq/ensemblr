@@ -70,6 +70,9 @@ what a Task needs to be driven without the terminal:
 - What another app shares lands in a Task's Composer, unsent: files as
   Attachments, text and links in the field (ADR 0039).
 - "/" completes the slash commands `claude` offers; Claude Code runs them.
+  Those that only work in Claude Code's terminal are dimmed and tagged, and
+  what a command Claude Code runs by itself prints shows as its Command
+  output, not as Claude's message (ADR 0046).
 - "@" Mentions a file the Task can reach at its Access level: its Folders,
   its Project's directory, its Scratch and its Outputs, and the home
   directory at Home access and Full access, searched by the daemon within
@@ -98,7 +101,11 @@ of Tasks in order (ADR 0028):
 Then came deleting, and an order the user gives every list (ADR 0030):
 
 - Right-clicking a Task also opens Delete. After a confirmation, the Task
-  leaves the list and search, and its Scratch goes with it.
+  leaves the list and search, and its Scratch goes with it. When the Task
+  is a Run, the confirmation says Run history keeps the Run without its
+  conversation. Opening a Task the daemon doesn't have, from a Run, search
+  or `concierge attach`, says "This Task was deleted" with a way back
+  (ADR 0047).
 - Right-clicking a Project, or its ⋯ button, opens Rename, Instructions,
   Attach Folder and Delete. Rename edits the name in place. Deleting a
   Project, after a confirmation, moves its Tasks out of it and removes its
@@ -124,6 +131,13 @@ The Task view's history then grew ways to follow a long turn (ADR 0031):
 - Each turn's Outputs come together at its end: pictures as tiles, text
   files with their first lines, other files with their type and size. A
   picture the user sent shows as a thumbnail.
+- The text of every message can be selected, the user's own as they typed
+  it. Right-clicking a message opens Copy, greyed out with nothing
+  selected, and Select All, which selects that message. Ctrl+C and Ctrl+A
+  do the same from the keyboard; Cmd waits for the Mac's history (phase 12).
+- Under Claude's answer to a finished turn, a button copies the answer as
+  Markdown, without its tool calls, and shows a check for a moment. It
+  always shows under the newest answer, and under earlier ones on hover.
 
 A new Task now starts with the Access level and Approval mode the user last
 switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,

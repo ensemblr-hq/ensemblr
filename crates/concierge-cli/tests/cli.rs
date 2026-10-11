@@ -245,6 +245,23 @@ async fn attach_to_an_idle_task_prints_its_history_and_exits() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn attach_to_a_task_that_does_not_exist_says_so_and_fails() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let missing = "0190f0e2-6c1e-7b1a-9f00-0000000000ee";
+
+    let output = harness.concierge(&["attach", missing]).await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        text(&output.stderr).contains(&format!(
+            "There's no Task {missing}; it was deleted or never existed."
+        )),
+        "{output:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn attach_quotes_a_users_attachments_after_the_message() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;

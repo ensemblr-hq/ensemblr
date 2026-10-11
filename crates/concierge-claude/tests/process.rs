@@ -18,7 +18,7 @@ use concierge_claude::{
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-claude");
 
@@ -711,6 +711,48 @@ async fn a_process_that_ignores_the_end_of_its_input_is_killed() {
         .unwrap();
 
     assert_eq!(exit.code, None);
+}
+
+#[tokio::test]
+async fn terminating_a_busy_process_ends_it_at_once() {
+    let fake = Fake::new(&format!("{HANDSHAKE}sleep 60\n"));
+    let session = fake.start().await;
+    let started = Instant::now();
+
+    let exit = timeout(PATIENCE, session.terminate())
+        .await
+        .expect("terminated in time")
+        .unwrap();
+
+    assert_eq!(exit.code, None);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn a_process_that_ignores_terminate_is_killed_after_the_grace() {
+    let fake = Fake::new(&format!(
+        "{HANDSHAKE}ignore-term\n> {{\"type\":\"system\",\"subtype\":\"status\"}}\nsleep 60\n"
+    ));
+    let mut session = fake.start().await;
+    // The trap is set once the line after it arrives.
+    assert!(matches!(next(&mut session).await, Some(Event::System(_))));
+    let started = Instant::now();
+
+    let exit = timeout(PATIENCE, session.terminate())
+        .await
+        .expect("killed in time")
+        .unwrap();
+
+    assert_eq!(exit.code, None);
+    assert!(
+        started.elapsed() >= Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
 }
 
 #[tokio::test]

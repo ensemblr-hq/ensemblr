@@ -247,7 +247,8 @@ fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestA
         done[2],
         Row::Item {
             item: 2,
-            step: false
+            step: false,
+            answer: true,
         }
     );
     assert!(matches!(&done[3], Row::Outputs { files, .. } if files.len() == 2));
@@ -358,3 +359,19 @@ fn the_header_shows_a_still_dot_when_the_desktop_asks_for_reduced_motion(cx: &mu
     draw(cx);
     assert_eq!(working_marks(cx), (false, true));
 }
+
+#[gpui::test]
+fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+
+    model.update(cx, |model, cx| model.receive(TaskFeed::Deleted, cx));
+    draw(cx);
+
+    model.read_with(cx, |model, _| {
+        assert!(model.is_deleted());
+        assert!(!model.is_attached());
+        assert_eq!(model.error(), None);
+    });
+}
+
+mod copying;

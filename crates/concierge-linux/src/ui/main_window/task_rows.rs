@@ -368,15 +368,23 @@ fn task_menu(
                 let (app, title) = (app.clone(), title.clone());
                 // After the menu has closed, so the question takes the focus.
                 window.defer(cx, move |window, cx| {
-                    confirm_delete(
-                        format!("Delete “{title}”?").into(),
-                        "Its conversation goes, and so do the files Claude made in its Scratch. \
-                     Files it changed in your Folders stay."
-                            .into(),
-                        move |cx| app.update(cx, |app, cx| app.delete_task(task, cx)),
-                        window,
-                        cx,
-                    );
+                    // The question doesn't wait for the answer to whether the
+                    // Task is a Run: without it, it is the plain question.
+                    let note = app.update(cx, |app, cx| app.run_deletion_note(task, cx));
+                    window
+                        .spawn(cx, async move |cx| {
+                            let note = note.await;
+                            let _closed = cx.update(|window, cx| {
+                                confirm_delete(
+                                    format!("Delete “{title}”?").into(),
+                                    delete_description(note.as_deref()).into(),
+                                    move |cx| app.update(cx, |app, cx| app.delete_task(task, cx)),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        })
+                        .detach();
                 });
             });
     menu.item(rename)
@@ -420,6 +428,14 @@ fn project_menu(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
         );
     }
     menu
+}
+
+/// What deleting a Task says goes with it, then `note` when the Task is a
+/// Run.
+fn delete_description(note: Option<&str>) -> String {
+    const GOES: &str = "Its conversation goes, and so do the files Claude made in its Scratch. \
+                        Files it changed in your Folders stay.";
+    note.map_or_else(|| GOES.to_owned(), |note| format!("{GOES} {note}"))
 }
 
 #[cfg(test)]
@@ -495,5 +511,14 @@ mod tests {
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
             Some("Concierge isn't connected to its daemon.".to_owned())
         );
+    }
+
+    #[test]
+    fn deleting_a_task_adds_what_its_run_keeps_only_for_a_run() {
+        assert!(!super::delete_description(None).contains("Run history"));
+        let note = crate::model::automations::run_deletion_note("Receipts");
+        let description = super::delete_description(Some(&note));
+        assert!(description.starts_with("Its conversation goes"));
+        assert!(description.ends_with("Run history keeps the Run, without its conversation."));
     }
 }

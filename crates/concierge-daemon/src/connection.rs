@@ -674,6 +674,9 @@ async fn answer_run(registry: &Registry, request: Request) -> Result<Response, F
         Request::AutomationRuns { automation, limit } => Response::Runs {
             runs: registry.automation_runs(automation, limit).await?,
         },
+        Request::RunOfTask { task } => Response::RunOfTask {
+            run: registry.run_of_task(task).await?,
+        },
         Request::RunAutomationNow { automation } => Response::Run {
             run: registry.run_automation_now(automation).await?,
         },

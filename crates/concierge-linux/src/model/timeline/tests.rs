@@ -365,3 +365,30 @@ fn a_call_asking_questions_is_summed_up_by_the_first_question() {
 
     assert_eq!(call.summary(), "Which format?");
 }
+
+#[test]
+fn a_commands_output_is_its_own_item_not_a_message_from_claude() {
+    let mut timeline = Timeline::new(vec![message(1, Author::User, "/mcp")], &state(None, vec![]));
+
+    timeline.apply(Update::Entry {
+        entry: entry(
+            2,
+            EntryKind::CommandOutput {
+                command: Some("mcp".to_owned()),
+                text: "21 MCP server(s): 18 connected".to_owned(),
+            },
+        ),
+    });
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Completed,
+    });
+
+    assert_eq!(
+        timeline.items().get(1),
+        Some(&Item::CommandOutput {
+            command: Some("mcp".to_owned()),
+            text: "21 MCP server(s): 18 connected".to_owned(),
+        })
+    );
+    assert_eq!(timeline.items().len(), 2);
+}

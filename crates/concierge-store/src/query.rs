@@ -51,6 +51,9 @@ pub struct RunSummary {
     /// How it ended, or `None` while it is still running or if nothing
     /// ever recorded its end.
     pub outcome: Option<RunOutcome>,
+    /// Whether the Run's Task is gone: deleted, or never recorded. The Run
+    /// outlives it, without its conversation.
+    pub task_deleted: bool,
 }
 
 /// Where a page of history stops: the oldest event on it. The next page
@@ -304,6 +307,25 @@ pub(crate) fn unfinished_runs(
     )
 }
 
+/// What `run_history` and `run_summary_of_task` select, so both read a row
+/// the same way. Whether the Task is gone comes from the `tasks` table at
+/// query time (ADR 0047).
+const RUN_SUMMARY: &str = "SELECT record, started, outcome,
+     NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.id = runs.task) FROM runs";
+
+fn run_summary(row: &Row<'_>) -> Result<RunSummary, StoreError> {
+    let outcome = row
+        .get::<_, Option<String>>(2)?
+        .map(|spelled| StoredRunOutcome::from_sql(&spelled))
+        .transpose()?;
+    Ok(RunSummary {
+        run: record::<StoredRun>(row)?.to_run(),
+        started: hlc(row.get(1)?)?,
+        outcome,
+        task_deleted: row.get(3)?,
+    })
+}
+
 pub(crate) fn run_history(
     connection: &Connection,
     automation: AutomationId,
@@ -312,20 +334,21 @@ pub(crate) fn run_history(
     let limit = i64::try_from(limit.min(MAX_PAGE)).unwrap_or(i64::MAX);
     collect(
         connection,
-        "SELECT record, started, outcome FROM runs WHERE automation = ?1
-         ORDER BY started DESC, id LIMIT ?2",
+        &format!("{RUN_SUMMARY} WHERE automation = ?1 ORDER BY started DESC, id LIMIT ?2"),
         params![key(automation.uuid()), limit],
-        |row| {
-            let outcome = row
-                .get::<_, Option<String>>(2)?
-                .map(|spelled| StoredRunOutcome::from_sql(&spelled))
-                .transpose()?;
-            Ok(RunSummary {
-                run: record::<StoredRun>(row)?.to_run(),
-                started: hlc(row.get(1)?)?,
-                outcome,
-            })
-        },
+        run_summary,
+    )
+}
+
+pub(crate) fn run_summary_of_task(
+    connection: &Connection,
+    task: TaskId,
+) -> Result<Option<RunSummary>, StoreError> {
+    first(
+        connection,
+        &format!("{RUN_SUMMARY} WHERE task = ?1"),
+        params![key(task.uuid())],
+        run_summary,
     )
 }
 

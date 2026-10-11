@@ -5,7 +5,9 @@ use std::iter::Peekable;
 use std::path::PathBuf;
 use std::str::Chars;
 
-use concierge_claude::{AssistantMessage, ContentBlock, PermissionRequest, UserMessage};
+use concierge_claude::{
+    AssistantMessage, CommandOutput, ContentBlock, PermissionRequest, UserMessage,
+};
 use concierge_core::{Folder, Grant, Grants, Name, TaskId};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
@@ -33,6 +35,24 @@ const FIELD_LIMIT: usize = 1024 * 1024;
 /// The most bytes of encoded entries in a page of history. A page holds
 /// at least one entry, whatever its size.
 pub(crate) const PAGE_BUDGET: usize = 8 * 1024 * 1024;
+
+/// What the store keeps of a local slash command's output, cleaned of
+/// terminal escapes: nothing when it printed nothing.
+pub(crate) fn command_output(task: TaskId, output: &CommandOutput) -> Option<TaskActivity> {
+    let text = sanitize(&output.text);
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(TaskActivity::CommandOutput {
+        task,
+        command: output
+            .command
+            .as_deref()
+            .map(sanitize)
+            .filter(|command| !command.trim().is_empty()),
+        text,
+    })
+}
 
 /// What the store keeps of a complete assistant message: its text and its
 /// tool calls. Thinking stays out of history.
@@ -315,6 +335,10 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             change: output.change(),
         },
         TaskActivity::Notice { text, .. } => EntryKind::Notice { text: text.clone() },
+        TaskActivity::CommandOutput { command, text, .. } => EntryKind::CommandOutput {
+            command: command.clone(),
+            text: capped(text),
+        },
         TaskActivity::QuestionsAnswered {
             call,
             questions,

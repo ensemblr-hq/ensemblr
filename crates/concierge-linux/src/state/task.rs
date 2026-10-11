@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use concierge_client::{
-    ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, PermissionAnswer, TaskEvent,
-    TaskInfo, TaskState, Update,
+    ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, FailureKind, PermissionAnswer,
+    TaskEvent, TaskInfo, TaskState, Update,
 };
 use concierge_core::{AccessLevel, Grant, TaskId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
@@ -43,6 +43,8 @@ pub(crate) enum TaskFeed {
     Disconnected,
     /// The Task can't be followed any more.
     Failed(String),
+    /// The daemon has no such Task: it was deleted, or never existed.
+    Deleted,
 }
 
 /// The user's message reached the Task's history, so the box it was typed
@@ -65,6 +67,9 @@ pub(crate) struct TaskModel {
     /// How full the Task's context window is, once its `claude` has said.
     context_window: Option<ContextWindowUsage>,
     attached: bool,
+    /// The daemon has no such Task. It shows the "deleted" screen, not an
+    /// error over an empty Task.
+    deleted: bool,
     /// How many times the history was read afresh, so the view knows to
     /// lay every row out again.
     rebuilds: u64,
@@ -118,6 +123,7 @@ impl TaskModel {
             options: ClaudeOptions::default(),
             context_window: None,
             attached: false,
+            deleted: false,
             rebuilds: 0,
             error: None,
             sending: false,
@@ -185,6 +191,7 @@ impl TaskModel {
                     | Update::QuestionResolved { request, .. } => {
                         self.answering.remove(request);
                     }
+                    Update::TaskDeleted { .. } => self.deleted = true,
                     Update::Text { .. } => {
                         if let Some(sent) = self.turn_started.take() {
                             latency::first_token(sent);
@@ -205,6 +212,9 @@ impl TaskModel {
                 self.error = Some(message);
                 self.stopped = true;
             }
+            // Nothing to follow, and nothing to retry when the daemon comes
+            // back: a deleted Task stays deleted.
+            TaskFeed::Deleted => self.deleted = true,
         }
         self.follow_questions();
         cx.notify();
@@ -424,6 +434,11 @@ impl TaskModel {
         self.attached
     }
 
+    /// Whether the daemon has no such Task, because it was deleted.
+    pub(crate) const fn is_deleted(&self) -> bool {
+        self.deleted
+    }
+
     /// How many times the history was read afresh.
     pub(crate) const fn rebuilds(&self) -> u64 {
         self.rebuilds
@@ -486,7 +501,7 @@ async fn pump_task(client: &Client, task: TaskId, sender: &UnboundedSender<TaskF
     let (history, mut subscription) = match retrying(|| client.attach(task)).await {
         Ok(attached) => attached,
         Err(error) => {
-            let _gone = sender.send(TaskFeed::Failed(error.to_string()));
+            let _gone = sender.send(failed_feed(&error));
             return;
         }
     };
@@ -505,15 +520,26 @@ async fn pump_task(client: &Client, task: TaskId, sender: &UnboundedSender<TaskF
                         history,
                         state: Box::new(state),
                     },
-                    Err(error) => TaskFeed::Failed(error.to_string()),
+                    Err(error) => failed_feed(&error),
                 }
             }
-            Err(error) => TaskFeed::Failed(error.to_string()),
+            Err(error) => failed_feed(&error),
         };
-        let failed = matches!(feed, TaskFeed::Failed(_));
+        let failed = matches!(feed, TaskFeed::Failed(_) | TaskFeed::Deleted);
         if sender.send(feed).is_err() || failed {
             return;
         }
+    }
+}
+
+/// What following a Task reports when the daemon refuses it: a Task it has
+/// no record of is a deleted one, and anything else is an error to show.
+fn failed_feed(error: &ClientError) -> TaskFeed {
+    match error {
+        ClientError::Daemon(failure) if failure.kind == FailureKind::UnknownTask => {
+            TaskFeed::Deleted
+        }
+        other => TaskFeed::Failed(other.to_string()),
     }
 }
 

@@ -39,6 +39,14 @@ pub(crate) enum Item {
     },
     /// Something that happened to the Task itself, in a sentence.
     Notice(String),
+    /// What a slash command Claude Code runs itself printed, such as
+    /// `/mcp`. Not something Claude said.
+    CommandOutput {
+        /// The command, without the slash, when Claude Code named it.
+        command: Option<String>,
+        /// What it printed, usually Markdown.
+        text: String,
+    },
     /// Questions Claude asked and what the user answered. It takes the
     /// place of the `AskUserQuestion` call that asked them.
     Questions(AnsweredQuestions),
@@ -312,6 +320,9 @@ impl Timeline {
                 failed,
             } => self.finish_tool(call, output, failed, at),
             EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
+            EntryKind::CommandOutput { command, text } => {
+                self.push(Item::CommandOutput { command, text }, at);
+            }
             EntryKind::Questions {
                 call,
                 questions,
@@ -431,6 +442,7 @@ fn notice_text(kind: EntryKind) -> Option<String> {
         | EntryKind::ToolCall { .. }
         | EntryKind::ToolResult { .. }
         | EntryKind::Output { .. }
+        | EntryKind::CommandOutput { .. }
         | EntryKind::Questions { .. } => return None,
     };
     Some(text)

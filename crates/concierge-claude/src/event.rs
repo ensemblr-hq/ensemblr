@@ -43,6 +43,11 @@ pub enum Event {
     Partial(PartialMessage),
     /// The end of a turn.
     Result(TurnResult),
+    /// What a local slash command such as `/mcp` or `/context` printed.
+    /// Claude Code runs those itself, without the model, and answers them
+    /// with this and a [`TurnResult`] whose `local_command` names the
+    /// command, never with a replay of the message.
+    CommandOutput(CommandOutput),
     /// Claude wants to use a tool and needs the user's answer first. Answer
     /// it with [`Session::answer_permission`](crate::Session::answer_permission).
     PermissionRequest(PermissionRequest),
@@ -265,9 +270,55 @@ pub struct TurnResult {
     /// What went wrong, for a turn that ended in an error.
     #[serde(default, deserialize_with = "null_as_default")]
     pub errors: Vec<String>,
+    /// The local slash command the turn ran, such as `mcp`, when Claude
+    /// Code answered the message itself. Such a turn never replays the
+    /// message it took.
+    #[serde(default)]
+    pub local_command: Option<String>,
     /// Everything else in the message.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// What a local slash command printed.
+///
+/// Claude Code 2.1.296 sends it as an assistant message with the model
+/// `<synthetic>` and a top-level `local_command_run`; its types also define
+/// a `system` message with subtype `local_command_output`. Both arrive as
+/// this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandOutput {
+    /// The command, without the slash, when Claude Code named it.
+    pub command: Option<String>,
+    /// What it printed, usually Markdown.
+    pub text: String,
+}
+
+/// Where an assistant message names the local slash command it answers.
+const LOCAL_COMMAND_RUN: &str = "local_command_run";
+
+impl CommandOutput {
+    /// The output carried by `message`, an assistant message Claude Code
+    /// wrote for a local slash command.
+    fn from_assistant(message: AssistantMessage) -> Self {
+        let command = message
+            .extra
+            .get(LOCAL_COMMAND_RUN)
+            .and_then(|run| run.get("command"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let text = message
+            .message
+            .content
+            .into_iter()
+            .filter_map(|block| match block {
+                ContentBlock::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        Self { command, text }
+    }
 }
 
 /// How a turn ended.
@@ -341,7 +392,15 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
             let subtype = object.remove("subtype");
             typed_event::<Init>(object, Event::Init, subtype)
         }
+        "system"
+            if object.get("subtype").and_then(Value::as_str) == Some("local_command_output") =>
+        {
+            local_command_output(object)
+        }
         "system" => typed_event(object, Event::System, None),
+        "assistant" if object.get(LOCAL_COMMAND_RUN).is_some_and(Value::is_object) => {
+            typed_event(object, command_output_event, None)
+        }
         "assistant" => typed_event(object, Event::Assistant, None),
         "user" => typed_event(object, Event::User, None),
         "stream_event" => typed_event(object, Event::Partial, None),
@@ -351,6 +410,23 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
         "control_cancel_request" => control::parse_cancel(Value::Object(object)),
         _ => Incoming::event(Event::Unknown(Value::Object(object))),
     })
+}
+
+fn command_output_event(message: AssistantMessage) -> Event {
+    Event::CommandOutput(CommandOutput::from_assistant(message))
+}
+
+/// A `local_command_output` system message as [`Event::CommandOutput`], or
+/// as any other system message if it carries no text.
+fn local_command_output(object: Map<String, Value>) -> Incoming {
+    if let Some(text) = object.get("content").and_then(Value::as_str) {
+        return Incoming::event(Event::CommandOutput(CommandOutput {
+            command: None,
+            text: text.to_owned(),
+        }));
+    }
+    tracing::warn!("claude sent a local command's output without its text");
+    typed_event(object, Event::System, None)
 }
 
 /// Reads `object` as `T`, or keeps it raw if it doesn't fit. `restore` is a

@@ -78,6 +78,10 @@ _Avoid_: Favorite, Starred Task, Bookmark
 Something Claude asks the user partway through a Task, with options to pick from and room for an answer of the user's own. The Task waits until the user answers or declines, whatever its Approval mode.
 _Avoid_: Clarification, Elicitation, Poll, Survey
 
+**Command output**:
+What a slash command Claude Code runs by itself, such as `/mcp` or `/context`, prints in a Task. No model wrote it, so the Task's history shows it apart from Claude's messages.
+_Avoid_: Local command output, Notice, System message
+
 ### Access
 
 **Access level**:
@@ -139,7 +143,7 @@ The one word the terminal command and the CLI know an Automation by, made from i
 _Avoid_: Handle, Short name, Command name
 
 **Run**:
-A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user.
+A Task that an Automation started, because its Trigger fired or because someone chose "Run now". Its prompt comes from the Automation, not from the user. The Run stays in the Automation's history after its Task is deleted, without its conversation.
 _Avoid_: Execution, Job, Instance
 
 **Home machine**:

@@ -15,7 +15,11 @@ impl Registry {
         &self,
         summaries: Vec<RunSummary>,
     ) -> Result<Vec<RunInfo>, Failure> {
-        let tasks: Vec<TaskId> = summaries.iter().map(|summary| summary.run.task()).collect();
+        // A deleted Task has no title to look up.
+        let tasks: Vec<Option<TaskId>> = summaries
+            .iter()
+            .map(|summary| (!summary.task_deleted).then(|| summary.run.task()))
+            .collect();
         let titles = self
             .shared
             .store
@@ -23,6 +27,9 @@ impl Registry {
                 tasks
                     .into_iter()
                     .map(|task| {
+                        let Some(task) = task else {
+                            return Ok(None);
+                        };
                         Ok(reader
                             .task(task)?
                             .and_then(|summary| summary.title)
@@ -45,7 +52,8 @@ impl Registry {
                     cause: cause_info(summary.run.cause()),
                     started: summary.started.wall_millis(),
                     title,
-                    state: RunState::resolve(outcome, &status),
+                    task_deleted: summary.task_deleted,
+                    state: RunState::resolve(outcome, &status, summary.task_deleted),
                     status,
                     outcome,
                 }

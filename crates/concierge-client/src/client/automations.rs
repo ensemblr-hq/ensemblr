@@ -1,6 +1,6 @@
 //! Automations and their Runs.
 
-use concierge_core::AutomationId;
+use concierge_core::{AutomationId, TaskId};
 use concierge_protocol::{AutomationInfo, AutomationSpec, Request, Response, RunInfo};
 
 use super::Client;
@@ -129,6 +129,19 @@ impl Client {
             .await?
         {
             Response::Runs { runs } => Ok(runs),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The Run that `task` is, or `None` when no Automation started it. It
+    /// answers for a deleted Task too: the Run stays in history.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn run_of_task(&self, task: TaskId) -> Result<Option<RunInfo>, ClientError> {
+        match self.request(Request::RunOfTask { task }).await? {
+            Response::RunOfTask { run } => Ok(run),
             _ => Err(ClientError::Unexpected),
         }
     }

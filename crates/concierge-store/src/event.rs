@@ -251,6 +251,16 @@ pub enum TaskActivity {
         /// What it says.
         text: String,
     },
+    /// What a slash command Claude Code runs itself, without the model,
+    /// printed, such as `/mcp` or `/context`. Not something Claude said.
+    CommandOutput {
+        /// The Task.
+        task: TaskId,
+        /// The command, without the slash, when Claude Code named it.
+        command: Option<String>,
+        /// What it printed, usually Markdown.
+        text: String,
+    },
     /// Claude asked the user Questions, and the user answered or declined.
     QuestionsAnswered {
         /// The Task.
@@ -408,6 +418,7 @@ impl TaskActivity {
             | Self::ToolFinished { task, .. }
             | Self::OutputRecorded { task, .. }
             | Self::Notice { task, .. }
+            | Self::CommandOutput { task, .. }
             | Self::QuestionsAnswered { task, .. } => *task,
         }
     }

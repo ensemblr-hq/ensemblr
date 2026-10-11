@@ -229,9 +229,9 @@ fn apply_activity(
             task,
             Some(Cow::Owned(StoredAnsweredQuestion::searchable(questions))),
         ),
-        StoredActivity::ToolCalled { task, .. } | StoredActivity::Notice { task, .. } => {
-            (task, None)
-        }
+        StoredActivity::ToolCalled { task, .. }
+        | StoredActivity::Notice { task, .. }
+        | StoredActivity::CommandOutput { task, .. } => (task, None),
         StoredActivity::OutputRecorded { task, path, change } => {
             record_output(transaction, *task, path, *change)?;
             (task, None)

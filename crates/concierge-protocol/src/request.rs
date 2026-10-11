@@ -213,6 +213,14 @@ pub enum Request {
         /// The most Runs to return. The daemon caps it.
         limit: u32,
     },
+    /// The Run a Task is, if an Automation started it. Answered with
+    /// [`Response::RunOfTask`](crate::Response::RunOfTask). The Task may be
+    /// deleted: the Run stays.
+    RunOfTask {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
     /// "Run now": starts a Run of an Automation, whatever its Trigger is.
     /// Answered with [`Response::Run`](crate::Response::Run) once the Run's Task has the prompt.
     RunAutomationNow {

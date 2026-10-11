@@ -1,5 +1,7 @@
 //! What the Task's `claude` says.
 
+use std::mem;
+
 use concierge_claude::{
     AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, McpServer, PartialMessage,
     PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent, TurnResult,
@@ -60,28 +62,12 @@ impl Actor {
             // A subagent's calls stay out of history, but the files it
             // writes are the Task's Outputs all the same.
             ClaudeEvent::Assistant(message) => self.track_file_tools(&message).await,
-            // The send recorded the user's message already; its replay
-            // only says Claude took it, with everything written before it.
-            ClaudeEvent::User(message)
-                if message.is_replay() && message.parent_tool_use_id.is_none() =>
-            {
-                self.turn.waiting = 0;
-                self.turn.started = true;
-                self.settle_status();
-            }
-            ClaudeEvent::User(message) if message.parent_tool_use_id.is_none() => {
-                let mut activities = record::user_activities(task, &message);
-                activities.extend(self.file_tool_outputs(&message).await);
+            ClaudeEvent::User(message) => self.on_user(message).await,
+            ClaudeEvent::CommandOutput(output) => {
+                let activities = record::command_output(task, &output).into_iter().collect();
                 self.record_activities(activities).await;
             }
-            ClaudeEvent::User(message) if !message.is_replay() => {
-                let outputs = self.file_tool_outputs(&message).await;
-                self.record_activities(outputs).await;
-            }
-            ClaudeEvent::Result(result) => {
-                self.measure_result(&result);
-                self.on_result(&result).await;
-            }
+            ClaudeEvent::Result(result) => self.on_turn_result(&result).await,
             ClaudeEvent::System(message) if message.is_compact_boundary() => {
                 self.measure_compaction(&message);
             }
@@ -104,6 +90,41 @@ impl Actor {
             // of the Task's history.
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
         }
+    }
+
+    async fn on_user(&mut self, message: UserMessage) {
+        let task = self.task.id();
+        let own = message.parent_tool_use_id.is_none();
+        if message.is_replay() {
+            // The send recorded the user's message already; its replay only
+            // says Claude took it, with everything written before it.
+            if own {
+                self.turn.waiting = 0;
+                self.turn.started = true;
+                self.settle_status();
+            }
+            return;
+        }
+        let mut activities = if own {
+            record::user_activities(task, &message)
+        } else {
+            Vec::new()
+        };
+        activities.extend(self.file_tool_outputs(&message).await);
+        self.record_activities(activities).await;
+    }
+
+    /// A turn's result. One that names a local slash command such as
+    /// `/mcp` means Claude Code ran it itself: it took one message without
+    /// replaying it, and no model answered, so the result says nothing
+    /// about the context window.
+    async fn on_turn_result(&mut self, result: &TurnResult) {
+        if result.local_command.is_some() {
+            self.turn.waiting = self.turn.waiting.saturating_sub(1);
+        } else {
+            self.measure_result(result);
+        }
+        self.on_result(result).await;
     }
 
     pub(super) fn on_partial(&mut self, partial: PartialMessage) {
@@ -170,9 +191,11 @@ impl Actor {
 
     /// A turn ended. The Task stays at work if messages wait for Claude to
     /// take them, except that an interrupted turn ends whatever it had
-    /// queued too. The files the turn made in the Scratch are recorded
-    /// before clients hear it ended.
+    /// queued too; what was sent after the interrupt goes to Claude once it
+    /// ended. The files the turn made in the Scratch are recorded before
+    /// clients hear it ended.
     pub(super) async fn on_result(&mut self, result: &TurnResult) {
+        let held = mem::take(&mut self.turn.held);
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
         let outcome = if interrupted {
@@ -186,6 +209,7 @@ impl Actor {
         };
         self.turn.started = false;
         self.turn.interrupting = false;
+        self.turn.stop_by = None;
         if interrupted && result.is_error {
             self.turn.waiting = 0;
         }
@@ -197,6 +221,7 @@ impl Actor {
         // A request still waiting belongs to the turn that just ended.
         self.withdraw_prompts();
         self.finish_turn(outcome).await;
+        self.deliver_held(held).await;
         self.settle_status();
         self.restart_for_model().await;
     }

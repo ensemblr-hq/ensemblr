@@ -57,9 +57,10 @@ fn run(n: u8, task: u8, started: u64, outcome: Option<RunOutcome>) -> RunInfo {
         cause: RunCause::Schedule,
         started,
         title: Some(format!("Run {n}")),
+        task_deleted: false,
         status: TaskStatus::Idle,
         outcome,
-        state: RunState::resolve(outcome, &TaskStatus::Idle),
+        state: RunState::resolve(outcome, &TaskStatus::Idle, false),
     }
 }
 
@@ -430,11 +431,41 @@ fn a_run_shows_the_state_the_daemon_resolved_and_the_title_its_task_has_now() {
             ("Interrupted", Tone::Neutral),
         ]
     );
-    assert_eq!(rows[0].task, task_id(1));
+    assert_eq!(rows[0].task, Some(task_id(1)));
     assert_eq!(rows[0].started, "3 h ago");
     assert_eq!(rows[0].cause, "Schedule");
     assert_eq!(rows[1].title, "Live title");
     assert_eq!(rows[2].title, "Run 3");
+}
+
+#[test]
+fn a_run_whose_task_was_deleted_stays_in_history_and_opens_nothing() {
+    let mut tasks = TaskList::default();
+    tasks.reset(vec![TaskInfo {
+        title: Some("Stale title".to_owned()),
+        ..task_info(1)
+    }]);
+    let mut gone = run(1, 1, 100, None);
+    gone.task_deleted = true;
+    gone.title = None;
+    gone.state = RunState::Interrupted;
+
+    let rows = run_rows(&[gone], &tasks, 100 + 3 * HOUR_MS);
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].task, None);
+    assert_eq!(rows[0].title, "Task deleted");
+    assert_eq!(rows[0].state, "Interrupted");
+    assert_eq!(rows[0].cause, "Schedule");
+    assert_eq!(rows[0].started, "3 h ago");
+}
+
+#[test]
+fn deleting_a_runs_task_says_the_run_stays_in_history() {
+    assert_eq!(
+        run_deletion_note("Inbox digest"),
+        "This Task is a Run of Inbox digest. Run history keeps the Run, without its conversation."
+    );
 }
 
 #[test]

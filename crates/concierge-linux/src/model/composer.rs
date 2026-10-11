@@ -100,7 +100,8 @@ pub(crate) fn complete(text: &str, trigger: &Trigger, insert: &str) -> Edit {
 
 /// The slash commands whose name matches `query`, best first: names that
 /// start with it, then names that hold its letters in order. Case is
-/// ignored.
+/// ignored. Within each, the commands that only work in Claude Code's
+/// terminal come last.
 pub(crate) fn matching_commands<'a>(
     commands: &'a [CommandOption],
     query: &str,
@@ -116,8 +117,10 @@ pub(crate) fn matching_commands<'a>(
             scattered.push((span, command));
         }
     }
-    prefixed.sort_by(|a, b| a.name.cmp(&b.name));
-    scattered.sort_by(|(a_span, a), (b_span, b)| a_span.cmp(b_span).then(a.name.cmp(&b.name)));
+    prefixed.sort_by(|a, b| (a.terminal_only, &a.name).cmp(&(b.terminal_only, &b.name)));
+    scattered.sort_by(|(a_span, a), (b_span, b)| {
+        (a.terminal_only, a_span, &a.name).cmp(&(b.terminal_only, b_span, &b.name))
+    });
     prefixed
         .into_iter()
         .chain(scattered.into_iter().map(|(_, command)| command))
@@ -276,6 +279,7 @@ mod tests {
             name: name.to_owned(),
             description: String::new(),
             argument_hint: String::new(),
+            terminal_only: false,
         }
     }
 
@@ -410,6 +414,26 @@ mod tests {
             matching_commands(&commands, "zz"),
             Vec::<&CommandOption>::new()
         );
+    }
+
+    #[test]
+    fn commands_that_only_work_in_the_terminal_stay_listed_but_come_last() {
+        let terminal = |name: &str| CommandOption {
+            terminal_only: true,
+            ..command(name)
+        };
+        let commands = [
+            terminal("color"),
+            command("compact"),
+            terminal("doctor"),
+            command("context"),
+        ];
+
+        assert_eq!(
+            names(&matching_commands(&commands, "co")),
+            ["compact", "context", "color", "doctor"]
+        );
+        assert_eq!(names(&matching_commands(&commands, "")).len(), 4);
     }
 
     #[test]

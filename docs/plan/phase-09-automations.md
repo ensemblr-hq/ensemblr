@@ -46,6 +46,8 @@ or not a UI is open.
   notification.
 - Runs go through the same event log as every other Task.
 - UI: an Automation list and editor, and Run history for each Automation.
+  A Run stays in the history after its Task is deleted, as "Task deleted"
+  with its trigger, time and outcome, and opens nothing (ADR 0047).
   The sidebar's Automations have a right-click menu (Rename, Disable or
   Enable, Move to Project, Delete), name their Project, and keep the order
   the user drags them into (ADR 0034).

@@ -62,6 +62,7 @@ fn event_kind(event: &Event) -> String {
         Event::User(user) => format!("user:{}", block_kind(&user.message.content[0])),
         Event::Partial(partial) => partial_kind(&partial.event),
         Event::Result(result) => format!("result:{:?}", result.subtype),
+        Event::CommandOutput(_) => "command_output".to_owned(),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
         Event::Question(_) => "question".to_owned(),
         Event::PermissionCancelled(_) => "permission_cancelled".to_owned(),
@@ -675,4 +676,98 @@ fn fields_inside_blocks_deltas_and_stream_events_are_kept() {
     assert_eq!(delta_extra["estimated_tokens"], 3);
     assert_eq!(extra["added_later"], true);
     assert!(!delta_extra.contains_key("type"));
+}
+
+/// What Claude Code 2.1.296 wrote for `/mcp`, after the turn's `init`: no
+/// replay of the message, this synthetic answer, then a result.
+const MCP_ANSWER: &str = r#"{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"21 MCP server(s): 18 connected, 1 connecting, 2 not connected, 0 disabled. Use `/mcp` in the terminal for details."}],"usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}},"parent_tool_use_id":null,"local_command_run":{"command":"mcp","args":""},"local_command_source":"<local-command-stdout>21 MCP server(s): 18 connected, 1 connecting, 2 not connected, 0 disabled. Use `/mcp` in the terminal for details.</local-command-stdout>","session_id":"s-1","uuid":"u-1","timestamp":"2026-10-10T12:00:00.000Z"}"#;
+const MCP_RESULT: &str = r#"{"type":"result","subtype":"success","is_error":false,"num_turns":0,"duration_ms":3,"duration_api_ms":0,"total_cost_usd":0,"result":"21 MCP server(s): 18 connected, 1 connecting, 2 not connected, 0 disabled. Use `/mcp` in the terminal for details.","local_command":"mcp","usage":{"input_tokens":0,"output_tokens":0},"session_id":"s-1","uuid":"u-2"}"#;
+
+fn parse_text(line: &str) -> Event {
+    parse_event(&serde_json::from_str(line).unwrap())
+}
+
+#[test]
+fn a_local_commands_synthetic_answer_is_its_output_not_claudes_message() {
+    let Event::CommandOutput(output) = parse_text(MCP_ANSWER) else {
+        panic!("not a command's output");
+    };
+
+    assert_eq!(output.command.as_deref(), Some("mcp"));
+    assert!(output.text.starts_with("21 MCP server(s): 18 connected"));
+    assert!(output.text.ends_with("in the terminal for details."));
+}
+
+#[test]
+fn a_local_commands_result_names_the_command() {
+    let Event::Result(result) = parse_text(MCP_RESULT) else {
+        panic!("not a result");
+    };
+
+    assert_eq!(result.local_command.as_deref(), Some("mcp"));
+    assert_eq!(result.subtype, ResultSubtype::Success);
+    assert!(!result.is_error);
+}
+
+#[test]
+fn a_models_result_names_no_local_command() {
+    for event in events(SESSION) {
+        if let Event::Result(result) = event {
+            assert_eq!(result.local_command, None);
+        }
+    }
+}
+
+#[test]
+fn a_local_command_output_system_message_is_its_output() {
+    let event = parse_event(&json!({
+        "type": "system",
+        "subtype": "local_command_output",
+        "content": "Usage: 12%",
+        "uuid": "u-3",
+        "session_id": "s-1",
+    }));
+
+    assert_eq!(
+        event,
+        Event::CommandOutput(super::CommandOutput {
+            command: None,
+            text: "Usage: 12%".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_local_command_output_without_text_is_an_ordinary_system_message() {
+    let Event::System(system) = parse_event(&json!({
+        "type": "system",
+        "subtype": "local_command_output",
+        "content": 7,
+        "session_id": "s-1",
+    })) else {
+        panic!("not a system message");
+    };
+
+    assert_eq!(system.subtype, "local_command_output");
+    assert_eq!(system.extra["content"], 7);
+}
+
+#[test]
+fn a_synthetic_answer_without_a_local_command_stays_claudes_message() {
+    let event = parse_event(&json!({
+        "type": "assistant",
+        "message": {
+            "model": "<synthetic>",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "API Error: 529 Overloaded"}],
+        },
+        "parent_tool_use_id": null,
+        "error": "overloaded",
+        "session_id": "s-1",
+    }));
+
+    let Event::Assistant(assistant) = event else {
+        panic!("not an assistant message: {event:?}");
+    };
+    assert_eq!(assistant.error, Some(AssistantError::Overloaded));
 }
