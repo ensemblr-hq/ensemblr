@@ -9,7 +9,8 @@ use super::AppState;
 use crate::model::setup::{POLL, Setup, setup};
 
 /// Why a new Task is refused while the Setup screen shows.
-const SETTING_UP: &str = "Claude Code isn't set up yet. Finish on the setup screen first.";
+pub(crate) const SETTING_UP: &str =
+    "Claude Code isn't set up yet. Finish on the setup screen first.";
 
 impl AppState {
     /// Asks the daemon again whether `claude` is installed and signed in,
@@ -67,10 +68,10 @@ impl AppState {
     }
 
     /// Starts asking about `claude` every [`POLL`] while the Setup screen
-    /// shows, and stops once it doesn't. A tick that finds a check still
-    /// on its way leaves it be.
+    /// shows in an open Main window, and stops once it doesn't. A tick
+    /// that finds a check still on its way leaves it be.
     fn poll_claude(&mut self, cx: &mut Context<'_, Self>) {
-        if self.setup().is_none() {
+        if self.setup().is_none() || self.main_windows == 0 {
             self.polling_claude = None;
             return;
         }
@@ -90,6 +91,21 @@ impl AppState {
                 }
             }
         }));
+    }
+
+    /// Notes that a Main window opened, or closed. The Setup screen shows
+    /// in one: it checks again when one opens, and polls only while one is
+    /// open, since nobody would see it otherwise.
+    pub(crate) fn note_main_window(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        if open {
+            self.main_windows += 1;
+            if self.setup().is_some() {
+                self.check_claude(cx);
+            }
+        } else {
+            self.main_windows = self.main_windows.saturating_sub(1);
+        }
+        self.poll_claude(cx);
     }
 
     /// Checks `claude` again when the Main window comes back to the front,

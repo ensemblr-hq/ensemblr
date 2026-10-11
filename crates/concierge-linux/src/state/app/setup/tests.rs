@@ -4,13 +4,12 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use concierge_client::{ClaudeCheck, ClaudeStatus, SignInMethod};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use crate::model::setup::{Action, POLL};
 use crate::model::status::Connection;
-use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
@@ -51,20 +50,11 @@ fn daemon(answer: &Arc<Mutex<Value>>) -> FakeDaemon {
     })
 }
 
-/// An app connected to `fake`, before it has heard back about `claude`.
+/// An app connected to `fake`, with a Main window open, before it has
+/// heard back about `claude`.
 fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = super::super::tests::connected(fake, cx);
+    app.update(cx, |app, cx| app.note_main_window(true, cx));
     (app, runtime)
 }
 
@@ -150,6 +140,24 @@ fn the_screen_checks_again_on_a_timer_and_moves_on_once_claude_is_signed_in(
     // Once it is gone, the screen stops asking.
     cx.executor().advance_clock(POLL * 3);
     cx.run_until_parked();
+    assert_eq!(fake.requests("check_claude").len(), 2);
+}
+
+#[gpui::test]
+fn closing_the_main_window_stops_the_screen_asking(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(claude("logged_out")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+
+    app.update(cx, |app, cx| app.note_main_window(false, cx));
+    cx.executor().advance_clock(POLL * 3);
+    cx.run_until_parked();
+
+    assert_eq!(fake.requests("check_claude").len(), 1);
+    // Opening it again asks at once, and goes on asking.
+    app.update(cx, |app, cx| app.note_main_window(true, cx));
+    answered(&app, cx);
     assert_eq!(fake.requests("check_claude").len(), 2);
 }
 

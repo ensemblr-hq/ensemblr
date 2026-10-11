@@ -75,6 +75,14 @@ impl Cli {
         locate::locate().await
     }
 
+    /// Where `claude` is, looking only at this process's `PATH` and where
+    /// the installers put it. Unlike [`Cli::locate`] it starts no login
+    /// shell, so it is cheap enough to repeat every few seconds, and it
+    /// misses a `claude` that only the login shell's `PATH` has.
+    pub async fn find_without_login_shell() -> Option<PathBuf> {
+        locate::find_quickly().await
+    }
+
     /// A `claude` at a known path, run with this process's own environment.
     #[must_use]
     pub fn at(program: impl Into<PathBuf>) -> Self {

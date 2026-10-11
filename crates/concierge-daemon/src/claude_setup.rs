@@ -13,6 +13,7 @@
 //! end (ADR 0001).
 
 use std::os::unix::fs::PermissionsExt as _;
+use std::time::{Duration, Instant};
 
 use concierge_claude::{
     Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, CliVersion, OLDEST_SUPPORTED, SignIn,
@@ -26,6 +27,12 @@ use tokio::sync::Mutex;
 
 use crate::config::ClaudeSearch;
 use crate::registry::{Registry, explain};
+
+/// How often a daemon without `claude` asks the login shell where it is.
+/// In between, a check looks only where the installers put it, and asks
+/// the login shell at once when that finds one. A login shell can be slow,
+/// and its startup files can start programs of their own.
+const LOGIN_SHELL_EVERY: Duration = Duration::from_secs(30);
 
 /// What a sign-in is refused with while the daemon has no `claude` to run.
 const NOTHING_TO_SIGN_IN_TO: &str =
@@ -41,10 +48,18 @@ const RESTARTING: &str =
 #[derive(Debug, Default)]
 pub(crate) struct ClaudeSetup {
     search: ClaudeSearch,
-    /// The `claude` found since the daemon started without one. Held while
+    /// The search for a `claude` the daemon started without. Held while
     /// searching, so checks that come together search once.
-    found: Mutex<Option<Cli>>,
+    found: Mutex<Found>,
     sign_in: Mutex<SignInState>,
+}
+
+/// The `claude` found since the daemon started without one, and when the
+/// login shell was last asked.
+#[derive(Debug, Default)]
+struct Found {
+    cli: Option<Cli>,
+    asked_login_shell: Option<Instant>,
 }
 
 /// The sign-in the daemon started.
@@ -77,37 +92,36 @@ impl ClaudeSetup {
     /// again unless one was found already.
     async fn find(&self) -> Option<Cli> {
         let mut found = self.found.lock().await;
-        if found.is_none() {
-            *found = search(&self.search).await;
-            if let Some(cli) = found.as_ref() {
+        if found.cli.is_none() {
+            let cli = search(&self.search, &mut found.asked_login_shell).await;
+            if let Some(cli) = cli.as_ref() {
                 tracing::info!(
                     program = %cli.program().display(),
                     "found claude; the daemon restarts to use it once no Task is busy"
                 );
             }
+            found.cli = cli;
         }
-        found.clone()
+        found.cli.clone()
     }
 
-    /// Where the sign-in stands, taking in how it ended if it has. One that
-    /// failed is forgotten once Claude Code is `logged_in` after all.
+    /// Where the sign-in stands, taking in how it ended if it has. Once
+    /// Claude Code is `logged_in`, by this sign-in or from a terminal, one
+    /// still waiting is stopped, since finishing it later would sign in over
+    /// that, and one that failed is forgotten.
     async fn sign_in_progress(&self, logged_in: bool) -> Option<SignInProgress> {
         let mut state = self.sign_in.lock().await;
-        if matches!(&*state, SignInState::Waiting { sign_in, .. } if sign_in.is_finished()) {
-            let SignInState::Waiting { method, sign_in } = std::mem::take(&mut *state) else {
-                return None;
-            };
-            *state = match sign_in.end().await {
-                SignInEnd::SignedIn => {
-                    tracing::info!("signed in to Claude Code");
-                    SignInState::None
-                }
-                SignInEnd::Failed(message) => {
-                    tracing::warn!(%message, "signing in to Claude Code failed");
-                    SignInState::Failed { method, message }
-                }
-            };
-        }
+        *state = match std::mem::take(&mut *state) {
+            SignInState::Waiting { method, sign_in } if sign_in.is_finished() => {
+                ended(method, sign_in.end().await)
+            }
+            SignInState::Waiting { sign_in, .. } if logged_in => {
+                sign_in.stop().await;
+                tracing::info!("stopped claude auth login: Claude Code is signed in");
+                SignInState::None
+            }
+            other => other,
+        };
         if logged_in && matches!(&*state, SignInState::Failed { .. }) {
             *state = SignInState::None;
         }
@@ -182,7 +196,7 @@ impl Registry {
     /// waiting. [`Registry::check_claude`] says how it goes.
     pub(crate) async fn sign_in_claude(&self, method: SignInMethod) -> Result<(), Failure> {
         let Some(backend) = &self.shared.backend else {
-            let found = self.shared.claude_setup.found.lock().await.is_some();
+            let found = self.shared.claude_setup.found.lock().await.cli.is_some();
             let message = if found {
                 RESTARTING
             } else {
@@ -218,14 +232,37 @@ impl Registry {
     }
 }
 
-/// Looks for `claude` as `search` says.
-async fn search(search: &ClaudeSearch) -> Option<Cli> {
+/// What is left of a sign-in for `method` that ended as `end`.
+fn ended(method: SignInMethod, end: SignInEnd) -> SignInState {
+    match end {
+        SignInEnd::SignedIn => {
+            tracing::info!("signed in to Claude Code");
+            SignInState::None
+        }
+        SignInEnd::Failed(message) => {
+            tracing::warn!(%message, "signing in to Claude Code failed");
+            SignInState::Failed { method, message }
+        }
+    }
+}
+
+/// Looks for `claude` as `search` says. The login shell is asked when it
+/// was last `asked` [`LOGIN_SHELL_EVERY`] ago or more, or when the
+/// installers' places have a `claude`.
+async fn search(search: &ClaudeSearch, asked: &mut Option<Instant>) -> Option<Cli> {
     match search {
         ClaudeSearch::Off => None,
-        ClaudeSearch::LoginShell => Cli::locate()
-            .await
-            .inspect_err(|error| tracing::debug!(%error, "still no claude"))
-            .ok(),
+        ClaudeSearch::LoginShell => {
+            let due = asked.is_none_or(|at| at.elapsed() >= LOGIN_SHELL_EVERY);
+            if !due && Cli::find_without_login_shell().await.is_none() {
+                return None;
+            }
+            *asked = Some(Instant::now());
+            Cli::locate()
+                .await
+                .inspect_err(|error| tracing::debug!(%error, "still no claude"))
+                .ok()
+        }
         ClaudeSearch::At(program) => tokio::fs::metadata(program)
             .await
             .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)

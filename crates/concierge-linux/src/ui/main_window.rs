@@ -184,6 +184,13 @@ impl MainWindow {
         // holds unsaved edits; the title bar's own button does the same.
         let closing = app.clone();
         window.on_window_should_close(cx, move |_, cx| closing.update(cx, AppState::ask_to_close));
+        // The Setup screen polls only while a Main window is open.
+        app.update(cx, |app, cx| app.note_main_window(true, cx));
+        cx.on_release(|this: &mut Self, cx| {
+            this.app
+                .update(cx, |app, cx| app.note_main_window(false, cx));
+        })
+        .detach();
         let mut this = Self {
             app,
             task: None,

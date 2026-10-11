@@ -277,3 +277,42 @@ async fn a_daemon_without_claude_finds_one_installed_later_and_restarts_to_use_i
         .await
         .expect("the daemon restarts once it found claude");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way() {
+    let setup = Setup::with_claude("2.1.296", "sleep 1; touch \"$dir/finished\"").await;
+    setup
+        .client
+        .sign_in_claude(SignInMethod::Subscription)
+        .await
+        .unwrap();
+
+    // The user signed in from a terminal instead.
+    fs::write(setup.path("signed-in"), "").unwrap();
+    let check = setup.check().await;
+    sleep(Duration::from_millis(1500)).await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert_eq!(check.sign_in, None);
+    assert!(!setup.path("finished").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_sign_in_replaces_the_one_waiting() {
+    let setup = Setup::with_claude("2.1.296", "sleep 1; touch \"$dir/finished$3\"").await;
+
+    for method in [SignInMethod::Subscription, SignInMethod::Console] {
+        setup.client.sign_in_claude(method).await.unwrap();
+    }
+    let check = setup.check().await;
+    sleep(Duration::from_millis(1500)).await;
+
+    assert_eq!(
+        check.sign_in,
+        Some(SignInProgress::Waiting {
+            method: SignInMethod::Console
+        })
+    );
+    assert!(!setup.path("finished--claudeai").exists());
+    assert!(setup.path("finished--console").exists());
+}

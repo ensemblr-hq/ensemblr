@@ -162,6 +162,9 @@ pub(crate) struct AppState {
     checking: Option<Task<()>>,
     /// Asks about `claude` every few seconds while the Setup screen shows.
     polling_claude: Option<Task<()>>,
+    /// How many Main windows are open: the Setup screen shows in one, so
+    /// it polls only while one is.
+    main_windows: usize,
     checking_version: Option<Task<()>>,
     /// Asking the daemon whether a restart is already pending.
     checking_restart: Option<Task<()>>,
@@ -227,6 +230,7 @@ impl AppState {
             following: None,
             checking: None,
             polling_claude: None,
+            main_windows: 0,
             checking_version: None,
             checking_restart: None,
             restarting: None,
@@ -423,6 +427,7 @@ impl AppState {
     ) {
         let started = match self.client.clone() {
             _ if self.new_work_held_back() => Err(HELD_BACK.to_owned()),
+            _ if self.setup().is_some() => Err(setup::SETTING_UP.to_owned()),
             None => Err(NOT_CONNECTED.to_owned()),
             Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
             Some(client) => {

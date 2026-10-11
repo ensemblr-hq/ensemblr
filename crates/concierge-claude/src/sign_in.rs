@@ -119,17 +119,16 @@ async fn wait(mut child: Child, limit: Duration) -> SignInEnd {
         child
             .stdout
             .take()
-            .map(|out| tokio::spawn(read_lines(out, Arc::clone(&printed)))),
+            .map(|out| Reader(tokio::spawn(read_lines(out, Arc::clone(&printed))))),
         child
             .stderr
             .take()
-            .map(|err| tokio::spawn(read_lines(err, Arc::clone(&printed)))),
+            .map(|err| Reader(tokio::spawn(read_lines(err, Arc::clone(&printed))))),
     ];
     let status = time::timeout(limit, child.wait()).await;
     for mut reader in readers.into_iter().flatten() {
-        if time::timeout(OUTPUT_GRACE, &mut reader).await.is_err() {
+        if time::timeout(OUTPUT_GRACE, &mut reader.0).await.is_err() {
             tracing::debug!("claude auth login's output stayed open after it exited");
-            reader.abort();
         }
     }
     let printed: Vec<String> = printed
@@ -147,6 +146,17 @@ async fn wait(mut child: Child, limit: Duration) -> SignInEnd {
             "Nobody finished signing in within {} minutes, so Concierge stopped waiting.",
             limit.as_secs() / 60
         )),
+    }
+}
+
+/// A task reading one of the pipes, stopped when it is dropped: a browser
+/// the sign-in started can hold the pipe open long after the sign-in is
+/// over, or stopped.
+struct Reader(JoinHandle<()>);
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -259,6 +269,18 @@ mod tests {
 
         drop(sign_in);
         tokio::time::sleep(Duration::from_millis(1500)).await;
+
+        assert!(!marker.exists());
+    }
+
+    #[tokio::test]
+    async fn stopping_a_sign_in_kills_it_before_it_returns() {
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("finished");
+        let child = shell(&format!("sleep 0.5; touch '{}'", marker.display()));
+
+        SignIn::watch(child).stop().await;
+        tokio::time::sleep(Duration::from_millis(900)).await;
 
         assert!(!marker.exists());
     }

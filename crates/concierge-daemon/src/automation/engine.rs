@@ -313,6 +313,12 @@ impl Engine {
     async fn command(&mut self, command: Command) {
         match command {
             Command::Reload { saved, answer } => {
+                // Runs that finished starting have written their
+                // checkpoints: they aren't still being started for the
+                // reload to wait on.
+                while let Some(joined) = self.fires.try_join_next_with_id() {
+                    self.fired(joined);
+                }
                 // A save resets the latest time seen to now (ADR 0021).
                 self.trust = Trust::new(self.read_seen().await);
                 let settling = self.reload(saved).await;

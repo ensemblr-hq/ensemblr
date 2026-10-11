@@ -91,6 +91,22 @@ pub(crate) async fn locate() -> Result<Cli, LocateError> {
     Ok(Cli::with_environment(program, with_path(environment, path)))
 }
 
+/// Where `claude` is, looking only at this process's `PATH` and where the
+/// installers put it, without starting the login shell: cheap enough to
+/// repeat every few seconds.
+pub(crate) async fn find_quickly() -> Option<PathBuf> {
+    let directories: Vec<PathBuf> = env::var_os("PATH")
+        .iter()
+        .flat_map(env::split_paths)
+        .chain(fallback_directories(
+            env::var_os("HOME").as_deref().map(Path::new),
+            env::var_os("USER").as_deref(),
+        ))
+        .filter(|directory| directory.is_absolute())
+        .collect();
+    find_executable(PROGRAM, &directories).await
+}
+
 /// The login shell's environment, or its `PATH` alone when it ran but
 /// printed no environment: `env -0` may be missing. A shell that couldn't
 /// run or took too long isn't asked a second time; that would only double
