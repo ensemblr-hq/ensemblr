@@ -261,10 +261,21 @@ and `table_cell` take a `StyleRefinement`, e.g. a transparent background
 for a table on a tinted surface.
 
 Text in a row (`h_flex`) doesn't wrap. A flex child is at least as wide as
-its content, so one long line runs past the window's edge. Give the text's
-element `min_w_0` to let it shrink and wrap, as a notice in the Task's
+its content, so one long line runs past the window's edge. Give the row's
+child `min_w_0` to let it shrink and wrap, as a notice in the Task's
 history does (`crates/concierge-linux/src/ui/task_view/history.rs`). For a
 single line cut short, use `truncate`.
+
+Keep `min_w_0` off text inside a column (`v_flex`). When Taffy measures the
+column at its min-content width, it hands each child that sets a minimum
+width that minimum as its available width. With `min_w_0` that is zero, and
+the text wraps at zero width. GPUI's text keeps that size and returns it for
+every later unbounded measure. The column's flex basis then comes out as
+wide as its other children (zero if it has none), the row's flexible
+children take the rest, and
+the text wraps in a sliver. A notice with its Open network settings link in
+a column under the text did this, wrapping the text to the link's width. Put
+`min_w_0` on the column, the row's child, and not on the text inside it.
 
 Fonts load with `cx.text_system().add_fonts(...)` and are named by their
 typographic family. Static TTFs are what is known to work. An element's
