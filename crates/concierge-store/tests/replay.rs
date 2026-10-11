@@ -24,8 +24,8 @@ use concierge_core::{
     TaskDefinition, ThinkingLevel, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_store::{
-    Author, AutomationEvent, Event, ProjectEvent, Reader, Recorded, RunSummary, SearchHit, Store,
-    TaskActivity, TaskEvent, TaskSummary,
+    Author, AutomationEvent, DeletedTask, Event, ProjectEvent, Reader, Recorded, RunSummary,
+    SearchHit, Store, TaskActivity, TaskEvent, TaskSummary,
 };
 use uuid::Uuid;
 
@@ -311,6 +311,7 @@ struct Snapshot {
     project_ranks: Vec<(ProjectId, Option<i64>)>,
     every_project: Vec<Project>,
     tasks: Vec<TaskSummary>,
+    deleted_tasks: Vec<DeletedTask>,
     automations: Vec<Automation>,
     automation_ranks: Vec<(AutomationId, Option<i64>)>,
     runs: Vec<Vec<Run>>,
@@ -340,6 +341,7 @@ fn snapshot(reader: &Reader) -> Snapshot {
         project_ranks: reader.project_ranks().unwrap(),
         every_project: reader.every_project().unwrap(),
         tasks: reader.tasks().unwrap(),
+        deleted_tasks: reader.deleted_tasks().unwrap(),
         automations: reader.automations().unwrap(),
         automation_ranks: reader.automation_ranks().unwrap(),
         runs: ids
@@ -416,7 +418,7 @@ const COVERING_SEED: u64 = 67;
 /// The first projection `seen` leaves empty, or `None` when it reaches
 /// every one.
 fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
-    let checks: [(&str, bool); 16] = [
+    let checks: [(&str, bool); 17] = [
         ("project", !seen.projects.is_empty()),
         (
             "placed project",
@@ -427,6 +429,7 @@ fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
             seen.every_project.len() > seen.projects.len(),
         ),
         ("title", seen.tasks.iter().any(|summary| summary.title.is_some())),
+        ("deleted task", !seen.deleted_tasks.is_empty()),
         ("pin", seen.tasks.iter().any(|summary| summary.pinned.is_some())),
         (
             "move into a Project",

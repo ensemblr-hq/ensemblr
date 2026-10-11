@@ -19,6 +19,7 @@ mod project;
 mod questions;
 mod render;
 mod share;
+mod storage;
 mod task_ref;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -35,6 +36,7 @@ use crate::defaults::DefaultsCommand;
 use crate::follow::{Follow, Until};
 use crate::network::NetworkCommand;
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
+use crate::storage::{Show as StorageShow, StorageCommand};
 use crate::task_ref::TaskRef;
 
 /// The name the CLI gives itself in the daemon's log.
@@ -185,6 +187,16 @@ enum Command {
     Network {
         #[command(subcommand)]
         command: Option<NetworkCommand>,
+    },
+    /// Show what Concierge and its Tasks keep on disk, deleted Tasks
+    /// included: Scratch, Outputs, Claude Code session files, attachments,
+    /// the speech model and the database. `storage clean` moves deleted
+    /// Tasks' files or the orphans to the trash.
+    Storage {
+        #[command(flatten)]
+        show: StorageShow,
+        #[command(subcommand)]
+        command: Option<StorageCommand>,
     },
     /// Print what the daemon says about itself and this machine, as text
     /// for a bug report: versions, `claude`, the sandbox, Grants and where
@@ -368,11 +380,15 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         | Command::Folder { .. }
         | Command::Grant { .. }
         | Command::ComputerUse { .. }
-        | Command::Daemon { .. }
-        | Command::Defaults { .. }
-        | Command::Network { .. }
-        | Command::Diagnostics) => {
+        | Command::Daemon { .. }) => {
             manage(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        command @ (Command::Defaults { .. }
+        | Command::Network { .. }
+        | Command::Storage { .. }
+        | Command::Diagnostics) => {
+            settings(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
         command @ (Command::Tasks { .. }
@@ -441,7 +457,7 @@ fn named_grants(grants: Vec<GrantName>, no_grants: bool) -> Option<Vec<Grant>> {
 }
 
 /// Carries out a command that changes Projects, Folders, Grants, Computer
-/// use, the defaults or the daemon, or reports on it.
+/// use or the daemon.
 async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Project { command } => project::project(client, command).await?,
@@ -451,8 +467,18 @@ async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
         }
         Command::ComputerUse { command } => computer_use(client, command).await?,
         Command::Daemon { command } => daemon::daemon(client, command).await?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Shows or changes what the app's Settings cover: the defaults, the hosts
+/// sandboxes reach, what Concierge keeps on disk, and the diagnostics.
+async fn settings(client: &Client, command: Command) -> Result<(), CliError> {
+    match command {
         Command::Defaults { command } => defaults::defaults(client, command).await?,
         Command::Network { command } => network::network(client, command).await?,
+        Command::Storage { show, command } => storage::storage(client, show, command).await?,
         Command::Diagnostics => diagnostics::diagnostics(client).await?,
         _ => {}
     }

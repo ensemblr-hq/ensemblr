@@ -20,11 +20,13 @@ use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
 use super::hotkeys::HotkeysPane;
 use super::network::NetworkPane;
+use super::storage::StoragePane;
 use crate::model::selection::SettingsSection;
 use crate::state::app::AppState;
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
 use crate::state::network::NetworkModel;
+use crate::state::storage::StorageModel;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -41,6 +43,7 @@ pub(crate) struct SettingsView {
     hotkeys: Option<Entity<HotkeysPane>>,
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
     network: Option<(Entity<NetworkModel>, Entity<NetworkPane>)>,
+    storage: Option<(Entity<StorageModel>, Entity<StoragePane>)>,
     diagnostics: Option<(Entity<DiagnosticsModel>, Entity<DiagnosticsPane>)>,
     about: Option<Entity<AboutPane>>,
     subscriptions: Vec<Subscription>,
@@ -61,6 +64,7 @@ impl SettingsView {
             hotkeys: None,
             defaults: None,
             network: None,
+            storage: None,
             diagnostics: None,
             about: None,
             subscriptions,
@@ -88,6 +92,12 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn network_model(&self) -> Option<&Entity<NetworkModel>> {
         self.network.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Storage model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn storage_model(&self) -> Option<&Entity<StorageModel>> {
+        self.storage.as_ref().map(|(model, _)| model)
     }
 
     /// The Hotkeys pane, once its section was shown.
@@ -149,6 +159,16 @@ impl SettingsView {
                 .get_or_insert_with(|| {
                     let model = cx.new(|cx| NetworkModel::new(app, cx));
                     let pane = cx.new(|cx| NetworkPane::new(model.clone(), window, cx));
+                    (model, pane)
+                })
+                .1
+                .clone()
+                .into_any_element(),
+            SettingsSection::Storage => self
+                .storage
+                .get_or_insert_with(|| {
+                    let model = cx.new(|cx| StorageModel::new(app, cx));
+                    let pane = cx.new(|cx| StoragePane::new(model.clone(), cx));
                     (model, pane)
                 })
                 .1

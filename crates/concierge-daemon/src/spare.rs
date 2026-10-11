@@ -10,6 +10,7 @@
 //! not plain, or whose settings differ, starts its own `claude` as it
 //! always did.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -110,6 +111,9 @@ struct Inner {
     setup: WarmSpareSetup,
     spare: WarmSpare<CliBackend>,
     reservation: Mutex<Option<Reservation>>,
+    /// The Tasks of reservations a Chat took and hasn't recorded yet: their
+    /// Scratch belongs to no Task the store knows meanwhile (ADR 0050).
+    adopting: Mutex<HashSet<TaskId>>,
     /// Held while the reservation changes: while a spare starts, is taken
     /// or is replaced, never while the keeper only checks it. An adoption
     /// that finds it held starts its own `claude` rather than wait for one
@@ -164,6 +168,7 @@ impl Reserve {
             setup,
             spare: WarmSpare::new(Arc::new(backend)),
             reservation: Mutex::new(None),
+            adopting: Mutex::default(),
             gate: tokio::sync::Mutex::new(()),
             wake: Notify::new(),
         });
@@ -178,6 +183,30 @@ impl Reserve {
     /// start exactly as the spare did. A new spare is prepared afterwards.
     pub(crate) async fn adopt(&self, request: &Task) -> Option<Adoption> {
         self.inner.as_ref()?.adopt(request).await
+    }
+
+    /// The Tasks the spare holds a Scratch for: its reservation's, and
+    /// those a Chat took and [`Reserve::adopted`] hasn't settled yet.
+    pub(crate) fn reserved(&self) -> Vec<TaskId> {
+        let Some(inner) = &self.inner else {
+            return Vec::new();
+        };
+        let reserved = lock(&inner.reservation)
+            .as_ref()
+            .map(|reservation| reservation.task);
+        lock(&inner.adopting)
+            .iter()
+            .copied()
+            .chain(reserved)
+            .collect()
+    }
+
+    /// Says the Chat that took the spare for `task` is recorded, or failed
+    /// to be and its Scratch is gone.
+    pub(crate) fn adopted(&self, task: TaskId) {
+        if let Some(inner) = &self.inner {
+            lock(&inner.adopting).remove(&task);
+        }
     }
 
     /// Stops the spare's `claude` and removes its unused Scratch. Nothing
@@ -212,11 +241,14 @@ impl Inner {
             if reserved.as_ref()?.start != ChatStart::of(request) {
                 return None;
             }
-            reserved.take()?
+            let taken = reserved.take()?;
+            lock(&self.adopting).insert(taken.task);
+            taken
         };
         let adopted = self.take(&reservation, request).await;
         if adopted.is_none() {
             self.remove_scratch(&reservation.scratch).await;
+            lock(&self.adopting).remove(&reservation.task);
         }
         self.wake.notify_one();
         let session = adopted?;

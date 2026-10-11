@@ -1172,6 +1172,7 @@ dependencies = [
  "httparse",
  "ignore",
  "notify",
+ "percent-encoding",
  "rustix",
  "serde",
  "serde_json",

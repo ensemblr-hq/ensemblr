@@ -29,6 +29,11 @@ const NO_NEW_DEFAULTS: &str = "Computer use is running, so what new Tasks start 
 /// make it in the Settings screen.
 const NO_NEW_HOSTS: &str = "Computer use is running, so the hosts Tasks may reach can't change \
     until it stops. Stop Computer use first.";
+/// Why moving files to the trash is refused while a session runs: it
+/// can't be undone from Concierge, and Claude's pointer could ask for it
+/// in the Storage section or a Task's delete confirmation (ADR 0050).
+const NO_TRASH: &str = "Computer use is running, so no files can be moved to the trash until \
+    it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -73,6 +78,10 @@ impl Broker {
             }
             Request::SetNetworkSettings { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_HOSTS))
+            }
+            Request::TrashFiles { .. } => Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH)),
+            Request::DeleteTask { trash, .. } if !trash.is_empty() => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH))
             }
             // The Task refuses these itself when they widen or answer for
             // another Task.
@@ -126,6 +135,8 @@ impl Broker {
             | Request::NewTaskDefaults
             | Request::Diagnostics
             | Request::NetworkSettings
+            | Request::Storage
+            | Request::TaskStorage { .. }
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }

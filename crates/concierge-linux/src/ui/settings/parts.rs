@@ -5,12 +5,17 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
+    AnyElement, App, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
     Styled as _, StyledText, TextRun, div, px,
 };
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::diagnostics::status::{Status, Tone};
+use crate::model::status::Connection;
+use crate::state::app::NOT_CONNECTED;
+use crate::state::loading::Loading;
+use crate::ui::parts::muted;
 
 /// A key cap's height.
 const CAP_HEIGHT: f32 = 20.;
@@ -307,6 +312,45 @@ pub(super) fn caps_of_trigger(keys: &str) -> Vec<String> {
         .filter(|cap| !cap.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// What a pane says while its model has nothing to show yet.
+pub(crate) struct Waiting {
+    /// The id of the button that loads again.
+    pub(crate) retry: &'static str,
+    /// What failed, before the reason.
+    pub(crate) failed: &'static str,
+    /// What is happening while it loads.
+    pub(crate) loading: &'static str,
+}
+
+/// What a pane shows while `model` has nothing to show yet: that Concierge
+/// isn't connected, why loading failed with a way to try again, or that it
+/// is still loading.
+pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) -> AnyElement {
+    let read = model.read(cx);
+    if *read.app().read(cx).connection() != Connection::Ready {
+        return muted(NOT_CONNECTED, cx).into_any_element();
+    }
+    let Some(failed) = read.load_failed() else {
+        return muted(words.loading, cx).into_any_element();
+    };
+    let model = model.clone();
+    let retry = Button::new(words.retry)
+        .small()
+        .outline()
+        .label("Try again")
+        .on_click(move |_, _, cx| model.update(cx, M::load));
+    v_flex()
+        .gap_3()
+        .child(alert(
+            IconName::CircleAlert,
+            cx.theme().danger,
+            format!("{}: {failed}", words.failed),
+            cx,
+        ))
+        .child(div().child(retry))
+        .into_any_element()
 }
 
 #[cfg(test)]

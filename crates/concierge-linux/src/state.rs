@@ -15,11 +15,13 @@ pub(crate) mod dictation;
 #[cfg(test)]
 pub(crate) mod fake_daemon;
 pub(crate) mod folder_chooser;
+pub(crate) mod loading;
 pub(crate) mod motion;
 pub(crate) mod network;
 pub(crate) mod previews;
 pub(crate) mod quick;
 pub(crate) mod share;
 pub(crate) mod shortcuts;
+pub(crate) mod storage;
 pub(crate) mod task;
 pub(crate) mod transcript;

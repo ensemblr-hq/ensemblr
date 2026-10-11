@@ -1,6 +1,8 @@
 //! Filing a Task: its title, pinning it, its place in its list, the
 //! Project it is in, and deleting it.
 
+use std::path::PathBuf;
+
 use concierge_core::{ProjectId, TaskId};
 use concierge_protocol::Request;
 
@@ -62,13 +64,29 @@ impl Client {
     }
 
     /// Deletes `task`, stopping its `claude`. It leaves the Task list and
-    /// search, and its Scratch goes with it.
+    /// search; its Scratch and its Claude Code session go to the trash.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn delete_task(&self, task: TaskId) -> Result<(), ClientError> {
-        self.done(Request::DeleteTask { task }).await
+        self.delete_task_trashing(task, Vec::new()).await
+    }
+
+    /// [`Client::delete_task`], moving the files in `trash` to the trash as
+    /// well: files the Task created outside its Scratch that the user picked
+    /// one by one (ADR 0050). Any other path, a file it only changed
+    /// included, stays where it is.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn delete_task_trashing(
+        &self,
+        task: TaskId,
+        trash: Vec<PathBuf>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::DeleteTask { task, trash }).await
     }
 
     /// Moves `task` into `project`, or out of its Project with `None`. Its

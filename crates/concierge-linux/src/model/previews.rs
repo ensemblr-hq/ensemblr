@@ -164,34 +164,10 @@ pub(crate) fn file_line(path: &Path, change: Option<OutputChange>, found: Found)
         .join(" · ")
 }
 
-/// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB".
+/// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB",
+/// as `concierge` prints it too.
 pub(crate) fn size(bytes: u64) -> String {
-    const UNITS: [(u128, &str); 4] = [
-        (1_000, "KB"),
-        (1_000_000, "MB"),
-        (1_000_000_000, "GB"),
-        (1_000_000_000_000, "TB"),
-    ];
-    if bytes < 1_000 {
-        return format!("{bytes} bytes");
-    }
-    let bytes = u128::from(bytes);
-    UNITS
-        .iter()
-        .enumerate()
-        .find_map(|(n, &(scale, unit))| {
-            // Rounded half up, to tenths under ten and to wholes above.
-            let tenths = (bytes * 10 + scale / 2) / scale;
-            let whole = (bytes + scale / 2) / scale;
-            if tenths < 100 {
-                Some(format!("{}.{} {unit}", tenths / 10, tenths % 10))
-            } else if whole < 1_000 || n + 1 == UNITS.len() {
-                Some(format!("{whole} {unit}"))
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default()
+    concierge_client::readable_size(bytes)
 }
 
 #[cfg(test)]

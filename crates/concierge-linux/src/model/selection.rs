@@ -37,6 +37,8 @@ pub(crate) enum SettingsSection {
     Defaults,
     /// The hosts a sandbox may reach below Home access.
     Network,
+    /// What Concierge and its Tasks keep on disk, deleted Tasks included.
+    Storage,
     /// The state Concierge, Claude Code and this machine are in.
     Diagnostics,
     /// The version, the build and who made it.
@@ -45,10 +47,11 @@ pub(crate) enum SettingsSection {
 
 impl SettingsSection {
     /// Every section, in the list's order.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Hotkeys,
         Self::Defaults,
         Self::Network,
+        Self::Storage,
         Self::Diagnostics,
         Self::About,
     ];
@@ -59,6 +62,7 @@ impl SettingsSection {
             Self::Hotkeys => "Hotkeys",
             Self::Defaults => "Defaults for new Tasks",
             Self::Network => "Network",
+            Self::Storage => "Storage",
             Self::Diagnostics => "Diagnostics",
             Self::About => "About",
         }
@@ -70,6 +74,7 @@ impl SettingsSection {
             Self::Hotkeys => "settings-hotkeys",
             Self::Defaults => "settings-defaults",
             Self::Network => "settings-network",
+            Self::Storage => "settings-storage",
             Self::Diagnostics => "settings-diagnostics",
             Self::About => "settings-about",
         }

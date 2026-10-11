@@ -908,7 +908,7 @@ fn a_task_is_placed_by_its_start_its_users_messages_and_where_it_was_dragged() {
 }
 
 #[test]
-fn a_deleted_task_leaves_every_projection_but_the_log_and_stays_gone() {
+fn a_deleted_task_leaves_the_task_list_and_search_but_storage_keeps_it_with_its_outputs() {
     let (_directory, mut store, _) = store();
     store
         .append_all([
@@ -938,7 +938,15 @@ fn a_deleted_task_leaves_every_projection_but_the_log_and_stays_gone() {
             .map(|summary| summary.task.id())
             .collect();
         assert_eq!(listed, [task_id(2)]);
-        assert_eq!(reader.outputs(task_id(1)).unwrap(), Vec::new());
+        let deleted = reader.deleted_tasks().unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted[0].task, task(1));
+        assert!(deleted[0].deleted >= deleted[0].last_activity);
+        assert!(deleted[0].last_activity >= deleted[0].created);
+        assert_eq!(
+            reader.outputs(task_id(1)).unwrap(),
+            [Output::new("/home/me/out.md", OutputChange::Created).unwrap()]
+        );
         let hits: Vec<_> = reader
             .search("invoice", 10)
             .unwrap()

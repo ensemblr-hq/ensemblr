@@ -9,7 +9,7 @@ use concierge_core::{
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
 
 use crate::error::StoreError;
-use crate::query::{self, Cursor, HistoryPage, RunSummary, SearchHit, TaskSummary};
+use crate::query::{self, Cursor, DeletedTask, HistoryPage, RunSummary, SearchHit, TaskSummary};
 use crate::store::RESERVED_META;
 
 /// A read-only view of the history database.
@@ -113,6 +113,16 @@ impl Reader {
         query::task(&self.connection, task)
     }
 
+    /// Every Task the user deleted, the most recently deleted first, with
+    /// the record it had then (ADR 0050).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn deleted_tasks(&self) -> Result<Vec<DeletedTask>, StoreError> {
+        query::deleted_tasks(&self.connection)
+    }
+
     /// Every Automation: the ones the user placed by rank, then the rest by
     /// name.
     ///
@@ -200,7 +210,7 @@ impl Reader {
         query::unfinished_runs(&self.connection, machine)
     }
 
-    /// The Outputs of `task`, by path.
+    /// The Outputs of `task`, by path. A deleted Task keeps its Outputs.
     ///
     /// # Errors
     ///

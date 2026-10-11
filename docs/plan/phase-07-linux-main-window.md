@@ -143,6 +143,12 @@ A new Task now starts with the Access level and Approval mode the user last
 switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,
 New Cowork task, a Project's new Task and the Quick panel all use them.
 
+Settings has a Storage section (ADR 0050, THE-267): the space Scratch,
+attachments, Outputs outside Scratch, Claude Code session files, the speech
+model and the database take; every Task, deleted ones included, with its
+files; the orphans; and ways to move any of it to the trash. Deleting a Task
+lists the files it made outside its Scratch with checkboxes, unticked.
+
 ## Done when
 
 - On KDE Plasma and Hyprland a user can start a Chat and a Cowork task,

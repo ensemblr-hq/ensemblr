@@ -2,7 +2,8 @@
 //! the question Defaults asks before every new Task starts at Full access,
 //! Defaults with a default model Claude Code no longer offers, and Network
 //! with hosts a Task refused, with a file it can't change, and with one it
-//! can't read.
+//! can't read; Storage with live and deleted Tasks, after a cleanup, asking
+//! before one, on a fresh install, and when the daemon can't measure.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,15 +16,16 @@ use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
-use super::{headless_app, task_id};
+use super::{headless_app, storage, task_id};
 use crate::model::defaults::{DefaultsChange, confirmation};
 use crate::model::network::HostList;
 use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray, Trigger};
 use crate::state::shortcuts;
+use crate::state::storage::StorageModel;
 use crate::ui::main_window::{MainWindow, key_binding};
 use crate::ui::parts::now_ms;
-use crate::ui::settings::{SettingsView, confirm_change};
+use crate::ui::settings::{SettingsView, ask_cleanup, confirm_change};
 
 /// What the window shows.
 #[derive(Clone, Copy)]
@@ -40,6 +42,16 @@ enum Scene {
     NetworkReadOnly,
     /// Network with a file that isn't valid JSON.
     NetworkInvalid,
+    /// Storage with live and deleted Tasks, one of them expanded.
+    Storage,
+    /// Storage after "Clean up deleted Tasks", which left one file.
+    StorageCleaned,
+    /// Storage asking before it cleans up deleted Tasks.
+    StorageCleanup,
+    /// Storage on a fresh install, with nothing but the database.
+    StorageEmpty,
+    /// Storage when the daemon couldn't measure.
+    StorageFailed,
     Diagnostics,
     About,
 }
@@ -52,6 +64,11 @@ impl Scene {
             Self::Network | Self::NetworkReadOnly | Self::NetworkInvalid => {
                 SettingsSection::Network
             }
+            Self::Storage
+            | Self::StorageCleaned
+            | Self::StorageCleanup
+            | Self::StorageEmpty
+            | Self::StorageFailed => SettingsSection::Storage,
             Self::Diagnostics => SettingsSection::Diagnostics,
             Self::About => SettingsSection::About,
         }
@@ -66,7 +83,11 @@ impl Scene {
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
-            Self::NetworkInvalid => 760.,
+            Self::NetworkInvalid | Self::StorageEmpty => 760.,
+            Self::Storage => 1340.,
+            Self::StorageCleaned => 1440.,
+            Self::StorageCleanup => 1100.,
+            Self::StorageFailed => 480.,
             Self::About => 860.,
         }
     }
@@ -249,6 +270,23 @@ fn diagnostics() -> Diagnostics {
     }
 }
 
+/// Gives the Storage model what the daemon would have said for `scene`.
+fn show_storage(scene: Scene, model: &Entity<StorageModel>, cx: &mut gpui::App) {
+    let now = now_ms();
+    model.update(cx, |model, cx| match scene {
+        Scene::StorageEmpty => model.loaded(storage::empty_report(), cx),
+        Scene::StorageFailed => model.failed("The daemon stopped answering.", cx),
+        Scene::StorageCleaned => {
+            model.show_outcome(storage::cleanup_outcome(now), cx);
+            model.toggle(task_id(3), cx);
+        }
+        _ => {
+            model.loaded(storage::report(now), cx);
+            model.toggle(task_id(2), cx);
+        }
+    });
+}
+
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -307,6 +345,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 view.diagnostics_model().cloned(),
             )
         };
+        if let Some(model) = settings.read(cx).storage_model().cloned() {
+            show_storage(scene, &model, cx);
+        }
         if let Some(model) = network_model {
             model.update(cx, |model, cx| {
                 model.loaded(network(scene), cx);
@@ -329,6 +370,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             model.update(cx, |model, cx| model.loaded(diagnostics(), cx));
         }
     });
+    if matches!(scene, Scene::StorageCleanup) {
+        let model = cx.update(|cx| settings.read(cx).storage_model().cloned().unwrap());
+        cx.update_window(window.into(), |_, window, cx| {
+            ask_cleanup(model, window, cx);
+        })
+        .unwrap();
+    }
     if matches!(scene, Scene::Confirming) {
         let model = cx.update(|cx| settings.read(cx).defaults_model().cloned().unwrap());
         let change = DefaultsChange::Access(AccessLevel::FullAccess);
@@ -357,6 +405,11 @@ fn render_settings() {
         (Scene::Network, "settings-screen-network"),
         (Scene::NetworkReadOnly, "settings-screen-network-read-only"),
         (Scene::NetworkInvalid, "settings-screen-network-invalid"),
+        (Scene::Storage, "settings-screen-storage"),
+        (Scene::StorageCleaned, "settings-screen-storage-cleaned"),
+        (Scene::StorageCleanup, "settings-screen-storage-cleanup"),
+        (Scene::StorageEmpty, "settings-screen-storage-empty"),
+        (Scene::StorageFailed, "settings-screen-storage-failed"),
         (Scene::Diagnostics, "settings-screen-diagnostics"),
         (Scene::About, "settings-screen-about"),
     ] {

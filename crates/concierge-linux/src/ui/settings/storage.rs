@@ -1,0 +1,291 @@
+//! The Storage pane of Settings (ADR 0050): everything Concierge and its
+//! Tasks keep on disk. The totals at the top, "Clean up deleted Tasks",
+//! the Tasks live and deleted with their files, the orphans and the speech
+//! model. Everything it removes goes to the trash, and only after a
+//! question that lists it with its size; the daemon does the moving.
+
+mod confirm;
+mod items;
+mod tasks;
+mod totals;
+
+use std::path::PathBuf;
+
+use concierge_client::{StorageItem, StorageReport};
+use gpui::{
+    AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+
+use self::confirm::{TrashQuestion, confirm_trash as ask};
+use self::items::{ItemRow, item_row};
+use super::parts::{Waiting, alert, alert_of, code, group, note, row, section, waiting};
+use crate::model::network::shown_path;
+use crate::model::status::Connection;
+use crate::model::storage::{
+    Batch, CLEANUP_LINE, INTRO, ORPHANS_LINE, SPEECH_MODEL_NOTE, items as count,
+};
+use crate::state::storage::StorageModel;
+
+/// What the pane says while it has no report to show.
+const WAITING: Waiting = Waiting {
+    retry: "storage-retry",
+    failed: "Couldn't measure what Concierge keeps on disk",
+    loading: "Measuring what Concierge keeps on disk…",
+};
+
+/// The pane.
+pub(crate) struct StoragePane {
+    model: Entity<StorageModel>,
+    /// The user's home, to show paths under it from `~`.
+    home: Option<PathBuf>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl StoragePane {
+    pub(crate) fn new(model: Entity<StorageModel>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
+        Self {
+            model,
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The line at the top, with the way to measure again.
+    fn header(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let measuring = self.model.read(cx).is_measuring();
+        h_flex()
+            .items_start()
+            .gap_4()
+            .child(div().flex_1().min_w_0().child(note(INTRO, cx)))
+            .child(
+                Button::new("storage-refresh")
+                    .small()
+                    .ghost()
+                    .icon(IconName::RefreshCw)
+                    .label(if measuring { "Measuring…" } else { "Refresh" })
+                    .disabled(measuring)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.model.update(cx, StorageModel::load)),
+                    ),
+            )
+    }
+
+    /// What the last move to the trash did and why the daemon kept what it
+    /// kept, with a way to stop saying it.
+    fn notices(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let alerts = self.alerts(cx);
+        if alerts.is_empty() {
+            return None;
+        }
+        let dismiss = Button::new("storage-dismiss")
+            .small()
+            .ghost()
+            .label("Dismiss")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, StorageModel::dismiss_notice);
+            }));
+        // A button in a stretched box centres itself, so it sits in a row.
+        Some(
+            v_flex()
+                .gap_2()
+                .children(alerts)
+                .child(h_flex().child(dismiss))
+                .into_any_element(),
+        )
+    }
+
+    fn alerts(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
+        let model = self.model.read(cx);
+        let theme = cx.theme();
+        let mut alerts = Vec::new();
+        if let Some(refusal) = model.refusal() {
+            alerts.push(alert(
+                IconName::CircleAlert,
+                theme.danger,
+                refusal.to_owned(),
+                cx,
+            ));
+        }
+        let Some(notice) = model.notice() else {
+            return alerts;
+        };
+        if let Some(moved) = &notice.moved {
+            alerts.push(alert(
+                IconName::CircleCheck,
+                theme.success,
+                moved.clone(),
+                cx,
+            ));
+        }
+        if !notice.refused.is_empty() {
+            let home = self.home.as_deref();
+            let lines = notice.refused.iter().map(|refusal| {
+                div()
+                    .child(code(shown_path(&refusal.path, home), cx))
+                    .child(note(refusal.reason.clone(), cx))
+            });
+            let body = v_flex()
+                .gap_1()
+                .child(format!(
+                    "{} stayed where it was:",
+                    count(notice.refused.len())
+                ))
+                .children(lines);
+            alerts.push(alert_of(IconName::TriangleAlert, theme.warning, body, cx));
+        }
+        alerts
+    }
+
+    /// "Clean up deleted Tasks", with what it would take.
+    fn cleanup(&self, report: &StorageReport, locked: bool, cx: &Context<'_, Self>) -> AnyElement {
+        let items: Vec<StorageItem> = report.deleted_task_cleanup().into_iter().cloned().collect();
+        let batch = Batch::of(&items.iter().collect::<Vec<_>>());
+        let summary: SharedString = if batch.is_empty() {
+            "Nothing to clean up.".into()
+        } else {
+            batch.summary().into()
+        };
+        let model = self.model.clone();
+        let button = Button::new("storage-cleanup")
+            .small()
+            .outline()
+            .label("Clean up…")
+            .disabled(locked || batch.is_empty())
+            .on_click(move |_, window, cx| {
+                ask(cleanup_question(items.clone()), model.clone(), window, cx);
+            });
+        let rows = vec![row(
+            "Deleted Tasks' files",
+            Some(summary),
+            button.into_any_element(),
+            None,
+            cx,
+        )];
+        section(
+            "Clean up deleted Tasks",
+            Some(CLEANUP_LINE),
+            group(rows, cx),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// The orphans with their buttons, and a way to remove them all.
+    fn orphans(
+        &self,
+        report: &StorageReport,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        if report.orphans.is_empty() {
+            return None;
+        }
+        let removable: Vec<StorageItem> = report.removable_orphans().into_iter().cloned().collect();
+        let model = self.model.clone();
+        let remove_all = Button::new("storage-orphans")
+            .small()
+            .outline()
+            .label("Remove all…")
+            .disabled(locked || removable.is_empty())
+            .on_click(move |_, window, cx| {
+                let question = TrashQuestion {
+                    title: "Remove all orphans?".into(),
+                    detail: Some(ORPHANS_LINE.into()),
+                    items: removable.clone(),
+                };
+                ask(question, model.clone(), window, cx);
+            });
+        let rows = report
+            .orphans
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                item_row(item, &self.item_row(format!("orphan-{index}"), locked), cx)
+            })
+            .collect();
+        let body = v_flex()
+            .gap_2()
+            .child(group(rows, cx))
+            .child(h_flex().child(remove_all));
+        Some(section("Orphans", Some(ORPHANS_LINE), body, cx).into_any_element())
+    }
+
+    /// The speech model, when dictation downloaded one.
+    fn speech_model(
+        &self,
+        report: &StorageReport,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let item = report.speech_model.as_ref()?;
+        let rows = vec![item_row(
+            item,
+            &self.item_row("speech-model".to_owned(), locked),
+            cx,
+        )];
+        Some(
+            section("Speech model", Some(SPEECH_MODEL_NOTE), group(rows, cx), cx)
+                .into_any_element(),
+        )
+    }
+
+    fn item_row(&self, key: String, locked: bool) -> ItemRow<'_> {
+        ItemRow {
+            key,
+            model: &self.model,
+            home: self.home.as_deref(),
+            locked,
+            indent: 0.,
+            labelled: false,
+        }
+    }
+}
+
+impl Render for StoragePane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let model = self.model.read(cx);
+        let Some(report) = model.report().cloned() else {
+            return v_flex()
+                .w_full()
+                .gap_8()
+                .child(note(INTRO, cx))
+                .child(waiting(&self.model, &WAITING, cx));
+        };
+        let locked = model.is_trashing() || *model.app().read(cx).connection() != Connection::Ready;
+        v_flex()
+            .w_full()
+            .gap_8()
+            .text_color(cx.theme().foreground)
+            .child(self.header(cx))
+            .children(self.notices(cx))
+            .child(totals::totals(&report.totals, cx))
+            .child(self.cleanup(&report, locked, cx))
+            .child(tasks::tasks(&self.model, self.home.as_deref(), locked, cx))
+            .children(self.orphans(&report, locked, cx))
+            .children(self.speech_model(&report, locked, cx))
+    }
+}
+
+/// What "Clean up deleted Tasks" asks about `items`.
+fn cleanup_question(items: Vec<StorageItem>) -> TrashQuestion {
+    TrashQuestion {
+        title: "Clean up deleted Tasks?".into(),
+        detail: Some(CLEANUP_LINE.into()),
+        items,
+    }
+}
+
+/// Opens the question "Clean up deleted Tasks" asks, as the snapshots do.
+#[cfg(test)]
+pub(crate) fn ask_cleanup(model: Entity<StorageModel>, window: &mut Window, cx: &mut gpui::App) {
+    let items = model
+        .read(cx)
+        .report()
+        .map(|report| report.deleted_task_cleanup().into_iter().cloned().collect())
+        .unwrap_or_default();
+    ask(cleanup_question(items), model, window, cx);
+}

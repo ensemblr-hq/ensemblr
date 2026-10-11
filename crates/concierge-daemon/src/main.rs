@@ -120,7 +120,9 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let cli = find_claude().await;
     let sandbox = find_sandbox(cli.as_ref()).await;
     let settings = config_directory(&home).join("sandbox.json");
+    let trash = data_home(&home).join("Trash");
     let config = Config::new(socket, data, home, cli.clone())
+        .with_trash(trash)
         .with_notifier(Arc::new(DesktopNotifier::new()))
         .with_sandbox(sandbox)
         .with_sandbox_settings(settings)
@@ -341,11 +343,16 @@ fn config_directory(home: &Path) -> PathBuf {
 
 /// `$XDG_DATA_HOME/concierge`, or `~/.local/share/concierge`.
 fn data_directory(home: &Path) -> PathBuf {
+    data_home(home).join("concierge")
+}
+
+/// `$XDG_DATA_HOME`, or `~/.local/share`: where the daemon's data
+/// directory and the user's trash are.
+fn data_home(home: &Path) -> PathBuf {
     env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local").join("share"))
-        .join("concierge")
 }
 
 /// Sets up logging and says where it goes.

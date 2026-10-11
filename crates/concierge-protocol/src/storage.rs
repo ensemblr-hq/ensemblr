@@ -1,0 +1,296 @@
+//! What Concierge and its Tasks keep on disk, as Settings' Storage section
+//! and `concierge storage` show it, and what the daemon moves to the trash
+//! when the user asks (ADR 0050).
+
+use std::path::PathBuf;
+
+use concierge_core::{OutputChange, ProjectId, TaskId};
+use serde::{Deserialize, Serialize};
+
+use crate::wire;
+
+/// Everything Concierge keeps on disk, measured when it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageReport {
+    /// The space each kind of file takes, every path counted once.
+    pub totals: StorageTotals,
+    /// Every Task the history knows, live and deleted, the most recently
+    /// active first.
+    pub tasks: Vec<TaskStorage>,
+    /// What belongs to no Task the history knows: Scratch folders, and
+    /// Claude Code's files under `~/.claude/projects`.
+    #[serde(default)]
+    pub orphans: Vec<StorageItem>,
+    /// The speech model dictation downloaded, or `None` when there is none.
+    #[serde(default)]
+    pub speech_model: Option<StorageItem>,
+}
+
+impl StorageReport {
+    /// What "Clean up deleted Tasks" moves to the trash: the Scratch and
+    /// Claude Code files of every deleted Task that are still there. Files
+    /// in Folders or the home directory are never part of it.
+    #[must_use]
+    pub fn deleted_task_cleanup(&self) -> Vec<&StorageItem> {
+        self.tasks
+            .iter()
+            .flat_map(|task| &task.items)
+            .filter(|item| item.cleanup && item.exists)
+            .collect()
+    }
+
+    /// The orphans that are still there and can be moved to the trash.
+    #[must_use]
+    pub fn removable_orphans(&self) -> Vec<&StorageItem> {
+        self.orphans
+            .iter()
+            .filter(|item| item.exists && item.removable)
+            .collect()
+    }
+}
+
+/// The space each kind of file takes, in bytes. A file two Tasks both
+/// changed counts once, and the kinds don't overlap, so they add up to
+/// everything Concierge keeps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageTotals {
+    /// Every Scratch folder, orphans included, without its attachments.
+    pub scratch: u64,
+    /// The files attached to messages, kept in each Scratch.
+    pub attachments: u64,
+    /// The Outputs outside any Scratch that are still there: files Tasks
+    /// made or changed in Folders, Project directories and the home
+    /// directory.
+    pub outputs_elsewhere: u64,
+    /// Claude Code's session files for Tasks, orphans included.
+    pub claude_sessions: u64,
+    /// The speech models dictation downloaded.
+    pub speech_models: u64,
+    /// The history database with its journals.
+    pub database: u64,
+}
+
+impl StorageTotals {
+    /// Everything added up.
+    #[must_use]
+    pub const fn sum(&self) -> u64 {
+        self.scratch
+            .saturating_add(self.attachments)
+            .saturating_add(self.outputs_elsewhere)
+            .saturating_add(self.claude_sessions)
+            .saturating_add(self.speech_models)
+            .saturating_add(self.database)
+    }
+}
+
+/// One Task and the files it keeps on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskStorage {
+    /// The Task.
+    #[serde(with = "wire::id")]
+    pub id: TaskId,
+    /// Its title, once it had one.
+    pub title: Option<String>,
+    /// The Project it is in, or was in when it was deleted.
+    #[serde(default, with = "wire::optional_id")]
+    pub project: Option<ProjectId>,
+    /// That Project's name, deleted Projects' included.
+    #[serde(default)]
+    pub project_name: Option<String>,
+    /// When it started, in milliseconds since the Unix epoch.
+    pub created: u64,
+    /// When anything last happened in it, in milliseconds since the Unix
+    /// epoch.
+    pub last_activity: u64,
+    /// When it was deleted, in milliseconds since the Unix epoch, or `None`
+    /// for a live Task.
+    #[serde(default)]
+    pub deleted: Option<u64>,
+    /// The bytes its items that are still there take.
+    pub size: u64,
+    /// Its Scratch, its Outputs and its Claude Code files: the Scratch
+    /// first, then the Outputs by path, then Claude Code's files.
+    pub items: Vec<StorageItem>,
+}
+
+/// A file or folder Concierge knows a Task, or no Task, left on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts about one path, each its own field on the wire"
+)]
+pub struct StorageItem {
+    /// Where it is.
+    pub path: PathBuf,
+    /// What it is.
+    pub kind: StorageItemKind,
+    /// Whether it is still there. An Output stays listed after it is gone.
+    pub exists: bool,
+    /// Whether it is a folder.
+    #[serde(default)]
+    pub directory: bool,
+    /// The bytes it takes, everything inside a folder included; 0 when it
+    /// is gone.
+    pub size: u64,
+    /// Whether the daemon moves it to the trash when asked. A live Task's
+    /// Scratch and Claude Code files aren't: the Task still needs them.
+    #[serde(default)]
+    pub removable: bool,
+    /// Whether "Clean up deleted Tasks" takes it: a deleted Task's Scratch
+    /// or Claude Code file.
+    #[serde(default)]
+    pub cleanup: bool,
+}
+
+/// What a [`StorageItem`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum StorageItemKind {
+    /// A Task's Scratch (ADR 0006), everything in it included.
+    Scratch {
+        /// The bytes its attachments take, part of the Scratch's size.
+        #[serde(default)]
+        attachments: u64,
+    },
+    /// A file the Task created or changed (ADR 0014).
+    Output {
+        /// Whether the Task made the file or changed one that was there.
+        #[serde(with = "wire::output_change")]
+        change: OutputChange,
+        /// Whether it is in the Task's Scratch, so the Scratch's size
+        /// already counts it.
+        #[serde(default)]
+        in_scratch: bool,
+    },
+    /// Claude Code's files under `~/.claude/projects`: a session's
+    /// transcript, the folder beside it, or the whole entry of a Scratch,
+    /// which no other Task shares.
+    ClaudeCode,
+    /// The folder of speech models dictation downloaded (ADR 0027). It
+    /// downloads one again the next time it is used.
+    SpeechModel,
+}
+
+/// What moving files to the trash did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrashOutcome {
+    /// What went to the trash.
+    pub trashed: Vec<PathBuf>,
+    /// The bytes those took.
+    pub freed: u64,
+    /// What stayed, and why.
+    #[serde(default)]
+    pub refused: Vec<TrashRefusal>,
+    /// Everything Concierge keeps on disk, measured again afterwards.
+    pub report: StorageReport,
+}
+
+/// A path the daemon didn't move to the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrashRefusal {
+    /// The path asked for.
+    pub path: PathBuf,
+    /// Why it stayed, in words a person can act on.
+    pub reason: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use concierge_core::{OutputChange, TaskId};
+    use serde_json::json;
+
+    use super::{StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage};
+
+    fn item(path: &str, kind: StorageItemKind, cleanup: bool, exists: bool) -> StorageItem {
+        StorageItem {
+            path: PathBuf::from(path),
+            kind,
+            exists,
+            directory: false,
+            size: 10,
+            removable: true,
+            cleanup,
+        }
+    }
+
+    #[test]
+    fn an_item_kind_is_tagged_by_its_type() {
+        let output = StorageItemKind::Output {
+            change: OutputChange::Created,
+            in_scratch: false,
+        };
+
+        assert_eq!(
+            serde_json::to_value(output).unwrap(),
+            json!({"type": "output", "change": "created", "in_scratch": false})
+        );
+        assert_eq!(
+            serde_json::from_value::<StorageItemKind>(json!({"type": "scratch"})).unwrap(),
+            StorageItemKind::Scratch { attachments: 0 }
+        );
+    }
+
+    #[test]
+    fn the_totals_add_up_every_kind() {
+        let totals = StorageTotals {
+            scratch: 1,
+            attachments: 2,
+            outputs_elsewhere: 4,
+            claude_sessions: 8,
+            speech_models: 16,
+            database: 32,
+        };
+
+        assert_eq!(totals.sum(), 63);
+    }
+
+    #[test]
+    fn cleaning_up_deleted_tasks_takes_only_what_is_marked_and_still_there() {
+        let report = StorageReport {
+            totals: StorageTotals::default(),
+            tasks: vec![TaskStorage {
+                id: "00000000-0000-0000-0000-000000000001"
+                    .parse::<TaskId>()
+                    .unwrap(),
+                title: None,
+                project: None,
+                project_name: None,
+                created: 0,
+                last_activity: 0,
+                deleted: Some(5),
+                size: 20,
+                items: vec![
+                    item(
+                        "/s",
+                        StorageItemKind::Scratch { attachments: 0 },
+                        true,
+                        true,
+                    ),
+                    item("/gone", StorageItemKind::ClaudeCode, true, false),
+                    item(
+                        "/home/notes.md",
+                        StorageItemKind::Output {
+                            change: OutputChange::Created,
+                            in_scratch: false,
+                        },
+                        false,
+                        true,
+                    ),
+                ],
+            }],
+            orphans: vec![item("/o", StorageItemKind::ClaudeCode, false, true)],
+            speech_model: None,
+        };
+
+        let paths: Vec<_> = report
+            .deleted_task_cleanup()
+            .iter()
+            .map(|item| item.path.clone())
+            .collect();
+
+        assert_eq!(paths, [PathBuf::from("/s")]);
+        assert_eq!(report.removable_orphans().len(), 1);
+    }
+}

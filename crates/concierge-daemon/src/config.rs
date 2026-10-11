@@ -61,6 +61,9 @@ pub struct Config {
     /// when the login shell's `PATH` finds this daemon's own, its full
     /// path otherwise. `None` tells no Task about it (ADR 0036).
     pub terminal_client: Option<PathBuf>,
+    /// The user's home trash, `$XDG_DATA_HOME/Trash`, which Storage moves
+    /// files to (ADR 0050). `None` means `.local/share/Trash` in `home`.
+    pub trash: Option<PathBuf>,
 }
 
 /// How long a warm spare lives before it is replaced, so an idle `claude`
@@ -243,6 +246,17 @@ impl Config {
             warm_spare: WarmSpareSetup::default(),
             log: LogSink::Stderr,
             terminal_client: None,
+            trash: None,
+        }
+    }
+
+    /// This configuration moving what Storage removes to the home trash
+    /// at `trash`.
+    #[must_use]
+    pub fn with_trash(self, trash: impl Into<PathBuf>) -> Self {
+        Self {
+            trash: Some(trash.into()),
+            ..self
         }
     }
 
@@ -331,6 +345,7 @@ impl fmt::Debug for Config {
             .field("computer_use", &self.computer_use)
             .field("warm_spare", &self.warm_spare)
             .field("log", &self.log)
+            .field("trash", &self.trash)
             .finish_non_exhaustive()
     }
 }

@@ -8,6 +8,7 @@
 //! concierge.db             the history (ADR 0007)
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
 //! scratch/<task-id>/       a Task's Scratch
+//! models/                  the speech models the Linux UI's dictation downloads (ADR 0027)
 //! ```
 //!
 //! Directories are named by id, so renaming a Project never moves its
@@ -30,6 +31,10 @@ const PROJECTS: &str = "projects";
 /// The directory that holds every Task's Scratch.
 const SCRATCH: &str = "scratch";
 
+/// The directory dictation keeps its speech models in, as
+/// `concierge-dictation` names it under the same data directory.
+const MODELS: &str = "models";
+
 /// Claude Code's state file in the home directory, `.claude.json`, and the
 /// backups and locks it keeps beside it.
 const CLAUDE_STATE: &str = ".claude.json";
@@ -46,6 +51,8 @@ const OWN_NAME: &str = "concierge";
 pub(crate) struct Layout {
     data: PathBuf,
     home: PathBuf,
+    /// The user's home trash, which Storage moves files to (ADR 0050).
+    trash: PathBuf,
     /// Directories whose contents are written by `claude` or by Concierge
     /// itself, never by the user: a watched Folder doesn't see them change.
     own_directories: Vec<PathBuf>,
@@ -88,9 +95,21 @@ impl Layout {
         own_directories.extend(absolute(claude_config));
         own_directories.extend(absolute(xdg_runtime).map(|runtime| runtime.join(OWN_NAME)));
         Self {
+            trash: home.join(".local/share/Trash"),
             data,
             home,
             own_directories,
+        }
+    }
+
+    /// This layout moving what Storage removes to the home trash at
+    /// `trash`, `$XDG_DATA_HOME/Trash`, rather than the one in the home
+    /// directory's `.local/share`.
+    #[must_use]
+    pub(crate) fn with_trash(self, trash: Option<PathBuf>) -> Self {
+        match trash {
+            Some(trash) => Self { trash, ..self },
+            None => self,
         }
     }
 
@@ -165,6 +184,22 @@ impl Layout {
     /// The directory every Task's Scratch is in.
     pub(crate) fn scratches(&self) -> PathBuf {
         self.data.join(SCRATCH)
+    }
+
+    /// The directory dictation keeps its speech models in.
+    pub(crate) fn models(&self) -> PathBuf {
+        self.data.join(MODELS)
+    }
+
+    /// Where Claude Code keeps every session's transcript, by the directory
+    /// it ran in: `~/.claude/projects`, as the sandbox shows it.
+    pub(crate) fn claude_projects(&self) -> PathBuf {
+        self.home.join(CLAUDE_DIRECTORY).join("projects")
+    }
+
+    /// The user's home trash (ADR 0050).
+    pub(crate) fn trash(&self) -> &Path {
+        &self.trash
     }
 
     /// Makes `project`'s directory if it isn't there, and returns it.
@@ -343,6 +378,23 @@ mod tests {
         assert!(moved.is_own("/etc/ada/concierge/x".as_ref()));
         assert!(!moved.is_own("/home/ada/.config/concierge/x".as_ref()));
         assert!(relative.is_own("/home/ada/.config/concierge/x".as_ref()));
+    }
+
+    #[test]
+    fn the_trash_is_in_the_home_directory_unless_given() {
+        let layout = layout("/data".as_ref());
+        let moved = layout.clone().with_trash(Some("/srv/ada/Trash".into()));
+
+        assert_eq!(
+            layout.trash(),
+            std::path::Path::new("/home/ada/.local/share/Trash")
+        );
+        assert_eq!(moved.trash(), std::path::Path::new("/srv/ada/Trash"));
+        assert_eq!(
+            layout.claude_projects(),
+            std::path::Path::new("/home/ada/.claude/projects")
+        );
+        assert_eq!(layout.models(), std::path::Path::new("/data/models"));
     }
 
     #[test]

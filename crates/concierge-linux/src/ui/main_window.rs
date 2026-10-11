@@ -11,7 +11,7 @@ mod title_bar;
 mod welcome;
 
 #[cfg(test)]
-pub(crate) use confirm::confirm_delete;
+pub(crate) use confirm::confirm_delete_task;
 pub(crate) use keys::key_binding;
 
 use std::time::Duration;

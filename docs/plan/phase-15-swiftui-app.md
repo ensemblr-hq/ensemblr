@@ -26,6 +26,10 @@ macOS 26 and later.
   (ADR 0038, THE-257).
 - Settings' Network section, which lists the hosts a sandbox reaches and
   edits the user's own through the daemon (ADR 0048, THE-266).
+- Settings' Storage section and the Task delete confirmation with its
+  checkboxes, which show what Concierge keeps on disk, deleted Tasks
+  included, and move files to the Trash through the daemon (ADR 0050,
+  THE-267).
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.
