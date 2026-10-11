@@ -226,6 +226,17 @@ rem is `Theme::font_size`. At 15 px, `text_sm` is 13.1 px and `text_xs` is
 GPUI's default line height is the golden ratio, 1.618, which makes body
 text look stretched. Set `style.text.line_height` on the root.
 
+`items_baseline` doesn't line up text of two sizes. GPUI's text gives Taffy
+no baseline, so Taffy aligns the bottoms of the line boxes and the smaller
+text sits low. GPUI centres a line's ascent and descent in its line height,
+so with one line height for both, the baselines differ by half the
+difference in ascent minus descent. Storage's total
+(`crates/concierge-linux/src/ui/settings/storage/totals.rs`) sets one line
+height and moves the note down by that much, with the metrics from
+`cx.text_system()`. On Linux `TextSystem::descent` comes back negative,
+which also makes `TextSystem::baseline_offset` wrong there; use the
+absolute value.
+
 A button's icon follows the button's size: `.large()` gives 1.5 rem icons
 next to 1 rem labels. Small and medium buttons both use `text_sm`; small
 buttons and inputs are 1.5 rem tall, medium ones 2 rem.
