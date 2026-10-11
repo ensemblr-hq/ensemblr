@@ -248,7 +248,7 @@ struct Engine {
 impl Engine {
     async fn run(mut self, mut sources: Sources) {
         self.trust = Trust::new(self.read_seen().await);
-        self.reload().await;
+        self.reload(None).await;
         let login = std::mem::replace(&mut sources.login, LoginSource::Detect);
         self.pending_login = Some(tokio::spawn(async move {
             match login {
@@ -312,10 +312,10 @@ impl Engine {
 
     async fn command(&mut self, command: Command) {
         match command {
-            Command::Reload(answer) => {
+            Command::Reload { saved, answer } => {
                 // A save resets the latest time seen to now (ADR 0021).
                 self.trust = Trust::new(self.read_seen().await);
-                let settling = self.reload().await;
+                let settling = self.reload(saved).await;
                 if settling.is_empty() {
                     // The saver may have given up waiting.
                     let _gone = answer.send(());
@@ -337,8 +337,9 @@ impl Engine {
     }
 
     /// Reads every Automation this Machine runs and follows the Trigger of
-    /// each one turned on. Answers the Folders that are still being set up.
-    async fn reload(&mut self) -> HashSet<PathBuf> {
+    /// each one turned on. `saved` is the Automation a save just wrote, if
+    /// any. Answers the Folders that are still being set up.
+    async fn reload(&mut self, saved: Option<AutomationId>) -> HashSet<PathBuf> {
         let shared = Arc::clone(&self.registry.shared);
         let automations = match shared.store.read(Reader::automations).await {
             Ok(automations) => automations,
@@ -361,7 +362,7 @@ impl Engine {
             kinds.insert(id, automation.trigger().kind());
             match automation.trigger() {
                 Trigger::Schedule(cron) => {
-                    let checked = self.checkpoint(id, now).await;
+                    let checked = self.checkpoint(id, now, saved == Some(id)).await;
                     let cron = schedule::parse_cron(cron.cron());
                     schedules.insert(id, Scheduled { cron, checked });
                 }
@@ -383,9 +384,21 @@ impl Engine {
 
     /// The checkpoint of `automation`'s schedule: the later of the one in
     /// memory, which a Run being started may not have written yet, and the
-    /// stored one, which a save resets. A schedule without one starts
-    /// counting `now`.
-    async fn checkpoint(&self, automation: AutomationId, now: DateTime<Utc>) -> DateTime<Utc> {
+    /// stored one. A schedule without one starts counting `now`.
+    ///
+    /// Just `saved`, the stored one wins: the schedule counts from the save
+    /// (ADR 0021), even when the one in memory is later because the clock
+    /// jumped ahead and back. A Run of it that is no longer being started
+    /// has written its checkpoint, and the store kept the later of that and
+    /// the save's, as the save read the clock holding the lock Runs write
+    /// under. A Run still being started may not have written yet, so then
+    /// the later one wins as for every other schedule.
+    async fn checkpoint(
+        &self,
+        automation: AutomationId,
+        now: DateTime<Utc>,
+        saved: bool,
+    ) -> DateTime<Utc> {
         let store = &self.registry.shared.store;
         let stored = match store.meta(&checkpoint_key(automation)).await {
             Ok(value) => value
@@ -400,7 +413,13 @@ impl Engine {
             .schedules
             .get(&automation)
             .map(|scheduled| scheduled.checked);
-        if let Some(checked) = stored.max(remembered) {
+        let starting = self.firing.values().any(|firing| *firing == automation);
+        let checked = if saved && !starting {
+            stored.or(remembered)
+        } else {
+            stored.max(remembered)
+        };
+        if let Some(checked) = checked {
             return checked;
         }
         self.write(vec![checkpoint(automation, now)]).await;

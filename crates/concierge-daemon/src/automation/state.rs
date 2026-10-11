@@ -35,7 +35,12 @@ pub(crate) struct TriggerState {
 #[derive(Debug)]
 pub(super) enum Command {
     /// Read every Automation again, then answer.
-    Reload(oneshot::Sender<()>),
+    Reload {
+        /// The Automation a save wrote, whose stored checkpoint is the
+        /// save's. `None` for a delete.
+        saved: Option<AutomationId>,
+        answer: oneshot::Sender<()>,
+    },
     /// A Run of this Automation started, whatever started it.
     Started(AutomationId),
 }
@@ -85,14 +90,15 @@ impl TriggerBoard {
     }
 
     /// Tells the engine the Automations changed and waits until it has read
-    /// them, so what the save answers is already armed. Without an engine
-    /// it does nothing.
-    pub(crate) async fn reload(&self) {
+    /// them, so what the save answers is already armed. `saved` is the
+    /// Automation a save just wrote, if any. Without an engine it does
+    /// nothing.
+    pub(crate) async fn reload(&self, saved: Option<AutomationId>) {
         let Some(engine) = self.engine.get() else {
             return;
         };
         let (answer, answered) = oneshot::channel();
-        if engine.send(Command::Reload(answer)).is_err() {
+        if engine.send(Command::Reload { saved, answer }).is_err() {
             // The engine has stopped with the daemon.
             return;
         }
@@ -216,6 +222,6 @@ mod tests {
 
     #[tokio::test]
     async fn reloading_without_an_engine_returns_at_once() {
-        TriggerBoard::default().reload().await;
+        TriggerBoard::default().reload(None).await;
     }
 }
