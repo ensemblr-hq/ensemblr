@@ -73,6 +73,7 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
         },
         at: 1_700_000_000_000 + sequence * 1_000,
         kind,
+        subagent: None,
     }
 }
 
@@ -177,6 +178,7 @@ fn attach(
                     questions: Vec::new(),
                     options: ClaudeOptions::default(),
                     context_window: None,
+                    subagents: Vec::new(),
                 }),
             },
             cx,
@@ -447,3 +449,97 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 }
 
 mod copying;
+
+#[gpui::test]
+fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut TestAppContext) {
+    let (view, model, cx, _kept) = task_view(cx);
+    let starts = |sequence, call: &str| {
+        entry(
+            sequence,
+            EntryKind::ToolCall {
+                call: call.to_owned(),
+                tool: "Agent".to_owned(),
+                input: r#"{"description": "Read alpha", "subagent_type": "Explore"}"#.to_owned(),
+            },
+        )
+    };
+    let history = vec![
+        entry(
+            1,
+            EntryKind::Message {
+                author: Author::User,
+                text: "Read both".to_owned(),
+                attachments: Vec::new(),
+            },
+        ),
+        starts(2, "a1"),
+        starts(3, "a2"),
+        Entry {
+            subagent: Some("a1".to_owned()),
+            ..entry(
+                4,
+                EntryKind::ToolCall {
+                    call: "r1".to_owned(),
+                    tool: "Read".to_owned(),
+                    input: "{}".to_owned(),
+                },
+            )
+        },
+    ];
+    attach(&model, history, TaskStatus::Working, cx);
+    let running = |calls: &[&str]| Update::SubagentsChanged {
+        running: calls.iter().map(|&call| call.to_owned()).collect(),
+    };
+    model.update(cx, |model, cx| {
+        model.receive(TaskFeed::Update(running(&["a1", "a2"])), cx);
+    });
+    draw(cx);
+    let rows = shown(&view, cx);
+    assert!(
+        matches!(
+            rows[1],
+            Row::Subagent {
+                item: 1,
+                tools: 1,
+                open: false,
+                stacked: true,
+                ..
+            }
+        ),
+        "{rows:?}"
+    );
+    assert!(cx.debug_bounds("subagents-running").is_some());
+
+    let card = cx.debug_bounds("subagent-1").unwrap();
+    cx.simulate_click(card.center(), Modifiers::none());
+    draw(cx);
+    let rows = shown(&view, cx);
+    assert!(
+        matches!(rows[1], Row::Subagent { open: true, .. }),
+        "{rows:?}"
+    );
+    assert!(
+        matches!(
+            rows[2],
+            Row::Tool {
+                item: 3,
+                step: true,
+                cut_off: false,
+                ..
+            }
+        ),
+        "{rows:?}"
+    );
+
+    model.update(cx, |model, cx| {
+        model.receive(TaskFeed::Update(running(&[])), cx);
+        model.receive(
+            TaskFeed::Update(Update::Status {
+                status: TaskStatus::Idle,
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+    assert_eq!(cx.debug_bounds("subagents-running"), None);
+}

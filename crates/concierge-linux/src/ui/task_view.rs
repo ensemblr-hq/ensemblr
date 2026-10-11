@@ -37,6 +37,7 @@ use crate::model::grants::{
     hold_back_grants, hold_back_levels, widens_approval,
 };
 use crate::model::rows::{Fold, Row, changed, rows};
+use crate::model::subagents::running_label;
 use crate::model::tasks;
 use crate::state::motion;
 use crate::state::previews::Previews;
@@ -56,6 +57,7 @@ mod history;
 mod menu;
 mod message;
 mod permission;
+mod subagents;
 #[cfg(test)]
 mod tests;
 mod transcript;
@@ -364,7 +366,8 @@ impl TaskView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .children(info.and_then(|info| status_mark(&info.status, cx))),
+                    .children(info.and_then(|info| status_mark(&info.status, cx)))
+                    .children(self.subagents_running(cx)),
             )
             .child(attach_button(&self.model, cx))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
@@ -373,6 +376,19 @@ impl TaskView {
             }))
             .children(info.map(|info| grants_picker(&self.model, info)))
             .children(outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)))
+    }
+
+    /// How many Subagents are running, beside the status, while any are.
+    fn subagents_running(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
+        let running = self.model.read(cx).timeline().running().len();
+        (running > 0).then(|| {
+            div()
+                .flex_none()
+                .debug_selector(|| "subagents-running".to_owned())
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(running_label(running))
+        })
     }
 
     fn approval_picker(&self, current: ApprovalMode) -> impl IntoElement {

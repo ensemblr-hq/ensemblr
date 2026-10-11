@@ -8,6 +8,7 @@
 
 use std::ffi::{OsStr, OsString};
 
+use crate::cli::OptionalFlags;
 use crate::settings::{SessionStart, SpawnSettings};
 
 /// Flags every process gets: print mode with stream-json both ways, partial
@@ -48,18 +49,23 @@ pub(crate) const ENVIRONMENT: [(&str, &str); 2] = [
     ("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT", "markdown"),
 ];
 
-/// The arguments after the program name. `knows_chrome` says whether this
-/// `claude` has `--chrome` and `--no-chrome`; one that doesn't would refuse
-/// to start with either.
+/// The arguments after the program name. `flags` says which optional flags
+/// this `claude` has; one would refuse to start with a flag it doesn't
+/// know.
 ///
 /// Values go in `--flag=value` form, so a value that starts with `-` stays
 /// a value instead of turning into a flag.
 pub(crate) fn arguments(
     settings: &SpawnSettings,
     start: SessionStart,
-    knows_chrome: bool,
+    flags: OptionalFlags,
 ) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = FIXED_ARGUMENTS.iter().map(OsString::from).collect();
+    // What a Subagent writes comes along with its tool calls, each with
+    // the call of the Subagent it belongs to.
+    if flags.forward_subagent_text {
+        arguments.push("--forward-subagent-text".into());
+    }
     arguments.push(match start {
         SessionStart::New(id) => format!("--session-id={id}").into(),
         SessionStart::Resume(id) => format!("--resume={id}").into(),
@@ -92,7 +98,7 @@ pub(crate) fn arguments(
     // it doesn't narrow where Claude Code reads its settings (ADR 0001,
     // ADR 0022). A `claude` without them has no Claude in Chrome to turn
     // on, and `CheckGrants` reports Browser control unavailable.
-    if knows_chrome {
+    if flags.chrome {
         arguments.push(
             if settings.chrome {
                 "--chrome"
@@ -120,7 +126,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::arguments;
+    use crate::cli::OptionalFlags;
     use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+
+    /// A `claude` with every optional flag.
+    const EVERY_FLAG: OptionalFlags = OptionalFlags {
+        chrome: true,
+        forward_subagent_text: true,
+    };
 
     /// Flags that cut the user's own setup out of a Task (ADR 0001).
     /// `--bare` and `--safe-mode` drop customizations, `--setting-sources`
@@ -177,7 +190,7 @@ mod tests {
                 SessionStart::New(session()),
                 SessionStart::Resume(session()),
             ] {
-                let built = arguments(settings, start, true);
+                let built = arguments(settings, start, EVERY_FLAG);
                 for argument in strings(&built) {
                     for narrowing in NARROWING_FLAGS {
                         assert!(
@@ -196,7 +209,7 @@ mod tests {
         let built = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::New(session()),
-            true,
+            EVERY_FLAG,
         );
 
         assert_eq!(
@@ -214,6 +227,7 @@ mod tests {
                 "host",
                 "--permission-prompt-tool",
                 "stdio",
+                "--forward-subagent-text",
                 "--session-id=00000000-0000-0000-0000-000000000001",
                 "--no-chrome",
             ]
@@ -225,7 +239,7 @@ mod tests {
         let built = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::Resume(session()),
-            true,
+            EVERY_FLAG,
         );
         let built = strings(&built);
 
@@ -235,10 +249,10 @@ mod tests {
 
     #[test]
     fn optional_settings_become_flags_with_attached_values() {
-        let built = arguments(&everything_set(), SessionStart::New(session()), true);
+        let built = arguments(&everything_set(), SessionStart::New(session()), EVERY_FLAG);
 
         assert_eq!(
-            strings(&built)[13..],
+            strings(&built)[14..],
             [
                 "--permission-mode=acceptEdits",
                 "--model=opus",
@@ -261,7 +275,7 @@ mod tests {
                 ..SpawnSettings::new("/home/user")
             },
             SessionStart::New(session()),
-            true,
+            EVERY_FLAG,
         );
         let built = strings(&built);
 
@@ -283,7 +297,7 @@ mod tests {
         let without = arguments(
             &SpawnSettings::new("/home/user"),
             SessionStart::New(session()),
-            true,
+            EVERY_FLAG,
         );
         let with = arguments(
             &SpawnSettings {
@@ -291,7 +305,7 @@ mod tests {
                 ..SpawnSettings::new("/home/user")
             },
             SessionStart::Resume(session()),
-            true,
+            EVERY_FLAG,
         );
 
         assert!(strings(&without).contains(&"--no-chrome"));
@@ -309,7 +323,10 @@ mod tests {
                     ..SpawnSettings::new("/home/user")
                 },
                 SessionStart::New(session()),
-                false,
+                OptionalFlags {
+                    chrome: false,
+                    ..EVERY_FLAG
+                },
             );
             let built = strings(&built);
             assert!(
@@ -317,5 +334,25 @@ mod tests {
                 "{built:?}"
             );
         }
+    }
+
+    #[test]
+    fn subagent_text_is_forwarded_only_by_a_claude_that_can() {
+        let without = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::New(session()),
+            OptionalFlags {
+                forward_subagent_text: false,
+                ..EVERY_FLAG
+            },
+        );
+        let with = arguments(
+            &SpawnSettings::new("/home/user"),
+            SessionStart::New(session()),
+            EVERY_FLAG,
+        );
+
+        assert!(!strings(&without).contains(&"--forward-subagent-text"));
+        assert!(strings(&with).contains(&"--forward-subagent-text"));
     }
 }

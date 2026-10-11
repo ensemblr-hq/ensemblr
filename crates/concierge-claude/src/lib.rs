@@ -53,9 +53,10 @@ pub use cli::{Build, Cli, LoginStatus};
 pub use context_window::{Compaction, context_window};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
-    AssistantError, AssistantMessage, CommandOutput, ContentBlock, Delta, Event, Init, McpServer,
-    Message, MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
-    UserContent, UserMessage,
+    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundOutcome,
+    BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, Init, McpServer, Message,
+    MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
+    UserContent, UserMessage, starts_subagent,
 };
 pub use options::{ModelOption, SessionOptions, SlashCommand};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};

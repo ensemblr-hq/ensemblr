@@ -31,6 +31,7 @@ fn message(n: u128, text: &str) -> Event {
         author: Author::User,
         text: text.to_owned(),
         attachments: Vec::new(),
+        subagent: None,
     })
 }
 
@@ -573,12 +574,14 @@ fn search_finds_messages_and_tool_output_with_the_match_picked_out() {
                 call: "call-1".to_owned(),
                 tool: "Read".to_owned(),
                 input: r#"{"file_path":"/home/me/quarterly.csv"}"#.to_owned(),
+                subagent: None,
             }),
             Event::Activity(TaskActivity::ToolFinished {
                 task: task_id(1),
                 call: "call-1".to_owned(),
                 output: "Revenue rose in the quarterly figures".to_owned(),
                 failed: false,
+                subagent: None,
             }),
             message(1, "Nothing relevant here"),
         ])
@@ -847,6 +850,7 @@ fn tool_output_holding_the_snippet_markers_still_splits_cleanly() {
             call: "call-1".to_owned(),
             output: "binary \u{2}junk\u{3} then budget".to_owned(),
             failed: false,
+            subagent: None,
         }))
         .unwrap();
 
@@ -895,6 +899,7 @@ fn a_task_is_placed_by_its_start_its_users_messages_and_where_it_was_dragged() {
             author: Author::Claude,
             text: "Done".to_owned(),
             attachments: Vec::new(),
+            subagent: None,
         }))
         .unwrap();
     assert_eq!(place(&store), 3);

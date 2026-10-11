@@ -60,6 +60,8 @@ pub(crate) struct Follow<'a> {
     asked_calls: HashSet<String>,
     /// The request the terminal is asking about now.
     asking: Option<String>,
+    /// The Subagents running, by the call that started each.
+    subagents: Vec<String>,
     /// The terminal, while the user can answer requests on it.
     terminal: Option<Lines<BufReader<Stdin>>>,
 }
@@ -81,6 +83,7 @@ impl<'a> Follow<'a> {
             dialog: None,
             asked_calls: HashSet::new(),
             asking: None,
+            subagents: Vec::new(),
             terminal,
         }
     }
@@ -95,6 +98,7 @@ impl<'a> Follow<'a> {
     /// Prints the answer being written and the requests waiting, as of
     /// `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
+        self.subagents.clone_from(&state.subagents);
         if let Some(partial) = &state.partial {
             self.text(partial);
         }
@@ -182,23 +186,8 @@ impl<'a> Follow<'a> {
                     eprintln!("\n(answered elsewhere)");
                 }
             }
-            Update::TurnFinished { outcome } => {
-                self.end_line();
-                let code = match outcome {
-                    TurnOutcome::Completed => ExitCode::SUCCESS,
-                    TurnOutcome::Interrupted => {
-                        eprintln!("Interrupted.");
-                        ExitCode::FAILURE
-                    }
-                    TurnOutcome::Failed { message } => {
-                        eprintln!("Claude's turn failed: {}", render::visible(&message));
-                        ExitCode::FAILURE
-                    }
-                };
-                if until != Until::Detached {
-                    return Some(code);
-                }
-            }
+            Update::SubagentsChanged { running } => self.subagents = running,
+            Update::TurnFinished { outcome } => return self.turn_finished(outcome, until),
             Update::Status {
                 status: TaskStatus::Failed { message },
             } => {
@@ -226,8 +215,36 @@ impl<'a> Follow<'a> {
         None
     }
 
+    /// A turn ended as `outcome`, and how to exit if following is over.
+    /// Subagents go on after Claude's turn, and Claude Code starts another
+    /// to hand it their answers, so the turn the CLI waits for ends with
+    /// the last of those.
+    fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
+        self.end_line();
+        let code = match outcome {
+            TurnOutcome::Completed if !self.subagents.is_empty() => {
+                eprintln!("({} still working…)", subagents(self.subagents.len()));
+                return None;
+            }
+            TurnOutcome::Completed => ExitCode::SUCCESS,
+            TurnOutcome::Interrupted => {
+                eprintln!("Interrupted.");
+                ExitCode::FAILURE
+            }
+            TurnOutcome::Failed { message } => {
+                eprintln!("Claude's turn failed: {}", render::visible(&message));
+                ExitCode::FAILURE
+            }
+        };
+        (until != Until::Detached).then_some(code)
+    }
+
     fn show_entry(&mut self, entry: &Entry) {
         if !self.shown.insert(entry.id) {
+            return;
+        }
+        if entry.subagent.is_some() {
+            self.show_subagent_step(&entry.kind);
             return;
         }
         match &entry.kind {
@@ -253,6 +270,24 @@ impl<'a> Follow<'a> {
                 eprintln!("{}", render::tool_result(output, *failed));
             }
             kind => self.show_change(kind),
+        }
+    }
+
+    /// What a Subagent said or did, set in under the call that started
+    /// it, and never on stdout, which holds only Claude's answer.
+    fn show_subagent_step(&mut self, kind: &EntryKind) {
+        self.end_line();
+        match kind {
+            EntryKind::Message { text, .. } => {
+                eprintln!("  ↳ {}", render::one_line(text));
+            }
+            EntryKind::ToolCall { tool, input, .. } => {
+                eprintln!("  {}", render::tool_call(tool, input));
+            }
+            EntryKind::ToolResult { output, failed, .. } => {
+                eprintln!("  {}", render::tool_result(output, *failed));
+            }
+            _ => {}
         }
     }
 
@@ -506,6 +541,15 @@ impl<'a> Follow<'a> {
             out("\n");
             self.mid_line = false;
         }
+    }
+}
+
+/// "1 Subagent" or "`n` Subagents".
+fn subagents(n: usize) -> String {
+    if n == 1 {
+        "1 Subagent".to_owned()
+    } else {
+        format!("{n} Subagents")
     }
 }
 

@@ -115,9 +115,15 @@ impl Actor {
         }
     }
 
+    /// Whether the Task is at work: Claude has a turn to work on, or a
+    /// Subagent runs, which it can after Claude's turn ended.
+    pub(super) fn is_working(&self) -> bool {
+        self.has_turn() || !self.subagents.is_empty()
+    }
+
     /// Whether Claude has a turn to work on: one it's on, an answer it
     /// owes, or a message waiting for it to start.
-    pub(super) fn is_working(&self) -> bool {
+    pub(super) fn has_turn(&self) -> bool {
         self.turn.is_running() || !self.queued.is_empty() || !self.turn.held.is_empty()
     }
 
@@ -288,6 +294,7 @@ impl Actor {
                 .collect(),
             options: self.current_options(),
             context_window: self.context_window.usage(),
+            subagents: self.subagents.calls(),
         }
     }
 }

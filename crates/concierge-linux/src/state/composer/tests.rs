@@ -90,6 +90,7 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                     questions: Vec::new(),
                     options: options(),
                     context_window: None,
+                    subagents: Vec::new(),
                 }),
             },
             cx,

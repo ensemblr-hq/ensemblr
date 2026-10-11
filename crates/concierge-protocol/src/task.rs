@@ -131,6 +131,12 @@ pub struct TaskState {
     /// replace it.
     #[serde(default)]
     pub context_window: Option<ContextWindowUsage>,
+    /// The Subagents running at that moment, by the call that started
+    /// each, in the order they started. Later
+    /// [`Update::SubagentsChanged`](crate::Update::SubagentsChanged)
+    /// updates replace it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<String>,
 }
 
 /// How full a Task's context window is: how many tokens the conversation
@@ -164,6 +170,12 @@ pub struct Entry {
     pub at: u64,
     /// What happened.
     pub kind: EntryKind,
+    /// The Subagent it is part of, by the call that started it: a message
+    /// the Subagent wrote, or a tool call it made or that call's result.
+    /// `None` for Claude's own, which include the call that started a
+    /// Subagent and the result it ended with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
 }
 
 /// What a history entry says happened.

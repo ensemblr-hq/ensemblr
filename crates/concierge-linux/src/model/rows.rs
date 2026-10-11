@@ -6,6 +6,10 @@
 //! up, and the answer after its last tool call stays in view. Each turn's
 //! Outputs come together at its end, each file once. While Claude works, a
 //! last row says what it is doing.
+//!
+//! Each Subagent Claude started is a card that stays in view, after a
+//! finished turn's work, and Subagents started together stack. A card opens
+//! to show the Subagent's steps under it, then its result.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -14,7 +18,8 @@ use std::path::{Path, PathBuf};
 use concierge_client::Author;
 use concierge_core::OutputChange;
 
-use crate::model::timeline::{ASK_USER_QUESTION, Item, Timeline, ToolCall};
+use crate::model::subagents::{self, SubagentState, is_subagent_call};
+use crate::model::timeline::{ASK_USER_QUESTION, Item, Timeline, ToolCall, is_subagent_tool};
 
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +42,34 @@ pub(crate) enum Row {
         done: bool,
         /// Whether the user opened it to see its input and result.
         open: bool,
-        /// Whether it is one of the steps of a finished turn's opened work.
+        /// Whether it is one of the steps of a finished turn's opened work,
+        /// or of an opened Subagent card.
         step: bool,
+        /// Whether its result will never come: its turn, or its Subagent,
+        /// ended first.
+        cut_off: bool,
+    },
+    /// A Subagent Claude started, as a card.
+    Subagent {
+        /// Its call's index in the timeline.
+        item: usize,
+        /// Where it is.
+        state: SubagentState,
+        /// How many tools it called.
+        tools: usize,
+        /// Whether the user opened it to see its steps and result.
+        open: bool,
+        /// Whether the next row is another card of the Subagents started
+        /// with it, which sits close under it.
+        stacked: bool,
+    },
+    /// The end of an opened Subagent card: its result, or a word on why
+    /// there is nothing to show.
+    SubagentEnd {
+        /// The card's index in the timeline.
+        item: usize,
+        /// Where the Subagent is.
+        state: SubagentState,
     },
     /// What a finished turn did before its answer, folded behind one row.
     Work {
@@ -148,14 +179,15 @@ impl WorkSummary {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Fold<'a> {
     /// Whether Claude is on the last turn: working on it, or waiting for the
-    /// user to answer a permission request in it.
+    /// user to answer a permission request in it. Subagents still running
+    /// keep it on.
     pub(crate) live: bool,
     /// Whether the history ends with the row that says Claude is at work:
     /// while it is, and while the user's message is on its way.
     pub(crate) working: bool,
     /// The finished turns whose work the user opened, by their first item.
     pub(crate) open_turns: &'a HashSet<usize>,
-    /// The tool calls the user opened.
+    /// The tool calls and Subagent cards the user opened, by their call.
     pub(crate) open_tools: &'a HashSet<String>,
     /// The Outputs whose first lines the user opened, by their turn's first
     /// item and their path.
@@ -220,6 +252,11 @@ pub(crate) enum Activity {
         /// How many are running.
         count: usize,
     },
+    /// Nothing else is going on but Subagents at work.
+    Subagents {
+        /// How many are running.
+        count: usize,
+    },
     /// Claude is thinking, or nothing else says what it is doing.
     Thinking,
 }
@@ -233,6 +270,7 @@ impl Activity {
             Self::Writing => "Writing".to_owned(),
             Self::Running { tool, count: 1 } => format!("Running {tool}"),
             Self::Running { count, .. } => format!("Running {count} tools"),
+            Self::Subagents { count } => subagents::running_label(*count),
             Self::Thinking => "Thinking".to_owned(),
         }
     }
@@ -252,20 +290,23 @@ pub(crate) fn activity(timeline: &Timeline, live: bool, sending: bool) -> Activi
     }
     let items = timeline.items();
     let start = live_turn(timeline).unwrap_or_default();
-    let running: Vec<&ToolCall> = items
-        .get(start..)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|item| match item {
-            Item::Tool(tool) if tool.result.is_none() => Some(tool),
+    // A Subagent's call and the tools it calls are on its card.
+    let running: Vec<&ToolCall> = (start..items.len())
+        .filter(|&index| timeline.owner(index).is_none())
+        .filter_map(|index| match items.get(index) {
+            Some(Item::Tool(tool)) if tool.result.is_none() && !is_subagent_tool(&tool.tool) => {
+                Some(tool)
+            }
             _ => None,
         })
         .collect();
+    let subagents = timeline.running().len();
     match running.last() {
         Some(tool) => Activity::Running {
             tool: tool.tool.clone(),
             count: running.len(),
         },
+        None if subagents > 0 => Activity::Subagents { count: subagents },
         None => Activity::Thinking,
     }
 }
@@ -302,7 +343,7 @@ pub(crate) fn elapsed(ms: u64) -> String {
 }
 
 /// `n` and `noun`, plural unless there is one.
-fn count(n: usize, noun: &str) -> String {
+pub(crate) fn count(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("1 {noun}")
     } else {
@@ -341,13 +382,16 @@ fn is_claudes(item: &Item) -> bool {
 /// The rows of the turn at `turn`, but for its Outputs. A finished turn that
 /// called tools folds everything up to its last tool call behind a work row,
 /// but for what Claude said last, which stays in view even when a tool call
-/// came after it.
+/// came after it. Its Subagents' cards stay in view too, after the work row
+/// and where they came among the rest.
 fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fold<'_>) -> Vec<Row> {
     let items = timeline.items();
     let opener = items.get(turn.start).is_some_and(is_users);
-    let shown: Vec<usize> = turn
+    let visible: Vec<usize> = turn
         .clone()
         .skip(usize::from(opener))
+        // A Subagent's steps show on its card.
+        .filter(|&index| timeline.owner(index).is_none())
         .filter(|&index| match items.get(index) {
             Some(Item::Output { .. }) => false,
             // Questions waiting show in their own card, not as a call.
@@ -355,6 +399,9 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
             _ => true,
         })
         .collect();
+    let (cards, shown): (Vec<usize>, Vec<usize>) = visible
+        .iter()
+        .partition(|&&index| items.get(index).is_some_and(is_subagent_call));
     // Claude's answer is what it said last, once the turn is over, even when
     // a tool call came after it.
     let answer = shown
@@ -364,11 +411,14 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
         .copied()
         .filter(|_| finished);
     let row = |index: usize, step: bool| match items.get(index) {
+        // Only a finished turn's steps are opened, so a call there without
+        // a result was cut off.
         Some(Item::Tool(tool)) => Row::Tool {
             item: index,
             done: tool.result.is_some(),
             open: fold.open_tools.contains(&tool.call),
             step,
+            cut_off: step && tool.result.is_none(),
         },
         _ => Row::Item {
             item: index,
@@ -388,7 +438,7 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
     let Some(last_tool) = last_tool else {
         return head
             .into_iter()
-            .chain(shown.iter().map(|&index| row(index, false)))
+            .chain(slot_rows(timeline, &visible, fold, &row))
             .collect();
     };
     let (work, answer) = shown.split_at(last_tool + 1);
@@ -413,6 +463,7 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
     let asked = |index: &usize| matches!(items.get(*index), Some(Item::Questions(_)));
     let (questions, work): (Vec<usize>, Vec<usize>) = work.into_iter().partition(asked);
     let answer: Vec<usize> = questions.into_iter().chain(answer).collect();
+    let after = place_cards(&answer, &cards);
     let open = fold.open_turns.contains(&turn.start);
     let steps = work.iter().filter(|_| open).map(|&index| row(index, true));
     head.into_iter()
@@ -422,8 +473,84 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
             open,
         }])
         .chain(steps)
-        .chain(answer.iter().map(|&index| row(index, false)))
+        .chain(slot_rows(timeline, &after, fold, &row))
         .collect()
+}
+
+/// `cards` among `rows`, each before the first row that came after it.
+fn place_cards(rows: &[usize], cards: &[usize]) -> Vec<usize> {
+    let mut cards = cards.iter().copied().peekable();
+    let mut placed = Vec::with_capacity(rows.len() + cards.len());
+    for &row in rows {
+        while let Some(card) = cards.next_if(|&card| card < row) {
+            placed.push(card);
+        }
+        placed.push(row);
+    }
+    placed.extend(cards);
+    placed
+}
+
+/// The rows of the items at `slots`, each by `row` but for Subagent cards,
+/// which come with their opened steps. Cards next to each other stack.
+fn slot_rows(
+    timeline: &Timeline,
+    slots: &[usize],
+    fold: &Fold<'_>,
+    row: &impl Fn(usize, bool) -> Row,
+) -> Vec<Row> {
+    let is_card = |index: usize| timeline.items().get(index).is_some_and(is_subagent_call);
+    slots
+        .iter()
+        .enumerate()
+        .flat_map(|(n, &index)| {
+            if is_card(index) {
+                let followed = slots.get(n + 1).is_some_and(|&next| is_card(next));
+                card_rows(timeline, index, fold, followed)
+            } else {
+                vec![row(index, false)]
+            }
+        })
+        .collect()
+}
+
+/// The Subagent card at `card`, and once the user opened it, its steps and
+/// its end; `followed` when another card comes right after it.
+fn card_rows(timeline: &Timeline, card: usize, fold: &Fold<'_>, followed: bool) -> Vec<Row> {
+    let items = timeline.items();
+    let Some(Item::Tool(call)) = items.get(card) else {
+        return Vec::new();
+    };
+    let state = subagents::state(timeline, card);
+    let open = fold.open_tools.contains(&call.call);
+    let head = Row::Subagent {
+        item: card,
+        state,
+        tools: subagents::tool_calls(timeline, card),
+        open,
+        stacked: followed && !open,
+    };
+    if !open {
+        return vec![head];
+    }
+    let steps = subagents::shown_steps(timeline, card);
+    let step_rows = steps.iter().map(|&index| match items.get(index) {
+        Some(Item::Tool(tool)) => Row::Tool {
+            item: index,
+            done: tool.result.is_some(),
+            open: fold.open_tools.contains(&tool.call),
+            step: true,
+            cut_off: tool.result.is_none() && state != SubagentState::Running,
+        },
+        _ => Row::Item {
+            item: index,
+            step: true,
+            answer: false,
+        },
+    });
+    let end = (call.result.is_some() || steps.is_empty())
+        .then_some(Row::SubagentEnd { item: card, state });
+    std::iter::once(head).chain(step_rows).chain(end).collect()
 }
 
 /// What `work`, the folded items of the turn at `turn`, came to.
@@ -437,7 +564,9 @@ fn summary(timeline: &Timeline, turn: Range<usize>, work: &[usize]) -> WorkSumma
         .collect();
     // A notice may come long before or after the work, when the user changes
     // the Task between turns.
+    // A Subagent's steps are its own.
     let worked: Vec<u64> = turn
+        .filter(|&index| timeline.owner(index).is_none())
         .filter(|&index| !matches!(timeline.items().get(index), Some(Item::Notice { .. })))
         .map(|index| timeline.stamp(index))
         .collect();

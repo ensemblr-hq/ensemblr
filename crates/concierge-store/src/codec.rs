@@ -162,18 +162,29 @@ pub(crate) enum StoredActivity {
         /// message written before Attachments existed.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<PathBuf>,
+        /// The call that started the Subagent that wrote it. Absent from
+        /// the user's and Claude's own messages, and from every message
+        /// written before Subagents were recorded.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<String>,
     },
     ToolCalled {
         task: Uuid,
         call: String,
         tool: String,
         input: String,
+        /// As in `Message`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<String>,
     },
     ToolFinished {
         task: Uuid,
         call: String,
         output: String,
         failed: bool,
+        /// As in `Message`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<String>,
     },
     OutputRecorded {
         task: Uuid,
@@ -519,31 +530,40 @@ impl StoredActivity {
                 author,
                 text,
                 attachments,
+                subagent,
                 ..
             } => Self::Message {
                 task,
                 author: StoredAuthor::from_author(*author),
                 text: text.clone(),
                 attachments: attachments.clone(),
+                subagent: subagent.clone(),
             },
             TaskActivity::ToolCalled {
-                call, tool, input, ..
+                call,
+                tool,
+                input,
+                subagent,
+                ..
             } => Self::ToolCalled {
                 task,
                 call: call.clone(),
                 tool: tool.clone(),
                 input: input.clone(),
+                subagent: subagent.clone(),
             },
             TaskActivity::ToolFinished {
                 call,
                 output,
                 failed,
+                subagent,
                 ..
             } => Self::ToolFinished {
                 task,
                 call: call.clone(),
                 output: output.clone(),
                 failed: *failed,
+                subagent: subagent.clone(),
             },
             TaskActivity::OutputRecorded { output, .. } => Self::OutputRecorded {
                 task,
@@ -585,33 +605,39 @@ impl StoredActivity {
                 author,
                 text,
                 attachments,
+                subagent,
             } => TaskActivity::Message {
                 task: task(id),
                 author: author.to_author(),
                 text: text.clone(),
                 attachments: attachments.clone(),
+                subagent: subagent.clone(),
             },
             Self::ToolCalled {
                 task: id,
                 call,
                 tool,
                 input,
+                subagent,
             } => TaskActivity::ToolCalled {
                 task: task(id),
                 call: call.clone(),
                 tool: tool.clone(),
                 input: input.clone(),
+                subagent: subagent.clone(),
             },
             Self::ToolFinished {
                 task: id,
                 call,
                 output,
                 failed,
+                subagent,
             } => TaskActivity::ToolFinished {
                 task: task(id),
                 call: call.clone(),
                 output: output.clone(),
                 failed: *failed,
+                subagent: subagent.clone(),
             },
             Self::OutputRecorded {
                 task: id,

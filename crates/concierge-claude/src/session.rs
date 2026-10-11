@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 use tokio::time;
 
 use crate::backend::{Backend, Exit, PendingTitle, Session};
-use crate::cli::{Cli, LoginStatus};
+use crate::cli::{Cli, LoginStatus, OptionalFlags};
 use crate::command;
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
@@ -100,13 +100,13 @@ async fn start_session(
     })?;
 
     // Asked once per `claude` binary, then remembered.
-    let knows_chrome = cli.supports_chrome().await.unwrap_or_else(|error| {
-        tracing::debug!(%error, "couldn't tell whether claude has --chrome");
-        false
+    let flags = cli.optional_flags().await.unwrap_or_else(|error| {
+        tracing::debug!(%error, "couldn't tell which optional flags claude has");
+        OptionalFlags::default()
     });
     let mut command = cli.command_through(settings.wrapper.as_ref());
     command
-        .args(command::arguments(settings, start, knows_chrome))
+        .args(command::arguments(settings, start, flags))
         .envs(command::ENVIRONMENT)
         .current_dir(directory)
         .stdin(Stdio::piped())
@@ -358,6 +358,12 @@ impl Session for CliSession {
 
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         self.control(Request::Interrupt, CONTROL_TIMEOUT)
+            .await
+            .map(drop)
+    }
+
+    async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
+        self.control(Request::StopBackground(id.to_owned()), CONTROL_TIMEOUT)
             .await
             .map(drop)
     }

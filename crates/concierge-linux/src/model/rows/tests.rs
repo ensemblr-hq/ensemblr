@@ -35,6 +35,7 @@ fn add(timeline: &mut Timeline, sequence: u64, kind: EntryKind) {
             },
             at: sequence * 1_000,
             kind,
+            subagent: None,
         },
     });
 }
@@ -134,6 +135,7 @@ fn tool(item: usize, step: bool) -> Row {
         done: true,
         open: false,
         step,
+        cut_off: false,
     }
 }
 
@@ -229,6 +231,7 @@ fn an_earlier_turn_is_over_while_claude_works_on_the_next() {
                 done: false,
                 open: false,
                 step: false,
+                cut_off: false,
             },
             Row::Working,
         ]
@@ -460,6 +463,7 @@ fn the_activity_follows_what_claude_is_doing() {
             },
             at: 10_000,
             kind: calls("c1", "Bash"),
+            subagent: None,
         },
     });
     assert_eq!(activity(&timeline, true, false).label(), "Running Bash");
@@ -604,6 +608,7 @@ fn a_call_whose_questions_wait_hides_behind_their_card() {
                 done: true,
                 open: false,
                 step: false,
+                cut_off: false,
             },
             Row::Working,
         ]

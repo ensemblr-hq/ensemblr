@@ -76,7 +76,12 @@ impl Answer {
         };
         let mut answer = waiting;
         let mut parts: Vec<&str> = Vec::new();
-        for item in timeline.items().iter().skip(start + 1) {
+        // What a Subagent writes and the tools it calls are its own; the
+        // panel shows Claude's answer.
+        let claudes = (start + 1..timeline.items().len())
+            .filter(|&index| timeline.owner(index).is_none())
+            .filter_map(|index| timeline.items().get(index));
+        for item in claudes {
             match item {
                 // A local slash command's output answers the question too.
                 Item::Message {
@@ -147,6 +152,7 @@ mod tests {
             },
             at: sequence,
             kind,
+            subagent: None,
         }
     }
 
@@ -188,6 +194,7 @@ mod tests {
             last_entry: None,
             options: concierge_client::ClaudeOptions::default(),
             context_window: None,
+            subagents: Vec::new(),
         }
     }
 

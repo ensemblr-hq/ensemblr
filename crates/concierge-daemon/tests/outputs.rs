@@ -217,7 +217,7 @@ async fn a_file_left_alone_by_a_later_turn_isnt_an_output_of_it_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_subagents_file_tools_make_outputs_without_entering_history() {
+async fn a_subagents_file_tools_make_outputs_and_enter_history_under_its_call() {
     let harness = Harness::start("");
     let folder = harness.folder("Notes");
     let client = harness.client().await;
@@ -256,13 +256,16 @@ async fn a_subagents_file_tools_make_outputs_without_entering_history() {
     let outputs = client.outputs(task.id).await.unwrap();
     let paths: Vec<&Path> = outputs.iter().map(|output| output.path.as_path()).collect();
     assert_eq!(paths, [summary.as_path()]);
-    assert!(
-        !updates.iter().any(|update| matches!(
-            update,
-            Update::Entry { entry } if matches!(entry.kind, EntryKind::ToolCall { .. })
-        )),
-        "{updates:?}"
-    );
+    let calls: Vec<Option<&str>> = updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::Entry { entry } if matches!(entry.kind, EntryKind::ToolCall { .. }) => {
+                Some(entry.subagent.as_deref())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, [Some("agent-1")], "{updates:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

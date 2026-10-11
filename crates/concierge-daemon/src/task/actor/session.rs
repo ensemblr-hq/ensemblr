@@ -79,7 +79,10 @@ impl Actor {
     /// came for. The first message starts another.
     pub(super) async fn release_unused(&mut self) {
         self.unused_until = None;
-        if matches!(self.session, Slot::Running(_)) && !self.turn.is_running() {
+        if matches!(self.session, Slot::Running(_))
+            && !self.turn.is_running()
+            && self.subagents.is_empty()
+        {
             tracing::info!(task = %self.task.id(), "stopping a warm claude nobody wrote to");
             self.stop_session().await;
         }
@@ -224,6 +227,8 @@ impl Actor {
         // turn they waited behind, as they would have inside `claude`.
         self.queued.clear();
         self.withdraw_prompts();
+        // Its Subagents ended with it, without results.
+        self.forget_subagents();
         if self.turn.is_running() {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Failed {
@@ -331,6 +336,7 @@ impl Actor {
             ..Turn::default()
         };
         self.withdraw_prompts();
+        self.forget_subagents();
         if working {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Interrupted).await;

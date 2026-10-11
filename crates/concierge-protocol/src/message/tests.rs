@@ -462,6 +462,7 @@ fn updates_survive_the_wire() {
         },
         at: 3,
         kind,
+        subagent: None,
     };
     let updates = [
         Update::Entry {
@@ -537,6 +538,64 @@ fn updates_survive_the_wire() {
 }
 
 #[test]
+fn a_subagents_entries_and_which_subagents_run_survive_the_wire() {
+    let call = Entry {
+        id: EntryId {
+            machine: MACHINE.parse::<MachineId>().unwrap(),
+            sequence: 8,
+        },
+        at: 3,
+        kind: EntryKind::ToolCall {
+            call: "toolu_read".to_owned(),
+            tool: "Read".to_owned(),
+            input: r#"{"file_path":"/home/ada/a.txt"}"#.to_owned(),
+        },
+        subagent: Some("toolu_agent".to_owned()),
+    };
+    for update in [
+        Update::Entry { entry: call },
+        Update::SubagentsChanged {
+            running: vec!["toolu_agent".to_owned(), "toolu_other".to_owned()],
+        },
+        Update::SubagentsChanged {
+            running: Vec::new(),
+        },
+    ] {
+        round_trip(&ServerFrame::Update {
+            subscription: RequestId(2),
+            update,
+        });
+    }
+}
+
+#[test]
+fn an_entry_names_its_subagent_only_when_it_has_one() {
+    let own = Entry {
+        id: EntryId {
+            machine: MACHINE.parse::<MachineId>().unwrap(),
+            sequence: 1,
+        },
+        at: 1,
+        kind: EntryKind::Created,
+        subagent: None,
+    };
+    let subagents = Entry {
+        subagent: Some("toolu_agent".to_owned()),
+        ..own.clone()
+    };
+
+    assert!(round_trip(&own).get("subagent").is_none());
+    assert_eq!(round_trip(&subagents)["subagent"], json!("toolu_agent"));
+    let older: Entry = serde_json::from_value(json!({
+        "id": {"machine": MACHINE, "sequence": 1},
+        "at": 1,
+        "kind": {"type": "created"}
+    }))
+    .unwrap();
+    assert_eq!(older, own);
+}
+
+#[test]
 fn questions_their_answers_and_their_history_survive_the_wire() {
     for request in [
         Request::AnswerQuestion {
@@ -577,6 +636,7 @@ fn questions_their_answers_and_their_history_survive_the_wire() {
             }],
             declined: false,
         },
+        subagent: None,
     };
     let prompt = QuestionPrompt {
         request: "q1".to_owned(),

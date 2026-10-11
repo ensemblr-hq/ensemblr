@@ -53,7 +53,19 @@ pub trait Session: Send + Sized {
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// Stops the turn in progress. Its [`Event::Result`] still arrives.
+    /// Claude Code stops every Subagent and every shell command it runs in
+    /// the background along with it.
     fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Stops one piece of work Claude Code runs beside the conversation,
+    /// such as a Subagent, by the id from its
+    /// [`BackgroundStarted`](crate::BackgroundStarted). Its
+    /// [`BackgroundEnded`](crate::BackgroundEnded) still arrives, with
+    /// [`BackgroundOutcome::Stopped`](crate::BackgroundOutcome::Stopped).
+    fn stop_background(
+        &mut self,
+        id: &str,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// Switches the permission mode for the rest of the session.
     fn set_permission_mode(

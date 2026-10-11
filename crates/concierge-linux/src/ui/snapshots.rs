@@ -53,6 +53,7 @@ mod settings;
 mod setup;
 mod share;
 mod storage;
+mod subagents;
 mod timeline;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -338,6 +339,7 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
         // A minute ago and on, so the working row's clock reads sensibly.
         at: now_ms() - 60_000 + sequence * 1_000,
         kind,
+        subagent: None,
     }
 }
 
@@ -532,6 +534,7 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
                         questions: Vec::new(),
                         options: concierge_client::ClaudeOptions::default(),
                         context_window: None,
+                        subagents: Vec::new(),
                     }),
                 },
                 cx,
@@ -652,6 +655,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
                             questions: Vec::new(),
                             options: concierge_client::ClaudeOptions::default(),
                             context_window: None,
+                            subagents: Vec::new(),
                         }),
                     },
                     cx,

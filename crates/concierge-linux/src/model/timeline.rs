@@ -5,8 +5,12 @@
 //! The daemon sends history entries and live updates; this folds them into
 //! what is on screen and nothing more. Every entry arrives once even across
 //! a reconnect, because entries already shown are recognised by their id.
+//!
+//! What a Subagent writes and the tools it calls stay in the flat list of
+//! items, each marked with the card it belongs to: the Subagent's call that
+//! Claude made, which a nested Subagent's work counts under too.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use concierge_client::{
@@ -83,6 +87,15 @@ pub(crate) struct ToolCall {
 /// The tool Claude asks the user Questions with.
 pub(crate) const ASK_USER_QUESTION: &str = "AskUserQuestion";
 
+/// The tool Claude starts a Subagent with.
+pub(crate) const SUBAGENT_TOOL: &str = "Agent";
+
+/// Whether `tool` starts a Subagent: `Agent`, or `Task` as Claude Code
+/// called it before.
+pub(crate) fn is_subagent_tool(tool: &str) -> bool {
+    tool == SUBAGENT_TOOL || tool == "Task"
+}
+
 /// The input fields that say best what a tool call does, the most telling
 /// first.
 const SUMMARY_FIELDS: [&str; 8] = [
@@ -155,6 +168,18 @@ pub(crate) struct Timeline {
     /// The tool calls that asked Questions now in the history, whose own
     /// rows and results the Questions stand in for.
     asked_by: HashSet<String>,
+    /// The Subagent card each item belongs to, by the item of the call that
+    /// started it; `None` for Claude's own. One per item.
+    owners: Vec<Option<usize>>,
+    /// Where each Subagent's call is, by the call, nested ones included.
+    subagent_calls: HashMap<String, usize>,
+    /// Each card's items, oldest first, by the card's item.
+    steps: HashMap<usize, Vec<usize>>,
+    /// When each card's call came, by the card's item: its stamp moves on
+    /// when its result comes.
+    called: HashMap<usize, u64>,
+    /// The Subagents running, by their call, in the order they started.
+    running: Vec<String>,
 }
 
 impl Timeline {
@@ -169,6 +194,7 @@ impl Timeline {
         timeline.partial.clone_from(&state.partial);
         timeline.prompts.clone_from(&state.prompts);
         timeline.questions.clone_from(&state.questions);
+        timeline.running.clone_from(&state.subagents);
         // The history doesn't say where turns end: all but the last message
         // are taken as answered while Claude works.
         timeline.answered = timeline
@@ -192,6 +218,29 @@ impl Timeline {
     /// Unix epoch, or 0 for none.
     pub(crate) fn stamp(&self, index: usize) -> u64 {
         self.stamps.get(index).copied().unwrap_or_default()
+    }
+
+    /// The Subagent card the item at `index` belongs to, by the card's
+    /// item; `None` for Claude's own.
+    pub(crate) fn owner(&self, index: usize) -> Option<usize> {
+        self.owners.get(index).copied().flatten()
+    }
+
+    /// The items of the Subagent card at `card`, oldest first, its nested
+    /// Subagents' included.
+    pub(crate) fn steps(&self, card: usize) -> &[usize] {
+        self.steps.get(&card).map_or(&[], Vec::as_slice)
+    }
+
+    /// When the Subagent at `card` was called, in milliseconds since the
+    /// Unix epoch.
+    pub(crate) fn called(&self, card: usize) -> Option<u64> {
+        self.called.get(&card).copied().filter(|at| *at > 0)
+    }
+
+    /// The Subagents running, by their call, in the order they started.
+    pub(crate) fn running(&self) -> &[String] {
+        &self.running
     }
 
     /// The answer Claude is writing, as far as it got.
@@ -249,6 +298,7 @@ impl Timeline {
             Update::QuestionResolved { request, .. } => {
                 self.questions.retain(|prompt| prompt.request != request);
             }
+            Update::SubagentsChanged { running } => self.running = running,
             Update::Status { status } => {
                 if !is_on_a_turn(&status) {
                     self.answered = self.asked;
@@ -286,6 +336,7 @@ impl Timeline {
             return;
         }
         let at = entry.at;
+        let owner = entry.subagent.map(|call| self.card_of(call, at));
         match entry.kind {
             EntryKind::Message {
                 author,
@@ -293,24 +344,31 @@ impl Timeline {
                 attachments,
             } => {
                 match author {
-                    // Claude's finished message replaces what streamed in.
-                    Author::Claude => self.partial = None,
+                    // Claude's finished message replaces what streamed in;
+                    // a Subagent's doesn't stream.
+                    Author::Claude if owner.is_none() => self.partial = None,
+                    Author::Claude => {}
                     Author::User => self.asked += 1,
                 }
-                self.push(
+                self.push_owned(
                     Item::Message {
                         author,
                         text,
                         attachments,
                     },
                     at,
+                    owner,
                 );
             }
             // Questions already in the history stand in for their call.
             EntryKind::ToolCall { call, .. } | EntryKind::ToolResult { call, .. }
                 if self.asked_by.contains(&call) => {}
             EntryKind::ToolCall { call, tool, input } => {
-                self.push(
+                if is_subagent_tool(&tool) {
+                    self.subagent_calls.insert(call.clone(), self.items.len());
+                    self.called.insert(self.items.len(), at);
+                }
+                self.push_owned(
                     Item::Tool(ToolCall {
                         call,
                         tool,
@@ -318,13 +376,14 @@ impl Timeline {
                         result: None,
                     }),
                     at,
+                    owner,
                 );
             }
             EntryKind::ToolResult {
                 call,
                 output,
                 failed,
-            } => self.finish_tool(call, output, failed, at),
+            } => self.finish_tool(call, ToolResult { output, failed }, at, owner),
             EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
@@ -376,8 +435,7 @@ impl Timeline {
         }
     }
 
-    fn finish_tool(&mut self, call: String, output: String, failed: bool, at: u64) {
-        let result = ToolResult { output, failed };
+    fn finish_tool(&mut self, call: String, result: ToolResult, at: u64, owner: Option<usize>) {
         let pending = self.items.iter().rposition(
             |item| matches!(item, Item::Tool(tool) if tool.call == call && tool.result.is_none()),
         );
@@ -391,7 +449,7 @@ impl Timeline {
                 }
             }
             // A result whose call is on a page nobody read: show it alone.
-            None => self.push(
+            None => self.push_owned(
                 Item::Tool(ToolCall {
                     call,
                     tool: String::new(),
@@ -399,8 +457,31 @@ impl Timeline {
                     result: Some(result),
                 }),
                 at,
+                owner,
             ),
         }
+    }
+
+    /// The card an entry of the Subagent `call` belongs to: the card of the
+    /// outermost Subagent that started it. A Subagent whose call is on a
+    /// page nobody read gets a card of its own here, as of `at`.
+    fn card_of(&mut self, call: String, at: u64) -> usize {
+        if let Some(&index) = self.subagent_calls.get(&call) {
+            return self.owner(index).unwrap_or(index);
+        }
+        let index = self.items.len();
+        self.subagent_calls.insert(call.clone(), index);
+        self.called.insert(index, at);
+        self.push(
+            Item::Tool(ToolCall {
+                call,
+                tool: SUBAGENT_TOOL.to_owned(),
+                input: String::new(),
+                result: None,
+            }),
+            at,
+        );
+        index
     }
 
     /// Says `text` in the history, as of `at`.
@@ -409,8 +490,17 @@ impl Timeline {
     }
 
     fn push(&mut self, item: Item, at: u64) {
+        self.push_owned(item, at, None);
+    }
+
+    /// Adds `item` as of `at`, part of the Subagent card at `owner`.
+    fn push_owned(&mut self, item: Item, at: u64, owner: Option<usize>) {
+        if let Some(card) = owner {
+            self.steps.entry(card).or_default().push(self.items.len());
+        }
         self.items.push(item);
         self.stamps.push(at);
+        self.owners.push(owner);
     }
 
     /// The time of the last item, or 0 when there is none.
