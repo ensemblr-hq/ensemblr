@@ -460,3 +460,94 @@ async fn a_subagents_permission_request_outlives_claudes_turn_and_its_answer_rea
         .any(|line| line["response"]["request_id"] == "perm-1");
     assert!(answered, "{:#?}", harness.stdin());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_reports() {
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        MESSAGE.to_owned(),
+        agent_call("toolu_a", "Slow one"),
+        started("a1", "toolu_a"),
+        launched("toolu_a", "a1"),
+        // The turn goes on until the interrupt.
+        "<\n".to_owned(),
+        r#"> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+"#
+        .to_owned(),
+        ended("a1", "toolu_a", "stopped", "Slow one"),
+        r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
+"#
+        .to_owned(),
+    ]
+    .concat();
+    let harness = Harness::start(&scenario);
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Take your time", Vec::new())
+        .await
+        .unwrap();
+    updates_until(
+        &mut subscription,
+        |update| matches!(update, Update::SubagentsChanged { running } if !running.is_empty()),
+    )
+    .await;
+
+    let stopped = std::time::Instant::now();
+    client.interrupt(task.id).await.unwrap();
+    let updates = updates_until(&mut subscription, idle).await;
+
+    // Interrupting the turn stops its Subagents; nothing else is sent, and
+    // a report the user stopped doesn't keep the Task at work.
+    assert!(stopped.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(
+        stop_requests(&harness.stdin()),
+        [serde_json::json!({"subtype": "interrupt"})]
+    );
+    assert_eq!(running(&updates), [Vec::<String>::new()]);
+    assert!(updates.iter().any(|update| matches!(
+        update,
+        Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        }
+    )));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_whose_turn_never_comes_stops_holding_the_task_at_work() {
+    // The Subagent ends by itself after the turn, and Claude Code never
+    // starts the turn for its report.
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        MESSAGE.to_owned(),
+        agent_call("toolu_a", "Slow one"),
+        started("a1", "toolu_a"),
+        launched("toolu_a", "a1"),
+        STARTED_THEM.to_owned(),
+        ended("a1", "toolu_a", "completed", "Done"),
+    ]
+    .concat();
+    let harness = Harness::start(&scenario);
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Take your time", Vec::new())
+        .await
+        .unwrap();
+    updates_until(
+        &mut subscription,
+        |update| matches!(update, Update::SubagentsChanged { running } if running.is_empty()),
+    )
+    .await;
+    let ended_at = std::time::Instant::now();
+
+    updates_until(&mut subscription, idle).await;
+
+    assert!(
+        ended_at.elapsed() >= std::time::Duration::from_secs(5),
+        "went idle {:?} after the Subagent ended",
+        ended_at.elapsed()
+    );
+}

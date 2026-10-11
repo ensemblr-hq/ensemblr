@@ -241,7 +241,7 @@ impl Actor {
         // A request still waiting belongs to the turn that just ended,
         // unless a Subagent that still runs asked it.
         self.withdraw_turn_prompts();
-        self.subagents.turn_ended();
+        self.subagents.turn_ended(interrupted);
         self.finish_turn(outcome).await;
         self.deliver_held(held).await;
         self.settle_status();

@@ -158,9 +158,14 @@ impl Subagents {
     }
 
     /// A turn ended, having handed Claude one report, if any waited. The
-    /// next waits for a turn of its own.
-    pub(super) fn turn_ended(&mut self) {
-        self.reports = self.reports.saturating_sub(1);
+    /// next waits for a turn of its own. A turn the user interrupted
+    /// leaves none: they asked for the work to stop.
+    pub(super) fn turn_ended(&mut self, interrupted: bool) {
+        self.reports = if interrupted {
+            0
+        } else {
+            self.reports.saturating_sub(1)
+        };
         self.reports_by = (self.reports > 0).then(|| Instant::now() + REPORT_WAIT);
     }
 
@@ -280,8 +285,10 @@ impl Actor {
             }])
             .await;
         }
-        // A Subagent's own Subagents report to it, not to Claude.
-        if running.parent.is_none() {
+        // A Subagent's own Subagents report to it, not to Claude. Nor does
+        // the Task wait for the report of one the user stopped: a turn
+        // Claude Code starts for it shows by itself.
+        if running.parent.is_none() && self.subagents.stop_by.is_none() {
             self.subagents.report_due(self.turn.started);
         }
         let ended = self.subagents.ended(&running.call);
@@ -297,7 +304,7 @@ impl Actor {
             return;
         }
         let deadline = Instant::now() + WIND_DOWN;
-        let ids = if self.has_turn() {
+        let ids = if self.turn.is_running() {
             Vec::new()
         } else {
             self.subagents.ids()
@@ -467,14 +474,25 @@ mod tests {
         assert!(subagents.is_busy() && subagents.reports_by.is_some());
         subagents.turn_started();
         assert!(subagents.reports_by.is_none());
-        subagents.turn_ended();
+        subagents.turn_ended(false);
         assert!(subagents.is_busy() && subagents.reports_by.is_some());
         subagents.turn_started();
-        subagents.turn_ended();
+        subagents.turn_ended(false);
         assert!(!subagents.is_busy() && subagents.reports_by.is_none());
         // A turn that hands over nothing leaves nothing behind.
-        subagents.turn_ended();
+        subagents.turn_ended(false);
         assert!(!subagents.is_busy());
+    }
+
+    #[test]
+    fn an_interrupted_turn_leaves_no_report_due() {
+        let mut subagents = Subagents::default();
+        subagents.report_due(false);
+        subagents.report_due(false);
+
+        subagents.turn_ended(true);
+
+        assert!(!subagents.is_busy() && subagents.reports_by.is_none());
     }
 
     #[test]
