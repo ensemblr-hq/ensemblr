@@ -52,6 +52,11 @@ pub struct PermissionRequest {
     pub decision_reason: Option<String>,
     /// The path that made Claude Code ask, when a path did.
     pub blocked_path: Option<String>,
+    /// The Subagent that asks, by the id Claude Code started it under
+    /// ([`BackgroundStarted::id`](crate::BackgroundStarted::id)), or `None`
+    /// when Claude asks. A Subagent's request can outlive Claude's turn:
+    /// Claude Code doesn't withdraw it when the turn ends.
+    pub agent_id: Option<String>,
     /// Everything else in the request, such as Claude Code's suggested
     /// permission rules.
     pub extra: Map<String, Value>,
@@ -78,6 +83,8 @@ pub(crate) struct CanUseTool {
     decision_reason: Option<String>,
     #[serde(default, deserialize_with = "string_or_none")]
     blocked_path: Option<String>,
+    #[serde(default, deserialize_with = "string_or_none")]
+    agent_id: Option<String>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -113,6 +120,7 @@ impl CanUseTool {
             description: self.description,
             decision_reason: self.decision_reason,
             blocked_path: self.blocked_path,
+            agent_id: self.agent_id,
             extra: self.extra,
         }
     }

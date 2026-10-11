@@ -62,6 +62,8 @@ pub(crate) struct Follow<'a> {
     asking: Option<String>,
     /// The Subagents running, by the call that started each.
     subagents: Vec<String>,
+    /// What following waits for before `chat` ends.
+    awaiting: Awaiting,
     /// The terminal, while the user can answer requests on it.
     terminal: Option<Lines<BufReader<Stdin>>>,
 }
@@ -84,6 +86,7 @@ impl<'a> Follow<'a> {
             asked_calls: HashSet::new(),
             asking: None,
             subagents: Vec::new(),
+            awaiting: Awaiting::Turn,
             terminal,
         }
     }
@@ -161,6 +164,9 @@ impl<'a> Follow<'a> {
                 self.show_history(&history);
                 self.show_state(&state);
                 self.end_line();
+                if state.task.status == TaskStatus::Idle && self.waited_for(until) {
+                    return Ok(Some(ExitCode::SUCCESS));
+                }
                 Ok(settled(&state, until))
             }
         }
@@ -189,6 +195,9 @@ impl<'a> Follow<'a> {
             Update::SubagentsChanged { running } => self.subagents = running,
             Update::TurnFinished { outcome } => return self.turn_finished(outcome, until),
             Update::Status {
+                status: TaskStatus::Idle,
+            } if self.waited_for(until) => return Some(ExitCode::SUCCESS),
+            Update::Status {
                 status: TaskStatus::Failed { message },
             } => {
                 self.end_line();
@@ -215,18 +224,30 @@ impl<'a> Follow<'a> {
         None
     }
 
+    /// Whether the Task going idle now is what following waits for: any
+    /// idle Task for `attach`, and for `chat` one whose turn completed.
+    fn waited_for(&self, until: Until) -> bool {
+        match until {
+            Until::Idle => true,
+            Until::TurnEnds => self.awaiting == Awaiting::Idle,
+            Until::Detached => false,
+        }
+    }
+
     /// A turn ended as `outcome`, and how to exit if following is over.
-    /// Subagents go on after Claude's turn, and Claude Code starts another
-    /// to hand it their answers, so the turn the CLI waits for ends with
-    /// the last of those.
+    /// A completed one ends following once the Task is idle: Subagents go
+    /// on after Claude's turn, and Claude Code starts more turns to hand
+    /// Claude their answers.
     fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
         self.end_line();
         let code = match outcome {
-            TurnOutcome::Completed if !self.subagents.is_empty() => {
-                eprintln!("({} still working…)", subagents(self.subagents.len()));
+            TurnOutcome::Completed => {
+                if !self.subagents.is_empty() {
+                    eprintln!("({} still working…)", subagents(self.subagents.len()));
+                }
+                self.awaiting = Awaiting::Idle;
                 return None;
             }
-            TurnOutcome::Completed => ExitCode::SUCCESS,
             TurnOutcome::Interrupted => {
                 eprintln!("Interrupted.");
                 ExitCode::FAILURE
@@ -542,6 +563,16 @@ impl<'a> Follow<'a> {
             self.mid_line = false;
         }
     }
+}
+
+/// What `chat` waits for before it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Awaiting {
+    /// The turn it started to complete.
+    Turn,
+    /// The Task to go idle once that turn completed: it stays at work
+    /// while Subagents run and Claude Code hands Claude their reports.
+    Idle,
 }
 
 /// "1 Subagent" or "`n` Subagents".

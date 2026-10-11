@@ -941,3 +941,33 @@ fn an_outcome_the_crate_doesnt_know_keeps_its_name() {
     ));
     assert!(starts_subagent("Agent") && starts_subagent("Task") && !starts_subagent("Bash"));
 }
+
+#[test]
+fn a_subagents_permission_request_names_the_subagent_and_claudes_names_none() {
+    // As Claude Code 2.1.296 asks for a background Subagent's Write.
+    let subagents = parse_event(&json!({
+        "type": "control_request",
+        "request_id": "r1",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Write",
+            "input": {"file_path": "/home/user/made.txt", "content": "made"},
+            "tool_use_id": "toolu_w",
+            "agent_id": "a0b4ecf9b7d0678fd",
+        },
+    }));
+    let claudes = parse_event(&json!({
+        "type": "control_request",
+        "request_id": "r2",
+        "request": {"subtype": "can_use_tool", "tool_name": "Write", "input": {}},
+    }));
+
+    let Event::PermissionRequest(subagents) = subagents else {
+        panic!("expected a permission request, got {subagents:?}");
+    };
+    let Event::PermissionRequest(claudes) = claudes else {
+        panic!("expected a permission request, got {claudes:?}");
+    };
+    assert_eq!(subagents.agent_id.as_deref(), Some("a0b4ecf9b7d0678fd"));
+    assert_eq!(claudes.agent_id, None);
+}

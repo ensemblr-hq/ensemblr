@@ -3,8 +3,10 @@
 //! A Subagent runs from the `Agent` call that starts it until its result,
 //! which comes one of two ways: as the call's own result, or, since Claude
 //! Code 2.1.29x starts every Subagent in the background, as the
-//! notification that it ended, often after Claude's turn did. The Task
-//! stays at work until every Subagent has ended, and Stop stops them.
+//! notification that it ended, often after Claude's turn did. Claude Code
+//! then starts a turn of its own to hand Claude each such report. The Task
+//! stays at work until every Subagent has ended and every report has been
+//! handed over, and Stop stops the Subagents.
 
 use std::mem;
 use std::time::Duration;
@@ -15,13 +17,18 @@ use concierge_claude::{
 };
 use concierge_protocol::Update;
 use concierge_store::TaskActivity;
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, timeout_at};
 
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, describe};
 
 /// What a failed Subagent's call reads as when Claude Code gave no reason.
 const FAILED_WITHOUT_REASON: &str = "The Subagent failed without saying why.";
+
+/// How long the Task waits for the turn Claude Code starts to hand Claude
+/// a Subagent's report. Claude Code starts it at once; a turn that hasn't
+/// started by then isn't coming.
+const REPORT_WAIT: Duration = Duration::from_secs(10);
 
 /// A Subagent that is running.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,24 +38,31 @@ struct Running {
     /// The Subagent that made that call, for one a Subagent started.
     parent: Option<String>,
     /// Claude Code's id for it, once Claude Code said it started: what
-    /// stopping it takes.
+    /// stopping it takes, and what its permission requests name.
     id: Option<String>,
 }
 
 /// The Subagents running in the Task's `claude`, in the order they
-/// started.
+/// started, and the reports of those that ended that Claude still has to
+/// be handed.
 #[derive(Debug, Default)]
 pub(super) struct Subagents {
     running: Vec<Running>,
+    /// How many Subagents Claude started ended in the background without
+    /// Claude Code having handed Claude their report yet. It hands each in
+    /// a turn of its own, or in the turn under way.
+    reports: u32,
+    /// When the Task stops waiting for the next report's turn to start.
+    pub(super) reports_by: Option<Instant>,
     /// When the Task's `claude` is stopped if the Subagents the user
     /// stopped haven't all ended by then.
     pub(super) stop_by: Option<Instant>,
 }
 
 impl Subagents {
-    /// Whether none runs.
-    pub(super) fn is_empty(&self) -> bool {
-        self.running.is_empty()
+    /// Whether one runs, or a report of one waits for Claude.
+    pub(super) fn is_busy(&self) -> bool {
+        !self.running.is_empty() || self.reports > 0
     }
 
     /// The calls of those running, in the order they started.
@@ -57,6 +71,13 @@ impl Subagents {
             .iter()
             .map(|running| running.call.clone())
             .collect()
+    }
+
+    /// Whether the Subagent Claude Code knows as `id` runs.
+    pub(super) fn runs_as(&self, id: &str) -> bool {
+        self.running
+            .iter()
+            .any(|running| running.id.as_deref() == Some(id))
     }
 
     fn get(&self, call: &str) -> Option<&Running> {
@@ -99,13 +120,48 @@ impl Subagents {
         true
     }
 
-    /// The Subagent `call` ended: it comes off the list, if it was on it.
-    fn ended(&mut self, call: &str) -> Option<Running> {
-        let index = self
-            .running
-            .iter()
-            .position(|running| running.call == call)?;
-        Some(self.running.remove(index))
+    /// The Subagent `call` ended, and the Subagents it started with it:
+    /// they come off the list, if they were on it, the one of `call` first.
+    fn ended(&mut self, call: &str) -> Vec<Running> {
+        let mut ended: Vec<Running> = Vec::new();
+        let mut ending = vec![call.to_owned()];
+        while let Some(call) = ending.pop() {
+            let (gone, kept): (Vec<Running>, Vec<Running>) = mem::take(&mut self.running)
+                .into_iter()
+                .partition(|running| {
+                    running.call == call || running.parent.as_deref() == Some(call.as_str())
+                });
+            self.running = kept;
+            ending.extend(
+                gone.iter()
+                    .filter(|running| running.call != call)
+                    .map(|running| running.call.clone()),
+            );
+            ended.extend(gone);
+        }
+        ended
+    }
+
+    /// A report of a Subagent that ended waits for the turn that hands it
+    /// to Claude; `turn` says whether a turn is under way.
+    fn report_due(&mut self, turn: bool) {
+        self.reports = self.reports.saturating_add(1);
+        if !turn {
+            self.reports_by
+                .get_or_insert_with(|| Instant::now() + REPORT_WAIT);
+        }
+    }
+
+    /// A turn started, which hands Claude the reports waiting.
+    pub(super) fn turn_started(&mut self) {
+        self.reports_by = None;
+    }
+
+    /// A turn ended, having handed Claude one report, if any waited. The
+    /// next waits for a turn of its own.
+    pub(super) fn turn_ended(&mut self) {
+        self.reports = self.reports.saturating_sub(1);
+        self.reports_by = (self.reports > 0).then(|| Instant::now() + REPORT_WAIT);
     }
 
     /// The ids Claude Code gave the running Subagents, for stopping them.
@@ -116,9 +172,12 @@ impl Subagents {
             .collect()
     }
 
-    /// Forgets them all, as when their `claude` stopped. Whether any ran.
+    /// Forgets them all, and their reports, as when their `claude`
+    /// stopped. Whether any ran.
     fn clear(&mut self) -> bool {
         self.stop_by = None;
+        self.reports = 0;
+        self.reports_by = None;
         !mem::take(&mut self.running).is_empty()
     }
 }
@@ -179,20 +238,21 @@ impl Actor {
         if message.launched_in_background() {
             return;
         }
-        let mut news = false;
+        let mut ended = Vec::new();
         for block in &message.message.content {
             if let ContentBlock::ToolResult { tool_use_id, .. } = block {
-                news |= self.subagents.ended(tool_use_id).is_some();
+                ended.extend(self.subagents.ended(tool_use_id));
             }
         }
-        if news {
-            self.subagents_ended().await;
+        if !ended.is_empty() {
+            self.subagents_ended(&ended).await;
         }
     }
 
     /// Work beside the conversation ended. A Subagent's end is its call's
     /// result: its final answer once it completed, and what went wrong if
     /// it failed. One that was stopped gets none, so it reads as stopped.
+    /// Claude Code then hands Claude its report in a turn.
     pub(super) async fn background_ended(&mut self, ended: BackgroundEnded) {
         let Some(running) = self.subagents.get(&ended.call).cloned() else {
             return;
@@ -216,37 +276,47 @@ impl Actor {
                 call: running.call.clone(),
                 output,
                 failed,
-                subagent: running.parent,
+                subagent: running.parent.clone(),
             }])
             .await;
         }
-        self.subagents.ended(&running.call);
-        self.subagents_ended().await;
+        // A Subagent's own Subagents report to it, not to Claude.
+        if running.parent.is_none() {
+            self.subagents.report_due(self.turn.started);
+        }
+        let ended = self.subagents.ended(&running.call);
+        self.subagents_ended(&ended).await;
     }
 
-    /// Stops every running Subagent the user asked to stop. Claude Code
-    /// reports each one stopped; those that haven't ended within
-    /// [`WIND_DOWN`] stop with the Task's `claude`.
+    /// Stops every running Subagent the user asked to stop. While a turn
+    /// runs, interrupting it stops them all; otherwise each is stopped by
+    /// itself. Claude Code reports each one stopped; those that haven't
+    /// ended within [`WIND_DOWN`] stop with the Task's `claude`.
     pub(super) async fn stop_subagents(&mut self) {
-        if self.subagents.is_empty() {
+        if self.subagents.running.is_empty() {
             return;
         }
-        let ids = self.subagents.ids();
+        let deadline = Instant::now() + WIND_DOWN;
+        let ids = if self.has_turn() {
+            Vec::new()
+        } else {
+            self.subagents.ids()
+        };
         if let Slot::Running(session) = &mut self.session {
             for id in ids {
-                match timeout(WIND_DOWN, session.stop_background(&id)).await {
+                match timeout_at(deadline, session.stop_background(&id)).await {
                     Ok(Ok(())) => {}
                     // It may have ended on its own a moment ago.
                     Ok(Err(error)) => {
                         tracing::info!(task = %self.task.id(), error = %describe(&error), "couldn't stop a Subagent");
                     }
                     Err(_) => {
-                        tracing::info!(task = %self.task.id(), "claude didn't take stopping a Subagent in time");
+                        tracing::info!(task = %self.task.id(), "claude didn't take stopping the Subagents in time");
+                        break;
                     }
                 }
             }
         }
-        let deadline = Instant::now() + WIND_DOWN;
         self.subagents.stop_by.get_or_insert(deadline);
     }
 
@@ -254,38 +324,54 @@ impl Actor {
     /// What `claude` already said is read first, since they may have ended
     /// in it; if they haven't, `claude` is stopped.
     pub(super) async fn subagents_overdue(&mut self) {
-        while self.subagents.stop_by.is_some() {
-            let Slot::Running(session) = &mut self.session else {
-                break;
-            };
-            // Only what's there already: a zero timeout polls the event
-            // once, and reading events is cancel safe.
-            match timeout(Duration::ZERO, session.next_event()).await {
-                Ok(Some(event)) => self.on_session_event(event).await,
-                Ok(None) | Err(_) => break,
-            }
-        }
-        if self.subagents.stop_by.take().is_some() && !self.subagents.is_empty() {
+        self.read_what_was_said(|actor| actor.subagents.stop_by.is_some())
+            .await;
+        if self.subagents.stop_by.take().is_some() && !self.subagents.running.is_empty() {
             tracing::warn!(task = %self.task.id(), "Subagents didn't stop; stopping claude");
             self.force_stop().await;
         }
     }
 
+    /// The turn that would hand Claude a Subagent's report hasn't started.
+    /// What `claude` already said is read first; if no turn started in it,
+    /// the Task stops waiting for the reports.
+    pub(super) async fn reports_overdue(&mut self) {
+        self.read_what_was_said(|actor| actor.subagents.reports_by.is_some())
+            .await;
+        if self.subagents.reports_by.take().is_some() {
+            tracing::info!(task = %self.task.id(), "no turn came for the Subagents' reports");
+            self.subagents.reports = 0;
+            self.settle_status();
+            self.restart_for_model().await;
+        }
+    }
+
     /// Forgets the Subagents, whose `claude` stopped with them, and tells
-    /// clients. The caller settles the status.
+    /// clients. The caller withdraws what waits and settles the status.
     pub(super) fn forget_subagents(&mut self) {
         if self.subagents.clear() {
             self.broadcast_subagents();
         }
     }
 
-    /// A Subagent ended. Once none runs, a `claude` waiting to move to the
-    /// Task's model can, if no turn holds it.
-    async fn subagents_ended(&mut self) {
-        if self.subagents.is_empty() {
-            self.subagents.stop_by = None;
-        }
+    /// The Subagents in `ended` ended: what they asked the user goes, and
+    /// clients hear it. Once none runs, messages held while the user
+    /// stopped them go to Claude, and a `claude` waiting to move to the
+    /// Task's model can, once nothing else holds it.
+    async fn subagents_ended(&mut self, ended: &[Running]) {
+        let ids: Vec<&str> = ended
+            .iter()
+            .filter_map(|running| running.id.as_deref())
+            .collect();
+        self.withdraw_prompts_of(&ids);
         self.subagents_changed();
+        if !self.subagents.running.is_empty() {
+            return;
+        }
+        if self.subagents.stop_by.take().is_some() && self.turn.stop_by.is_none() {
+            let held = mem::take(&mut self.turn.held);
+            self.deliver_held(held).await;
+        }
         self.restart_for_model().await;
     }
 
@@ -319,6 +405,13 @@ mod tests {
         .unwrap()
     }
 
+    fn calls(subagents: &[super::Running]) -> Vec<&str> {
+        subagents
+            .iter()
+            .map(|running| running.call.as_str())
+            .collect()
+    }
+
     #[test]
     fn a_subagent_runs_from_its_call_until_it_ends_and_keeps_its_place() {
         let mut subagents = Subagents::default();
@@ -330,11 +423,9 @@ mod tests {
 
         assert_eq!(subagents.calls(), ["toolu_a", "toolu_b"]);
         assert_eq!(subagents.ids(), ["a1"]);
-        assert_eq!(
-            subagents.ended("toolu_a").unwrap().id.as_deref(),
-            Some("a1")
-        );
-        assert!(subagents.ended("toolu_a").is_none());
+        assert!(subagents.runs_as("a1") && !subagents.runs_as("a2"));
+        assert_eq!(calls(&subagents.ended("toolu_a")), ["toolu_a"]);
+        assert_eq!(calls(&subagents.ended("toolu_a")), Vec::<&str>::new());
         assert_eq!(subagents.calls(), ["toolu_b"]);
     }
 
@@ -349,15 +440,64 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_them_says_whether_any_ran_and_drops_the_deadline() {
+    fn a_subagent_ends_with_the_subagents_it_started() {
+        let mut subagents = Subagents::default();
+        subagents.called("toolu_outer", None);
+        subagents.called("toolu_inner", Some("toolu_outer"));
+        subagents.called("toolu_innermost", Some("toolu_inner"));
+        subagents.called("toolu_other", None);
+
+        let ended = subagents.ended("toolu_outer");
+
+        assert_eq!(
+            calls(&ended),
+            ["toolu_outer", "toolu_inner", "toolu_innermost"]
+        );
+        assert_eq!(subagents.calls(), ["toolu_other"]);
+    }
+
+    #[test]
+    fn reports_keep_it_busy_until_a_turn_hands_each_over() {
+        let mut subagents = Subagents::default();
+        subagents.called("toolu_a", None);
+        subagents.ended("toolu_a");
+
+        subagents.report_due(false);
+        subagents.report_due(false);
+        assert!(subagents.is_busy() && subagents.reports_by.is_some());
+        subagents.turn_started();
+        assert!(subagents.reports_by.is_none());
+        subagents.turn_ended();
+        assert!(subagents.is_busy() && subagents.reports_by.is_some());
+        subagents.turn_started();
+        subagents.turn_ended();
+        assert!(!subagents.is_busy() && subagents.reports_by.is_none());
+        // A turn that hands over nothing leaves nothing behind.
+        subagents.turn_ended();
+        assert!(!subagents.is_busy());
+    }
+
+    #[test]
+    fn a_report_due_during_a_turn_waits_for_it_without_a_deadline() {
+        let mut subagents = Subagents::default();
+
+        subagents.report_due(true);
+
+        assert!(subagents.is_busy() && subagents.reports_by.is_none());
+    }
+
+    #[test]
+    fn forgetting_them_says_whether_any_ran_and_drops_the_deadlines_and_reports() {
         let mut subagents = Subagents {
             stop_by: Some(tokio::time::Instant::now()),
             ..Subagents::default()
         };
+        subagents.report_due(false);
 
         assert!(!subagents.clear());
+        assert!(!subagents.is_busy());
         assert!(subagents.called("toolu_a", Some("toolu_outer")));
         assert!(subagents.clear());
-        assert!(subagents.is_empty() && subagents.stop_by.is_none());
+        assert!(subagents.stop_by.is_none() && subagents.reports_by.is_none());
     }
 }

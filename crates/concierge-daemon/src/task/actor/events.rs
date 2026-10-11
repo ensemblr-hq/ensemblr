@@ -47,6 +47,7 @@ impl Actor {
         match event {
             ClaudeEvent::Init(init) => {
                 self.turn.started = true;
+                self.subagents.turn_started();
                 self.settle_status();
                 self.report_failed_servers(&init.mcp_servers).await;
             }
@@ -209,7 +210,12 @@ impl Actor {
     /// ended. The files the turn made in the Scratch are recorded before
     /// clients hear it ended.
     pub(super) async fn on_result(&mut self, result: &TurnResult) {
-        let held = mem::take(&mut self.turn.held);
+        // Messages held while the user stops Subagents wait for them too.
+        let held = if self.subagents.stop_by.is_some() {
+            Vec::new()
+        } else {
+            mem::take(&mut self.turn.held)
+        };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
         let outcome = if interrupted {
@@ -232,8 +238,10 @@ impl Actor {
         if interrupted {
             self.queued.clear();
         }
-        // A request still waiting belongs to the turn that just ended.
-        self.withdraw_prompts();
+        // A request still waiting belongs to the turn that just ended,
+        // unless a Subagent that still runs asked it.
+        self.withdraw_turn_prompts();
+        self.subagents.turn_ended();
         self.finish_turn(outcome).await;
         self.deliver_held(held).await;
         self.settle_status();
@@ -259,6 +267,7 @@ impl Actor {
             id: request.id,
             kind,
             prompt: prompt.clone(),
+            agent: request.agent_id,
         });
         self.broadcast(&Update::PermissionRequested {
             prompt: prompt.clone(),

@@ -270,6 +270,9 @@ struct Waiting {
     /// What the call does, for when the Approval mode changes.
     kind: ActionKind,
     prompt: PermissionPrompt,
+    /// The Subagent that asks, by Claude Code's id for it, or `None` when
+    /// Claude asks. Its request outlives Claude's turn.
+    agent: Option<String>,
 }
 
 /// Questions waiting for a client.
@@ -362,6 +365,7 @@ impl Actor {
                 () = alarm(self.unused_until) => self.release_unused().await,
                 () = alarm(self.turn.stop_by) => self.stop_overdue().await,
                 () = alarm(self.subagents.stop_by) => self.subagents_overdue().await,
+                () = alarm(self.subagents.reports_by) => self.reports_overdue().await,
                 title = next_title(&mut self.titling) => self.titled(title).await,
                 Ok(()) = self.offered.changed() => self.offered_changed(),
                 signal = next_signal(&mut self.session) => match signal {

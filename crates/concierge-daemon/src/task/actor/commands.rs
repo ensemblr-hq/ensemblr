@@ -121,8 +121,9 @@ impl Actor {
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);
         // Written now, it would end with the interrupted turn, or with the
-        // `claude` stopped for not ending it.
-        if self.turn.stop_by.is_some() {
+        // `claude` stopped for not ending it or for Subagents that don't
+        // stop.
+        if self.turn.stop_by.is_some() || self.subagents.stop_by.is_some() {
             self.turn.held.push(text);
             self.settle_status();
             return Ok(());

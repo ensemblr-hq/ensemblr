@@ -9,7 +9,7 @@ use concierge_protocol::{
 };
 use concierge_store::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
 
-use super::{Actor, describe};
+use super::{Actor, Waiting, describe};
 use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
 use crate::task::record;
@@ -118,7 +118,7 @@ impl Actor {
     /// Whether the Task is at work: Claude has a turn to work on, or a
     /// Subagent runs, which it can after Claude's turn ended.
     pub(super) fn is_working(&self) -> bool {
-        self.has_turn() || !self.subagents.is_empty()
+        self.has_turn() || self.subagents.is_busy()
     }
 
     /// Whether Claude has a turn to work on: one it's on, an answer it
@@ -165,12 +165,54 @@ impl Actor {
     /// Withdraws every waiting request and Question. The caller settles the
     /// status.
     pub(super) fn withdraw_prompts(&mut self) {
-        for waiting in mem::take(&mut self.prompts) {
+        let prompts = mem::take(&mut self.prompts);
+        self.withdraw(prompts);
+        self.withdraw_questions();
+    }
+
+    /// Withdraws what waits from the turn that just ended: every Question,
+    /// and every request but those a running Subagent asked, which Claude
+    /// Code still waits on. The caller settles the status.
+    pub(super) fn withdraw_turn_prompts(&mut self) {
+        let subagents = &self.subagents;
+        let (kept, ended): (Vec<Waiting>, Vec<Waiting>) = mem::take(&mut self.prompts)
+            .into_iter()
+            .partition(|waiting| {
+                waiting
+                    .agent
+                    .as_deref()
+                    .is_some_and(|agent| subagents.runs_as(agent))
+            });
+        self.prompts = kept;
+        self.withdraw(ended);
+        self.withdraw_questions();
+    }
+
+    /// Withdraws the requests the Subagents Claude Code knows as `agents`
+    /// asked, now that they ended. The caller settles the status.
+    pub(super) fn withdraw_prompts_of(&mut self, agents: &[&str]) {
+        let (ended, kept): (Vec<Waiting>, Vec<Waiting>) = mem::take(&mut self.prompts)
+            .into_iter()
+            .partition(|waiting| {
+                waiting
+                    .agent
+                    .as_deref()
+                    .is_some_and(|agent| agents.contains(&agent))
+            });
+        self.prompts = kept;
+        self.withdraw(ended);
+    }
+
+    fn withdraw(&mut self, prompts: Vec<Waiting>) {
+        for waiting in prompts {
             self.broadcast(&Update::PermissionResolved {
                 request: waiting.prompt.request,
                 resolution: Resolution::Withdrawn,
             });
         }
+    }
+
+    fn withdraw_questions(&mut self) {
         for asking in mem::take(&mut self.questions) {
             self.broadcast(&Update::QuestionResolved {
                 request: asking.prompt.request,
