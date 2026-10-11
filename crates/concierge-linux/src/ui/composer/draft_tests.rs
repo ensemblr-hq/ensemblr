@@ -1,7 +1,10 @@
 //! Each Task's draft: what a composer held comes back when its Task opens
-//! again, a sent message leaves it, and a Share goes after it (ADR 0043).
+//! again, a sent message leaves it, one that couldn't go out comes back
+//! into it once its Task closes, and a Share goes after it (ADR 0043,
+//! 0052).
 
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use concierge_core::{Share, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
@@ -12,7 +15,7 @@ use crate::model::composer::Edit;
 use crate::model::draft::DraftFor;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
-use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, refused, refusing_when_released, wait_until};
 use crate::state::task::TaskModel;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -141,11 +144,13 @@ fn a_message_the_daemon_took_leaves_its_tasks_draft(cx: &mut TestAppContext) {
     attach(&composer, "/tmp/ticket.pdf", cx);
 
     composer.update(cx, |composer, cx| composer.send(cx));
+    // It leaves the field at once, for the history.
+    composer.read_with(cx, |composer, cx| {
+        assert!(composer.input.read(cx).value().is_empty());
+        assert_eq!(composer.state.read(cx).attachments(), Vec::<PathBuf>::new());
+    });
     wait_until(cx, |cx| {
-        composer.read_with(cx, |composer, cx| {
-            composer.input.read(cx).value().is_empty()
-                && composer.state.read(cx).attachments().is_empty()
-        })
+        composer.read_with(cx, |composer, cx| !composer.task.read(cx).is_sending())
     });
 
     assert_eq!(fake.requests("send_message").len(), 1);
@@ -158,7 +163,9 @@ fn a_message_the_daemon_took_leaves_its_tasks_draft(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_message_that_couldnt_go_out_stays_in_the_draft(cx: &mut TestAppContext) {
+fn a_message_that_couldnt_go_out_comes_back_in_the_draft_once_its_task_closes(
+    cx: &mut TestAppContext,
+) {
     let (app, _runtime) = app(cx);
     let cx = cx.add_empty_window();
     let composer = open(&app, TASK, cx);
@@ -171,6 +178,49 @@ fn a_message_that_couldnt_go_out_stays_in_the_draft(cx: &mut TestAppContext) {
 
     let again = open(&app, TASK, cx);
     assert_eq!(holds(&again, cx).0, "Book the train");
+}
+
+#[gpui::test]
+fn a_message_refused_after_its_task_was_opened_again_lands_in_the_open_composer(
+    cx: &mut TestAppContext,
+) {
+    let (fake, release, arrived) = refusing_when_released();
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let cx = cx.add_empty_window();
+    let composer = open(&app, TASK, cx);
+    write(&composer, "Book the train", 14, cx);
+    composer.update(cx, |composer, cx| composer.send(cx));
+    wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+
+    // The user clicks another Task and comes back before the daemon answers.
+    close(composer, cx);
+    let again = open(&app, TASK, cx);
+    write(&again, "And a hotel", 11, cx);
+    release.send(()).unwrap();
+    wait_until(cx, |cx| {
+        again.read_with(cx, |composer, cx| {
+            composer.input.read(cx).value() != "And a hotel"
+        })
+    });
+
+    let text = "And a hotel\n\nBook the train";
+    assert_eq!(holds(&again, cx), (text.to_owned(), text.len(), Vec::new()));
+    // A keystroke saves the field, message and all.
+    write(&again, text, 0, cx);
+    app.read_with(cx, |app, _| {
+        let draft = app.composer_draft(DraftFor::Task(id(TASK)));
+        assert_eq!(draft.map(crate::model::draft::Draft::text), Some(text));
+    });
 }
 
 #[gpui::test]

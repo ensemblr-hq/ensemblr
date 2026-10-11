@@ -42,7 +42,7 @@ use crate::model::status::{
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
 use crate::state::folder_chooser::choose_folder;
-use crate::state::task::TaskModel;
+use crate::state::task::{Refused, TaskModel};
 
 /// How the UI introduces itself to the daemon.
 const CLIENT_NAME: &str = concat!("concierge-linux ", env!("CARGO_PKG_VERSION"));
@@ -76,6 +76,12 @@ pub(crate) enum ListFeed {
 /// A Share is waiting for this Task's Composer to take it as a draft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DraftWaiting(pub(crate) TaskId);
+
+/// A message this Task couldn't send went back into its draft, after what
+/// the draft held: a Composer open on the Task takes the draft up again
+/// (ADR 0052).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DraftReturned(pub(crate) TaskId);
 
 /// A Share couldn't go where it was sent, such as a new Task the daemon
 /// didn't start. The app opens the Share picker with it again, so nothing
@@ -186,6 +192,8 @@ pub(crate) struct AppState {
 }
 
 impl EventEmitter<DraftWaiting> for AppState {}
+
+impl EventEmitter<DraftReturned> for AppState {}
 
 impl EventEmitter<ShareReturned> for AppState {}
 
@@ -671,7 +679,9 @@ fn ask_unwatched(
 ) {
     cx.update(|cx| {
         let model = cx.new(|cx| TaskModel::new(chat, app.clone(), cx));
-        model.update(cx, |model, cx| model.send(question, attachments, cx));
+        model.update(cx, |model, cx| {
+            model.send(question, attachments, Refused::BackToDraft, cx)
+        });
     });
 }
 

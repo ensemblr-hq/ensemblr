@@ -181,6 +181,29 @@ pub(crate) fn refused(kind: &str, message: &str) -> Value {
     json!({"err": {"kind": kind, "message": message}})
 }
 
+/// A daemon that holds its answer to a message until the test sends on the
+/// returned channel, then refuses it saying "the Task is busy"; and whether
+/// the message has arrived.
+pub(crate) fn refusing_when_released() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicBool>)
+{
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let arrived = Arc::new(AtomicBool::new(false));
+    let arrival = Arc::clone(&arrived);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("send_message") => {
+            arrival.store(true, Ordering::SeqCst);
+            let _waited = held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(PATIENCE);
+            refused("invalid_request", "the Task is busy")
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    (fake, release, arrived)
+}
+
 /// The outcome of a `storage` request that measured `report`.
 pub(crate) fn storage(report: &Value) -> Value {
     json!({"ok": {"type": "storage", "report": report}})

@@ -1,7 +1,8 @@
-//! The history's messages: the user's in a bubble, exactly as typed;
-//! Claude's as Markdown, its answer to a turn with a button under it that
-//! copies the answer; and what a local command printed. The text of all of
-//! them can be selected, together or one message at a time.
+//! The history's messages: the user's in a bubble, exactly as typed, from
+//! the moment they're sent; Claude's as Markdown, its answer to a turn with
+//! a button under it that copies the answer; and what a local command
+//! printed. The text of all of them can be selected, together or one
+//! message at a time.
 
 use std::path::PathBuf;
 
@@ -13,7 +14,9 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{TextView, TextViewStyle};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use crate::model::previews::PreviewKind;
 use crate::state::transcript::Shown;
@@ -126,6 +129,86 @@ fn users(
                     })),
             )
         })
+        .into_any_element()
+}
+
+/// The user's message `id`, which the history doesn't have yet, drawn as
+/// its copy will be once the daemon has it. Its text is kept under the item
+/// that copy most likely becomes, the next one, so the copy takes it over
+/// and nothing moves when it takes its place (ADR 0052). One the daemon
+/// refused says why under it, with buttons to send it again or take it
+/// back into the Composer.
+pub(super) fn pending_message(view: &Entity<TaskView>, id: u64, cx: &mut App) -> AnyElement {
+    let (key, pending, sending) = {
+        let model = view.read(cx).model.read(cx);
+        let timeline = model.timeline();
+        let Some((index, pending)) = timeline
+            .pending()
+            .iter()
+            .enumerate()
+            .find(|(_, pending)| pending.id == id)
+        else {
+            return div().into_any_element();
+        };
+        (
+            timeline.items().len() + index,
+            pending.clone(),
+            model.is_sending(),
+        )
+    };
+    let bubble = users(view, key, &pending.text, &pending.attachments, cx);
+    let Some(reason) = pending.failed else {
+        return bubble;
+    };
+    v_flex()
+        .items_end()
+        .gap_1()
+        .child(bubble)
+        .child(not_sent(view, id, &reason, sending, cx))
+        .into_any_element()
+}
+
+/// The line under a message the daemon refused: why, and the buttons that
+/// send it again, unless another is on its way, or take it back into the
+/// Composer.
+fn not_sent(view: &Entity<TaskView>, id: u64, reason: &str, sending: bool, cx: &App) -> AnyElement {
+    let model = view.read(cx).model.clone();
+    let resend = model.clone();
+    h_flex()
+        .debug_selector(move || format!("not-sent-{id}"))
+        .max_w(px(READING_WIDTH * 0.8))
+        .gap_1p5()
+        .text_sm()
+        .child(
+            Icon::new(IconName::CircleAlert)
+                .small()
+                .text_color(cx.theme().danger),
+        )
+        // The reason wraps rather than push the buttons out of the row.
+        .child(
+            div()
+                .min_w_0()
+                .text_color(cx.theme().danger)
+                .child(format!("Not sent: {reason}")),
+        )
+        .child(
+            Button::new(("resend", id))
+                .ghost()
+                .xsmall()
+                .label("Retry")
+                .disabled(sending)
+                .on_click(move |_, _, cx| {
+                    resend.update(cx, |model, cx| model.resend(id, cx));
+                }),
+        )
+        .child(
+            Button::new(("take-back", id))
+                .ghost()
+                .xsmall()
+                .label("Edit")
+                .tooltip("Put it back in the message box")
+                .on_click(move |_, _, cx| model.update(cx, |model, cx| model.take_back(id, cx))),
+        )
         .into_any_element()
 }
 

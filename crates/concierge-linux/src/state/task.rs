@@ -15,7 +15,6 @@ use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::latency;
-use crate::model::composer::can_send;
 use crate::model::grants::HELD_BACK;
 use crate::model::question::QuestionForm;
 use crate::model::timeline::{Timeline, is_on_a_turn};
@@ -47,10 +46,24 @@ pub(crate) enum TaskFeed {
     Deleted,
 }
 
-/// The user's message reached the Task's history, so the box it was typed
-/// in can be cleared.
+/// The user's message left the box it was typed in, which can be cleared:
+/// it reached the Task's history, or shows pending at its end until it
+/// does (see [`Refused`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Sent;
+
+/// What becomes of a message the daemon refuses, which also decides when
+/// its box clears (ADR 0052).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// It stays at the end of the history, saying why, until the user sends
+    /// it again or takes it back into the Composer. Its box clears the
+    /// moment it goes, since the history shows it. The Task view's.
+    StaysInHistory,
+    /// It goes back into the Task's draft. Its box keeps it until the daemon
+    /// takes it. The Quick panel's, which shows the question on its own.
+    BackToDraft,
+}
 
 /// One Task as the Task view shows it.
 #[expect(
@@ -101,7 +114,7 @@ pub(crate) struct TaskModel {
     /// The app's connection generation when following last started.
     generation: u64,
     following: Option<Task<()>>,
-    _watching: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<Sent> for TaskModel {}
@@ -113,6 +126,16 @@ impl TaskModel {
         let watching = cx.observe(&app, |this, app, cx| {
             if this.stopped && app.read(cx).generation() != this.generation {
                 this.follow(cx);
+            }
+        });
+        // A refused message outlives the Task view in the Task's draft, so
+        // switching Task doesn't lose it (ADR 0043, 0052).
+        let released = cx.on_release(|this: &mut Self, cx| {
+            let task = this.id;
+            for refused in this.timeline.withdraw_refused() {
+                this.app.update(cx, |app, cx| {
+                    app.add_back_to_draft(task, &refused.text, refused.attachments, cx);
+                });
             }
         });
         Self {
@@ -138,7 +161,7 @@ impl TaskModel {
             stopped: false,
             generation: 0,
             following: None,
-            _watching: watching,
+            _subscriptions: [watching, released],
         }
     }
 
@@ -171,7 +194,7 @@ impl TaskModel {
     pub(crate) fn receive(&mut self, feed: TaskFeed, cx: &mut Context<'_, Self>) {
         match feed {
             TaskFeed::Attached { history, state } => {
-                self.timeline = Timeline::new(history, &state);
+                self.timeline.reread(history, &state);
                 self.options = state.options.clone();
                 self.context_window = state.context_window;
                 self.info = Some(state.task);
@@ -218,45 +241,6 @@ impl TaskModel {
         }
         self.follow_questions();
         cx.notify();
-    }
-
-    /// Sends the user's next message, with `attachments`, which the daemon
-    /// copies into the Task's Scratch. The text may be empty when there are
-    /// Attachments. Returns whether the message went out: not while another
-    /// is on its way, nor with nothing in it, nor while another Task is using
-    /// the computer. A message the daemon refuses goes back into the Task's
-    /// draft, so it isn't lost when its composer closed in the meantime.
-    pub(crate) fn send(
-        &mut self,
-        text: String,
-        attachments: Vec<PathBuf>,
-        cx: &mut Context<'_, Self>,
-    ) -> bool {
-        if !can_send(&text, attachments.len(), self.sending)
-            || self.refuse_held_back(self.outside_session(cx), cx)
-        {
-            return false;
-        }
-        self.sending = true;
-        self.turn_started = Some(Instant::now());
-        let task = self.id;
-        let returned = (text.clone(), attachments.clone());
-        self.request(
-            cx,
-            move |client| async move { client.send_message(task, text, attachments).await },
-            move |this, sent, cx| {
-                this.sending = false;
-                if sent {
-                    cx.emit(Sent);
-                } else {
-                    // Back into the draft, in case its composer closed.
-                    let (text, files) = returned;
-                    this.app
-                        .update(cx, |app, _| app.give_back_draft(task, text, files));
-                }
-            },
-        );
-        true
     }
 
     /// Stops the turn Claude is working on.
@@ -460,6 +444,13 @@ impl TaskModel {
             .is_some_and(|info| is_on_a_turn(&info.status))
     }
 
+    /// Whether the history ends with the row that says Claude is at work:
+    /// while it is on a turn, and from the moment the user sends a message
+    /// until it starts on it.
+    pub(crate) fn is_working(&self) -> bool {
+        self.is_on_a_turn() || self.timeline.awaits_claude()
+    }
+
     /// Whether the answer to `request` is on its way.
     pub(crate) fn is_answering(&self, request: &str) -> bool {
         self.answering.contains(request)
@@ -563,6 +554,7 @@ where
 }
 
 mod question;
+mod sending;
 mod settings;
 #[cfg(test)]
 mod tests;

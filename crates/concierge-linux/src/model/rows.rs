@@ -4,8 +4,10 @@
 //! next one. Once a turn is over, the work Claude did on the way, its tool
 //! calls and what it said between them, folds behind one row that sums it
 //! up, and the answer after its last tool call stays in view. Each turn's
-//! Outputs come together at its end, each file once. While Claude works, a
-//! last row says what it is doing.
+//! Outputs come together at its end, each file once. The user's message on
+//! its way to the daemon comes after every turn, where its copy will be,
+//! and the ones the daemon refused after that. While Claude works, and from
+//! the moment the user sends a message, a last row says what it is doing.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -14,7 +16,7 @@ use std::path::{Path, PathBuf};
 use concierge_client::Author;
 use concierge_core::OutputChange;
 
-use crate::model::timeline::{ASK_USER_QUESTION, Item, Timeline, ToolCall};
+use crate::model::timeline::{ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall};
 
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +61,13 @@ pub(crate) enum Row {
     },
     /// The answer Claude is writing.
     Partial,
+    /// A message of the user's the history doesn't have yet.
+    Pending {
+        /// The message, by its id among the timeline's pending ones.
+        id: u64,
+        /// Whether the daemon refused it.
+        failed: bool,
+    },
     /// Claude is at work.
     Working,
 }
@@ -151,7 +160,8 @@ pub(crate) struct Fold<'a> {
     /// user to answer a permission request in it.
     pub(crate) live: bool,
     /// Whether the history ends with the row that says Claude is at work:
-    /// while it is, and while the user's message is on its way.
+    /// while it is, and from the moment the user's message goes until
+    /// Claude starts on it.
     pub(crate) working: bool,
     /// The finished turns whose work the user opened, by their first item.
     pub(crate) open_turns: &'a HashSet<usize>,
@@ -167,6 +177,9 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
     let items = timeline.items();
     let starts = turn_starts(items);
     let revisions = revisions(items);
+    // A message on its way starts the turn the answer being written will
+    // land in, so the answer streams in under it.
+    let partial_after = timeline.is_posting();
     let mut rows = Vec::new();
     let mut asked = 0;
     for (n, &start) in starts.iter().enumerate() {
@@ -186,7 +199,7 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
         rows.extend(turn_rows(timeline, start..end, finished, fold));
         // What Claude is writing lands as a message before the turn's
         // Outputs, so it streams in there.
-        if last && timeline.partial().is_some() {
+        if last && !partial_after && timeline.partial().is_some() {
             rows.push(Row::Partial);
         }
         let files = outputs(items, start..end, &revisions, fold.open_lines);
@@ -194,9 +207,25 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
             rows.push(Row::Outputs { turn: start, files });
         }
     }
-    if starts.is_empty() && timeline.partial().is_some() {
+    if starts.is_empty() && !partial_after && timeline.partial().is_some() {
         rows.push(Row::Partial);
     }
+    // The message on its way goes where the daemon's copy of it will be, so
+    // nothing moves when the copy takes its place; the refused ones wait
+    // after everything else.
+    let (going, refused): (Vec<_>, Vec<_>) = timeline
+        .pending()
+        .iter()
+        .partition(|pending| pending.is_on_its_way());
+    let pending = |pending: &PendingMessage| Row::Pending {
+        id: pending.id,
+        failed: !pending.is_on_its_way(),
+    };
+    rows.extend(going.into_iter().map(pending));
+    if partial_after && timeline.partial().is_some() {
+        rows.push(Row::Partial);
+    }
+    rows.extend(refused.into_iter().map(pending));
     if fold.working {
         rows.push(Row::Working);
     }
@@ -238,13 +267,12 @@ impl Activity {
     }
 }
 
-/// What Claude is doing, from the history: `live` as in [`Fold`], and
-/// `sending` while the user's message is on its way.
-pub(crate) fn activity(timeline: &Timeline, live: bool, sending: bool) -> Activity {
+/// What Claude is doing, from the history: `live` as in [`Fold`].
+pub(crate) fn activity(timeline: &Timeline, live: bool) -> Activity {
     if timeline.waits_for_user() {
         return Activity::Waiting;
     }
-    if !live && sending {
+    if !live && timeline.is_posting() {
         return Activity::Sending;
     }
     if timeline.partial().is_some() {

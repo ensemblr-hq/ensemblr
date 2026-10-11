@@ -250,7 +250,7 @@ fn a_message_sent_while_claude_works_leaves_its_turn_open() {
         "{rows:?}"
     );
     assert_eq!(turn_began(&timeline), Some(1_000));
-    assert_eq!(activity(&timeline, true, false).label(), "Running Bash");
+    assert_eq!(activity(&timeline, true).label(), "Running Bash");
 
     finish(&mut timeline);
     let rows = shown(&timeline, true);
@@ -449,8 +449,9 @@ fn elapsed_time_reads_like_a_stopwatch() {
 #[test]
 fn the_activity_follows_what_claude_is_doing() {
     let mut timeline = timeline(vec![says(Author::User, "Go")]);
-    assert_eq!(activity(&timeline, false, true), Activity::Sending);
-    assert_eq!(activity(&timeline, true, true), Activity::Thinking);
+    timeline.post("And then?", Vec::new(), 5_000);
+    assert_eq!(activity(&timeline, false), Activity::Sending);
+    assert_eq!(activity(&timeline, true), Activity::Thinking);
 
     timeline.apply(Update::Entry {
         entry: Entry {
@@ -462,12 +463,12 @@ fn the_activity_follows_what_claude_is_doing() {
             kind: calls("c1", "Bash"),
         },
     });
-    assert_eq!(activity(&timeline, true, false).label(), "Running Bash");
+    assert_eq!(activity(&timeline, true).label(), "Running Bash");
 
     timeline.apply(Update::Text {
         delta: "So".to_owned(),
     });
-    assert_eq!(activity(&timeline, true, false), Activity::Writing);
+    assert_eq!(activity(&timeline, true), Activity::Writing);
 
     timeline.apply(Update::PermissionRequested {
         prompt: PermissionPrompt {
@@ -480,7 +481,7 @@ fn the_activity_follows_what_claude_is_doing() {
             blocked_path: None,
         },
     });
-    assert_eq!(activity(&timeline, true, false), Activity::Waiting);
+    assert_eq!(activity(&timeline, true), Activity::Waiting);
 }
 
 #[test]
@@ -491,7 +492,7 @@ fn parallel_tool_calls_are_counted() {
         calls("c2", "Grep"),
     ]);
 
-    assert_eq!(activity(&timeline, true, false).label(), "Running 2 tools");
+    assert_eq!(activity(&timeline, true).label(), "Running 2 tools");
 }
 
 #[test]
@@ -672,3 +673,5 @@ fn a_stopped_turn_answers_with_what_claude_said_last() {
     });
     assert_eq!(answers(&shown(&silent, false)), [] as [usize; 0]);
 }
+
+mod pending;
