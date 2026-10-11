@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::automation::AutomationSpec;
 use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
+use crate::network::ServerHosts;
 use crate::question::QuestionAnswer;
 use crate::task::{HistoryCursor, PermissionAnswer};
 use crate::wire;
@@ -495,6 +496,27 @@ pub enum Request {
     /// machine, for the Settings screen and bug reports. Answered with
     /// [`Response::Diagnostics`](crate::Response::Diagnostics).
     Diagnostics,
+    /// The hosts a sandbox may reach below Home access, read from
+    /// `sandbox.json` now. Answered with
+    /// [`Response::NetworkSettings`](crate::Response::NetworkSettings).
+    NetworkSettings,
+    /// Replaces the hosts the user added for Folder access, `network.allow`
+    /// in `sandbox.json`, and the hosts of the MCP servers' exceptions it
+    /// names, keeping everything else in the file (ADR 0048). Each host is
+    /// a name, a `*.` wildcard or an IP address, or the request fails with
+    /// [`FailureKind::InvalidRequest`] naming it; so does a server the file
+    /// has no exception for, and a file that is read-only or can't be read.
+    /// Applies from the next time a Task's `claude` starts. Answered with
+    /// [`Response::NetworkSettings`](crate::Response::NetworkSettings),
+    /// holding what the file now says.
+    SetNetworkSettings {
+        /// The hosts for Folder access, in the order Settings lists them.
+        allow: Vec<String>,
+        /// New hosts for MCP servers' exceptions. A server left out keeps
+        /// its hosts.
+        #[serde(default)]
+        servers: Vec<ServerHosts>,
+    },
     /// Asks the daemon to restart, so an upgraded binary replaces the one
     /// that runs. Answered with [`Response::Restarting`](crate::Response::Restarting) at once; the daemon
     /// then stops, ending every Task's `claude` as on any shutdown, and

@@ -19,10 +19,12 @@ use super::about::AboutPane;
 use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
 use super::hotkeys::HotkeysPane;
+use super::network::NetworkPane;
 use crate::model::selection::SettingsSection;
 use crate::state::app::AppState;
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
+use crate::state::network::NetworkModel;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -38,6 +40,7 @@ pub(crate) struct SettingsView {
     focus: FocusHandle,
     hotkeys: Option<Entity<HotkeysPane>>,
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
+    network: Option<(Entity<NetworkModel>, Entity<NetworkPane>)>,
     diagnostics: Option<(Entity<DiagnosticsModel>, Entity<DiagnosticsPane>)>,
     about: Option<Entity<AboutPane>>,
     subscriptions: Vec<Subscription>,
@@ -57,6 +60,7 @@ impl SettingsView {
             focus: cx.focus_handle(),
             hotkeys: None,
             defaults: None,
+            network: None,
             diagnostics: None,
             about: None,
             subscriptions,
@@ -78,6 +82,12 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn defaults_model(&self) -> Option<&Entity<DefaultsModel>> {
         self.defaults.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Network model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn network_model(&self) -> Option<&Entity<NetworkModel>> {
+        self.network.as_ref().map(|(model, _)| model)
     }
 
     /// The Hotkeys pane, once its section was shown.
@@ -134,6 +144,16 @@ impl SettingsView {
                     |(_, pane)| pane.clone().into_any_element(),
                 )
             }
+            SettingsSection::Network => self
+                .network
+                .get_or_insert_with(|| {
+                    let model = cx.new(|cx| NetworkModel::new(app, cx));
+                    let pane = cx.new(|cx| NetworkPane::new(model.clone(), window, cx));
+                    (model, pane)
+                })
+                .1
+                .clone()
+                .into_any_element(),
             SettingsSection::Diagnostics => {
                 if self.diagnostics.is_none() {
                     let model = cx.new(|cx| DiagnosticsModel::new(app, cx));

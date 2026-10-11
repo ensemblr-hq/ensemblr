@@ -24,6 +24,8 @@ macOS 26 and later.
 - Claude's Questions in the Main window and the Quick panel, with the same
   keyboard, "Other", notes, previews and review step as the Linux prompt
   (ADR 0038, THE-257).
+- Settings' Network section, which lists the hosts a sandbox reaches and
+  edits the user's own through the daemon (ADR 0048, THE-266).
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.

@@ -76,6 +76,9 @@ pub(crate) struct Shared {
     /// is based on to its write, so Settings and a remembered choice never
     /// overwrite each other.
     pub(crate) defaults: tokio::sync::Mutex<()>,
+    /// Held while the hosts in `sandbox.json` change, from reading the file
+    /// to replacing it, so two changes can't drop each other's hosts.
+    pub(crate) network_settings: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -108,6 +111,7 @@ impl Shared {
             offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
+            network_settings: tokio::sync::Mutex::default(),
         }
     }
 

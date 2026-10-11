@@ -438,7 +438,7 @@ fn summary(timeline: &Timeline, turn: Range<usize>, work: &[usize]) -> WorkSumma
     // A notice may come long before or after the work, when the user changes
     // the Task between turns.
     let worked: Vec<u64> = turn
-        .filter(|&index| !matches!(timeline.items().get(index), Some(Item::Notice(_))))
+        .filter(|&index| !matches!(timeline.items().get(index), Some(Item::Notice { .. })))
         .map(|index| timeline.stamp(index))
         .collect();
     let began = worked.first().copied().unwrap_or_default();

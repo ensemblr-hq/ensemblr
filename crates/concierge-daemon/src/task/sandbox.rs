@@ -16,6 +16,7 @@ use concierge_core::{AccessLevel, Grants};
 use concierge_sandbox::{
     ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
 };
+use concierge_store::NoticeRemedy;
 use tokio::fs::{self, DirBuilder, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
@@ -165,25 +166,51 @@ pub(crate) fn programs(shared: &Shared) -> Vec<PathBuf> {
     programs
 }
 
-/// What a Task is told when MCP servers didn't start inside its sandbox.
-/// `servers` isn't empty.
-pub(crate) fn servers_failed(shared: &Shared, servers: &[String], level: AccessLevel) -> String {
+/// What a Task is told when MCP servers didn't start inside its sandbox,
+/// and where it sends the user: Settings' Network section, below Home
+/// access, with the hosts the sandbox refused by then (ADR 0048). `servers`
+/// isn't empty.
+pub(crate) fn servers_failed(
+    shared: &Shared,
+    servers: &[String],
+    level: AccessLevel,
+    refused: Vec<String>,
+) -> (String, Option<NoticeRemedy>) {
     let names: Vec<String> = servers
         .iter()
         .map(|server| format!("\"{server}\""))
         .collect();
     let example = servers.first().map_or("name", String::as_str);
     let which = match names.as_slice() {
-        [one] => format!("The MCP server {one} didn't start at {level}. If it needs"),
+        [one] => format!("The MCP server {one} didn't start at {level}."),
         many => format!(
-            "These MCP servers didn't start at {level}: {}. If one needs",
+            "These MCP servers didn't start at {level}: {}.",
             many.join(", ")
         ),
     };
-    format!(
-        "{which} files or hosts outside the sandbox, give it an exception in {}, for example \
-         {{\"mcpServers\": {{\"{example}\": {{\"read\": [\"~/its/files\"], \"write\": [], \"hosts\": \
-         [\"api.example.com\"]}}}}}}. Concierge reads it each time it starts Claude for a Task.",
+    let it = if servers.len() == 1 { "it" } else { "one" };
+    let blocked = match refused.as_slice() {
+        [] => String::new(),
+        hosts => format!(" The sandbox refused {}.", hosts.join(", ")),
+    };
+    let hosts = match level {
+        AccessLevel::Sandboxed => format!(
+            " Sandboxed reaches only Claude's own hosts: if {it} needs another, give the Task \
+             Folder access and add the host in Concierge's Settings, under Network."
+        ),
+        AccessLevel::FolderAccess => {
+            format!(" If {it} needs a host, add it in Concierge's Settings, under Network.")
+        }
+        AccessLevel::HomeAccess | AccessLevel::FullAccess => String::new(),
+    };
+    let text = format!(
+        "{which}{blocked}{hosts} A server that needs files outside the sandbox, or a host at \
+         every level, gets an exception in {}, for example {{\"mcpServers\": {{\"{example}\": {{\"read\": \
+         [\"~/its/files\"], \"write\": [], \"hosts\": [\"api.example.com\"]}}}}}}. Concierge \
+         reads it each time it starts Claude for a Task.",
         shared.sandboxing.settings_file()
-    )
+    );
+    let remedy =
+        (level < AccessLevel::HomeAccess).then_some(NoticeRemedy::NetworkSettings { refused });
+    (text, remedy)
 }

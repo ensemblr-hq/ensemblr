@@ -1,6 +1,7 @@
 use concierge_client::{
-    AnsweredQuestion, Author, Entry, EntryId, EntryKind, PermissionPrompt, QuestionPrompt,
-    QuestionResolution, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
+    AnsweredQuestion, Author, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt,
+    QuestionPrompt, QuestionResolution, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+    Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 
@@ -212,7 +213,38 @@ fn an_interrupted_turn_drops_its_partial_answer_and_says_so() {
     });
 
     assert_eq!(timeline.partial(), None);
-    assert_eq!(timeline.items(), [Item::Notice("Stopped.".to_owned())]);
+    assert_eq!(
+        timeline.items(),
+        [Item::Notice {
+            text: "Stopped.".to_owned(),
+            remedy: None
+        }]
+    );
+}
+
+#[test]
+fn a_notice_keeps_where_the_user_can_deal_with_it() {
+    let remedy = NoticeRemedy::NetworkSettings {
+        refused: vec!["mcp.linear.app".to_owned()],
+    };
+    let timeline = Timeline::new(
+        vec![entry(
+            1,
+            EntryKind::Notice {
+                text: "The MCP server \"linear\" didn't start.".to_owned(),
+                remedy: Some(remedy.clone()),
+            },
+        )],
+        &state(None, vec![]),
+    );
+
+    assert_eq!(
+        timeline.items(),
+        [Item::Notice {
+            text: "The MCP server \"linear\" didn't start.".to_owned(),
+            remedy: Some(remedy),
+        }]
+    );
 }
 
 #[test]

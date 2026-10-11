@@ -18,6 +18,7 @@
 //! | Scratch | [`Scratch`], and [`WorkingDirectory::Scratch`] |
 //! | Output | [`Output`] |
 //! | Access level and its four levels | [`AccessLevel`] |
+//! | A host Folder access may reach | [`HostPattern`], checked by [`HostPattern::advice`] |
 //! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
 //! | Approval mode, Ask, Auto | [`ApprovalMode`], [`ApprovalMode::asks_before`] |
 //! | Automation | [`Automation`], identified by [`AutomationId`] |
@@ -35,6 +36,7 @@ mod access;
 mod approval;
 mod automation;
 mod folder;
+mod host;
 mod id;
 mod machine;
 mod model;
@@ -55,6 +57,7 @@ pub use automation::{
     WebhookSecret,
 };
 pub use folder::{Folder, RelativePath, Scratch};
+pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId};
 pub use machine::{Machine, Pairing, PairingWithItself};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};

@@ -38,6 +38,11 @@ pub const CLAUDE_HOSTS: [&str; 6] = [
     "*.claude.com",
 ];
 
+/// Hosts Claude Code sends its own telemetry to. Every level below Home
+/// access refuses them and Claude Code carries on without (ADR 0017), so a
+/// Task isn't told about them as hosts its sandbox refused.
+pub const CLAUDE_TELEMETRY_HOSTS: [&str; 1] = ["*.datadoghq.com"];
+
 /// What Browser control reaches on top of the level's own hosts: the bridge
 /// Claude in Chrome talks to (ADR 0022).
 pub const BROWSER_CONTROL_HOSTS: [&str; 1] = ["bridge.claudeusercontent.com"];

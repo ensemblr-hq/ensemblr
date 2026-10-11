@@ -14,6 +14,7 @@ mod daemon;
 mod defaults;
 mod diagnostics;
 mod follow;
+mod network;
 mod project;
 mod questions;
 mod render;
@@ -32,6 +33,7 @@ use crate::automation::{AutomationCommand, AutomationRef, GrantName};
 use crate::daemon::DaemonCommand;
 use crate::defaults::DefaultsCommand;
 use crate::follow::{Follow, Until};
+use crate::network::NetworkCommand;
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
 use crate::task_ref::TaskRef;
 
@@ -176,6 +178,13 @@ enum Command {
     Defaults {
         #[command(subcommand)]
         command: Option<DefaultsCommand>,
+    },
+    /// Show the hosts a Task's sandbox reaches below Home access, or change
+    /// your own with `network add` and `network remove`. They live in
+    /// sandbox.json, which this edits, keeping the rest of the file.
+    Network {
+        #[command(subcommand)]
+        command: Option<NetworkCommand>,
     },
     /// Print what the daemon says about itself and this machine, as text
     /// for a bug report: versions, `claude`, the sandbox, Grants and where
@@ -361,6 +370,7 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         | Command::ComputerUse { .. }
         | Command::Daemon { .. }
         | Command::Defaults { .. }
+        | Command::Network { .. }
         | Command::Diagnostics) => {
             manage(&client, command).await?;
             Ok(ExitCode::SUCCESS)
@@ -442,6 +452,7 @@ async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
         Command::ComputerUse { command } => computer_use(client, command).await?,
         Command::Daemon { command } => daemon::daemon(client, command).await?,
         Command::Defaults { command } => defaults::defaults(client, command).await?,
+        Command::Network { command } => network::network(client, command).await?,
         Command::Diagnostics => diagnostics::diagnostics(client).await?,
         _ => {}
     }

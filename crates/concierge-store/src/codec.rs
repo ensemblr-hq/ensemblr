@@ -21,7 +21,7 @@ mod question;
 pub(crate) use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
 pub(crate) use question::StoredAnsweredQuestion;
 
-use crate::event::{Author, Event, ProjectEvent, TaskActivity, TaskEvent};
+use crate::event::{Author, Event, NoticeRemedy, ProjectEvent, TaskActivity, TaskEvent};
 
 /// Stored data that doesn't decode into the domain: bad JSON, or a value
 /// the domain refuses.
@@ -183,6 +183,8 @@ pub(crate) enum StoredActivity {
     Notice {
         task: Uuid,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remedy: Option<StoredNoticeRemedy>,
     },
     CommandOutput {
         task: Uuid,
@@ -255,6 +257,34 @@ pub(crate) enum StoredApprovalMode {
 pub(crate) enum StoredAuthor {
     User,
     Claude,
+}
+
+/// Where a notice sends the user, as the log keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "to", rename_all = "snake_case")]
+pub(crate) enum StoredNoticeRemedy {
+    NetworkSettings {
+        #[serde(default)]
+        refused: Vec<String>,
+    },
+}
+
+impl StoredNoticeRemedy {
+    fn from_remedy(remedy: &NoticeRemedy) -> Self {
+        match remedy {
+            NoticeRemedy::NetworkSettings { refused } => Self::NetworkSettings {
+                refused: refused.clone(),
+            },
+        }
+    }
+
+    fn to_remedy(&self) -> NoticeRemedy {
+        match self {
+            Self::NetworkSettings { refused } => NoticeRemedy::NetworkSettings {
+                refused: refused.clone(),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -520,9 +550,10 @@ impl StoredActivity {
                 path: output.path().to_owned(),
                 change: StoredOutputChange::from_change(output.change()),
             },
-            TaskActivity::Notice { text, .. } => Self::Notice {
+            TaskActivity::Notice { text, remedy, .. } => Self::Notice {
                 task,
                 text: text.clone(),
+                remedy: remedy.as_ref().map(StoredNoticeRemedy::from_remedy),
             },
             TaskActivity::CommandOutput { command, text, .. } => Self::CommandOutput {
                 task,
@@ -590,9 +621,14 @@ impl StoredActivity {
                 task: task(id),
                 output: Output::new(path.clone(), change.to_change()).map_err(corrupt)?,
             },
-            Self::Notice { task: id, text } => TaskActivity::Notice {
+            Self::Notice {
+                task: id,
+                text,
+                remedy,
+            } => TaskActivity::Notice {
                 task: task(id),
                 text: text.clone(),
+                remedy: remedy.as_ref().map(StoredNoticeRemedy::to_remedy),
             },
             Self::CommandOutput {
                 task: id,

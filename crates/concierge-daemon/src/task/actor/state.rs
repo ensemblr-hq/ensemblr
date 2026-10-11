@@ -7,7 +7,7 @@ use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
     Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
 };
-use concierge_store::{AutomationEvent, Event, TaskActivity, TaskEvent};
+use concierge_store::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
 
 use super::{Actor, describe};
 use crate::connection::ConnectionId;
@@ -51,8 +51,13 @@ impl Actor {
     /// Tells the user something about the Task, in its history and to its
     /// subscribers.
     pub(super) async fn notice(&mut self, text: String) {
+        self.notice_with(text, None).await;
+    }
+
+    /// [`Actor::notice`], with where it sends the user to deal with it.
+    pub(super) async fn notice_with(&mut self, text: String, remedy: Option<NoticeRemedy>) {
         let task = self.task.id();
-        self.record_activities(vec![TaskActivity::Notice { task, text }])
+        self.record_activities(vec![TaskActivity::Notice { task, text, remedy }])
             .await;
     }
 

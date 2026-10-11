@@ -11,7 +11,7 @@ use std::io;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
@@ -34,6 +34,9 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// once relayed, an upstream connection of the daemon's; past the cap a
 /// sandbox can't run the daemon out of descriptors.
 const MAX_CONNECTIONS: usize = 256;
+/// The most refused hosts a proxy remembers, for the notice that says
+/// which hosts a Task couldn't reach.
+const MAX_REFUSED: usize = 16;
 /// How long a client turned away at the cap gets to take its answer.
 const TURN_AWAY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Request headers that describe the client's hop to the proxy, not the
@@ -77,11 +80,34 @@ pub enum ProxyError {
 pub struct Proxy {
     socket: PathBuf,
     acceptor: JoinHandle<()>,
+    refused: Refused,
 }
 
 struct Config {
     policy: NetworkPolicy,
     refusal: String,
+    refused: Refused,
+}
+
+/// The hosts a proxy refused, each once, the first [`MAX_REFUSED`] of them.
+#[derive(Debug, Clone, Default)]
+struct Refused(Arc<Mutex<Vec<String>>>);
+
+impl Refused {
+    fn add(&self, host: &str) {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let mut hosts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if hosts.len() < MAX_REFUSED && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+
+    fn hosts(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 impl Proxy {
@@ -128,15 +154,31 @@ impl Proxy {
                 source,
             });
         }
-        let config = Arc::new(Config { policy, refusal });
+        let refused = Refused::default();
+        let config = Arc::new(Config {
+            policy,
+            refusal,
+            refused: refused.clone(),
+        });
         let acceptor = tokio::spawn(accept_loop(listener, config, limit));
-        Ok(Self { socket, acceptor })
+        Ok(Self {
+            socket,
+            acceptor,
+            refused,
+        })
     }
 
     /// The path of the Unix socket.
     #[must_use]
     pub fn socket(&self) -> &Path {
         &self.socket
+    }
+
+    /// The hosts it refused so far because the policy doesn't list them,
+    /// in the order it first refused each, lowercase and at most 16.
+    #[must_use]
+    pub fn refused_hosts(&self) -> Vec<String> {
+        self.refused.hosts()
     }
 }
 
@@ -282,6 +324,7 @@ async fn relay(
     let port_allowed = config.policy.allows_port(port);
     tracing::debug!(host, port, allowed, port_allowed, "proxy request");
     if !allowed {
+        config.refused.add(host);
         let body = format!(
             "Concierge's sandbox didn't let this Task reach {host}. {}\n",
             config.refusal

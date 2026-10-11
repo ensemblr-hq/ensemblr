@@ -86,7 +86,7 @@ impl Answer {
                 }
                 | Item::CommandOutput { text, .. } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
-                Item::Notice(text) => answer.notice = Some(text.clone()),
+                Item::Notice { text, .. } => answer.notice = Some(text.clone()),
                 Item::Message { .. } | Item::Output { .. } | Item::Questions(_) => {}
             }
         }

@@ -24,6 +24,11 @@ const NO_OTHER_ANSWERS: &str = "Computer use is running for another Task, so onl
 /// make it in the Settings screen.
 const NO_NEW_DEFAULTS: &str = "Computer use is running, so what new Tasks start with can't \
     change until it stops. Stop Computer use first.";
+/// Why a change to the hosts sandboxes reach is refused while a session
+/// runs: it widens every Task's next `claude`, and Claude's pointer could
+/// make it in the Settings screen.
+const NO_NEW_HOSTS: &str = "Computer use is running, so the hosts Tasks may reach can't change \
+    until it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -65,6 +70,9 @@ impl Broker {
             }
             Request::SetNewTaskDefaults { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_DEFAULTS))
+            }
+            Request::SetNetworkSettings { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_HOSTS))
             }
             // The Task refuses these itself when they widen or answer for
             // another Task.
@@ -117,6 +125,7 @@ impl Broker {
             | Request::CheckGrants
             | Request::NewTaskDefaults
             | Request::Diagnostics
+            | Request::NetworkSettings
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }

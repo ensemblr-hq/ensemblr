@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 concierge-core.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `preserve_order`: Settings rewrites sandbox.json with its keys in the
+# order the user wrote them (ADR 0048).
+serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true

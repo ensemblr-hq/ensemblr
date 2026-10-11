@@ -236,6 +236,11 @@ the button moves nothing. For a left-aligned label, as in Settings' list of
 sections, give the button a `flex_1` child with the text instead of
 `label`.
 
+A `Button` in a plain `div` inside a `v_flex` stretches to the column's
+width, and its label sits in the middle of it. Put a lone button that
+should sit on the left in an `h_flex` instead, as Settings' Network pane
+does for Dismiss.
+
 A `Button` draws a border only for the default and outline variants. A
 custom variant (`ButtonCustomVariant`) draws none, and mixes its normal
 colour towards black, so it comes out darker than the colour you gave it.
@@ -405,6 +410,11 @@ focus ring still draws over it while the field has the keyboard.
 `InputEvent::Change` fires only when the text changes, not when the cursor
 moves. To follow the cursor, `cx.observe` the state entity, which notifies
 on every move, and read `cursor()`, a byte offset.
+
+`set_value` emits no `InputEvent::Change`, so a field kept in step with a
+model, such as the Network pane's host fields, can set it from the model
+without the change coming back. A field made after its model already
+holds text takes it with `default_value`.
 
 `set_value` on a multi-line field puts the cursor at the start and clears
 undo. `replace_all` keeps undo but also puts the cursor at the start, so

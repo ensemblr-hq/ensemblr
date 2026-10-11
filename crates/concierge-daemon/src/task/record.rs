@@ -14,8 +14,8 @@ use concierge_protocol::{
     PermissionPrompt, TaskInfo, TaskStatus,
 };
 use concierge_store::{
-    Cursor, Event, EventId, HistoryPage as StorePage, Hlc, Recorded, TaskActivity, TaskEvent,
-    TaskSummary,
+    Cursor, Event, EventId, HistoryPage as StorePage, Hlc, NoticeRemedy, Recorded, TaskActivity,
+    TaskEvent, TaskSummary,
 };
 use serde_json::Value;
 
@@ -334,7 +334,16 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             path: output.path().to_owned(),
             change: output.change(),
         },
-        TaskActivity::Notice { text, .. } => EntryKind::Notice { text: text.clone() },
+        TaskActivity::Notice { text, remedy, .. } => EntryKind::Notice {
+            text: text.clone(),
+            remedy: remedy.as_ref().map(|remedy| match remedy {
+                NoticeRemedy::NetworkSettings { refused } => {
+                    concierge_protocol::NoticeRemedy::NetworkSettings {
+                        refused: refused.clone(),
+                    }
+                }
+            }),
+        },
         TaskActivity::CommandOutput { command, text, .. } => EntryKind::CommandOutput {
             command: command.clone(),
             text: capped(text),

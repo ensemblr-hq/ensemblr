@@ -384,7 +384,7 @@ async fn without_its_server_installed_a_task_gets_a_notice_and_no_mcp_config() {
     let history = rig.client.history(task.id, None, 50).await.unwrap().entries;
     assert!(
         history.iter().any(|entry| matches!(&entry.kind,
-            EntryKind::Notice { text } if text.contains("Computer use isn't installed"))),
+            EntryKind::Notice { text, .. } if text.contains("Computer use isn't installed"))),
         "{history:?}"
     );
 }
@@ -591,7 +591,7 @@ async fn the_kill_switch_fails_the_call_in_flight_closes_the_session_and_interru
     assert!(
         updates.iter().any(|update| matches!(update,
             Update::Entry { entry } if matches!(&entry.kind,
-                EntryKind::Notice { text } if text.contains("kill switch")))),
+                EntryKind::Notice { text, .. } if text.contains("kill switch")))),
         "{updates:?}"
     );
     eventually(|| rig.backend.open_sessions() == 0).await;

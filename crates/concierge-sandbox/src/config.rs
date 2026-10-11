@@ -20,7 +20,8 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 
 use crate::network::HostPattern;
 
@@ -88,7 +89,7 @@ struct File {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Network {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "host_patterns")]
     allow: Vec<HostPattern>,
 }
 
@@ -99,8 +100,16 @@ struct Server {
     read: Vec<String>,
     #[serde(default)]
     write: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "host_patterns")]
     hosts: Vec<HostPattern>,
+}
+
+/// Reads a list of hosts, refusing the first that isn't a [`HostPattern`].
+fn host_patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<HostPattern>, D::Error> {
+    Vec::<String>::deserialize(deserializer)?
+        .into_iter()
+        .map(|text| text.parse().map_err(D::Error::custom))
+        .collect()
 }
 
 impl Config {

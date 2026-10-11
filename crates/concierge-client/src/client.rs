@@ -16,6 +16,7 @@ mod daemon;
 mod filing;
 mod history;
 mod messages;
+mod network;
 mod projects;
 
 pub use access::DefaultsWithModels;

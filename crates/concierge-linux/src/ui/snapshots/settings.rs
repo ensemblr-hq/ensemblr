@@ -1,13 +1,15 @@
 //! Settings in the Main window, open over a Task, on each of its sections,
 //! the question Defaults asks before every new Task starts at Full access,
-//! and Defaults with a default model Claude Code no longer offers.
+//! Defaults with a default model Claude Code no longer offers, and Network
+//! with hosts a Task refused, with a file it can't change, and with one it
+//! can't read.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
     ClaudeInstall, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, LogSink, ModelOption,
-    NewTaskDefaults, StorageKind, StorageUsage, Support,
+    NetworkSettings, NewTaskDefaults, ServerException, StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
@@ -15,6 +17,7 @@ use gpui_component::{Theme, ThemeMode};
 
 use super::{headless_app, task_id};
 use crate::model::defaults::{DefaultsChange, confirmation};
+use crate::model::network::HostList;
 use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray, Trigger};
 use crate::state::shortcuts;
@@ -31,6 +34,12 @@ enum Scene {
     Confirming,
     /// Defaults whose model Claude Code no longer offers.
     ModelGone,
+    /// Network, with hosts a Task refused and a wildcard being typed.
+    Network,
+    /// Network with a file home-manager links into the Nix store.
+    NetworkReadOnly,
+    /// Network with a file that isn't valid JSON.
+    NetworkInvalid,
     Diagnostics,
     About,
 }
@@ -40,6 +49,9 @@ impl Scene {
         match self {
             Self::Hotkeys => SettingsSection::Hotkeys,
             Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
+            Self::Network | Self::NetworkReadOnly | Self::NetworkInvalid => {
+                SettingsSection::Network
+            }
             Self::Diagnostics => SettingsSection::Diagnostics,
             Self::About => SettingsSection::About,
         }
@@ -52,6 +64,9 @@ impl Scene {
             Self::Hotkeys => 1180.,
             Self::Diagnostics => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
+            Self::Network => 1560.,
+            Self::NetworkReadOnly => 1240.,
+            Self::NetworkInvalid => 760.,
             Self::About => 860.,
         }
     }
@@ -91,6 +106,80 @@ fn models() -> Vec<ModelOption> {
         thinking_levels: Some(ThinkingLevel::ALL.to_vec()),
     })
     .collect()
+}
+
+/// What the daemon says about the network for `scene`.
+fn network(scene: Scene) -> NetworkSettings {
+    let texts = |hosts: &[&str]| hosts.iter().map(|&host| host.to_owned()).collect();
+    let file = PathBuf::from("/home/me/.config/concierge/sandbox.json");
+    let readable = NetworkSettings {
+        file: Some(file.clone()),
+        link: None,
+        read_only: None,
+        problem: None,
+        claude_hosts: texts(&[
+            "anthropic.com",
+            "*.anthropic.com",
+            "claude.ai",
+            "*.claude.ai",
+            "claude.com",
+            "*.claude.com",
+        ]),
+        folder_access_hosts: texts(&[
+            "github.com",
+            "*.github.com",
+            "*.githubusercontent.com",
+            "registry.npmjs.org",
+            "registry.yarnpkg.com",
+            "pypi.org",
+            "files.pythonhosted.org",
+            "crates.io",
+            "*.crates.io",
+            "proxy.golang.org",
+            "sum.golang.org",
+            "rubygems.org",
+            "repo.maven.apache.org",
+            "jsr.io",
+        ]),
+        allow: texts(&["mcp.linear.app", "api.todoist.com"]),
+        servers: vec![
+            ServerException {
+                name: "notion".to_owned(),
+                read: Vec::new(),
+                write: Vec::new(),
+                hosts: texts(&["mcp.notion.com"]),
+            },
+            ServerException {
+                name: "obsidian".to_owned(),
+                read: vec![PathBuf::from("/home/me/Notes")],
+                write: vec![PathBuf::from("/home/me/Notes/Inbox")],
+                hosts: Vec::new(),
+            },
+        ],
+    };
+    match scene {
+        Scene::NetworkReadOnly => NetworkSettings {
+            link: Some(PathBuf::from(
+                "/nix/store/0f9zq4xv1l7c2y8m3k5r6s7t8u9w0a1b-home-manager-files/.config/concierge/sandbox.json",
+            )),
+            read_only: Some(
+                "home-manager links this file into the Nix store, so Concierge can't change it. \
+                 Change the list in your home-manager configuration instead."
+                    .to_owned(),
+            ),
+            ..readable
+        },
+        Scene::NetworkInvalid => NetworkSettings {
+            problem: Some(format!(
+                "{} isn't valid JSON: expected `,` or `}}` at line 7 column 5.",
+                file.display()
+            )),
+            allow: Vec::new(),
+            servers: Vec::new(),
+            ..readable
+        },
+        _ => readable,
+    }
 }
 
 fn grants() -> Vec<GrantStatus> {
@@ -181,7 +270,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 app.set_tray(Tray::Shown, cx);
             }
             app.select(Some(task_id(1)), cx);
-            app.show_settings_section(scene.section(), cx);
+            if matches!(scene, Scene::Network) {
+                let refused = ["mcp.linear.app", "sentry.io"].map(str::to_owned).to_vec();
+                app.open_network_settings(refused, cx);
+            } else {
+                app.show_settings_section(scene.section(), cx);
+            }
         });
     });
     let mut main = None;
@@ -205,13 +299,22 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let settings: Entity<SettingsView> =
         cx.update(|cx| main.read(cx).settings_view().cloned().unwrap());
     cx.update(|cx| {
-        let (defaults_model, diagnostics_model) = {
+        let (defaults_model, network_model, diagnostics_model) = {
             let view = settings.read(cx);
             (
                 view.defaults_model().cloned(),
+                view.network_model().cloned(),
                 view.diagnostics_model().cloned(),
             )
         };
+        if let Some(model) = network_model {
+            model.update(cx, |model, cx| {
+                model.loaded(network(scene), cx);
+                if matches!(scene, Scene::Network) {
+                    model.set_draft(HostList::Allow, "*.cloudfront.net".to_owned(), cx);
+                }
+            });
+        }
         if let Some(model) = defaults_model {
             let shown = match scene {
                 Scene::ModelGone => NewTaskDefaults {
@@ -251,6 +354,9 @@ fn render_settings() {
         (Scene::Defaults, "settings-screen-defaults"),
         (Scene::Confirming, "settings-screen-defaults-confirm"),
         (Scene::ModelGone, "settings-screen-defaults-model-gone"),
+        (Scene::Network, "settings-screen-network"),
+        (Scene::NetworkReadOnly, "settings-screen-network-read-only"),
+        (Scene::NetworkInvalid, "settings-screen-network-invalid"),
         (Scene::Diagnostics, "settings-screen-diagnostics"),
         (Scene::About, "settings-screen-about"),
     ] {
