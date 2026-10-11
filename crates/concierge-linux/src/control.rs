@@ -1,13 +1,14 @@
 //! One Concierge per session, reached over D-Bus (ADR 0020).
 //!
 //! The running UI owns the bus name `dev.soldunov.concierge` and serves
-//! `Activate(action, platform_data)` and `Share(share, platform_data)` at
-//! `/dev/soldunov/concierge`. A second `concierge-linux` finds the name
-//! taken, asks the owner to do what it was launched for and exits. That is
-//! how `concierge-linux --quick-panel`, bound to a key in a compositor
-//! without the `GlobalShortcuts` portal, reaches the running UI, and how
-//! every app that shares something with Concierge does (ADR 0039). Run it on
-//! the tokio runtime.
+//! `Activate(action, platform_data)`, `Share(share, platform_data)` and
+//! `OpenTask(task, platform_data)` at `/dev/soldunov/concierge`. A second
+//! `concierge-linux` finds the name taken, asks the owner to do what it was
+//! launched for and exits. That is how `concierge-linux --quick-panel`,
+//! bound to a key in a compositor without the `GlobalShortcuts` portal,
+//! reaches the running UI, and how every app that shares something with
+//! Concierge does (ADR 0039). The daemon calls `OpenTask` when the user
+//! clicks one of its notifications (ADR 0049). Run it on the tokio runtime.
 //!
 //! `share` is an `a{sv}`: `files` and `links` (`as`), `text` and `title`
 //! (`s`), and `task` (`s`, a Task id) or `new` (`b`) to skip the Share
@@ -24,7 +25,7 @@ use std::collections::HashMap;
 use std::env;
 use std::time::Duration;
 
-use concierge_core::Share;
+use concierge_core::{Share, TaskId};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use zbus::Connection;
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
@@ -378,6 +379,29 @@ impl Control {
             ))
             .map_err(|_closed| fdo::Error::Failed("Concierge is quitting.".to_owned()))
     }
+
+    /// Opens the Task with the id `task` in the Main window and brings the
+    /// window forward. The daemon calls it when the user clicks one of its
+    /// notifications, with the click's `activation-token` in
+    /// `platform_data` when the notification server gave one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "zbus hands a method's arguments over by value"
+    )]
+    fn open_task(&self, task: &str, platform_data: HashMap<String, OwnedValue>) -> fdo::Result<()> {
+        let task: TaskId = task
+            .parse()
+            .map_err(|_| fdo::Error::InvalidArgs(format!("{task:?} isn't a Task id")))?;
+        let platform = PlatformData::from_wire(&platform_data);
+        tracing::debug!(
+            %task,
+            activation_token = platform.activation_token.is_some(),
+            "asked to open a Task"
+        );
+        self.commands
+            .send(Received::now(UiCommand::OpenTask(task), Source::DBus))
+            .map_err(|_closed| fdo::Error::Failed("Concierge is quitting.".to_owned()))
+    }
 }
 
 #[cfg(test)]
@@ -630,6 +654,54 @@ mod tests {
 
         let error = answer.unwrap_err().to_string();
         assert!(error.contains("frobnicate"), "{error}");
+        drop(connection);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_clicked_notification_opens_its_task_and_a_bad_id_is_refused() {
+        let Some(bus) = PrivateBus::start() else {
+            return;
+        };
+        let Claim::Owner {
+            connection,
+            mut commands,
+        } = claim_on(bus.connect().await, None, &PlatformData::default()).await
+        else {
+            panic!("expected to own the name");
+        };
+        let daemon = bus.connect().await;
+        let task = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+        let token = HashMap::from([("activation-token", Value::from("token-1"))]);
+
+        daemon
+            .call_method(
+                Some(BUS_NAME),
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "OpenTask",
+                &(task, token),
+            )
+            .await
+            .unwrap();
+        let refused = daemon
+            .call_method(
+                Some(BUS_NAME),
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "OpenTask",
+                &("nope", HashMap::<&str, Value<'_>>::new()),
+            )
+            .await;
+
+        let received = timeout(Duration::from_secs(5), commands.recv())
+            .await
+            .expect("the owner hears the request")
+            .expect("the channel is open");
+        assert_eq!(received.command, UiCommand::OpenTask(task.parse().unwrap()));
+        assert_eq!(received.source, Source::DBus);
+        let error = refused.unwrap_err().to_string();
+        assert!(error.contains("isn't a Task id"), "{error}");
+        assert!(commands.try_recv().is_err());
         drop(connection);
     }
 
