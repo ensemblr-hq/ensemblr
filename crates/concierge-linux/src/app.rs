@@ -342,7 +342,8 @@ fn keep_reachable(cx: &mut App) {
     }
 }
 
-/// Does what the tray, the hotkey or a second launch asked for.
+/// Does what the tray, the hotkey, a second launch or a click on one of the
+/// daemon's notifications asked for.
 fn on_command(received: Received, cx: &mut App) {
     let Received {
         command,
@@ -364,6 +365,11 @@ fn on_command(received: Received, cx: &mut App) {
         UiCommand::ToggleQuickPanel => toggle_quick_panel(source, at, cx),
         UiCommand::Share(request) => share(*request, cx),
         UiCommand::ShareSelection => open_share_picker(&Share::new(), true, None, cx),
+        UiCommand::OpenTask(task) => {
+            let app = cx.global::<Concierge>().app.clone();
+            app.update(cx, |app, cx| app.select(Some(task), cx));
+            show_main_window(cx);
+        }
     }
 }
 

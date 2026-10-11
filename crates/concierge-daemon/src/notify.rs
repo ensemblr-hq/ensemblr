@@ -2,8 +2,9 @@
 //! watching.
 //!
 //! The daemon has no toolkit, so on Linux it calls the freedesktop
-//! notification interface on the session bus with systemd's `busctl`.
-//! macOS gets its own notifier in phase 13; until then it only logs.
+//! notification interface on the session bus itself, and a click on a
+//! notification opens its Task in the Linux UI (ADR 0049). macOS gets its
+//! own notifier in phase 13; until then it only logs.
 
 use std::fmt;
 
@@ -73,125 +74,13 @@ impl Notifier for SilentNotifier {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 pub use desktop::DesktopNotifier;
+#[cfg(target_os = "linux")]
+pub use freedesktop::DesktopNotifier;
 
 #[cfg(target_os = "linux")]
-mod desktop {
-    use std::ffi::OsString;
-    use std::io::ErrorKind;
-    use std::process::Stdio;
-    use std::time::Duration;
-
-    use tokio::process::Command;
-    use tokio::sync::mpsc;
-    use tokio::time::timeout;
-
-    use super::{Notice, Notifier};
-
-    /// Where to look for `busctl` when it isn't on the `PATH`.
-    const BUSCTL: [&str; 4] = [
-        "busctl",
-        "/run/current-system/sw/bin/busctl",
-        "/usr/bin/busctl",
-        "/bin/busctl",
-    ];
-
-    /// How long the notification server gets to answer.
-    const NOTIFY_TIMEOUT: Duration = Duration::from_secs(5);
-
-    /// Raises notifications through `org.freedesktop.Notifications` on the
-    /// session bus, from a task of its own so a slow or missing
-    /// notification server never holds up a Task.
-    ///
-    /// It makes the D-Bus call with systemd's `busctl`, which every system
-    /// that runs the daemon as a systemd user unit has, so the daemon links
-    /// no D-Bus library and no toolkit.
-    #[derive(Debug, Clone)]
-    pub struct DesktopNotifier {
-        notices: mpsc::UnboundedSender<Notice>,
-    }
-
-    impl DesktopNotifier {
-        /// Starts the notifier's task. Call it inside a tokio runtime.
-        #[must_use]
-        #[expect(
-            clippy::new_without_default,
-            reason = "it starts a task, which a Default shouldn't"
-        )]
-        pub fn new() -> Self {
-            let (notices, received) = mpsc::unbounded_channel();
-            tokio::spawn(deliver(received));
-            Self { notices }
-        }
-    }
-
-    impl Notifier for DesktopNotifier {
-        fn user_needed(&self, notice: Notice) {
-            if self.notices.send(notice).is_err() {
-                tracing::warn!("the notifier has stopped; no notification raised");
-            }
-        }
-    }
-
-    async fn deliver(mut notices: mpsc::UnboundedReceiver<Notice>) {
-        while let Some(notice) = notices.recv().await {
-            if let Err(reason) = notify(&notice).await {
-                tracing::warn!(%reason, "couldn't raise a notification");
-            }
-        }
-    }
-
-    async fn notify(notice: &Notice) -> Result<(), String> {
-        let arguments = notify_arguments(notice);
-        for program in BUSCTL {
-            let mut command = Command::new(program);
-            command
-                .args(&arguments)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
-            let output = match timeout(NOTIFY_TIMEOUT, command.output()).await {
-                Ok(Ok(output)) => output,
-                Ok(Err(error)) if error.kind() == ErrorKind::NotFound => continue,
-                Ok(Err(error)) => return Err(format!("couldn't run {program}: {error}")),
-                Err(_) => return Err("the notification server didn't answer in time".to_owned()),
-            };
-            if output.status.success() {
-                return Ok(());
-            }
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("busctl failed: {}", stderr.trim()));
-        }
-        Err("busctl isn't installed".to_owned())
-    }
-
-    /// `busctl`'s arguments for the `Notify` call: app name, no notification
-    /// to replace, no icon, summary, body, no actions, normal urgency, and
-    /// the server's own timeout.
-    pub(super) fn notify_arguments(notice: &Notice) -> Vec<OsString> {
-        [
-            "--user",
-            // Everything after this is positional, so `-1` and a body that
-            // starts with a dash stay values.
-            "--",
-            "call",
-            "org.freedesktop.Notifications",
-            "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications",
-            "Notify",
-            "susssasa{sv}i",
-            "Concierge",
-            "0",
-            "",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .chain([notice.summary().into(), notice.body().into()])
-        .chain(["0", "1", "urgency", "y", "1", "-1"].map(OsString::from))
-        .collect()
-    }
-}
+mod freedesktop;
 
 #[cfg(not(target_os = "linux"))]
 mod desktop {
@@ -255,27 +144,5 @@ mod tests {
 
         assert_eq!(notice.summary(), "Claude has a question in “Plan the trip”");
         assert!(notice.body().starts_with("Which city first?\n"));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_notify_call_passes_every_value_as_a_value() {
-        let notice = Notice {
-            task: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
-            title: None,
-            need: Need::Approval,
-            action: "-rf: a description that starts with a dash".to_owned(),
-        };
-
-        let arguments = super::desktop::notify_arguments(&notice);
-        let arguments: Vec<&str> = arguments.iter().map(|a| a.to_str().unwrap()).collect();
-
-        assert_eq!(arguments[..3], ["--user", "--", "call"]);
-        assert_eq!(arguments[7], "susssasa{sv}i");
-        // One argument per value in the signature, and the dict's count.
-        assert_eq!(arguments.len(), 8 + 5 + 1 + 4 + 1);
-        assert_eq!(arguments[11], "Claude needs your approval");
-        assert!(arguments[12].starts_with("-rf: "));
-        assert_eq!(arguments.last(), Some(&"-1"));
     }
 }
