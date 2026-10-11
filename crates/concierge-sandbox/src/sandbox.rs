@@ -6,11 +6,13 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use concierge_core::AccessLevel;
 use tokio::fs::DirBuilder;
 
+use crate::network::HostPattern;
 use crate::platform;
 use crate::proxy::{Proxy, ProxyError};
-use crate::reach::Reach;
+use crate::reach::{CLAUDE_TELEMETRY_HOSTS, Reach};
 use crate::rules;
 
 /// The port the sandbox's programs reach the proxy on, inside the
@@ -215,13 +217,19 @@ impl Sandbox {
     }
 }
 
-/// What a refused host is told, after its name.
+/// What a refused host is told, after its name: where the user lets a Task
+/// reach it (ADR 0048).
 fn refusal(reach: &Reach) -> String {
-    format!(
-        "This Task is at {}. Add the host to \"network\" → \"allow\" in Concierge's sandbox.json, or \
-         give the Task a higher Access level.",
-        reach.level()
-    )
+    match reach.level() {
+        AccessLevel::Sandboxed => "This Task is at Sandboxed, which reaches only Claude's own \
+                                   hosts. Give it Folder access and add the host in Concierge's \
+                                   Settings, under Network, or give it Home access."
+            .to_owned(),
+        level => format!(
+            "This Task is at {level}. Add the host in Concierge's Settings, under Network, or give \
+             the Task Home access."
+        ),
+    }
 }
 
 /// A sandbox ready for one `claude`: the command that enters it and the
@@ -270,6 +278,31 @@ impl Prepared {
     pub fn settings(&self) -> PathBuf {
         Path::new(SESSION).join(SETTINGS)
     }
+
+    /// The hosts its proxy refused so far because the Access level doesn't
+    /// reach them, each once, in the order it first refused them, less
+    /// Claude Code's own telemetry ([`CLAUDE_TELEMETRY_HOSTS`]).
+    #[must_use]
+    pub fn refused_hosts(&self) -> Vec<String> {
+        without_telemetry(
+            self.proxy
+                .as_ref()
+                .map(Proxy::refused_hosts)
+                .unwrap_or_default(),
+        )
+    }
+}
+
+/// `hosts` less those Claude Code sends its own telemetry to.
+fn without_telemetry(hosts: Vec<String>) -> Vec<String> {
+    let telemetry: Vec<HostPattern> = CLAUDE_TELEMETRY_HOSTS
+        .iter()
+        .filter_map(|host| host.parse().ok())
+        .collect();
+    hosts
+        .into_iter()
+        .filter(|host| !telemetry.iter().any(|pattern| pattern.matches(host)))
+        .collect()
 }
 
 impl Drop for Prepared {
@@ -341,7 +374,17 @@ mod tests {
     use std::ffi::OsStr;
     use std::path::PathBuf;
 
-    use super::candidates;
+    use super::{candidates, without_telemetry};
+
+    #[test]
+    fn claude_codes_own_telemetry_isnt_told_as_a_refused_host() {
+        let refused = vec![
+            "http-intake.logs.us5.datadoghq.com".to_owned(),
+            "mcp.linear.app".to_owned(),
+        ];
+
+        assert_eq!(without_telemetry(refused), ["mcp.linear.app"]);
+    }
 
     #[test]
     fn candidates_follow_the_paths_in_order_and_end_with_the_systems_own() {

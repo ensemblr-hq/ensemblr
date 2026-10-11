@@ -250,6 +250,8 @@ pub enum TaskActivity {
         task: TaskId,
         /// What it says.
         text: String,
+        /// Where it sends the user to deal with it, if anywhere.
+        remedy: Option<NoticeRemedy>,
     },
     /// What a slash command Claude Code runs itself, without the model,
     /// printed, such as `/mcp` or `/context`. Not something Claude said.
@@ -271,6 +273,17 @@ pub enum TaskActivity {
         questions: Vec<AnsweredQuestion>,
         /// Whether the user declined to answer them all.
         declined: bool,
+    },
+}
+
+/// Where a notice sends the user to deal with what it says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeRemedy {
+    /// Settings' Network section, where the hosts a sandbox reaches are
+    /// listed (ADR 0048).
+    NetworkSettings {
+        /// The hosts the Task's sandbox refused by the time of the notice.
+        refused: Vec<String>,
     },
 }
 

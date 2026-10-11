@@ -9,6 +9,7 @@ use concierge_claude::{
 };
 use concierge_core::AccessLevel;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
+use concierge_sandbox::Prepared;
 use concierge_store::TaskActivity;
 
 use super::{Actor, Asking, Slot, Waiting, describe};
@@ -32,8 +33,13 @@ impl Actor {
             return;
         }
         self.failed_servers.extend(failed.iter().cloned());
-        let text = sandbox::servers_failed(&self.shared, &failed, level);
-        self.notice(text).await;
+        let refused = self
+            .sandbox
+            .as_ref()
+            .map(Prepared::refused_hosts)
+            .unwrap_or_default();
+        let (text, remedy) = sandbox::servers_failed(&self.shared, &failed, level, refused);
+        self.notice_with(text, remedy).await;
     }
 
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {

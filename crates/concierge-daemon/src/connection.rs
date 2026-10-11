@@ -25,6 +25,7 @@ use tokio::time::timeout;
 use crate::diagnostics;
 use crate::files;
 use crate::folder;
+use crate::network;
 use crate::options;
 use crate::peer;
 use crate::registry::Registry;
@@ -554,7 +555,9 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         },
         settings @ (Request::NewTaskDefaults
         | Request::SetNewTaskDefaults { .. }
-        | Request::Diagnostics) => return answer_settings(&registry, settings).await,
+        | Request::Diagnostics
+        | Request::NetworkSettings
+        | Request::SetNetworkSettings { .. }) => return answer_settings(&registry, settings).await,
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
@@ -562,10 +565,17 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
     })
 }
 
-/// Answers a request from Settings: the defaults new Tasks start with, and
-/// the daemon's diagnostics (ADR 0040).
+/// Answers a request from Settings: the defaults new Tasks start with, the
+/// daemon's diagnostics (ADR 0040), and the hosts sandboxes reach
+/// (ADR 0048).
 async fn answer_settings(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
+        Request::NetworkSettings => Response::NetworkSettings {
+            settings: Box::new(network::read(&registry.shared).await),
+        },
+        Request::SetNetworkSettings { allow, servers } => Response::NetworkSettings {
+            settings: Box::new(network::set(&registry.shared, allow, servers).await?),
+        },
         Request::SetNewTaskDefaults { defaults } => Response::NewTaskDefaults {
             defaults: remembered::set(&registry.shared, defaults).await?,
             models: registry.shared.offered.models(),

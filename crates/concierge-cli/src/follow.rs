@@ -305,7 +305,7 @@ impl<'a> Follow<'a> {
                     render::grants_held(grants)
                 );
             }
-            EntryKind::Notice { text } => {
+            EntryKind::Notice { text, .. } => {
                 self.end_line();
                 eprintln!("({})", render::visible(text));
             }

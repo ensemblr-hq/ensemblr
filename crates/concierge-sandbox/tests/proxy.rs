@@ -166,6 +166,20 @@ async fn host_off_the_allowlist_is_refused_for_its_host_before_its_port() {
 }
 
 #[tokio::test]
+async fn the_proxy_remembers_each_host_it_refused_once_in_order() {
+    let dir = TempDir::new().unwrap();
+    let proxy = start(&dir, allow(&["example.com"])).await;
+
+    for host in ["MCP.Linear.app", "example.org", "mcp.linear.app."] {
+        exchange(&proxy, &connect_request(host, 443)).await;
+    }
+    // Refused for its port, not its host: the list can't help with that.
+    exchange(&proxy, &connect_request("example.com", 22)).await;
+
+    assert_eq!(proxy.refused_hosts(), ["mcp.linear.app", "example.org"]);
+}
+
+#[tokio::test]
 async fn open_policy_allows_any_port() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, NetworkPolicy::Open).await;

@@ -27,6 +27,31 @@ impl AppState {
         self.set_selection(Some(Selection::Settings(section)), cx);
     }
 
+    /// Shows Settings' Network section, from a Task's notice, with the
+    /// hosts its proxy `refused` offered to add.
+    pub(crate) fn open_network_settings(
+        &mut self,
+        refused: Vec<String>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.refused_hosts = refused;
+        self.show_settings_section(SettingsSection::Network, cx);
+    }
+
+    /// The hosts the Network section offers to add, from the notice the
+    /// user last followed to it.
+    pub(crate) fn refused_hosts(&self) -> &[String] {
+        &self.refused_hosts
+    }
+
+    /// Stops offering the refused hosts.
+    pub(crate) fn dismiss_refused_hosts(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.refused_hosts.is_empty() {
+            self.refused_hosts = Vec::new();
+            cx.notify();
+        }
+    }
+
     /// Leaves Settings for what was open before it: a Task, an Automation,
     /// or the welcome when that is gone or nothing was open.
     pub(crate) fn close_settings(&mut self, cx: &mut Context<'_, Self>) {
@@ -226,6 +251,31 @@ mod tests {
             assert!(!app.settings_open());
             assert_eq!(app.selected(), Some(third));
         });
+    }
+
+    #[gpui::test]
+    fn a_notices_link_opens_the_network_section_with_the_refused_hosts(cx: &mut TestAppContext) {
+        let (app, _runtime) = on_the_task(cx);
+
+        app.update(cx, |app, cx| {
+            app.open_network_settings(vec!["mcp.linear.app".to_owned()], cx);
+        });
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.selection(),
+                Some(Selection::Settings(SettingsSection::Network))
+            );
+            assert_eq!(app.refused_hosts(), ["mcp.linear.app"]);
+        });
+
+        // They stay offered across leaving Settings, until dismissed.
+        app.update(cx, |app, cx| {
+            app.close_settings(cx);
+            app.open_settings(cx);
+        });
+        app.read_with(cx, |app, _| assert_eq!(app.refused_hosts().len(), 1));
+        app.update(cx, AppState::dismiss_refused_hosts);
+        app.read_with(cx, |app, _| assert_eq!(app.refused_hosts().len(), 0));
     }
 
     #[gpui::test]

@@ -490,6 +490,7 @@ fn a_notice_shows_in_the_tasks_history_but_not_in_search() {
     let notice = Event::Activity(TaskActivity::Notice {
         task: task_id(1),
         text: "MCP server ledger did not start".to_owned(),
+        remedy: None,
     });
     store
         .append_all([Event::Task(TaskEvent::Created(task(1))), notice.clone()])

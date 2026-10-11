@@ -153,6 +153,16 @@ pub(crate) fn alert(
     text: impl Into<SharedString>,
     cx: &App,
 ) -> AnyElement {
+    alert_of(icon, color, text.into(), cx)
+}
+
+/// An [`alert`] whose body is `body`, such as text with code in it.
+pub(crate) fn alert_of(
+    icon: IconName,
+    color: Hsla,
+    body: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     h_flex()
         .items_start()
         .gap_2()
@@ -169,7 +179,7 @@ pub(crate) fn alert(
                 .pt_0p5()
                 .child(Icon::new(icon).small().text_color(color)),
         )
-        .child(div().flex_1().min_w_0().child(text.into()))
+        .child(div().flex_1().min_w_0().child(body))
         .into_any_element()
 }
 
@@ -184,6 +194,15 @@ pub(crate) fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 /// A [`note`] with each `backticked` part, a command or a path, in the code
 /// font, inline with the words around it.
 pub(crate) fn note_with_code(text: &str, cx: &App) -> Div {
+    let color = cx.theme().muted_foreground;
+    div()
+        .text_xs()
+        .text_color(color)
+        .child(with_code(text, color, cx))
+}
+
+/// `text` in `color`, each `backticked` part in the code font.
+pub(crate) fn with_code(text: &str, color: Hsla, cx: &App) -> StyledText {
     let theme = cx.theme();
     let mut plain = String::with_capacity(text.len());
     let mut runs = Vec::new();
@@ -200,16 +219,34 @@ pub(crate) fn note_with_code(text: &str, cx: &App) -> Div {
         runs.push(TextRun {
             len: part.len(),
             font: gpui::font(family),
-            color: theme.muted_foreground,
+            color,
             background_color: None,
             underline: None,
             strikethrough: None,
         });
     }
-    div()
-        .text_xs()
-        .text_color(theme.muted_foreground)
-        .child(StyledText::new(plain).with_runs(runs))
+    StyledText::new(plain).with_runs(runs)
+}
+
+/// Hosts or paths as small code-font chips that wrap, for a list read at a
+/// glance rather than row by row.
+pub(crate) fn chips(items: &[String], cx: &App) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap_1p5()
+        .children(items.iter().map(|item| {
+            div()
+                .px_1p5()
+                .py_0p5()
+                .rounded(cx.theme().radius * 0.5)
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().secondary)
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_xs()
+                .text_color(cx.theme().secondary_foreground)
+                .child(item.clone())
+        }))
 }
 
 /// A status: a dot in its tone's colour and its word, with the reason, if

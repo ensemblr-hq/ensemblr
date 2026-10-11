@@ -121,6 +121,9 @@ pub(crate) struct AppState {
     before_settings: Option<Selection>,
     /// The Settings section the user last looked at.
     settings_section: SettingsSection,
+    /// The hosts a Task's proxy refused, from the notice the user last
+    /// followed to Settings' Network section, for it to offer to add.
+    refused_hosts: Vec<String>,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -197,6 +200,7 @@ impl AppState {
             selection: None,
             before_settings: None,
             settings_section: SettingsSection::default(),
+            refused_hosts: Vec::new(),
             unsaved_edits: false,
             pending_switch: None,
             error: None,

@@ -466,6 +466,7 @@ fn updates_survive_the_wire() {
                 11,
                 EntryKind::Notice {
                     text: "MCP server notes did not start".to_owned(),
+                    remedy: None,
                 },
             ),
         },

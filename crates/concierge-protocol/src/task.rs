@@ -9,6 +9,7 @@ use concierge_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::composer::ClaudeOptions;
+use crate::network::NoticeRemedy;
 use crate::question::{AnsweredQuestion, QuestionPrompt};
 use crate::wire;
 
@@ -266,6 +267,9 @@ pub enum EntryKind {
     Notice {
         /// What it says.
         text: String,
+        /// Where it sends the user to deal with it, if anywhere.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remedy: Option<NoticeRemedy>,
     },
     /// What a slash command Claude Code runs itself printed, such as
     /// `/mcp` or `/context`. Not something Claude said.

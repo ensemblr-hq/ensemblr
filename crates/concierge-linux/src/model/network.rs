@@ -1,0 +1,320 @@
+//! Settings' Network section as plain data (ADR 0017, ADR 0048): the lists
+//! of hosts it edits, what is wrong with or worth knowing about an entry
+//! as it is typed, the hosts a Task's proxy refused that nothing reaches
+//! yet, and the lines the pane says.
+
+use std::fmt;
+use std::path::Path;
+
+use concierge_client::{NetworkSettings, ServerException, ServerHosts};
+use concierge_core::{HostAdvice, HostPattern};
+
+/// The line at the top of the pane: what the list is for and when a change
+/// takes hold.
+pub(crate) const APPLIES_TO: &str = "Applies to every Task and Run below Home access, the next \
+     time it starts Claude. One already running keeps the hosts it started with.";
+
+/// What no list can do.
+pub(crate) const PORTS_NOTE: &str = "Below Home access only ports 80 and 443 leave the sandbox. A \
+     service on another port, such as Paperless on `:28981`, needs Home access whatever this list \
+     says.";
+
+/// Why a host on this computer can stay blocked after it was added.
+pub(crate) const LOCALHOST_NOTE: &str = "A name that points only at this computer stays blocked \
+     unless `localhost` or its address is listed too.";
+
+/// Who gets the user's own hosts.
+pub(crate) const YOUR_HOSTS_LINE: &str =
+    "Folder access reaches these. Sandboxed doesn't: it keeps to Anthropic's hosts.";
+
+/// Who gets an MCP server's hosts.
+pub(crate) const SERVERS_LINE: &str =
+    "Each server reaches its hosts at every level below Home access, Sandboxed included.";
+
+/// What the built-in hosts are.
+pub(crate) const BUILT_IN_LINE: &str = "Every Task gets these already.";
+
+/// What the hosts a Task's proxy refused are doing in Settings.
+pub(crate) const REFUSED_LINE: &str =
+    "A Task's proxy turned these hosts away. Add one so Folder access can reach it.";
+
+/// What an invalid settings file stops.
+pub(crate) const PROBLEM_NOTE: &str =
+    "Tasks below Full access can't start until the file is fixed.";
+
+/// What the field shows while it is empty.
+pub(crate) const PLACEHOLDER: &str = "mcp.example.com";
+
+/// One list of hosts the section edits.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum HostList {
+    /// The user's own hosts, under `network.allow`. Folder access reaches
+    /// them.
+    Allow,
+    /// The hosts of the MCP server with this name. Every level below Home
+    /// access reaches them.
+    Server(String),
+}
+
+impl HostList {
+    /// The hosts it holds in `settings`: none for a server `settings`
+    /// doesn't have.
+    pub(crate) fn hosts<'a>(&self, settings: &'a NetworkSettings) -> &'a [String] {
+        match self {
+            Self::Allow => &settings.allow,
+            Self::Server(name) => settings
+                .servers
+                .iter()
+                .find(|server| server.name == *name)
+                .map_or(&[], |server| server.hosts.as_slice()),
+        }
+    }
+}
+
+/// Who reaches a built-in host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reacher {
+    EveryLevel,
+    FolderAccess,
+}
+
+impl fmt::Display for Reacher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::EveryLevel => "Every level",
+            Self::FolderAccess => "Folder access",
+        })
+    }
+}
+
+/// What the text typed for `list` comes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Entry {
+    /// Nothing typed.
+    Blank,
+    /// Text that can't be added, and why. `backticked` parts are hosts.
+    Refused(String),
+    /// A host that can be added, as it will be saved, and what is worth
+    /// knowing first.
+    Ready {
+        /// The host, normalised.
+        host: String,
+        /// What to know before adding it, most important first.
+        hints: Vec<Hint>,
+    },
+}
+
+/// Something worth knowing about an entry that doesn't stop it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Hint {
+    pub(crate) text: String,
+    /// Whether it lets through more than the user likely meant.
+    pub(crate) warning: bool,
+}
+
+/// What adding `text` to `list` would do.
+pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> Entry {
+    if text.trim().is_empty() {
+        return Entry::Blank;
+    }
+    let pattern = match text.parse::<HostPattern>() {
+        Ok(pattern) => pattern,
+        Err(error) => return Entry::Refused(format!("{error}.")),
+    };
+    if let Some(why) = already_reached(settings, list, &pattern) {
+        return Entry::Refused(why);
+    }
+    let hints = pattern
+        .advice()
+        .into_iter()
+        .filter(|advice| match advice {
+            HostAdvice::ApexNotCovered { apex } => !reaches(settings, list, apex),
+            HostAdvice::SharedService { .. } | HostAdvice::TopLevelDomain { .. } => true,
+        })
+        .map(|advice| Hint {
+            warning: !matches!(advice, HostAdvice::ApexNotCovered { .. }),
+            text: advice.to_string(),
+        })
+        .collect();
+    Entry::Ready {
+        host: pattern.to_string(),
+        hints,
+    }
+}
+
+/// Why adding `pattern` to `list` changes nothing, or `None` when it adds
+/// a host.
+fn already_reached(
+    settings: &NetworkSettings,
+    list: &HostList,
+    pattern: &HostPattern,
+) -> Option<String> {
+    let host = pattern.to_string();
+    for (listed, parsed) in patterns(list.hosts(settings)) {
+        if parsed == *pattern {
+            return Some(format!("`{host}` is already in this list."));
+        }
+        if parsed.covers(pattern) {
+            return Some(format!("`{listed}` in this list already covers `{host}`."));
+        }
+    }
+    for (built_in, reacher) in built_in(settings, list) {
+        let Ok(parsed) = built_in.parse::<HostPattern>() else {
+            continue;
+        };
+        if parsed == *pattern {
+            return Some(format!("{reacher} reaches `{host}` already."));
+        }
+        if parsed.covers(pattern) {
+            return Some(format!(
+                "{reacher} reaches `{host}` already, through `{built_in}`."
+            ));
+        }
+    }
+    None
+}
+
+/// Whether the level `list` applies at reaches `host` already.
+fn reaches(settings: &NetworkSettings, list: &HostList, host: &str) -> bool {
+    host.parse::<HostPattern>()
+        .is_ok_and(|host| already_reached(settings, list, &host).is_some())
+}
+
+/// The built-in hosts the level `list` applies at reaches without it: the
+/// user's own hosts go to Folder access, a server's to every level.
+fn built_in<'a>(settings: &'a NetworkSettings, list: &HostList) -> Vec<(&'a str, Reacher)> {
+    let every = settings
+        .claude_hosts
+        .iter()
+        .map(|host| (host.as_str(), Reacher::EveryLevel));
+    match list {
+        HostList::Allow => every
+            .chain(
+                settings
+                    .folder_access_hosts
+                    .iter()
+                    .map(|host| (host.as_str(), Reacher::FolderAccess)),
+            )
+            .collect(),
+        HostList::Server(_) => every.collect(),
+    }
+}
+
+/// Each of `hosts` with its pattern, skipping any that isn't one.
+fn patterns(hosts: &[String]) -> impl Iterator<Item = (&str, HostPattern)> {
+    hosts
+        .iter()
+        .filter_map(|host| Some((host.as_str(), host.parse().ok()?)))
+}
+
+/// The hosts in `refused` that Folder access doesn't reach yet, once each,
+/// as they would be saved.
+pub(crate) fn unreached(settings: &NetworkSettings, refused: &[String]) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::new();
+    for text in refused {
+        if let Entry::Ready { host, .. } = check(settings, &HostList::Allow, text)
+            && !hosts.contains(&host)
+        {
+            hosts.push(host);
+        }
+    }
+    hosts
+}
+
+/// `settings` with `host` added at the end of `list`.
+pub(crate) fn with_host(
+    settings: &NetworkSettings,
+    list: &HostList,
+    host: &str,
+) -> NetworkSettings {
+    with_hosts(settings, list, |hosts| {
+        hosts
+            .iter()
+            .cloned()
+            .chain(std::iter::once(host.to_owned()))
+            .collect()
+    })
+}
+
+/// `settings` with `host` taken out of `list`.
+pub(crate) fn without_host(
+    settings: &NetworkSettings,
+    list: &HostList,
+    host: &str,
+) -> NetworkSettings {
+    with_hosts(settings, list, |hosts| {
+        hosts.iter().filter(|kept| *kept != host).cloned().collect()
+    })
+}
+
+fn with_hosts(
+    settings: &NetworkSettings,
+    list: &HostList,
+    change: impl FnOnce(&[String]) -> Vec<String>,
+) -> NetworkSettings {
+    match list {
+        HostList::Allow => NetworkSettings {
+            allow: change(&settings.allow),
+            ..settings.clone()
+        },
+        HostList::Server(name) => {
+            let mut change = Some(change);
+            let servers = settings
+                .servers
+                .iter()
+                .map(|server| match change.take_if(|_| server.name == *name) {
+                    Some(change) => ServerException {
+                        hosts: change(&server.hosts),
+                        ..server.clone()
+                    },
+                    None => server.clone(),
+                })
+                .collect();
+            NetworkSettings {
+                servers,
+                ..settings.clone()
+            }
+        }
+    }
+}
+
+/// What to send the daemon to go from `stored` to `wanted`: the whole of
+/// the user's own hosts, and the hosts of each server that changed.
+pub(crate) fn request(
+    stored: &NetworkSettings,
+    wanted: &NetworkSettings,
+) -> (Vec<String>, Vec<ServerHosts>) {
+    let servers = wanted
+        .servers
+        .iter()
+        .filter(|server| {
+            stored
+                .servers
+                .iter()
+                .find(|before| before.name == server.name)
+                .is_none_or(|before| before.hosts != server.hosts)
+        })
+        .map(|server| ServerHosts {
+            name: server.name.clone(),
+            hosts: server.hosts.clone(),
+        })
+        .collect();
+    (wanted.allow.clone(), servers)
+}
+
+/// Whether the daemon can change the file `settings` came from.
+pub(crate) const fn editable(settings: &NetworkSettings) -> bool {
+    settings.file.is_some() && settings.read_only.is_none() && settings.problem.is_none()
+}
+
+/// `path` with `home` at its start shown as `~`.
+pub(crate) fn shown_path(path: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use concierge_client::{
-    AnsweredQuestion, Author, Entry, EntryId, EntryKind, PermissionPrompt, QuestionPrompt,
-    TaskState, TaskStatus, TurnOutcome, Update,
+    AnsweredQuestion, Author, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt,
+    QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::OutputChange;
 
@@ -38,7 +38,13 @@ pub(crate) enum Item {
         change: OutputChange,
     },
     /// Something that happened to the Task itself, in a sentence.
-    Notice(String),
+    Notice {
+        /// The sentence.
+        text: String,
+        /// Where the user can deal with it, such as Settings' Network
+        /// section for MCP servers that couldn't reach their hosts.
+        remedy: Option<NoticeRemedy>,
+    },
     /// What a slash command Claude Code runs itself printed, such as
     /// `/mcp`. Not something Claude said.
     CommandOutput {
@@ -323,6 +329,7 @@ impl Timeline {
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
             }
+            EntryKind::Notice { text, remedy } => self.push(Item::Notice { text, remedy }, at),
             EntryKind::Questions {
                 call,
                 questions,
@@ -398,7 +405,7 @@ impl Timeline {
 
     /// Says `text` in the history, as of `at`.
     fn notice(&mut self, text: String, at: u64) {
-        self.push(Item::Notice(text), at);
+        self.push(Item::Notice { text, remedy: None }, at);
     }
 
     fn push(&mut self, item: Item, at: u64) {
@@ -435,7 +442,6 @@ fn notice_text(kind: EntryKind) -> Option<String> {
         EntryKind::FolderDetached { path } => format!("Detached the Folder {}.", path.display()),
         EntryKind::Archived => "Archived.".to_owned(),
         EntryKind::Unarchived => "Brought back from the archive.".to_owned(),
-        EntryKind::Notice { text } => text,
         EntryKind::Created
         | EntryKind::Renamed { .. }
         | EntryKind::Message { .. }
@@ -443,6 +449,7 @@ fn notice_text(kind: EntryKind) -> Option<String> {
         | EntryKind::ToolResult { .. }
         | EntryKind::Output { .. }
         | EntryKind::CommandOutput { .. }
+        | EntryKind::Notice { .. }
         | EntryKind::Questions { .. } => return None,
     };
     Some(text)

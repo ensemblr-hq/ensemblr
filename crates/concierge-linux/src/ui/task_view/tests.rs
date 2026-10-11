@@ -6,17 +6,18 @@
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome,
-    Update,
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, TaskInfo, TaskState,
+    TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, px};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::{READING_WIDTH, TaskView};
 use crate::model::rows::Row;
+use crate::model::selection::{Selection, SettingsSection};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::task::{TaskFeed, TaskModel};
@@ -371,7 +372,7 @@ fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
     let notices = [long, "Stopped.".to_owned()]
         .into_iter()
         .zip(1..)
-        .map(|(text, sequence)| entry(sequence, EntryKind::Notice { text }))
+        .map(|(text, sequence)| entry(sequence, EntryKind::Notice { text, remedy: None }))
         .collect();
     attach(&model, notices, TaskStatus::Idle, cx);
     draw(cx);
@@ -380,6 +381,44 @@ fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
     let short = cx.debug_bounds("notice-1").unwrap();
     assert!(long.size.width <= px(READING_WIDTH), "{long:?}");
     assert!(long.size.height > short.size.height, "{long:?} {short:?}");
+}
+
+#[gpui::test]
+fn a_notice_about_refused_hosts_links_to_the_network_section(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    let notices = vec![
+        entry(
+            1,
+            EntryKind::Notice {
+                text: "The MCP server \"linear\" didn't start.".to_owned(),
+                remedy: Some(NoticeRemedy::NetworkSettings {
+                    refused: vec!["mcp.linear.app".to_owned()],
+                }),
+            },
+        ),
+        entry(
+            2,
+            EntryKind::Notice {
+                text: "Stopped.".to_owned(),
+                remedy: None,
+            },
+        ),
+    ];
+    attach(&model, notices, TaskStatus::Idle, cx);
+    draw(cx);
+
+    assert_eq!(cx.debug_bounds("notice-remedy-1"), None);
+    let link = cx.debug_bounds("notice-remedy-0").unwrap();
+    cx.simulate_click(link.center(), Modifiers::none());
+
+    let app = model.read_with(cx, |model, _| model.app().clone());
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.selection(),
+            Some(Selection::Settings(SettingsSection::Network))
+        );
+        assert_eq!(app.refused_hosts(), ["mcp.linear.app"]);
+    });
 }
 
 #[gpui::test]

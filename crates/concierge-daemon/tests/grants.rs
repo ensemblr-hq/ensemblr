@@ -223,7 +223,7 @@ async fn lowering_the_level_switches_a_grant_off_and_says_so() {
     let notices: Vec<&str> = history
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::Notice { text } => Some(text.as_str()),
+            EntryKind::Notice { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect();

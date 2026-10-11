@@ -5,17 +5,20 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use concierge_client::NoticeRemedy;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled, WeakEntity, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_began};
 use crate::model::timeline::{Item, ToolCall};
+use crate::state::app::AppState;
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
@@ -133,7 +136,10 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
             text,
             attachments,
         }) => message(view, item, author, &text, &attachments, answer, cx),
-        Some(Item::Notice(text)) => notice_row(item, &text, cx),
+        Some(Item::Notice { text, remedy }) => {
+            let app = this.model.read(cx).app().downgrade();
+            notice_row(item, &text, remedy, app, cx)
+        }
         Some(Item::CommandOutput { command, text }) => {
             command_output(view, item, command.as_deref(), &text, cx)
         }
@@ -351,7 +357,13 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
 
 /// A notice at `item`, between two rules. A long one wraps, centred, and
 /// leaves the rules a stub either side.
-fn notice_row(item: usize, text: &str, cx: &App) -> AnyElement {
+fn notice_row(
+    item: usize,
+    text: &str,
+    remedy: Option<NoticeRemedy>,
+    app: WeakEntity<AppState>,
+    cx: &App,
+) -> AnyElement {
     let rule = || {
         div()
             .flex_1()
@@ -359,17 +371,39 @@ fn notice_row(item: usize, text: &str, cx: &App) -> AnyElement {
             .h(px(1.))
             .bg(cx.theme().border)
     };
+    let link = remedy.map(|NoticeRemedy::NetworkSettings { refused }| {
+        div()
+            .debug_selector(move || format!("notice-remedy-{item}"))
+            .child(
+                Button::new(("notice-remedy", item))
+                    .link()
+                    .xsmall()
+                    .label("Open network settings")
+                    .on_click(move |_, _, cx| {
+                        let refused = refused.clone();
+                        let _gone =
+                            app.update(cx, |app, cx| app.open_network_settings(refused, cx));
+                    }),
+            )
+    });
     h_flex()
         .gap_3()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(rule())
         .child(
-            div()
-                .debug_selector(move || format!("notice-{item}"))
+            v_flex()
                 .min_w_0()
-                .text_center()
-                .child(text.to_owned()),
+                .items_center()
+                .gap_0p5()
+                .child(
+                    div()
+                        .debug_selector(move || format!("notice-{item}"))
+                        .min_w_0()
+                        .text_center()
+                        .child(text.to_owned()),
+                )
+                .children(link),
         )
         .child(rule())
         .into_any_element()

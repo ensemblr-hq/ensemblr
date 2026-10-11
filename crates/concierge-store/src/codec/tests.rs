@@ -7,7 +7,7 @@ use concierge_core::{
 use uuid::Uuid;
 
 use super::{StoredEvent, from_json, to_json};
-use crate::event::{AutomationEvent, Event, TaskActivity, TaskEvent};
+use crate::event::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
 
 fn task() -> Task {
     let access = Access::new(AccessLevel::FullAccess)
@@ -36,12 +36,20 @@ fn an_event_survives_a_round_trip_through_json() {
 
 #[test]
 fn a_notice_survives_a_round_trip_through_json() {
-    let event = Event::Activity(TaskActivity::Notice {
-        task: TaskId::from_uuid(Uuid::from_u128(1)),
-        text: "MCP server ledger did not start".to_owned(),
-    });
+    for remedy in [
+        None,
+        Some(NoticeRemedy::NetworkSettings {
+            refused: vec!["mcp.linear.app".to_owned()],
+        }),
+    ] {
+        let event = Event::Activity(TaskActivity::Notice {
+            task: TaskId::from_uuid(Uuid::from_u128(1)),
+            text: "MCP server ledger did not start".to_owned(),
+            remedy,
+        });
 
-    assert_eq!(round_trip(&event), Some(event));
+        assert_eq!(round_trip(&event), Some(event));
+    }
 }
 
 #[test]

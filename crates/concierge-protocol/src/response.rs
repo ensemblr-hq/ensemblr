@@ -11,6 +11,7 @@ use crate::computer_use::ComputerUseState;
 use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
 use crate::grant::GrantStatus;
+use crate::network::NetworkSettings;
 use crate::project::{OutputInfo, ProjectInfo};
 use crate::search::SearchHit;
 use crate::task::{HistoryPage, TaskInfo, TaskState};
@@ -77,6 +78,12 @@ pub enum Response {
     Diagnostics {
         /// What it found. Boxed: it is among the largest answers.
         diagnostics: Box<Diagnostics>,
+    },
+    /// The hosts a sandbox may reach below Home access.
+    NetworkSettings {
+        /// What `sandbox.json` says about them. Boxed: it is among the
+        /// largest answers.
+        settings: Box<NetworkSettings>,
     },
     /// The daemon will restart.
     Restarting {

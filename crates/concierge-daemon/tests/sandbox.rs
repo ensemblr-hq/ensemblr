@@ -16,7 +16,9 @@ mod support;
 use std::fs;
 use std::time::Duration;
 
-use concierge_client::{ClientError, Entry, EntryKind, FailureKind, TurnOutcome, Update};
+use concierge_client::{
+    ClientError, Entry, EntryKind, FailureKind, NoticeRemedy, TurnOutcome, Update,
+};
 use concierge_core::{AccessLevel, ApprovalMode};
 use support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
 use tokio::time::timeout;
@@ -43,7 +45,7 @@ fn notices(history: &[Entry]) -> Vec<String> {
     history
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::Notice { text } => Some(text.clone()),
+            EntryKind::Notice { text, .. } => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -273,6 +275,21 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_naming_the_ex
     assert!(notices[0].contains("\"notes\""), "{}", notices[0]);
     assert!(notices[0].contains("sandbox.json"), "{}", notices[0]);
     assert!(notices[0].contains("Folder access"), "{}", notices[0]);
+    assert!(notices[0].contains("under Network"), "{}", notices[0]);
+    let remedies: Vec<&NoticeRemedy> = history
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Notice { remedy, .. } => remedy.as_ref(),
+            _ => None,
+        })
+        .collect();
+    // The stand-in `claude` reaches for no host, so the proxy refused none.
+    assert_eq!(
+        remedies,
+        [&NoticeRemedy::NetworkSettings {
+            refused: Vec::new()
+        }]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

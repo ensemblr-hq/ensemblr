@@ -79,6 +79,7 @@ mod files;
 mod folder;
 mod grants;
 mod layout;
+mod network;
 mod notify;
 mod options;
 mod order;
