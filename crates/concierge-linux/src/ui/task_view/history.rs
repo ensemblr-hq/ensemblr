@@ -356,7 +356,9 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
 }
 
 /// A notice at `item`, between two rules. A long one wraps, centred, and
-/// leaves the rules a stub either side.
+/// leaves the rules a stub either side. Only the column takes `min_w_0`:
+/// on the text inside it, a min-content probe would wrap the text to
+/// nothing, and the text keeps that size (`docs/gpui.md`).
 fn notice_row(
     item: usize,
     text: &str,
@@ -399,7 +401,6 @@ fn notice_row(
                 .child(
                     div()
                         .debug_selector(move || format!("notice-{item}"))
-                        .min_w_0()
                         .text_center()
                         .child(text.to_owned()),
                 )

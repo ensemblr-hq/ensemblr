@@ -369,18 +369,29 @@ fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
         .collect::<Vec<_>>()
         .join(", ");
     let long = format!("These MCP servers didn't start at Folder access: {servers}.");
-    let notices = [long, "Stopped.".to_owned()]
-        .into_iter()
-        .zip(1..)
-        .map(|(text, sequence)| entry(sequence, EntryKind::Notice { text, remedy: None }))
-        .collect();
+    let linked = Some(NoticeRemedy::NetworkSettings {
+        refused: vec!["mcp.linear.app".to_owned()],
+    });
+    let notices = [
+        (long.clone(), None),
+        (long, linked),
+        ("Stopped.".to_owned(), None),
+    ]
+    .into_iter()
+    .zip(1..)
+    .map(|((text, remedy), sequence)| entry(sequence, EntryKind::Notice { text, remedy }))
+    .collect();
     attach(&model, notices, TaskStatus::Idle, cx);
     draw(cx);
 
-    let long = cx.debug_bounds("notice-0").unwrap();
-    let short = cx.debug_bounds("notice-1").unwrap();
-    assert!(long.size.width <= px(READING_WIDTH), "{long:?}");
-    assert!(long.size.height > short.size.height, "{long:?} {short:?}");
+    let short = cx.debug_bounds("notice-2").unwrap();
+    for item in ["notice-0", "notice-1"] {
+        let long = cx.debug_bounds(item).unwrap();
+        assert!(long.size.width <= px(READING_WIDTH), "{item}: {long:?}");
+        // The rules give way: the text takes most of the row, not a sliver.
+        assert!(long.size.width > px(READING_WIDTH / 2.), "{item}: {long:?}");
+        assert!(long.size.height > short.size.height, "{item}: {long:?}");
+    }
 }
 
 #[gpui::test]
