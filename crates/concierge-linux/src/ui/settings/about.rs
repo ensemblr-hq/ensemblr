@@ -133,7 +133,11 @@ impl Render for AboutPane {
                         Button::new("copy-version")
                             .small()
                             .outline()
-                            .icon(IconName::Copy)
+                            .icon(if self.copied {
+                                IconName::Check
+                            } else {
+                                IconName::Copy
+                            })
                             .label("Copy version info")
                             .on_click(cx.listener(|this, _, _, cx| this.copy_version(cx))),
                     )

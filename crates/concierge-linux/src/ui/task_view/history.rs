@@ -29,6 +29,9 @@ const TOOL_ROW_HEIGHT: f32 = 30.;
 /// How far a finished turn's opened steps sit in from its work row.
 const STEP_INDENT: f32 = 14.;
 
+/// The shortest a notice's rules get beside a notice that wraps.
+const NOTICE_RULE: f32 = 24.;
+
 /// How long the working row's words take to fade out and back.
 const BREATH: Duration = Duration::from_millis(2_000);
 
@@ -130,7 +133,7 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
             text,
             attachments,
         }) => message(view, item, author, &text, &attachments, answer, cx),
-        Some(Item::Notice(text)) => notice_row(&text, cx),
+        Some(Item::Notice(text)) => notice_row(item, &text, cx),
         Some(Item::CommandOutput { command, text }) => {
             command_output(view, item, command.as_deref(), &text, cx)
         }
@@ -346,14 +349,29 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
     )
 }
 
-fn notice_row(text: &str, cx: &App) -> AnyElement {
+/// A notice at `item`, between two rules. A long one wraps, centred, and
+/// leaves the rules a stub either side.
+fn notice_row(item: usize, text: &str, cx: &App) -> AnyElement {
+    let rule = || {
+        div()
+            .flex_1()
+            .min_w(px(NOTICE_RULE))
+            .h(px(1.))
+            .bg(cx.theme().border)
+    };
     h_flex()
         .gap_3()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
-        .child(text.to_owned())
-        .child(div().flex_1().h(px(1.)).bg(cx.theme().border))
+        .child(rule())
+        .child(
+            div()
+                .debug_selector(move || format!("notice-{item}"))
+                .min_w_0()
+                .text_center()
+                .child(text.to_owned()),
+        )
+        .child(rule())
         .into_any_element()
 }
 

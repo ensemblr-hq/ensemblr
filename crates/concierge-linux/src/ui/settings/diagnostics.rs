@@ -6,10 +6,11 @@ use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, LogSink, StorageKind};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::parts::{alert, code, fact, group, note, note_with_code, section, status};
@@ -308,14 +309,10 @@ impl DiagnosticsPane {
                 .gap_1()
                 .child(code(command.clone(), cx))
                 .child(
-                    Button::new("copy-journal-command")
+                    Clipboard::new("copy-journal-command")
                         .xsmall()
-                        .ghost()
-                        .icon(IconName::Copy)
-                        .tooltip("Copy the command")
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-                        }),
+                        .value(command)
+                        .tooltip("Copy the command"),
                 )
                 .into_any_element(),
             Some((LogSink::Stderr | LogSink::Journal { .. }, None)) => {
@@ -356,7 +353,11 @@ impl DiagnosticsPane {
                 Button::new("copy-diagnostics")
                     .small()
                     .outline()
-                    .icon(IconName::Copy)
+                    .icon(if copied {
+                        IconName::Check
+                    } else {
+                        IconName::Copy
+                    })
                     .label("Copy diagnostics")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model

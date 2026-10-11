@@ -10,12 +10,12 @@ use concierge_client::{
     Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, px};
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
-use super::TaskView;
+use super::{READING_WIDTH, TaskView};
 use crate::model::rows::Row;
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -358,6 +358,28 @@ fn the_header_shows_a_still_dot_when_the_desktop_asks_for_reduced_motion(cx: &mu
     attach(&model, history(kept.files.path()), TaskStatus::Working, cx);
     draw(cx);
     assert_eq!(working_marks(cx), (false, true));
+}
+
+#[gpui::test]
+fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    let servers = (1..=12)
+        .map(|n| format!("\"plugin:hm:server-{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let long = format!("These MCP servers didn't start at Folder access: {servers}.");
+    let notices = [long, "Stopped.".to_owned()]
+        .into_iter()
+        .zip(1..)
+        .map(|(text, sequence)| entry(sequence, EntryKind::Notice { text }))
+        .collect();
+    attach(&model, notices, TaskStatus::Idle, cx);
+    draw(cx);
+
+    let long = cx.debug_bounds("notice-0").unwrap();
+    let short = cx.debug_bounds("notice-1").unwrap();
+    assert!(long.size.width <= px(READING_WIDTH), "{long:?}");
+    assert!(long.size.height > short.size.height, "{long:?} {short:?}");
 }
 
 #[gpui::test]

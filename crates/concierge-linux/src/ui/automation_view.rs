@@ -10,11 +10,12 @@ mod trigger;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
@@ -489,23 +490,23 @@ fn field_error(text: impl Into<SharedString>, color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
-/// A button that puts `text` on the clipboard.
+/// A button that puts `text` on the clipboard and shows a check mark for a
+/// moment once it has.
 fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoElement {
-    Button::new(id)
-        .small()
-        .ghost()
-        .icon(IconName::Copy)
-        .tooltip(format!("Copy the {what}"))
-        .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        })
+    div().debug_selector(move || id.to_owned()).child(
+        Clipboard::new(id)
+            .small()
+            .value(text)
+            .tooltip(format!("Copy the {what}")),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use concierge_client::{AutomationInfo, AutomationSpec, TriggerSpec};
     use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId};
-    use gpui::{AppContext as _, Entity, TestAppContext};
+    use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+    use tokio::runtime::Runtime;
 
     use super::AutomationView;
     use crate::runtime::{self, Io};
@@ -544,15 +545,23 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn the_form_shows_the_draft_whoever_changed_it(cx: &mut TestAppContext) {
+    /// The editor of `saved`, in a window of its own, with the app it reads
+    /// and the runtime the app's I/O runs on.
+    fn editor(
+        saved: AutomationInfo,
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<AutomationView>,
+        Entity<AutomationModel>,
+        Entity<AppState>,
+        &mut VisualTestContext,
+        Runtime,
+    ) {
         let runtime = runtime::start().unwrap();
         let io = Io::new(runtime.handle().clone());
         cx.update(gpui_component::init);
         let app = cx.new(|_| AppState::new(io));
-        app.update(cx, |app, cx| {
-            app.automations_loaded(vec![receipts("Receipts", "Sort them")], cx);
-        });
+        app.update(cx, |app, cx| app.automations_loaded(vec![saved], cx));
         let mut shown: Option<(Entity<AutomationView>, Entity<AutomationModel>)> = None;
         let (_root, cx) = cx.add_window_view(|window, cx| {
             let model = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
@@ -561,7 +570,13 @@ mod tests {
             gpui::base::Root::new(view, window, cx)
         });
         let (view, model) = shown.unwrap();
-        let texts = |cx: &gpui::VisualTestContext| view.read_with(cx, AutomationView::texts);
+        (view, model, app, cx, runtime)
+    }
+
+    #[gpui::test]
+    fn the_form_shows_the_draft_whoever_changed_it(cx: &mut TestAppContext) {
+        let (view, model, app, cx, _runtime) = editor(receipts("Receipts", "Sort them"), cx);
+        let texts = |cx: &VisualTestContext| view.read_with(cx, AutomationView::texts);
         assert_eq!(
             texts(cx),
             ("Receipts".into(), "Sort them".into(), "0 9 * * MON".into())
@@ -587,5 +602,31 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(texts(cx).2, "*/5 * * * *");
+    }
+
+    #[gpui::test]
+    fn the_terminal_commands_button_copies_it(cx: &mut TestAppContext) {
+        let saved = receipts("Receipts", "Sort them");
+        let saved = AutomationInfo {
+            spec: AutomationSpec {
+                trigger: TriggerSpec::TerminalCommand,
+                ..saved.spec
+            },
+            ..saved
+        };
+        let (_view, _model, _app, cx, _runtime) = editor(saved, cx);
+        // Tall enough that the Trigger section is in view.
+        cx.simulate_resize(size(px(1200.), px(2400.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+
+        let button = cx.debug_bounds("copy-command").unwrap();
+        cx.simulate_click(button.center(), Modifiers::none());
+        let copied = cx
+            .update(|_, cx| cx.read_from_clipboard())
+            .and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("concierge run receipts"));
     }
 }
