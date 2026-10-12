@@ -189,9 +189,33 @@ fn project_and_output_responses_survive_the_wire() {
         outputs: vec![OutputInfo {
             path: "/home/ada/report.md".into(),
             change: OutputChange::Created,
+            work_file: false,
         }],
     });
     assert_eq!(outputs["outputs"][0]["change"], json!("created"));
+}
+
+#[test]
+fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
+    let info: OutputInfo =
+        serde_json::from_value(json!({"path": "/home/ada/report.md", "change": "created"}))
+            .unwrap();
+    let kind: EntryKind = serde_json::from_value(
+        json!({"type": "output", "path": "/home/ada/report.md", "change": "changed"}),
+    )
+    .unwrap();
+
+    assert!(!info.work_file);
+    assert!(
+        matches!(
+            kind,
+            EntryKind::Output {
+                work_file: false,
+                ..
+            }
+        ),
+        "{kind:?}"
+    );
 }
 
 #[test]
@@ -485,6 +509,7 @@ fn updates_survive_the_wire() {
                 EntryKind::Output {
                     path: "/home/ada/report.md".into(),
                     change: OutputChange::Changed,
+                    work_file: true,
                 },
             ),
         },

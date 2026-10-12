@@ -4,7 +4,8 @@
 //! next one. Once a turn is over, the work Claude did on the way, its tool
 //! calls and what it said between them, folds behind one row that sums it
 //! up, and the answer after its last tool call stays in view. Each turn's
-//! Outputs come together at its end, each file once. The user's message on
+//! Outputs come together at its end, each file once; its Work files don't
+//! show, and a file that is gone shows but can't be opened. The user's message on
 //! its way to the daemon comes after every turn, where its copy will be,
 //! and the ones the daemon refused after that. While Claude works, and from
 //! the moment the user sends a message, a last row says what it is doing.
@@ -84,8 +85,8 @@ pub(crate) enum Row {
         /// Whether the user opened it to see its steps.
         open: bool,
     },
-    /// The files a turn created or changed, each once, in the order it first
-    /// touched them.
+    /// The Outputs a turn created or changed, each once, in the order it
+    /// first touched them. Work files aren't among them.
     Outputs {
         /// The turn, by the index of its first item in the timeline.
         turn: usize,
@@ -118,6 +119,9 @@ pub(crate) struct OutputFile {
     /// Whether the user opened its first lines. Only a text file has them,
     /// and they start folded.
     pub(crate) open: bool,
+    /// Whether the file is gone from where the Task left it, so it can't be
+    /// opened.
+    pub(crate) gone: bool,
 }
 
 /// What a turn did to its files, as in "2 files created, 1 changed".
@@ -204,6 +208,8 @@ pub(crate) struct Fold<'a> {
     /// The Outputs whose first lines the user opened, by their turn's first
     /// item and their path.
     pub(crate) open_lines: &'a HashSet<(usize, PathBuf)>,
+    /// The Outputs found to be gone from where the Task left them.
+    pub(crate) gone: &'a HashSet<PathBuf>,
 }
 
 /// The rows the history shows, oldest first.
@@ -236,7 +242,7 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
         if last && !partial_after && timeline.partial().is_some() {
             rows.push(Row::Partial);
         }
-        let files = outputs(items, start..end, &revisions, fold.open_lines);
+        let files = outputs(items, start..end, &revisions, fold);
         if !files.is_empty() {
             rows.push(Row::Outputs { turn: start, files });
         }
@@ -612,12 +618,13 @@ fn summary(timeline: &Timeline, turn: Range<usize>, work: &[usize]) -> WorkSumma
     }
 }
 
-/// The Outputs of the turn at `turn`, each file once.
+/// The Outputs of the turn at `turn`, each file once, without its Work
+/// files.
 fn outputs(
     items: &[Item],
     turn: Range<usize>,
     revisions: &HashMap<&Path, usize>,
-    open_lines: &HashSet<(usize, PathBuf)>,
+    fold: &Fold<'_>,
 ) -> Vec<OutputFile> {
     let start = turn.start;
     let touched: Vec<(&Path, OutputChange)> = items
@@ -625,7 +632,11 @@ fn outputs(
         .unwrap_or_default()
         .iter()
         .filter_map(|item| match item {
-            Item::Output { path, change } => Some((path.as_path(), *change)),
+            Item::Output {
+                path,
+                change,
+                work_file: false,
+            } => Some((path.as_path(), *change)),
             _ => None,
         })
         .collect();
@@ -642,7 +653,8 @@ fn outputs(
                 OutputChange::Changed
             },
             revision: revisions.get(path).copied().unwrap_or_default(),
-            open: open_lines.contains(&(start, path.to_path_buf())),
+            open: fold.open_lines.contains(&(start, path.to_path_buf())),
+            gone: fold.gone.contains(path),
         })
         .collect()
 }

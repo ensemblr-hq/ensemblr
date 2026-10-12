@@ -272,13 +272,15 @@ pub(crate) const fn kind_label(item: &StorageItem) -> &'static str {
             change: OutputChange::Changed,
             ..
         } => "Changed",
+        StorageItemKind::WorkFolder => "Work folder",
         StorageItemKind::ClaudeCode => "Claude Code",
         StorageItemKind::SpeechModel => "Speech model",
     }
 }
 
 /// What the line under an item's path says: its size, the attachments a
-/// Scratch holds, and whether it's in the Scratch; or that it's gone.
+/// Scratch holds, and whether it's in the Scratch, as a work folder always
+/// is; or that it's gone.
 pub(crate) fn item_facts(item: &StorageItem) -> String {
     if !item.exists {
         return "Missing".to_owned();
@@ -289,7 +291,8 @@ pub(crate) fn item_facts(item: &StorageItem) -> String {
         }
         StorageItemKind::Output {
             in_scratch: true, ..
-        } => Some("In its Scratch".to_owned()),
+        }
+        | StorageItemKind::WorkFolder => Some("In its Scratch".to_owned()),
         _ => None,
     };
     std::iter::once(size(item.size))
@@ -319,6 +322,7 @@ pub(crate) const fn trash_button(item: &StorageItem) -> Option<TrashButton> {
     Some(TrashButton::Unavailable(match item.kind {
         StorageItemKind::Output { .. } => OUTSIDE,
         StorageItemKind::Scratch { .. }
+        | StorageItemKind::WorkFolder
         | StorageItemKind::ClaudeCode
         | StorageItemKind::SpeechModel => IN_USE,
     }))

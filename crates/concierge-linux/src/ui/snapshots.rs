@@ -344,7 +344,13 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
     }
 }
 
+/// The Task's history. Its Output is written under the temporary
+/// directory, so the Task view finds it there and lists it.
 fn history() -> Vec<Entry> {
+    let invoices = std::env::temp_dir().join("concierge-ui-snapshots/Invoices/2026-03");
+    let totals = invoices.join("totals.csv");
+    fs::create_dir_all(&invoices).unwrap();
+    fs::write(&totals, "vendor,amount\nACME GmbH,1240.00\n").unwrap();
     let tool = |sequence, call: &str, tool: &str, input: &str| {
         entry(
             sequence,
@@ -391,8 +397,9 @@ fn history() -> Vec<Entry> {
         entry(
             7,
             EntryKind::Output {
-                path: "/home/me/Documents/Invoices/2026-03/totals.csv".into(),
+                path: totals,
                 change: OutputChange::Created,
+                work_file: false,
             },
         ),
         tool(

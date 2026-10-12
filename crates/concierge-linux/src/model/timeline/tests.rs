@@ -193,6 +193,7 @@ fn outputs_list_each_file_once() {
                 EntryKind::Output {
                     path: path.into(),
                     change: OutputChange::Created,
+                    work_file: false,
                 },
             ),
         });
@@ -204,6 +205,42 @@ fn outputs_list_each_file_once() {
         .map(|path| path.display().to_string())
         .collect();
     assert_eq!(outputs, ["a.md", "b.md"]);
+}
+
+#[test]
+fn work_files_are_listed_apart_from_the_outputs_each_once() {
+    let mut timeline = Timeline::default();
+    for (sequence, path, work_file) in [
+        (1, ".work/page-1.yml", true),
+        (2, "report.md", false),
+        (3, ".playwright-cli/console-2.log", true),
+        (4, ".work/page-1.yml", true),
+    ] {
+        timeline.apply(Update::Entry {
+            entry: entry(
+                sequence,
+                EntryKind::Output {
+                    path: path.into(),
+                    change: OutputChange::Created,
+                    work_file,
+                },
+            ),
+        });
+    }
+
+    let shown = |paths: Vec<&std::path::PathBuf>| -> Vec<String> {
+        paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+    };
+    assert_eq!(shown(timeline.outputs()), ["report.md"]);
+    assert_eq!(
+        shown(timeline.work_files()),
+        [".work/page-1.yml", ".playwright-cli/console-2.log"]
+    );
+    assert!(timeline.has_files());
+    assert!(!Timeline::default().has_files());
 }
 
 #[test]

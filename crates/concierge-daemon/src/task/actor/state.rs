@@ -1,8 +1,9 @@
 //! Recording what happens and telling subscribers.
 
 use std::mem;
+use std::sync::Arc;
 
-use concierge_core::RunOutcome;
+use concierge_core::{RunOutcome, Task};
 use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
     Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
@@ -12,6 +13,8 @@ use concierge_store::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEv
 use super::{Actor, Waiting, describe};
 use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
+use crate::registry::Shared;
+use crate::task::outputs::Roots;
 use crate::task::record;
 
 impl Actor {
@@ -23,6 +26,17 @@ impl Actor {
                 format!("Couldn't save to the history store: {}", describe(&error)),
             )
         })?;
+        let outputs = recorded.iter().any(|recorded| {
+            matches!(
+                recorded.event,
+                Event::Activity(TaskActivity::OutputRecorded { .. })
+            )
+        });
+        let roots = if outputs {
+            roots(Arc::clone(&self.shared), self.task.clone()).await
+        } else {
+            Roots::default()
+        };
         let mut renamed = false;
         for recorded in &recorded {
             if recorded.event.is_activity() {
@@ -35,7 +49,7 @@ impl Actor {
                 self.title = Some(title.to_string());
                 renamed = true;
             }
-            if let Some(entry) = record::entry(recorded) {
+            if let Some(entry) = record::entry(recorded, &roots) {
                 self.last_entry = Some(entry.id);
                 self.broadcast(&Update::Entry { entry });
             }
@@ -339,4 +353,22 @@ impl Actor {
             subagents: self.subagents.calls(),
         }
     }
+}
+
+/// What tells `task`'s Work files from its Outputs (ADR 0057), with its
+/// Project's Folders as the store has them now. A store that can't be read
+/// leaves the Project's out.
+async fn roots(shared: Arc<Shared>, task: Task) -> Roots {
+    let project = match task.project() {
+        Some(project) => shared
+            .store
+            .read(move |reader| reader.project(project))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(task = %task.id(), %error, "couldn't read the Task's Project");
+                None
+            }),
+        None => None,
+    };
+    Roots::of(&shared.layout, &task, project.as_ref())
 }

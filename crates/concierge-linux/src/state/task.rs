@@ -375,10 +375,10 @@ impl TaskModel {
     }
 
     /// Shows the Task's Outputs panel if it is hidden, and hides it if it
-    /// is shown. Nothing happens while the Task has no Outputs, so a panel
-    /// isn't hidden before the user has seen it.
+    /// is shown. Nothing happens while the Task has no Outputs or Work
+    /// files, so a panel isn't hidden before the user has seen it.
     pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
-        if self.timeline.outputs().is_empty() {
+        if !self.timeline.has_files() {
             return;
         }
         let task = self.id;

@@ -39,12 +39,16 @@ pub(crate) enum Item {
     },
     /// A tool Claude called, with its result once it has one.
     Tool(ToolCall),
-    /// A file the Task created or changed.
+    /// A file the Task created or changed: an Output, or a Work file.
     Output {
         /// The file.
         path: PathBuf,
         /// Whether the Task made it or changed one that was there.
         change: OutputChange,
+        /// Whether it is a Work file, in a hidden folder or one a package
+        /// manager fills, which the Outputs panel and the turns' cards
+        /// leave out.
+        work_file: bool,
     },
     /// Something that happened to the Task itself, in a sentence.
     Notice {
@@ -403,14 +407,35 @@ impl Timeline {
         refused
     }
 
-    /// Every file the Task created or changed, each once, in the order it
-    /// first did.
+    /// Every Output, each once, in the order the Task first created or
+    /// changed it. Work files aren't among them.
     pub(crate) fn outputs(&self) -> Vec<&PathBuf> {
+        self.files(false)
+    }
+
+    /// Every Work file, each once, in the order the Task first created or
+    /// changed it.
+    pub(crate) fn work_files(&self) -> Vec<&PathBuf> {
+        self.files(true)
+    }
+
+    /// Whether the Task created or changed any file, an Output or a Work
+    /// file.
+    pub(crate) fn has_files(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, Item::Output { .. }))
+    }
+
+    /// The Work files when `work`, else the Outputs, each once.
+    fn files(&self, work: bool) -> Vec<&PathBuf> {
         let mut seen = HashSet::new();
         self.items
             .iter()
             .filter_map(|item| match item {
-                Item::Output { path, .. } if seen.insert(path) => Some(path),
+                Item::Output {
+                    path, work_file, ..
+                } if *work_file == work && seen.insert(path) => Some(path),
                 _ => None,
             })
             .collect()
@@ -528,7 +553,18 @@ impl Timeline {
                 output,
                 failed,
             } => self.finish_tool(call, ToolResult { output, failed }, at, owner),
-            EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
+            EntryKind::Output {
+                path,
+                change,
+                work_file,
+            } => self.push(
+                Item::Output {
+                    path,
+                    change,
+                    work_file,
+                },
+                at,
+            ),
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
             }

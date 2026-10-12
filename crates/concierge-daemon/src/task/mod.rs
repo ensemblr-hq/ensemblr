@@ -11,7 +11,7 @@ mod actor;
 mod approval;
 pub(crate) mod attachments;
 pub(crate) mod launch;
-mod outputs;
+pub(crate) mod outputs;
 mod prompt;
 pub(crate) mod record;
 mod sandbox;

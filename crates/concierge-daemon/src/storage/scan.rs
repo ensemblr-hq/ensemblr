@@ -21,6 +21,7 @@ use concierge_sandbox::{ATTACHMENTS, claude_projects_entry};
 use super::inventory::{Inventory, Known};
 use super::measure::{measure, measure_database};
 use crate::layout::Layout;
+use crate::task::outputs::Roots;
 
 /// How long one measurement may take before its size is left at 0.
 const MEASURE_LIMIT: Duration = Duration::from_secs(30);
@@ -106,11 +107,22 @@ fn task(
     let deleted = known.deleted.is_some();
     let scratch = layout.scratch(id);
     let roots = output_roots(known, inventory, layout);
+    let project = known
+        .task
+        .project()
+        .and_then(|project| inventory.project(project));
+    let work_files = Roots::of(layout, &known.task, project);
     let mut items = Vec::new();
     if let Some(item) = scratch_item(&scratch, deleted) {
         items.push(item);
     }
-    for output in &known.outputs {
+    items.extend(work_folder_item(&layout.work_folder(id)));
+    // The Scratch's size counts the Work files in it, and its work folder
+    // is listed whole (ADR 0057).
+    let listed = known.outputs.iter().filter(|output| {
+        !(output.path().starts_with(&scratch) && work_files.is_work_file(output.path()))
+    });
+    for output in listed {
         items.push(output_item(
             output.path(),
             output.change(),
@@ -123,6 +135,7 @@ fn task(
         let roots = match item.kind {
             StorageItemKind::Output { .. } => roots.clone(),
             StorageItemKind::Scratch { .. } => vec![layout.scratches()],
+            StorageItemKind::WorkFolder => vec![scratch.clone()],
             StorageItemKind::ClaudeCode => vec![layout.claude_projects()],
             StorageItemKind::SpeechModel => vec![layout.data().to_owned()],
         };
@@ -150,16 +163,35 @@ fn task(
     }
 }
 
-/// Whether `item` is an Output inside its Task's Scratch, which the
-/// Scratch's size already counts.
+/// Whether `item` is inside its Task's Scratch, which the Scratch's size
+/// already counts: an Output there, or the work folder.
 fn in_scratch(item: &StorageItem) -> bool {
     matches!(
         item.kind,
         StorageItemKind::Output {
             in_scratch: true,
             ..
-        }
+        } | StorageItemKind::WorkFolder
     )
+}
+
+/// The work folder at `folder`, when it is there. The Scratch's size
+/// counts it; it can go to the trash on its own, and goes with the
+/// Scratch when that does.
+fn work_folder_item(folder: &Path) -> Option<StorageItem> {
+    let metadata = fs::symlink_metadata(folder).ok()?;
+    if !metadata.is_dir() {
+        return None;
+    }
+    Some(StorageItem {
+        path: folder.to_owned(),
+        kind: StorageItemKind::WorkFolder,
+        exists: true,
+        directory: true,
+        size: size_of(folder),
+        removable: true,
+        cleanup: false,
+    })
 }
 
 /// The Scratch at `scratch`, when it is there. A deleted Task's goes with
@@ -427,7 +459,8 @@ fn totals(
             StorageItemKind::ClaudeCode => {
                 totals.claude_sessions = totals.claude_sessions.saturating_add(item.size);
             }
-            StorageItemKind::SpeechModel => {}
+            // The Scratch it is in counts it.
+            StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}
         }
     }
     totals

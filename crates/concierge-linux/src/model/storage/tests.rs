@@ -221,6 +221,23 @@ fn an_item_says_what_it_is_its_size_or_that_it_is_missing() {
 }
 
 #[test]
+fn a_work_folder_says_it_is_in_its_scratch_and_can_go_to_the_trash() {
+    let work = item(StorageItemKind::WorkFolder, true, 4_200_000);
+
+    assert_eq!(kind_label(&work), "Work folder");
+    assert_eq!(item_facts(&work), "4.2 MB · In its Scratch");
+    assert_eq!(trash_button(&work), Some(TrashButton::Offered));
+    let kept = StorageItem {
+        removable: false,
+        ..work.clone()
+    };
+    assert_eq!(trash_button(&kept), Some(TrashButton::Unavailable(IN_USE)));
+    let gone = item(StorageItemKind::WorkFolder, false, 0);
+    assert_eq!(item_facts(&gone), "Missing");
+    assert_eq!(trash_button(&gone), None);
+}
+
+#[test]
 fn a_batch_lists_its_paths_and_adds_up_their_size() {
     let first = item(StorageItemKind::ClaudeCode, true, 1_000);
     let second = StorageItem {

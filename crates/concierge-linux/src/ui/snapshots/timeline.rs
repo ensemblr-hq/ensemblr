@@ -2,8 +2,9 @@
 //! Task, its work folded and its Outputs previewed; the same Task with the
 //! last turn's work and a text file's first lines opened; Claude's last
 //! answer selected whole, with the button that copies it; the menu a right
-//! click on a message opens; Claude at work on a turn; and a message the
-//! daemon refused, with what to do about it.
+//! click on a message opens; Claude at work on a turn; a message the
+//! daemon refused, with what to do about it; and the finished Task with its
+//! Outputs panel, its Work files folded under the Outputs.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -43,6 +44,9 @@ enum Scene {
     Working,
     /// The same as `Done`, with a message after it that couldn't go out.
     Unsent,
+    /// The same as `Done`, with the Outputs panel shown and the browser's
+    /// snapshots and logs Claude kept folded under the Outputs.
+    WorkFiles,
 }
 
 /// A bar chart in `colour`, `width` × `height`, as a picture a Task might
@@ -102,6 +106,50 @@ fn files(directory: &Path) -> Vec<PathBuf> {
     .unwrap();
     std::fs::write(&paths[6], [0_u8; 2_048]).unwrap();
     paths
+}
+
+/// The snapshots and logs a browser Claude drove kept in `directory`, in a
+/// hidden folder of their own, as Work files.
+fn work_files(directory: &Path) -> Vec<EntryKind> {
+    let kept = directory.join(".playwright-cli");
+    std::fs::create_dir_all(&kept).unwrap();
+    [
+        "page-1760276400.yml",
+        "console-1760276400.log",
+        "page-1760276412.yml",
+    ]
+    .iter()
+    .map(|name| {
+        let path = kept.join(name);
+        std::fs::write(&path, "- heading \"Revenue\"\n").unwrap();
+        EntryKind::Output {
+            path,
+            change: OutputChange::Created,
+            work_file: true,
+        }
+    })
+    .collect()
+}
+
+/// `entries`, then the Work files of [`work_files`] in `directory`, made
+/// with the last of them.
+fn with_work_files(mut entries: Vec<Entry>, directory: &Path) -> Vec<Entry> {
+    let next = entries.last().map_or(0, |entry| entry.id.sequence);
+    let at = entries.last().map_or(0, |entry| entry.at);
+    entries.extend(
+        (next + 1..)
+            .zip(work_files(directory))
+            .map(|(sequence, kind)| Entry {
+                id: EntryId {
+                    machine: MACHINE.parse::<MachineId>().unwrap(),
+                    sequence,
+                },
+                at,
+                kind,
+                subagent: None,
+            }),
+    );
+    entries
 }
 
 /// The history: a short turn, then one that charts the quarter from a
@@ -169,6 +217,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
             EntryKind::Output {
                 path: files[3].clone(),
                 change: OutputChange::Created,
+                work_file: false,
             },
         ),
         entry(
@@ -224,13 +273,13 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
                 Vec::new(),
             ),
         ),
-        entry(89, EntryKind::Output { path: files[1].clone(), change: OutputChange::Created }),
-        entry(89, EntryKind::Output { path: files[2].clone(), change: OutputChange::Created }),
-        entry(89, EntryKind::Output { path: files[3].clone(), change: OutputChange::Changed }),
-        entry(89, EntryKind::Output { path: files[7].clone(), change: OutputChange::Created }),
-        entry(89, EntryKind::Output { path: files[4].clone(), change: OutputChange::Created }),
-        entry(89, EntryKind::Output { path: files[5].clone(), change: OutputChange::Created }),
-        entry(89, EntryKind::Output { path: files[6].clone(), change: OutputChange::Changed }),
+        entry(89, EntryKind::Output { path: files[1].clone(), change: OutputChange::Created, work_file: false }),
+        entry(89, EntryKind::Output { path: files[2].clone(), change: OutputChange::Created, work_file: false }),
+        entry(89, EntryKind::Output { path: files[3].clone(), change: OutputChange::Changed, work_file: false }),
+        entry(89, EntryKind::Output { path: files[7].clone(), change: OutputChange::Created, work_file: false }),
+        entry(89, EntryKind::Output { path: files[4].clone(), change: OutputChange::Created, work_file: false }),
+        entry(89, EntryKind::Output { path: files[5].clone(), change: OutputChange::Created, work_file: false }),
+        entry(89, EntryKind::Output { path: files[6].clone(), change: OutputChange::Changed, work_file: false }),
     ]);
     history
 }
@@ -251,11 +300,14 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| dictation::install(models.path(), cx));
     let directory = tempfile::tempdir().unwrap();
     let files = files(directory.path());
+    let panel = matches!(scene, Scene::WorkFiles);
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             app.projects_loaded(projects(), cx);
             app.select(Some(task_id(1)), cx);
-            app.toggle_outputs(task_id(1), cx);
+            if !panel {
+                app.toggle_outputs(task_id(1), cx);
+            }
         });
     });
     let mut main = None;
@@ -278,11 +330,15 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     } else {
         TaskStatus::Idle
     };
+    let mut entries = history(&files, working);
+    if panel {
+        entries = with_work_files(entries, directory.path());
+    }
     cx.update(|cx| {
         model.update(cx, |model, cx| {
             model.receive(
                 TaskFeed::Attached {
-                    history: history(&files, working),
+                    history: entries,
                     state: Box::new(TaskState {
                         task: concierge_client::TaskInfo {
                             status: status.clone(),
@@ -388,6 +444,7 @@ fn render_the_timeline() {
         (Scene::Selected, "timeline-selected"),
         (Scene::Working, "timeline-working"),
         (Scene::Unsent, "timeline-unsent"),
+        (Scene::WorkFiles, "timeline-work-files"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

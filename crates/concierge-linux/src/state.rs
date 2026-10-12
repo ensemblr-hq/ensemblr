@@ -21,6 +21,7 @@ pub(crate) mod folder_chooser;
 pub(crate) mod loading;
 pub(crate) mod motion;
 pub(crate) mod network;
+pub(crate) mod presence;
 pub(crate) mod previews;
 pub(crate) mod quick;
 pub(crate) mod share;

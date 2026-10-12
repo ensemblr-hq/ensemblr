@@ -109,6 +109,14 @@ impl Previews {
         self.slots.get(path).and_then(|slot| slot.preview.clone())
     }
 
+    /// Makes the preview of `path` again, as of the revision it has, when
+    /// the file went or came back. The old one shows until it's made.
+    pub(crate) fn refresh(&mut self, path: &Path, cx: &mut Context<'_, Self>) {
+        if let Some(revision) = self.slots.get(path).map(|slot| slot.revision) {
+            self.make(path.to_path_buf(), revision, cx);
+        }
+    }
+
     fn make(&mut self, path: PathBuf, revision: usize, cx: &mut Context<'_, Self>) {
         let svg = cx.svg_renderer();
         let read = path.clone();
@@ -310,5 +318,31 @@ mod tests {
             .update(cx, |previews, cx| previews.get(&gone, 1, cx))
             .unwrap();
         assert_eq!(gone.found, Found::Missing);
+    }
+
+    #[gpui::test]
+    fn a_refreshed_preview_finds_a_file_that_went_and_came_back(cx: &mut TestAppContext) {
+        let directory = tempfile::tempdir().unwrap();
+        let notes = directory.path().join("notes.txt");
+        fs::write(&notes, "first").unwrap();
+        let previews = cx.new(Previews::new);
+        previews.update(cx, |previews, cx| previews.get(&notes, 1, cx));
+        cx.run_until_parked();
+
+        fs::remove_file(&notes).unwrap();
+        previews.update(cx, |previews, cx| previews.refresh(&notes, cx));
+        cx.run_until_parked();
+        let gone = previews
+            .update(cx, |previews, cx| previews.get(&notes, 1, cx))
+            .unwrap();
+        assert_eq!(gone.found, Found::Missing);
+
+        fs::write(&notes, "back").unwrap();
+        previews.update(cx, |previews, cx| previews.refresh(&notes, cx));
+        cx.run_until_parked();
+        let back = previews
+            .update(cx, |previews, cx| previews.get(&notes, 1, cx))
+            .unwrap();
+        assert!(matches!(back.content, Content::Text(lines) if lines == ["back"]));
     }
 }

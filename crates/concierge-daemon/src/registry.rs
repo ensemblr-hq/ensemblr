@@ -35,6 +35,7 @@ use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
 use crate::storage;
 use crate::store::{StoreFailure, StoreHandle};
+use crate::task::outputs::Roots;
 use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
 
 /// What every Task's actor shares.
@@ -473,7 +474,7 @@ impl Registry {
             place,
             created: at,
             last_activity: at,
-            last_entry: record::entry(created).map(|entry| entry.id),
+            last_entry: record::shown_id(created),
             resume: false,
             run: beginning.run,
             warm,
@@ -530,27 +531,34 @@ impl Registry {
         self.reserve.reserved()
     }
 
-    /// The files `task` created or changed, by path.
+    /// The files `task` created or changed that are still there, by path,
+    /// each marked as an Output or a Work file (ADR 0057).
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
-        let outputs = self
+        let layout = self.shared.layout.clone();
+        let (outputs, roots) = self
             .shared
             .store
             .read(move |reader| {
-                if reader.task(task)?.is_none() {
+                let Some(roots) = roots_of(reader, &layout, task)? else {
                     return Ok(None);
-                }
-                reader.outputs(task).map(Some)
+                };
+                Ok(Some((reader.outputs(task)?, roots)))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        Ok(outputs
-            .iter()
-            .map(|output| OutputInfo {
-                path: output.path().to_owned(),
-                change: output.change(),
-            })
-            .collect())
+        let mut there = Vec::with_capacity(outputs.len());
+        for output in outputs {
+            // A file deleted since leaves the list (ADR 0057).
+            if tokio::fs::symlink_metadata(output.path()).await.is_ok() {
+                there.push(OutputInfo {
+                    work_file: roots.is_work_file(output.path()),
+                    path: output.path().to_owned(),
+                    change: output.change(),
+                });
+            }
+        }
+        Ok(there)
     }
 
     /// Tells every running Task that `project`'s Folders or name changed.
@@ -579,19 +587,20 @@ impl Registry {
             None => None,
         };
         let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
-        let page = self
+        let layout = self.shared.layout.clone();
+        let (page, roots) = self
             .shared
             .store
             .read(move |reader| {
-                if reader.task(task)?.is_none() {
+                let Some(roots) = roots_of(reader, &layout, task)? else {
                     return Ok(None);
-                }
-                reader.history(task, before, limit).map(Some)
+                };
+                Ok(Some((reader.history(task, before, limit)?, roots)))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        Ok(record::page(&page, record::PAGE_BUDGET))
+        Ok(record::page(&page, record::PAGE_BUDGET, &roots))
     }
 
     /// The best matches for `query` across every Task's history. A query
@@ -682,6 +691,23 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
     }))
 }
 
+/// What tells `task`'s Work files from its Outputs (ADR 0057), or `None`
+/// when the history has no such Task.
+pub(crate) fn roots_of(
+    reader: &Reader,
+    layout: &Layout,
+    task: TaskId,
+) -> Result<Option<Roots>, StoreError> {
+    let Some(summary) = reader.task(task)? else {
+        return Ok(None);
+    };
+    let project = match summary.task.project() {
+        Some(project) => reader.project(project)?,
+        None => None,
+    };
+    Ok(Some(Roots::of(layout, &summary.task, project.as_ref())))
+}
+
 /// The newest entry in `task`'s history, and whether Claude ever worked on
 /// it, which means its Claude Code session exists to resume.
 fn history_facts(reader: &Reader, task: TaskId) -> Result<(Option<EntryId>, bool), StoreError> {
@@ -691,7 +717,7 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<(Option<EntryId>, bool
         let page = reader.history(task, before, MAX_PAGE)?;
         for recorded in &page.entries {
             if last_entry.is_none() {
-                last_entry = record::entry(recorded).map(|entry| entry.id);
+                last_entry = record::shown_id(recorded);
             }
             if matches!(recorded.event, Event::Activity(_)) {
                 // The newest entry comes no later than the newest activity.
