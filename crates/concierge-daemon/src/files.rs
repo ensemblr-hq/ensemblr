@@ -62,11 +62,26 @@ pub(crate) async fn find(
     })
 }
 
+/// How long telling the files a message mentions may take. The Task's
+/// actor waits on it, and a file on a stalled mount mustn't hold it up.
+const MENTIONS_PATIENCE: Duration = Duration::from_secs(3);
+
 /// The files the user's message `text` to `task` mentions with "@": the
 /// ones "@" could have offered, resolved against where the Task's `claude`
-/// runs (ADR 0059). None when they can't be told, which only costs the
-/// message its file chips.
+/// runs (ADR 0059). None when they can't be told, or not within
+/// [`MENTIONS_PATIENCE`], which only costs the message its file chips.
 pub(crate) async fn mentioned(shared: &Shared, task: TaskId, text: &str) -> Vec<PathBuf> {
+    match tokio::time::timeout(MENTIONS_PATIENCE, mentioned_by(shared, task, text)).await {
+        Ok(mentioned) => mentioned,
+        Err(_late) => {
+            tracing::warn!(%task, "telling what a message mentions took too long; it records none");
+            Vec::new()
+        }
+    }
+}
+
+/// [`mentioned`], however long it takes.
+async fn mentioned_by(shared: &Shared, task: TaskId, text: &str) -> Vec<PathBuf> {
     if mentions::written(text).is_empty() {
         return Vec::new();
     }

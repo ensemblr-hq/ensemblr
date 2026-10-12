@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::os::fd::AsFd as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ashpd::PortalError;
@@ -219,10 +219,48 @@ async fn open_shows_a_script_a_program_or_a_link_to_a_launcher_in_its_folder() {
             .unwrap();
     }
 
+    // Each is shown where it really is: the link as the launcher it leads
+    // to.
     assert_eq!(
         log.take(),
-        [&script, &program, &link].map(|path| Asked::ShowItems(vec![file_uri(path)]))
+        [&script, &program, &launcher]
+            .map(|path| Asked::ShowItems(vec![file_uri(&fs::canonicalize(path).unwrap())]))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_and_open_with_show_a_pipe_in_its_folder_without_opening_it() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let (_server, app, log) = desktop(&bus).await;
+    let directory = tempfile::tempdir().unwrap();
+    let pipe = fifo(directory.path(), "notes.txt");
+
+    // Opened for reading, a pipe nobody writes to would never answer.
+    perform_on(&app, Action::OpenWith(pipe.clone()), None)
+        .await
+        .unwrap();
+    perform_on(&app, Action::Open(pipe.clone()), None)
+        .await
+        .unwrap();
+
+    let shown = Asked::ShowItems(vec![file_uri(&fs::canonicalize(&pipe).unwrap())]);
+    assert_eq!(log.take(), [shown.clone(), shown]);
+}
+
+/// A named pipe called `name` in `directory`.
+fn fifo(directory: &Path, name: &str) -> PathBuf {
+    let path = directory.join(name);
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    path
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -322,9 +360,10 @@ fn a_link_named_like_a_document_to_a_launcher_shows_in_its_folder() {
 }
 
 #[test]
-fn a_directory_is_never_runnable_and_a_missing_file_says_so() {
+fn a_directory_is_never_runnable_a_pipe_is_neither_and_a_missing_file_says_so() {
     let directory = tempfile::tempdir().unwrap();
     assert_eq!(kind(directory.path()), Kind::Directory);
+    assert_eq!(kind(&fifo(directory.path(), "pipe.md")), Kind::Other);
 
     let missing = directory.path().join("gone.txt");
     assert!(matches!(
@@ -348,7 +387,7 @@ fn the_user_cancelling_the_chooser_says_nothing() {
 fn a_portal_that_answered_no_is_told_apart_from_a_missing_one() {
     assert!(matches!(
         answered(Err(ashpd::Error::Response(ResponseError::Other))),
-        Err(DesktopError::NoApp)
+        Err(DesktopError::Declined)
     ));
     assert!(matches!(
         answered(Err(ashpd::Error::Portal(PortalError::Failed(
@@ -362,7 +401,7 @@ fn a_portal_that_answered_no_is_told_apart_from_a_missing_one() {
         Err(DesktopError::NoPortal(_))
     ));
     assert_eq!(
-        DesktopError::NoApp.to_string(),
-        "no app opens this kind of file"
+        DesktopError::Declined.to_string(),
+        "the desktop said no, or has no app for it"
     );
 }

@@ -4,7 +4,7 @@ The daemon writes the user's message to the Task's `claude` as soon as it has it
 
 ## Decision
 
-**The daemon keeps the messages `claude` hasn't taken.** ADR 0046 counts a message as taken when Claude Code replays it (`--replay-user-messages`). The actor now keeps the text of each message written since the last replay, in `Turn::unread`, where it kept only their number in `Turn::waiting`. A replay clears them. A local slash command's result clears the oldest, as it took one.
+**The daemon keeps the messages `claude` hasn't taken.** ADR 0046 counts a message as taken when Claude Code replays it (`--replay-user-messages`). The actor now keeps the text of each message written since the last replay, in `Turn::unread`, where it kept only their number in `Turn::waiting`. A replay clears the message it echoes, matched by its text, and every message written before it. Messages written after it stay unread, so one written while `claude` still had an earlier one to read isn't counted as read when the earlier one's replay comes. A replay of several messages merged into one turn clears each of them. A replay whose text matches none of them clears them all, as a replay did before. A local slash command's result clears the oldest, as it took one.
 
 **A `claude` that exits with messages unread hands them to the next one.** The daemon starts a `claude` that resumes the session, as after an Access level change, and writes them there first, in order, ahead of anything sent after them. The turn goes on and doesn't fail. It does this only when nothing says Claude started on them:
 
@@ -23,5 +23,5 @@ The daemon writes the user's message to the Task's `claude` as soon as it has it
 ## Consequences
 
 - One case can still answer a message twice: `claude` read it and saved it to the session, then died before it wrote the replay. Claude Code writes the replay as it reads the message, so the window is small. A lost message, the case this fixes, came up far more often.
-- `Turn::waiting` in ADR 0046 is now `Turn::unread`. The rule that a replay acknowledges every message written before it still holds.
+- `Turn::waiting` in ADR 0046 is now `Turn::unread`. The rule that a replay acknowledges every message written before it still holds; it no longer acknowledges the ones written after it.
 - Clients see nothing new: no protocol change, and the Task stays Working while the next `claude` starts.

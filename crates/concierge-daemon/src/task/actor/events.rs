@@ -88,7 +88,7 @@ impl Actor {
             // The send recorded the user's message already; its replay only
             // says Claude took it, with everything written before it.
             if message.parent_tool_use_id.is_none() {
-                self.turn.all_read();
+                self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
                 self.settle_status();
             }
@@ -332,6 +332,20 @@ impl Actor {
             self.notify_question(&prompt);
         }
     }
+}
+
+/// The text of a user message, its text blocks one per line.
+fn text_of(message: &UserMessage) -> String {
+    let texts: Vec<&str> = message
+        .message
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            ContentBlock::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    texts.join("\n")
 }
 
 fn describe_result(result: &TurnResult) -> String {

@@ -469,3 +469,148 @@ async fn a_message_sent_again_whose_claude_exits_unread_too_fails_the_turn() {
     assert_eq!(written(&harness, "again"), 0);
     assert_eq!(written(&harness, "once more"), 1);
 }
+
+/// Whether the Task failed.
+fn failed(update: &Update) -> bool {
+    matches!(
+        update,
+        Update::Status {
+            status: TaskStatus::Failed { .. }
+        }
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_written_after_the_one_claude_replayed_goes_to_the_next_claude_if_it_exits_unread()
+ {
+    // Both messages are written before `claude` reads the first; it answers
+    // that one and exits without reading the second.
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}sleep 2\n{STARTS_ANSWERING}{COMPLETES}{EXITS_AFTER_A_SECOND}"
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    for text in ["first", "second"] {
+        let sent = client.send_message(task.id, text, Vec::new()).await;
+        assert!(sent.is_ok(), "{sent:?}");
+    }
+    let first = updates_until(&mut subscription, turn_finished).await;
+    harness.play(&format!("{HANDSHAKE}{REPLY}"));
+
+    let second = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(!first.iter().any(failed), "{first:?}");
+    assert_eq!(
+        second.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{second:?}"
+    );
+    assert_eq!(harness.started().len(), 2, "{:?}", harness.invocations());
+    assert!(harness.invocations()[1].contains("--resume="));
+    assert_eq!(written(&harness, "first"), 1);
+    assert_eq!(written(&harness, "second"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_turn_whose_claude_exits_before_it_read_the_message_does_not_send_it_again()
+{
+    // `claude` reads the message without replaying it, takes the
+    // interrupt, then exits.
+    let harness = Harness::start(&format!("{HANDSHAKE}<!\n<\n{ACKNOWLEDGES}exit 0\n"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while written(&harness, "hello") == 0 {
+        assert!(Instant::now() < deadline, "{:?}", harness.stdin());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    timeout(PATIENCE, client.interrupt(task.id))
+        .await
+        .expect("an answer to the interrupt in time")
+        .unwrap();
+    let ended = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(
+        !ended.contains(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{ended:?}"
+    );
+    assert_eq!(harness.started().len(), 1, "{:?}", harness.invocations());
+    assert_eq!(written(&harness, "hello"), 1);
+}
+
+/// Kills the `claude` that plays it first, and only that one.
+const KILLED_THE_FIRST_TIME: &str = "run [ -e \"$FAKE_CLAUDE_STDIN.once\" ] || { : >\"$FAKE_CLAUDE_STDIN.once\"; kill -KILL $PPID; }\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_for_a_claude_that_exited_as_it_started_goes_to_the_next_claude() {
+    // The first `claude` is killed as soon as it has started, so the
+    // message that waited for it finds it gone; the next one answers.
+    let harness = Harness::start(&format!("{HANDSHAKE}{KILLED_THE_FIRST_TIME}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    let turn = send_and_finish(&client, &mut subscription, task.id, "hello").await;
+
+    assert_eq!(
+        turn.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{turn:?}"
+    );
+    assert_eq!(harness.started().len(), 2, "{:?}", harness.invocations());
+    assert_eq!(written(&harness, "hello"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_the_next_claude_starts_goes_to_it_after_the_ones_sent_again() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{EXITS_AFTER_A_SECOND}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    send_and_finish(&client, &mut subscription, task.id, "hello").await;
+    // The next `claude` takes a few seconds to start.
+    harness.play(&format!("sleep 3\n{HANDSHAKE}<\n{REPLY}"));
+    let sent = client.send_message(task.id, "again", Vec::new()).await;
+    assert!(sent.is_ok(), "{sent:?}");
+    let deadline = Instant::now() + PATIENCE;
+    while harness.started().len() < 2 {
+        assert!(Instant::now() < deadline, "{:?}", harness.invocations());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let later = send_and_finish(&client, &mut subscription, task.id, "later").await;
+    let after = updates_until(&mut subscription, is_idle).await;
+
+    assert_eq!(
+        later.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{later:?}"
+    );
+    assert!(!after.iter().any(failed), "{after:?}");
+    let messages: Vec<String> = harness
+        .stdin()
+        .iter()
+        .filter(|line| line["type"] == "user")
+        .map(ToString::to_string)
+        .collect();
+    let again = messages.iter().position(|line| line.contains("again"));
+    let later = messages.iter().position(|line| line.contains("later"));
+    assert!(again.is_some() && again < later, "{messages:?}");
+    assert_eq!(written(&harness, "again"), 1);
+    assert_eq!(written(&harness, "later"), 1);
+}

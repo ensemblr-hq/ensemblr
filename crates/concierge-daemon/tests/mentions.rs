@@ -101,3 +101,32 @@ async fn a_file_the_tasks_access_level_doesnt_reach_isnt_recorded() {
 
     assert_eq!(mentions(&client, task.id).await, [Vec::<PathBuf>::new()]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mention_that_leaves_what_the_task_reaches_by_a_link_or_dot_dot_isnt_recorded() {
+    let harness = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        sandbox: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    // Sandboxed, it works in its Scratch and reaches nothing else.
+    let task = client
+        .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    let scratch = harness.scratch(task.id);
+    fs::create_dir_all(&scratch).unwrap();
+    let elsewhere = harness.home().join("Documents/plan.md");
+    fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+    fs::write(&elsewhere, "plan").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, scratch.join("plan.md")).unwrap();
+    fs::write(scratch.parent().unwrap().join("beside.md"), "beside").unwrap();
+
+    client
+        .send_message(task.id, "Read @plan.md and @../beside.md", Vec::new())
+        .await
+        .unwrap();
+
+    assert_eq!(mentions(&client, task.id).await, [Vec::<PathBuf>::new()]);
+}

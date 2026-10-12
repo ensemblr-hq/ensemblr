@@ -22,14 +22,14 @@ pub enum Opening {
 ///   programs, macOS bundles, Terminal settings and Java archives, and the
 ///   shortcuts that point one at a link;
 /// - packages a desktop's software centre installs, running their scripts,
-///   Android's and Windows' app packages, Plasma's and `KWin`'s add-ons
-///   and openSUSE's one-click installs;
+///   Android's and Windows' app packages, Plasma's and `KWin`'s add-ons,
+///   Firefox's and Chrome's extensions and openSUSE's one-click installs;
 /// - scripts for a shell or an interpreter, which a desktop may hand to
 ///   the interpreter rather than to an editor, and their archives (PHP's
 ///   and Python's zipped apps);
 /// - systemd units and Flatpak references, which start or install
 ///   something.
-const RUNNABLE: [&str; 75] = [
+const RUNNABLE: [&str; 77] = [
     // Launchers and programs.
     "desktop",
     "appimage",
@@ -69,6 +69,8 @@ const RUNNABLE: [&str; 75] = [
     "plasmoid",
     "kwinscript",
     "ymp",
+    "xpi",
+    "crx",
     // Shell scripts.
     "sh",
     "bash",
@@ -249,6 +251,8 @@ mod tests {
             "/s/widget.plasmoid",
             "/s/tiling.kwinscript",
             "/s/install.ymp",
+            "/s/addon.xpi",
+            "/s/extension.CRX",
             "/s/tool.phar",
             "/s/tool.pyz",
         ] {

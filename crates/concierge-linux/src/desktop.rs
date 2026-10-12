@@ -4,12 +4,16 @@
 //! file selected in its folder.
 //!
 //! Claude made most of these files, so Open never hands the desktop one it
-//! may run. It opens the file once, and [`Opening`] judges that open file:
-//! its executable bit, how it begins, and its name and the name of the file
-//! a link leads to. A runnable one is shown in its folder instead; any
-//! other goes to the portal as the same open file, so a Task can't swap it
-//! for a launcher between the look and the open. Open with… still goes to
-//! the desktop's app chooser, where the user picks the app.
+//! may run. It takes hold of the file once without opening it for reading
+//! (`O_PATH`), so a pipe, a socket or a device is never opened and is only
+//! shown in its folder. A plain file is opened again, read-only, through
+//! that hold, and [`Opening`] judges the open file: its executable bit, how
+//! it begins, and its name and the name of the file a link leads to. A
+//! runnable one is shown in its folder instead; any other goes to the
+//! portal as the same open file, so the portal gets the file that was
+//! judged, though the app it hands it to may open it again by its path.
+//! Open with… still goes to the desktop's app chooser, where the user picks
+//! the app.
 //!
 //! Everything here runs on the tokio runtime, on a session bus connection
 //! of its own, as the tray's and the global shortcut's do (ADR 0020).
@@ -18,7 +22,7 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::os::fd::AsRawFd as _;
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
+use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,7 +31,7 @@ use ashpd::desktop::open_uri::{OpenDirectoryRequest, OpenFileRequest};
 use ashpd::{PortalError, WindowIdentifier};
 use concierge_core::Opening;
 use percent_encoding::{AsciiSet, CONTROLS, percent_encode};
-use rustix::fs::{Mode, OFlags};
+use rustix::fs::{FileType, Mode, OFlags, Stat};
 use zbus::Connection;
 
 /// The file manager's interface, which Dolphin, Nautilus, Nemo, Thunar and
@@ -100,8 +104,10 @@ pub(crate) enum DesktopError {
          xdg-desktop-portal-gtk or xdg-desktop-portal-kde"
     )]
     NoPortal(ashpd::Error),
-    #[error("no app opens this kind of file")]
-    NoApp,
+    /// The portal answered no: no app opens the file, or it wouldn't for
+    /// another reason it doesn't say.
+    #[error("the desktop said no, or has no app for it")]
+    Declined,
     #[error("the desktop refused ({0})")]
     Refused(ashpd::Error),
 }
@@ -125,12 +131,19 @@ async fn perform_on(
     match action {
         Action::Open(path) => open(connection, &path, parent).await,
         Action::OpenWith(path) => {
-            let opened = open_once(&path)?;
+            let opened = look_at(&path).await?;
+            if opened.kind == Kind::Other {
+                tracing::info!(path = %path.display(), "Open with shows a pipe, socket or device in its folder");
+                return show_in_folder(connection, &opened.real, &opened, parent).await;
+            }
             open_file(connection, &opened.file, parent, true).await
         }
-        Action::ShowInFolder(path) => show_in_folder(connection, &path, parent).await,
+        Action::ShowInFolder(path) => {
+            let opened = look_at(&path).await?;
+            show_in_folder(connection, &path, &opened, parent).await
+        }
         Action::OpenDirectory(path) => {
-            let opened = open_once(&path)?;
+            let opened = look_at(&path).await?;
             if opened.kind != Kind::Directory {
                 return Err(DesktopError::Missing(path));
             }
@@ -145,13 +158,13 @@ async fn open(
     path: &Path,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
-    let opened = open_once(path)?;
+    let opened = look_at(path).await?;
     match opened.kind {
         Kind::Directory => open_directory(connection, &opened, parent).await,
         Kind::File(Opening::DefaultApp) => open_file(connection, &opened.file, parent, false).await,
         Kind::File(Opening::ShowInFolder) | Kind::Other => {
             tracing::info!(path = %path.display(), "Open shows a runnable file in its folder");
-            show_in_folder(connection, path, parent).await
+            show_in_folder(connection, &opened.real, &opened, parent).await
         }
     }
 }
@@ -160,6 +173,8 @@ async fn open(
 /// it after goes through this one open file, never its path again, so a
 /// Task can't swap the file between the look and what follows.
 struct Opened {
+    /// Open read-only when it is a plain file or a directory; otherwise
+    /// only held (`O_PATH`), never opened for reading.
     file: File,
     /// Where it really is, links resolved: what the open file is.
     real: PathBuf,
@@ -176,40 +191,73 @@ enum Kind {
     Other,
 }
 
-/// Opens `path`, following a link, and looks at what it opened: its type
-/// and executable bit, how it begins, and its name and the one the link
-/// leads to, since a link named like a document may lead to a launcher.
-/// It never waits on a pipe, and reads nothing from what isn't a plain
-/// file.
+/// [`open_once`] off the runtime's threads, since a file on a stalled
+/// mount can keep it waiting.
+async fn look_at(path: &Path) -> Result<Opened, DesktopError> {
+    let owned = path.to_path_buf();
+    tokio::task::spawn_blocking(move || open_once(&owned))
+        .await
+        .map_err(|error| unreadable(path, std::io::Error::other(error)))?
+}
+
+/// Takes hold of `path`, following a link, and looks at what it is: its
+/// type, and for a plain file its executable bit, how it begins, and its
+/// name and the one the link leads to, since a link named like a document
+/// may lead to a launcher. What isn't a plain file or a directory is never
+/// opened, so a device sees nothing and a pipe is never waited on.
 fn open_once(path: &Path) -> Result<Opened, DesktopError> {
-    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
-    let file = File::from(
-        rustix::fs::open(path, flags, Mode::empty())
-            .map_err(|errno| unreadable(path, errno.into()))?,
-    );
-    let metadata = file.metadata().map_err(|error| unreadable(path, error))?;
-    let real =
-        fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).unwrap_or_else(|error| {
-            tracing::warn!(%error, "can't tell where an open file is; judging it by its path");
-            path.to_path_buf()
-        });
-    let kind = if metadata.is_dir() {
-        Kind::Directory
-    } else if metadata.is_file() {
-        let executable = metadata.permissions().mode() & 0o111 != 0;
-        let head = head(&file).map_err(|error| unreadable(path, error))?;
-        let runs = [path, real.as_path()]
-            .into_iter()
-            .any(|name| Opening::for_file(name, executable, &head) == Opening::ShowInFolder);
-        Kind::File(if runs {
-            Opening::ShowInFolder
-        } else {
-            Opening::DefaultApp
-        })
-    } else {
-        Kind::Other
+    let fail = |error: std::io::Error| unreadable(path, error);
+    let handle = rustix::fs::open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty())
+        .map_err(|errno| fail(errno.into()))?;
+    let stat = rustix::fs::fstat(&handle).map_err(|errno| fail(errno.into()))?;
+    let by_fd = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
+    let real = match fs::read_link(&by_fd) {
+        Ok(real) => real,
+        Err(error) => {
+            tracing::warn!(%error, "can't tell where an open file is; judging it by where its path leads");
+            fs::canonicalize(path).map_err(fail)?
+        }
+    };
+    let (file, kind) = match FileType::from_raw_mode(stat.st_mode) {
+        FileType::Directory => (
+            reopen(&by_fd, &real, &stat, OFlags::DIRECTORY).map_err(fail)?,
+            Kind::Directory,
+        ),
+        FileType::RegularFile => {
+            let file = reopen(&by_fd, &real, &stat, OFlags::empty()).map_err(fail)?;
+            let executable = stat.st_mode & 0o111 != 0;
+            let head = head(&file).map_err(fail)?;
+            let runs = [path, real.as_path()]
+                .into_iter()
+                .any(|name| Opening::for_file(name, executable, &head) == Opening::ShowInFolder);
+            let opening = if runs {
+                Opening::ShowInFolder
+            } else {
+                Opening::DefaultApp
+            };
+            (file, Kind::File(opening))
+        }
+        _ => (File::from(handle), Kind::Other),
     };
     Ok(Opened { file, real, kind })
+}
+
+/// Opens the file `by_fd` holds again, read-only: through `/proc`, or,
+/// where that isn't there, at `real`, refusing whatever took its place
+/// there since `stat`.
+fn reopen(by_fd: &Path, real: &Path, stat: &Stat, flags: OFlags) -> std::io::Result<File> {
+    let flags = flags | OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+    if let Ok(file) = rustix::fs::open(by_fd, flags, Mode::empty()) {
+        return Ok(File::from(file));
+    }
+    let file = rustix::fs::open(real, flags | OFlags::NOFOLLOW, Mode::empty())?;
+    let now = rustix::fs::fstat(&file)?;
+    if (now.st_dev, now.st_ino) != (stat.st_dev, stat.st_ino) {
+        return Err(std::io::Error::other(
+            "it was replaced while it was being opened",
+        ));
+    }
+    Ok(File::from(file))
 }
 
 /// The first [`Opening::HEAD`] bytes of `file`, or all of it when it is
@@ -249,14 +297,14 @@ async fn open_file(
 }
 
 /// Opens the folder `path` is in with `path` selected, through the file
-/// manager, or through the portal where no file manager answers. Neither
-/// runs the file.
+/// manager, or through the portal, given `opened`, the file `path` names,
+/// where no file manager answers. Neither runs the file.
 async fn show_in_folder(
     connection: &Connection,
     path: &Path,
+    opened: &Opened,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
-    let opened = open_once(path)?;
     match file_manager(connection, "ShowItems", path).await {
         Ok(()) => return Ok(()),
         Err(error) => {
@@ -317,7 +365,7 @@ fn answered(answer: Result<(), ashpd::Error>) -> Result<(), DesktopError> {
             ashpd::Error::Response(ResponseError::Cancelled)
             | ashpd::Error::Portal(PortalError::Cancelled(_)),
         ) => Ok(()),
-        Err(ashpd::Error::Response(ResponseError::Other)) => Err(DesktopError::NoApp),
+        Err(ashpd::Error::Response(ResponseError::Other)) => Err(DesktopError::Declined),
         Err(error) if portal_is_missing(&error) => Err(DesktopError::NoPortal(error)),
         Err(error) => Err(DesktopError::Refused(error)),
     }

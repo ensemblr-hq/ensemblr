@@ -220,7 +220,8 @@ struct Started {
 /// Claude merges messages written while a turn runs into its next turn and
 /// answers them with one result, so results can't be counted against
 /// messages. Instead `claude` replays what it takes from stdin, and a
-/// replay acknowledges every message written before it. A local slash
+/// replay acknowledges the messages it echoes and every one written
+/// before them, but none written after. A local slash
 /// command such as `/mcp` is the exception: Claude Code takes it without a
 /// replay, and its result, which names the command, acknowledges it.
 #[derive(Debug, Default)]
@@ -258,6 +259,34 @@ impl Turn {
         self.unread.clear();
         self.resent = false;
     }
+
+    /// Claude replayed `replayed`: it took the messages that make it up and
+    /// every one written before them. A replay that matches none of them
+    /// takes them all, as a replay did before the daemon kept their text.
+    fn replayed(&mut self, replayed: &str) {
+        let taken = taken_by(&self.unread, replayed).unwrap_or(self.unread.len());
+        self.unread.drain(..taken);
+        if self.unread.is_empty() {
+            self.resent = false;
+        }
+    }
+}
+
+/// How many of the oldest `unread` messages a replay of `replayed` takes:
+/// up to the oldest one it is, or the run of them it is made of when
+/// Claude merged several into one turn. `None` when it matches neither.
+fn taken_by(unread: &[String], replayed: &str) -> Option<usize> {
+    if let Some(index) = unread.iter().position(|text| text == replayed) {
+        return Some(index + 1);
+    }
+    let mut rest = replayed.trim_start();
+    for (index, text) in unread.iter().enumerate() {
+        rest = rest.strip_prefix(text.as_str())?.trim_start();
+        if rest.is_empty() {
+            return Some(index + 1);
+        }
+    }
+    None
 }
 
 /// Why the Task's `claude` is out of date and starts again before the next
@@ -583,5 +612,63 @@ async fn next_signal(slot: &mut Slot) -> Signal {
                 .unwrap_or_else(|_| Err("Claude's start was abandoned.".to_owned())),
         ),
         Slot::Running(session) => Signal::Event(session.next_event().await),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Turn, taken_by};
+
+    fn unread(texts: &[&str]) -> Vec<String> {
+        texts.iter().map(|&text| text.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_replay_takes_the_message_it_echoes_and_those_before_it_but_none_after() {
+        let unread = unread(&["first", "second", "third"]);
+
+        assert_eq!(taken_by(&unread, "first"), Some(1));
+        assert_eq!(taken_by(&unread, "second"), Some(2));
+    }
+
+    #[test]
+    fn a_replay_of_a_message_written_twice_takes_the_oldest() {
+        assert_eq!(taken_by(&unread(&["yes", "yes"]), "yes"), Some(1));
+    }
+
+    #[test]
+    fn a_replay_of_merged_messages_takes_each_of_them() {
+        let unread = unread(&["first", "second", "third"]);
+
+        assert_eq!(taken_by(&unread, "first\nsecond"), Some(2));
+        assert_eq!(taken_by(&unread, "first\n\nsecond\nthird"), Some(3));
+    }
+
+    #[test]
+    fn a_replay_that_matches_no_message_takes_them_all() {
+        let mut turn = Turn {
+            unread: unread(&["first", "second"]),
+            resent: true,
+            ..Turn::default()
+        };
+
+        turn.replayed("something else");
+
+        assert_eq!(turn.unread, Vec::<String>::new());
+        assert!(!turn.resent);
+    }
+
+    #[test]
+    fn messages_a_replay_did_not_take_stay_unread_and_keep_being_resent() {
+        let mut turn = Turn {
+            unread: unread(&["first", "second"]),
+            resent: true,
+            ..Turn::default()
+        };
+
+        turn.replayed("first");
+
+        assert_eq!(turn.unread, ["second"]);
+        assert!(turn.resent);
     }
 }
