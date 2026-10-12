@@ -157,7 +157,7 @@ pub(super) fn report() -> ConnectorsReport {
 }
 
 /// The defaults' report as a scope that says `named` and `others` sees it.
-fn scoped(
+pub(super) fn scoped(
     named: &[(&str, ConnectorSetting)],
     others: Option<ConnectorSetting>,
 ) -> ConnectorsReport {

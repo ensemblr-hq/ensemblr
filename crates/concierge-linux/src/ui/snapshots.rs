@@ -2,7 +2,8 @@
 //! history, the composer's popups and dictation, and Claude's Questions),
 //! the Quick panel, the Share picker, the Access level and Grant menus,
 //! Computer use's consent prompt and overlay, Settings on each of its
-//! sections, the Connectors a Task, a Project and an Automation get, and the Setup screen in their main states to PNG files,
+//! sections, the Connectors a Task, a Project and an Automation get, the
+//! open Task in narrow windows, and the Setup screen in their main states to PNG files,
 //! offscreen on the GPU, for a person to look at. Ignored by default because
 //! it needs a GPU; `just ui-snapshots` runs it and writes
 //! `target/ui-snapshots/`.
@@ -50,6 +51,7 @@ mod composer;
 mod connectors;
 mod files;
 mod hotkeys;
+mod narrow;
 mod questions;
 mod settings;
 mod setup;

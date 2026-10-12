@@ -28,39 +28,61 @@ pub(super) fn permission_card(
         .unwrap_or_else(|| prompt.tool.clone());
     let allow = (model.clone(), prompt.request.clone());
     let deny = allow.clone();
+    let request = prompt.request.clone();
     attention_card(cx)
+        .debug_selector(move || format!("permission-{request}"))
+        // Deny and Allow wrap under the heading, together and still on the
+        // right, when the card is too narrow for both on one line.
         .child(
             h_flex()
+                .flex_wrap()
+                .justify_end()
                 .gap_2()
-                .child(Icon::new(tool_icon(&prompt.tool)).text_color(cx.theme().muted_foreground))
                 .child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("Claude wants to use {tool}")),
+                    h_flex()
+                        .debug_selector(|| "permission-heading".to_owned())
+                        .flex_grow_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(
+                            Icon::new(tool_icon(&prompt.tool))
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("Claude wants to use {tool}")),
+                        ),
                 )
                 .child(
-                    Button::new(SharedString::from(format!("deny-{}", prompt.request)))
-                        .small()
-                        .outline()
-                        .label("Deny")
-                        .disabled(answering || held_back)
-                        .on_click(move |_, _, cx| {
-                            let (model, request) = deny.clone();
-                            model.update(cx, |model, cx| model.answer(request, false, cx));
-                        }),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("allow-{}", prompt.request)))
-                        .small()
-                        .primary()
-                        .label("Allow")
-                        .loading(answering)
-                        .disabled(held_back)
-                        .on_click(move |_, _, cx| {
-                            let (model, request) = allow.clone();
-                            model.update(cx, |model, cx| model.answer(request, true, cx));
-                        }),
+                    h_flex()
+                        .debug_selector(|| "permission-answers".to_owned())
+                        .flex_none()
+                        .gap_2()
+                        .child(
+                            Button::new(SharedString::from(format!("deny-{}", prompt.request)))
+                                .small()
+                                .outline()
+                                .label("Deny")
+                                .disabled(answering || held_back)
+                                .on_click(move |_, _, cx| {
+                                    let (model, request) = deny.clone();
+                                    model.update(cx, |model, cx| model.answer(request, false, cx));
+                                }),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("allow-{}", prompt.request)))
+                                .small()
+                                .primary()
+                                .label("Allow")
+                                .loading(answering)
+                                .disabled(held_back)
+                                .on_click(move |_, _, cx| {
+                                    let (model, request) = allow.clone();
+                                    model.update(cx, |model, cx| model.answer(request, true, cx));
+                                }),
+                        ),
                 ),
         )
         .children(
