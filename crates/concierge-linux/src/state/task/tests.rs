@@ -9,7 +9,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
-use super::{TaskFeed, TaskModel};
+use super::{Refused, TaskFeed, TaskModel};
 use crate::model::grants::HELD_BACK;
 use crate::model::timeline::Item;
 use crate::runtime::{self, Io};
@@ -252,20 +252,6 @@ fn the_header_follows_the_tasks_title_and_approval_mode(cx: &mut TestAppContext)
         let info = model.info().unwrap();
         assert_eq!(info.title.as_deref(), Some("Meeting notes"));
         assert_eq!(info.approval_mode, ApprovalMode::Auto);
-    });
-}
-
-#[gpui::test]
-fn sending_without_the_daemon_says_so_and_keeps_nothing_pending(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
-
-    model.update(cx, |model, cx| {
-        model.send("Hello".to_owned(), Vec::new(), cx);
-    });
-
-    model.read_with(cx, |model, _| {
-        assert!(!model.is_sending());
-        assert_eq!(model.error(), Some(NOT_CONNECTED));
     });
 }
 
@@ -603,7 +589,7 @@ fn while_another_task_uses_the_computer_no_message_goes_to_this_one(cx: &mut Tes
     start_session(&model, Some(other), cx);
 
     let sent = model.update(cx, |model, cx| {
-        model.send("Hello".to_owned(), Vec::new(), cx)
+        model.send("Hello".to_owned(), Vec::new(), Refused::StaysInHistory, cx)
     });
 
     assert!(!sent);
@@ -616,7 +602,7 @@ fn while_another_task_uses_the_computer_no_message_goes_to_this_one(cx: &mut Tes
     // Once the session ends, the same message goes out.
     start_session(&model, None, cx);
     let sent = model.update(cx, |model, cx| {
-        model.send("Hello".to_owned(), Vec::new(), cx)
+        model.send("Hello".to_owned(), Vec::new(), Refused::StaysInHistory, cx)
     });
     assert!(sent);
     wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_sending()));
@@ -633,7 +619,7 @@ fn the_task_using_the_computer_can_still_be_sent_messages(cx: &mut TestAppContex
     start_session(&model, Some(TASK.parse::<TaskId>().unwrap()), cx);
 
     let sent = model.update(cx, |model, cx| {
-        model.send("Go on".to_owned(), Vec::new(), cx)
+        model.send("Go on".to_owned(), Vec::new(), Refused::StaysInHistory, cx)
     });
 
     assert!(sent);
@@ -750,3 +736,5 @@ fn the_context_window_reading_follows_each_answer_and_drops_after_a_compaction(
         assert_eq!(model.context_window(), Some(compacted));
     });
 }
+
+mod sending;

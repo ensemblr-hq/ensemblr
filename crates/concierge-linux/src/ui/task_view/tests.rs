@@ -29,7 +29,7 @@ const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 /// What a test keeps alive while it runs: the runtime the app's I/O runs
 /// on, and the directories of the speech model and the Task's files.
 struct Kept {
-    _runtime: Runtime,
+    runtime: Runtime,
     _models: TempDir,
     files: TempDir,
 }
@@ -58,7 +58,7 @@ fn task_view(
         gpui::base::Root::new(task, window, cx)
     });
     let kept = Kept {
-        _runtime: runtime,
+        runtime,
         _models: models,
         files: tempfile::tempdir().unwrap(),
     };
@@ -543,3 +543,5 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
     draw(cx);
     assert_eq!(cx.debug_bounds("subagents-running"), None);
 }
+
+mod sending;

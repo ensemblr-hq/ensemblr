@@ -6,11 +6,16 @@
 //! what is on screen and nothing more. Every entry arrives once even across
 //! a reconnect, because entries already shown are recognised by their id.
 //!
+//! The user's own messages show the moment they're sent, pending at the end
+//! of the history until the daemon's copy arrives and takes their place, or
+//! until it refuses them (ADR 0052).
+//!
 //! What a Subagent writes and the tools it calls stay in the flat list of
 //! items, each marked with the card it belongs to: the Subagent's call that
 //! Claude made, which a nested Subagent's work counts under too.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::path::PathBuf;
 
 use concierge_client::{
@@ -147,6 +152,38 @@ pub(crate) struct ToolResult {
     pub(crate) failed: bool,
 }
 
+/// A message the user sent that the history doesn't have yet: on its way to
+/// the daemon, or refused by it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingMessage {
+    /// Tells it apart from the others pending, for as long as the Task view
+    /// lives.
+    pub(crate) id: u64,
+    /// What it says, trimmed as the daemon keeps it.
+    pub(crate) text: String,
+    /// The files sent with it, where the user picked them.
+    pub(crate) attachments: Vec<PathBuf>,
+    /// When it first went out, in milliseconds since the Unix epoch. The
+    /// daemon writes its copy no earlier, whichever time it took it.
+    posted: u64,
+    /// Why the daemon didn't take it, once it didn't.
+    pub(crate) failed: Option<String>,
+}
+
+impl PendingMessage {
+    /// Whether it is on its way: sent, and neither taken nor refused yet.
+    pub(crate) const fn is_on_its_way(&self) -> bool {
+        self.failed.is_none()
+    }
+
+    /// Whether `text` with `attachments` files, written at `at`, is the
+    /// daemon's copy of it. The copy's files are in the Task's Scratch, so
+    /// only their number can be compared.
+    fn is_copied_as(&self, text: &str, attachments: usize, at: u64) -> bool {
+        at >= self.posted && self.text == text && self.attachments.len() == attachments
+    }
+}
+
 /// A Task's history as it is on screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Timeline {
@@ -180,14 +217,33 @@ pub(crate) struct Timeline {
     called: HashMap<usize, u64>,
     /// The Subagents running, by their call, in the order they started.
     running: Vec<String>,
+    /// The user's messages the history doesn't have yet: the one on its way
+    /// first, where its copy will be, then the refused ones in the order
+    /// they were sent.
+    pending: Vec<PendingMessage>,
+    /// The id the next pending message gets.
+    next_pending: u64,
 }
 
 impl Timeline {
     /// The history up to `state`, oldest first, and the state the updates
-    /// that follow start from. After a reconnect, when updates may have been
-    /// missed, the Task view builds a new one from a fresh read.
+    /// that follow start from.
+    #[cfg(test)]
     pub(crate) fn new(history: Vec<Entry>, state: &TaskState) -> Self {
         let mut timeline = Self::default();
+        timeline.reread(history, state);
+        timeline
+    }
+
+    /// Starts again from a fresh read of the history, as after a reconnect,
+    /// when updates may have been missed. The user's pending messages stay
+    /// at its end, but for those it now has a copy of.
+    pub(crate) fn reread(&mut self, history: Vec<Entry>, state: &TaskState) {
+        let mut timeline = Self {
+            pending: mem::take(&mut self.pending),
+            next_pending: self.next_pending,
+            ..Self::default()
+        };
         for entry in history {
             timeline.add(entry);
         }
@@ -200,7 +256,7 @@ impl Timeline {
         timeline.answered = timeline
             .asked
             .saturating_sub(usize::from(is_on_a_turn(&state.task.status)));
-        timeline
+        *self = timeline;
     }
 
     /// How many of the user's messages Claude has finished answering: the
@@ -262,6 +318,89 @@ impl Timeline {
     /// Questions.
     pub(crate) fn waits_for_user(&self) -> bool {
         !self.prompts.is_empty() || !self.questions.is_empty()
+    }
+
+    /// The user's messages the history doesn't have yet, oldest first.
+    pub(crate) fn pending(&self) -> &[PendingMessage] {
+        &self.pending
+    }
+
+    /// The pending message `id`, while it is pending.
+    pub(crate) fn pending_message(&self, id: u64) -> Option<&PendingMessage> {
+        self.pending.iter().find(|pending| pending.id == id)
+    }
+
+    /// Whether one of the user's messages is on its way to the daemon.
+    pub(crate) fn is_posting(&self) -> bool {
+        self.pending.iter().any(PendingMessage::is_on_its_way)
+    }
+
+    /// Whether Claude has a message of the user's to get to: one on its way,
+    /// or one in the history it hasn't finished answering. From Send until
+    /// the daemon says the Task works, this is what says so.
+    pub(crate) fn awaits_claude(&self) -> bool {
+        self.is_posting() || self.asked > self.answered
+    }
+
+    /// Shows the user's message `text`, with `attachments`, at the end of
+    /// the history, on its way since `at`. Returns its id.
+    pub(crate) fn post(&mut self, text: &str, attachments: Vec<PathBuf>, at: u64) -> u64 {
+        let id = self.next_pending;
+        self.next_pending += 1;
+        self.pending.push(PendingMessage {
+            id,
+            text: text.trim().to_owned(),
+            attachments,
+            posted: at,
+            failed: None,
+        });
+        self.order_pending();
+        id
+    }
+
+    /// The daemon refused the pending message `id` for `reason`. It stays,
+    /// saying why.
+    pub(crate) fn refuse(&mut self, id: u64, reason: String) {
+        if let Some(pending) = self.pending.iter_mut().find(|pending| pending.id == id) {
+            pending.failed = Some(reason);
+        }
+        self.order_pending();
+    }
+
+    /// Puts the refused message `id` on its way again and returns it; `None`
+    /// when no refused message has that id. Its copy may be one written for
+    /// an earlier try, whose answer the connection lost.
+    pub(crate) fn resend(&mut self, id: u64) -> Option<&PendingMessage> {
+        let pending = self
+            .pending
+            .iter_mut()
+            .find(|pending| pending.id == id && !pending.is_on_its_way())?;
+        pending.failed = None;
+        self.order_pending();
+        self.pending_message(id)
+    }
+
+    /// Puts the message on its way ahead of the refused ones, since its copy
+    /// lands before them, and these in the order they were first sent.
+    fn order_pending(&mut self) {
+        self.pending
+            .sort_by_key(|pending| (!pending.is_on_its_way(), pending.id));
+    }
+
+    /// Takes the pending message `id` out of the history and returns it.
+    pub(crate) fn withdraw(&mut self, id: u64) -> Option<PendingMessage> {
+        let index = self.pending.iter().position(|pending| pending.id == id)?;
+        Some(self.pending.remove(index))
+    }
+
+    /// Takes every message the daemon refused out of the history, oldest
+    /// first.
+    pub(crate) fn withdraw_refused(&mut self) -> Vec<PendingMessage> {
+        let (refused, kept) = mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|pending| !pending.is_on_its_way());
+        self.pending = kept;
+        refused
     }
 
     /// Every file the Task created or changed, each once, in the order it
@@ -348,7 +487,11 @@ impl Timeline {
                     // a Subagent's doesn't stream.
                     Author::Claude if owner.is_none() => self.partial = None,
                     Author::Claude => {}
-                    Author::User => self.asked += 1,
+                    // The user's takes the place of its pending copy.
+                    Author::User => {
+                        self.asked += 1;
+                        self.take_copied(&text, attachments.len(), at);
+                    }
                 }
                 self.push_owned(
                     Item::Message {
@@ -406,6 +549,22 @@ impl Timeline {
                     self.notice(text, at);
                 }
             }
+        }
+    }
+
+    /// Drops the pending message whose copy is the user's message `text`
+    /// with `attachments` files, written at `at`: the one on its way first,
+    /// else the oldest refused, since a refusal can come after the copy was
+    /// written when the connection broke in between.
+    fn take_copied(&mut self, text: &str, attachments: usize, at: u64) {
+        let copied = |pending: &PendingMessage| pending.is_copied_as(text, attachments, at);
+        let found = self
+            .pending
+            .iter()
+            .position(|pending| pending.is_on_its_way() && copied(pending))
+            .or_else(|| self.pending.iter().position(copied));
+        if let Some(index) = found {
+            self.pending.remove(index);
         }
     }
 

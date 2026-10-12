@@ -249,18 +249,12 @@ fn a_turn_that_ended_while_subagents_run_keeps_them_running_and_claude_at_work()
     assert_eq!(rows[2], card(2, SubagentState::Running, 1, false, true));
     assert_eq!(rows[3], card(3, SubagentState::Running, 1, false, false));
     assert_eq!(rows.last(), Some(&Row::Working));
-    assert_eq!(
-        activity(&timeline, true, false).label(),
-        "2 Subagents running"
-    );
+    assert_eq!(activity(&timeline, true).label(), "2 Subagents running");
 
     timeline.apply(Update::SubagentsChanged {
         running: vec!["a1".to_owned()],
     });
-    assert_eq!(
-        activity(&timeline, true, false).label(),
-        "1 Subagent running"
-    );
+    assert_eq!(activity(&timeline, true).label(), "1 Subagent running");
 }
 
 #[test]

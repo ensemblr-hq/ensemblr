@@ -30,7 +30,7 @@ use gpui_component::{
 use crate::model::composer::{Edit, picker_label, position_of, spaced_insert};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
-use crate::state::app::DraftWaiting;
+use crate::state::app::{DraftReturned, DraftWaiting};
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::shortcuts::{self, send_key};
@@ -84,8 +84,8 @@ impl Composer {
             cx.observe(&task, |_, _, cx| cx.notify()),
             // Every change to the text or the cursor, for the popup.
             cx.observe(&input, |this, _, cx| this.sync(cx)),
-            // The box clears once the message is in the history, so a
-            // message the daemon refused is still there to send again.
+            // The box clears the moment the message shows in the history,
+            // which keeps one the daemon refused to send again (ADR 0052).
             cx.subscribe_in(&task, window, |this, _, _: &Sent, window, cx| {
                 this.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
@@ -114,6 +114,16 @@ impl Composer {
         // its Composer is open (ADR 0039). This one takes what is waiting
         // now, and what comes while it is open.
         let app = task.read(cx).app().clone();
+        // A message the Task couldn't send comes back through its draft.
+        subscriptions.push(cx.subscribe_in(
+            &app,
+            window,
+            |this, _, returned: &DraftReturned, window, cx| {
+                if returned.0 == this.task.read(cx).id() {
+                    this.reload(window, cx);
+                }
+            },
+        ));
         subscriptions.push(cx.subscribe_in(
             &app,
             window,
@@ -176,6 +186,15 @@ impl Composer {
             self.state
                 .update(cx, |state, cx| state.add_attachments(files, cx));
         }
+        self.focus(window, cx);
+    }
+
+    /// Takes up the Task's draft again after a message the daemon refused
+    /// went back into it, after what this Composer held, so the user can
+    /// change it and send it again.
+    fn reload(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let edit = self.state.update(cx, ComposerState::reload);
+        self.apply(edit, window, cx);
         self.focus(window, cx);
     }
 

@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -17,7 +18,9 @@ use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
-use crate::state::fake_daemon::{FakeDaemon, done, files, refused, wait_until};
+use crate::state::fake_daemon::{
+    FakeDaemon, done, files, refused, refusing_when_released, wait_until,
+};
 use crate::state::task::{TaskFeed, TaskModel};
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -299,7 +302,7 @@ fn while_another_task_uses_the_computer_the_composer_sends_nothing_and_keeps_its
 }
 
 #[gpui::test]
-fn a_message_with_only_attachments_goes_out_and_they_clear_once_it_is_sent(
+fn a_message_with_only_attachments_goes_out_and_they_leave_the_composer_with_it(
     cx: &mut TestAppContext,
 ) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
@@ -316,8 +319,11 @@ fn a_message_with_only_attachments_goes_out_and_they_clear_once_it_is_sent(
     });
     cx.run_until_parked();
     composer.update(cx, |composer, cx| composer.send(String::new(), cx));
+    composer.read_with(cx, |composer, _| {
+        assert_eq!(composer.attachments(), Vec::<PathBuf>::new());
+    });
     wait_until(cx, |cx| {
-        composer.read_with(cx, |composer, _| composer.attachments().is_empty())
+        composer.read_with(cx, |composer, cx| !composer.task().read(cx).is_sending())
     });
 
     assert_eq!(
@@ -361,18 +367,22 @@ fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut
         composer.send("Here's the report".to_owned(), cx);
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+    // The report went with the message, which the history shows.
+    composer.read_with(cx, |composer, _| {
+        assert_eq!(composer.attachments(), Vec::<PathBuf>::new());
+    });
 
     composer.update(cx, |composer, cx| {
         composer.add_attachments([notes.clone()], cx);
     });
     cx.run_until_parked();
     composer.read_with(cx, |composer, _| {
-        assert_eq!(composer.attachments(), [report.clone(), notes.clone()]);
+        assert_eq!(composer.attachments(), std::slice::from_ref(&notes));
     });
 
     release.send(()).unwrap();
     wait_until(cx, |cx| {
-        composer.read_with(cx, |composer, _| !composer.attachments().contains(&report))
+        composer.read_with(cx, |composer, cx| !composer.task().read(cx).is_sending())
     });
     composer.read_with(cx, |composer, _| {
         assert_eq!(composer.attachments(), std::slice::from_ref(&notes));
@@ -384,9 +394,7 @@ fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut
 }
 
 #[gpui::test]
-fn an_attachment_taken_off_and_added_again_while_its_message_is_on_its_way_stays(
-    cx: &mut TestAppContext,
-) {
+fn an_attachment_added_again_while_its_message_is_on_its_way_stays(cx: &mut TestAppContext) {
     // The daemon holds its answer to the message until the test lets it go.
     let (release, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
@@ -414,8 +422,7 @@ fn an_attachment_taken_off_and_added_again_while_its_message_is_on_its_way_stays
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
 
-    // Taken off, then added again for the next message.
-    composer.update(cx, |composer, cx| composer.remove_attachment(0, cx));
+    // Added again for the next message.
     composer.update(cx, |composer, cx| {
         composer.add_attachments([report.clone()], cx);
     });
@@ -431,41 +438,30 @@ fn an_attachment_taken_off_and_added_again_while_its_message_is_on_its_way_stays
     });
 }
 
-/// A daemon that holds its answer to a message until the test sends on the
-/// returned channel, then refuses it; and whether the message has arrived.
-fn refusing_when_released() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicBool>) {
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = std::sync::Mutex::new(held);
-    let arrived = Arc::new(AtomicBool::new(false));
-    let arrival = Arc::clone(&arrived);
-    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("send_message") => {
-            arrival.store(true, Ordering::SeqCst);
-            let _waited = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
-            refused("invalid_request", "the Task is busy")
-        }
-        _ => refused("unsupported", "not in this test"),
-    });
-    (fake, release, arrived)
-}
-
-/// The text of the draft the app keeps for [`TASK`].
-fn draft_text(task: &Entity<TaskModel>, cx: &mut TestAppContext) -> Option<String> {
-    task.read_with(cx, |task, cx| {
-        task.app()
-            .read(cx)
-            .composer_draft(DraftFor::Task(task.id()))
+/// The text of the draft `app` keeps for [`TASK`].
+fn draft_text(app: &Entity<AppState>, cx: &mut TestAppContext) -> Option<String> {
+    let owner = DraftFor::Task(TASK.parse::<TaskId>().unwrap());
+    app.read_with(cx, |app, _| {
+        app.composer_draft(owner)
             .map(|draft| draft.text().to_owned())
     })
 }
 
+/// Releases the entities the test dropped: that happens when the app next
+/// finishes an update.
+fn release_dropped(cx: &mut TestAppContext) {
+    cx.update(|_| {});
+    cx.run_until_parked();
+}
+
 #[gpui::test]
-fn a_message_refused_after_its_composer_closed_comes_back_in_the_tasks_draft(
+fn a_refused_message_stays_in_the_history_and_comes_back_in_the_draft_once_its_task_closes(
     cx: &mut TestAppContext,
 ) {
     let (fake, release, arrived) = refusing_when_released();
     let (composer, _runtime) = connected(&fake, cx);
     let task = composer.read_with(cx, |composer, _| composer.task().clone());
+    let app = task.read_with(cx, |task, _| task.app().clone());
     let directory = tempfile::tempdir().unwrap();
     let report = directory.path().join("report.pdf");
     std::fs::write(&report, "pdf").unwrap();
@@ -477,18 +473,39 @@ fn a_message_refused_after_its_composer_closed_comes_back_in_the_tasks_draft(
     composer.update(cx, |composer, cx| {
         composer.send("Plan my week".to_owned(), cx);
     });
+    // The history shows it at once, so it leaves the composer and its draft.
+    composer.read_with(cx, |composer, _| {
+        assert_eq!(composer.text(), "");
+        assert_eq!(composer.attachments(), Vec::<PathBuf>::new());
+    });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
-    // On its way, the message has left the draft.
-    assert_eq!(draft_text(&task, cx), None);
+    assert_eq!(draft_text(&app, cx), None);
 
-    // The user clicks another Task: the composer goes, the Task stays.
-    drop(composer);
-    cx.run_until_parked();
     release.send(()).unwrap();
     wait_until(cx, |cx| task.read_with(cx, |task, _| !task.is_sending()));
 
-    assert_eq!(draft_text(&task, cx).as_deref(), Some("Plan my week"));
-    let reopened = cx.new(|cx| ComposerState::new(task.clone(), cx));
+    task.read_with(cx, |task, _| {
+        let refused = task.timeline().pending().first().unwrap();
+        assert_eq!(refused.text, "Plan my week");
+        assert_eq!(refused.attachments, std::slice::from_ref(&report));
+        assert_eq!(refused.failed.as_deref(), Some("the Task is busy"));
+        // It says why where it is, not under the composer.
+        assert_eq!(task.error(), None);
+    });
+    // While the Task is open, the history holds it, not the draft.
+    assert_eq!(draft_text(&app, cx), None);
+
+    // The user clicks another Task: its composer and model go.
+    drop(composer);
+    drop(task);
+    release_dropped(cx);
+
+    assert_eq!(draft_text(&app, cx).as_deref(), Some("Plan my week"));
+    let id = TASK.parse::<TaskId>().unwrap();
+    let reopened = cx.new(|cx| {
+        let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
+        ComposerState::new(task, cx)
+    });
     reopened.read_with(cx, |composer, _| {
         assert_eq!(composer.text(), "Plan my week");
         assert_eq!(composer.cursor(), "Plan my week".len());
@@ -497,32 +514,53 @@ fn a_message_refused_after_its_composer_closed_comes_back_in_the_tasks_draft(
 }
 
 #[gpui::test]
-fn a_message_refused_while_its_composer_is_open_stays_in_the_draft_once(cx: &mut TestAppContext) {
+fn a_refused_message_goes_back_into_the_draft_after_what_was_typed_since(cx: &mut TestAppContext) {
     let (fake, release, arrived) = refusing_when_released();
     let (composer, _runtime) = connected(&fake, cx);
     let task = composer.read_with(cx, |composer, _| composer.task().clone());
-    composer.update(cx, |composer, cx| composer.edited("Plan my week", 4, cx));
+    let app = task.read_with(cx, |task, _| task.app().clone());
+    composer.update(cx, |composer, cx| {
+        composer.send("Plan my week".to_owned(), cx);
+    });
+    wait_until(cx, |_| arrived.load(Ordering::SeqCst));
+    type_text(&composer, "And Friday", cx);
+
+    release.send(()).unwrap();
+    wait_until(cx, |cx| task.read_with(cx, |task, _| !task.is_sending()));
+    cx.run_until_parked();
+    // The open field keeps what was typed since as the draft.
+    assert_eq!(draft_text(&app, cx).as_deref(), Some("And Friday"));
+
+    drop(composer);
+    drop(task);
+    release_dropped(cx);
+
+    assert_eq!(
+        draft_text(&app, cx).as_deref(),
+        Some("And Friday\n\nPlan my week")
+    );
+}
+
+#[gpui::test]
+fn a_message_refused_after_its_task_closed_comes_back_in_its_draft(cx: &mut TestAppContext) {
+    let (fake, release, arrived) = refusing_when_released();
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+    let app = task.read_with(cx, |task, _| task.app().clone());
     composer.update(cx, |composer, cx| {
         composer.send("Plan my week".to_owned(), cx);
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
 
-    release.send(()).unwrap();
-    wait_until(cx, |cx| task.read_with(cx, |task, _| !task.is_sending()));
-    cx.run_until_parked();
+    // The user clicks another Task before the daemon answers.
+    drop(composer);
+    drop(task);
+    release_dropped(cx);
+    assert_eq!(draft_text(&app, cx), None);
 
-    assert_eq!(draft_text(&task, cx).as_deref(), Some("Plan my week"));
-    let draft_cursor = task.read_with(cx, |task, cx| {
-        task.app()
-            .read(cx)
-            .composer_draft(DraftFor::Task(task.id()))
-            .map(crate::model::draft::Draft::cursor)
-    });
-    // The open field saved it again, cursor and all.
-    assert_eq!(draft_cursor, Some(4));
-    task.read_with(cx, |task, _| {
-        assert_eq!(task.error(), Some("the Task is busy"));
-    });
+    release.send(()).unwrap();
+    wait_until(cx, |cx| draft_text(&app, cx).is_some());
+    assert_eq!(draft_text(&app, cx).as_deref(), Some("Plan my week"));
 }
 
 /// A daemon that finds one file named after each query, and takes its time

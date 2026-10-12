@@ -1,4 +1,4 @@
-//! The Subagents Claude starts in the Task (ADR 0052).
+//! The Subagents Claude starts in the Task (ADR 0053).
 //!
 //! A Subagent runs from the `Agent` call that starts it until its result,
 //! which comes one of two ways: as the call's own result, or, since Claude

@@ -24,13 +24,38 @@ use crate::model::composer::{
 use crate::model::draft::{Draft, DraftFor, took_edit};
 use crate::state::app::NOT_CONNECTED;
 use crate::state::folder_chooser::choose_files;
-use crate::state::task::{Sent, TaskModel};
+use crate::state::task::{Refused, Sent, TaskModel};
 
 /// How long typing after "@" pauses before the daemon is asked for files.
 pub(crate) const SEARCH_DELAY: Duration = Duration::from_millis(120);
 
 /// How many files the "@" popup lists.
 const FILE_LIMIT: u32 = 20;
+
+/// The draft `task`'s composer left, or an empty one.
+fn draft_of(task: &Entity<TaskModel>, cx: &App) -> Draft {
+    let model = task.read(cx);
+    model
+        .app()
+        .read(cx)
+        .composer_draft(DraftFor::Task(model.id()))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The Attachments `draft` holds. Its files were checked when they were
+/// added, so none is a directory.
+fn attachments_of(draft: &Draft) -> Attachments {
+    let mut attachments = Attachments::default();
+    attachments.add(
+        draft
+            .files()
+            .iter()
+            .map(|path| (false, path.clone()))
+            .collect(),
+    );
+    attachments
+}
 
 /// Pairs each of `paths` with whether it is a directory, looked up off the
 /// UI thread, since a path on a stalled network mount can take its time to
@@ -108,8 +133,6 @@ pub(crate) struct ComposerState {
     /// Counts searches, so an answer to an older one is dropped.
     generation: u64,
     searching: Option<Task<()>>,
-    /// Whether the Task was sending a message when last looked at.
-    sending: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -117,30 +140,14 @@ impl ComposerState {
     /// The composer of `task`, holding the draft it left when last open.
     pub(crate) fn new(task: Entity<TaskModel>, cx: &mut Context<'_, Self>) -> Self {
         let subscriptions = vec![
-            cx.observe(&task, |this, _, cx| {
-                // New slash commands, say once `claude` started.
-                this.update_popup(cx);
-                this.save_when_sending_ends(cx);
-            }),
+            // New slash commands, say once `claude` started.
+            cx.observe(&task, |this, _, cx| this.update_popup(cx)),
             cx.subscribe(&task, |this, _, _: &Sent, cx| this.sent(cx)),
         ];
-        let (draft, sending) = {
-            let model = task.read(cx);
-            let owner = DraftFor::Task(model.id());
-            let draft = model.app().read(cx).composer_draft(owner).cloned();
-            (draft.unwrap_or_default(), model.is_sending())
-        };
-        let mut attachments = Attachments::default();
-        attachments.add(
-            draft
-                .files()
-                .iter()
-                .map(|path| (false, path.clone()))
-                .collect(),
-        );
+        let draft = draft_of(&task, cx);
         Self {
             task,
-            attachments,
+            attachments: attachments_of(&draft),
             text: draft.text().to_owned(),
             cursor: draft.cursor(),
             popup: None,
@@ -148,8 +155,22 @@ impl ComposerState {
             searched: None,
             generation: 0,
             searching: None,
-            sending,
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// Takes up its Task's draft again after something outside the composer
+    /// changed it, as when a message the daemon refused went back into it,
+    /// and returns the text and cursor for the view to put in the field.
+    pub(crate) fn reload(&mut self, cx: &mut Context<'_, Self>) -> Edit {
+        let draft = draft_of(&self.task, cx);
+        self.attachments = attachments_of(&draft);
+        draft.text().clone_into(&mut self.text);
+        self.cursor = draft.cursor();
+        self.update_popup(cx);
+        Edit {
+            text: self.text.clone(),
+            cursor: self.cursor,
         }
     }
 
@@ -166,32 +187,19 @@ impl ComposerState {
         }
     }
 
-    /// Keeps what the composer holds as its Task's draft. A message on its
-    /// way has left it, so only the Attachments added since stay; one the
-    /// daemon refuses goes back into it from the Task, and the field that
-    /// still holds it saves it again here when the composer is open.
+    /// Keeps what the composer holds as its Task's draft. A sent message
+    /// left it as it went, for the history; one the daemon refuses stays
+    /// there while the Task is open, and goes back into the draft when it
+    /// closes (ADR 0052).
     fn save(&self, cx: &mut Context<'_, Self>) {
         let task = self.task.read(cx);
-        let draft = if task.is_sending() {
-            Draft::new(String::new(), 0, self.attachments.staying())
-        } else {
-            Draft::new(
-                self.text.clone(),
-                self.cursor,
-                self.attachments.files().to_vec(),
-            )
-        };
+        let draft = Draft::new(
+            self.text.clone(),
+            self.cursor,
+            self.attachments.files().to_vec(),
+        );
         let (owner, app) = (DraftFor::Task(task.id()), task.app().clone());
         app.update(cx, |app, _| app.save_composer_draft(owner, draft));
-    }
-
-    /// Saves the draft when the Task starts or stops sending a message.
-    fn save_when_sending_ends(&mut self, cx: &mut Context<'_, Self>) {
-        let sending = self.task.read(cx).is_sending();
-        if sending != self.sending {
-            self.sending = sending;
-            self.save(cx);
-        }
     }
 
     /// Opens, refreshes or closes the popup for the text and cursor.
@@ -461,21 +469,20 @@ impl ComposerState {
         .detach();
     }
 
-    /// Sends `text` with the Attachments. Both stay until the message is in
-    /// the history, so a message the daemon refused can go again.
+    /// Sends `text` with the Attachments. The message shows in the Task's
+    /// history at once and leaves the composer; one the daemon refuses
+    /// stays there to send again or take back (ADR 0052).
     pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
         let attachments = self.attachments.files().to_vec();
         let sending = attachments.clone();
-        if self
-            .task
-            .update(cx, |task, cx| task.send(text, attachments, cx))
-        {
+        if self.task.update(cx, |task, cx| {
+            task.send(text, attachments, Refused::StaysInHistory, cx)
+        }) {
             self.attachments.on_its_way(sending);
         }
-        self.save_when_sending_ends(cx);
     }
 
-    /// The message is in the history: its text and Attachments leave the
+    /// The message went to the history: its text and Attachments leave the
     /// composer and its draft, and Attachments added since stay for the
     /// next message. The view clears the field.
     fn sent(&mut self, cx: &mut Context<'_, Self>) {
@@ -485,7 +492,6 @@ impl ComposerState {
         self.popup = None;
         self.dismissed = None;
         self.stop_search();
-        self.sending = self.task.read(cx).is_sending();
         self.save(cx);
         cx.notify();
     }

@@ -2,7 +2,8 @@
 //! Task, its work folded and its Outputs previewed; the same Task with the
 //! last turn's work and a text file's first lines opened; Claude's last
 //! answer selected whole, with the button that copies it; the menu a right
-//! click on a message opens; and Claude at work on a turn.
+//! click on a message opens; Claude at work on a turn; and a message the
+//! daemon refused, with what to do about it.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,7 +23,7 @@ use image::{Rgba, RgbaImage};
 
 use super::{MACHINE, headless_app, projects, task_id, tasks};
 use crate::state::dictation;
-use crate::state::task::{TaskFeed, TaskModel};
+use crate::state::task::{Refused, TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
 use crate::ui::parts::now_ms;
 use crate::ui::task_view::transcript_items;
@@ -40,6 +41,8 @@ enum Scene {
     Selected,
     /// Claude running a command in the last turn.
     Working,
+    /// The same as `Done`, with a message after it that couldn't go out.
+    Unsent,
 }
 
 /// A bar chart in `colour`, `width` × `height`, as a picture a Task might
@@ -297,6 +300,15 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 cx,
             );
             model.receive(TaskFeed::Update(Update::Status { status }), cx);
+            // No daemon answers here, so it is refused at once.
+            if matches!(scene, Scene::Unsent) {
+                model.send(
+                    "Make the margin chart red too".to_owned(),
+                    Vec::new(),
+                    Refused::StaysInHistory,
+                    cx,
+                );
+            }
         });
     });
     if matches!(scene, Scene::Opened) {
@@ -375,6 +387,7 @@ fn render_the_timeline() {
         (Scene::Opened, "timeline-opened"),
         (Scene::Selected, "timeline-selected"),
         (Scene::Working, "timeline-working"),
+        (Scene::Unsent, "timeline-unsent"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
