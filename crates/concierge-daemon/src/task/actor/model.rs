@@ -78,9 +78,14 @@ impl Actor {
     /// A turn ended on a `claude` that may be on another model than the
     /// Task's, and messages wait for one that isn't: it starts now, and they
     /// go to it. Messages it took before the model changed are its own to
-    /// answer first.
+    /// answer first, and so are the Subagents it runs, which would stop
+    /// with it, and their reports, which only it can hand Claude.
     pub(super) async fn restart_for_model(&mut self) {
-        if !self.stale.model || self.queued.is_empty() || self.turn.is_running() {
+        if !self.stale.model
+            || self.queued.is_empty()
+            || self.turn.is_running()
+            || self.subagents.is_busy()
+        {
             return;
         }
         tracing::info!(task = %self.task.id(), "the turn on the old model ended; claude starts again on the Task's model");

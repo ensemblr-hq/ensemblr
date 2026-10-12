@@ -1,7 +1,8 @@
 //! The rows of the Task's history: messages, tool calls, answered
-//! Questions, a finished turn's folded work, each turn's Outputs, the
-//! answer Claude is writing, the user's messages the daemon doesn't have
-//! yet, and the row that says Claude is at work.
+//! Questions, a finished turn's folded work, Subagent cards
+//! (`task_view::subagents`), each turn's Outputs, the answer Claude is
+//! writing, the user's messages the daemon doesn't have yet, and the row
+//! that says Claude is at work.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -18,6 +19,7 @@ use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_began};
+use crate::model::subagents::SubagentState;
 use crate::model::timeline::{Item, ToolCall};
 use crate::state::app::AppState;
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
@@ -25,10 +27,12 @@ use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
 use crate::ui::task_view::message::{command_output, message, pending_message};
+use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
 use crate::ui::task_view::{CHAT_TEXT_SIZE, ROW_GAP, TaskView, readable, shortened};
 
-/// The height of a tool call's row, and of a finished turn's work row.
-const TOOL_ROW_HEIGHT: f32 = 30.;
+/// The height of a tool call's row, of a finished turn's work row and of a
+/// Subagent card.
+pub(super) const TOOL_ROW_HEIGHT: f32 = 30.;
 
 /// How far a finished turn's opened steps sit in from its work row.
 const STEP_INDENT: f32 = 14.;
@@ -49,7 +53,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
     };
     let step = matches!(
         row,
-        Row::Item { step: true, .. } | Row::Tool { step: true, .. }
+        Row::Item { step: true, .. } | Row::Tool { step: true, .. } | Row::SubagentEnd { .. }
     );
     // A message's row takes its menu and notes the pointer over it.
     let message_at = match row {
@@ -59,16 +63,35 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
     let content = match row {
         Row::Item { item, answer, .. } => item_row(&view, item, answer, cx),
         Row::Tool {
-            item, open, step, ..
+            item,
+            open,
+            cut_off,
+            ..
         } => {
             let model = view.read(cx).model.read(cx);
             match model.timeline().items().get(item) {
-                // Only a finished turn's steps are opened, so a call there
-                // without a result was cut off.
-                Some(Item::Tool(tool)) => tool_row(&view, item, tool, open, step, cx),
+                Some(Item::Tool(tool)) => tool_row(&view, item, tool, open, cut_off, cx),
                 _ => div().into_any_element(),
             }
         }
+        Row::Subagent {
+            item,
+            state,
+            tools,
+            open,
+            stacked,
+        } => subagent_card(
+            &view,
+            item,
+            Card {
+                state,
+                tools,
+                open,
+                stacked,
+            },
+            cx,
+        ),
+        Row::SubagentEnd { item, state } => subagent_end(&view, item, state, cx),
         Row::Work {
             turn,
             summary,
@@ -260,21 +283,15 @@ fn tool_row(
     cut_off: bool,
     cx: &App,
 ) -> AnyElement {
-    let state: AnyElement = match &tool.result {
-        None if cut_off => Icon::new(IconName::Ban)
-            .small()
-            .text_color(cx.theme().muted_foreground)
-            .into_any_element(),
-        None => Spinner::new().xsmall().into_any_element(),
-        Some(result) if result.failed => Icon::new(IconName::CircleX)
-            .small()
-            .text_color(cx.theme().danger)
-            .into_any_element(),
-        Some(_) => Icon::new(IconName::Check)
-            .small()
-            .text_color(cx.theme().success)
-            .into_any_element(),
-    };
+    let state = state_mark(
+        match &tool.result {
+            None if cut_off => SubagentState::Stopped,
+            None => SubagentState::Running,
+            Some(result) if result.failed => SubagentState::Failed,
+            Some(_) => SubagentState::Done,
+        },
+        cx,
+    );
     let call = tool.call.clone();
     let view = view.downgrade();
     v_flex()
@@ -340,6 +357,25 @@ fn tool_row(
             )
         })
         .into_any_element()
+}
+
+/// How a tool call or a Subagent ended, or a spinner while it runs.
+pub(super) fn state_mark(state: SubagentState, cx: &App) -> AnyElement {
+    match state {
+        SubagentState::Running => Spinner::new().xsmall().into_any_element(),
+        SubagentState::Stopped => Icon::new(IconName::Ban)
+            .small()
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
+        SubagentState::Failed => Icon::new(IconName::CircleX)
+            .small()
+            .text_color(cx.theme().danger)
+            .into_any_element(),
+        SubagentState::Done => Icon::new(IconName::Check)
+            .small()
+            .text_color(cx.theme().success)
+            .into_any_element(),
+    }
 }
 
 fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {

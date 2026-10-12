@@ -36,6 +36,7 @@ fn copy(sequence: u64, text: &str) -> TaskFeed {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             },
+            subagent: None,
         },
     })
 }

@@ -123,6 +123,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
             },
             at: began + seconds * 1_000,
             kind,
+            subagent: None,
         }
     };
     let says = |author, text: &str, attachments: Vec<PathBuf>| EntryKind::Message {
@@ -293,6 +294,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         questions: Vec::new(),
                         options: ClaudeOptions::default(),
                         context_window: None,
+                        subagents: Vec::new(),
                     }),
                 },
                 cx,

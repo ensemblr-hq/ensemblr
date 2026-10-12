@@ -204,6 +204,52 @@ async fn chat_prints_only_the_answer_on_stdout_and_the_task_on_stderr() {
     harness.stop().await;
 }
 
+/// Reads the user's message; Claude starts two Subagents and ends its
+/// turn while they run; each reads a file and answers; then, as
+/// `subagents.jsonl` recorded, Claude Code starts a turn for each report.
+const WITH_SUBAGENTS: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Read alpha","subagent_type":"general-purpose","prompt":"Read a.txt"}}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"toolu_b","name":"Agent","input":{"description":"Read beta","subagent_type":"general-purpose","prompt":"Read b.txt"}}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_a","description":"Read alpha","task_type":"local_agent","session_id":"{{session_id}}"}
+> {"type":"system","subtype":"task_started","task_id":"a2","tool_use_id":"toolu_b","description":"Read beta","task_type":"local_agent","session_id":"{{session_id}}"}
+> {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"Async agent launched successfully."}]},"tool_use_result":{"status":"async_launched"},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"Async agent launched successfully."}]},"tool_use_result":{"status":"async_launched"},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"Started them."}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"Started them.","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"id":"m4","content":[{"type":"tool_use","id":"toolu_r","name":"Read","input":{"file_path":"/tmp/a.txt"}}]},"session_id":"{{session_id}}","parent_tool_use_id":"toolu_a"}
+> {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_r","content":"alpha"}]},"session_id":"{{session_id}}","parent_tool_use_id":"toolu_a"}
+> {"type":"assistant","message":{"id":"m5","content":[{"type":"text","text":"It says alpha"}]},"session_id":"{{session_id}}","parent_tool_use_id":"toolu_a"}
+> {"type":"assistant","message":{"id":"m6","content":[{"type":"text","text":"It says beta"}]},"session_id":"{{session_id}}","parent_tool_use_id":"toolu_b"}
+> {"type":"system","subtype":"task_notification","task_id":"a1","tool_use_id":"toolu_a","status":"completed","summary":"It says alpha","session_id":"{{session_id}}"}
+> {"type":"system","subtype":"task_notification","task_id":"a2","tool_use_id":"toolu_b","status":"completed","summary":"It says beta","session_id":"{{session_id}}"}
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"id":"m7","content":[{"type":"text","text":"a.txt says alpha."}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"a.txt says alpha.","session_id":"{{session_id}}"}
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"id":"m8","content":[{"type":"text","text":"b.txt says beta."}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"b.txt says beta.","session_id":"{{session_id}}"}
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_waits_for_its_subagents_reports_and_keeps_their_steps_off_stdout() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{WITH_SUBAGENTS}"));
+
+    let output = harness.concierge(&["chat", "read both files"]).await;
+
+    let stderr = text(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        text(&output.stdout),
+        "Started them.\na.txt says alpha.\nb.txt says beta.\n"
+    );
+    assert!(stderr.contains("• Agent Read alpha"), "{stderr}");
+    assert!(stderr.contains("  • Read /tmp/a.txt"), "{stderr}");
+    assert!(stderr.contains("  ↳ It says alpha"), "{stderr}");
+    assert!(stderr.contains("(2 Subagents still working…)"), "{stderr}");
+    harness.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn chat_refuses_a_task_that_is_still_working_and_sends_nothing() {
     let harness = Harness::start(&format!("{HANDSHAKE}{STALLS}"));

@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AssistantError, ContentBlock, Delta, Event, Incoming, ResultSubtype, StreamEvent, parse_line,
+    AssistantError, Background, BackgroundOutcome, ContentBlock, Delta, Event, Incoming,
+    ResultSubtype, StreamEvent, parse_line, starts_subagent,
 };
 
 /// A Claude Code 2.1.292 session: a Write approved, a long answer
@@ -17,6 +18,11 @@ const SESSION: &str = include_str!("../../tests/fixtures/session.jsonl");
 const RESUME: &str = include_str!("../../tests/fixtures/resume.jsonl");
 /// A session run with no login.
 const NOT_LOGGED_IN: &str = include_str!("../../tests/fixtures/not-logged-in.jsonl");
+/// A Claude Code 2.1.296 session that started two Subagents at once, which
+/// finished after Claude's turn ended.
+const SUBAGENTS: &str = include_str!("../../tests/fixtures/subagents.jsonl");
+/// A Claude Code 2.1.296 Subagent stopped with `stop_task` while it ran.
+const SUBAGENT_STOPPED: &str = include_str!("../../tests/fixtures/subagent-stopped.jsonl");
 
 fn incoming(fixture: &str) -> Vec<Incoming> {
     fixture
@@ -62,6 +68,8 @@ fn event_kind(event: &Event) -> String {
         Event::User(user) => format!("user:{}", block_kind(&user.message.content[0])),
         Event::Partial(partial) => partial_kind(&partial.event),
         Event::Result(result) => format!("result:{:?}", result.subtype),
+        Event::Background(Background::Started(_)) => "background:started".to_owned(),
+        Event::Background(Background::Ended(_)) => "background:ended".to_owned(),
         Event::CommandOutput(_) => "command_output".to_owned(),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
         Event::Question(_) => "question".to_owned(),
@@ -108,7 +116,7 @@ fn block_kind(block: &ContentBlock) -> &'static str {
 
 #[test]
 fn every_event_type_of_a_session_with_tool_use_a_permission_prompt_and_an_interrupt_is_typed() {
-    let kinds: BTreeSet<String> = [SESSION, RESUME, NOT_LOGGED_IN]
+    let kinds: BTreeSet<String> = [SESSION, RESUME, NOT_LOGGED_IN, SUBAGENTS, SUBAGENT_STOPPED]
         .into_iter()
         .flat_map(incoming)
         .map(|incoming| kind(&incoming))
@@ -142,6 +150,8 @@ fn every_event_type_of_a_session_with_tool_use_a_permission_prompt_and_an_interr
         "permission_request",
         "permission_cancelled",
         "control_response",
+        "background:started",
+        "background:ended",
     ] {
         assert!(kinds.contains(expected), "no {expected} in {kinds:?}");
     }
@@ -770,4 +780,194 @@ fn a_synthetic_answer_without_a_local_command_stays_claudes_message() {
         panic!("not an assistant message: {event:?}");
     };
     assert_eq!(assistant.error, Some(AssistantError::Overloaded));
+}
+
+#[test]
+fn two_subagents_start_beside_the_turn_and_end_after_it_with_their_answers() {
+    let events = events(SUBAGENTS);
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Background(Background::Started(started)) => Some(started),
+            _ => None,
+        })
+        .collect();
+    let ended: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Background(Background::Ended(ended)) => Some(ended),
+            _ => None,
+        })
+        .collect();
+    let calls: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Assistant(message) if message.parent_tool_use_id.is_none() => message
+                .message
+                .content
+                .iter()
+                .find_map(|block| match block {
+                    ContentBlock::ToolUse { id, name, .. } if starts_subagent(name) => {
+                        Some(id.as_str())
+                    }
+                    _ => None,
+                }),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(calls.len(), 2);
+    assert!(started.iter().all(|started| started.is_subagent()));
+    assert_eq!(
+        started
+            .iter()
+            .map(|started| started.call.as_str())
+            .collect::<Vec<_>>(),
+        calls
+    );
+    assert_eq!(started[0].description, "Read alpha");
+    assert!(
+        ended
+            .iter()
+            .all(|ended| ended.outcome == BackgroundOutcome::Completed)
+    );
+    assert!(ended[0].summary.contains("alpha"), "{}", ended[0].summary);
+    assert_eq!(ended[0].id, started[0].id);
+    // The first turn ends while both still run, and each answer starts a
+    // turn of its own.
+    let first_result = events
+        .iter()
+        .position(|event| matches!(event, Event::Result(_)))
+        .unwrap();
+    let first_end = events
+        .iter()
+        .position(|event| matches!(event, Event::Background(Background::Ended(_))))
+        .unwrap();
+    assert!(first_result < first_end);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::Init(_)))
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn a_subagents_messages_name_the_call_that_started_it() {
+    let events = events(SUBAGENTS);
+    let agent_calls: BTreeSet<String> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Background(Background::Started(started)) => Some(started.call.clone()),
+            _ => None,
+        })
+        .collect();
+    let parents: BTreeSet<String> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Assistant(message) => message.parent_tool_use_id.clone(),
+            Event::User(message) => message.parent_tool_use_id.clone(),
+            _ => None,
+        })
+        .collect();
+    let launched: Vec<bool> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::User(message) if message.parent_tool_use_id.is_none() => {
+                Some(message.launched_in_background())
+            }
+            _ => None,
+        })
+        .collect();
+    let subagent_text = events.iter().any(|event| {
+        matches!(event, Event::Assistant(message)
+            if message.parent_tool_use_id.is_some()
+                && message.message.content.iter().any(|block| matches!(block, ContentBlock::Text { .. })))
+    });
+
+    assert_eq!(parents, agent_calls);
+    assert!(subagent_text);
+    // The user's message replayed, then each Agent call's result, which
+    // only says its Subagent went on in the background.
+    assert_eq!(launched, [false, true, true]);
+}
+
+#[test]
+fn a_stopped_subagent_ends_stopped_with_only_its_description() {
+    let ended = events(SUBAGENT_STOPPED)
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Background(Background::Ended(ended)) => Some(ended),
+            _ => None,
+        })
+        .unwrap();
+
+    assert_eq!(ended.outcome, BackgroundOutcome::Stopped);
+    assert_eq!(ended.summary, "Slow one");
+}
+
+#[test]
+fn background_news_without_its_call_stays_a_system_message() {
+    let event = parse_event(&json!({
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "b1",
+        "status": "completed",
+    }));
+    let Event::System(system) = event else {
+        panic!("expected a system message, got {event:?}");
+    };
+
+    assert_eq!(system.subtype, "task_notification");
+    assert_eq!(system.extra["task_id"], json!("b1"));
+}
+
+#[test]
+fn an_outcome_the_crate_doesnt_know_keeps_its_name() {
+    let event = parse_event(&json!({
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "a1",
+        "tool_use_id": "toolu_1",
+        "status": "paused",
+        "summary": "Read alpha",
+    }));
+
+    assert!(matches!(
+        event,
+        Event::Background(Background::Ended(ended))
+            if ended.outcome == BackgroundOutcome::Other("paused".to_owned())
+    ));
+    assert!(starts_subagent("Agent") && starts_subagent("Task") && !starts_subagent("Bash"));
+}
+
+#[test]
+fn a_subagents_permission_request_names_the_subagent_and_claudes_names_none() {
+    // As Claude Code 2.1.296 asks for a background Subagent's Write.
+    let subagents = parse_event(&json!({
+        "type": "control_request",
+        "request_id": "r1",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Write",
+            "input": {"file_path": "/home/user/made.txt", "content": "made"},
+            "tool_use_id": "toolu_w",
+            "agent_id": "a0b4ecf9b7d0678fd",
+        },
+    }));
+    let claudes = parse_event(&json!({
+        "type": "control_request",
+        "request_id": "r2",
+        "request": {"subtype": "can_use_tool", "tool_name": "Write", "input": {}},
+    }));
+
+    let Event::PermissionRequest(subagents) = subagents else {
+        panic!("expected a permission request, got {subagents:?}");
+    };
+    let Event::PermissionRequest(claudes) = claudes else {
+        panic!("expected a permission request, got {claudes:?}");
+    };
+    assert_eq!(subagents.agent_id.as_deref(), Some("a0b4ecf9b7d0678fd"));
+    assert_eq!(claudes.agent_id, None);
 }

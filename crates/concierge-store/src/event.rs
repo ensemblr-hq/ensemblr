@@ -213,8 +213,11 @@ pub enum TaskActivity {
         /// The files the user attached to it, as copied into the Task's
         /// Scratch. Empty for Claude's messages.
         attachments: Vec<PathBuf>,
+        /// The Subagent that wrote it, by the call that started the
+        /// Subagent, or `None` for a message of the user's or Claude's own.
+        subagent: Option<String>,
     },
-    /// Claude called a tool.
+    /// Claude, or a Subagent, called a tool.
     ToolCalled {
         /// The Task.
         task: TaskId,
@@ -224,8 +227,13 @@ pub enum TaskActivity {
         tool: String,
         /// The tool's input, as the tool takes it.
         input: String,
+        /// The Subagent that called it, by the call that started the
+        /// Subagent, or `None` for Claude's own call.
+        subagent: Option<String>,
     },
-    /// A tool call finished.
+    /// A tool call finished. For a call that started a Subagent, the
+    /// Subagent finished, with its final answer; one that was stopped gets
+    /// none.
     ToolFinished {
         /// The Task.
         task: TaskId,
@@ -235,6 +243,9 @@ pub enum TaskActivity {
         output: String,
         /// Whether the tool reported an error.
         failed: bool,
+        /// The Subagent whose call it answers, as in
+        /// [`TaskActivity::ToolCalled`].
+        subagent: Option<String>,
     },
     /// The Task created or changed a file.
     OutputRecorded {

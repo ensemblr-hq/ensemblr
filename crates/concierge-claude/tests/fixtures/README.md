@@ -11,6 +11,8 @@ CLI accepted.
 | `session.input.jsonl` | Every line that session read on stdin, in order. |
 | `resume.jsonl` | stdout of the same session resumed with `--resume` and asked which file it wrote. |
 | `not-logged-in.jsonl` | stdout of a session run with an empty `HOME`, so with no login. |
+| `subagents.jsonl` | stdout of a Claude Code 2.1.296 session, recorded on 2026-10-11, that started two Subagents in one message. Both ran in the background: each `Agent` call's result came at once, the turn ended, and each Subagent's `task_notification` then started a turn of its own. |
+| `subagent-stopped.jsonl` | stdout of a 2.1.296 session whose one Subagent was stopped with a `stop_task` control request while its Bash call ran. |
 
 The sessions ran with the flags `src/command.rs` built at the time: `-p
 --input-format stream-json --output-format stream-json --verbose
@@ -22,6 +24,10 @@ The recordings predate `--replay-user-messages`, so they hold no replayed
 user messages. With that flag, Claude Code echoes each message it takes from
 stdin as a `user` line with `"isReplay": true`, right after the turn's
 `init`. Messages merged into one turn come back as one replay.
+
+The two Subagent recordings ran with `--forward-subagent-text` (and the
+second with `--allowedTools 'Bash(python3:*)'`), without
+`--permission-prompts`, and their `initialize` answer isn't kept.
 
 ## Edits made after recording
 
@@ -37,7 +43,10 @@ before it was committed:
 - The account's email and organization became `user@example.com` and
   `Example Org`.
 - Of the user's `SessionStart` hooks, only the first `hook_started` and the
-  first `hook_response` are left, and the hook's output was replaced.
+  first `hook_response` are left, and the hook's output was replaced. The
+  Subagent recordings keep none of them, nor the `commands_changed` and
+  `rate_limit_event` lines, and the hook text Claude Code appended to each
+  Subagent's prompt was cut.
 
 Everything else is as the CLI wrote it: the order of events, ids, message
 shapes and every field the tests read.

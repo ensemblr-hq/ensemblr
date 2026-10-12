@@ -54,9 +54,11 @@ pub(crate) fn command_output(task: TaskId, output: &CommandOutput) -> Option<Tas
     })
 }
 
-/// What the store keeps of a complete assistant message: its text and its
-/// tool calls. Thinking stays out of history.
+/// What the store keeps of a complete assistant message, Claude's or a
+/// Subagent's: its text and its tool calls, a Subagent's tied to the call
+/// that started it. Thinking stays out of history.
 pub(crate) fn assistant_activities(task: TaskId, message: &AssistantMessage) -> Vec<TaskActivity> {
+    let subagent = &message.parent_tool_use_id;
     message
         .message
         .content
@@ -68,6 +70,7 @@ pub(crate) fn assistant_activities(task: TaskId, message: &AssistantMessage) -> 
                     author: concierge_store::Author::Claude,
                     text: text.clone(),
                     attachments: Vec::new(),
+                    subagent: subagent.clone(),
                 })
             }
             ContentBlock::ToolUse {
@@ -77,14 +80,17 @@ pub(crate) fn assistant_activities(task: TaskId, message: &AssistantMessage) -> 
                 call: id.clone(),
                 tool: name.clone(),
                 input: input.to_string(),
+                subagent: subagent.clone(),
             }),
             _ => None,
         })
         .collect()
 }
 
-/// What the store keeps of a user message Claude Code adds: the results of
-/// tool calls. Its own notes, such as that a turn was interrupted, stay out.
+/// What the store keeps of a user message Claude Code adds, for Claude or
+/// a Subagent: the results of tool calls, a Subagent's tied to the call
+/// that started it. Its own notes, such as that a turn was interrupted,
+/// stay out.
 pub(crate) fn user_activities(task: TaskId, message: &UserMessage) -> Vec<TaskActivity> {
     message
         .message
@@ -101,6 +107,7 @@ pub(crate) fn user_activities(task: TaskId, message: &UserMessage) -> Vec<TaskAc
                 call: tool_use_id.clone(),
                 output: tool_output(content),
                 failed: *is_error,
+                subagent: message.parent_tool_use_id.clone(),
             }),
             _ => None,
         })
@@ -231,6 +238,7 @@ pub(crate) fn entry(recorded: &Recorded) -> Option<Entry> {
         id: entry_id(recorded.id),
         at: recorded.at.wall_millis(),
         kind: entry_kind(&recorded.event)?,
+        subagent: subagent_of(&recorded.event),
     })
 }
 
@@ -287,6 +295,18 @@ pub(crate) const fn entry_id(id: EventId) -> EntryId {
     EntryId {
         machine: id.machine,
         sequence: id.sequence,
+    }
+}
+
+/// The Subagent `event` is part of, by the call that started it.
+fn subagent_of(event: &Event) -> Option<String> {
+    match event {
+        Event::Activity(
+            TaskActivity::Message { subagent, .. }
+            | TaskActivity::ToolCalled { subagent, .. }
+            | TaskActivity::ToolFinished { subagent, .. },
+        ) => subagent.clone(),
+        _ => None,
     }
 }
 
@@ -482,6 +502,7 @@ mod tests {
                 author: Author::User,
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                subagent: None,
             }),
         }
     }
@@ -562,6 +583,57 @@ mod tests {
             TaskActivity::ToolFinished { call, output, failed: true, .. }
                 if call == "call-1" && output == "denied"
         ));
+    }
+
+    #[test]
+    fn a_subagents_messages_tool_calls_and_results_name_the_call_that_started_it() {
+        let said = AssistantMessage {
+            parent_tool_use_id: Some("toolu_agent".to_owned()),
+            ..assistant(vec![
+                ContentBlock::text("Reading it"),
+                ContentBlock::ToolUse {
+                    id: "toolu_read".to_owned(),
+                    name: "Read".to_owned(),
+                    input: json!({"file_path": "/tmp/a"}),
+                    extra: Map::new(),
+                },
+            ])
+        };
+        let result = UserMessage {
+            message: UserContent {
+                content: vec![ContentBlock::ToolResult {
+                    tool_use_id: "toolu_read".to_owned(),
+                    content: json!("alpha"),
+                    is_error: false,
+                    extra: Map::new(),
+                }],
+                extra: Map::new(),
+            },
+            parent_tool_use_id: Some("toolu_agent".to_owned()),
+            session_id: String::new(),
+            tool_use_result: None,
+            extra: Map::new(),
+        };
+
+        let activities: Vec<TaskActivity> = assistant_activities(task(), &said)
+            .into_iter()
+            .chain(user_activities(task(), &result))
+            .collect();
+
+        assert_eq!(activities.len(), 3);
+        for (sequence, activity) in (1..).zip(activities) {
+            let entry = entry(&Recorded {
+                id: EventId {
+                    machine: machine(),
+                    sequence,
+                },
+                at: Hlc::new(1_700_000_000_000, 0),
+                event: Event::Activity(activity),
+            })
+            .unwrap();
+            assert_eq!(entry.subagent.as_deref(), Some("toolu_agent"), "{entry:?}");
+        }
+        assert_eq!(entry(&message(1, "mine")).unwrap().subagent, None);
     }
 
     #[test]

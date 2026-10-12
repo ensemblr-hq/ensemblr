@@ -11,6 +11,7 @@
 //! message, block or delta that carries them, and so do the many fields the
 //! daemon has no use for yet.
 
+mod background;
 mod content;
 mod partial;
 
@@ -22,6 +23,9 @@ use crate::control::{self, ControlRequest, ControlResponse};
 use crate::permission::{PermissionRequest, PermissionRequestId};
 use crate::question::QuestionRequest;
 
+pub use background::{
+    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, starts_subagent,
+};
 pub use content::{ContentBlock, Message, UserContent};
 pub use partial::{Delta, MessageDelta, StreamEvent};
 
@@ -34,6 +38,9 @@ pub enum Event {
     /// Any other `system` message: status changes, hook progress,
     /// compaction boundaries and the like.
     System(SystemMessage),
+    /// Work Claude Code runs beside the conversation started or ended: a
+    /// Subagent, or a shell command left running in the background.
+    Background(Background),
     /// A complete assistant message: text, thinking or a tool call.
     Assistant(AssistantMessage),
     /// A user message Claude Code adds to the conversation: a tool result,
@@ -215,6 +222,19 @@ pub struct UserMessage {
 }
 
 impl UserMessage {
+    /// Whether this carries the result of a call that only started work in
+    /// the background, such as an `Agent` call whose Subagent goes on by
+    /// itself, rather than what the work came to. Its
+    /// [`BackgroundEnded`] says that later.
+    #[must_use]
+    pub fn launched_in_background(&self) -> bool {
+        self.tool_use_result
+            .as_ref()
+            .and_then(|result| result.get("status"))
+            .and_then(Value::as_str)
+            == Some(ASYNC_LAUNCHED)
+    }
+
     /// Whether this echoes a message Claude took from stdin, which
     /// `--replay-user-messages` asks for, rather than one Claude Code added
     /// itself, such as a tool result. Messages merged into one turn come
@@ -296,6 +316,10 @@ pub struct CommandOutput {
 
 /// Where an assistant message names the local slash command it answers.
 const LOCAL_COMMAND_RUN: &str = "local_command_run";
+
+/// The status of a tool result that says its work goes on in the
+/// background.
+const ASYNC_LAUNCHED: &str = "async_launched";
 
 impl CommandOutput {
     /// The output carried by `message`, an assistant message Claude Code
@@ -397,6 +421,12 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
         {
             local_command_output(object)
         }
+        "system" if object.get("subtype").and_then(Value::as_str) == Some("task_started") => {
+            background(object, Background::Started)
+        }
+        "system" if object.get("subtype").and_then(Value::as_str) == Some("task_notification") => {
+            background(object, Background::Ended)
+        }
         "system" => typed_event(object, Event::System, None),
         "assistant" if object.get(LOCAL_COMMAND_RUN).is_some_and(Value::is_object) => {
             typed_event(object, command_output_event, None)
@@ -410,6 +440,23 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
         "control_cancel_request" => control::parse_cancel(Value::Object(object)),
         _ => Incoming::event(Event::Unknown(Value::Object(object))),
     })
+}
+
+/// A `task_started` or `task_notification` system message as
+/// [`Event::Background`], or as any other system message when it lacks
+/// what one needs, such as the tool call that started the work.
+fn background<T: DeserializeOwned>(
+    object: Map<String, Value>,
+    wrap: fn(T) -> Background,
+) -> Incoming {
+    let mut fields = object.clone();
+    // They name the message; neither is a field of the payload.
+    fields.remove("type");
+    fields.remove("subtype");
+    match T::deserialize(&Value::Object(fields)) {
+        Ok(typed) => Incoming::event(Event::Background(wrap(typed))),
+        Err(_) => typed_event(object, Event::System, None),
+    }
 }
 
 fn command_output_event(message: AssistantMessage) -> Event {

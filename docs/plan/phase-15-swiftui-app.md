@@ -37,6 +37,9 @@ macOS 26 and later.
   https://code.claude.com/docs/en/troubleshoot-install. An outdated `claude`
   is offered `claude update`, or `brew upgrade claude-code` for a Homebrew
   install.
+- Subagent cards in the Task view, with their steps under them and the
+  count of those running in the header, from the history entries'
+  `subagent` link and `SubagentsChanged` (ADR 0053, THE-272).
 - Settings' Storage section and the Task delete confirmation with its
   checkboxes, which show what Concierge keeps on disk, deleted Tasks
   included, and move files to the Trash through the daemon (ADR 0051,

@@ -95,6 +95,7 @@ fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContex
                         commands: Vec::new(),
                     },
                     context_window: None,
+                    subagents: Vec::new(),
                 }),
             },
             cx,

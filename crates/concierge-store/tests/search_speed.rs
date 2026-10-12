@@ -88,6 +88,7 @@ fn a_search_over_100_000_events_returns_in_under_100_ms() {
                         call: format!("call-{i}"),
                         output: words.sentence(),
                         failed: false,
+                        subagent: None,
                     })
                 } else {
                     Event::Activity(TaskActivity::Message {
@@ -99,6 +100,7 @@ fn a_search_over_100_000_events_returns_in_under_100_ms() {
                         },
                         text: words.sentence(),
                         attachments: Vec::new(),
+                        subagent: None,
                     })
                 }
             })

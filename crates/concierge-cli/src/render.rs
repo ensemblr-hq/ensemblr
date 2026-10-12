@@ -14,7 +14,16 @@ const LINE_LENGTH: usize = 100;
 
 /// Fields of a tool's input that say best what a call does, in order of
 /// preference.
-const TELLING_FIELDS: [&str; 6] = ["command", "file_path", "path", "url", "pattern", "query"];
+const TELLING_FIELDS: [&str; 7] = [
+    "command",
+    "file_path",
+    "path",
+    "url",
+    "pattern",
+    "query",
+    // What an `Agent` call gives its Subagent to do, in a few words.
+    "description",
+];
 
 /// An Access level by name, as the glossary spells it.
 pub(crate) const fn access_level(level: AccessLevel) -> &'static str {

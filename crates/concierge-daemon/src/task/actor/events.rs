@@ -3,9 +3,9 @@
 use std::mem;
 
 use concierge_claude::{
-    AssistantMessage, ContentBlock, Delta, Event as ClaudeEvent, McpServer, PartialMessage,
-    PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent, TurnResult,
-    UserMessage,
+    AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, McpServer,
+    PartialMessage, PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent,
+    TurnResult, UserMessage,
 };
 use concierge_core::AccessLevel;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
@@ -47,28 +47,19 @@ impl Actor {
         match event {
             ClaudeEvent::Init(init) => {
                 self.turn.started = true;
+                self.subagents.turn_started();
                 self.settle_status();
                 self.report_failed_servers(&init.mcp_servers).await;
             }
             ClaudeEvent::Partial(partial) => self.on_partial(partial),
-            ClaudeEvent::Assistant(message) if message.parent_tool_use_id.is_none() => {
-                let wrote_text = message
-                    .message
-                    .content
-                    .iter()
-                    .any(|block| matches!(block, ContentBlock::Text { .. }));
-                self.measure_answer(&message);
-                self.track_file_tools(&message).await;
-                let activities = record::assistant_activities(task, &message);
-                self.record_activities(activities).await;
-                if wrote_text {
-                    self.partial.clear();
-                }
-            }
-            // A subagent's calls stay out of history, but the files it
-            // writes are the Task's Outputs all the same.
-            ClaudeEvent::Assistant(message) => self.track_file_tools(&message).await,
+            ClaudeEvent::Assistant(message) => self.on_assistant(&message).await,
             ClaudeEvent::User(message) => self.on_user(message).await,
+            ClaudeEvent::Background(Background::Started(started)) => {
+                self.background_started(&started);
+            }
+            ClaudeEvent::Background(Background::Ended(ended)) => {
+                self.background_ended(ended).await;
+            }
             ClaudeEvent::CommandOutput(output) => {
                 let activities = record::command_output(task, &output).into_iter().collect();
                 self.record_activities(activities).await;
@@ -92,32 +83,50 @@ impl Actor {
                     self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
                 }
             }
-            // A subagent's messages, status changes and the rest stay out
-            // of the Task's history.
+            // Status changes and the rest stay out of the Task's history.
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
+        }
+    }
+
+    /// A complete assistant message, Claude's or a Subagent's. A
+    /// Subagent's goes into history under the call that started it, and
+    /// the files it writes are the Task's Outputs all the same; only
+    /// Claude's own answer says how full the context window is and
+    /// replaces what streamed in.
+    async fn on_assistant(&mut self, message: &AssistantMessage) {
+        let own = message.parent_tool_use_id.is_none();
+        let wrote_text = message
+            .message
+            .content
+            .iter()
+            .any(|block| matches!(block, ContentBlock::Text { .. }));
+        self.measure_answer(message);
+        self.track_file_tools(message).await;
+        self.subagents_called(message);
+        let activities = record::assistant_activities(self.task.id(), message);
+        self.record_activities(activities).await;
+        if own && wrote_text {
+            self.partial.clear();
         }
     }
 
     async fn on_user(&mut self, message: UserMessage) {
         let task = self.task.id();
-        let own = message.parent_tool_use_id.is_none();
         if message.is_replay() {
             // The send recorded the user's message already; its replay only
             // says Claude took it, with everything written before it.
-            if own {
+            if message.parent_tool_use_id.is_none() {
                 self.turn.waiting = 0;
                 self.turn.started = true;
                 self.settle_status();
             }
             return;
         }
-        let mut activities = if own {
-            record::user_activities(task, &message)
-        } else {
-            Vec::new()
-        };
+        let mut activities =
+            self.without_launches(&message, record::user_activities(task, &message));
         activities.extend(self.file_tool_outputs(&message).await);
         self.record_activities(activities).await;
+        self.subagents_answered(&message).await;
     }
 
     /// A turn's result. One that names a local slash command such as
@@ -201,7 +210,12 @@ impl Actor {
     /// ended. The files the turn made in the Scratch are recorded before
     /// clients hear it ended.
     pub(super) async fn on_result(&mut self, result: &TurnResult) {
-        let held = mem::take(&mut self.turn.held);
+        // Messages held while the user stops Subagents wait for them too.
+        let held = if self.subagents.stop_by.is_some() {
+            Vec::new()
+        } else {
+            mem::take(&mut self.turn.held)
+        };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
         let outcome = if interrupted {
@@ -224,8 +238,10 @@ impl Actor {
         if interrupted {
             self.queued.clear();
         }
-        // A request still waiting belongs to the turn that just ended.
-        self.withdraw_prompts();
+        // A request still waiting belongs to the turn that just ended,
+        // unless a Subagent that still runs asked it.
+        self.withdraw_turn_prompts();
+        self.subagents.turn_ended(interrupted);
         self.finish_turn(outcome).await;
         self.deliver_held(held).await;
         self.settle_status();
@@ -251,6 +267,7 @@ impl Actor {
             id: request.id,
             kind,
             prompt: prompt.clone(),
+            agent: request.agent_id,
         });
         self.broadcast(&Update::PermissionRequested {
             prompt: prompt.clone(),

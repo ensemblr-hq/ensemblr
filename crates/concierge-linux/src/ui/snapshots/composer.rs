@@ -214,6 +214,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         questions: Vec::new(),
                         options: options(),
                         context_window: scene.context_window(),
+                        subagents: Vec::new(),
                     }),
                 },
                 cx,

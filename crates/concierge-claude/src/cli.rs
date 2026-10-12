@@ -246,16 +246,22 @@ impl Cli {
     ///
     /// A [`CliError`] when the binary can't be run or takes too long.
     pub async fn supports_chrome(&self) -> Result<bool, CliError> {
+        self.optional_flags().await.map(|flags| flags.chrome)
+    }
+
+    /// Which of the flags a session starts with when it can this `claude`
+    /// has, from its `--help`, kept as [`Cli::supports_chrome`] keeps it.
+    pub(crate) async fn optional_flags(&self) -> Result<OptionalFlags, CliError> {
         let identity = BinaryIdentity::of(&self.program).await;
-        if let Some(known) = identity.as_ref().and_then(BinaryIdentity::known_chrome) {
+        if let Some(known) = identity.as_ref().and_then(BinaryIdentity::known_flags) {
             return Ok(known);
         }
         let output = self.probe(&["--help"]).await?;
-        let supported = help_lists_chrome(&String::from_utf8_lossy(&output.stdout));
+        let flags = OptionalFlags::from_help(&String::from_utf8_lossy(&output.stdout));
         if let Some(identity) = identity {
-            identity.remember_chrome(supported);
+            identity.remember_flags(flags);
         }
-        Ok(supported)
+        Ok(flags)
     }
 
     /// Which build of the binary this is now, or `None` when it can't be
@@ -313,7 +319,29 @@ struct BinaryIdentity {
 }
 
 /// What `--help` said of each binary, by [`BinaryIdentity`].
-static CHROME_SUPPORT: OnceLock<Mutex<HashMap<BinaryIdentity, bool>>> = OnceLock::new();
+static HELP_FLAGS: OnceLock<Mutex<HashMap<BinaryIdentity, OptionalFlags>>> = OnceLock::new();
+
+/// The flags a session starts with only when its `claude` has them, as its
+/// `--help` lists them. A `claude` refuses to start with a flag it doesn't
+/// know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct OptionalFlags {
+    /// `--chrome` and `--no-chrome`, for Browser control (ADR 0022).
+    pub(crate) chrome: bool,
+    /// `--forward-subagent-text`, which sends what a Subagent writes along
+    /// with its tool calls.
+    pub(crate) forward_subagent_text: bool,
+}
+
+impl OptionalFlags {
+    /// The flags `help`, the output of `claude --help`, lists.
+    fn from_help(help: &str) -> Self {
+        Self {
+            chrome: help_lists(help, "--chrome"),
+            forward_subagent_text: help_lists(help, "--forward-subagent-text"),
+        }
+    }
+}
 
 impl BinaryIdentity {
     /// The identity of the binary at `program`, or `None` when it can't be
@@ -328,33 +356,35 @@ impl BinaryIdentity {
         })
     }
 
-    fn known_chrome(&self) -> Option<bool> {
-        chrome_support()
+    fn known_flags(&self) -> Option<OptionalFlags> {
+        help_flags()
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(self)
             .copied()
     }
 
-    fn remember_chrome(self, supported: bool) {
-        let mut known = chrome_support()
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+    fn remember_flags(self, flags: OptionalFlags) {
+        let mut known = help_flags().lock().unwrap_or_else(PoisonError::into_inner);
         // An update leaves the old build's entry behind; one per path is
         // enough.
         known.retain(|identity, _| identity.path != self.path);
-        known.insert(self, supported);
+        known.insert(self, flags);
     }
 }
 
-fn chrome_support() -> &'static Mutex<HashMap<BinaryIdentity, bool>> {
-    CHROME_SUPPORT.get_or_init(Mutex::default)
+fn help_flags() -> &'static Mutex<HashMap<BinaryIdentity, OptionalFlags>> {
+    HELP_FLAGS.get_or_init(Mutex::default)
 }
 
-/// Whether `claude --help` lists the `--chrome` flag.
-fn help_lists_chrome(help: &str) -> bool {
-    help.lines()
-        .any(|line| line.trim_start().starts_with("--chrome"))
+/// Whether `claude --help` lists `flag`, and not just a longer flag that
+/// starts with it.
+fn help_lists(help: &str, flag: &str) -> bool {
+    help.lines().any(|line| {
+        line.trim_start().strip_prefix(flag).is_some_and(|rest| {
+            !rest.starts_with(|next: char| next == '-' || next.is_alphanumeric())
+        })
+    })
 }
 
 #[cfg(test)]
@@ -362,7 +392,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::{Cli, help_lists_chrome};
+    use super::{Cli, OptionalFlags};
     use crate::settings::Wrapper;
 
     fn cli_with(variables: &[(&str, &str)]) -> Cli {
@@ -376,10 +406,26 @@ mod tests {
     #[test]
     fn the_help_text_says_whether_chrome_is_supported() {
         let with = "  --bare   Minimal mode\n  --chrome                 Enable Claude in Chrome\n";
-        let without = "  --bare   Minimal mode\n  --no-chrome-ish   not it\n";
+        let without =
+            "  --bare   Minimal mode\n  --no-chrome-ish   not it\n  --chrome-ish  nor this\n";
 
-        assert!(help_lists_chrome(with));
-        assert!(!help_lists_chrome(without));
+        assert!(OptionalFlags::from_help(with).chrome);
+        assert!(!OptionalFlags::from_help(without).chrome);
+    }
+
+    #[test]
+    fn the_help_text_says_whether_subagent_text_can_be_forwarded() {
+        let with = "  --chrome   Enable Claude in Chrome\n  --forward-subagent-text               Forward subagent text\n";
+        let without = "  --chrome   Enable Claude in Chrome\n  --fork-session   not it\n";
+
+        assert_eq!(
+            OptionalFlags::from_help(with),
+            OptionalFlags {
+                chrome: true,
+                forward_subagent_text: true,
+            }
+        );
+        assert!(!OptionalFlags::from_help(without).forward_subagent_text);
     }
 
     /// A `claude` that counts how often `--help` runs in `directory/helps`.

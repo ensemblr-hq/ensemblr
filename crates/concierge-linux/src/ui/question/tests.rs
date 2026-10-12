@@ -80,6 +80,7 @@ fn card(
                     }],
                     options: concierge_client::ClaudeOptions::default(),
                     context_window: None,
+                    subagents: Vec::new(),
                 }),
             },
             cx,

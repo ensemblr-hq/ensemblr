@@ -79,7 +79,10 @@ impl Actor {
     /// came for. The first message starts another.
     pub(super) async fn release_unused(&mut self) {
         self.unused_until = None;
-        if matches!(self.session, Slot::Running(_)) && !self.turn.is_running() {
+        if matches!(self.session, Slot::Running(_))
+            && !self.turn.is_running()
+            && !self.subagents.is_busy()
+        {
             tracing::info!(task = %self.task.id(), "stopping a warm claude nobody wrote to");
             self.stop_session().await;
         }
@@ -224,6 +227,8 @@ impl Actor {
         // turn they waited behind, as they would have inside `claude`.
         self.queued.clear();
         self.withdraw_prompts();
+        // Its Subagents ended with it, without results.
+        self.forget_subagents();
         if self.turn.is_running() {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Failed {
@@ -281,7 +286,17 @@ impl Actor {
     /// is read first, since the turn may have ended in it; if it hasn't,
     /// `claude` is stopped.
     pub(super) async fn stop_overdue(&mut self) {
-        while self.turn.stop_by.is_some() {
+        self.read_what_was_said(|actor| actor.turn.stop_by.is_some())
+            .await;
+        if self.turn.stop_by.is_some() {
+            self.force_stop().await;
+        }
+    }
+
+    /// Takes in what `claude` has already said, without waiting for more,
+    /// for as long as `pending` holds.
+    pub(super) async fn read_what_was_said(&mut self, pending: fn(&Self) -> bool) {
+        while pending(self) {
             let Slot::Running(session) = &mut self.session else {
                 break;
             };
@@ -292,18 +307,16 @@ impl Actor {
                 Ok(None) | Err(_) => break,
             }
         }
-        if self.turn.stop_by.is_some() {
-            self.force_stop().await;
-        }
     }
 
-    /// Stops a `claude` that didn't end its turn after an interrupt, or
-    /// didn't take the interrupt at all: terminates it and everything it
-    /// started, and ends the turn as interrupted. The next message starts
-    /// it again and resumes the session, as after an Access level change;
-    /// so do the messages sent after the interrupt, straight away.
+    /// Stops a `claude` that didn't end its turn after an interrupt, didn't
+    /// take the interrupt at all, or didn't stop its Subagents: terminates
+    /// it and everything it started, and ends the turn as interrupted. The
+    /// next message starts it again and resumes the session, as after an
+    /// Access level change; so do the messages sent after the interrupt,
+    /// straight away.
     pub(super) async fn force_stop(&mut self) {
-        tracing::warn!(task = %self.task.id(), "claude didn't end its turn after the interrupt; stopping it");
+        tracing::warn!(task = %self.task.id(), "claude didn't stop in time; stopping it");
         if let Slot::Running(session) = mem::replace(&mut self.session, Slot::Stopped) {
             match (*session).terminate().await {
                 Ok(exit) => {
@@ -331,6 +344,7 @@ impl Actor {
             ..Turn::default()
         };
         self.withdraw_prompts();
+        self.forget_subagents();
         if working {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Interrupted).await;

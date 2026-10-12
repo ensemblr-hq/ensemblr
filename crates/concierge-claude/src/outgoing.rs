@@ -28,6 +28,9 @@ pub(crate) enum Request {
     /// Asks for the session's title, made from this description by the
     /// small model Claude Code titles its own sessions with.
     GenerateTitle(String),
+    /// Stops work Claude Code runs beside the conversation, such as a
+    /// Subagent, by the id it started under.
+    StopBackground(String),
 }
 
 /// What the session remembers about a permission request until the user
@@ -83,6 +86,10 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
             "description": description,
             "persist": true,
         }),
+        // The TypeScript Agent SDK's `stopTask`. Claude Code 2.1.296
+        // answers with an empty success, then reports the work ended with
+        // the status `stopped`.
+        Request::StopBackground(id) => json!({"subtype": "stop_task", "task_id": id}),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
 }
@@ -224,6 +231,24 @@ mod tests {
         assert_eq!(
             default["request"],
             serde_json::json!({"subtype": "set_model"})
+        );
+    }
+
+    #[test]
+    fn stopping_background_work_names_it_by_its_id() {
+        let request: Value = serde_json::from_str(&control_request(
+            "concierge-7",
+            Request::StopBackground("a5eaf6e7bd04c3215".to_owned()),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            request,
+            serde_json::json!({
+                "type": "control_request",
+                "request_id": "concierge-7",
+                "request": {"subtype": "stop_task", "task_id": "a5eaf6e7bd04c3215"},
+            })
         );
     }
 

@@ -3,8 +3,9 @@
 //! [`Actor::run`] takes commands and what `claude` says, one at a time. The
 //! methods live by what they handle: `commands` answers clients, `folders`
 //! changes the Folders, `filing` titles, pins and moves the Task, `session`
-//! starts and stops `claude`, `events` reads what it says, and `state`
-//! records it and tells subscribers.
+//! starts and stops `claude`, `events` reads what it says, `subagents`
+//! follows the Subagents Claude starts, and `state` records it and tells
+//! subscribers.
 
 mod commands;
 mod context_window;
@@ -14,6 +15,7 @@ mod folders;
 mod model;
 mod session;
 mod state;
+mod subagents;
 mod thinking;
 
 use std::future::pending;
@@ -42,6 +44,7 @@ use crate::options;
 use crate::registry::Shared;
 use context_window::ContextWindowMeter;
 use filing::{Titling, next_title};
+use subagents::Subagents;
 
 /// Where a Task stands when its actor starts.
 #[derive(Debug)]
@@ -139,6 +142,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         outputs,
         queued: Vec::new(),
         turn: Turn::default(),
+        subagents: Subagents::default(),
         partial: String::new(),
         prompts: Vec::new(),
         questions: Vec::new(),
@@ -266,6 +270,9 @@ struct Waiting {
     /// What the call does, for when the Approval mode changes.
     kind: ActionKind,
     prompt: PermissionPrompt,
+    /// The Subagent that asks, by Claude Code's id for it, or `None` when
+    /// Claude asks. Its request outlives Claude's turn.
+    agent: Option<String>,
 }
 
 /// Questions waiting for a client.
@@ -326,6 +333,8 @@ struct Actor {
     /// replaces a `claude` on the wrong model once its turn ends.
     queued: Vec<String>,
     turn: Turn,
+    /// The Subagents running in the Task's `claude`.
+    subagents: Subagents,
     /// The text of the answer being streamed.
     partial: String,
     prompts: Vec<Waiting>,
@@ -355,6 +364,8 @@ impl Actor {
                 },
                 () = alarm(self.unused_until) => self.release_unused().await,
                 () = alarm(self.turn.stop_by) => self.stop_overdue().await,
+                () = alarm(self.subagents.stop_by) => self.subagents_overdue().await,
+                () = alarm(self.subagents.reports_by) => self.reports_overdue().await,
                 title = next_title(&mut self.titling) => self.titled(title).await,
                 Ok(()) = self.offered.changed() => self.offered_changed(),
                 signal = next_signal(&mut self.session) => match signal {

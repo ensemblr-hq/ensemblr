@@ -209,24 +209,28 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             author: Author::User,
             text: text(rng),
             attachments: attachments(rng),
+            subagent: None,
         },
         0 => TaskActivity::Message {
             task,
             author: Author::Claude,
             text: text(rng),
             attachments: Vec::new(),
+            subagent: None,
         },
         1 => TaskActivity::ToolCalled {
             task,
             call: format!("call-{n}"),
             tool: "Read".to_owned(),
             input: text(rng),
+            subagent: None,
         },
         2 => TaskActivity::ToolFinished {
             task,
             call: format!("call-{n}"),
             output: text(rng),
             failed: rng.chance(),
+            subagent: None,
         },
         _ => {
             let change = if rng.chance() {

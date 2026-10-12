@@ -82,6 +82,10 @@ _Avoid_: Clarification, Elicitation, Poll, Survey
 What a slash command Claude Code runs by itself, such as `/mcp` or `/context`, prints in a Task. No model wrote it, so the Task's history shows it apart from Claude's messages.
 _Avoid_: Local command output, Notice, System message
 
+**Subagent**:
+A helper Claude starts in a Task with Claude Code's `Agent` tool. It works on part of the Task in a conversation of its own and can keep going after Claude's turn ends; the Task stays at work until it finishes. Its messages and tool calls go into the Task's history under the call that started it, and its final answer is that call's result.
+_Avoid_: Agent, Sub-task, Worker, Background task
+
 ### Access
 
 **Access level**:

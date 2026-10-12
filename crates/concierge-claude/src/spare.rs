@@ -301,6 +301,13 @@ mod tests {
             ready(Ok(()))
         }
 
+        fn stop_background(
+            &mut self,
+            _id: &str,
+        ) -> impl Future<Output = Result<(), SessionError>> + Send {
+            ready(Ok(()))
+        }
+
         fn set_permission_mode(
             &mut self,
             _mode: PermissionMode,

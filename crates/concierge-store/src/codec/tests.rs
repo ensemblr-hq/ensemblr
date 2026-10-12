@@ -160,6 +160,66 @@ fn records_from_before_models_and_attachments_read_without_them() {
 }
 
 #[test]
+fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let subagent = Some("toolu_agent".to_owned());
+    let events = [
+        Event::Activity(TaskActivity::Message {
+            task,
+            author: crate::event::Author::Claude,
+            text: "a.txt says alpha".to_owned(),
+            attachments: Vec::new(),
+            subagent: subagent.clone(),
+        }),
+        Event::Activity(TaskActivity::ToolCalled {
+            task,
+            call: "toolu_read".to_owned(),
+            tool: "Read".to_owned(),
+            input: r#"{"file_path":"/home/me/a.txt"}"#.to_owned(),
+            subagent: subagent.clone(),
+        }),
+        Event::Activity(TaskActivity::ToolFinished {
+            task,
+            call: "toolu_read".to_owned(),
+            output: "alpha".to_owned(),
+            failed: false,
+            subagent,
+        }),
+    ];
+    let own = Event::Activity(TaskActivity::ToolCalled {
+        task,
+        call: "toolu_agent".to_owned(),
+        tool: "Agent".to_owned(),
+        input: r#"{"description":"Read alpha"}"#.to_owned(),
+        subagent: None,
+    });
+
+    for event in events {
+        let json = to_json(&StoredEvent::from_event(&event)).unwrap();
+        assert!(json.contains(r#""subagent":"toolu_agent""#), "{json}");
+        assert_eq!(round_trip(&event), Some(event));
+    }
+    let json = to_json(&StoredEvent::from_event(&own)).unwrap();
+    assert!(!json.contains("subagent"), "{json}");
+    assert_eq!(round_trip(&own), Some(own));
+}
+
+#[test]
+fn records_from_before_subagents_read_as_claudes_own() {
+    let called: StoredEvent = from_json(
+        r#"{"group":"activity","kind":"tool_called","task":"00000000-0000-0000-0000-000000000001","call":"c","tool":"Read","input":"{}"}"#,
+    )
+    .unwrap();
+
+    let Some(Event::Activity(TaskActivity::ToolCalled { subagent, .. })) =
+        called.to_event().unwrap()
+    else {
+        panic!("not a tool call");
+    };
+    assert_eq!(subagent, None);
+}
+
+#[test]
 fn a_model_change_survives_a_round_trip_and_a_bad_one_is_corrupt() {
     let event = Event::Task(TaskEvent::ModelChanged {
         task: TaskId::from_uuid(Uuid::from_u128(1)),

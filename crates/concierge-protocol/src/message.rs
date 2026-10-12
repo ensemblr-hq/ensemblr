@@ -137,6 +137,13 @@ pub enum Update {
         /// What it offers now.
         options: ClaudeOptions,
     },
+    /// A Subagent started or ended. The Task stays at work while any runs,
+    /// even after Claude's turn ended.
+    SubagentsChanged {
+        /// The Subagents running now, by the call that started each, in the
+        /// order they started.
+        running: Vec<String>,
+    },
     /// How full the Task's context window is changed: Claude answered, or
     /// Claude Code compacted the conversation.
     ContextWindowChanged {

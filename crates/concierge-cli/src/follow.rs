@@ -60,6 +60,10 @@ pub(crate) struct Follow<'a> {
     asked_calls: HashSet<String>,
     /// The request the terminal is asking about now.
     asking: Option<String>,
+    /// The Subagents running, by the call that started each.
+    subagents: Vec<String>,
+    /// What following waits for before `chat` ends.
+    awaiting: Awaiting,
     /// The terminal, while the user can answer requests on it.
     terminal: Option<Lines<BufReader<Stdin>>>,
 }
@@ -81,6 +85,8 @@ impl<'a> Follow<'a> {
             dialog: None,
             asked_calls: HashSet::new(),
             asking: None,
+            subagents: Vec::new(),
+            awaiting: Awaiting::Turn,
             terminal,
         }
     }
@@ -95,6 +101,7 @@ impl<'a> Follow<'a> {
     /// Prints the answer being written and the requests waiting, as of
     /// `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
+        self.subagents.clone_from(&state.subagents);
         if let Some(partial) = &state.partial {
             self.text(partial);
         }
@@ -157,6 +164,9 @@ impl<'a> Follow<'a> {
                 self.show_history(&history);
                 self.show_state(&state);
                 self.end_line();
+                if state.task.status == TaskStatus::Idle && self.waited_for(until) {
+                    return Ok(Some(ExitCode::SUCCESS));
+                }
                 Ok(settled(&state, until))
             }
         }
@@ -182,23 +192,11 @@ impl<'a> Follow<'a> {
                     eprintln!("\n(answered elsewhere)");
                 }
             }
-            Update::TurnFinished { outcome } => {
-                self.end_line();
-                let code = match outcome {
-                    TurnOutcome::Completed => ExitCode::SUCCESS,
-                    TurnOutcome::Interrupted => {
-                        eprintln!("Interrupted.");
-                        ExitCode::FAILURE
-                    }
-                    TurnOutcome::Failed { message } => {
-                        eprintln!("Claude's turn failed: {}", render::visible(&message));
-                        ExitCode::FAILURE
-                    }
-                };
-                if until != Until::Detached {
-                    return Some(code);
-                }
-            }
+            Update::SubagentsChanged { running } => self.subagents = running,
+            Update::TurnFinished { outcome } => return self.turn_finished(outcome, until),
+            Update::Status {
+                status: TaskStatus::Idle,
+            } if self.waited_for(until) => return Some(ExitCode::SUCCESS),
             Update::Status {
                 status: TaskStatus::Failed { message },
             } => {
@@ -226,8 +224,48 @@ impl<'a> Follow<'a> {
         None
     }
 
+    /// Whether the Task going idle now is what following waits for: any
+    /// idle Task for `attach`, and for `chat` one whose turn completed.
+    fn waited_for(&self, until: Until) -> bool {
+        match until {
+            Until::Idle => true,
+            Until::TurnEnds => self.awaiting == Awaiting::Idle,
+            Until::Detached => false,
+        }
+    }
+
+    /// A turn ended as `outcome`, and how to exit if following is over.
+    /// A completed one ends following once the Task is idle: Subagents go
+    /// on after Claude's turn, and Claude Code starts more turns to hand
+    /// Claude their answers.
+    fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
+        self.end_line();
+        let code = match outcome {
+            TurnOutcome::Completed => {
+                if !self.subagents.is_empty() {
+                    eprintln!("({} still working…)", subagents(self.subagents.len()));
+                }
+                self.awaiting = Awaiting::Idle;
+                return None;
+            }
+            TurnOutcome::Interrupted => {
+                eprintln!("Interrupted.");
+                ExitCode::FAILURE
+            }
+            TurnOutcome::Failed { message } => {
+                eprintln!("Claude's turn failed: {}", render::visible(&message));
+                ExitCode::FAILURE
+            }
+        };
+        (until != Until::Detached).then_some(code)
+    }
+
     fn show_entry(&mut self, entry: &Entry) {
         if !self.shown.insert(entry.id) {
+            return;
+        }
+        if entry.subagent.is_some() {
+            self.show_subagent_step(&entry.kind);
             return;
         }
         match &entry.kind {
@@ -253,6 +291,24 @@ impl<'a> Follow<'a> {
                 eprintln!("{}", render::tool_result(output, *failed));
             }
             kind => self.show_change(kind),
+        }
+    }
+
+    /// What a Subagent said or did, set in under the call that started
+    /// it, and never on stdout, which holds only Claude's answer.
+    fn show_subagent_step(&mut self, kind: &EntryKind) {
+        self.end_line();
+        match kind {
+            EntryKind::Message { text, .. } => {
+                eprintln!("  ↳ {}", render::one_line(text));
+            }
+            EntryKind::ToolCall { tool, input, .. } => {
+                eprintln!("  {}", render::tool_call(tool, input));
+            }
+            EntryKind::ToolResult { output, failed, .. } => {
+                eprintln!("  {}", render::tool_result(output, *failed));
+            }
+            _ => {}
         }
     }
 
@@ -506,6 +562,25 @@ impl<'a> Follow<'a> {
             out("\n");
             self.mid_line = false;
         }
+    }
+}
+
+/// What `chat` waits for before it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Awaiting {
+    /// The turn it started to complete.
+    Turn,
+    /// The Task to go idle once that turn completed: it stays at work
+    /// while Subagents run and Claude Code hands Claude their reports.
+    Idle,
+}
+
+/// "1 Subagent" or "`n` Subagents".
+fn subagents(n: usize) -> String {
+    if n == 1 {
+        "1 Subagent".to_owned()
+    } else {
+        format!("{n} Subagents")
     }
 }
 

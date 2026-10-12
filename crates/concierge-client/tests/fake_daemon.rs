@@ -123,6 +123,7 @@ fn task_state(title: &str) -> TaskState {
         questions: Vec::new(),
         options: ClaudeOptions::default(),
         context_window: None,
+        subagents: Vec::new(),
     }
 }
 
@@ -134,6 +135,7 @@ fn entry(sequence: u64) -> Entry {
         kind: EntryKind::Renamed {
             title: format!("entry {sequence}"),
         },
+        subagent: None,
     }
 }
 

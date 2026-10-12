@@ -100,6 +100,7 @@ impl Actor {
                 author: Author::User,
                 text: text.clone(),
                 attachments: attachments.to_vec(),
+                subagent: None,
             }
             .into(),
         ];
@@ -120,8 +121,9 @@ impl Actor {
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&text, attachments);
         // Written now, it would end with the interrupted turn, or with the
-        // `claude` stopped for not ending it.
-        if self.turn.stop_by.is_some() {
+        // `claude` stopped for not ending it or for Subagents that don't
+        // stop.
+        if self.turn.stop_by.is_some() || self.subagents.stop_by.is_some() {
             self.turn.held.push(text);
             self.settle_status();
             return Ok(());
@@ -169,6 +171,12 @@ impl Actor {
         // A consent question or a session ends now, not when Claude's turn
         // finally does.
         self.shared.computer_use.interrupted(self.task.id());
+        // Subagents go on after Claude's turn ends, so they are stopped
+        // one by one, whether a turn runs or not.
+        self.stop_subagents().await;
+        if !self.has_turn() {
+            return Ok(());
+        }
         match &mut self.session {
             Slot::Running(session) => {
                 self.turn.interrupting = true;

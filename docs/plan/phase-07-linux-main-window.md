@@ -147,6 +147,14 @@ The Task view's history then grew ways to follow a long turn (ADR 0031):
 - Under Claude's answer to a finished turn, a button copies the answer as
   Markdown, without its tool calls, and shows a check for a moment. It
   always shows under the newest answer, and under earlier ones on hover.
+- Each Subagent Claude starts is a card that stays in view outside the
+  folded work (ADR 0053, THE-272). It shows the Subagent's description and
+  type, whether it runs, finished, failed or was stopped, how long it took
+  and how many tools it called. Subagents started together stack as one
+  group. Opening a card shows the Subagent's text and tool calls as they
+  happen, then its answer. The Task stays at work while any Subagent runs,
+  after Claude's turn too, and the header says how many run; Stop stops
+  them.
 
 A new Task now starts with the Access level and Approval mode the user last
 switched a Task to, kept by the daemon across restarts (ADR 0032). New Chat,

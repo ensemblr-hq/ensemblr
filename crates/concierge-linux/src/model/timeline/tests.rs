@@ -18,6 +18,7 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
         },
         at: sequence,
         kind,
+        subagent: None,
     }
 }
 
@@ -57,6 +58,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
         questions: Vec::new(),
         options: concierge_client::ClaudeOptions::default(),
         context_window: None,
+        subagents: Vec::new(),
     }
 }
 
