@@ -38,7 +38,7 @@ pub(crate) struct Outputs {
 
 /// The button that shows or hides the Outputs panel. While the panel is
 /// hidden it also says how many Outputs there are, so they aren't lost
-/// from sight.
+/// from sight; a Task with only Work files shows no number.
 pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElement {
     let tooltip = if outputs.hidden {
         "Show Outputs"
@@ -49,7 +49,7 @@ pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> im
         .small()
         .ghost()
         .icon(OUTPUTS_GLYPH)
-        .when(outputs.hidden, |button| {
+        .when(outputs.hidden && outputs.count > 0, |button| {
             button.label(outputs.count.to_string())
         })
         .tooltip_with_action(tooltip, &ToggleOutputs, None)

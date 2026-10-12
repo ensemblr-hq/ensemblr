@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::model::timeline::Timeline;
+use crate::model::timeline::{Item, Timeline};
 
 /// The files the Outputs panel lists, each once, in the order the Task first
 /// created or changed them.
@@ -51,6 +51,17 @@ pub(crate) fn watched(timeline: &Timeline) -> HashSet<PathBuf> {
         .collect()
 }
 
+/// How many times the Task has created or changed a file so far, Outputs
+/// and Work files alike. A new one has the files checked at once: a file
+/// found gone may be back.
+pub(crate) fn touches(timeline: &Timeline) -> usize {
+    timeline
+        .items()
+        .iter()
+        .filter(|item| matches!(item, Item::Output { .. }))
+        .count()
+}
+
 /// The heading of the Work files section, with how many there are.
 pub(crate) fn work_files_heading(count: usize) -> String {
     format!("Work files ({count})")
@@ -70,7 +81,7 @@ mod tests {
     use concierge_client::{Entry, EntryId, EntryKind, Update};
     use concierge_core::{MachineId, OutputChange};
 
-    use super::{OutputList, flipped, watched, work_files_heading};
+    use super::{OutputList, flipped, touches, watched, work_files_heading};
     use crate::model::timeline::Timeline;
 
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -119,6 +130,18 @@ mod tests {
             paths(&["/s/.playwright-cli/page-1.yml", "/s/.work/console-1.log"])
         );
         assert_eq!(work_files_heading(list.work_files.len()), "Work files (2)");
+    }
+
+    #[test]
+    fn every_write_counts_as_a_touch_even_of_a_file_seen_before() {
+        let timeline = timeline(&[
+            ("/s/report.md", false),
+            ("/s/.work/page-1.yml", true),
+            ("/s/report.md", false),
+        ]);
+
+        assert_eq!(touches(&timeline), 3);
+        assert_eq!(watched(&timeline).len(), 2);
     }
 
     #[test]

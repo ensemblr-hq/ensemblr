@@ -300,7 +300,7 @@ pub(crate) fn output_list(outputs: &[OutputInfo], work_files: bool) -> String {
     if !work_files && !others.is_empty() {
         let files = if others.len() == 1 { "file" } else { "files" };
         lines.push(format!(
-            "{} Work {files} besides, in hidden folders: --work-files lists them.",
+            "{} Work {files} besides: --work-files lists them.",
             others.len()
         ));
     }
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(
             output_list(&outputs, false),
             "created  /scratch/report.md\n\
-             2 Work files besides, in hidden folders: --work-files lists them.\n"
+             2 Work files besides: --work-files lists them.\n"
         );
         assert_eq!(
             output_list(&outputs, true),

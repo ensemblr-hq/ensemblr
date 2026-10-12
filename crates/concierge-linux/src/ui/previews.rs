@@ -218,8 +218,10 @@ fn file_card(
         preview.map_or(Found::Pending, |preview| preview.found)
     };
     // A text file has first lines to open before it's read, and loses them
-    // when it turns out to be missing or not text after all.
+    // when it turns out to be missing or not text after all. A file found
+    // gone has none to open, whatever its last preview showed.
     let lines: Option<&[String]> = match preview.map(|preview| &preview.content) {
+        _ if file.gone => None,
         Some(Content::Text(lines)) => Some(lines),
         Some(_) => None,
         None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),

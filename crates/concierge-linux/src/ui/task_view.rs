@@ -241,6 +241,7 @@ impl TaskView {
         let live = model.is_on_a_turn();
         let working = model.is_working();
         let watched = outputs::watched(model.timeline());
+        let touches = outputs::touches(model.timeline());
         let shown = rows(
             model.timeline(),
             &Fold {
@@ -274,7 +275,7 @@ impl TaskView {
             }
         });
         self.presence
-            .update(cx, |presence, cx| presence.watch(watched, cx));
+            .update(cx, |presence, cx| presence.watch(watched, touches, cx));
         if !working {
             self.ticking = None;
         } else if self.ticking.is_none() {

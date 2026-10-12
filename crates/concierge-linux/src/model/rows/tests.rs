@@ -433,6 +433,8 @@ fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
         .map(|file| (file.path.to_str().unwrap(), file.gone))
         .collect();
     assert_eq!(marked, [("/s/chart.png", true), ("/s/notes.md", false)]);
+    // The card records what the turn did, so the gone file still counts.
+    assert_eq!(tally(&files), "2 files created");
 }
 
 #[test]

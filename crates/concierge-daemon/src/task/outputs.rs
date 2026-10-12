@@ -378,10 +378,15 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use concierge_core::{Output, OutputChange};
+    use concierge_core::{
+        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Output, OutputChange,
+        Project, ProjectId, Task, TaskId,
+    };
     use serde_json::json;
+    use uuid::Uuid;
 
     use super::{MAX_WORK_FILES, Outputs, Roots, file_tool_path, scan};
+    use crate::layout::Layout;
 
     fn output(path: &Path, change: OutputChange) -> Output {
         Output::new(path, change).unwrap()
@@ -554,6 +559,49 @@ mod tests {
                 OutputChange::Created
             )]
         );
+    }
+
+    #[test]
+    fn a_tasks_roots_are_its_scratch_its_folders_and_its_projects() {
+        let project = Project::new(
+            ProjectId::from_uuid(Uuid::from_u128(2)),
+            Name::new("Taxes").unwrap(),
+        )
+        .with_folder(Folder::new("/home/ada/Receipts").unwrap());
+        let task = Task::new(
+            TaskId::from_uuid(Uuid::from_u128(1)),
+            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            Access::new(AccessLevel::FolderAccess),
+            ApprovalMode::Ask,
+        )
+        .in_project(project.id())
+        .with_folder(Folder::new("/home/ada/Notes").unwrap());
+        let layout = Layout::new("/data".into(), "/home/ada".into());
+
+        let roots = Roots::of(&layout, &task, Some(&project));
+
+        let scratch = layout.scratch(task.id());
+        let directory = layout.project_directory(&project);
+        for place in [
+            scratch.as_path(),
+            Path::new("/home/ada/Notes"),
+            Path::new("/home/ada/Receipts"),
+            directory.as_path(),
+        ] {
+            assert!(
+                roots.is_work_file(&place.join(".cache/index")),
+                "{}",
+                place.display()
+            );
+            assert!(
+                !roots.is_work_file(&place.join("report.md")),
+                "{}",
+                place.display()
+            );
+        }
+        // Without its Project, the Project's Folder judges nothing.
+        let alone = Roots::of(&layout, &task, None);
+        assert!(!alone.is_work_file(Path::new("/home/ada/Receipts/.cache/index")));
     }
 
     #[test]

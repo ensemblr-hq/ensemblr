@@ -1,9 +1,10 @@
 //! Every Task the daemon knows, and the clients watching the Task list.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
@@ -547,18 +548,31 @@ impl Registry {
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        let mut there = Vec::with_capacity(outputs.len());
-        for output in outputs {
-            // A file deleted since leaves the list (ADR 0057).
-            if tokio::fs::symlink_metadata(output.path()).await.is_ok() {
-                there.push(OutputInfo {
-                    work_file: roots.is_work_file(output.path()),
-                    path: output.path().to_owned(),
-                    change: output.change(),
-                });
-            }
-        }
-        Ok(there)
+        // A file deleted since leaves the list (ADR 0057).
+        let paths: Vec<PathBuf> = outputs
+            .iter()
+            .map(|output| output.path().to_owned())
+            .collect();
+        let looked = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .filter(|path| std::fs::symlink_metadata(path).is_err())
+                .collect::<HashSet<PathBuf>>()
+        });
+        let gone = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        Ok(outputs
+            .iter()
+            .filter(|output| !gone.contains(output.path()))
+            .map(|output| OutputInfo {
+                work_file: roots.is_work_file(output.path()),
+                path: output.path().to_owned(),
+                change: output.change(),
+            })
+            .collect())
     }
 
     /// Tells every running Task that `project`'s Folders or name changed.
@@ -766,6 +780,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The longest explanation the daemon sends for a failed Claude check, in
 /// characters. `claude`'s own output can be long.
 const EXPLANATION_LENGTH: usize = 500;
+
+/// How long the Outputs list waits to learn which of its files are gone.
+/// A mount that stopped answering leaves every file in the list.
+const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// `error` and every cause under it, in one line a client can show.
 pub(crate) fn explain(error: &dyn std::error::Error) -> String {
