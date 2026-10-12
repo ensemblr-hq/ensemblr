@@ -598,7 +598,13 @@ async fn creating_an_automation_sends_the_spec_and_returns_the_automation() {
     let server = async {
         let mut peer = daemon.accept().await;
         let frame = peer.request().await;
-        assert_eq!(frame.request, Request::CreateAutomation { spec: spec() });
+        assert_eq!(
+            frame.request,
+            Request::CreateAutomation {
+                spec: spec(),
+                connectors: None
+            }
+        );
         peer.respond(
             frame.id,
             Response::Automation {

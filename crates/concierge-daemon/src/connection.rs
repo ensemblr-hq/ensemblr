@@ -727,10 +727,12 @@ async fn answer_automation(registry: &Registry, request: Request) -> Result<Resp
         Request::ListAutomations => Response::Automations {
             automations: registry.automations().await?,
         },
-        Request::CreateAutomation { spec } => Response::Automation {
+        Request::CreateAutomation { spec, .. } => Response::Automation {
             automation: Box::new(registry.create_automation(spec).await?),
         },
-        Request::UpdateAutomation { automation, spec } => Response::Automation {
+        Request::UpdateAutomation {
+            automation, spec, ..
+        } => Response::Automation {
             automation: Box::new(registry.update_automation(automation, spec).await?),
         },
         Request::SetAutomationEnabled {

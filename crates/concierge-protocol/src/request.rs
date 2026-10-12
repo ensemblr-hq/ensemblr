@@ -160,6 +160,11 @@ pub enum Request {
     CreateAutomation {
         /// What the user chose.
         spec: AutomationSpec,
+        /// What the Automation says about Connectors from the start, as
+        /// changes to nothing, saved in the same write as the Automation so
+        /// that no Run starts without them (ADR 0056). `None` says nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connectors: Option<Vec<ConnectorChangeSpec>>,
     },
     /// Replaces what the user edits in an Automation. A webhook keeps its
     /// secret unless the Trigger changed kind. Answered with
@@ -170,6 +175,11 @@ pub enum Request {
         automation: AutomationId,
         /// What it becomes.
         spec: AutomationSpec,
+        /// Everything the Automation says about Connectors from now on, as
+        /// changes to nothing, saved in the same write as the rest
+        /// (ADR 0056). `None` leaves what it says as it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connectors: Option<Vec<ConnectorChangeSpec>>,
     },
     /// Turns an Automation on or off. A turned-off Automation's Trigger
     /// starts no Runs; "Run now" still does. Turning one back on doesn't
