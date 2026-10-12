@@ -1,8 +1,8 @@
 //! The one client both UIs use to talk to the daemon (ADR 0003).
 //!
-//! The Linux UI and the `concierge` CLI link this crate directly. The Mac
-//! app reaches it through `concierge-ffi`. Behaviour that is not
-//! presentation belongs in the daemon, not here and not in a UI (ADR 0002).
+//! The app, on Linux and macOS, and the `concierge` CLI link this crate
+//! directly (ADR 0063). Behaviour that is not presentation belongs in the
+//! daemon, not here and not in a UI (ADR 0002).
 //!
 //! A [`Client`] holds one connection to the daemon and opens it again when
 //! it drops: the next call reconnects. A call already in flight when the

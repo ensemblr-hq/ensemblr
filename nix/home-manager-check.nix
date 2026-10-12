@@ -90,7 +90,7 @@ let
     "the daemon stops the template's way" =
       (daemonOf plain).Service.KillMode == "mixed" && (daemonOf plain).Service.TimeoutStopSec == "30";
     "a switch leaves a running daemon alone" = (daemonOf plain).Unit.X-SwitchMethod == "keep-old";
-    "the app starts hidden" = ui.Service.ExecStart == "${package}/bin/concierge-linux --hidden";
+    "the app starts hidden" = ui.Service.ExecStart == "${package}/bin/concierge-app --hidden";
     "the app starts with the graphical session" = ui.Install.WantedBy == [ "graphical-session.target" ];
     "a switch leaves a running app alone" = ui.Unit.X-SwitchMethod == "keep-old";
     "the app can be left out" = !(custom.systemd.user.services ? concierge-ui);

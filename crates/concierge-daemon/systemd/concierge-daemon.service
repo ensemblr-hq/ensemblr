@@ -6,7 +6,7 @@
 # - The Nix package (nix/concierge.nix) installs it with its own binary.
 # - The home-manager module (nix/home-manager.nix) reads the [Service] keys
 #   below into the unit it writes.
-# - The AppImage (crates/concierge-linux/src/install.rs) installs it into
+# - The AppImage (crates/concierge-app/src/install.rs) installs it into
 #   ~/.config/systemd/user with `"<AppImage>" daemon`, without these
 #   comments.
 

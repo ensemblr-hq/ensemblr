@@ -44,3 +44,5 @@ The same recording shows how Subagents run now. Every `Agent` call starts its Su
 - `PROTOCOL_VERSION` is 19. A daemon and a client from either side of the change refuse each other at the handshake.
 - An Automation's Run can show as completed while its Task's Subagents still work.
 - The Mac app needs its own Subagent cards when it renders history (phase 15).
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

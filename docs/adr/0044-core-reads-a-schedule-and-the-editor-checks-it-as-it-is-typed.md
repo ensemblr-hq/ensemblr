@@ -22,3 +22,5 @@ A field shows its error once the user has left it, and from then on as they type
 - `concierge-core` depends on croner and chrono. A croner bump changes what both the daemon and the editors accept, together.
 - The schedule wording is tested in `concierge-core`, the next-Run wording and the field errors in `concierge-linux`'s `model::automations::form`.
 - `concierge-ffi` can expose `Schedule::parse` and `describe` to the Mac app when its editor is built (phase 12).
+
+Update (ADR 0063): The macOS app is the GPUI app and links `concierge-core` directly. `concierge-ffi` is gone, so nothing needs to expose this to Swift.

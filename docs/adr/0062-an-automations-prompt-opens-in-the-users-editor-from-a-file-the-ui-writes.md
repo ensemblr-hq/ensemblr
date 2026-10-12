@@ -24,3 +24,5 @@ Real prompts run to many sections, and THE-281 asked for "Open in editor" on the
 - Once the user leaves the Automation's screen, saves to the file go nowhere. Opening the prompt in the editor again writes the screen's draft over the file.
 - The cache keeps one file for each Automation opened this way, written over each time. Nothing cleans them up.
 - The Mac app needs its own way to do this, with `NSWorkspace` and a file presenter. The daemon and its protocol don't change.
+
+Update (ADR 0063): The macOS app runs the same GPUI code. Opening the file goes through the app's `macos` module with `NSWorkspace`.

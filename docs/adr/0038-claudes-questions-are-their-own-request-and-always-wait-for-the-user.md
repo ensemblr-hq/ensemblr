@@ -34,3 +34,5 @@ Claude Code asks the user clarifying questions with its `AskUserQuestion` tool: 
 - The `Notifier` trait's method is `user_needed`, and a `Notice` says whether the Task needs an approval or an answer.
 - While Computer use runs for another Task, Questions can't be answered from the app, just like permission prompts (ADR 0022).
 - The macOS app gets the same prompt in ConciergeKit with the macOS UI phase.
+
+Update (ADR 0063): The macOS app gets this prompt from the same GPUI code, not from ConciergeKit.

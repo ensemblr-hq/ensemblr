@@ -32,3 +32,5 @@ Linux has no one place where apps send things to other apps. Each desktop and ea
 - Release builds of Firefox install only signed extensions. Until the extension is signed on addons.mozilla.org, Firefox users load it as a temporary add-on, or run Developer Edition or Nightly.
 - The Qt plugin loads only into the Qt it was built against, so the flake's `nixpkgs` input should follow the one the user's Plasma comes from.
 - The daemon and its protocol don't change.
+
+Update (ADR 0063): On macOS the Share extension, the one piece that may still be Swift, comes in phase 16, which builds the app bundle. Until then no other app shares into it on macOS; a second `concierge-app --share` still does, over the app's socket.

@@ -30,3 +30,5 @@ Update (ADR 0036): the Approval mode matters to the spare now. Every `claude`'s 
 - The Linux UI no longer has a constant for a new Task's Approval mode.
 - `concierge chat` without `--access` starts at the remembered level, which on a machine without a sandbox can now fail where it used to start at Full access.
 - The Mac app (phase 15) gets the same defaults by leaving both values out.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

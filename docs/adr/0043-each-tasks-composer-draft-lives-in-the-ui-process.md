@@ -25,3 +25,5 @@ The Main window makes a new composer each time a Task opens, so text typed in on
 - A refused message comes back with the cursor at its end, not where it was, since the Task keeps only what it sent.
 - A Task's draft goes when the Task list says the Task was deleted, or no longer lists it after a reconnect. An archived Task keeps its draft, since it can come back.
 - The daemon and its protocol don't change.
+
+Update (ADR 0063): The macOS app is the GPUI app, so its composer drafts live in the same UI process code.

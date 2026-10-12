@@ -13,7 +13,7 @@
 
 The same daemon runs on macOS as a launchd agent, with a Seatbelt sandbox for
 each Access level, before the macOS UI work in
-[phase 15](phase-15-swiftui-app.md) begins.
+[phase 15](phase-15-macos-ui.md) begins.
 
 ## Work
 

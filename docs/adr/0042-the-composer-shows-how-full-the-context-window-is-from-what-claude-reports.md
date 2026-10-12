@@ -36,3 +36,5 @@ A recorded session and two live calls on Claude Code 2.1.292 show what the strea
 - `TaskState` has `context_window` and `Update` has `ContextWindowChanged`. Both read as absent from an older daemon. `PROTOCOL_VERSION` stays 13, as THE-264's thinking level work set it in the same release.
 - The fallback table is a copy of what Claude Code 2.1.292 knows. A new model family gets the 200,000 guess until its first result, or until the table is updated.
 - The Mac app (phase 15) gets the same reading through the client and draws its own meter.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

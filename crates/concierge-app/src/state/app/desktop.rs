@@ -1,0 +1,92 @@
+//! Opening the files a Task shows, and its directories, in the system's
+//! apps (`crate::desktop`). Its dialogs belong to the window the user
+//! clicked in, and what went wrong shows in the Main window's notice.
+
+use concierge_core::TaskId;
+use gpui::{Context, Window};
+
+use super::AppState;
+use crate::desktop::{self, Action, Parent};
+use crate::model::file_menu::TaskPlace;
+
+/// What the notice says when a place the daemon keeps is gone.
+const NOT_IN_A_PROJECT: &str = "This Task isn't in a Project any more.";
+
+impl AppState {
+    /// Does `action` in the system's apps, its dialogs belonging to
+    /// `window`.
+    pub(crate) fn open_on_desktop(
+        &mut self,
+        action: Action,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.perform(action, Parent::of(window), cx);
+    }
+
+    /// Opens `place` of `task` in the file manager. The daemon says where
+    /// the Scratch and the Project's directory are, and makes them first.
+    pub(crate) fn open_task_place(
+        &mut self,
+        task: TaskId,
+        place: TaskPlace,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let parent = Parent::of(window);
+        let project = match place {
+            TaskPlace::Folder(path) => {
+                return self.perform(Action::OpenDirectory(path), parent, cx);
+            }
+            TaskPlace::Scratch => false,
+            TaskPlace::ProjectDirectory => true,
+        };
+        self.request(
+            "Couldn't open the file manager",
+            move |client| async move { client.task_directories(task).await },
+            move |this, directories, cx| {
+                let directory = if project {
+                    directories.project
+                } else {
+                    Some(directories.scratch)
+                };
+                match directory {
+                    Some(directory) => this.perform(Action::OpenDirectory(directory), parent, cx),
+                    None => this.report(NOT_IN_A_PROJECT.to_owned(), cx),
+                }
+            },
+            |_| {},
+            cx,
+        );
+    }
+
+    /// Does `action` off the UI thread, once it is prepared, and reports it
+    /// when it fails. Nothing happens when the user cancelled preparing it.
+    fn perform(&mut self, action: Action, parent: Option<Parent>, cx: &mut Context<'_, Self>) {
+        let failure = failure(&action);
+        let prepared = desktop::prepare(action, parent, cx);
+        let io = self.io.clone();
+        cx.spawn(async move |this, cx| {
+            let done = match prepared.await {
+                None => return,
+                Some(Ok(prepared)) => io.run(desktop::perform(prepared)).await,
+                Some(Err(error)) => Some(Err(error)),
+            };
+            if let Some(Err(error)) = done {
+                let _gone = this.update(cx, |this, cx| {
+                    this.report(format!("{failure}: {error}"), cx);
+                });
+            }
+        })
+        .detach();
+    }
+}
+
+/// What the notice says before why `action` failed.
+const fn failure(action: &Action) -> &'static str {
+    match action {
+        Action::Open(_) | Action::OpenWith(_) => "Couldn't open the file",
+        Action::ShowInFolder(_) => "Couldn't show the file in its folder",
+        Action::OpenDirectory(_) => "Couldn't open the file manager",
+    }
+}

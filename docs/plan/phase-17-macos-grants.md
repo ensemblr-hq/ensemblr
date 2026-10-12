@@ -3,9 +3,9 @@
 - Linear: [THE-253](https://linear.app/theswisscheese/issue/THE-253)
 - Milestone: M4 macOS app
 - Depends on: [phase 16](phase-16-macos-signing.md)
-- ADRs: 0008, 0010
+- ADRs: 0008, 0010, 0063
 - Code: the Computer use MCP server from
-  [phase 10](phase-10-linux-grants.md), `macos/Packages/ConciergeKit`
+  [phase 10](phase-10-linux-grants.md), `crates/concierge-app`
 
 ## Goal
 
@@ -17,7 +17,8 @@ Browser control and Computer use behave on macOS the way they do on Linux.
   capture and CGEvent for input.
 - Prompts for the Screen Recording and Accessibility permissions, with clear
   guidance when one is missing.
-- The consent prompt and the overlay in the SwiftUI app. The kill-switch
+- The consent prompt and the overlay come from the GPUI app's existing ones
+  (the overlay is a `WindowKind::PopUp` window on macOS). The kill-switch
   hotkey stays enforced by the daemon.
 - Browser control through `--chrome`, the same as on Linux.
 

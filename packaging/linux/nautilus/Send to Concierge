@@ -8,4 +8,4 @@ set -f
 IFS='
 '
 # shellcheck disable=SC2086 # one argument per line is the point
-exec concierge-linux --share $NAUTILUS_SCRIPT_SELECTED_URIS
+exec concierge-app --share $NAUTILUS_SCRIPT_SELECTED_URIS

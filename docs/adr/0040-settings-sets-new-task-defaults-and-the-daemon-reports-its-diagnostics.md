@@ -46,3 +46,5 @@ The Main window gets a Settings screen (THE-261) with four sections: hotkeys, th
 - A Task at Full access can change the defaults with `concierge defaults`, as the user could. A Task below it can't.
 - The Mac app (phase 15) gets the same defaults, refusal and report through the same requests.
 - The foot of the Linux sidebar holds only the Settings button and, when there is one, the connection problem. The Quit button ADR 0020 put there for a desktop without a tray icon moves to the foot of Settings' About section, beside "Copy version info", shown under the same condition. Quit's shortcut still works from every window.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

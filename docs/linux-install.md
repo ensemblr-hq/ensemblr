@@ -1,6 +1,6 @@
 # Installing Concierge on Linux
 
-Concierge on Linux is a daemon that runs in the background as a systemd user unit, the app `concierge-linux` that owns the tray icon, the Main window and the Quick panel, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`.
+Concierge on Linux is a daemon that runs in the background as a systemd user unit, the app `concierge-app` that owns the tray icon, the Main window and the Quick panel, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`.
 
 There are two ways to install it: the Nix flake, with or without home-manager, and the AppImage for everyone else.
 
@@ -24,7 +24,7 @@ The flake has these packages for `x86_64-linux` and `aarch64-linux`:
 | --- | --- |
 | `concierge` (also `default`) | Every program below, the daemon's systemd user unit, the three desktop entries (the app, the daemon and "Send to Concierge") and the icon. |
 | `concierge-daemon` | `concierge-daemon`, the helpers it starts (`concierge-sandbox-init` and `concierge-computer-use-mcp`), `lib/systemd/user/concierge-daemon.service` and the daemon's hidden desktop entry, which the GlobalShortcuts portal reads for Computer use's kill switch. |
-| `concierge-linux` | The app, its desktop entries and its icon, and the Dolphin, Nemo, Thunar and Nautilus menus that send files to it. |
+| `concierge-app` | The app, its desktop entries and its icon, and the Dolphin, Nemo, Thunar and Nautilus menus that send files to it. |
 | `concierge-cli` | `concierge`, and the native messaging host the browser extension starts. |
 | `concierge-purpose` | "Send to Concierge" in KDE's Share menu: a Qt plugin, built on its own against the flake's KDE Frameworks. |
 | `concierge-browser` | The "Send to Concierge" browser extension for Firefox and Chromium. |
@@ -61,7 +61,7 @@ Add the flake as an input and import its module:
 
 `concierge.homeModules.default` is the same module under home-manager's newer name. If the flake's `nixpkgs` doesn't follow yours, the build uses the nixpkgs pinned in Concierge's `flake.lock`.
 
-With `enable = true`, the module installs the package, starts the daemon at login as `concierge-daemon.service`, and starts the app with the graphical session as `concierge-ui.service` (`concierge-linux --hidden`, which opens no window until you ask for one). Its options:
+With `enable = true`, the module installs the package, starts the daemon at login as `concierge-daemon.service`, and starts the app with the graphical session as `concierge-ui.service` (`concierge-app --hidden`, which opens no window until you ask for one). Its options:
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ nix profile install github:psoldunov/concierge
 systemctl --user enable --now ~/.nix-profile/lib/systemd/user/concierge-daemon.service
 ```
 
-Then start `concierge-linux --hidden` with your session, the way your desktop runs programs at login. The desktop entry is in `~/.nix-profile/share/applications`.
+Then start `concierge-app --hidden` with your session, the way your desktop runs programs at login. The desktop entry is in `~/.nix-profile/share/applications`.
 
 ### Sway, Hyprland and other compositors
 

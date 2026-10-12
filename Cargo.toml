@@ -53,9 +53,10 @@ ignore = "0.4.33"
 notify = "8.2.0"
 # Compares a webhook's bearer secret in constant time.
 subtle = "2.6.1"
-# The Linux UI (ADR 0005, 0015). GPUI Kit pins the GPUI snapshot it was built
-# against exactly; it goes by `gpui` so GPUI's macros resolve through it. Bump
-# both together, on purpose, never with a plain `cargo update`.
+# The app on Linux and macOS (ADR 0005, 0015, 0063). GPUI Kit pins the GPUI
+# snapshot it was built against exactly; it goes by `gpui` so GPUI's macros
+# resolve through it. Bump both together, on purpose, never with a plain
+# `cargo update`.
 gpui = { package = "gpui-kit", version = "=0.7.1" }
 gpui-component = "=0.7.1"
 # Thumbnails of the pictures in a Task's history. GPUI decodes its own images
@@ -112,6 +113,21 @@ png = "0.18.1"
 futures-util = { version = "0.3.34", default-features = false }
 # The Linux UI's single-instance D-Bus name. tokio only; ksni already turns it on.
 zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+# The app on macOS (ADR 0063): AppKit, for what GPUI has no API for (the
+# screen under the pointer, a panel's top edge, the pasteboard's files,
+# NSWorkspace's apps, reduced motion and transparency). GPUI already pulls in
+# all three; each crate turns on the classes it uses.
+block2 = "0.6.2"
+objc2 = "0.6.4"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+# The menu-bar icon on macOS, an NSStatusItem with a template image. No
+# default features: they are Linux's libappindicator.
+tray-icon = { version = "0.26.1", default-features = false }
+# The global hotkey on macOS, through Carbon's RegisterEventHotKey, which needs
+# no Accessibility permission (ADR 0063). On Linux it reaches only X11, so the
+# portal stays there (ADR 0020).
+global-hotkey = "0.8.0"
 # Bundled SQLite, so FTS5 is always there whatever the system library has.
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 # Signals a process group and reads the user id without unsafe code.

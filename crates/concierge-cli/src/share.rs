@@ -2,7 +2,7 @@
 //! their way to a Task's Composer in the Linux app (ADR 0039).
 //!
 //! Neither asks the daemon to do anything with them: a draft lives in the
-//! app, not the daemon. Both start `concierge-linux --share --json`, which
+//! app, not the daemon. Both start `concierge-app --share --json`, which
 //! hands the Share to the app already running or becomes it, and write the
 //! Share to its stdin as one JSON object, so the text and the links never
 //! show in a process list:
@@ -34,11 +34,11 @@ use crate::task_ref::TaskRef;
 use crate::{CLIENT_NAME, CliError};
 
 /// The app's program.
-const APP: &str = "concierge-linux";
+const APP: &str = "concierge-app";
 
 /// Names another program to start in place of [`APP`]; the tests point it
 /// at a fake.
-const APP_VARIABLE: &str = "CONCIERGE_LINUX";
+const APP_VARIABLE: &str = "CONCIERGE_APP";
 
 /// How long the app may take to say it has the Share: a hand-over to a
 /// running app gives up after five seconds, and starting one is quicker.
@@ -252,7 +252,7 @@ async fn resolve(socket: Option<PathBuf>, task: &TaskRef) -> Result<TaskId, CliE
     task.resolve(&client).await
 }
 
-/// The JSON `concierge-linux --share --json` reads.
+/// The JSON `concierge-app --share --json` reads.
 fn payload(shared: &Share, target: Target) -> Value {
     let mut object = Map::new();
     let files: Vec<String> = shared

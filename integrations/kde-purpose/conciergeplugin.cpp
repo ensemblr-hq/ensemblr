@@ -1,5 +1,5 @@
 // Purpose's Export job for Concierge: hands the shared URLs to
-// `concierge-linux --share`, which opens the Share picker. The picker does the
+// `concierge-app --share`, which opens the Share picker. The picker does the
 // rest, so the job is done once the process has started.
 
 #include <KPluginFactory>
@@ -29,9 +29,9 @@ public:
 private:
     void share()
     {
-        // CONCIERGE_LINUX is the build's setting: an absolute path (a Nix
+        // CONCIERGE_APP is the build's setting: an absolute path (a Nix
         // build passes the app's store path) or a name to find on PATH.
-        const QString configured = QStringLiteral(CONCIERGE_LINUX);
+        const QString configured = QStringLiteral(CONCIERGE_APP);
         const QString program = QDir::isAbsolutePath(configured) ? configured : QStandardPaths::findExecutable(configured);
         if (program.isEmpty()) {
             fail(QStringLiteral("Concierge isn't installed: %1 isn't on PATH.").arg(configured));
@@ -39,7 +39,7 @@ private:
         }
 
         // Each URL is its own argument and nothing goes through a shell.
-        // concierge-linux decodes the file:// URLs itself.
+        // concierge-app decodes the file:// URLs itself.
         QStringList arguments{QStringLiteral("--share")};
         const QJsonArray urls = data().value(QLatin1String("urls")).toArray();
         for (const QJsonValue &url : urls) {

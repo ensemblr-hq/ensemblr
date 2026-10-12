@@ -43,14 +43,14 @@ let
     "concierge-sandbox"
     "concierge-computer-use"
     "concierge-cli"
-    "concierge-linux"
+    "concierge-app"
   ];
 
   # The programs that answer `--version`; the install check runs each.
   programs = [
     "concierge-daemon"
     "concierge"
-    "concierge-linux"
+    "concierge-app"
   ];
 
   # GPUI opens these with dlopen at runtime, so linking alone does not put
@@ -140,7 +140,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 packaging/linux/${appId}.desktop \
       $out/share/applications/${appId}.desktop
     substituteInPlace $out/share/applications/${appId}.desktop \
-      --replace-fail Exec=concierge-linux Exec=$out/bin/concierge-linux
+      --replace-fail Exec=concierge-app Exec=$out/bin/concierge-app
     install -Dm644 packaging/linux/${daemonAppId}.desktop \
       $out/share/applications/${daemonAppId}.desktop
     substituteInPlace $out/share/applications/${daemonAppId}.desktop \
@@ -150,13 +150,13 @@ rustPlatform.buildRustPackage {
 
     # Sharing from other apps (ADR 0039). The file managers' menus start the
     # app by its store path, so they work whatever PATH the file manager has.
-    app=$out/bin/concierge-linux
+    app=$out/bin/concierge-app
     install -Dm644 packaging/linux/${shareId}.desktop \
       $out/share/applications/${shareId}.desktop
     # Open with starts the app by its store path too: a GLib app, the OpenURI
     # portal or xdg-open may not have the profile's bin on its PATH.
     substituteInPlace $out/share/applications/${shareId}.desktop \
-      --replace-fail Exec=concierge-linux Exec=$app
+      --replace-fail Exec=concierge-app Exec=$app
     # KIO runs a service menu outside the system directories only when it
     # is executable, and a profile in the home directory is outside them.
     install -Dm755 packaging/linux/dolphin/${shareId}.desktop \
@@ -171,7 +171,7 @@ rustPlatform.buildRustPackage {
         $out/share/nemo/actions/${shareId}.nemo_action \
         $out/share/Thunar/sendto/${shareId}.desktop \
         "$out/share/concierge/nautilus/Send to Concierge"; do
-      substituteInPlace "$menu" --replace-fail "concierge-linux --share" "$app --share"
+      substituteInPlace "$menu" --replace-fail "concierge-app --share" "$app --share"
     done
 
     # Browsers start a native messaging host with arguments of their own, so
@@ -188,7 +188,7 @@ rustPlatform.buildRustPackage {
   # After fixup, which shrinks the rpath to the libraries the binary links.
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath gpuiRuntimeLibraries} \
-      $out/bin/concierge-linux
+      $out/bin/concierge-app
   '';
 
   doInstallCheck = true;
@@ -210,11 +210,11 @@ rustPlatform.buildRustPackage {
     desktop-file-validate $out/share/applications/${appId}.desktop
     desktop-file-validate $out/share/applications/${daemonAppId}.desktop
     desktop-file-validate $out/share/applications/${shareId}.desktop
-    grep -qx "Exec=$out/bin/concierge-linux --share %U" \
+    grep -qx "Exec=$out/bin/concierge-app --share %U" \
       $out/share/applications/${shareId}.desktop
     test -x $out/share/kio/servicemenus/${shareId}.desktop
     test -x "$out/share/concierge/nautilus/Send to Concierge"
-    grep -q "^Exec=$out/bin/concierge-linux --share %F$" \
+    grep -q "^Exec=$out/bin/concierge-app --share %F$" \
       $out/share/nemo/actions/${shareId}.nemo_action
     test -x $out/libexec/concierge/browser-host
     grep -qx "ExecStart=$out/bin/concierge-daemon" \
@@ -227,6 +227,6 @@ rustPlatform.buildRustPackage {
     description = "Claude for work outside code repositories";
     homepage = "https://github.com/psoldunov/concierge";
     platforms = lib.platforms.linux;
-    mainProgram = "concierge-linux";
+    mainProgram = "concierge-app";
   };
 }

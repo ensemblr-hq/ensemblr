@@ -20,16 +20,19 @@ pub enum Opening {
 ///
 /// - launchers and programs: `.desktop`, `.AppImage`, Wine's Windows
 ///   programs, macOS bundles, Terminal settings and Java archives, and the
-///   shortcuts that point one at a link;
+///   shortcuts that point one at a link or, as Finder's locations do, at a
+///   file;
 /// - packages a desktop's software centre installs, running their scripts,
 ///   Android's and Windows' app packages, Plasma's and `KWin`'s add-ons,
-///   Firefox's and Chrome's extensions and openSUSE's one-click installs;
+///   Firefox's and Chrome's extensions, openSUSE's one-click installs, and
+///   what macOS installs on a double click: configuration profiles,
+///   Settings panes, screen savers, scripting additions and shortcuts;
 /// - scripts for a shell or an interpreter, which a desktop may hand to
 ///   the interpreter rather than to an editor, and their archives (PHP's
 ///   and Python's zipped apps);
 /// - systemd units and Flatpak references, which start or install
 ///   something.
-const RUNNABLE: [&str; 77] = [
+const RUNNABLE: [&str; 84] = [
     // Launchers and programs.
     "desktop",
     "appimage",
@@ -51,6 +54,8 @@ const RUNNABLE: [&str; 77] = [
     "terminal",
     "webloc",
     "inetloc",
+    "fileloc",
+    "afploc",
     "jar",
     "jnlp",
     // Packages.
@@ -71,6 +76,11 @@ const RUNNABLE: [&str; 77] = [
     "ymp",
     "xpi",
     "crx",
+    "mobileconfig",
+    "prefpane",
+    "saver",
+    "osax",
+    "shortcut",
     // Shell scripts.
     "sh",
     "bash",
@@ -215,6 +225,21 @@ mod tests {
             "/s/archive.tar.gz",
         ] {
             assert_eq!(opening(path), Opening::DefaultApp, "{path}");
+        }
+    }
+
+    #[test]
+    fn what_macos_runs_or_installs_on_a_double_click_shows_in_its_folder() {
+        for path in [
+            "/s/Downloads.fileloc",
+            "/s/server.afploc",
+            "/s/wifi.mobileconfig",
+            "/s/Thing.prefpane",
+            "/s/Stars.saver",
+            "/s/Helper.osax",
+            "/s/Morning.shortcut",
+        ] {
+            assert_eq!(opening(path), Opening::ShowInFolder, "{path}");
         }
     }
 

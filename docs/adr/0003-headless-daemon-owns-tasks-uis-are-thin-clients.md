@@ -7,3 +7,5 @@ We picked this over linking the core into each UI as a library, which would have
 Both UIs talk to the daemon through one shared Rust client crate. The Linux UI links it directly and the SwiftUI app reaches it through UniFFI, so the wire protocol has a single implementation and stays internal.
 
 The UI process is resident as well. It starts at login with its windows hidden and owns the tray or menu-bar icon, which keeps the Quick panel instant and leaves the daemon free of any UI or toolkit dependency. The price is one more process sitting in memory.
+
+Update (ADR 0063): The macOS UI is the GPUI app, not a SwiftUI app, and links `concierge-client` directly like the Linux UI. `concierge-ffi` and UniFFI are gone.

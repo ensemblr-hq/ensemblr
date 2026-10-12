@@ -21,3 +21,5 @@ A Run records what the Automation did, so it stays when its Task goes. This ADR 
 - `PROTOCOL_VERSION` stays at 15. `RunInfo.task_deleted` defaults when absent, and `RunOfTask` ships in the same release as ADR 0046.
 - `Reader` gains `run_summary_of_task`, and `RunSummary` gains `task_deleted`.
 - The Mac app has no Run history or Task view yet and takes this up in phase 15.
+
+Update (ADR 0063): The macOS app is the GPUI app, so it has the Run history and the Task view that Linux has.
