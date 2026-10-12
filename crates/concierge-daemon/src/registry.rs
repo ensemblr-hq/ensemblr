@@ -1,9 +1,10 @@
 //! Every Task the daemon knows, and the clients watching the Task list.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
@@ -35,6 +36,7 @@ use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
 use crate::storage;
 use crate::store::{StoreFailure, StoreHandle};
+use crate::task::outputs::Roots;
 use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
 
 /// What every Task's actor shares.
@@ -473,7 +475,7 @@ impl Registry {
             place,
             created: at,
             last_activity: at,
-            last_entry: record::entry(created).map(|entry| entry.id),
+            last_entry: record::shown_id(created),
             resume: false,
             run: beginning.run,
             warm,
@@ -530,23 +532,43 @@ impl Registry {
         self.reserve.reserved()
     }
 
-    /// The files `task` created or changed, by path.
+    /// The files `task` created or changed that are still there, by path,
+    /// each marked as an Output or a Work file (ADR 0057).
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
-        let outputs = self
+        let layout = self.shared.layout.clone();
+        let (outputs, roots) = self
             .shared
             .store
             .read(move |reader| {
-                if reader.task(task)?.is_none() {
+                let Some(roots) = roots_of(reader, &layout, task)? else {
                     return Ok(None);
-                }
-                reader.outputs(task).map(Some)
+                };
+                Ok(Some((reader.outputs(task)?, roots)))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
+        // A file deleted since leaves the list (ADR 0057).
+        let paths: Vec<PathBuf> = outputs
+            .iter()
+            .map(|output| output.path().to_owned())
+            .collect();
+        let looked = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .filter(|path| std::fs::symlink_metadata(path).is_err())
+                .collect::<HashSet<PathBuf>>()
+        });
+        let gone = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
         Ok(outputs
             .iter()
+            .filter(|output| !gone.contains(output.path()))
             .map(|output| OutputInfo {
+                work_file: roots.is_work_file(output.path()),
                 path: output.path().to_owned(),
                 change: output.change(),
             })
@@ -579,19 +601,20 @@ impl Registry {
             None => None,
         };
         let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
-        let page = self
+        let layout = self.shared.layout.clone();
+        let (page, roots) = self
             .shared
             .store
             .read(move |reader| {
-                if reader.task(task)?.is_none() {
+                let Some(roots) = roots_of(reader, &layout, task)? else {
                     return Ok(None);
-                }
-                reader.history(task, before, limit).map(Some)
+                };
+                Ok(Some((reader.history(task, before, limit)?, roots)))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        Ok(record::page(&page, record::PAGE_BUDGET))
+        Ok(record::page(&page, record::PAGE_BUDGET, &roots))
     }
 
     /// The best matches for `query` across every Task's history. A query
@@ -682,6 +705,23 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
     }))
 }
 
+/// What tells `task`'s Work files from its Outputs (ADR 0057), or `None`
+/// when the history has no such Task.
+pub(crate) fn roots_of(
+    reader: &Reader,
+    layout: &Layout,
+    task: TaskId,
+) -> Result<Option<Roots>, StoreError> {
+    let Some(summary) = reader.task(task)? else {
+        return Ok(None);
+    };
+    let project = match summary.task.project() {
+        Some(project) => reader.project(project)?,
+        None => None,
+    };
+    Ok(Some(Roots::of(layout, &summary.task, project.as_ref())))
+}
+
 /// The newest entry in `task`'s history, and whether Claude ever worked on
 /// it, which means its Claude Code session exists to resume.
 fn history_facts(reader: &Reader, task: TaskId) -> Result<(Option<EntryId>, bool), StoreError> {
@@ -691,7 +731,7 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<(Option<EntryId>, bool
         let page = reader.history(task, before, MAX_PAGE)?;
         for recorded in &page.entries {
             if last_entry.is_none() {
-                last_entry = record::entry(recorded).map(|entry| entry.id);
+                last_entry = record::shown_id(recorded);
             }
             if matches!(recorded.event, Event::Activity(_)) {
                 // The newest entry comes no later than the newest activity.
@@ -740,6 +780,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The longest explanation the daemon sends for a failed Claude check, in
 /// characters. `claude`'s own output can be long.
 const EXPLANATION_LENGTH: usize = 500;
+
+/// How long the Outputs list waits to learn which of its files are gone.
+/// A mount that stopped answering leaves every file in the list.
+const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// `error` and every cause under it, in one line a client can show.
 pub(crate) fn explain(error: &dyn std::error::Error) -> String {

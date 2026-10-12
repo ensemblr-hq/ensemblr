@@ -1,5 +1,5 @@
 //! The files a user's message mentions with "@" show under it as chips,
-//! after its Attachments, the way the daemon recorded them (ADR 0058).
+//! after its Attachments, the way the daemon recorded them (ADR 0059).
 
 use concierge_client::{Author, EntryKind, TaskStatus};
 use gpui::TestAppContext;

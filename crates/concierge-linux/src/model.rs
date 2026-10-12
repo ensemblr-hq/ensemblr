@@ -17,6 +17,7 @@ pub(crate) mod files;
 pub(crate) mod grants;
 pub(crate) mod motion;
 pub(crate) mod network;
+pub(crate) mod outputs;
 pub(crate) mod previews;
 pub(crate) mod projects;
 pub(crate) mod question;

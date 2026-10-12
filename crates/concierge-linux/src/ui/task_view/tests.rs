@@ -151,6 +151,7 @@ fn history(files: &Path) -> Vec<Entry> {
             EntryKind::Output {
                 path: chart,
                 change: OutputChange::Created,
+                work_file: false,
             },
         ),
         entry(
@@ -158,6 +159,7 @@ fn history(files: &Path) -> Vec<Entry> {
             EntryKind::Output {
                 path: notes,
                 change: OutputChange::Created,
+                work_file: false,
             },
         ),
     ]
@@ -481,6 +483,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 
 mod copying;
 mod mentions;
+mod outputs;
 
 #[gpui::test]
 fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut TestAppContext) {

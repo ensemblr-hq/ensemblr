@@ -375,7 +375,12 @@ impl<'a> Follow<'a> {
                 self.mid_line = !text.ends_with('\n');
                 self.end_line();
             }
-            EntryKind::Output { path, change } => {
+            // A Work file falls through and stays out, as in the app (ADR 0057).
+            EntryKind::Output {
+                path,
+                change,
+                work_file: false,
+            } => {
                 self.end_line();
                 eprintln!("  {}", project::output_line(path, *change));
             }
@@ -411,7 +416,10 @@ impl<'a> Follow<'a> {
         self.streamed = true;
         self.mid_line = !text.ends_with('\n');
     }
+}
 
+/// Asking the user about permission requests and Claude's Questions.
+impl Follow<'_> {
     fn prompt_arrived(&mut self, prompt: PermissionPrompt) {
         if self.terminal.is_none() {
             self.end_line();

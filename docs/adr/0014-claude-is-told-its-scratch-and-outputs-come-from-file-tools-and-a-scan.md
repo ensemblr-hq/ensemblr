@@ -14,6 +14,8 @@ A Task's Outputs come from two places. Shell commands write files and no event s
 
 - A file a shell command writes outside the Scratch is not an Output. Claude is asked to keep its files in the Scratch, so this mostly affects files the user asked for somewhere else.
 - Outside the Scratch, created or changed is a best guess. The daemon reads the call before Claude Code runs it whenever Claude Code asks permission first, which it does for every write the user's own rules don't already allow. A write those rules let through at once can run before the daemon reads the call, and then a new file counts as changed. A file a file tool wrote and something later deleted stays in the list.
+
+  Update (ADR 0057): the Outputs list now leaves out a file that is gone, wherever it was, and a file in a hidden folder is a Work file, kept apart from the Outputs.
 - Inside the Scratch, Outputs reach clients when the turn ends rather than as each file is written.
 - The Scratch path is part of every `claude`'s arguments and system prompt, so a warm spare (`WarmSpare`) only fits the Task whose Scratch it was started with. The daemon doesn't use spares yet; whoever adds them has to start one for a known Task.
 
@@ -21,4 +23,6 @@ A Task's Outputs come from two places. Shell commands write files and no event s
 
   Update (ADR 0036): the Scratch sentence is now one part of a longer appended prompt that also tells Claude it runs in Concierge, what the Task is and may do, and, at Full access, how to drive Concierge with its terminal client.
 - A scan stops at 10,000 files. A Scratch larger than that is left to the file tools, because a partial listing can't tell a new file from one the previous listing never reached.
+
+  Update (ADR 0057): Work files count apart, up to 1,000. Past that the scan reports none of them, but it still reports the other files.
 - The last listing lives in the daemon's memory. After a restart, the first turn starts a new baseline, and files written while the daemon was down aren't reported.

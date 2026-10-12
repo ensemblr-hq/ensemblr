@@ -20,6 +20,7 @@ use concierge_sandbox::{Config, Places, Reach, RootKind};
 
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::task::launch;
+use crate::task::outputs::Roots;
 use search::{Budget, Root, Search};
 
 /// The most matches one request gets.
@@ -63,7 +64,7 @@ pub(crate) async fn find(
 
 /// The files the user's message `text` to `task` mentions with "@": the
 /// ones "@" could have offered, resolved against where the Task's `claude`
-/// runs (ADR 0058). None when they can't be told, which only costs the
+/// runs (ADR 0059). None when they can't be told, which only costs the
 /// message its file chips.
 pub(crate) async fn mentioned(shared: &Shared, task: TaskId, text: &str) -> Vec<PathBuf> {
     if mentions::written(text).is_empty() {
@@ -122,6 +123,9 @@ impl Reached {
                 }),
             None => Config::default(),
         };
+        // Work files aren't Outputs, and the walk skips the hidden folders
+        // they are in (ADR 0057).
+        let roots = Roots::of(&shared.layout, &task, project.as_ref());
         Ok(Self {
             level: task.access().level(),
             places,
@@ -129,6 +133,7 @@ impl Reached {
             outputs: outputs
                 .iter()
                 .map(|output| output.path().to_owned())
+                .filter(|path| !roots.is_work_file(path))
                 .collect(),
         })
     }

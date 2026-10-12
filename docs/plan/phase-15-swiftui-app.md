@@ -53,6 +53,10 @@ macOS 26 and later.
   and Copy image on pictures. Open never runs a file: `concierge-core`'s
   `Opening` sends scripts, programs and launchers (`.command`, `.app`) to
   Finder instead (THE-277).
+- Work files kept apart, from the `work_file` the daemon puts on every
+  Output: out of the turn cards, and in a folded "Work files (N)" section
+  under the Outputs. A file that is gone leaves the Outputs and greys out
+  its chip, as on Linux (ADR 0057, THE-279).
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.

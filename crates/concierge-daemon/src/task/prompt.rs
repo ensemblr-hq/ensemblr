@@ -64,9 +64,13 @@ const UNREACHABLE: &str = "This Task can't drive Concierge itself. When the user
      Automation made, or a Task or Project changed, tell them to do it in the Concierge app.";
 
 /// Where Claude saves its files, so they land where the daemon looks for
-/// Outputs (ADR 0014).
+/// Outputs (ADR 0014), and where it keeps the ones only it needs, so they
+/// stay out of them (ADR 0057).
 const SCRATCH: &str = "Save the files you make in the Task's Scratch, a private directory, \
-     unless the user asks for another place, and tell the user where they are.";
+     unless the user asks for another place, and tell the user where they are. Keep files only \
+     you need, such as snapshots, logs and one-off scripts, in the Scratch's `.work` folder: the \
+     user isn't shown it, nor any folder whose name starts with a dot. Point a tool that lets \
+     you choose its output folder, as Playwright does, at `.work`.";
 
 /// The paragraph that offers the terminal client, run as `client`.
 fn terminal_client(client: &str) -> String {

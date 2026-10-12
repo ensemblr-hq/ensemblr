@@ -667,9 +667,8 @@ fn a_task_without_outputs_keeps_its_panel_shown(cx: &mut TestAppContext) {
     assert!(!outputs_hidden(&model, cx));
 }
 
-#[gpui::test]
-fn a_task_with_outputs_hides_its_panel_and_shows_it_again(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
+/// The Task made the file at `path`, a Work file when `work_file`.
+fn made(model: &Entity<TaskModel>, path: &str, work_file: bool, cx: &mut TestAppContext) {
     model.update(cx, |model, cx| {
         model.receive(
             TaskFeed::Update(Update::Entry {
@@ -680,8 +679,9 @@ fn a_task_with_outputs_hides_its_panel_and_shows_it_again(cx: &mut TestAppContex
                     },
                     at: 2,
                     kind: EntryKind::Output {
-                        path: PathBuf::from("notes.md"),
+                        path: PathBuf::from(path),
                         change: OutputChange::Created,
+                        work_file,
                     },
                     subagent: None,
                 },
@@ -689,12 +689,27 @@ fn a_task_with_outputs_hides_its_panel_and_shows_it_again(cx: &mut TestAppContex
             cx,
         );
     });
+}
+
+#[gpui::test]
+fn a_task_with_outputs_hides_its_panel_and_shows_it_again(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    made(&model, "notes.md", false, cx);
 
     model.update(cx, TaskModel::toggle_outputs);
     assert!(outputs_hidden(&model, cx));
 
     model.update(cx, TaskModel::toggle_outputs);
     assert!(!outputs_hidden(&model, cx));
+}
+
+#[gpui::test]
+fn a_task_with_only_work_files_hides_its_panel_too(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    made(&model, ".work/page-1.yml", true, cx);
+
+    model.update(cx, TaskModel::toggle_outputs);
+    assert!(outputs_hidden(&model, cx));
 }
 
 #[gpui::test]

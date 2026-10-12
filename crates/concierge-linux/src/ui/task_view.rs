@@ -5,7 +5,9 @@
 //! the user opens and folds it again, and opens each tool call and each
 //! text file's first lines among the Outputs.
 //! The user can hide the Outputs panel; each Task remembers whether it is
-//! hidden.
+//! hidden. The view keeps checking that the Task's files are still there: a
+//! file found gone leaves the panel, and its chip in its turn can't be
+//! opened until it is back.
 //! The text of every message can be selected and copied: a right click on a
 //! message offers Copy and Select All, Ctrl+A selects the message under the
 //! pointer, and Claude's answer to a turn has a button that copies it.
@@ -22,8 +24,7 @@ use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled, Subscription, Task, WeakEntity, Window, div,
-    px,
+    IntoElement, ParentElement as _, Render, Styled, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -36,11 +37,13 @@ use crate::model::grants::{
     ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, grant_items, grants_label,
     hold_back_grants, hold_back_levels, widens_approval,
 };
+use crate::model::outputs::{self, OutputList};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::subagents::running_label;
 use crate::model::tasks;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::motion;
+use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
 use crate::state::task::TaskModel;
 use crate::state::transcript::Messages;
@@ -48,9 +51,8 @@ use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
 use crate::ui::folders::{attach_button, folder_strip, places_button};
-use crate::ui::main_window::ToggleOutputs;
-use crate::ui::outputs::outputs_panel;
-use crate::ui::parts::{OUTPUTS_GLYPH, brand, brand_text, muted, no_text_selection};
+use crate::ui::outputs::{Outputs, outputs_panel, outputs_toggle};
+use crate::ui::parts::{brand, brand_text, muted, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
@@ -111,6 +113,10 @@ pub(crate) struct TaskView {
     open_lines: HashSet<(usize, PathBuf)>,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
+    /// Which of the Task's Outputs and Work files are gone.
+    presence: Entity<Presence>,
+    /// Whether the user opened the Outputs panel's Work files.
+    work_files_open: bool,
     /// Moves the working row's clock on while Claude works.
     ticking: Option<Task<()>>,
     /// The messages' text, which the user selects and copies.
@@ -150,6 +156,7 @@ impl TaskView {
         });
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let previews = cx.new(Previews::new);
+        let presence = cx.new(Presence::new);
         let app = model.read(cx).app().clone();
         let task = model.read(cx).id();
         let connectors = cx.new(|cx| {
@@ -173,6 +180,17 @@ impl TaskView {
                 this.measure_outputs(cx);
                 cx.notify();
             }),
+            // A file that went or came back is previewed again, and its chip
+            // turns off or on.
+            cx.subscribe(&presence, |this, _, Flipped(paths), cx| {
+                this.previews.update(cx, |previews, cx| {
+                    for path in paths {
+                        previews.refresh(path, cx);
+                    }
+                });
+                this.lay_out(cx);
+                cx.notify();
+            }),
         ];
         let mut view = Self {
             rebuilds: model.read(cx).rebuilds(),
@@ -185,6 +203,8 @@ impl TaskView {
             open_tools: HashSet::new(),
             open_lines: HashSet::new(),
             previews,
+            presence,
+            work_files_open: false,
             ticking: None,
             messages: Messages::default(),
             pointed: Rc::default(),
@@ -220,6 +240,8 @@ impl TaskView {
         }
         let live = model.is_on_a_turn();
         let working = model.is_working();
+        let watched = outputs::watched(model.timeline());
+        let touches = outputs::touches(model.timeline());
         let shown = rows(
             model.timeline(),
             &Fold {
@@ -228,6 +250,7 @@ impl TaskView {
                 open_turns: &self.open_turns,
                 open_tools: &self.open_tools,
                 open_lines: &self.open_lines,
+                gone: self.presence.read(cx).gone(),
             },
         );
         self.newest_answer = shown.iter().rev().find_map(|row| match row {
@@ -251,6 +274,8 @@ impl TaskView {
                 rows.remeasure_items(streaming..streaming + 1, cx);
             }
         });
+        self.presence
+            .update(cx, |presence, cx| presence.watch(watched, touches, cx));
         if !working {
             self.ticking = None;
         } else if self.ticking.is_none() {
@@ -308,6 +333,12 @@ impl TaskView {
     /// is shown.
     pub(crate) fn toggle_outputs(&mut self, cx: &mut Context<'_, Self>) {
         self.model.update(cx, TaskModel::toggle_outputs);
+    }
+
+    /// Opens the Outputs panel's Work files, or folds them again.
+    pub(crate) fn toggle_work_files(&mut self, cx: &mut Context<'_, Self>) {
+        self.work_files_open = !self.work_files_open;
+        cx.notify();
     }
 
     /// Opens a tool call to show its input and result, or closes it.
@@ -550,10 +581,10 @@ impl Render for TaskView {
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
-        let outputs: Vec<PathBuf> = model.timeline().outputs().into_iter().cloned().collect();
+        let list = OutputList::of(model.timeline(), self.presence.read(cx).gone());
         let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
-        let toggle = (!outputs.is_empty()).then_some(Outputs {
-            count: outputs.len(),
+        let toggle = (!list.is_empty()).then_some(Outputs {
+            count: list.outputs.len(),
             hidden: outputs_hidden,
         });
         h_flex()
@@ -584,42 +615,17 @@ impl Render for TaskView {
                     }))
                     .child(self.footer(&prompts, cx)),
             )
-            .when(!outputs.is_empty() && !outputs_hidden, |view| {
-                view.child(outputs_panel(&outputs, &app, cx))
+            .when(!list.is_empty() && !outputs_hidden, |view| {
+                view.child(outputs_panel(
+                    &list,
+                    self.work_files_open,
+                    cx.entity().downgrade(),
+                    &app,
+                    cx,
+                ))
             })
             .into_any_element()
     }
-}
-
-/// What the header's Outputs button knows: how many Outputs the Task has,
-/// and whether their panel is hidden.
-#[derive(Clone, Copy)]
-struct Outputs {
-    count: usize,
-    hidden: bool,
-}
-
-/// The button that shows or hides the Outputs panel. While the panel is
-/// hidden it also says how many Outputs there are, so they aren't lost
-/// from sight.
-fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> impl IntoElement {
-    let tooltip = if outputs.hidden {
-        "Show Outputs"
-    } else {
-        "Hide Outputs"
-    };
-    Button::new("toggle-outputs")
-        .small()
-        .ghost()
-        .icon(OUTPUTS_GLYPH)
-        .when(outputs.hidden, |button| {
-            button.label(outputs.count.to_string())
-        })
-        .tooltip_with_action(tooltip, &ToggleOutputs, None)
-        .on_click(move |_, _, cx| {
-            // The view is gone only when its window closed.
-            let _gone = view.update(cx, TaskView::toggle_outputs);
-        })
 }
 
 /// `content`, as wide as the history and centred under it.

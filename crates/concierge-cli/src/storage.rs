@@ -262,6 +262,7 @@ fn item_line(item: &StorageItem) -> String {
             change: OutputChange::Changed,
             ..
         } => "changed",
+        StorageItemKind::WorkFolder => "work",
         StorageItemKind::ClaudeCode => "claude",
         StorageItemKind::SpeechModel => "model",
     };

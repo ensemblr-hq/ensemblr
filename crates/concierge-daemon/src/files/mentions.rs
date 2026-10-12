@@ -1,5 +1,5 @@
 //! The files a user's message mentions with "@", read back from its text
-//! the way the composer writes them (ADR 0058).
+//! the way the composer writes them (ADR 0059).
 //!
 //! The composer inserts a file's path after "@" at the start of the text or
 //! after whitespace: relative to the Task's working directory when inside

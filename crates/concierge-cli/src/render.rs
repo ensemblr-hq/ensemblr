@@ -188,7 +188,7 @@ pub(crate) fn tool_call(tool: &str, input: &str) -> String {
 
 /// One line on a tool's result. A call that was refused never ran, so it
 /// gets its own mark and says so rather than reading as a failure, as in
-/// the Linux UI (ADR 0057).
+/// the Linux UI (ADR 0058).
 pub(crate) fn tool_result(output: &str, failed: bool, refused: bool) -> String {
     let first = output
         .lines()

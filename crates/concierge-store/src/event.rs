@@ -230,7 +230,7 @@ pub enum TaskActivity {
         attachments: Vec<PathBuf>,
         /// The files the user's message mentions with "@", as the daemon
         /// resolved them when it was sent: existing files the Task reached,
-        /// by their absolute paths (ADR 0058). Empty for Claude's messages.
+        /// by their absolute paths (ADR 0059). Empty for Claude's messages.
         mentions: Vec<PathBuf>,
         /// The Subagent that wrote it, by the call that started the
         /// Subagent, or `None` for a message of the user's or Claude's own.

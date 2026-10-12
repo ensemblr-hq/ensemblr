@@ -15,6 +15,7 @@
 //! Claude made, which a nested Subagent's work counts under too.
 
 mod ends;
+mod files;
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -44,12 +45,16 @@ pub(crate) enum Item {
     },
     /// A tool Claude called, with its result once it has one.
     Tool(ToolCall),
-    /// A file the Task created or changed.
+    /// A file the Task created or changed: an Output, or a Work file.
     Output {
         /// The file.
         path: PathBuf,
         /// Whether the Task made it or changed one that was there.
         change: OutputChange,
+        /// Whether it is a Work file, in a hidden folder or one a package
+        /// manager fills, which the Outputs panel and the turns' cards
+        /// leave out.
+        work_file: bool,
     },
     /// Something that happened to the Task itself, in a sentence.
     Notice {
@@ -439,19 +444,6 @@ impl Timeline {
         refused
     }
 
-    /// Every file the Task created or changed, each once, in the order it
-    /// first did.
-    pub(crate) fn outputs(&self) -> Vec<&PathBuf> {
-        let mut seen = HashSet::new();
-        self.items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Output { path, .. } if seen.insert(path) => Some(path),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// Applies one update from the Task's subscription.
     pub(crate) fn apply(&mut self, update: Update) {
         match update {
@@ -588,7 +580,18 @@ impl Timeline {
                 at,
                 owner,
             ),
-            EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
+            EntryKind::Output {
+                path,
+                change,
+                work_file,
+            } => self.push(
+                Item::Output {
+                    path,
+                    change,
+                    work_file,
+                },
+                at,
+            ),
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
             }

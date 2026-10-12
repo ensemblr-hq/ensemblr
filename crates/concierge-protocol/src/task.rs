@@ -229,6 +229,11 @@ pub enum EntryKind {
         /// Whether the Task made the file or changed one that was there.
         #[serde(with = "wire::output_change")]
         change: OutputChange,
+        /// Whether it is a Work file, in a hidden folder or one a package
+        /// manager fills, rather than an Output the user is shown. Judged
+        /// from where the file is as the daemon sends the entry.
+        #[serde(default)]
+        work_file: bool,
     },
     /// The Task started.
     Created,

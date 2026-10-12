@@ -1,6 +1,6 @@
 //! "@" mentions through `concierge-client`: the daemon records the files a
 //! user's message mentions that are there and the Task reaches, as it
-//! resolved them when the message was sent (ADR 0058).
+//! resolved them when the message was sent (ADR 0059).
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"

@@ -124,6 +124,7 @@ fn shown(timeline: &Timeline, live: bool, open_tools: &[&str]) -> Vec<Row> {
             open_turns: &HashSet::new(),
             open_tools: &open_tools,
             open_lines: &NO_OPEN_LINES,
+            gone: &HashSet::new(),
         },
     )
 }

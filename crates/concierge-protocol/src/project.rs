@@ -39,4 +39,8 @@ pub struct OutputInfo {
     /// Whether the Task made the file or changed one that was there.
     #[serde(with = "wire::output_change")]
     pub change: OutputChange,
+    /// Whether it is a Work file, in a hidden folder or one a package
+    /// manager fills, rather than an Output the user is shown.
+    #[serde(default)]
+    pub work_file: bool,
 }

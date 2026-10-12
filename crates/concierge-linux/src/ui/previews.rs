@@ -1,7 +1,8 @@
 //! Previews of files in the Task's history: each turn's Outputs as picture
 //! tiles and file cards, and the pictures the user sent as thumbnails. A
 //! click on one opens its file as the file's menu's Open does, and a right
-//! click opens that menu (`ui::file_menu`).
+//! click opens that menu (`ui::file_menu`). An Output found gone shows
+//! faded and opens nothing on a click until it is back; its menu says so.
 //!
 //! A picture's tile has a fixed size, read or not. A text file's card folds
 //! its first lines away until the user opens them, and once open keeps room
@@ -26,7 +27,7 @@ use crate::model::previews::{Found, PreviewKind, SNIPPET_LINES, file_line};
 use crate::model::rows::{OutputFile, tally};
 use crate::state::app::AppState;
 use crate::state::previews::{Content, Preview, Previews};
-use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element, with_menu};
 use crate::ui::parts::{file_icon, file_name, no_text_selection};
 
 /// The space between tiles and cards.
@@ -48,6 +49,9 @@ const SNIPPET_LINE: f32 = 16.;
 
 /// A picture the user sent, as a square thumbnail.
 const THUMBNAIL_SIDE: f32 = 112.;
+
+/// How opaque a missing file's tile or card is.
+const GONE_OPACITY: f32 = 0.6;
 
 /// Opens or folds the first lines of the text file at the path it's given.
 pub(crate) type ToggleLines = Rc<dyn Fn(&Path, &mut App)>;
@@ -80,7 +84,7 @@ pub(crate) fn outputs_block(
                 tile,
                 cx,
             );
-            file_element(tile, FileTarget::of(&file.path), MenuHost::Own, app)
+            output_element(tile, file, FileTarget::of(&file.path), app)
         })
         .collect();
     let cards: Vec<AnyElement> = others
@@ -97,7 +101,7 @@ pub(crate) fn outputs_block(
                 toggle_lines,
                 cx,
             );
-            file_element(card, FileTarget::file(&file.path), MenuHost::Own, app)
+            output_element(card, file, FileTarget::file(&file.path), app)
         })
         .collect();
     no_text_selection(v_flex().id(("outputs", row)))
@@ -155,13 +159,14 @@ fn picture_tile(
     (width, height): (f32, f32),
     cx: &App,
 ) -> Stateful<Div> {
-    clickable(v_flex().id(id), &file.path, cx)
+    output_clickable(v_flex().id(id), file, cx)
         .w(px(width))
         .flex_none()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
+        .when(file.gone, |tile| tile.opacity(GONE_OPACITY))
         .child(
             div()
                 .debug_selector(|| "picture-box".to_owned())
@@ -195,7 +200,11 @@ fn picture_tile(
                     div()
                         .flex_none()
                         .text_color(cx.theme().muted_foreground)
-                        .child(verb(file.change)),
+                        .child(if file.gone {
+                            "Missing"
+                        } else {
+                            verb(file.change)
+                        }),
                 ),
         )
 }
@@ -209,23 +218,29 @@ fn file_card(
     toggle_lines: &ToggleLines,
     cx: &App,
 ) -> Stateful<Div> {
-    let found = preview.map_or(Found::Pending, |preview| preview.found);
+    let found = if file.gone {
+        Found::Missing
+    } else {
+        preview.map_or(Found::Pending, |preview| preview.found)
+    };
     // A text file has first lines to open before it's read, and loses them
-    // when it turns out to be missing or not text after all.
+    // when it turns out to be missing or not text after all. A file found
+    // gone has none to open, whatever its last preview showed.
     let lines: Option<&[String]> = match preview.map(|preview| &preview.content) {
+        _ if file.gone => None,
         Some(Content::Text(lines)) => Some(lines),
         Some(_) => None,
         None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
     };
     let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
-    clickable(v_flex().id(id), &file.path, cx)
+    output_clickable(v_flex().id(id), file, cx)
         .w(px(CARD_WIDTH))
         .flex_none()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
-        .when(found == Found::Missing, |card| card.opacity(0.6))
+        .when(found == Found::Missing, |card| card.opacity(GONE_OPACITY))
         .child(
             h_flex()
                 .gap_2p5()
@@ -390,6 +405,34 @@ where
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
 }
 
+/// `element`, looking like it opens `file` as [`clickable`] does, unless it
+/// is gone: then it doesn't react to the pointer.
+fn output_clickable<E>(element: E, file: &OutputFile, cx: &App) -> E
+where
+    E: gpui::StatefulInteractiveElement + gpui::Styled,
+{
+    if file.gone {
+        element.debug_selector(|| "gone-output".to_owned())
+    } else {
+        clickable(element, &file.path, cx)
+    }
+}
+
+/// `element`, one of a turn's Outputs, opening `file` on a click and its
+/// menu on a right click; a gone one keeps only its menu, which says so.
+fn output_element(
+    element: Stateful<Div>,
+    file: &OutputFile,
+    target: FileTarget,
+    app: &Entity<AppState>,
+) -> AnyElement {
+    if file.gone {
+        with_menu(element, target, MenuHost::Own, app)
+    } else {
+        file_element(element, target, MenuHost::Own, app)
+    }
+}
+
 /// What the Task did to a file, in a word.
 const fn verb(change: OutputChange) -> &'static str {
     match change {
@@ -424,6 +467,7 @@ mod tests {
                 change: OutputChange::Created,
                 revision: 1,
                 open: false,
+                gone: false,
             };
             picture_tile("tile".into(), &file, Some(&self.preview), self.size, cx)
         }

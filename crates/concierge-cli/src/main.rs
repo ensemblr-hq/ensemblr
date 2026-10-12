@@ -232,10 +232,14 @@ enum Command {
         /// The Task: its id, or the start of it.
         task: TaskRef,
     },
-    /// List the files a Task created or changed.
+    /// List the files a Task created or changed that are still there.
     Outputs {
         /// The Task: its id, or the start of it.
         task: TaskRef,
+        /// List its Work files instead: the files it keeps in hidden
+        /// folders such as `.work`, or in `node_modules`.
+        #[arg(long)]
+        work_files: bool,
     },
     /// List Projects and their Folders.
     Projects,
@@ -501,9 +505,10 @@ async fn show(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Tasks { all } => {
             render::task_table(&client.list_tasks(all).await?, render::now_millis())
         }
-        Command::Outputs { task } => {
-            project::output_list(&client.outputs(task.resolve(client).await?).await?)
-        }
+        Command::Outputs { task, work_files } => project::output_list(
+            &client.outputs(task.resolve(client).await?).await?,
+            work_files,
+        ),
         Command::Projects => project::project_table(&client.list_projects().await?),
         Command::Grants => render::grant_table(&client.check_grants().await?),
         _ => return Ok(()),

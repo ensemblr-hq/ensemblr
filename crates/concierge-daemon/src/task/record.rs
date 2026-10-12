@@ -19,6 +19,8 @@ use concierge_store::{
 };
 use serde_json::Value;
 
+use super::outputs::Roots;
+
 pub(crate) mod questions;
 
 /// The most characters of a title made from a first message, or taken
@@ -236,25 +238,32 @@ pub(crate) fn chosen_title(title: &str) -> Result<Name, Failure> {
 }
 
 /// A history entry as clients see it, or `None` for an event clients have
-/// no view of yet. Long text is cut at [`FIELD_LIMIT`] bytes.
-pub(crate) fn entry(recorded: &Recorded) -> Option<Entry> {
+/// no view of yet. Long text is cut at [`FIELD_LIMIT`] bytes. `roots` tell
+/// the Task's Work files from its Outputs (ADR 0057).
+pub(crate) fn entry(recorded: &Recorded, roots: &Roots) -> Option<Entry> {
     Some(Entry {
         id: entry_id(recorded.id),
         at: recorded.at.wall_millis(),
-        kind: entry_kind(&recorded.event)?,
+        kind: entry_kind(&recorded.event, roots)?,
         subagent: subagent_of(&recorded.event),
     })
+}
+
+/// The id clients know `recorded` by, or `None` for an event clients have
+/// no view of yet.
+pub(crate) fn shown_id(recorded: &Recorded) -> Option<EntryId> {
+    entry_kind(&recorded.event, &Roots::default()).map(|_| entry_id(recorded.id))
 }
 
 /// A page of history as clients see it. It stops before the entry that
 /// would take it past `budget` bytes, and then its cursor points at the
 /// last entry it kept, so the next page goes on from there.
-pub(crate) fn page(page: &StorePage, budget: usize) -> HistoryPage {
+pub(crate) fn page(page: &StorePage, budget: usize, roots: &Roots) -> HistoryPage {
     let mut entries = Vec::new();
     let mut used = 0;
     let mut kept: Option<&Recorded> = None;
     for recorded in &page.entries {
-        if let Some(entry) = entry(recorded) {
+        if let Some(entry) = entry(recorded, roots) {
             let size = serde_json::to_vec(&entry).map_or(0, |encoded| encoded.len());
             if let Some(last) = kept
                 && !entries.is_empty()
@@ -314,15 +323,15 @@ fn subagent_of(event: &Event) -> Option<String> {
     }
 }
 
-fn entry_kind(event: &Event) -> Option<EntryKind> {
+fn entry_kind(event: &Event, roots: &Roots) -> Option<EntryKind> {
     match event {
-        Event::Activity(activity) => activity_kind(activity),
+        Event::Activity(activity) => activity_kind(activity, roots),
         Event::Task(event) => task_event_kind(event),
         _ => None,
     }
 }
 
-fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
+fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
     Some(match activity {
         TaskActivity::Message {
             author,
@@ -361,6 +370,7 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
         TaskActivity::OutputRecorded { output, .. } => EntryKind::Output {
             path: output.path().to_owned(),
             change: output.change(),
+            work_file: roots.is_work_file(output.path()),
         },
         TaskActivity::Notice { text, remedy, .. } => EntryKind::Notice {
             text: text.clone(),
@@ -485,8 +495,10 @@ pub(crate) fn parse_cursor(token: &HistoryCursor) -> Option<Cursor> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use concierge_claude::{AssistantMessage, ContentBlock, Message, UserContent, UserMessage};
-    use concierge_core::{MachineId, TaskId};
+    use concierge_core::{MachineId, Output, OutputChange, TaskId};
     use concierge_protocol::EntryKind;
     use concierge_store::{
         Author, Cursor, Event, EventId, HistoryPage, Hlc, Recorded, TaskActivity,
@@ -494,7 +506,7 @@ mod tests {
     use serde_json::{Map, json};
 
     use super::{
-        FIELD_LIMIT, assistant_activities, capped, chosen_title, cursor_token, entry, page,
+        FIELD_LIMIT, Roots, assistant_activities, capped, chosen_title, cursor_token, entry, page,
         parse_cursor, prompt_input, sanitize, title_from, tool_output, user_activities,
     };
 
@@ -666,18 +678,53 @@ mod tests {
 
         assert_eq!(activities.len(), 3);
         for (sequence, activity) in (1..).zip(activities) {
-            let entry = entry(&Recorded {
-                id: EventId {
-                    machine: machine(),
-                    sequence,
+            let entry = entry(
+                &Recorded {
+                    id: EventId {
+                        machine: machine(),
+                        sequence,
+                    },
+                    at: Hlc::new(1_700_000_000_000, 0),
+                    event: Event::Activity(activity),
                 },
-                at: Hlc::new(1_700_000_000_000, 0),
-                event: Event::Activity(activity),
-            })
+                &Roots::default(),
+            )
             .unwrap();
             assert_eq!(entry.subagent.as_deref(), Some("toolu_agent"), "{entry:?}");
         }
-        assert_eq!(entry(&message(1, "mine")).unwrap().subagent, None);
+        assert_eq!(
+            entry(&message(1, "mine"), &Roots::default())
+                .unwrap()
+                .subagent,
+            None
+        );
+    }
+
+    #[test]
+    fn an_output_in_a_hidden_folder_reaches_clients_as_a_work_file() {
+        let scratch = Path::new("/data/scratch/1");
+        let roots = Roots::of_paths(vec![scratch.to_owned()]);
+        let recorded = |sequence, path: &Path| Recorded {
+            id: EventId {
+                machine: machine(),
+                sequence,
+            },
+            at: Hlc::new(1_700_000_000_000, 0),
+            event: Event::Activity(TaskActivity::OutputRecorded {
+                task: task(),
+                output: Output::new(path, OutputChange::Created).unwrap(),
+            }),
+        };
+        let work_file = |recorded| match entry(&recorded, &roots).unwrap().kind {
+            EntryKind::Output { work_file, .. } => work_file,
+            other => panic!("{other:?}"),
+        };
+
+        assert!(work_file(recorded(
+            1,
+            &scratch.join("forms/.playwright-cli/page-1.yml")
+        )));
+        assert!(!work_file(recorded(2, &scratch.join("forms/report.md"))));
     }
 
     #[test]
@@ -783,7 +830,7 @@ mod tests {
     fn an_entry_carries_long_text_cut_to_the_limit() {
         let recorded = message(1, &"x".repeat(FIELD_LIMIT + 10));
 
-        let entry = entry(&recorded).unwrap();
+        let entry = entry(&recorded, &Roots::default()).unwrap();
 
         let EntryKind::Message { text, .. } = entry.kind else {
             panic!("expected a message, got {:?}", entry.kind);
@@ -806,11 +853,11 @@ mod tests {
             older: None,
         };
 
-        let one = serde_json::to_vec(&entry(&store_page.entries[0]).unwrap())
+        let one = serde_json::to_vec(&entry(&store_page.entries[0], &Roots::default()).unwrap())
             .unwrap()
             .len();
 
-        let cut = page(&store_page, one * 2 + one / 2);
+        let cut = page(&store_page, one * 2 + one / 2, &Roots::default());
 
         assert_eq!(cut.entries.len(), 2);
         let older = parse_cursor(&cut.older.unwrap()).unwrap();
@@ -831,8 +878,8 @@ mod tests {
             }),
         };
 
-        assert_eq!(page(&store_page, 1).entries.len(), 1);
-        let whole = page(&store_page, usize::MAX);
+        assert_eq!(page(&store_page, 1, &Roots::default()).entries.len(), 1);
+        let whole = page(&store_page, usize::MAX, &Roots::default());
         assert_eq!(whole.entries.len(), 2);
         assert_eq!(whole.older, store_page.older.map(cursor_token));
     }

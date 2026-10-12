@@ -24,7 +24,9 @@ fn item(path: String, kind: StorageItemKind, size: u64, removable: bool) -> Stor
     StorageItem {
         directory: matches!(
             kind,
-            StorageItemKind::Scratch { .. } | StorageItemKind::SpeechModel
+            StorageItemKind::Scratch { .. }
+                | StorageItemKind::WorkFolder
+                | StorageItemKind::SpeechModel
         ),
         path: PathBuf::from(path),
         kind,
@@ -45,6 +47,16 @@ fn scratch(task: TaskId, size: u64, attachments: u64, live: bool) -> StorageItem
             !live,
         )
     }
+}
+
+/// The work folder in `task`'s Scratch, which the Scratch's size counts.
+fn work_folder(task: TaskId, size: u64) -> StorageItem {
+    item(
+        format!("{DATA}/scratch/{task}/.work"),
+        StorageItemKind::WorkFolder,
+        size,
+        true,
+    )
 }
 
 fn session(task: TaskId, size: u64, live: bool) -> StorageItem {
@@ -81,9 +93,10 @@ fn task(
         created: 0,
         last_activity: 0,
         deleted: None,
+        // The Scratch's size counts its work folder.
         size: items
             .iter()
-            .filter(|item| item.exists)
+            .filter(|item| item.exists && item.kind != StorageItemKind::WorkFolder)
             .map(|item| item.size)
             .sum(),
         items,
@@ -98,6 +111,7 @@ fn tasks(now: u64) -> Vec<TaskStorage> {
         Some((1, "Travel")),
         vec![
             scratch(task_id(1), 3_400_000, 2_900_000, true),
+            work_folder(task_id(1), 410_000),
             output(
                 "/home/me/Documents/Travel/lisbon-itinerary.md",
                 OutputChange::Created,
@@ -123,6 +137,7 @@ fn tasks(now: u64) -> Vec<TaskStorage> {
         None,
         vec![
             scratch(task_id(2), 12_800_000, 11_000_000, false),
+            work_folder(task_id(2), 1_300_000),
             output(
                 "/home/me/Documents/Taxes/receipts-summary.pdf",
                 OutputChange::Created,

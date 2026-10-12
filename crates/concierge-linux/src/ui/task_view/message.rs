@@ -28,7 +28,7 @@ use crate::ui::task_view::menu::ROW_GROUP;
 use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, TaskView};
 
 /// The files a user's message shows: what was sent with it, then what it
-/// mentions with "@" (ADR 0058).
+/// mentions with "@" (ADR 0059).
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Files<'a> {
     pub(super) attachments: &'a [PathBuf],

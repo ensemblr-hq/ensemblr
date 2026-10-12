@@ -189,6 +189,7 @@ fn project_and_output_responses_survive_the_wire() {
         outputs: vec![OutputInfo {
             path: "/home/ada/report.md".into(),
             change: OutputChange::Created,
+            work_file: false,
         }],
     });
     assert_eq!(outputs["outputs"][0]["change"], json!("created"));
@@ -223,6 +224,29 @@ fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
                 project: None,
             },
         }
+    );
+}
+
+#[test]
+fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
+    let info: OutputInfo =
+        serde_json::from_value(json!({"path": "/home/ada/report.md", "change": "created"}))
+            .unwrap();
+    let kind: EntryKind = serde_json::from_value(
+        json!({"type": "output", "path": "/home/ada/report.md", "change": "changed"}),
+    )
+    .unwrap();
+
+    assert!(!info.work_file);
+    assert!(
+        matches!(
+            kind,
+            EntryKind::Output {
+                work_file: false,
+                ..
+            }
+        ),
+        "{kind:?}"
     );
 }
 
@@ -471,9 +495,9 @@ fn a_response_carries_its_request_id_and_an_ok_or_an_err() {
     );
 }
 
-#[test]
-fn updates_survive_the_wire() {
-    let info = TaskInfo {
+/// A Task in a Project with every field set, whose `claude` failed.
+fn failed_task_info() -> TaskInfo {
+    TaskInfo {
         id: task(),
         title: Some("Hello".to_owned()),
         archived: false,
@@ -491,7 +515,12 @@ fn updates_survive_the_wire() {
         created: 1,
         last_activity: 2,
         place: 7,
-    };
+    }
+}
+
+#[test]
+fn updates_survive_the_wire() {
+    let info = failed_task_info();
     let entry = |sequence, kind| Entry {
         id: EntryId {
             machine: MACHINE.parse::<MachineId>().unwrap(),
@@ -519,6 +548,7 @@ fn updates_survive_the_wire() {
                 EntryKind::Output {
                     path: "/home/ada/report.md".into(),
                     change: OutputChange::Changed,
+                    work_file: true,
                 },
             ),
         },

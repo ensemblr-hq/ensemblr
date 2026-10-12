@@ -76,6 +76,16 @@ fn writes(path: &str, change: OutputChange) -> EntryKind {
     EntryKind::Output {
         path: path.into(),
         change,
+        work_file: false,
+    }
+}
+
+/// A Work file the Task created, such as a browser's snapshot.
+fn works(path: &str) -> EntryKind {
+    EntryKind::Output {
+        path: path.into(),
+        change: OutputChange::Created,
+        work_file: true,
     }
 }
 
@@ -104,11 +114,15 @@ fn fold<'a>(
         open_turns,
         open_tools,
         open_lines: &NO_OPEN_LINES,
+        gone: &NOTHING_GONE,
     }
 }
 
 /// No Outputs with their first lines opened.
 static NO_OPEN_LINES: LazyLock<HashSet<(usize, PathBuf)>> = LazyLock::new(HashSet::new);
+
+/// No Outputs gone.
+static NOTHING_GONE: LazyLock<HashSet<PathBuf>> = LazyLock::new(HashSet::new);
 
 fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
     rows(timeline, &fold(live, &HashSet::new(), &HashSet::new()))
@@ -337,12 +351,14 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                     change: OutputChange::Created,
                     revision: 3,
                     open: false,
+                    gone: false,
                 },
                 OutputFile {
                     path: "/s/data.csv".into(),
                     change: OutputChange::Changed,
                     revision: 1,
                     open: false,
+                    gone: false,
                 },
             ],
         }
@@ -356,9 +372,71 @@ fn a_turns_outputs_come_together_at_its_end_each_file_once() {
                 change: OutputChange::Changed,
                 revision: 3,
                 open: false,
+                gone: false,
             }],
         }
     );
+}
+
+#[test]
+fn a_turns_card_leaves_its_work_files_out_of_the_count_and_the_chips() {
+    let timeline = timeline(vec![
+        says(Author::User, "Fill in the form"),
+        works("/s/.playwright-cli/page-1.yml"),
+        writes("/s/report.md", OutputChange::Created),
+        works("/s/.work/console-1.log"),
+        says(Author::User, "Again"),
+        works("/s/.playwright-cli/page-2.yml"),
+    ]);
+
+    let cards: Vec<(usize, Vec<PathBuf>, String)> = shown(&timeline, false)
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Outputs { turn, files } => Some((
+                turn,
+                files.iter().map(|file| file.path.clone()).collect(),
+                tally(&files),
+            )),
+            _ => None,
+        })
+        .collect();
+
+    // The second turn made only Work files, so it has no card at all.
+    assert_eq!(
+        cards,
+        [(
+            0,
+            vec![PathBuf::from("/s/report.md")],
+            "1 file created".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
+    let timeline = timeline(vec![
+        says(Author::User, "Chart it"),
+        writes("/s/chart.png", OutputChange::Created),
+        writes("/s/notes.md", OutputChange::Created),
+    ]);
+    let (open_turns, open_tools) = (HashSet::new(), HashSet::new());
+    let gone = HashSet::from([PathBuf::from("/s/chart.png")]);
+    let fold = Fold {
+        gone: &gone,
+        ..fold(false, &open_turns, &open_tools)
+    };
+
+    let Some(Row::Outputs { files, .. }) = rows(&timeline, &fold).pop() else {
+        panic!("no Outputs card");
+    };
+
+    let marked: Vec<(&str, bool)> = files
+        .iter()
+        .map(|file| (file.path.to_str().unwrap(), file.gone))
+        .collect();
+    assert_eq!(marked, [("/s/chart.png", true), ("/s/notes.md", false)]);
+    // The card records what the turn did, so the gone file still counts.
+    assert_eq!(tally(&files), "2 files created");
 }
 
 #[test]
@@ -511,6 +589,7 @@ fn a_turns_files_are_tallied_by_what_happened_to_them() {
         change,
         revision: 1,
         open: false,
+        gone: false,
     };
     assert_eq!(tally(&[file(OutputChange::Created)]), "1 file created");
     assert_eq!(
