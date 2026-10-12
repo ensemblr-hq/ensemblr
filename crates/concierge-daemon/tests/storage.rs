@@ -371,3 +371,53 @@ async fn the_speech_model_goes_to_the_trash_and_its_total_with_it() {
     assert_eq!(outcome.report.speech_model, None);
     assert_eq!(outcome.report.totals.speech_models, 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tasks_work_folder_is_listed_on_its_own_and_its_work_files_are_not() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let scratch = harness.scratch(task.id);
+    let work = scratch.join(".work");
+    let report = scratch.join("report.md");
+    harness.play(&format!(
+        "{HANDSHAKE}<\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n\
+         run printf 'page: 1' > '{}' && printf '# Gaps' > '{}'\n\
+         > {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done\",\"session_id\":\"{{{{session_id}}}}\"}}\n",
+        work.join("page-1.yml").display(),
+        report.display()
+    ));
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "check the forms", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(client.outputs(task.id).await.unwrap().len(), 2);
+
+    let storage = client.storage().await.unwrap();
+    let live = listed(&storage, task.id);
+    let folder = item(live, &work);
+    assert_eq!(folder.kind, StorageItemKind::WorkFolder);
+    assert!(folder.exists && folder.directory && folder.removable && !folder.cleanup);
+    assert!(folder.size > 0);
+    assert!(item(live, &report).exists);
+    assert!(
+        live.items
+            .iter()
+            .all(|item| !item.path.starts_with(&work) || item.path == work),
+        "a Work file is listed on its own: {live:?}"
+    );
+    // The Scratch counts the work folder; the Task's size doesn't add it again.
+    assert_eq!(live.size, item(live, &scratch).size);
+
+    let outcome = client.trash_files(vec![work.clone()]).await.unwrap();
+
+    assert_eq!(outcome.trashed, std::slice::from_ref(&work), "{outcome:?}");
+    assert!(!work.exists() && scratch.exists());
+    let after = listed(&outcome.report, task.id);
+    assert!(
+        after.items.iter().all(|item| item.path != work),
+        "{after:?}"
+    );
+}

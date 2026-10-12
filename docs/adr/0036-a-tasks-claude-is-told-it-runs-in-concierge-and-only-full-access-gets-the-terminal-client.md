@@ -11,7 +11,7 @@ Until now the only Concierge text in a Task's system prompt was the Scratch sent
 3. AskUserQuestion isn't shown yet, so Claude asks in plain text. This sentence goes once THE-257 lands.
 
    Update (ADR 0038): THE-257 landed and the sentence is gone. Concierge shows Claude's Questions, so the prompt has the other four parts.
-4. The Scratch rule from ADR 0014.
+4. The Scratch rule from ADR 0014. Update (ADR 0057): it also asks Claude to keep the files only it needs in the Scratch's `.work` folder, and to point a tool that lets it choose its output folder there.
 5. The Task's own values, one per line: its id, its Project's name and id, its Access level and what that reaches, its Approval mode and what that asks about, its Grants, its Scratch, and for a Run, the Automation's name and id and what started the Run. A webhook's secret never appears.
 
 The first four parts are the same for every Task at one Access level, so they come first and as much of the prompt as possible stays cacheable from one Task to the next. Claude Code puts text of its own before it that already differs between Tasks, such as the working directory, so the gain is smaller than the ordering suggests. The prompt points at `--help` and doesn't copy the help text, so it can't drift from the client. A Chat at Full access gets under 1,300 characters, about 300 tokens, and a test holds it there. A Run in a Project with Grants comes to about 400 tokens.

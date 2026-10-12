@@ -157,6 +157,24 @@ fn every_prompt_names_the_scratch_and_leaves_claudes_questions_alone() {
 }
 
 #[test]
+fn every_prompt_sends_intermediate_files_to_the_work_folder() {
+    for level in LEVELS.into_iter().chain([AccessLevel::FullAccess]) {
+        let prompt = system_prompt(&task(1, level), None, scratch(), client());
+        let shared = shared_part(&prompt);
+
+        assert!(
+            shared.contains("in the Scratch's `.work` folder"),
+            "{level}: {prompt}"
+        );
+        assert!(
+            shared.contains("as Playwright does, at `.work`"),
+            "{level}: {prompt}"
+        );
+        assert!(shared.contains("starts with a dot"), "{level}: {prompt}");
+    }
+}
+
+#[test]
 fn the_values_name_the_task_its_project_level_mode_and_grants() {
     let project = project();
     let task = task(1, AccessLevel::FolderAccess)

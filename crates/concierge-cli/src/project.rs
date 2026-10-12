@@ -279,15 +279,31 @@ pub(crate) fn project_table(projects: &[ProjectInfo]) -> String {
     table
 }
 
-/// A Task's Outputs, one file per line.
-pub(crate) fn output_list(outputs: &[OutputInfo]) -> String {
-    if outputs.is_empty() {
-        return "No Outputs yet.\n".to_owned();
-    }
-    let mut lines: Vec<String> = outputs
+/// A Task's Outputs, one file per line, and how many Work files it has
+/// besides; or, when `work_files`, its Work files alone.
+pub(crate) fn output_list(outputs: &[OutputInfo], work_files: bool) -> String {
+    let (shown, others): (Vec<&OutputInfo>, Vec<&OutputInfo>) = outputs
+        .iter()
+        .partition(|output| output.work_file == work_files);
+    let mut lines: Vec<String> = shown
         .iter()
         .map(|output| output_line(&output.path, output.change))
         .collect();
+    if lines.is_empty() {
+        let none = if work_files {
+            "No Work files."
+        } else {
+            "No Outputs yet."
+        };
+        lines.push(none.to_owned());
+    }
+    if !work_files && !others.is_empty() {
+        let files = if others.len() == 1 { "file" } else { "files" };
+        lines.push(format!(
+            "{} Work {files} besides: --work-files lists them.",
+            others.len()
+        ));
+    }
     // Ends the last line too.
     lines.push(String::new());
     lines.join("\n")
@@ -368,18 +384,52 @@ mod tests {
             OutputInfo {
                 path: Path::new("/home/ada/notes.md").to_owned(),
                 change: OutputChange::Changed,
+                work_file: false,
             },
             OutputInfo {
                 path: Path::new("/scratch/report.md").to_owned(),
                 change: OutputChange::Created,
+                work_file: false,
             },
         ];
 
         assert_eq!(
-            output_list(&outputs),
+            output_list(&outputs, false),
             "changed  /home/ada/notes.md\ncreated  /scratch/report.md\n"
         );
-        assert_eq!(output_list(&[]), "No Outputs yet.\n");
+        assert_eq!(output_list(&[], false), "No Outputs yet.\n");
+    }
+
+    #[test]
+    fn work_files_are_counted_under_the_outputs_and_listed_on_request() {
+        let outputs = [
+            OutputInfo {
+                path: Path::new("/scratch/report.md").to_owned(),
+                change: OutputChange::Created,
+                work_file: false,
+            },
+            OutputInfo {
+                path: Path::new("/scratch/.work/page-1.yml").to_owned(),
+                change: OutputChange::Created,
+                work_file: true,
+            },
+            OutputInfo {
+                path: Path::new("/scratch/.work/page-2.yml").to_owned(),
+                change: OutputChange::Changed,
+                work_file: true,
+            },
+        ];
+
+        assert_eq!(
+            output_list(&outputs, false),
+            "created  /scratch/report.md\n\
+             2 Work files besides: --work-files lists them.\n"
+        );
+        assert_eq!(
+            output_list(&outputs, true),
+            "created  /scratch/.work/page-1.yml\nchanged  /scratch/.work/page-2.yml\n"
+        );
+        assert_eq!(output_list(&outputs[..1], true), "No Work files.\n");
     }
 
     #[test]

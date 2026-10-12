@@ -8,7 +8,7 @@
 //! ```text
 //! concierge.db             the history (ADR 0007)
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
-//! scratch/<task-id>/       a Task's Scratch
+//! scratch/<task-id>/       a Task's Scratch, with its work folder `.work/` (ADR 0057)
 //! models/                  the speech models the Linux UI's dictation downloads (ADR 0027)
 //! ```
 //!
@@ -20,7 +20,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Instructions, Project, TaskId};
+use concierge_core::{Instructions, Project, TaskId, WORK_FOLDER};
 use tokio::fs::{DirBuilder, OpenOptions};
 
 /// The history database's file name.
@@ -230,10 +230,22 @@ impl Layout {
         Ok(directory)
     }
 
-    /// Makes `task`'s Scratch if it isn't there, and returns it.
+    /// The work folder in `task`'s Scratch, whether it exists yet or not:
+    /// where Claude keeps the files only it needs (ADR 0057).
+    pub(crate) fn work_folder(&self, task: TaskId) -> PathBuf {
+        self.scratch(task).join(WORK_FOLDER)
+    }
+
+    /// Makes `task`'s Scratch and its work folder if they aren't there, and
+    /// returns the Scratch. A work folder that can't be made, because the
+    /// Task put a file of that name there, leaves the Task to run without
+    /// one.
     pub(crate) async fn prepare_scratch(&self, task: TaskId) -> io::Result<PathBuf> {
         let scratch = self.scratch(task);
         private_directory(&scratch).await?;
+        if let Err(error) = private_directory(&self.work_folder(task)).await {
+            tracing::warn!(%task, %error, "couldn't make the Scratch's work folder");
+        }
         Ok(scratch)
     }
 
@@ -479,11 +491,31 @@ mod tests {
         fs::write(&instructions, "Answer in German.").unwrap();
         let again = layout.prepare_instructions(&project()).await.unwrap();
 
-        for directory in [scratch.as_path(), instructions.parent().unwrap()] {
+        let work = scratch.join(".work");
+        assert_eq!(layout.work_folder(task), work);
+        for directory in [
+            scratch.as_path(),
+            work.as_path(),
+            instructions.parent().unwrap(),
+        ] {
             let mode = fs::metadata(directory).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o700, "{}", directory.display());
         }
         assert_eq!(again, instructions);
         assert_eq!(fs::read_to_string(&again).unwrap(), "Answer in German.");
+    }
+
+    #[tokio::test]
+    async fn a_file_where_the_work_folder_goes_doesnt_stop_the_scratch() {
+        let data = tempfile::tempdir().unwrap();
+        let layout = layout(data.path());
+        let task = TaskId::from_uuid(Uuid::from_u128(9));
+        fs::create_dir_all(layout.scratch(task)).unwrap();
+        fs::write(layout.work_folder(task), "not a folder").unwrap();
+
+        let scratch = layout.prepare_scratch(task).await.unwrap();
+
+        assert_eq!(scratch, layout.scratch(task));
+        assert!(layout.work_folder(task).is_file());
     }
 }

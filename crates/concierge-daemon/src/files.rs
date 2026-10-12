@@ -19,6 +19,7 @@ use concierge_sandbox::{Config, Places, Reach, RootKind};
 
 use crate::registry::{Registry, internal, unknown_task};
 use crate::task::launch;
+use crate::task::outputs::Roots;
 use search::{Budget, Root, Search};
 
 /// The most matches one request gets.
@@ -67,9 +68,13 @@ pub(crate) async fn find(
         None => Config::default(),
     };
     let level = task.access().level();
+    // Work files aren't Outputs, and the walk skips the hidden folders
+    // they are in (ADR 0057).
+    let roots = Roots::of(&shared.layout, &task, project.as_ref());
     let outputs: Vec<PathBuf> = outputs
         .iter()
         .map(|output| output.path().to_owned())
+        .filter(|path| !roots.is_work_file(path))
         .collect();
     let query = query.to_owned();
     let limit = usize::try_from(limit.min(MAX_MATCHES)).unwrap_or(0);

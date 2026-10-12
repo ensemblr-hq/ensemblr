@@ -39,8 +39,12 @@ The private directory every Task gets for the files it makes. It isn't a Folder,
 _Avoid_: Temp dir, Sandbox, Outputs folder
 
 **Output**:
-A file that a Task created or changed. It shows up in the Task's file list.
+A file that a Task created or changed. It shows up in the Task's file list, unless it is a Work file.
 _Avoid_: Artifact, Deliverable, Result
+
+**Work file**:
+A file a Task created or changed in a hidden folder, or in a `node_modules` or `__pycache__` folder, of its Scratch or one of its Folders. Most are in the Scratch's work folder, `.work`, where Claude keeps the snapshots, logs and one-off scripts only it needs. A Work file isn't an Output: the history leaves it out, and the Outputs panel lists it apart, folded.
+_Avoid_: Temp file, Intermediate file, Hidden Output
 
 **Attachment**:
 A file the user added to one message. Claude gets a copy in the Task's Scratch, so it can read it at every Access level. An Attachment isn't an Output.

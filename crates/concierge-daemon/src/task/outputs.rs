@@ -16,21 +16,75 @@
 //!
 //! Only the Scratch is listed: the Project's directory is shared by every
 //! Task in the Project, and Folders can be too large to read on every turn.
+//!
+//! Files in a hidden folder, or in one a package manager fills, are Work
+//! files rather than Outputs (ADR 0057). They are recorded all the same,
+//! so the user can still reach them, and [`Roots`] tells them apart each
+//! time they are read. A scan counts them apart too, so a `node_modules`
+//! too large to list leaves only the Work files out.
 
 use std::collections::HashMap;
 use std::fs::{self, Metadata};
+use std::ops::ControlFlow;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
-use concierge_core::{Output, OutputChange};
+use concierge_core::{Output, OutputChange, Project, Task, is_work_file, is_work_folder};
 use serde_json::Value;
 
 use super::attachments;
+use crate::layout::Layout;
 
-/// The most files a scan of the Scratch reads. A Scratch holding more is
-/// left out, because a partial scan can't tell a new file from one the last
-/// scan didn't reach.
+/// The most files outside work folders a scan of the Scratch reads. A
+/// Scratch holding more is left out, because a partial scan can't tell a
+/// new file from one the last scan didn't reach.
 const MAX_FILES: usize = 10_000;
+
+/// The most Work files a scan of the Scratch reads. Past it the scan stops
+/// going into work folders and reports none of their files, but still
+/// reports the Outputs.
+const MAX_WORK_FILES: usize = 1_000;
+
+/// The places a Task's files are judged from, to tell its Work files from
+/// its Outputs: its Scratch, its Folders and its Project's, and its
+/// Project's directory. Folders are resolved when they are attached and
+/// the Scratch and the Project's directory under the resolved data
+/// directory, so none of them goes through a link.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Roots(Vec<PathBuf>);
+
+impl Roots {
+    /// The roots of `task`, which is in `project`.
+    pub(crate) fn of(layout: &Layout, task: &Task, project: Option<&Project>) -> Self {
+        let mut roots = vec![layout.scratch(task.id())];
+        roots.extend(
+            task.own_folders()
+                .iter()
+                .map(|folder| folder.path().to_owned()),
+        );
+        if let Some(project) = project {
+            roots.push(layout.project_directory(project));
+            roots.extend(
+                project
+                    .folders()
+                    .iter()
+                    .map(|folder| folder.path().to_owned()),
+            );
+        }
+        Self(roots)
+    }
+
+    /// The roots at `paths`, for a test that has no Task to take them from.
+    #[cfg(test)]
+    pub(crate) const fn of_paths(paths: Vec<PathBuf>) -> Self {
+        Self(paths)
+    }
+
+    /// Whether the file at `path` is a Work file rather than an Output.
+    pub(crate) fn is_work_file(&self, path: &Path) -> bool {
+        is_work_file(path, &self.0)
+    }
+}
 
 /// What the daemon knows of a Task's Outputs while it runs.
 #[derive(Debug)]
@@ -160,9 +214,15 @@ fn tidy(path: &Path) -> PathBuf {
 /// The files under a directory, each with what says whether it changed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Snapshot {
+    /// The files outside work folders.
     files: HashMap<PathBuf, Stamp>,
-    /// Whether every file was read. A scan stops at [`MAX_FILES`].
+    /// Whether every one of them was read. A scan stops at [`MAX_FILES`].
     complete: bool,
+    /// The files in work folders: the Work files.
+    work: HashMap<PathBuf, Stamp>,
+    /// Whether every one of those was read too. A scan stops going into
+    /// work folders at [`MAX_WORK_FILES`].
+    work_complete: bool,
 }
 
 /// What tells a changed file from an untouched one.
@@ -184,26 +244,34 @@ impl Stamp {
 impl Snapshot {
     /// What `after` holds that this snapshot didn't, or held differently.
     /// Files that went away aren't Outputs. When either scan stopped short,
-    /// nothing can be told apart, so nothing is reported.
+    /// nothing can be told apart, so nothing is reported: of the files
+    /// outside work folders, or of the Work files, whichever it was.
     fn changes(&self, after: &Self) -> Vec<Output> {
-        if !self.complete || !after.complete {
-            return Vec::new();
+        let mut outputs = Vec::new();
+        if self.complete && after.complete {
+            outputs.extend(changed(&self.files, &after.files));
         }
-        let mut outputs: Vec<Output> = after
-            .files
-            .iter()
-            .filter_map(|(path, stamp)| {
-                let change = match self.files.get(path) {
-                    None => OutputChange::Created,
-                    Some(before) if before != stamp => OutputChange::Changed,
-                    Some(_) => return None,
-                };
-                Output::new(path, change).ok()
-            })
-            .collect();
+        if self.work_complete && after.work_complete {
+            outputs.extend(changed(&self.work, &after.work));
+        }
         outputs.sort_by(|a, b| a.path().cmp(b.path()));
         outputs
     }
+}
+
+/// The files in `after` that `before` didn't hold, or held differently.
+fn changed<'a>(
+    before: &'a HashMap<PathBuf, Stamp>,
+    after: &'a HashMap<PathBuf, Stamp>,
+) -> impl Iterator<Item = Output> + 'a {
+    after.iter().filter_map(|(path, stamp)| {
+        let change = match before.get(path) {
+            None => OutputChange::Created,
+            Some(earlier) if earlier != stamp => OutputChange::Changed,
+            Some(_) => return None,
+        };
+        Output::new(path, change).ok()
+    })
 }
 
 async fn scan_off_thread(root: &Path) -> Snapshot {
@@ -227,16 +295,19 @@ fn is_left_out(path: &Path) -> bool {
 }
 
 /// Every regular file under `root`, leaving out what [`is_left_out`] names
-/// at its top. Symbolic links aren't followed, and a directory that can't
-/// be read counts as empty. A `root` that doesn't exist yet is an empty
-/// Scratch.
+/// at its top, with the files in work folders apart. Symbolic links aren't
+/// followed, and a directory that can't be read counts as empty. A `root`
+/// that doesn't exist yet is an empty Scratch.
 fn scan(root: &Path) -> Snapshot {
     let mut snapshot = Snapshot {
         files: HashMap::new(),
         complete: true,
+        work: HashMap::new(),
+        work_complete: true,
     };
-    let mut directories = vec![root.to_owned()];
-    while let Some(directory) = directories.pop() {
+    // Each directory with whether it is in a work folder.
+    let mut directories = vec![(root.to_owned(), false)];
+    while let Some((directory, in_work)) = directories.pop() {
         let Ok(entries) = fs::read_dir(&directory) else {
             continue;
         };
@@ -245,27 +316,61 @@ fn scan(root: &Path) -> Snapshot {
                 continue;
             };
             let path = entry.path();
-            // A name that isn't UTF-8 can't be stored or sent to a client.
-            if path.to_str().is_none() {
-                tracing::debug!(path = %path.display(), "left a file out of the Scratch scan");
-                continue;
-            }
-            if directory == root && is_left_out(&path) {
+            if !is_scanned(root, &directory, &path) {
                 continue;
             }
             if metadata.is_dir() {
-                directories.push(path);
-            } else if metadata.is_file() {
-                if snapshot.files.len() >= MAX_FILES {
-                    tracing::info!(scratch = %root.display(), "a Scratch holds too many files to scan");
-                    snapshot.complete = false;
-                    return snapshot;
+                let work = in_work || is_work_folder(&entry.file_name());
+                if !work || snapshot.work_complete {
+                    directories.push((path, work));
                 }
-                snapshot.files.insert(path, Stamp::of(&metadata));
+            } else if metadata.is_file() && snapshot.add(root, path, &metadata, in_work).is_break()
+            {
+                return snapshot;
             }
         }
     }
     snapshot
+}
+
+/// Whether a scan of `root` reads `path`, which it found in `directory`.
+fn is_scanned(root: &Path, directory: &Path, path: &Path) -> bool {
+    // A name that isn't UTF-8 can't be stored or sent to a client.
+    if path.to_str().is_none() {
+        tracing::debug!(path = %path.display(), "left a file out of the Scratch scan");
+        return false;
+    }
+    !(directory == root && is_left_out(path))
+}
+
+impl Snapshot {
+    /// Takes the file at `path`, a Work file when `in_work`, unless the
+    /// scan of `root` has read as many of its kind as it may. Breaks when
+    /// the whole scan has to stop.
+    fn add(
+        &mut self,
+        root: &Path,
+        path: PathBuf,
+        metadata: &Metadata,
+        in_work: bool,
+    ) -> ControlFlow<()> {
+        if in_work {
+            if self.work.len() < MAX_WORK_FILES {
+                self.work.insert(path, Stamp::of(metadata));
+            } else if self.work_complete {
+                tracing::info!(scratch = %root.display(), "a Scratch holds too many Work files to scan");
+                self.work_complete = false;
+            }
+            return ControlFlow::Continue(());
+        }
+        if self.files.len() >= MAX_FILES {
+            tracing::info!(scratch = %root.display(), "a Scratch holds too many files to scan");
+            self.complete = false;
+            return ControlFlow::Break(());
+        }
+        self.files.insert(path, Stamp::of(metadata));
+        ControlFlow::Continue(())
+    }
 }
 
 #[cfg(test)]
@@ -273,10 +378,15 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use concierge_core::{Output, OutputChange};
+    use concierge_core::{
+        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Output, OutputChange,
+        Project, ProjectId, Task, TaskId,
+    };
     use serde_json::json;
+    use uuid::Uuid;
 
-    use super::{Outputs, file_tool_path, scan};
+    use super::{MAX_WORK_FILES, Outputs, Roots, file_tool_path, scan};
+    use crate::layout::Layout;
 
     fn output(path: &Path, change: OutputChange) -> Output {
         Output::new(path, change).unwrap()
@@ -405,6 +515,106 @@ mod tests {
             from_scan,
             [output(&scratch.join("report.md"), OutputChange::Created)]
         );
+    }
+
+    #[tokio::test]
+    async fn the_scratch_scan_reports_work_files_as_well() {
+        let (_directory, scratch, _) = places();
+        let mut outputs = Outputs::new(scratch.clone());
+        outputs.begin().await;
+
+        fs::create_dir_all(scratch.join("forms/.playwright-cli")).unwrap();
+        fs::write(scratch.join("forms/.playwright-cli/page-1.yml"), "- page").unwrap();
+        fs::write(scratch.join("forms/report.md"), "# Gaps").unwrap();
+
+        assert_eq!(
+            outputs.settle().await,
+            [
+                output(
+                    &scratch.join("forms/.playwright-cli/page-1.yml"),
+                    OutputChange::Created
+                ),
+                output(&scratch.join("forms/report.md"), OutputChange::Created),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn too_many_work_files_leave_only_them_out() {
+        let (_directory, scratch, _) = places();
+        let mut outputs = Outputs::new(scratch.clone());
+        outputs.begin().await;
+
+        let modules = scratch.join("site/node_modules/left-pad");
+        fs::create_dir_all(&modules).unwrap();
+        for index in 0..=MAX_WORK_FILES {
+            fs::write(modules.join(format!("{index}.js")), "").unwrap();
+        }
+        fs::write(scratch.join("site/index.html"), "<p>").unwrap();
+
+        assert_eq!(
+            outputs.settle().await,
+            [output(
+                &scratch.join("site/index.html"),
+                OutputChange::Created
+            )]
+        );
+    }
+
+    #[test]
+    fn a_tasks_roots_are_its_scratch_its_folders_and_its_projects() {
+        let project = Project::new(
+            ProjectId::from_uuid(Uuid::from_u128(2)),
+            Name::new("Taxes").unwrap(),
+        )
+        .with_folder(Folder::new("/home/ada/Receipts").unwrap());
+        let task = Task::new(
+            TaskId::from_uuid(Uuid::from_u128(1)),
+            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            Access::new(AccessLevel::FolderAccess),
+            ApprovalMode::Ask,
+        )
+        .in_project(project.id())
+        .with_folder(Folder::new("/home/ada/Notes").unwrap());
+        let layout = Layout::new("/data".into(), "/home/ada".into());
+
+        let roots = Roots::of(&layout, &task, Some(&project));
+
+        let scratch = layout.scratch(task.id());
+        let directory = layout.project_directory(&project);
+        for place in [
+            scratch.as_path(),
+            Path::new("/home/ada/Notes"),
+            Path::new("/home/ada/Receipts"),
+            directory.as_path(),
+        ] {
+            assert!(
+                roots.is_work_file(&place.join(".cache/index")),
+                "{}",
+                place.display()
+            );
+            assert!(
+                !roots.is_work_file(&place.join("report.md")),
+                "{}",
+                place.display()
+            );
+        }
+        // Without its Project, the Project's Folder judges nothing.
+        let alone = Roots::of(&layout, &task, None);
+        assert!(!alone.is_work_file(Path::new("/home/ada/Receipts/.cache/index")));
+    }
+
+    #[test]
+    fn roots_judge_work_files_from_the_scratch_and_the_folders() {
+        let roots = Roots(vec![
+            PathBuf::from("/data/scratch/1"),
+            PathBuf::from("/home/ada/.notes"),
+        ]);
+
+        assert!(roots.is_work_file(Path::new("/data/scratch/1/.work/a.png")));
+        assert!(roots.is_work_file(Path::new("/home/ada/.notes/.cache/b")));
+        assert!(!roots.is_work_file(Path::new("/home/ada/.notes/today.md")));
+        assert!(!roots.is_work_file(Path::new("/home/ada/.config/c.toml")));
     }
 
     #[tokio::test]

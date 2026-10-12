@@ -79,7 +79,80 @@ fn quoted(path: &Path) -> String {
 }
 
 fn output(path: PathBuf, change: OutputChange) -> OutputInfo {
-    OutputInfo { path, change }
+    OutputInfo {
+        path,
+        change,
+        work_file: false,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_files_reach_clients_marked_and_a_deleted_file_leaves_the_list() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let scratch = harness.scratch(task.id);
+    let report = scratch.join("report.md");
+    let snapshots = scratch.join("forms").join(".playwright-cli");
+    let snapshot = snapshots.join("page-1.yml");
+    harness.play(&format!(
+        "{HANDSHAKE}<\n{INIT}{}{RESULT}",
+        tool_call(
+            "b",
+            "Bash",
+            r#"{"command":"playwright"}"#,
+            &format!(
+                "mkdir -p {} && printf 'page: 1' > {} && printf '# Gaps' > {}",
+                quoted(&snapshots),
+                quoted(&snapshot),
+                quoted(&report)
+            ),
+            false,
+        )
+    ));
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    client
+        .send_message(task.id, "check the forms", Vec::new())
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(
+        scratch.join(".work").is_dir(),
+        "the Task has no work folder"
+    );
+    let streamed: Vec<(&Path, bool)> = updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::Entry { entry } => match &entry.kind {
+                EntryKind::Output {
+                    path, work_file, ..
+                } => Some((path.as_path(), *work_file)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        streamed,
+        [(snapshot.as_path(), true), (report.as_path(), false)]
+    );
+    let work_file = OutputInfo {
+        work_file: true,
+        ..output(snapshot, OutputChange::Created)
+    };
+    assert_eq!(
+        client.outputs(task.id).await.unwrap(),
+        [
+            work_file.clone(),
+            output(report.clone(), OutputChange::Created)
+        ]
+    );
+
+    fs::remove_file(&report).unwrap();
+
+    assert_eq!(client.outputs(task.id).await.unwrap(), [work_file]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

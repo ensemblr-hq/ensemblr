@@ -166,6 +166,13 @@ model and the database take; every Task, deleted ones included, with its
 files; the orphans; and ways to move any of it to the trash. Deleting a Task
 lists the files it made outside its Scratch with checkboxes, unticked.
 
+Work files stay out of the way (ADR 0057, THE-279): the files a Task makes
+in hidden folders, such as its Scratch's `.work`, or in `node_modules`. The
+turn cards leave them out, and the Outputs panel lists them under the
+Outputs in a folded "Work files (N)" section. A file that is gone leaves
+the panel and its counts, and its chip in a turn's card turns grey and
+stops opening. Storage lists each Task's work folder on its own.
+
 Settings has a Connectors section (ADR 0056, THE-274): every MCP server
 Claude Code loads, with its kind (Online service, App on this computer or
 Program on this computer), its status and the reason when it didn't start,

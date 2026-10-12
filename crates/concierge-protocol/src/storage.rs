@@ -108,8 +108,10 @@ pub struct TaskStorage {
     pub deleted: Option<u64>,
     /// The bytes its items that are still there take.
     pub size: u64,
-    /// Its Scratch, its Outputs and its Claude Code files: the Scratch
-    /// first, then the Outputs by path, then Claude Code's files.
+    /// Its Scratch, its work folder, its Outputs and its Claude Code files:
+    /// the Scratch first, then its work folder, then the Outputs by path,
+    /// then Claude Code's files. Work files in the Scratch aren't listed
+    /// one by one; the Scratch's size counts them.
     pub items: Vec<StorageItem>,
 }
 
@@ -162,6 +164,10 @@ pub enum StorageItemKind {
         #[serde(default)]
         in_scratch: bool,
     },
+    /// The work folder in a Task's Scratch, `.work`, where Claude keeps the
+    /// files only it needs. The Scratch's size already counts it, and it
+    /// goes to the trash with the Scratch.
+    WorkFolder,
     /// Claude Code's files under `~/.claude/projects`: a session's
     /// transcript, the folder beside it, or the whole entry of a Scratch,
     /// which no other Task shares.

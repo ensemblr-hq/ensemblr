@@ -1,6 +1,7 @@
 //! Previews of files in the Task's history: each turn's Outputs as picture
 //! tiles and file cards, and the pictures the user sent as thumbnails. Every
-//! one opens its file in the app the desktop picks.
+//! one opens its file in the app the desktop picks, but an Output found gone,
+//! which shows faded and doesn't react to the pointer until it is back.
 //!
 //! A picture's tile has a fixed size, read or not. A text file's card folds
 //! its first lines away until the user opens them, and once open keeps room
@@ -45,6 +46,9 @@ const SNIPPET_LINE: f32 = 16.;
 
 /// A picture the user sent, as a square thumbnail.
 const THUMBNAIL_SIDE: f32 = 112.;
+
+/// How opaque a missing file's tile or card is.
+const GONE_OPACITY: f32 = 0.6;
 
 /// Opens or folds the first lines of the text file at the path it's given.
 pub(crate) type ToggleLines = Rc<dyn Fn(&Path, &mut App)>;
@@ -148,13 +152,14 @@ fn picture_tile(
     (width, height): (f32, f32),
     cx: &App,
 ) -> AnyElement {
-    opens(v_flex().id(id), &file.path, cx)
+    output_opens(v_flex().id(id), file, cx)
         .w(px(width))
         .flex_none()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
+        .when(file.gone, |tile| tile.opacity(GONE_OPACITY))
         .child(
             div()
                 .debug_selector(|| "picture-box".to_owned())
@@ -188,7 +193,11 @@ fn picture_tile(
                     div()
                         .flex_none()
                         .text_color(cx.theme().muted_foreground)
-                        .child(verb(file.change)),
+                        .child(if file.gone {
+                            "Missing"
+                        } else {
+                            verb(file.change)
+                        }),
                 ),
         )
         .into_any_element()
@@ -203,23 +212,29 @@ fn file_card(
     toggle_lines: &ToggleLines,
     cx: &App,
 ) -> AnyElement {
-    let found = preview.map_or(Found::Pending, |preview| preview.found);
+    let found = if file.gone {
+        Found::Missing
+    } else {
+        preview.map_or(Found::Pending, |preview| preview.found)
+    };
     // A text file has first lines to open before it's read, and loses them
-    // when it turns out to be missing or not text after all.
+    // when it turns out to be missing or not text after all. A file found
+    // gone has none to open, whatever its last preview showed.
     let lines: Option<&[String]> = match preview.map(|preview| &preview.content) {
+        _ if file.gone => None,
         Some(Content::Text(lines)) => Some(lines),
         Some(_) => None,
         None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
     };
     let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
-    opens(v_flex().id(id), &file.path, cx)
+    output_opens(v_flex().id(id), file, cx)
         .w(px(CARD_WIDTH))
         .flex_none()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
-        .when(found == Found::Missing, |card| card.opacity(0.6))
+        .when(found == Found::Missing, |card| card.opacity(GONE_OPACITY))
         .child(
             h_flex()
                 .gap_2p5()
@@ -387,6 +402,19 @@ where
         .on_click(move |_, _, cx| cx.open_with_system(&opened))
 }
 
+/// `element`, opening `file` as [`opens`] does, unless it is gone: then it
+/// neither opens nor reacts to the pointer.
+fn output_opens<E>(element: E, file: &OutputFile, cx: &App) -> E
+where
+    E: gpui::StatefulInteractiveElement + gpui::Styled,
+{
+    if file.gone {
+        element.debug_selector(|| "gone-output".to_owned())
+    } else {
+        opens(element, &file.path, cx)
+    }
+}
+
 /// What the Task did to a file, in a word.
 const fn verb(change: OutputChange) -> &'static str {
     match change {
@@ -421,6 +449,7 @@ mod tests {
                 change: OutputChange::Created,
                 revision: 1,
                 open: false,
+                gone: false,
             };
             picture_tile("tile".into(), &file, Some(&self.preview), self.size, cx)
         }
