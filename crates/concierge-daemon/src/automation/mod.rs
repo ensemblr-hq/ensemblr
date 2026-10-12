@@ -284,13 +284,16 @@ impl Registry {
         } else {
             None
         };
-        // Its Project, checked again where no deletion can slip in.
-        let _alive = self.shared.project_deletions.read().await;
-        if let Some(project) = automation.definition().project() {
-            self.project(project).await?;
-        }
         {
             let _starting = self.starting.lock().await;
+            // Its Project, checked again where no deletion can slip in.
+            // Taken after `starting`, the order a Run's start takes them
+            // in: the other order deadlocks with a Run that waits for it
+            // behind a Project's deletion.
+            let _alive = self.shared.project_deletions.read().await;
+            if let Some(project) = automation.definition().project() {
+                self.project(project).await?;
+            }
             let now = self.shared.clock.now();
             let checkpoint = match automation.trigger() {
                 Trigger::Schedule(_) => engine::checkpoint(automation.id(), now),

@@ -51,6 +51,9 @@ const SETTLE_PATIENCE: Duration = Duration::from_secs(30);
 /// How long a probe waits between two questions while servers start.
 const ASK_AGAIN: Duration = Duration::from_millis(500);
 
+/// How often a forced probe looks again for a probe that runs to end.
+const FORCED_WAIT: Duration = Duration::from_secs(1);
+
 /// Whether the daemon probes, which directories it probed lately, and
 /// whether a probe runs now.
 #[derive(Debug, Default)]
@@ -249,8 +252,13 @@ async fn run(shared: &Shared, directory: PathBuf, hosted: Vec<ConnectorName>, fo
         }
     };
     let probe = Probe::new(directory, &plan, hosted);
-    if !shared.probes.begin(&probe, Instant::now(), forced) {
-        return;
+    // A forced probe, the home directory's, waits for one already running
+    // rather than being lost behind it.
+    while !shared.probes.begin(&probe, Instant::now(), forced) {
+        if !forced || !shared.probes.enabled || shared.is_stopping() {
+            return;
+        }
+        sleep(FORCED_WAIT).await;
     }
     let started = Instant::now();
     let directory = probe.directory.clone();

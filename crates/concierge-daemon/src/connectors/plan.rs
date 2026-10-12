@@ -25,10 +25,13 @@ use serde_json::{Map, Value, json};
 
 use super::applies;
 
-/// Claude Code's codes for a server it won't start until something changes
-/// outside Concierge: a project's server the user hasn't approved, and one a
-/// managed policy blocks.
-const NOT_LOADED: [&str; 2] = ["APPROVAL_REQUIRED", "POLICY_BLOCKED"];
+/// Claude Code's code for a project's server the user hasn't approved,
+/// which it keeps per directory.
+const AWAITING_APPROVAL: &str = "APPROVAL_REQUIRED";
+
+/// Claude Code's code for a server a managed policy blocks, which holds on
+/// the whole machine.
+const POLICY_BLOCKED: &str = "POLICY_BLOCKED";
 
 /// What a Task's `claude` starts with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -191,16 +194,17 @@ impl Plan {
 }
 
 /// Whether Claude Code would load the server `entry` describes for a
-/// `claude` in `working_directory`: not one the user turned off in Claude
-/// Code, a project's server waiting for their approval, or one a managed
-/// policy blocks. Claude Code keeps those per directory, so a status
-/// reported from another directory doesn't hold here.
+/// `claude` in `working_directory`: not one a managed policy blocks,
+/// anywhere, nor one the user turned off in Claude Code or a project's
+/// server waiting for their approval. Claude Code keeps those two per
+/// directory, so such a status reported from another directory doesn't
+/// hold here.
 fn loads(entry: &CatalogEntry, working_directory: &Path) -> bool {
-    let held_back = entry.status == CatalogStatus::Disabled
-        || entry
-            .error_code
-            .as_deref()
-            .is_some_and(|code| NOT_LOADED.contains(&code));
+    let code = entry.error_code.as_deref();
+    if code == Some(POLICY_BLOCKED) {
+        return false;
+    }
+    let held_back = entry.status == CatalogStatus::Disabled || code == Some(AWAITING_APPROVAL);
     !held_back
         || entry
             .reported_in
@@ -533,5 +537,20 @@ mod tests {
 
         assert_eq!(plan_in("/work/taxes"), Vec::new());
         assert_eq!(plan_in("/work/mail").len(), 1);
+    }
+
+    #[test]
+    fn a_server_a_policy_blocks_in_one_directory_is_held_back_in_every_one() {
+        let blocked = CatalogEntry {
+            status: CatalogStatus::Failed,
+            error_code: Some("POLICY_BLOCKED".to_owned()),
+            reported_in: Some(PathBuf::from("/home/ada")),
+            ..program("rea")
+        };
+        let catalog = [blocked];
+        for directory in ["/home/ada", "/work/mail"] {
+            let plan = Plan::new(&catalog, &[], AccessLevel::HomeAccess, Path::new(directory));
+            assert_eq!(plan.programs, Vec::new(), "{directory}");
+        }
     }
 }
