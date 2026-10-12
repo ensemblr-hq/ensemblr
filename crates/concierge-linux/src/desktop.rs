@@ -13,14 +13,15 @@
 //! portal as the same open file, so the portal gets the file that was
 //! judged, though the app it hands it to may open it again by its path.
 //! Open with… still goes to the desktop's app chooser, where the user picks
-//! the app.
+//! the app. Showing a file in its folder never runs it, so it only takes hold
+//! of it and reads nothing: a file nobody may read is shown all the same.
 //!
 //! Everything here runs on the tokio runtime, on a session bus connection
 //! of its own, as the tray's and the global shortcut's do (ADR 0020).
 
 use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::os::fd::AsRawFd as _;
+use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,11 @@ const FILE_MANAGER_PATH: &str = "/org/freedesktop/FileManager1";
 /// How long the file manager gets to answer, starting first if it isn't
 /// running.
 const FILE_MANAGER_PATIENCE: Duration = Duration::from_secs(20);
+
+/// How long a file gets to be looked at, or held, before the desktop says it
+/// isn't answering: one on a stalled mount keeps the look waiting, and
+/// nothing else would tell the user why nothing opened.
+const LOOK_PATIENCE: Duration = Duration::from_secs(5);
 
 /// The bus's errors for a call nobody answers: no such service, or one
 /// without the portal's interface or method.
@@ -97,6 +103,10 @@ pub(crate) enum DesktopError {
         path: PathBuf,
         error: std::io::Error,
     },
+    /// The file didn't answer within [`LOOK_PATIENCE`], as one on a stalled
+    /// mount doesn't.
+    #[error("{} isn't answering", .0.display())]
+    NotAnswering(PathBuf),
     #[error("the session bus can't be reached ({0})")]
     Bus(#[from] zbus::Error),
     #[error(
@@ -139,11 +149,11 @@ async fn perform_on(
             open_file(connection, &opened.file, parent, true).await
         }
         Action::ShowInFolder(path) => {
-            let opened = look_at(&path).await?;
+            let opened = hold(&path).await?;
             show_in_folder(connection, &path, &opened, parent).await
         }
         Action::OpenDirectory(path) => {
-            let opened = look_at(&path).await?;
+            let opened = hold(&path).await?;
             if opened.kind != Kind::Directory {
                 return Err(DesktopError::Missing(path));
             }
@@ -173,8 +183,8 @@ async fn open(
 /// it after goes through this one open file, never its path again, so a
 /// Task can't swap the file between the look and what follows.
 struct Opened {
-    /// Open read-only when it is a plain file or a directory; otherwise
-    /// only held (`O_PATH`), never opened for reading.
+    /// Open read-only when it is a directory, or a plain file [`open_once`]
+    /// looked at; otherwise only held (`O_PATH`), never opened for reading.
     file: File,
     /// Where it really is, links resolved: what the open file is.
     real: PathBuf,
@@ -192,20 +202,47 @@ enum Kind {
 }
 
 /// [`open_once`] off the runtime's threads, since a file on a stalled
-/// mount can keep it waiting.
+/// mount can keep it waiting, and for no longer than [`LOOK_PATIENCE`].
 async fn look_at(path: &Path) -> Result<Opened, DesktopError> {
-    let owned = path.to_path_buf();
-    tokio::task::spawn_blocking(move || open_once(&owned))
-        .await
-        .map_err(|error| unreadable(path, std::io::Error::other(error)))?
+    off_the_runtime(path, LOOK_PATIENCE, open_once).await
 }
 
-/// Takes hold of `path`, following a link, and looks at what it is: its
-/// type, and for a plain file its executable bit, how it begins, and its
-/// name and the one the link leads to, since a link named like a document
-/// may lead to a launcher. What isn't a plain file or a directory is never
-/// opened, so a device sees nothing and a pipe is never waited on.
-fn open_once(path: &Path) -> Result<Opened, DesktopError> {
+/// [`hold_once`], as [`look_at`] does it: what Show in folder and opening a
+/// directory need, which never reads the file.
+async fn hold(path: &Path) -> Result<Opened, DesktopError> {
+    off_the_runtime(path, LOOK_PATIENCE, hold_once).await
+}
+
+/// Runs `look` on `path` on a thread of its own, giving up on it after
+/// `patience`. The thread is left to finish whenever the mount answers, and
+/// closes whatever it opened then.
+async fn off_the_runtime(
+    path: &Path,
+    patience: Duration,
+    look: impl FnOnce(&Path) -> Result<Opened, DesktopError> + Send + 'static,
+) -> Result<Opened, DesktopError> {
+    let owned = path.to_path_buf();
+    match tokio::time::timeout(patience, tokio::task::spawn_blocking(move || look(&owned))).await {
+        Ok(looked) => looked.map_err(|error| unreadable(path, std::io::Error::other(error)))?,
+        Err(_late) => Err(DesktopError::NotAnswering(path.to_path_buf())),
+    }
+}
+
+/// A path taken hold of, before anything is read from what it leads to.
+struct Held {
+    /// What it leads to, held with `O_PATH`.
+    handle: OwnedFd,
+    stat: Stat,
+    /// Where `handle` is in `/proc`.
+    by_fd: PathBuf,
+    /// Where it really is, links resolved.
+    real: PathBuf,
+}
+
+/// Takes hold of `path`, following a link, without opening what it leads to
+/// for reading, so a device sees nothing and a pipe is never waited on, and
+/// a file nobody may read is held all the same.
+fn take_hold(path: &Path) -> Result<Held, DesktopError> {
     let fail = |error: std::io::Error| unreadable(path, error);
     let handle = rustix::fs::open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty())
         .map_err(|errno| fail(errno.into()))?;
@@ -218,6 +255,51 @@ fn open_once(path: &Path) -> Result<Opened, DesktopError> {
             fs::canonicalize(path).map_err(fail)?
         }
     };
+    Ok(Held {
+        handle,
+        stat,
+        by_fd,
+        real,
+    })
+}
+
+/// What `path` is, as far as its type tells: held, and for a directory
+/// opened again, but never read. What Open hands an app is not judged, so
+/// this is for what only shows the file or its folder.
+fn hold_once(path: &Path) -> Result<Opened, DesktopError> {
+    let Held {
+        handle,
+        stat,
+        by_fd,
+        real,
+    } = take_hold(path)?;
+    let (file, kind) = match FileType::from_raw_mode(stat.st_mode) {
+        FileType::Directory => {
+            let file = reopen(&by_fd, &real, &stat, OFlags::DIRECTORY).unwrap_or_else(|error| {
+                tracing::info!(%error, "can't open a directory for reading; holding it instead");
+                File::from(handle)
+            });
+            (file, Kind::Directory)
+        }
+        FileType::RegularFile => (File::from(handle), Kind::File(Opening::DefaultApp)),
+        _ => (File::from(handle), Kind::Other),
+    };
+    Ok(Opened { file, real, kind })
+}
+
+/// Takes hold of `path` and looks at what it is: its type, and for a plain
+/// file its executable bit, how it begins, and its name and the one the link
+/// leads to, since a link named like a document may lead to a launcher. What
+/// isn't a plain file or a directory is never opened, so a device sees
+/// nothing and a pipe is never waited on.
+fn open_once(path: &Path) -> Result<Opened, DesktopError> {
+    let fail = |error: std::io::Error| unreadable(path, error);
+    let Held {
+        handle,
+        stat,
+        by_fd,
+        real,
+    } = take_hold(path)?;
     let (file, kind) = match FileType::from_raw_mode(stat.st_mode) {
         FileType::Directory => (
             reopen(&by_fd, &real, &stat, OFlags::DIRECTORY).map_err(fail)?,

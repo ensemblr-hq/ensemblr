@@ -180,15 +180,95 @@ fn words_split_at_whitespace_and_run_on_across_styles() {
 
 #[test]
 fn a_table_reads_as_tab_separated_text() {
-    let cell = |text: &str| Cell {
-        markdown: text.to_owned(),
-        runs: vec![run(text, false)],
-    };
-    let table = Table {
-        align: vec![Align::Left, Align::Right],
-        rows: vec![vec![cell("Name"), cell("Tone")], vec![cell("Servan")]],
-        markdown: String::new(),
-    };
+    let table = Table::new(
+        vec![Align::Left, Align::Right],
+        vec![vec![cell("Name"), cell("Tone")], vec![cell("Servan")]],
+    );
     assert_eq!(table.columns(), 2);
     assert_eq!(table.text(), "Name\tTone\nServan");
+}
+
+fn cell(text: &str) -> Cell {
+    Cell {
+        source: text.to_owned(),
+        runs: vec![run(text, false)],
+    }
+}
+
+#[test]
+fn a_table_copies_as_markdown_on_its_own_with_its_alignments() {
+    let table = Table::new(
+        vec![Align::Left, Align::Center, Align::Right],
+        vec![
+            vec![cell("Name"), cell("Tone"), cell("Count")],
+            vec![cell("a \\| b"), cell("`x`")],
+        ],
+    );
+    assert_eq!(
+        table.markdown,
+        "| Name | Tone | Count |\n| --- | :---: | ---: |\n| a \\| b | `x` |  |"
+    );
+}
+
+#[test]
+fn a_table_without_columns_copies_as_nothing() {
+    assert_eq!(Table::new(Vec::new(), Vec::new()).markdown, "");
+}
+
+/// What a cell with `source` is drawn from.
+fn drawn(source: &str) -> String {
+    cell(source).markdown()
+}
+
+#[test]
+fn a_cell_that_starts_like_a_block_is_drawn_as_text() {
+    for (source, expected) in [
+        ("-", "\\-"),
+        ("- x", "\\- x"),
+        ("* note", "\\* note"),
+        ("+ x", "\\+ x"),
+        ("# of users", "\\# of users"),
+        ("> 5 ms", "\\> 5 ms"),
+        ("1.", "1\\."),
+        ("12) steps", "12\\) steps"),
+        ("<br>", "\\<br>"),
+        ("<!-- x -->", "\\<!-- x -->"),
+        ("```", "\\```"),
+        ("~~~ rust", "\\~~~ rust"),
+        ("---", "\\---"),
+        ("***", "\\***"),
+        ("___", "\\___"),
+        ("- - -", "\\- - -"),
+        ("[a]: /url", "\\[a]: /url"),
+    ] {
+        assert_eq!(drawn(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn a_cell_that_is_text_or_inline_markup_is_drawn_as_written() {
+    for source in [
+        "Foo",
+        "-1",
+        "-5 °C",
+        "*em* and **strong**",
+        "**bold**",
+        "`code`",
+        "```code``` here",
+        "1.5 s",
+        "2024-01",
+        "<https://example.com>",
+        "[link](https://example.com)",
+        "a <b>b</b>",
+        "~~gone~~",
+        "",
+    ] {
+        assert_eq!(drawn(source), source, "{source:?}");
+    }
+}
+
+#[test]
+fn a_cell_drops_the_pipe_escape_of_the_table_even_in_code() {
+    assert_eq!(drawn("`a \\| b`"), "`a | b`");
+    assert_eq!(drawn("a \\| b"), "a | b");
 }

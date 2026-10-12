@@ -37,18 +37,14 @@ pub(super) fn table(node: &Node, cx: &MarkdownParseContext<'_>) -> Option<Markdo
             AlignKind::Left | AlignKind::None => Align::Left,
         })
         .collect();
-    let table = Table {
-        align,
-        rows,
-        markdown: cx.node_source(node).unwrap_or_default().to_owned(),
-    };
+    let table = Table::new(align, rows);
     let text = table.text();
     let markdown = table.markdown.clone();
     Some(MarkdownNode::new(NAME, table).text(text).markdown(markdown))
 }
 
-/// A cell of `children`: its Markdown is the source from its first child to
-/// its last, without the pipes and spaces around it.
+/// A cell of `children`: its source is from its first child to its last,
+/// without the pipes and spaces around it.
 fn cell(children: &[Node], cx: &MarkdownParseContext<'_>) -> Cell {
     let mut runs = Vec::new();
     flatten(children, Look::default(), &mut runs);
@@ -57,11 +53,18 @@ fn cell(children: &[Node], cx: &MarkdownParseContext<'_>) -> Cell {
         .and_then(Node::position)
         .zip(children.last().and_then(Node::position))
         .and_then(|(first, last)| cx.source().get(first.start.offset..last.end.offset));
-    let markdown = source.map_or_else(
-        || runs.iter().map(|run| run.text.as_str()).collect(),
+    // Without its source, as a cell can be while it streams in, its text is
+    // what there is, its pipes escaped as a cell's are.
+    let source = source.map_or_else(
+        || {
+            runs.iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+                .replace('|', "\\|")
+        },
         str::to_owned,
     );
-    Cell { markdown, runs }
+    Cell { source, runs }
 }
 
 /// The text of `nodes` in runs of one look, `look` being what the nodes

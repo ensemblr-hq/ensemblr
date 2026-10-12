@@ -12,6 +12,8 @@
 /// rather than hold every other column to its longest word or scroll.
 pub(crate) const WORD_FLOOR_MAX: f32 = 160.;
 
+mod inline;
+
 /// A Markdown table: its rows, the header first, and how each column is
 /// aligned.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,11 +22,49 @@ pub(crate) struct Table {
     pub(crate) align: Vec<Align>,
     /// The rows, the header first. A row still streaming in may be short.
     pub(crate) rows: Vec<Vec<Cell>>,
-    /// The table's Markdown source, which "Copy table" copies.
+    /// The table as Markdown on its own, built from its cells, which "Copy
+    /// table" copies. Not its source, which may sit in a quote or a list.
     pub(crate) markdown: String,
 }
 
 impl Table {
+    /// The table of `rows`, the header first, with columns aligned as
+    /// `align` says.
+    pub(crate) fn new(align: Vec<Align>, rows: Vec<Vec<Cell>>) -> Self {
+        let mut table = Self {
+            align,
+            rows,
+            markdown: String::new(),
+        };
+        table.markdown = table.to_markdown();
+        table
+    }
+
+    /// The table as Markdown: its header, the row that aligns the columns,
+    /// and the rest, each cell as it was written and a short row filled out
+    /// with empty cells.
+    fn to_markdown(&self) -> String {
+        let columns = self.columns();
+        let line = |cells: Vec<&str>| format!("| {} |", cells.join(" | "));
+        let align = (0..columns).map(|column| match self.align.get(column) {
+            Some(Align::Center) => ":---:",
+            Some(Align::Right) => "---:",
+            Some(Align::Left) | None => "---",
+        });
+        let mut lines = Vec::with_capacity(self.rows.len() + 1);
+        for (index, row) in self.rows.iter().enumerate() {
+            lines.push(line(
+                (0..columns)
+                    .map(|column| row.get(column).map_or("", |cell| cell.source.as_str()))
+                    .collect(),
+            ));
+            if index == 0 {
+                lines.push(line(align.clone().collect()));
+            }
+        }
+        lines.join("\n")
+    }
+
     /// How many columns the table has: as many as its longest row.
     pub(crate) fn columns(&self) -> usize {
         self.rows.iter().map(Vec::len).max().unwrap_or(0)
@@ -49,15 +89,22 @@ pub(crate) enum Align {
     Right,
 }
 
-/// One cell: its Markdown, which it is drawn from, and its text in runs of
-/// one style, which its width is measured from.
+/// One cell: its Markdown as the table has it, and its text in runs of one
+/// style, which its width is measured from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Cell {
-    pub(crate) markdown: String,
+    /// What is between the cell's pipes, a pipe in it escaped as `\|`.
+    pub(crate) source: String,
     pub(crate) runs: Vec<Run>,
 }
 
 impl Cell {
+    /// The Markdown the cell is drawn from: its source as inline text, which
+    /// is what a cell is, however it begins.
+    pub(crate) fn markdown(&self) -> String {
+        inline::inline(&self.source)
+    }
+
     /// The cell's text, without its Markdown.
     pub(crate) fn text(&self) -> String {
         self.runs.iter().map(|run| run.text.as_str()).collect()

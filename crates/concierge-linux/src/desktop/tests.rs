@@ -9,6 +9,7 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ashpd::PortalError;
 use ashpd::desktop::ResponseError;
@@ -17,7 +18,9 @@ use zbus::Connection;
 use zbus::message::Header;
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue};
 
-use super::{Action, DesktopError, Kind, answered, file_uri, open_once, perform_on};
+use super::{
+    Action, DesktopError, Kind, answered, file_uri, off_the_runtime, open_once, perform_on,
+};
 use crate::test_bus::PrivateBus;
 
 /// What the fakes were asked to do.
@@ -292,6 +295,46 @@ async fn open_with_asks_and_a_directory_opens_where_it_really_is() {
             Asked::ShowFolders(vec![file_uri(&fs::canonicalize(&folder).unwrap())]),
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn show_in_folder_shows_a_file_nobody_may_read() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let (_server, app, log) = desktop(&bus).await;
+    let directory = tempfile::tempdir().unwrap();
+    let sealed = directory.path().join("sealed.txt");
+    fs::write(&sealed, "secret").unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
+
+    perform_on(&app, Action::ShowInFolder(sealed.clone()), None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        log.take(),
+        [Asked::ShowItems(vec![file_uri(
+            &fs::canonicalize(&sealed).unwrap()
+        )])]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_does_not_answer_in_time_says_so() {
+    let directory = tempfile::tempdir().unwrap();
+    let stalled = directory.path().join("on-a-stalled-mount.txt");
+
+    let looked = off_the_runtime(&stalled, Duration::from_millis(50), |path| {
+        std::thread::sleep(Duration::from_millis(500));
+        Err(DesktopError::Missing(path.to_path_buf()))
+    })
+    .await;
+
+    assert!(matches!(
+        looked,
+        Err(DesktopError::NotAnswering(path)) if path == stalled
+    ));
 }
 
 #[test]

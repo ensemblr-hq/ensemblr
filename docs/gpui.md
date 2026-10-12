@@ -337,7 +337,16 @@ text again.
   `table_head_foreground`, `semantic_tokens().colors.surface` and
   `radius.md`, the values gpui-component gives its own tables.
   `TextViewStyle`'s `table`, `table_head` and `table_cell` no longer do
-  anything for Claude's text.
+  anything for Claude's text. The corner behind "Copy table" is filled
+  with what the table is on: `surface` for a box, `muted` for the Question
+  preview's pane.
+- `TextView::markdown` parses a cell as a whole document, so a cell that
+  starts with `-`, `# of users`, `1.`, `> 5 ms` or `<br>` would draw as an
+  empty list, a heading, a list, a quote or an HTML block. `inline` in
+  `crates/concierge-linux/src/model/table/inline.rs` escapes the marker at
+  the start of a line and unescapes the table's `\|`, so a cell stays inline.
+  Three backticks that close on the same line are a code span and are left
+  alone.
 
 Every cell is a `TextView` of its own. A view takes its place in the
 window's selection order when its paint ends, and a cell's ends before the

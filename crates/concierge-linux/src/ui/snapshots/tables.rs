@@ -31,7 +31,8 @@ const ANSWER: &str = "Five names came up, all for a helper who does the work in 
 | Heinzel | Cologne | The Heinzelmännchen, little helpers who finish the town's work while it sleeps | Playful | heinzel.io is taken | August Kopisch |\n\
 | Domovoi | Slavic | The guardian of a household, who looks after its people | Earthy, a little stern | domovoi.dev is free | Afanasyev |\n\
 | Famulus | Latin, via Goethe | A scholar's assistant who runs his errands | Bookish | famulus.ai is parked | Faust I |\n\
-| Factotum | Latin, \"do everything\" | Someone employed to do all kinds of work | Plain, slightly comic | npm: taken, crates.io: free | https://en.wiktionary.org/wiki/factotum#Etymology |\n\n\
+| Factotum | Latin, \"do everything\" | Someone employed to do all kinds of work | Plain, slightly comic | npm: taken, crates.io: free | https://en.wiktionary.org/wiki/factotum#Etymology |\n\
+| Keep \"assistant\" | - | 1. No new name to learn | # of users who mind: none | > 5 ms to type | - |\n\n\
 Factotum says the most in the fewest words.";
 
 /// Claude's answer: a table of nine columns, too many for the Quick panel
@@ -46,10 +47,12 @@ const WIDE: &str = "Each name, by how it would wear.\n\n\
 Factotum is still the favourite.";
 
 /// Claude's answer: a table of three columns of sentences, whose words are
-/// all short.
+/// all short, and a first row whose cells start like a list, which draw as
+/// text.
 const PROSE: &str = "Three ways to keep the receipts, from least work to most.\n\n\
 | Way | What you do | What it costs you later |\n\
 | --- | --- | --- |\n\
+| Do nothing | - | 1. A shoebox, and an April spent hunting for it |\n\
 | Scan as they come | Photograph each receipt the day you get it and drop it in the Receipts folder | Nothing at tax time, but a minute every day and a phone full of photos |\n\
 | Monthly batch | Keep the paper in one envelope and scan the whole month on its last Sunday | An hour a month, and the odd faded receipt you can no longer read |\n\
 | Bank export only | Skip the paper and export the card statement as a spreadsheet each quarter | A long evening in April matching lines to purchases you no longer remember |\n\n\

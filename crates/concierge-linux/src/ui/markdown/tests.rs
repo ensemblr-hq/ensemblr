@@ -131,3 +131,23 @@ fn a_table_the_pointer_rested_on_stays_out_of_a_selection_around_it(cx: &mut Tes
         "Before the table.\nName\tTone\nServan\tWarm\nHeinzel\tPlayful\nAfter the table."
     );
 }
+
+/// Cells that start like blocks, and a code span with the table's pipe
+/// escape in it.
+const BLOCKY: &str =
+    "| Foo | - |\n| --- | --- |\n| # of users | 1. |\n| > 5 ms | `a \\| b` |\n| * note | <br> |";
+
+/// The rows of [`BLOCKY`] are this far apart, the first at [`IN_HEADER`]'s
+/// height.
+const ROW_HEIGHT: f32 = 36.;
+
+#[gpui::test]
+fn a_cell_that_starts_like_a_block_is_text_in_the_cell(cx: &mut TestAppContext) {
+    let cx = open(BLOCKY, cx);
+    // Drawn as blocks, each would leave its marker out of the selection.
+    for (row, text) in [(1., "# of"), (2., "> 5"), (3., "* no")] {
+        let y = 12. + ROW_HEIGHT * row;
+        let selected = drag(at((10., y)), at((46., y)), cx);
+        assert_eq!(selected.trim_end(), text, "row {row}");
+    }
+}
