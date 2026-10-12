@@ -48,9 +48,8 @@ use crate::runtime::{self, Io};
 use crate::shortcuts::ShortcutsFile;
 use crate::state::app::{AppState, ShareReturned};
 use crate::state::share::Picked;
-use crate::state::{dictation, motion, shortcuts};
+use crate::state::{automation, dictation, motion, shortcuts};
 use crate::tray::{self, TrayEvent};
-use crate::ui::computer_use;
 use crate::ui::main_window::{
     self, MainWindow, NewChat, NextTask, OpenSettings, PreviousTask, Quit, SearchTasks,
     ToggleOutputs, ToggleSidebar,
@@ -59,6 +58,7 @@ use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
 use crate::ui::share_picker::SharePicker;
 use crate::ui::{assets, theme};
+use crate::ui::{automation_view, computer_use};
 
 /// The Wayland app id, the same as the Mac app's bundle id. Also the D-Bus
 /// name the running UI owns.
@@ -193,6 +193,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
                 "neither XDG_STATE_HOME nor HOME is set; the Main window's layout won't be kept"
             );
         }
+        app.keep_prompts_in(automation::prompts_directory());
         app.set_single_instance(single_instance, cx);
         app.set_hotkey_requests(hotkey_requests);
         if let Some(problem) = startup.install_problem {
@@ -563,6 +564,7 @@ fn start_shortcuts(cx: &mut App) {
         tracing::warn!("neither XDG_CONFIG_HOME nor HOME is set; keyboard shortcuts won't be kept");
     }
     shortcuts::start(file, main_window::key_binding, cx);
+    automation_view::bind_keys(cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &NewChat, cx| in_main_window(cx, |main, _, cx| main.new_chat(cx)));
     cx.on_action(|_: &OpenSettings, cx| in_main_window(cx, MainWindow::open_settings));

@@ -1,5 +1,5 @@
-//! Renders the Main window (with its Automation list, editor and Run
-//! history, the composer's popups and dictation, and Claude's Questions),
+//! Renders the Main window (with its Automation list and an Automation's
+//! Prompt, Settings and Runs tabs, the composer's popups and dictation, and Claude's Questions),
 //! the Quick panel, the Share picker, the Access level and Grant menus,
 //! Computer use's consent prompt and overlay, Settings on each of its
 //! sections, the Connectors a Task, a Project and an Automation get, the
@@ -28,6 +28,7 @@ use gpui::{
 use gpui_component::menu::PopupMenu;
 use gpui_component::{Theme, ThemeMode};
 
+use crate::model::automations::tabs::AutomationTab;
 use crate::model::grants::{
     ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, GrantStatuses, access_items, grant_items,
     hold_back_grants, hold_back_levels,
@@ -78,29 +79,74 @@ enum Scene {
     TaskCollapsed,
     /// The daemon isn't running.
     NoDaemon,
-    /// A schedule Automation open in the editor, with its Run history.
-    AutomationSchedule,
-    /// A webhook Automation open in the editor, with its URL and secret.
+    /// A schedule Automation open on its long prompt.
+    AutomationPrompt,
+    /// The same Automation on its Settings tab.
+    AutomationSettings,
+    /// The same Automation on its Run history.
+    AutomationRuns,
+    /// A webhook Automation on its Settings tab, with its URL and secret.
     AutomationWebhook,
-    /// A turned-off Automation open in the editor.
+    /// A turned-off Automation open on its prompt.
     AutomationDisabled,
 }
 
 impl Scene {
-    /// How tall the window is. The editor scenes are taller so the Run
-    /// history shows under the form.
-    const fn height(self) -> f32 {
+    /// The Automation the scene opens, by number, and the tab it shows.
+    const fn automation(self) -> Option<(u8, AutomationTab)> {
         match self {
-            Self::AutomationSchedule | Self::AutomationWebhook | Self::AutomationDisabled => 1560.,
+            Self::AutomationPrompt => Some((1, AutomationTab::Prompt)),
+            Self::AutomationSettings => Some((1, AutomationTab::Settings)),
+            Self::AutomationRuns => Some((1, AutomationTab::Runs)),
+            Self::AutomationWebhook => Some((3, AutomationTab::Settings)),
+            Self::AutomationDisabled => Some((5, AutomationTab::Prompt)),
             Self::Welcome
             | Self::Renaming
             | Self::Deleting
             | Self::Task
             | Self::TaskCollapsed
-            | Self::NoDaemon => 820.,
+            | Self::NoDaemon => None,
         }
     }
 }
+
+/// How tall the Main window is in every scene.
+const HEIGHT: f32 = 820.;
+
+/// A prompt as long as real ones get, in sections.
+const TRIAGE_PROMPT: &str = "# Weekly receipts
+
+Sort the new receipts into one summary I can send to my accountant.
+
+## Step 1: find the new ones
+
+Look in the Folder for PDFs and photos added since the last Run. Skip anything in `archive/`.
+
+## Step 2: read each one
+
+For each receipt, note the date, the shop, the total and the VAT. A photo that is too blurry to read goes on a list for me.
+
+## Step 3: sort
+
+Group them by month, then by category: **travel**, **office**, **software**, **other**.
+
+## Step 4: check
+
+- Totals that don't add up
+- The same receipt twice
+- Anything over CHF 500
+
+## Step 5: write the summary
+
+One table per month, with a total under each.
+
+## Step 6: file
+
+Move each receipt into `archive/<year>-<month>/`.
+
+## Step 7: report
+
+Three lines: how many receipts, the grand total, and what needs my attention.";
 
 fn automation_id(n: u8) -> AutomationId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
@@ -147,8 +193,7 @@ fn automations() -> Vec<AutomationInfo> {
     );
     receipts.spec.project = Some(project_id(1));
     receipts.spec.folders = vec!["/home/me/Documents/Receipts".into()];
-    receipts.spec.prompt =
-        "Sort the new receipts into one summary I can send to my accountant.".to_owned();
+    receipts.spec.prompt = TRIAGE_PROMPT.to_owned();
     receipts.next_run = Some(now + 51 * HOUR);
     receipts.last_run = Some(now - 5 * 60 * 1000);
     let mut inbox = automation(
@@ -455,7 +500,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             | Scene::Deleting
             | Scene::Task
             | Scene::TaskCollapsed
-            | Scene::AutomationSchedule
+            | Scene::AutomationPrompt
+            | Scene::AutomationSettings
+            | Scene::AutomationRuns
             | Scene::AutomationWebhook
             | Scene::AutomationDisabled => {
                 app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
@@ -468,16 +515,16 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         app.toggle_sidebar(cx);
                         app.toggle_outputs(task_id(1), cx);
                     }
-                    Scene::AutomationSchedule
+                    Scene::AutomationPrompt
+                    | Scene::AutomationSettings
+                    | Scene::AutomationRuns
                     | Scene::AutomationWebhook
                     | Scene::AutomationDisabled => {
-                        let open = match scene {
-                            Scene::AutomationSchedule => 1,
-                            Scene::AutomationWebhook => 3,
-                            _ => 5,
-                        };
-                        app.runs_loaded(automation_id(open), runs(open), cx);
-                        app.select_automation(automation_id(open), cx);
+                        if let Some((open, tab)) = scene.automation() {
+                            app.runs_loaded(automation_id(open), runs(open), cx);
+                            app.show_automation_tab(automation_id(open), tab, cx);
+                            app.select_automation(automation_id(open), cx);
+                        }
                     }
                     Scene::Welcome | Scene::Renaming | Scene::Deleting | Scene::NoDaemon => {}
                 }
@@ -486,7 +533,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     let mut main = None;
     let window = cx
-        .open_window(size(px(1280.), px(scene.height())), |window, cx| {
+        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
             let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
             main = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
@@ -723,7 +770,9 @@ fn render_the_main_window() {
         (Scene::Task, "task"),
         (Scene::TaskCollapsed, "task-collapsed"),
         (Scene::NoDaemon, "no-daemon"),
-        (Scene::AutomationSchedule, "automation-schedule"),
+        (Scene::AutomationPrompt, "automation-prompt"),
+        (Scene::AutomationSettings, "automation-settings"),
+        (Scene::AutomationRuns, "automation-runs"),
         (Scene::AutomationWebhook, "automation-webhook"),
         (Scene::AutomationDisabled, "automation-disabled"),
     ] {

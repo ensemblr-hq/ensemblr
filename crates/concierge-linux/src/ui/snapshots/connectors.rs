@@ -17,6 +17,7 @@ use super::{
     automation_id, automations, headless_app, project_id, projects, runs, show_the_open_task,
     task_id, tasks,
 };
+use crate::model::automations::tabs::AutomationTab;
 use crate::state::app::ListFeed;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::ui::connectors::show_project_connectors;
@@ -196,7 +197,7 @@ enum Scene {
     Task,
     /// A Project's dialog, with Slack off for its Tasks.
     Project,
-    /// The Automation editor, limited to two Connectors.
+    /// The Automation's Connectors tab, limited to two Connectors.
     Automation,
 }
 
@@ -204,7 +205,7 @@ impl Scene {
     const fn height(self) -> f32 {
         match self {
             Self::Task | Self::Project => 820.,
-            Self::Automation => 2300.,
+            Self::Automation => 1200.,
         }
     }
 }
@@ -220,6 +221,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 Scene::Task => app.select(Some(task_id(1)), cx),
                 Scene::Automation => {
                     app.runs_loaded(automation_id(1), runs(1), cx);
+                    app.show_automation_tab(automation_id(1), AutomationTab::Connectors, cx);
                     app.select_automation(automation_id(1), cx);
                 }
                 Scene::Project => {}

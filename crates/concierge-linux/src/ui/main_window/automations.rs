@@ -17,20 +17,23 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use super::confirm::confirm_delete;
 use super::task_rows::{MenuProjects, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, callout, placeholder, section};
-use crate::model::automations::{TriggerKind, summary};
+use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
+use crate::state::automation::AutomationModel;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 
 /// What the Main window asks before it opens something else over the
 /// editor's unsaved edits.
-const DISCARD_QUESTION: &str = "Discard unsaved changes?";
+const DISCARD_QUESTION: &str = "Save the changes to this Automation?";
 
 /// The height of an Automation's row: its name over what starts it.
 const AUTOMATION_ROW_HEIGHT: f32 = 40.;
@@ -72,11 +75,20 @@ struct AutomationTarget {
 
 impl MainWindow {
     /// The question that stands in the way of opening something else while
-    /// the editor holds unsaved edits.
+    /// the editor holds unsaved edits: save them first, throw them away, or
+    /// stay.
     pub(super) fn discard_prompt(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        if !self.app.read(cx).is_asking_to_discard() {
+        let app = self.app.read(cx);
+        if !app.is_asking_to_discard() {
             return None;
         }
+        let saving = app.is_saving_to_switch();
+        let model = self
+            .automation
+            .as_ref()
+            .map(|(_, view)| view.read(cx).model());
+        let can_save = model.is_some_and(|model| model.read(cx).can_save(cx));
+        let held_back = model.is_some_and(|model| model.read(cx).held_back(cx));
         let color = cx.theme().warning;
         Some(
             callout(h_flex().id("discard-prompt"), color)
@@ -101,16 +113,43 @@ impl MainWindow {
                 .child(
                     Button::new("discard-edits")
                         .small()
-                        .danger()
+                        .ghost()
+                        .text_color(cx.theme().danger)
                         .label("Discard")
+                        .disabled(saving)
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.app.update(cx, AppState::discard_edits) {
                                 window.remove_window();
                             }
                         })),
                 )
+                .child(
+                    Button::new("save-edits")
+                        .small()
+                        .primary()
+                        .label("Save")
+                        .when(held_back, |button| button.tooltip(HELD_BACK))
+                        .loading(saving)
+                        .disabled(saving || !can_save)
+                        .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
+                )
                 .into_any_element(),
         )
+    }
+
+    /// Saves the editor's edits, then opens what the user asked for, or
+    /// closes the window. A save that doesn't go through leaves them in the
+    /// editor, which says why.
+    fn save_before_leaving(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(model) = self
+            .automation
+            .as_ref()
+            .map(|(_, view)| view.read(cx).model().clone())
+        else {
+            return;
+        };
+        self.app.update(cx, AppState::save_before_switch);
+        model.update(cx, AutomationModel::save);
     }
 
     /// Shows the box to rename `automation` in place of its row, with its
@@ -404,8 +443,8 @@ fn automation_menu(
                 // After the menu has closed, so the question takes the focus.
                 window.defer(cx, move |window, cx| {
                     confirm_delete(
-                        format!("Delete the Automation “{name}”?").into(),
-                        "Its Trigger goes with it. Its Runs stay, as Tasks.".into(),
+                        deletion_question(&name).into(),
+                        DELETION_NOTE.into(),
                         move |cx| {
                             app.update(cx, |app, cx| {
                                 app.delete_automation_from_sidebar(automation, cx);

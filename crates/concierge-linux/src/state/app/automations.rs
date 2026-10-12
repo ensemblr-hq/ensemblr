@@ -3,6 +3,7 @@
 //! ordering, turning on and off and deleting one from the sidebar.
 
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{
@@ -24,6 +25,17 @@ const RUN_HISTORY_LIMIT: u32 = 50;
 const RUN_LOOKUP_WAIT: Duration = Duration::from_millis(500);
 
 impl AppState {
+    /// Writes Automations' prompts into `directory` to open them in the
+    /// user's own editor (ADR 0062).
+    pub(crate) fn keep_prompts_in(&mut self, directory: Option<PathBuf>) {
+        self.prompt_directory = directory;
+    }
+
+    /// Where an Automation's prompt goes to open in the user's editor.
+    pub(crate) fn prompt_directory(&self) -> Option<&Path> {
+        self.prompt_directory.as_deref()
+    }
+
     /// Reads the Automations from the daemon again, dropping a read still on
     /// its way. There is no subscription to them, so this runs on every
     /// connect, when the Main window comes back to the front, and after this
@@ -50,6 +62,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.automations.reset(automations);
+        self.forget_deleted_automation_tabs(cx);
         if let Some(Selection::Automation(open)) = self.selection
             && self.automations.get(open).is_none()
         {

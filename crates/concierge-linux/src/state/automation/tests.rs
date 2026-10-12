@@ -11,8 +11,9 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
-use super::{AutomationModel, Pending};
+use super::{AutomationModel, Pending, prompt_file};
 use crate::model::automations::form::Field;
+use crate::model::automations::tabs::{AutomationTab, Mark};
 use crate::model::automations::{AutomationDraft, DraftError};
 use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
@@ -236,35 +237,25 @@ fn running_now_and_deleting_wait_for_the_automation_to_be_saved(cx: &mut TestApp
     editor.update(cx, |editor, cx| {
         editor.run_now(cx);
         editor.rotate_secret(cx);
-        editor.ask_to_delete(cx);
+        editor.delete(cx);
     });
 
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.pending(), None);
-        assert!(!editor.is_confirming_delete());
         assert_eq!(editor.error(), None);
     });
 }
 
 #[gpui::test]
-fn deleting_asks_first_and_the_question_can_be_withdrawn(cx: &mut TestAppContext) {
+fn a_delete_the_daemon_cant_do_says_why_and_keeps_the_automation(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
     app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
 
-    editor.update(cx, AutomationModel::ask_to_delete);
-    editor.read_with(cx, |editor, _| assert!(editor.is_confirming_delete()));
-    editor.update(cx, AutomationModel::cancel_delete);
-    editor.read_with(cx, |editor, _| assert!(!editor.is_confirming_delete()));
-
     // Confirmed, with no daemon to do it.
-    editor.update(cx, |editor, cx| {
-        editor.ask_to_delete(cx);
-        editor.delete(cx);
-    });
+    editor.update(cx, AutomationModel::delete);
     cx.run_until_parked();
     editor.read_with(cx, |editor, _| {
-        assert!(!editor.is_confirming_delete());
         assert_eq!(editor.error(), Some(NOT_CONNECTED));
         assert_eq!(editor.pending(), None);
     });
@@ -594,6 +585,265 @@ fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestA
                 automation: automation_id()
             })
         );
+    });
+}
+
+#[gpui::test]
+fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut TestAppContext) {
+    let saved = serde_json::to_value(receipts()).unwrap();
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("create_automation") => json!({"ok": {"type": "automation", "automation": saved}}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: vec![run_task()],
+            },
+            cx,
+        );
+        app.start_new_automation(cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| *draft = AutomationDraft::from_info(&receipts()), cx);
+    });
+    app.update(cx, |app, cx| {
+        app.select(Some(task_id()), cx);
+        app.save_before_switch(cx);
+    });
+
+    editor.update(cx, AutomationModel::save);
+    wait_until(cx, |cx| {
+        editor.read_with(cx, |editor, _| editor.id().is_some())
+    });
+
+    // The Task opens, not the Automation just saved.
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.selected(), Some(task_id()));
+        assert!(!app.is_asking_to_discard());
+    });
+}
+
+#[gpui::test]
+fn a_save_the_daemon_refuses_keeps_the_user_who_chose_it_to_leave(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("invalid_request", "No such Project."));
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: vec![run_task()],
+            },
+            cx,
+        );
+        app.start_new_automation(cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| *draft = AutomationDraft::from_info(&receipts()), cx);
+    });
+    app.update(cx, |app, cx| {
+        app.select(Some(task_id()), cx);
+        app.save_before_switch(cx);
+    });
+
+    editor.update(cx, AutomationModel::save);
+    wait_until(cx, |cx| {
+        editor.read_with(cx, |editor, _| editor.error().is_some())
+    });
+
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_saving_to_switch());
+        assert!(!app.is_asking_to_discard());
+        assert_eq!(app.selection(), Some(Selection::NewAutomation));
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.id(), None);
+        assert!(editor.has_unsaved_changes());
+    });
+}
+
+#[gpui::test]
+fn connectors_chosen_for_a_new_automation_are_unsaved_edits(cx: &mut TestAppContext) {
+    let connectors = json!({
+        "connectors": [{
+            "name": "claude.ai Slack",
+            "kind": "online_service",
+            "status": "connected",
+            "tools": [],
+            "default": "allowed",
+            "inherited": "allowed",
+            "effective": "allowed",
+            "seen": 1,
+        }],
+        "named": [],
+    });
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": connectors}}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: vec![run_task()],
+            },
+            cx,
+        );
+        app.start_new_automation(cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    let list = editor.read_with(cx, |editor, _| editor.connectors().clone());
+    wait_until(cx, |cx| {
+        list.read_with(cx, |list, _| list.shown().is_some())
+    });
+
+    list.update(cx, |list, cx| {
+        list.set(
+            Some("claude.ai Slack".to_owned()),
+            Some(ConnectorSetting::Off),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.has_unsaved_changes());
+        assert_eq!(editor.mark(AutomationTab::Connectors), Some(Mark::Unsaved));
+    });
+    app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+    app.read_with(cx, |app, _| assert!(app.is_asking_to_discard()));
+}
+
+#[gpui::test]
+fn a_save_that_cant_go_keeps_the_user_who_chose_it_to_leave(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![run_task()])),
+            cx,
+        );
+        app.start_new_automation(cx);
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.name = "Receipts".to_owned(), cx);
+    });
+    app.update(cx, |app, cx| {
+        app.select(Some(task_id()), cx);
+        app.save_before_switch(cx);
+    });
+
+    // It has no prompt, so Save refuses it before asking the daemon.
+    editor.update(cx, AutomationModel::save);
+
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_asking_to_discard());
+        assert_eq!(app.selection(), Some(Selection::NewAutomation));
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.mark(AutomationTab::Prompt), Some(Mark::Invalid));
+    });
+}
+
+#[gpui::test]
+fn the_tabs_dots_follow_the_edits(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| app.automations_loaded(vec![receipts()], cx));
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    let marks = |cx: &mut TestAppContext| {
+        editor.read_with(cx, |editor, _| {
+            AutomationTab::ALL.map(|tab| editor.mark(tab))
+        })
+    };
+    assert_eq!(marks(cx), [None; 4]);
+
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.schedule = "0 9 * *".to_owned(), cx);
+        editor.leave(Field::Schedule, cx);
+    });
+
+    assert_eq!(marks(cx), [None, Some(Mark::Invalid), None, None]);
+    editor.read_with(cx, |editor, cx| assert!(editor.can_save(cx)));
+}
+
+#[gpui::test]
+fn a_prompt_saved_in_the_users_editor_comes_into_the_draft(cx: &mut TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![receipts()], cx);
+        app.keep_prompts_in(Some(directory.path().join("prompts")));
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    let opened = Arc::new(Mutex::new(Vec::new()));
+
+    editor.update(cx, |editor, cx| {
+        let opened = Arc::clone(&opened);
+        editor.write_prompt_file(
+            move |path, _| opened.lock().unwrap().push(path.to_path_buf()),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    let path = directory.path().join("prompts/receipts.md");
+    assert_eq!(*opened.lock().unwrap(), vec![path.clone()]);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "Sort the new receipts\n"
+    );
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.prompt_file(), Some(path.as_path()));
+    });
+
+    // Looking again before anything changed takes nothing in.
+    cx.executor().advance_clock(prompt_file::POLL);
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| assert!(!editor.has_unsaved_changes()));
+
+    std::fs::write(&path, "# Step 1\n\nSort the new receipts by month\n").unwrap();
+    // The first look sees the change, the next one sees it settled.
+    cx.executor().advance_clock(prompt_file::POLL);
+    cx.run_until_parked();
+    editor.read_with(cx, |editor, _| assert!(!editor.has_unsaved_changes()));
+    cx.executor().advance_clock(prompt_file::POLL);
+    cx.run_until_parked();
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(
+            editor.draft().prompt,
+            "# Step 1\n\nSort the new receipts by month"
+        );
+        assert!(editor.has_unsaved_changes());
+        assert_eq!(editor.mark(AutomationTab::Prompt), Some(Mark::Unsaved));
+    });
+}
+
+#[gpui::test]
+fn a_prompt_with_nowhere_to_go_says_so(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+
+    editor.update(cx, |editor, cx| {
+        editor.write_prompt_file(|_, _| panic!("nothing to open"), cx);
+    });
+    cx.run_until_parked();
+
+    editor.read_with(cx, |editor, _| {
+        assert!(
+            editor
+                .error()
+                .is_some_and(|error| error.contains("cache directory"))
+        );
+        assert_eq!(editor.prompt_file(), None);
     });
 }
 

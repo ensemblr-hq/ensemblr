@@ -21,7 +21,8 @@ concierge-dictation.workspace = true
 dirs.workspace = true
 futures-util.workspace = true
 gpui.workspace = true
-gpui-component.workspace = true
+# `tree-sitter-markdown` highlights an Automation's prompt in its editor.
+gpui-component = { workspace = true, features = ["tree-sitter-markdown"] }
 image.workspace = true
 ksni.workspace = true
 percent-encoding.workspace = true

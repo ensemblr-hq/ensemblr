@@ -170,10 +170,10 @@ These come from the ADRs and are easy to break by accident:
   `name.workspace = true`.
 - Lints: Clippy `pedantic`, `unsafe_code` denied, `unwrap`/`expect` warned
   outside tests. Fix the code first. If a lint is wrong for one site, use
-  `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. A rust-doctor
-  finding takes `// rust-doctor: allow(<rule-id>) -- <reason>` on the line
-  above. The rust-doctor skill (`.agents/skills/rust-doctor/`) explains its
-  findings and how to fix them.
+  `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. rust-doctor
+  has no comment that silences one finding: fix the code, or turn a rule off
+  in `rust-doctor.toml` with the reason. The rust-doctor skill
+  (`.agents/skills/rust-doctor/`) explains its findings and how to fix them.
 - Errors: libraries return typed errors; never panic on bad input or I/O.
 - Platform code lives in `#[cfg(target_os = "linux")]` and
   `#[cfg(target_os = "macos")]` modules behind one shared API, with

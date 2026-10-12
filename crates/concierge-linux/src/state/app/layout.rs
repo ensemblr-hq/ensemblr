@@ -1,14 +1,15 @@
 //! How [`AppState`] lays out the Main window: the sidebar and each Task's
-//! Outputs panel, shown or hidden, and each Project collapsed or expanded,
-//! kept in the layout file between runs.
+//! Outputs panel, shown or hidden, each Project collapsed or expanded, and
+//! the tab each Automation shows, kept in the layout file between runs.
 
 use std::sync::Arc;
 
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{AutomationId, ProjectId, TaskId};
 use gpui::{AppContext as _, Context};
 
 use super::AppState;
 use crate::layout::{Layout, LayoutFile};
+use crate::model::automations::tabs::AutomationTab;
 
 impl AppState {
     /// Lays the Main window out as `file` says, and keeps every change there
@@ -47,6 +48,28 @@ impl AppState {
     /// if it is expanded.
     pub(crate) fn toggle_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
         self.change_layout(self.layout.toggle_project(project), cx);
+    }
+
+    /// Keeps `tab` as the one `automation` opens on next time.
+    pub(crate) fn show_automation_tab(
+        &mut self,
+        automation: AutomationId,
+        tab: AutomationTab,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.layout.automation_tab(automation) != tab {
+            self.change_layout(self.layout.show_automation_tab(automation, tab), cx);
+        }
+    }
+
+    /// Forgets the tabs of the Automations the daemon no longer lists.
+    pub(super) fn forget_deleted_automation_tabs(&mut self, cx: &mut Context<'_, Self>) {
+        let kept = self
+            .layout
+            .keep_automation_tabs(|automation| self.automations.get(automation).is_some());
+        if kept != self.layout {
+            self.change_layout(kept, cx);
+        }
     }
 
     /// Takes `layout` and writes it to the layout file, off the UI thread.

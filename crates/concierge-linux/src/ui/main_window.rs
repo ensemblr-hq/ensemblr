@@ -3,7 +3,7 @@
 //! panel, can be hidden; the layout is kept between runs.
 
 mod automations;
-mod confirm;
+pub(crate) mod confirm;
 mod keys;
 mod projects;
 mod setup;
@@ -153,6 +153,12 @@ impl MainWindow {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search every Task"));
         let subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
+                // The edits the user saved before closing the window are
+                // saved: it closes now, as Discard would have closed it.
+                if this.app.update(cx, |app, _| app.take_close_request()) {
+                    window.remove_window();
+                    return;
+                }
                 this.open_selected(window, cx);
             }),
             cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
@@ -322,10 +328,9 @@ impl MainWindow {
         // A window opened over a closed one's edits starts clean.
         model.update(cx, |model, cx| model.sync_unsaved(cx));
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
-        if id.is_none() {
-            // A new Automation starts with its name.
-            view.update(cx, |view, cx| view.focus_name(window, cx));
-        }
+        // A new Automation starts with its name, a saved one with the tab it
+        // opens on, so the screen's keys work at once.
+        view.update(cx, |view, cx| view.focus_first(window, cx));
         self.automation = Some((selection, view));
         cx.notify();
     }

@@ -15,6 +15,9 @@ use concierge_core::{
 use crate::model::tasks::TaskList;
 
 pub(crate) mod form;
+pub(crate) mod header;
+pub(crate) mod prompt_file;
+pub(crate) mod tabs;
 
 use form::Field;
 
@@ -29,6 +32,15 @@ const UNTITLED_RUN: &str = "Untitled";
 
 /// What the Run history says for a Run whose Task was deleted.
 pub(crate) const TASK_DELETED: &str = "Task deleted";
+
+/// What the question before deleting an Automation says goes with it.
+pub(crate) const DELETION_NOTE: &str = "Its Trigger goes with it. Its Runs stay, as Tasks.";
+
+/// The question before deleting the Automation called `name`, from the
+/// sidebar or its screen.
+pub(crate) fn deletion_question(name: &str) -> String {
+    format!("Delete the Automation “{name}”?")
+}
 
 const MINUTE_MS: u64 = 60_000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;

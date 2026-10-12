@@ -1,11 +1,17 @@
 //! The open Automation's editor: the draft the form fills in, the request in
-//! flight and what the daemon last said about it.
+//! flight and what the daemon last said about it, and the prompt's file while
+//! it is open in the user's own editor.
+
+mod prompt_file;
+
+pub(crate) use prompt_file::directory as prompts_directory;
 
 use concierge_client::ConnectorScope;
 use concierge_core::{AutomationId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::automations::form::{Field, Shown, field_error, refusal};
+use crate::model::automations::tabs::{AutomationTab, Mark, mark};
 use crate::model::automations::{AutomationDraft, DraftError};
 use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
@@ -24,7 +30,7 @@ pub(crate) enum Pending {
 
 /// What a request that finished says next to the form.
 const SAVED: &str = "Saved.";
-const STARTED: &str = "Started a Run. It shows in the history below.";
+const STARTED: &str = "Started a Run. It shows under Runs.";
 const ROTATED: &str = "Made a new secret. The old one no longer works.";
 
 /// One Automation being edited, or a new one being written.
@@ -40,7 +46,6 @@ pub(crate) struct AutomationModel {
     /// What the last request that worked did.
     note: Option<String>,
     pending: Option<Pending>,
-    confirming_delete: bool,
     /// Which fields show their errors under them.
     shown: Shown,
     /// The Connectors its Runs get. They change at once, apart from the
@@ -48,9 +53,14 @@ pub(crate) struct AutomationModel {
     /// are saved with it. The editor of the saved Automation keeps this
     /// one, so nothing on its way is lost.
     connectors: Entity<ConnectorsModel>,
+    /// A new Automation's Connectors were changed, which its first Save
+    /// keeps, as the Connectors model last said.
+    connector_choices: bool,
+    /// The prompt's file while the user's editor has it.
+    prompt_file: Option<prompt_file::PromptFile>,
     /// Keeps the form in step with what the daemon says about the
-    /// Automation.
-    _following: Subscription,
+    /// Automation, and its tabs' dots with the Connectors.
+    _following: [Subscription; 2],
 }
 
 impl AutomationModel {
@@ -77,7 +87,17 @@ impl AutomationModel {
         );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
         Self {
-            _following: cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
+            _following: [
+                cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
+                cx.observe(&connectors, |this, connectors, cx| {
+                    let choices = connectors.read(cx).has_unsaved_choices();
+                    if choices != this.connector_choices {
+                        this.connector_choices = choices;
+                        this.sync_unsaved(cx);
+                    }
+                    cx.notify();
+                }),
+            ],
             app,
             id,
             baseline: draft.clone(),
@@ -85,9 +105,10 @@ impl AutomationModel {
             error: None,
             note: None,
             pending: None,
-            confirming_delete: false,
             shown: Shown::default(),
             connectors,
+            connector_choices: false,
+            prompt_file: None,
         }
     }
 
@@ -137,10 +158,6 @@ impl AutomationModel {
         self.pending
     }
 
-    pub(crate) const fn is_confirming_delete(&self) -> bool {
-        self.confirming_delete
-    }
-
     /// Whether a Computer use session holds back what this editor asks the
     /// daemon: Save, Run now and turning the Automation on.
     pub(crate) fn held_back(&self, cx: &App) -> bool {
@@ -153,10 +170,30 @@ impl AutomationModel {
         self.id.is_none() || self.has_unsaved_changes()
     }
 
-    /// Whether the form holds something typed that would be lost by opening
-    /// something else.
+    /// Whether Save would do something now: the form can be saved, nothing
+    /// is on its way, and no Computer use session holds it back. Ctrl+S
+    /// does nothing when Save is greyed out.
+    pub(crate) fn can_save(&self, cx: &App) -> bool {
+        self.is_dirty() && self.pending.is_none() && !self.held_back(cx)
+    }
+
+    /// The dot `tab` carries: a red one for a field on it Save would
+    /// refuse, else one for something on it that isn't saved.
+    pub(crate) fn mark(&self, tab: AutomationTab) -> Option<Mark> {
+        mark(
+            tab,
+            &self.draft,
+            &self.baseline,
+            &self.shown,
+            self.connector_choices,
+        )
+    }
+
+    /// Whether the form holds something typed, or a new Automation's
+    /// Connectors something chosen, that would be lost by opening something
+    /// else.
     pub(crate) fn has_unsaved_changes(&self) -> bool {
-        self.draft != self.baseline
+        self.draft != self.baseline || self.connector_choices
     }
 
     /// Tells the app whether this editor has edits that would be lost, so it
@@ -217,13 +254,19 @@ impl AutomationModel {
     /// the open one. What the form lacks, or the daemon refuses, shows next
     /// to it, and the draft stays as it is.
     pub(crate) fn save(&mut self, cx: &mut Context<'_, Self>) {
-        if self.pending.is_some() {
+        if let Some(pending) = self.pending {
+            // A save on its way does what the user asked; anything else
+            // means this one doesn't happen.
+            if pending != Pending::Saving {
+                self.app.update(cx, AppState::save_refused);
+            }
             return;
         }
         let Ok(spec) = self.draft.to_spec() else {
             // Each field says what is wrong with it; this names them.
             self.shown.tried_saving();
             self.error = refusal(&self.draft.problems());
+            self.app.update(cx, AppState::save_refused);
             cx.notify();
             return;
         };
@@ -248,11 +291,17 @@ impl AutomationModel {
                 this.baseline = this.draft.clone();
                 this.shown = Shown::default();
                 this.note = Some(SAVED.to_owned());
-                this.sync_unsaved(cx);
                 if creating {
                     this.connectors.update(cx, |connectors, cx| {
                         connectors.saved(saved.id, through.unwrap_or(0), cx);
                     });
+                }
+                this.connector_choices = false;
+                // Saved because the user is leaving: telling the app opens
+                // what they asked for instead.
+                let leaving = this.app.read(cx).is_saving_to_switch();
+                this.sync_unsaved(cx);
+                if creating && !leaving {
                     // Opens the saved Automation in place of this blank form.
                     this.app
                         .update(cx, |app, cx| app.select_automation(saved.id, cx));
@@ -293,22 +342,9 @@ impl AutomationModel {
         .detach();
     }
 
-    /// Shows the question before a delete.
-    pub(crate) fn ask_to_delete(&mut self, cx: &mut Context<'_, Self>) {
-        if self.id.is_some() && self.pending.is_none() {
-            self.confirming_delete = true;
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn cancel_delete(&mut self, cx: &mut Context<'_, Self>) {
-        self.confirming_delete = false;
-        cx.notify();
-    }
-
-    /// Deletes the open Automation. The app closes it once the daemon has.
+    /// Deletes the open Automation, once the user said yes to the question
+    /// before it. The app closes it once the daemon has.
     pub(crate) fn delete(&mut self, cx: &mut Context<'_, Self>) {
-        self.confirming_delete = false;
         self.ask_daemon(
             Pending::Deleting,
             AppState::delete_automation,
@@ -411,7 +447,12 @@ impl AutomationModel {
                 this.pending = None;
                 match answered {
                     Ok(answer) => done(this, answer, cx),
-                    Err(error) => this.error = Some(error),
+                    Err(error) => {
+                        this.error = Some(error);
+                        if pending == Pending::Saving {
+                            this.app.update(cx, AppState::save_refused);
+                        }
+                    }
                 }
                 cx.notify();
             });
