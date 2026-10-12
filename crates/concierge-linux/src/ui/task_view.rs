@@ -24,7 +24,8 @@ use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled, Subscription, Task, Window, div, px,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
+    Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -86,6 +87,10 @@ const ROW_GAP: f32 = 12.;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
+
+/// The least room the header leaves its title and status before its
+/// buttons start to scroll.
+const TITLE_ROOM: f32 = 120.;
 
 /// The width of the dot that stands for the spinner under reduced motion.
 const WORKING_DOT: f32 = 8.;
@@ -386,8 +391,12 @@ impl TaskView {
             .children(info.and_then(|info| folder_strip(&self.model, &info.folders, project, cx)))
     }
 
-    /// The Task's title, its status, its pickers and, once it has Outputs,
-    /// the button that shows or hides their panel.
+    /// The Task's title, its status, its buttons and pickers and, once it
+    /// has Outputs, the button that shows or hides their panel. When the
+    /// row is too narrow for them all, the title gives way first, down to
+    /// [`TITLE_ROOM`]; then the buttons scroll sideways, the mouse wheel
+    /// moving them too, rather than run past the view, over the Outputs
+    /// panel or out of reach.
     fn title_row(
         &self,
         info: Option<&TaskInfo>,
@@ -397,8 +406,12 @@ impl TaskView {
         let title = info.map_or(tasks::UNTITLED, tasks::title).to_owned();
         h_flex()
             .id("task-header")
+            .debug_selector(|| "task-header".to_owned())
             .h(px(HEADER_HEIGHT))
             .flex_none()
+            // Only a pane narrower than the title's room has anything to
+            // clip; the menus the buttons open draw outside it.
+            .overflow_hidden()
             .gap_1()
             .pl_4()
             .pr_2()
@@ -406,8 +419,9 @@ impl TaskView {
             .border_color(cx.theme().border)
             .child(
                 h_flex()
+                    .debug_selector(|| "task-title".to_owned())
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(TITLE_ROOM))
                     .gap_2()
                     .child(
                         div()
@@ -420,15 +434,37 @@ impl TaskView {
                     .children(info.and_then(|info| status_mark(&info.status, cx)))
                     .children(self.subagents_running(cx)),
             )
-            .children(info.map(|info| places_button(&self.model, info, cx)))
-            .child(attach_button(&self.model, cx))
-            .children(info.map(|info| self.approval_picker(info.approval_mode)))
-            .children(info.map(|info| {
-                access_picker(&self.model, info, self.model.read(cx).is_changing_access())
-            }))
-            .children(info.map(|info| grants_picker(&self.model, info)))
-            .children(self.connectors_button(cx))
-            .children(outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)))
+            // No scrollbar: one would lie over the buttons' lower edge and
+            // take their clicks (`docs/gpui.md`).
+            .child(
+                h_flex()
+                    .id("task-controls")
+                    .debug_selector(|| "task-controls".to_owned())
+                    .min_w_0()
+                    .h_full()
+                    .overflow_x_scroll()
+                    .child(
+                        h_flex()
+                            .debug_selector(|| "task-buttons".to_owned())
+                            .flex_none()
+                            .gap_1()
+                            .children(info.map(|info| places_button(&self.model, info, cx)))
+                            .child(attach_button(&self.model, cx))
+                            .children(info.map(|info| self.approval_picker(info.approval_mode)))
+                            .children(info.map(|info| {
+                                access_picker(
+                                    &self.model,
+                                    info,
+                                    self.model.read(cx).is_changing_access(),
+                                )
+                            }))
+                            .children(info.map(|info| grants_picker(&self.model, info)))
+                            .children(self.connectors_button(cx))
+                            .children(
+                                outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
+                            ),
+                    ),
+            )
     }
 
     /// How many Connectors the Task gets, opening the list where it can

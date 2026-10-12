@@ -433,6 +433,30 @@ side of several rows, like the guide beside a turn's opened steps, breaks
 at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
 reaches through the pad and the row keeps its height.
 
+## Rows wider than their pane
+
+A `Button` doesn't shrink, so a row of them wider than its pane runs past
+it and paints over whatever is beside it. To keep one line, put the buttons
+in a `flex_none` row inside a `min_w_0` box that scrolls sideways, as the
+Task header does (`crates/concierge-linux/src/ui/task_view.rs`). The menus
+and popovers they open aren't clipped by it, because `deferred` draws with
+no content mask.
+
+Scroll it with GPUI's own `overflow_x_scroll`, not gpui-component's
+`overflow_x_scrollbar()`. GPUI turns an ordinary wheel's vertical turn into
+a sideways scroll when only `x` scrolls, but the `Scrollable` wrapper calls
+`lock_scroll_axis()`, which stops that. A mouse with no sideways wheel then
+can't reach what is cut off. Leave the scrollbar off a strip of buttons,
+too: its track is 16 px tall, and while it shows it covers the buttons'
+lower edge and takes their clicks to jump the scroll.
+
+To let buttons drop under a heading instead, as a permission request's
+Deny and Allow do (`crates/concierge-linux/src/ui/task_view/permission.rs`),
+`flex_wrap` the row, keep the buttons together in a `flex_none` group, and
+give the heading `flex_grow_1`, `min_w_0` and its natural basis. The buttons
+wrap when the heading's one-line width and theirs don't fit, and Taffy
+never measures the heading's text at its narrowest.
+
 ## Measuring
 
 An element can't ask its own size while it renders. To lay a view out by

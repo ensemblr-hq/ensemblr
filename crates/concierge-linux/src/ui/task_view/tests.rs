@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, TaskInfo, TaskState,
-    TaskStatus, TurnOutcome, Update,
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt, TaskInfo,
+    TaskState, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
@@ -171,6 +171,17 @@ fn attach(
     status: TaskStatus,
     cx: &mut VisualTestContext,
 ) {
+    attach_asking(model, history, status, Vec::new(), cx);
+}
+
+/// Attaches `history` with Claude waiting on `prompts`.
+fn attach_asking(
+    model: &Entity<TaskModel>,
+    history: Vec<Entry>,
+    status: TaskStatus,
+    prompts: Vec<PermissionPrompt>,
+    cx: &mut VisualTestContext,
+) {
     model.update(cx, |model, cx| {
         model.receive(
             TaskFeed::Attached {
@@ -179,7 +190,7 @@ fn attach(
                     task: info(status),
                     last_entry: None,
                     partial: None,
-                    prompts: Vec::new(),
+                    prompts,
                     questions: Vec::new(),
                     options: ClaudeOptions::default(),
                     context_window: None,
@@ -483,6 +494,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 
 mod copying;
 mod mentions;
+mod narrow;
 mod outputs;
 
 #[gpui::test]
