@@ -115,10 +115,6 @@ pub(crate) fn open<V: Render + 'static>(
     // Every overlay is a card that paints its own rounded background.
     let build = |window: &mut Window, cx: &mut App| {
         window_frame::bare(window, cx);
-        // AppKit blurs the whole window behind the card; clipping the window
-        // to the card's corners keeps the blur inside them.
-        #[cfg(target_os = "macos")]
-        macos::round_corners(window, window_frame::RADIUS);
         build(window, cx)
     };
     #[cfg(target_os = "linux")]
@@ -136,10 +132,6 @@ pub(crate) fn open<V: Render + 'static>(
         // GPUI places a window on macOS relative to the display it names.
         #[cfg(target_os = "macos")]
         display_id: display.as_ref().map(|display| display.id()),
-        // On macOS GPUI blurs behind the window, as the compositor does
-        // behind the card on Linux.
-        #[cfg(target_os = "macos")]
-        window_background: WindowBackgroundAppearance::Blurred,
         ..window_options(overlay, display.map(|display| display.bounds()))
     };
     gpui::open_window(options, cx, build).map(|(window, view)| (window, view, Surface::Window))
@@ -242,14 +234,12 @@ pub(crate) fn below_top(cx: &App, fraction: f32, fallback: Pixels) -> Pixels {
 /// window's frame from its top.
 #[cfg(target_os = "macos")]
 mod macos {
-    use std::ptr::NonNull;
-
     use gpui::{Pixels, Size, Window};
     use objc2::MainThreadMarker;
-    use objc2::rc::Retained;
-    use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWindow};
+    use objc2_app_kit::{NSEvent, NSScreen};
     use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, ns_string};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    use crate::ui::appkit::native_window;
 
     /// The display id (`CGDirectDisplayID`, which GPUI names its displays
     /// by) of the screen the pointer is on. Screen frames and the pointer
@@ -293,40 +283,6 @@ mod macos {
         );
         native.setFrame_display(native.frameRectForContentRect(resized), true);
         true
-    }
-
-    /// Clips `window`, and the blur AppKit draws behind it, to corners
-    /// `radius` round, the card's own.
-    pub(super) fn round_corners(window: &Window, radius: Pixels) {
-        let Some(content) = native_window(window).and_then(|native| native.contentView()) else {
-            return;
-        };
-        content.setWantsLayer(true);
-        if let Some(layer) = content.layer() {
-            layer.setCornerRadius(f64::from(radius.as_f32()));
-            layer.setMasksToBounds(true);
-        }
-    }
-
-    /// The `NSWindow` behind `window`. `None` when it isn't an AppKit one,
-    /// as in tests.
-    fn native_window(window: &Window) -> Option<Retained<NSWindow>> {
-        let handle = HasWindowHandle::window_handle(window).ok()?;
-        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-            return None;
-        };
-        view(handle.ns_view).window()
-    }
-
-    /// The `NSView` GPUI draws `window` into.
-    #[expect(
-        unsafe_code,
-        reason = "raw-window-handle hands the NSView over as a raw pointer"
-    )]
-    fn view<'a>(pointer: NonNull<std::ffi::c_void>) -> &'a NSView {
-        // SAFETY: an AppKit window handle's `ns_view` points to the live
-        // NSView of the window it came from, which outlives this call.
-        unsafe { pointer.cast::<NSView>().as_ref() }
     }
 }
 

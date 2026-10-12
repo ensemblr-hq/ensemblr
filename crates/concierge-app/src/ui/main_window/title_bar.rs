@@ -15,8 +15,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Decorations, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
@@ -39,22 +38,22 @@ const TRAFFIC_LIGHTS_WIDTH: f32 = 52.;
 /// Where AppKit puts the traffic lights: as far in from the left as the bar's
 /// own padding, and centred on the bar's height.
 #[cfg(target_os = "macos")]
-pub(crate) const TRAFFIC_LIGHTS: gpui::Point<Pixels> = gpui::Point {
+pub(crate) const TRAFFIC_LIGHTS: gpui::Point<gpui::Pixels> = gpui::Point {
     x: px(12.),
     y: px((HEIGHT - TRAFFIC_LIGHT_SIZE) / 2.),
 };
 
-/// How far in from the left the bar's own content starts: past the traffic
-/// lights on macOS, with the gap the bar's items keep between them.
-fn leading_inset() -> Pixels {
-    #[cfg(target_os = "macos")]
-    {
-        TRAFFIC_LIGHTS.x + px(TRAFFIC_LIGHTS_WIDTH) + px(12.)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        px(12.)
-    }
+/// `bar` with its padding on the left: past the traffic lights on macOS,
+/// with as much space again as they keep from the window's edge.
+#[cfg(target_os = "macos")]
+fn leading_padding<E: Styled>(bar: E) -> E {
+    bar.pl(TRAFFIC_LIGHTS.x * 2. + px(TRAFFIC_LIGHTS_WIDTH))
+}
+
+/// `bar` with its padding on the left.
+#[cfg(not(target_os = "macos"))]
+fn leading_padding<E: Styled>(bar: E) -> E {
+    bar.pl_3()
 }
 
 /// A window control's side.
@@ -68,11 +67,10 @@ impl MainWindow {
         let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
         // A move hands the press's release to the compositor, so a text
         // selection the press started would never end.
-        no_text_selection(h_flex().id("title-bar"))
+        leading_padding(no_text_selection(h_flex().id("title-bar")))
             .h(px(HEIGHT))
             .flex_none()
             .gap_2()
-            .pl(leading_inset())
             .pr_2()
             .on_mouse_down(
                 MouseButton::Left,

@@ -2,6 +2,8 @@
 //! clicks back to them.
 
 mod access;
+#[cfg(target_os = "macos")]
+mod appkit;
 pub(crate) mod assets;
 mod attachments;
 pub(crate) mod automation_view;

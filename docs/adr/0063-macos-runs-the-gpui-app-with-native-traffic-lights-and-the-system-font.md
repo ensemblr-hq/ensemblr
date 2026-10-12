@@ -12,7 +12,7 @@ Two things differ in how the app looks. The translucent chrome is the same as on
 
 **UI text uses the system font.** The family name is `.SystemUIFont`, which GPUI's macOS text system resolves to `.AppleSystemUIFont` (SF Pro) on the pinned GPUI 0.3.8 and GPUI Kit 0.7.1. Monospace text keeps the bundled JetBrains Mono.
 
-**The chrome blurs what is behind the window, as on Linux.** The Main window and the overlays ask GPUI for its `Blurred` background: an `NSVisualEffectView` behind the window with its tint and its extra saturation taken out, a plain blur like the one `KWin` gives the Linux app. AppKit clips it to the window, and the overlays round their windows to their cards' corners. With Reduce transparency turned on, the chrome is opaque, as on a Linux desktop that doesn't blur. There is still no Liquid Glass and no tinted vibrancy material.
+**The chrome blurs what is behind the window, as on Linux.** The Main window and the overlays are transparent, and the app asks the window server to blur behind each one with `CGSSetWindowBackgroundBlurRadius`. That is a plain blur with no tint, like the one `KWin` gives the Linux app. It is a private CoreGraphics function, the one GPUI itself called before it moved to an `NSVisualEffectView`, and the one Kitty and Ghostty use. The app ships with a Developer ID outside the App Store (ADR 0010), so a private function costs nothing in review, but a macOS update could take it away; the chrome would then be transparent without blur until it is replaced. With Reduce transparency turned on, the chrome is opaque, as on a Linux desktop that doesn't blur. There is still no Liquid Glass and no tinted vibrancy material.
 
 ## Platform code
 
@@ -48,7 +48,8 @@ Platform code is one module per concern: tray icon, global hotkey, single instan
 
 - **Keep SwiftUI, as ADR 0002 says.** Rejected. It means two UIs that drift, and Liquid Glass is no longer wanted.
 - **A thin Swift shell that hosts GPUI views.** Rejected. It adds a second toolchain and a bridge for nothing the UI needs.
-- **Opaque windows on macOS.** This was the first build. In review the flat chrome looked unlike Linux, where the sidebar and title bar show the desktop blurred, so it was dropped for GPUI's plain blur.
+- **Opaque windows on macOS.** This was the first build. In review the flat chrome looked unlike Linux, where the sidebar and title bar show the desktop blurred, so it was dropped.
+- **GPUI's `Blurred` background.** Tried second. GPUI strips the tint from an `NSVisualEffectView` by hiding some of its layers, and on macOS 27 that leaves the window transparent with no blur at all.
 - **AppKit's vibrancy materials or Liquid Glass.** Rejected. Their tint and lensing would make the Mac look unlike Linux, and the requirement dropped them.
 
 ## Consequences

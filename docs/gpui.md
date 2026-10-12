@@ -711,12 +711,12 @@ that Linux code doesn't expect:
   Wayland, so shared code can't name their types.
   `crates/concierge-app/src/ui/overlay.rs` describes an overlay with its own
   `Keyboard` and converts it on Linux.
-- `WindowBackgroundAppearance::Blurred` is an `NSVisualEffectView` behind
-  the whole window with its tint and saturation taken out: a plain blur, as
-  `KWin`'s. AppKit clips it to a window's frame but not to a card drawn
-  inside it, so `overlay.rs` rounds an overlay's content layer to the card's
-  corners. `ui/background_blur.rs` reports no blur while Reduce
-  transparency is on.
+- `WindowBackgroundAppearance::Blurred` draws no blur on macOS 27: GPUI
+  strips the tint from its `NSVisualEffectView` by hiding layers, and the
+  blur goes with them, leaving the window merely transparent.
+  `ui/background_blur.rs` keeps windows `Transparent` and asks the window
+  server for the blur with `CGSSetWindowBackgroundBlurRadius`, as GPUI did
+  before. It reports no blur while Reduce transparency is on.
 - A `WindowKind::PopUp` window is a non-activating `NSPanel` at the pop-up
   level that already joins every Space and floats over full-screen apps.
   With `focus: true` it becomes key without activating the app, which is

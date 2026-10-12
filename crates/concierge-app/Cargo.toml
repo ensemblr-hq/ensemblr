@@ -64,7 +64,6 @@ objc2-app-kit = { workspace = true, features = [
   "NSWindow",
   "NSWorkspace",
   "block2",
-  "objc2-quartz-core",
 ] }
 objc2-foundation = { workspace = true, features = [
   "NSArray",
@@ -78,7 +77,6 @@ objc2-foundation = { workspace = true, features = [
   "NSValue",
   "block2",
 ] }
-objc2-quartz-core = { workspace = true, features = ["CALayer", "objc2-core-foundation"] }
 tray-icon.workspace = true
 
 [dev-dependencies]

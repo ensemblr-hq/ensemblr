@@ -113,15 +113,14 @@ png = "0.18.1"
 futures-util = { version = "0.3.34", default-features = false }
 # The Linux UI's single-instance D-Bus name. tokio only; ksni already turns it on.
 zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
-# The app on macOS (ADR 0063): AppKit and Core Animation, for what GPUI has no
-# API for (the screen under the pointer, a panel's top edge and rounded
-# corners, the pasteboard's files, NSWorkspace's apps, reduced motion). GPUI
-# already pulls in all of these; each crate turns on the classes it uses.
+# The app on macOS (ADR 0063): AppKit, for what GPUI has no API for (the
+# screen under the pointer, a panel's top edge, the pasteboard's files,
+# NSWorkspace's apps, reduced motion and transparency). GPUI already pulls in
+# all three; each crate turns on the classes it uses.
 block2 = "0.6.2"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std"] }
 # The menu-bar icon on macOS, an NSStatusItem with a template image. No
 # default features: they are Linux's libappindicator.
 tray-icon = { version = "0.26.1", default-features = false }

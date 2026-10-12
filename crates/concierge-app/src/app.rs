@@ -597,11 +597,11 @@ fn platform_window_options() -> WindowOptions {
 }
 
 /// AppKit draws the frame, its rounded corners and its shadow, and the
-/// traffic lights, which sit in the app's own title bar (ADR 0063). What is
-/// behind the window shows through the translucent chrome blurred, as where
-/// a Linux compositor blurs: GPUI's `Blurred` is a plain blur, with no tint
-/// and no vibrancy. The app's title bar moves the window and answers a
-/// double click itself, as on Linux.
+/// traffic lights, which sit in the app's own title bar (ADR 0063). The
+/// window is transparent, and `background_blur` asks the window server to
+/// blur what shows through the translucent chrome, as a Linux compositor
+/// does. The app's title bar moves the window and answers a double click
+/// itself, as on Linux.
 #[cfg(target_os = "macos")]
 fn platform_window_options() -> WindowOptions {
     WindowOptions {
@@ -610,7 +610,7 @@ fn platform_window_options() -> WindowOptions {
             appears_transparent: true,
             traffic_light_position: Some(main_window::TRAFFIC_LIGHTS),
         }),
-        window_background: WindowBackgroundAppearance::Blurred,
+        window_background: WindowBackgroundAppearance::Transparent,
         ..TitleBar::window_options()
     }
 }
