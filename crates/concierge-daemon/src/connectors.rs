@@ -19,9 +19,10 @@ mod probe;
 
 use std::path::{Path, PathBuf};
 
-use concierge_claude::McpServerStatus;
+use concierge_claude::{McpServerStatus, mcp_tool_prefix};
 use concierge_core::{
-    AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, Task, WorkingDirectory,
+    AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Task,
+    WorkingDirectory,
 };
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Failure, FailureKind,
@@ -35,7 +36,7 @@ pub(crate) use fold::Reporter;
 pub(crate) use hosting::host;
 pub(crate) use notice::{Failed, servers_failed};
 pub(crate) use plan::Plan;
-pub(crate) use probe::{CatalogProbes, probe_after_launch, probe_after_start};
+pub(crate) use probe::{CatalogProbes, probe_after_launch, probe_after_sign_in, probe_after_start};
 
 use crate::automation::unknown_automation;
 use crate::layout::Layout;
@@ -50,6 +51,17 @@ pub(crate) struct Launched {
     pub(crate) reporter: Reporter,
     /// The prefixes of the tools of its Ask first Connectors.
     pub(crate) ask_first: Vec<String>,
+    /// Every Connector its settings decided about, and every one decided
+    /// since: a server it reports that isn't here is new to it.
+    pub(crate) decided: Vec<ConnectorName>,
+    /// The Connectors it loaded that turned out to be Off for its Task:
+    /// new to the catalog when it started, so nothing left them out. Each
+    /// with the prefix of its tools.
+    pub(crate) turned_off: Vec<(String, ConnectorName)>,
+    /// Where the catalog probe goes once it has answered its first
+    /// `mcp_status`, when it runs Programs on the host: their own
+    /// definitions never show in its reports.
+    pub(crate) probe: Option<PathBuf>,
 }
 
 impl Launched {
@@ -68,6 +80,9 @@ impl Launched {
                 known: true,
             },
             ask_first: plan.ask_prefixes(),
+            decided: plan.decided.clone(),
+            turned_off: Vec::new(),
+            probe: None,
         }
     }
 
@@ -75,6 +90,42 @@ impl Launched {
     /// Approval mode.
     pub(crate) fn asks_first(&self, tool: &str) -> bool {
         self.ask_first.iter().any(|prefix| tool.starts_with(prefix))
+    }
+
+    /// The Connector `tool` belongs to, when it is one that turned out to
+    /// be Off for the Task after its `claude` loaded it.
+    pub(crate) fn turned_off(&self, tool: &str) -> Option<&ConnectorName> {
+        self.turned_off
+            .iter()
+            .find(|(prefix, _)| tool.starts_with(prefix.as_str()))
+            .map(|(_, name)| name)
+    }
+
+    /// The servers in `reported` its settings didn't decide about.
+    pub(crate) fn undecided(&self, reported: &[McpServerStatus]) -> Vec<ConnectorName> {
+        let mut names: Vec<ConnectorName> = reported
+            .iter()
+            .filter_map(|server| ConnectorName::new(server.name.as_str()).ok())
+            .filter(|name| !self.decided.contains(name))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// Decides about `names`, new to it, as `layers` say: an Off one's
+    /// calls are refused, an Ask first one's always ask.
+    pub(crate) fn decide(&mut self, names: Vec<ConnectorName>, layers: &[ConnectorChoices]) {
+        let refs: Vec<&ConnectorChoices> = layers.iter().collect();
+        for name in names {
+            let prefix = mcp_tool_prefix(name.as_str());
+            match ConnectorChoices::effective(&refs, &name) {
+                ConnectorSetting::Off => self.turned_off.push((prefix, name.clone())),
+                ConnectorSetting::AskFirst => self.ask_first.push(prefix),
+                ConnectorSetting::Allowed => {}
+            }
+            self.decided.push(name);
+        }
     }
 }
 
@@ -519,5 +570,49 @@ mod tests {
         assert!(launched.asks_first("mcp__plugin_hm_mailspring__send_draft"));
         assert!(!launched.asks_first("mcp__plugin_hm_mailspring_two__send"));
         assert!(!launched.asks_first("Bash"));
+    }
+
+    #[test]
+    fn a_server_new_to_a_claude_follows_its_tasks_layers() {
+        use concierge_claude::{McpServerConfig, McpServerState, McpServerStatus};
+
+        let reported = |text: &str| McpServerStatus {
+            name: text.to_owned(),
+            state: McpServerState::Connected,
+            error: None,
+            error_code: None,
+            scope: Some("user".to_owned()),
+            source: Some("user".to_owned()),
+            config: McpServerConfig::Http {
+                url: "https://example.com/".to_owned(),
+            },
+            tools: Vec::new(),
+        };
+        let plan = Plan {
+            decided: vec![name("plugin:hm:mailspring")],
+            ..Plan::default()
+        };
+        let mut launched = Launched::new(&plan, "/work".into(), Vec::new());
+        let automation =
+            ConnectorChoices::only([name("plugin:hm:mailspring")]).changed(&ConnectorChange {
+                connector: Some(name("rea")),
+                setting: Some(ConnectorSetting::AskFirst),
+            });
+
+        let new = launched.undecided(&[
+            reported("plugin:hm:mailspring"),
+            reported("linear"),
+            reported("rea"),
+        ]);
+        assert_eq!(new, [name("linear"), name("rea")]);
+        launched.decide(new, &[automation]);
+
+        assert_eq!(
+            launched.turned_off("mcp__linear__list_issues"),
+            Some(&name("linear"))
+        );
+        assert_eq!(launched.turned_off("mcp__plugin_hm_mailspring__send"), None);
+        assert!(launched.asks_first("mcp__rea__decompile"));
+        assert_eq!(launched.undecided(&[reported("linear")]), []);
     }
 }

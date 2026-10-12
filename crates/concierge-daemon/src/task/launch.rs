@@ -71,6 +71,13 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     if level == AccessLevel::FullAccess {
         return unsandboxed(shared, task, settings, &plan);
     }
+    // A Scratch holds nothing of the user's configuration: what loads
+    // there is what loads in the home directory.
+    let probed = if settings.working_directory == scratch {
+        shared.layout.home().to_owned()
+    } else {
+        settings.working_directory.clone()
+    };
     let mut reachable = reachable(shared, task, &settings, scratch, project_directory);
     reachable.earlier = other_projects(shared, task).await?;
     let Hosting {
@@ -89,12 +96,12 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         &mut settings,
     )
     .await?;
-    if !hosted.is_empty() {
-        // The catalog learns their own definitions afresh in the
-        // background: this `claude` reports Concierge's.
-        connectors::probe_after_launch(shared, &settings.working_directory);
+    let mut connectors = Launched::new(&plan, settings.working_directory.clone(), hosted);
+    // The catalog learns their own definitions afresh in the background
+    // once this `claude` has started them: it reports Concierge's.
+    if !connectors.reporter.overridden.is_empty() {
+        connectors.probe = Some(probed);
     }
-    let connectors = Launched::new(&plan, settings.working_directory.clone(), hosted);
     Ok(Launch {
         settings,
         sandbox: Some(Sandboxed { prepared, programs }),

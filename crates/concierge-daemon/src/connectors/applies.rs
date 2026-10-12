@@ -104,6 +104,7 @@ mod tests {
             scope: None,
             source: None,
             directory: directory.map(PathBuf::from),
+            reported_in: None,
             seen,
         }
     }

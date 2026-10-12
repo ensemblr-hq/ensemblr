@@ -33,6 +33,10 @@ const NOT_LOADED: [&str; 2] = ["APPROVAL_REQUIRED", "POLICY_BLOCKED"];
 /// What a Task's `claude` starts with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Plan {
+    /// Every Connector it decides about, in name order: those the catalog
+    /// has where it runs, and those a layer names. A server it reports
+    /// that isn't one of them is new to it.
+    pub(crate) decided: Vec<ConnectorName>,
     /// The Connectors it doesn't get, in name order.
     pub(crate) denied: Vec<ConnectorName>,
     /// The Connectors whose every call asks first, in name order.
@@ -81,7 +85,10 @@ impl Plan {
         );
         names.sort();
         names.dedup();
-        let mut plan = Self::default();
+        let mut plan = Self {
+            decided: names.clone(),
+            ..Self::default()
+        };
         for name in names {
             let setting = ConnectorChoices::effective(layers, &name);
             match setting {
@@ -94,7 +101,7 @@ impl Plan {
             }
             if level != AccessLevel::FullAccess
                 && let Some(entry) = applying.iter().find(|entry| entry.name == name)
-                && loads(entry)
+                && loads(entry, working_directory)
             {
                 plan.let_through(entry, setting);
             }
@@ -183,15 +190,22 @@ impl Plan {
     }
 }
 
-/// Whether Claude Code would load the server `entry` describes: not one the
-/// user turned off in Claude Code, a project's server waiting for their
-/// approval, or one a managed policy blocks.
-fn loads(entry: &CatalogEntry) -> bool {
-    entry.status != CatalogStatus::Disabled
-        && !entry
+/// Whether Claude Code would load the server `entry` describes for a
+/// `claude` in `working_directory`: not one the user turned off in Claude
+/// Code, a project's server waiting for their approval, or one a managed
+/// policy blocks. Claude Code keeps those per directory, so a status
+/// reported from another directory doesn't hold here.
+fn loads(entry: &CatalogEntry, working_directory: &Path) -> bool {
+    let held_back = entry.status == CatalogStatus::Disabled
+        || entry
             .error_code
             .as_deref()
-            .is_some_and(|code| NOT_LOADED.contains(&code))
+            .is_some_and(|code| NOT_LOADED.contains(&code));
+    !held_back
+        || entry
+            .reported_in
+            .as_deref()
+            .is_some_and(|there| !applies::same_directory(there, working_directory))
 }
 
 /// The permission rule that matches every tool of the Connector `name`:
@@ -230,6 +244,7 @@ mod tests {
             scope: Some("user".to_owned()),
             source: Some("user".to_owned()),
             directory: None,
+            reported_in: None,
             seen: 1,
         }
     }
@@ -276,7 +291,14 @@ mod tests {
     fn with_nothing_said_every_connector_is_allowed_and_nothing_is_added() {
         let plan = Plan::new(&catalog(), &[], AccessLevel::FullAccess, Path::new("/work"));
 
-        assert_eq!(plan, Plan::default());
+        assert_eq!(plan.decided.len(), 4);
+        assert_eq!(
+            Plan {
+                decided: Vec::new(),
+                ..plan.clone()
+            },
+            Plan::default()
+        );
         assert_eq!(plan.settings(), None);
     }
 
@@ -495,5 +517,21 @@ mod tests {
         // A server that failed for another reason is still let through, so
         // it can start once it works.
         assert_eq!(plan.hosts, [("flaky.example.com".parse().unwrap(), 443)]);
+    }
+
+    #[test]
+    fn a_server_turned_off_in_one_directory_is_still_let_through_in_another() {
+        let disabled = CatalogEntry {
+            status: CatalogStatus::Disabled,
+            reported_in: Some(PathBuf::from("/work/taxes")),
+            ..program("rea")
+        };
+        let catalog = [disabled];
+        let plan_in = |directory: &str| {
+            Plan::new(&catalog, &[], AccessLevel::HomeAccess, Path::new(directory)).programs
+        };
+
+        assert_eq!(plan_in("/work/taxes"), Vec::new());
+        assert_eq!(plan_in("/work/mail").len(), 1);
     }
 }

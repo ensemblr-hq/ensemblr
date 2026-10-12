@@ -47,6 +47,12 @@ pub struct CatalogEntry {
     /// The working directory of the `claude` that reported it, for a server
     /// a directory's own configuration defines.
     pub directory: Option<PathBuf>,
+    /// The working directory of the `claude` whose report turned it off in
+    /// Claude Code or gave a code for why it didn't start. Claude Code keeps
+    /// both per directory (disabled servers and approvals are a project's),
+    /// so they hold there alone. `None` when the status says neither, or
+    /// for an entry written before Concierge kept it.
+    pub reported_in: Option<PathBuf>,
     /// When a `claude` last reported it, in milliseconds since the Unix
     /// epoch.
     pub seen: u64,
@@ -307,6 +313,7 @@ mod tests {
             scope: Some("user".to_owned()),
             source: Some("user".to_owned()),
             directory: None,
+            reported_in: None,
             seen: 7,
         }
     }
@@ -341,7 +348,9 @@ mod tests {
         let failed = CatalogEntry {
             status: CatalogStatus::Failed,
             error: Some("502".to_owned()),
+            error_code: Some("HTTP_502".to_owned()),
             tools: Vec::new(),
+            reported_in: Some("/work/mail".into()),
             seen: 9,
             ..service
         };

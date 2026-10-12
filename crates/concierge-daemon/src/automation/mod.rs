@@ -276,6 +276,14 @@ impl Registry {
         connectors: Option<ConnectorChoices>,
     ) -> Result<(), Failure> {
         let says_connectors = connectors.is_some();
+        // What it says about Connectors replaces what a `SetConnectors` on
+        // it may be reading and changing right now; taken first, as `set`
+        // takes it, so the two locks are always taken in the same order.
+        let _writing = if says_connectors {
+            Some(self.shared.connectors.lock().await)
+        } else {
+            None
+        };
         // Its Project, checked again where no deletion can slip in.
         let _alive = self.shared.project_deletions.read().await;
         if let Some(project) = automation.definition().project() {

@@ -76,6 +76,8 @@ pub(crate) struct StoredCatalogEntry {
     source: Option<String>,
     #[serde(default)]
     directory: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reported_in: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +153,7 @@ impl StoredCatalogEntry {
             scope: entry.scope.clone(),
             source: entry.source.clone(),
             directory: entry.directory.clone(),
+            reported_in: entry.reported_in.clone(),
         }
     }
 
@@ -191,6 +194,7 @@ impl StoredCatalogEntry {
             scope: self.scope.clone(),
             source: self.source.clone(),
             directory: self.directory.clone(),
+            reported_in: self.reported_in.clone(),
             seen,
         }
     }

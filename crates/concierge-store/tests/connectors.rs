@@ -188,6 +188,7 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
         scope: Some("user".to_owned()),
         source: Some("user".to_owned()),
         directory: None,
+        reported_in: None,
         seen: 1,
     };
     store

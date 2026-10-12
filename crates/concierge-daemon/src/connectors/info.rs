@@ -91,10 +91,16 @@ const SECRET_WORDS: [&str; 7] = [
 /// The shortest argument that is taken for a key by its looks alone.
 const KEY_LIKE: usize = 24;
 
+/// The options whose value is a request header, which can carry a token
+/// whatever its name: `mcp-remote`'s and `curl`'s.
+const HEADER_OPTIONS: [&str; 2] = ["--header", "-H"];
+
 /// `args` with what looks like a credential shown as [`HIDDEN`]: the value
 /// of an option or a `NAME=value` whose name says it is one, the argument
-/// after such an option, a variable in capitals set inline, an argument
-/// that looks like a key, and what may sign in to a URL.
+/// after such an option or after a header option, the value of a
+/// `Name: value` header whose name says it is one, a variable in capitals
+/// set inline, an argument that looks like a key, and what may sign in to a
+/// URL.
 fn redacted(args: &[String]) -> Vec<String> {
     let mut shown = Vec::with_capacity(args.len());
     let mut hide_next = false;
@@ -105,11 +111,18 @@ fn redacted(args: &[String]) -> Vec<String> {
         }
         if argument.contains("://") {
             shown.push(without_secrets(argument));
+        } else if let Some((name, _)) = argument.split_once(':')
+            && is_header_name(name)
+            && names_secret(name)
+        {
+            shown.push(format!("{name}: {HIDDEN}"));
         } else if let Some((name, _)) = argument.split_once('=')
-            && (names_secret(name) || is_variable(name))
+            && (names_secret(name) || is_variable(name) || HEADER_OPTIONS.contains(&name))
         {
             shown.push(format!("{name}={HIDDEN}"));
-        } else if argument.starts_with('-') && names_secret(argument) {
+        } else if HEADER_OPTIONS.contains(&argument.as_str())
+            || (argument.starts_with('-') && names_secret(argument))
+        {
             hide_next = true;
             shown.push(argument.clone());
         } else if looks_like_key(argument) {
@@ -126,6 +139,15 @@ fn redacted(args: &[String]) -> Vec<String> {
 fn names_secret(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     SECRET_WORDS.iter().any(|word| name.contains(word))
+}
+
+/// Whether `name` could name a request header: one word of letters,
+/// digits, `-` and `_`.
+fn is_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_".contains(character))
 }
 
 /// Whether `name` is a variable in capitals, `API_KEY` or `HOME`, as a
@@ -196,6 +218,7 @@ mod tests {
             scope: None,
             source: None,
             directory: None,
+            reported_in: None,
             seen: 5,
         }
     }
@@ -311,6 +334,40 @@ mod tests {
                 "…",
                 "@modelcontextprotocol/server-filesystem",
                 "/home/ada/notes",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_header_given_as_an_argument_is_shown_without_its_value() {
+        let args: Vec<String> = [
+            "mcp-remote",
+            "https://mcp.example.com/sse",
+            "--header",
+            "Authorization:Bearer abc",
+            "-H",
+            "X-Team: blue",
+            "--header=Authorization: Bearer abc",
+            "X-Api-Key: 123",
+            "Authorization: Basic YWJj=",
+            "Accept: text/event-stream",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+
+        assert_eq!(
+            redacted(&args),
+            [
+                "mcp-remote",
+                "https://mcp.example.com/sse",
+                "--header",
+                "…",
+                "-H",
+                "…",
+                "--header=…",
+                "X-Api-Key: …",
+                "Authorization: …",
+                "Accept: text/event-stream",
             ]
         );
     }

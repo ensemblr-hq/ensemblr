@@ -11,10 +11,14 @@
 //! and stops it. It never sends a message, so it costs no API usage.
 //!
 //! The daemon probes the home directory once Claude Code checks out after
-//! it starts, and a Task's working directory in the background when its
-//! `claude` starts with hosted Programs and that directory wasn't probed in
-//! the last [`PROBE_EVERY`]. One probe runs at a time; a probe that fails is
-//! logged and forgotten.
+//! it starts, or once it is signed in when it wasn't then. It probes a
+//! Task's working directory in the background once a `claude` that started
+//! there with hosted Programs has answered its first `mcp_status`, unless a
+//! probe of that directory in the last [`PROBE_EVERY`] already started
+//! them. A Task that runs in its own Scratch is probed as the home
+//! directory: a Scratch holds nothing of the user's configuration, so every
+//! Scratch would otherwise be a directory of its own. One probe runs at a
+//! time; a probe that fails is logged and forgotten.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -25,12 +29,12 @@ use concierge_claude::{
     AuthStatus, Backend as _, CliVersion, McpServerState, McpServerStatus, Session as _,
     SessionError, SessionStart, SpawnSettings, StartError,
 };
+use concierge_core::ConnectorName;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::{Plan, Reporter, for_defaults, refresh};
 use crate::describe::describe;
 use crate::registry::Shared;
-use crate::store::StoreFailure;
 
 /// How long a directory's probe stays fresh: a Task that starts with
 /// hosted Programs in it within this time starts no other.
@@ -47,7 +51,7 @@ const SETTLE_PATIENCE: Duration = Duration::from_secs(30);
 /// How long a probe waits between two questions while servers start.
 const ASK_AGAIN: Duration = Duration::from_millis(500);
 
-/// Whether the daemon probes, which directories it probed when, and
+/// Whether the daemon probes, which directories it probed lately, and
 /// whether a probe runs now.
 #[derive(Debug, Default)]
 pub(crate) struct CatalogProbes {
@@ -58,7 +62,20 @@ pub(crate) struct CatalogProbes {
 #[derive(Debug, Default)]
 struct ProbeState {
     running: bool,
-    last: HashMap<PathBuf, Instant>,
+    /// The probes of the last [`PROBE_EVERY`], by directory. Older ones
+    /// are dropped as the next begins: they no longer hold a probe back.
+    last: HashMap<PathBuf, Probed>,
+    /// The probe after the daemon started skipped because Claude Code
+    /// wasn't ready, so the first check that finds it signed in probes.
+    waiting_for_sign_in: bool,
+}
+
+/// One probe of a directory.
+#[derive(Debug)]
+struct Probed {
+    at: Instant,
+    /// The servers it left out.
+    denied: Vec<ConnectorName>,
 }
 
 impl CatalogProbes {
@@ -70,24 +87,56 @@ impl CatalogProbes {
         }
     }
 
-    /// Whether a probe of `directory` starts at `now`, and marks it started
-    /// when it does: never while another runs, and, unless `forced`, not
-    /// within [`PROBE_EVERY`] of the last probe of `directory`.
-    fn begin(&self, directory: &Path, now: Instant, forced: bool) -> bool {
+    /// Whether a probe of `directory` that leaves out `denied` starts at
+    /// `now`, for a launch that hosted `hosted`, and marks it started when
+    /// it does: never while another runs, and, unless `forced`, not within
+    /// [`PROBE_EVERY`] of a probe of `directory` that started all of
+    /// `hosted`.
+    fn begin(&self, probe: &Probe, now: Instant, forced: bool) -> bool {
         if !self.enabled {
             return false;
         }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state
+            .last
+            .retain(|_, probed| now.saturating_duration_since(probed.at) < PROBE_EVERY);
         let fresh = state
             .last
-            .get(directory)
-            .is_some_and(|last| now.saturating_duration_since(*last) < PROBE_EVERY);
+            .get(&probe.directory)
+            .is_some_and(|probed| !probe.hosted.iter().any(|name| probed.denied.contains(name)));
         if state.running || (fresh && !forced) {
             return false;
         }
         state.running = true;
-        state.last.insert(directory.to_owned(), now);
+        state.last.insert(
+            probe.directory.clone(),
+            Probed {
+                at: now,
+                denied: probe.denied.clone(),
+            },
+        );
         true
+    }
+
+    /// Notes that the probe after the daemon started skipped because Claude
+    /// Code wasn't ready.
+    fn skipped_for_sign_in(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .waiting_for_sign_in = true;
+    }
+
+    /// Whether the probe after the daemon started still waits for Claude
+    /// Code to be signed in, and forgets it: the caller probes now.
+    fn take_waiting_for_sign_in(&self) -> bool {
+        std::mem::take(
+            &mut self
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .waiting_for_sign_in,
+        )
     }
 
     /// The probe that [`CatalogProbes::begin`] started ended.
@@ -120,32 +169,92 @@ pub(crate) fn probe_after_start(shared: &Arc<Shared>) {
             tracing::info!(
                 "not probing Claude Code's MCP servers: it isn't installed, recent enough and signed in yet"
             );
+            shared.probes.skipped_for_sign_in();
             return;
         }
         let home = shared.layout.home().to_owned();
-        run(&shared, home, true).await;
+        run(&shared, home, Vec::new(), true).await;
     });
 }
 
-/// Probes `working_directory` in the background, where a Task's `claude`
-/// just started with hosted Programs, unless it was probed lately or a
-/// probe runs. Never holds the launch up.
-pub(crate) fn probe_after_launch(shared: &Arc<Shared>, working_directory: &Path) {
+/// Probes the home directory in the background when the probe after the
+/// daemon started skipped for want of a signed-in Claude Code, which a
+/// check of its setup just found signed in.
+pub(crate) fn probe_after_sign_in(shared: &Arc<Shared>) {
+    if !shared.probes.enabled || !shared.probes.take_waiting_for_sign_in() {
+        return;
+    }
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        let home = shared.layout.home().to_owned();
+        run(&shared, home, Vec::new(), true).await;
+    });
+}
+
+/// Probes `directory` in the background for a Task's `claude` that runs
+/// the Programs `hosted` on the host, once it has answered its first
+/// `mcp_status`: unless a probe there lately started all of them, or a
+/// probe runs. The probe starts every one of `hosted`, whatever the
+/// defaults say, so it reports exactly what the Task hosts.
+pub(crate) fn probe_after_launch(
+    shared: &Arc<Shared>,
+    directory: PathBuf,
+    hosted: Vec<ConnectorName>,
+) {
     if !shared.probes.enabled {
         return;
     }
     let shared = Arc::clone(shared);
-    let directory = working_directory.to_owned();
-    tokio::spawn(async move { run(&shared, directory, false).await });
+    tokio::spawn(async move { run(&shared, directory, hosted, false).await });
 }
 
-/// Runs one probe of `directory`, if [`CatalogProbes::begin`] lets it.
-async fn run(shared: &Shared, directory: PathBuf, forced: bool) {
-    if shared.is_stopping() || !shared.probes.begin(&directory, Instant::now(), forced) {
+/// A probe about to start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Probe {
+    directory: PathBuf,
+    /// What it leaves out: what the defaults turn off, but `hosted`.
+    denied: Vec<ConnectorName>,
+    /// The Programs the launch it follows hosted, if any.
+    hosted: Vec<ConnectorName>,
+}
+
+impl Probe {
+    /// A probe of `directory` with `plan` for the defaults there, after a
+    /// launch that hosted `hosted`.
+    fn new(directory: PathBuf, plan: &Plan, hosted: Vec<ConnectorName>) -> Self {
+        Self {
+            directory,
+            denied: plan
+                .denied
+                .iter()
+                .filter(|name| !hosted.contains(name))
+                .cloned()
+                .collect(),
+            hosted,
+        }
+    }
+}
+
+/// Runs one probe of `directory` after a launch that hosted `hosted`, if
+/// [`CatalogProbes::begin`] lets it.
+async fn run(shared: &Shared, directory: PathBuf, hosted: Vec<ConnectorName>, forced: bool) {
+    if shared.is_stopping() {
+        return;
+    }
+    let plan = match for_defaults(shared, &directory).await {
+        Ok(plan) => plan,
+        Err(error) => {
+            tracing::info!(directory = %directory.display(), error = %describe(&error), "couldn't probe Claude Code's MCP servers");
+            return;
+        }
+    };
+    let probe = Probe::new(directory, &plan, hosted);
+    if !shared.probes.begin(&probe, Instant::now(), forced) {
         return;
     }
     let started = Instant::now();
-    match probe(shared, &directory).await {
+    let directory = probe.directory.clone();
+    match self::probe(shared, probe).await {
         Ok(servers) => tracing::info!(
             directory = %directory.display(),
             servers,
@@ -166,8 +275,6 @@ async fn run(shared: &Shared, directory: PathBuf, forced: bool) {
 enum ProbeError {
     #[error("there is no claude to start")]
     NoClaude,
-    #[error("couldn't read the catalog")]
-    Store(#[from] StoreFailure),
     #[error("claude didn't start")]
     Start(#[from] StartError),
     #[error("claude didn't start in time")]
@@ -178,12 +285,11 @@ enum ProbeError {
     Stopping,
 }
 
-/// Starts a `claude` in `directory` as the module says, folds its report
-/// into the catalog and stops it. Returns how many servers it reported.
-async fn probe(shared: &Shared, directory: &Path) -> Result<usize, ProbeError> {
+/// Starts the `claude` `probe` describes, folds its report into the
+/// catalog and stops it. Returns how many servers it reported.
+async fn probe(shared: &Shared, probe: Probe) -> Result<usize, ProbeError> {
     let backend = shared.backend.as_ref().ok_or(ProbeError::NoClaude)?;
-    let plan = for_defaults(shared, directory).await?;
-    let settings = settings(directory, &plan);
+    let settings = settings(&probe.directory, &probe.denied);
     let mut session = timeout(
         START_PATIENCE,
         backend.start(&settings, SessionStart::new_session()),
@@ -199,8 +305,8 @@ async fn probe(shared: &Shared, directory: &Path) -> Result<usize, ProbeError> {
         return Err(ProbeError::Stopping);
     }
     let reporter = Reporter {
-        working_directory: directory.to_owned(),
-        denied: plan.denied,
+        working_directory: probe.directory,
+        denied: probe.denied,
         overridden: Vec::new(),
         known: true,
     };
@@ -209,10 +315,10 @@ async fn probe(shared: &Shared, directory: &Path) -> Result<usize, ProbeError> {
 }
 
 /// What a probe's `claude` in `directory` starts with: Claude Code's own
-/// setup with what the defaults turn off left out, nothing else.
-fn settings(directory: &Path, plan: &Plan) -> SpawnSettings {
+/// setup with `denied` left out, nothing else.
+fn settings(directory: &Path, denied: &[ConnectorName]) -> SpawnSettings {
     let denied = Plan {
-        denied: plan.denied.clone(),
+        denied: denied.to_vec(),
         ..Plan::default()
     };
     SpawnSettings {
@@ -241,45 +347,109 @@ async fn settled<S: concierge_claude::Session>(
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use concierge_core::ConnectorName;
     use tokio::time::Instant;
 
-    use super::{CatalogProbes, PROBE_EVERY, Plan, settings};
+    use super::{CatalogProbes, PROBE_EVERY, Plan, Probe, settings};
+
+    fn name(text: &str) -> ConnectorName {
+        ConnectorName::new(text).unwrap()
+    }
+
+    fn probe_of(directory: &str, denied: &[&str], hosted: &[&str]) -> Probe {
+        let plan = Plan {
+            denied: denied.iter().map(|text| name(text)).collect(),
+            ..Plan::default()
+        };
+        Probe::new(
+            PathBuf::from(directory),
+            &plan,
+            hosted.iter().map(|text| name(text)).collect(),
+        )
+    }
 
     #[test]
     fn a_directory_is_probed_again_only_after_a_while_and_one_probe_runs_at_a_time() {
         let probes = CatalogProbes::new(true);
         let now = Instant::now();
-        let work = Path::new("/work");
+        let work = probe_of("/work", &[], &[]);
+        let elsewhere = probe_of("/elsewhere", &[], &[]);
 
-        assert!(probes.begin(work, now, false));
+        assert!(probes.begin(&work, now, false));
         // Another runs: nothing else starts, forced or not.
-        assert!(!probes.begin(Path::new("/elsewhere"), now, false));
-        assert!(!probes.begin(Path::new("/elsewhere"), now, true));
+        assert!(!probes.begin(&elsewhere, now, false));
+        assert!(!probes.begin(&elsewhere, now, true));
         probes.end();
-        assert!(!probes.begin(work, now + PROBE_EVERY / 2, false));
-        assert!(probes.begin(Path::new("/elsewhere"), now, false));
+        assert!(!probes.begin(&work, now + PROBE_EVERY / 2, false));
+        assert!(probes.begin(&elsewhere, now, false));
         probes.end();
-        assert!(probes.begin(work, now + PROBE_EVERY, false));
+        assert!(probes.begin(&work, now + PROBE_EVERY, false));
         probes.end();
-        assert!(probes.begin(work, now + PROBE_EVERY, true));
+        assert!(probes.begin(&work, now + PROBE_EVERY, true));
         probes.end();
 
-        assert!(!CatalogProbes::new(false).begin(work, now, true));
+        assert!(!CatalogProbes::new(false).begin(&work, now, true));
+    }
+
+    #[test]
+    fn a_probe_after_a_launch_starts_what_it_hosted_even_if_the_defaults_turn_it_off() {
+        let probe = probe_of("/work", &["linear", "rea"], &["rea"]);
+
+        assert_eq!(probe.denied, [name("linear")]);
+        assert_eq!(
+            settings(&probe.directory, &probe.denied)
+                .settings
+                .as_deref(),
+            Some(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#)
+        );
+    }
+
+    #[test]
+    fn a_recent_probe_that_left_a_hosted_program_out_doesnt_hold_the_next_back() {
+        let probes = CatalogProbes::new(true);
+        let now = Instant::now();
+
+        assert!(probes.begin(&probe_of("/work", &["rea"], &[]), now, true));
+        probes.end();
+        // It started linear, so a launch that hosted linear waits.
+        assert!(!probes.begin(&probe_of("/work", &["rea"], &["linear"]), now, false));
+        // It left rea out, so a launch that hosted rea probes again.
+        assert!(probes.begin(&probe_of("/work", &["rea"], &["rea"]), now, false));
+        probes.end();
+        assert!(!probes.begin(&probe_of("/work", &["rea"], &["rea"]), now, false));
+    }
+
+    #[test]
+    fn only_the_probes_of_the_last_while_are_kept() {
+        let probes = CatalogProbes::new(true);
+        let now = Instant::now();
+        for index in 0..50 {
+            assert!(probes.begin(&probe_of(&format!("/work/{index}"), &[], &[]), now, false));
+            probes.end();
+        }
+
+        assert!(probes.begin(&probe_of("/home", &[], &[]), now + PROBE_EVERY, false));
+        probes.end();
+
+        let state = probes.state.lock().unwrap();
+        assert_eq!(state.last.len(), 1);
+    }
+
+    #[test]
+    fn the_probe_after_start_waits_for_sign_in_once() {
+        let probes = CatalogProbes::new(true);
+
+        assert!(!probes.take_waiting_for_sign_in());
+        probes.skipped_for_sign_in();
+        assert!(probes.take_waiting_for_sign_in());
+        assert!(!probes.take_waiting_for_sign_in());
     }
 
     #[test]
     fn a_probes_claude_leaves_out_what_the_defaults_turn_off_and_nothing_else() {
-        let plan = Plan {
-            denied: vec![ConnectorName::new("linear").unwrap()],
-            ask_first: vec![ConnectorName::new("rea").unwrap()],
-            ports: vec![2587],
-            ..Plan::default()
-        };
-
-        let probing = settings(Path::new("/home/ada"), &plan);
+        let probing = settings(Path::new("/home/ada"), &[name("linear")]);
 
         assert_eq!(
             probing.settings.as_deref(),
@@ -288,9 +458,6 @@ mod tests {
         assert_eq!(probing.working_directory, Path::new("/home/ada"));
         assert!(probing.mcp_configs.is_empty() && probing.wrapper.is_none());
         assert_eq!(probing.append_system_prompt, None);
-        assert_eq!(
-            settings(Path::new("/home/ada"), &Plan::default()).settings,
-            None
-        );
+        assert_eq!(settings(Path::new("/home/ada"), &[]).settings, None);
     }
 }

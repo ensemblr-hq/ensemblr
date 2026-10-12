@@ -3,7 +3,6 @@
 //! what a Task's `claude` starts with because of it.
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
@@ -18,9 +17,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
 use concierge_client::{
-    AutomationSpec, Client, ClientError, ConnectorChangeSpec, ConnectorInfo, ConnectorScope,
-    ConnectorStatus, ConnectorsReport, FailureKind, NamedConnectorSetting, PermissionAnswer,
-    PermissionPrompt, TaskListEvent, TaskSubscription, TriggerSpec, Update,
+    AutomationSpec, ClaudeStatus, Client, ClientError, ConnectorChangeSpec, ConnectorInfo,
+    ConnectorScope, ConnectorStatus, ConnectorsReport, FailureKind, NamedConnectorSetting,
+    PermissionAnswer, PermissionPrompt, TaskListEvent, TaskSubscription, TriggerSpec, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, ConnectorKind, ConnectorSetting, ProjectId, TaskId,
@@ -92,7 +91,7 @@ async fn learned(client: &Client) -> ConnectorsReport {
 
 /// Waits until the defaults' report lists `count` Connectors.
 async fn holding(client: &Client, count: usize) -> ConnectorsReport {
-    timeout(PATIENCE, async {
+    let held = timeout(PATIENCE, async {
         loop {
             let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
             if report.connectors.len() == count {
@@ -101,8 +100,12 @@ async fn holding(client: &Client, count: usize) -> ConnectorsReport {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     })
-    .await
-    .expect("the report in the catalog in time")
+    .await;
+    if let Ok(report) = held {
+        return report;
+    }
+    let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
+    panic!("the catalog doesn't hold {count} Connectors in time: {report:#?}")
 }
 
 /// The one sandbox session beside the daemon's socket, as the daemon sees
@@ -773,8 +776,27 @@ async fn the_daemon_probes_claude_codes_mcp_servers_once_it_starts_without_a_mes
     );
 }
 
+/// How many probes the fake `claude` has played: the sessions started
+/// without a Task's system prompt.
+fn probes(harness: &Harness) -> usize {
+    harness
+        .invocations()
+        .iter()
+        .filter(|line| !line.contains("--append-system-prompt"))
+        .count()
+}
+
+/// Where the last `claude` ran.
+fn last_cwd(harness: &Harness) -> PathBuf {
+    PathBuf::from(
+        fs::read_to_string(harness.directory.path().join("cwd"))
+            .unwrap()
+            .trim(),
+    )
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_launch_with_hosted_programs_probes_its_working_directory_in_the_background() {
+async fn a_task_in_its_scratch_isnt_probed_again_right_after_the_home_directory() {
     let harness = Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}{REPLY}{REPLY}"),
         sandbox: true,
@@ -783,23 +805,230 @@ async fn a_launch_with_hosted_programs_probes_its_working_directory_in_the_backg
         ..Fake::default()
     });
     let client = harness.client().await;
-    let probes = |harness: &Harness| {
-        harness
-            .invocations()
-            .iter()
-            .filter(|line| !line.contains("--append-system-prompt"))
-            .count()
-    };
     learned(&client).await;
     assert_eq!(probes(&harness), 1);
 
+    // A Scratch holds nothing of the user's: it is probed as the home
+    // directory, which the start probed a moment ago.
     run_task(&client, AccessLevel::Sandboxed, ApprovalMode::Ask).await;
-
-    eventually(|| probes(&harness) == 2).await;
-    // A Task at Full access hosts nothing, and probes nothing more.
+    // A Task at Full access hosts nothing, and probes nothing either.
     run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert_eq!(probes(&harness), 2);
+    assert_eq!(probes(&harness), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_in_its_scratch_with_hosted_programs_probes_the_home_directory() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}{REPLY}"),
+        sandbox: true,
+        mcp_status: Some(STATUS),
+        probe: true,
+        logged_out: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    // Signed out, the start probes nothing. Signed in, with no check of
+    // Claude Code's setup since, a Task's `claude` fills the catalog.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    harness.sign_in();
+    run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
+    learned(&client).await;
+    assert_eq!(probes(&harness), 0);
+
+    run_task(&client, AccessLevel::Sandboxed, ApprovalMode::Ask).await;
+
+    eventually(|| probes(&harness) == 1).await;
+    assert_eq!(last_cwd(&harness), harness.home());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_probe_skipped_while_claude_code_was_signed_out_runs_once_it_is_signed_in() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        mcp_status: Some(STATUS),
+        probe: true,
+        logged_out: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(300));
+    pause().await;
+    assert_eq!(
+        client.check_claude().await.unwrap().status,
+        ClaudeStatus::LoggedOut
+    );
+    pause().await;
+    assert_eq!(probes(&harness), 0);
+
+    harness.sign_in();
+    assert_eq!(
+        client.check_claude().await.unwrap().status,
+        ClaudeStatus::Ready
+    );
+
+    let report = learned(&client).await;
+    assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));
+    assert_eq!(probes(&harness), 1);
+    assert_eq!(last_cwd(&harness), harness.home());
+    // Only the first check that finds it signed in probes.
+    client.check_claude().await.unwrap();
+    pause().await;
+    assert_eq!(probes(&harness), 1);
+}
+
+/// [`REPLY`], after which the `claude` reads nothing for two seconds: the
+/// `mcp_status` its turn's start asked waits that long for an answer.
+fn slow_reply() -> String {
+    format!("{REPLY}sleep 2\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{}", slow_reply()),
+        sandbox: true,
+        mcp_status: Some(STATUS),
+        probe: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    learned(&client).await;
+    assert_eq!(probes(&harness), 1);
+    // rea is Off by default but Allowed in the Project, so its Tasks host
+    // it while the defaults' probe leaves it out.
+    let project = client
+        .create_project("Reverse", Vec::new())
+        .await
+        .unwrap()
+        .id;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![change(Some("rea"), Some(ConnectorSetting::Off))],
+        )
+        .await
+        .unwrap();
+    client
+        .set_connectors(
+            ConnectorScope::Project { project },
+            false,
+            vec![change(Some("rea"), Some(ConnectorSetting::Allowed))],
+        )
+        .await
+        .unwrap();
+    let task = client
+        .create_task_at(
+            AccessLevel::Sandboxed,
+            ApprovalMode::Ask,
+            Some(project),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    assert!(flag(&harness, "--mcp-config").is_some(), "rea isn't hosted");
+
+    // Its `claude` hasn't answered yet, so nothing else starts beside it.
+    assert_eq!(probes(&harness), 1);
+
+    eventually(|| probes(&harness) == 2).await;
+    // The probe starts rea, which the defaults turn off, as the Task did:
+    // it leaves nothing out. The Task's own `--settings` names its file.
+    eventually(|| flag(&harness, "--settings").is_none()).await;
+    assert_eq!(last_cwd(&harness), harness.project_directory(project));
+}
+
+/// Reads the message, starts a turn a second later, once the `mcp_status`
+/// answer is in, and asks to call `tool`.
+fn calls(tool: &str) -> String {
+    format!(
+        "<\nsleep 1\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n> {{\"type\":\"control_request\",\"request_id\":\"perm-2\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"{tool}\",\"input\":{{}},\"tool_use_id\":\"call-2\"}}}}\n"
+    )
+}
+
+/// A Task in Auto whose defaults say `others` for every Connector they
+/// don't name, with a catalog that knows none yet. Its `claude` reports
+/// [`STATUS`] after its first turn, then asks to call `tool`.
+async fn new_to_its_claude(
+    others: ConnectorSetting,
+    tool: &str,
+) -> (Harness, Client, TaskId, TaskSubscription) {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}{}", calls(tool)),
+        mcp_status: Some(STATUS),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![change(None, Some(others))],
+        )
+        .await
+        .unwrap();
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    learned(&client).await;
+    client
+        .send_message(task, "now call it", Vec::new())
+        .await
+        .unwrap();
+    (harness, client, task, subscription)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_new_to_a_tasks_claude_that_is_off_for_the_task_is_refused() {
+    let (harness, client, _task, _subscription) =
+        new_to_its_claude(ConnectorSetting::Off, "mcp__linear__list_issues").await;
+
+    let refused = |harness: &Harness| {
+        harness.stdin().iter().any(|line| {
+            line["type"] == "control_response"
+                && line["response"]["request_id"] == "perm-2"
+                && line["response"]["response"]["behavior"] == "deny"
+                && line["response"]["response"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("\"linear\" is off for this Task"))
+        })
+    };
+    eventually(|| refused(&harness)).await;
+
+    // The catalog knows it now, so the next `claude` leaves it out.
+    run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
+    let settings = flag(&harness, "--settings").expect("inline settings");
+    assert!(settings.contains("\"serverName\":\"linear\""), "{settings}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_new_to_a_tasks_claude_that_asks_first_asks_even_in_auto() {
+    let (_harness, _client, _task, mut subscription) = new_to_its_claude(
+        ConnectorSetting::AskFirst,
+        "mcp__plugin_hm_mailspring__send_draft",
+    )
+    .await;
+
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+    let Some(Update::PermissionRequested { prompt }) = updates.last() else {
+        panic!("{updates:?}");
+    };
+    assert_eq!(prompt.tool, "mcp__plugin_hm_mailspring__send_draft");
 }
 
 fn triage(project: Option<ProjectId>) -> AutomationSpec {

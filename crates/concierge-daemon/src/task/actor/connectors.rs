@@ -1,6 +1,8 @@
 //! The Task's Connectors while its `claude` runs (ADR 0056): asking it
-//! which MCP servers it loaded, folding the answer into the catalog, and
-//! telling the user below Full access about the ones that didn't start.
+//! which MCP servers it loaded, folding the answer into the catalog,
+//! deciding about the ones new to it, probing the catalog for the Programs
+//! it runs on the host, and telling the user below Full access about the
+//! ones that didn't start.
 
 use std::fmt;
 use std::future::pending;
@@ -107,6 +109,7 @@ impl Actor {
         let failed = match answer {
             Ok(servers) => {
                 connectors::refresh(&self.shared, &servers, &self.connectors.reporter).await;
+                self.decide_new(&servers).await;
                 failed_in_report(&servers)
             }
             // It stopped first; what it would have said is out of date.
@@ -119,7 +122,41 @@ impl Actor {
                 failed_in_init(&init)
             }
         };
+        // Its servers have started by now, so the probe doesn't start them
+        // beside it.
+        if let Some(directory) = self.connectors.probe.take() {
+            connectors::probe_after_launch(
+                &self.shared,
+                directory,
+                self.connectors.reporter.overridden.clone(),
+            );
+        }
         self.report_failed(failed).await;
+    }
+
+    /// Decides about the servers in `servers` that the running `claude`'s
+    /// settings didn't: the catalog didn't know them when it started, so
+    /// nothing left them out or made them ask, whatever the Task's layers
+    /// say. The calls to one that is Off are refused and one that is Ask
+    /// first always asks, until the next `claude`, which the catalog now
+    /// tells.
+    async fn decide_new(&mut self, servers: &[McpServerStatus]) {
+        let new = self.connectors.undecided(servers);
+        if new.is_empty() {
+            return;
+        }
+        let task = self.task.clone();
+        match self
+            .shared
+            .store
+            .read(move |reader| connectors::task_layers(reader, &task))
+            .await
+        {
+            Ok(layers) => self.connectors.decide(new, &layers),
+            Err(error) => {
+                tracing::warn!(task = %self.task.id(), %error, "couldn't read the Task's Connectors; the servers new to its claude stay as Claude Code loaded them");
+            }
+        }
     }
 
     /// Tells the user, below Full access, about the Connectors in `failed`

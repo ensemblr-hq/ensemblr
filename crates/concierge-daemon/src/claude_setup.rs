@@ -26,6 +26,7 @@ use concierge_protocol::{
 use tokio::sync::Mutex;
 
 use crate::config::ClaudeSearch;
+use crate::connectors;
 use crate::registry::{Registry, explain};
 
 /// How often a daemon without `claude` asks the login shell where it is.
@@ -180,13 +181,19 @@ impl Registry {
                 None,
             ),
         };
+        let outdated = version.is_some_and(CliVersion::is_outdated);
+        // The probe after the daemon started skips a Claude Code that isn't
+        // signed in; the first check that finds it ready runs it (ADR 0056).
+        if status == ClaudeStatus::Ready && !outdated && !restarting {
+            connectors::probe_after_sign_in(&self.shared);
+        }
         ClaudeCheck {
             sign_in: setup.sign_in_progress(account.is_some()).await,
             status,
             program: Some(cli.program().to_path_buf()),
             version: version.map(|version| version.to_string()),
             oldest_supported: OLDEST_SUPPORTED.to_string(),
-            outdated: version.is_some_and(CliVersion::is_outdated),
+            outdated,
             account,
             restarting,
         }

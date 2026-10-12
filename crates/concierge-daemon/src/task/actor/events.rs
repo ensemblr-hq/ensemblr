@@ -221,6 +221,23 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: PermissionRequest) {
+        // A Connector new to this `claude` that is Off for the Task loaded
+        // all the same; its calls are refused whatever the Approval mode
+        // (ADR 0056).
+        if let Some(name) = self.connectors.turned_off(&request.tool_name) {
+            let message = format!(
+                "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
+                name.title()
+            );
+            if let Slot::Running(session) = &mut self.session
+                && let Err(error) = session
+                    .answer_permission(&request.id, PermissionDecision::deny(message))
+                    .await
+            {
+                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
+            }
+            return;
+        }
         let kind = approval::kind_of(&request.tool_name, &request.input);
         let action = approval::action(kind, self.task.access().level());
         // A Connector set to Ask first asks whatever the Approval mode

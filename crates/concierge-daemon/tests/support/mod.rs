@@ -142,6 +142,9 @@ pub(crate) struct Fake<'a> {
     /// The daemon probes Claude Code's MCP servers for the catalog of
     /// Connectors: once it starts, and after a launch with hosted Programs.
     pub(crate) probe: bool,
+    /// It starts signed out: `auth status` says so until
+    /// [`Harness::sign_in`].
+    pub(crate) logged_out: bool,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -226,6 +229,15 @@ impl Harness {
                 "FAKE_CLAUDE_MCP_STATUS='{status}'; export FAKE_CLAUDE_MCP_STATUS"
             )
             .unwrap();
+        }
+        writeln!(
+            wrapper,
+            "if [ -e '{}' ]; then FAKE_CLAUDE_LOGGED_IN=0; export FAKE_CLAUDE_LOGGED_IN; fi",
+            path("logged-out")
+        )
+        .unwrap();
+        if fake.logged_out {
+            fs::write(path("logged-out"), "").unwrap();
         }
         if fake.no_sessions {
             wrapper.push_str(
@@ -438,6 +450,11 @@ impl Harness {
     /// The daemon's data directory, as the daemon resolves it.
     pub(crate) fn data(&self) -> PathBuf {
         fs::canonicalize(self.directory.path()).unwrap()
+    }
+
+    /// Signs the fake `claude` in, when it started signed out.
+    pub(crate) fn sign_in(&self) {
+        fs::remove_file(self.directory.path().join("logged-out")).unwrap();
     }
 
     /// The user's home directory, as `claude` sees it.
