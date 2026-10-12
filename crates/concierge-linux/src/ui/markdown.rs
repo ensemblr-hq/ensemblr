@@ -1,53 +1,53 @@
 //! How Claude's Markdown is drawn wherever it shows: the Task's history,
 //! the answer still streaming in, the Quick panel and a Question's preview.
 //!
-//! Tables are the reason this exists. gpui-base's default table layout
-//! sizes its columns by how many characters they hold and squeezes them to
-//! the frame, so a column of short names wraps them mid-word and the last
-//! column is clipped at the frame's edge. Its scroll layout, which a table
-//! style with `overflow_x: scroll` turns on, measures each column's text
-//! instead: a column takes its widest cell when there is room, shrinks and
-//! wraps between words down to a floor when there isn't, and below the
-//! floors the table scrolls sideways inside its own box. A column whose
-//! widest cell fits in 160 px never shrinks at all, and a wider one stops at
-//! half its widest cell, between 160 and 480 px. Only a single word wider
-//! than that floor is ever broken. `docs/gpui.md` has the details.
+//! Tables are the reason this exists. gpui-base lays a table out by itself,
+//! and neither of its layouts fits Claude's tables: the default one sizes
+//! columns by how many characters they hold, breaking short names mid-word
+//! and clipping the last column, and the scrolling one won't let a column
+//! narrower than half its widest cell, up to 480 px, and draws no scrollbar.
+//! So `table` takes Markdown tables over and draws them itself (ADR 0061):
+//! no column is narrower than its longest word while wrapping the others
+//! between words still fits, and a table that doesn't fit scrolls sideways
+//! in its own box, with a scrollbar. `docs/gpui.md` has the details.
 
-use gpui::{Overflow, StyleRefinement};
-use gpui_component::text::TextViewStyle;
+mod table;
+
+use std::sync::LazyLock;
+
+use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
+
+use self::table::Surface;
 
 /// The style every `TextView` of Claude's text starts from.
-pub(crate) fn style() -> TextViewStyle {
-    TextViewStyle::default().table(scrolling(StyleRefinement::default()))
+fn style() -> TextViewStyle {
+    TextViewStyle::default()
 }
 
-/// `table`, the style of a table's box, with the box scrolling sideways
-/// when the table's columns don't fit.
-pub(crate) fn scrolling(mut table: StyleRefinement) -> StyleRefinement {
-    table.overflow.x = Some(Overflow::Scroll);
-    table
+/// Claude's text: [`style`], with its tables drawn by [`tables`].
+pub(crate) struct Claude;
+
+impl TextViewPlugin for Claude {
+    fn setup(self, view: TextView) -> TextView {
+        view.style(style()).markdown_extensions(tables())
+    }
+}
+
+/// The Markdown extensions that draw tables in a box of their own.
+pub(crate) fn tables() -> MarkdownExtensions {
+    // Built once: a `TextView` parses its text again whenever it is given
+    // extensions it hasn't seen, and each new set counts as unseen.
+    static TABLES: LazyLock<MarkdownExtensions> = LazyLock::new(|| table::extensions(Surface::Box));
+    TABLES.clone()
+}
+
+/// The Markdown extensions that draw tables on the surface around them, as
+/// a pane that is its own box does.
+pub(crate) fn pane_tables() -> MarkdownExtensions {
+    static TABLES: LazyLock<MarkdownExtensions> =
+        LazyLock::new(|| table::extensions(Surface::Pane));
+    TABLES.clone()
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::{Overflow, StyleRefinement, Styled as _, transparent_black};
-
-    use super::{scrolling, style};
-
-    #[test]
-    fn tables_scroll_sideways_instead_of_squeezing_their_columns() {
-        assert_eq!(style().table.overflow.x, Some(Overflow::Scroll));
-    }
-
-    #[test]
-    fn a_scrolling_table_keeps_the_rest_of_its_style() {
-        let table = scrolling(StyleRefinement::default().bg(transparent_black()));
-        assert_eq!(table.overflow.x, Some(Overflow::Scroll));
-        assert_eq!(
-            table.background,
-            StyleRefinement::default()
-                .bg(transparent_black())
-                .background
-        );
-    }
-}
+mod tests;

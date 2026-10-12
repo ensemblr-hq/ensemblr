@@ -113,7 +113,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             let model = view.read(cx).model.read(cx);
             let partial = model.timeline().partial().unwrap_or_default().to_owned();
             TextView::markdown("partial", partial)
-                .style(markdown::style())
+                .plugin(markdown::Claude)
                 .into_any_element()
         }
         Row::Pending { id, .. } => pending_message(&view, id, cx),

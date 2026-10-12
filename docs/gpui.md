@@ -295,45 +295,74 @@ typographic family. Static TTFs are what is known to work. An element's
 
 ## Markdown tables
 
-`TextView` lays a table out one of two ways, chosen in gpui-base's
-`render_table` (`text/node.rs`). By default each column is as wide as the
-number of characters in its longest cell, `w(relative(len))`, and flex
-squeezes them all to the frame. A column of short names next to wide ones
-gets a sliver, and its words break mid-word ("Facto / tum"). Each cell has
-a `min_w_16` floor and the box clips with `overflow_hidden`, so once the
-floors add up to more than the frame the last columns are cut off, with no
-way to scroll to them.
+gpui-base lays a table out one of two ways, chosen in `render_table`
+(`text/node.rs`), and neither fits Claude's tables. In 0.7.1 the default
+layout sizes columns by how many characters they hold, so a column of
+short names next to wide ones breaks its words mid-word ("Facto / tum"),
+and the box clips the last columns with no way to scroll to them. 0.7.2
+measures them instead but still clips. The scrolling layout, which a
+`table` style with `overflow.x = Some(Overflow::Scroll)` turns on, won't
+let a column shrink below half its widest cell, kept between 160 and
+480 px by private constants, and draws no scrollbar: the box scrolls with
+a trackpad or Shift+wheel, and with a plain mouse wheel looks cut off.
+Its scroll handle is private, so nothing outside can draw one.
 
-A `table` style with `overflow.x = Some(Overflow::Scroll)` switches to the
-scroll layout. It shapes every cell's text to find each column's widest
-cell, gives a column that width when there is room, and shrinks columns
-down to a floor, their text wrapping between words. Below the floors the
-table scrolls sideways inside its own box, and the rest of the message
-keeps its width. The floor is half the widest cell, clamped to 160–480 px,
-and never more than the widest cell, so a column whose widest cell is
-under 160 px never wraps. A word breaks only when it is wider than its
-column's floor, which takes a word over 160 px: a long address or a hash.
-The floor isn't the widest word, though. A column of long prose stops
-shrinking at up to 480 px and scrolls sooner than it has to. The constants
-are private, so changing the floors means forking gpui-base.
+So Claude's tables are drawn by Concierge (ADR 0061).
+`crates/concierge-linux/src/ui/markdown/table.rs` registers a
+block parser and a block renderer through `MarkdownExtensions`, and every `TextView` of Claude's text takes them
+with `.plugin(markdown::Claude)`. The Question preview takes
+`markdown::pane_tables()` instead, which leaves the table on the pane's
+surface. Build each `MarkdownExtensions` once and clone it: every new set
+gets a new revision, and a `TextView` given one it hasn't seen parses its
+text again.
 
-`crates/concierge-linux/src/ui/markdown.rs` holds the style every
-`TextView` of Claude's text uses. Passing any `TextViewStyle` also stops
-the view following its container's text colour, so text drawn in a muted
-colour sets it on the `TextView` itself with `.text_color(...)`, as a slash
-command's output does.
+- Column widths come from `model::table::column_widths`: each column's
+  floor is its longest word, at most 160 px, and the widest columns wrap
+  down to one common width before the narrow ones give anything. Below the
+  floors the table scrolls. Words are split at whitespace and measured
+  with the style the table is drawn in, plus a space; without it a column
+  exactly as wide as a word wraps before the space after it, and the next
+  line starts with that space. GPUI also breaks after `/`, so a URL wraps
+  more readily than we measure.
+- A block renderer gets no layout. A `canvas` in the table's box records
+  its width in the table's keyed state (`window.use_keyed_state`, which
+  re-renders the view that drew it on `notify`), so the layout is right
+  from the second frame. The snapshots draw twice for this.
+- The sideways scroll is gpui-base's own recipe: a box with
+  `overflow_hidden` and `track_scroll`, and a `ScrollableMask` beside the
+  scrolled element, not in it, which takes a sideways swipe or Shift+wheel
+  and leaves a plain wheel to the history. `Scrollbar::horizontal` in
+  `ScrollbarMode::Always` sits in a strip left free under the rows.
+- The look comes from the theme: `border`, `table_head` and
+  `table_head_foreground`, `semantic_tokens().colors.surface` and
+  `radius.md`, the values gpui-component gives its own tables.
+  `TextViewStyle`'s `table`, `table_head` and `table_cell` no longer do
+  anything for Claude's text.
 
-The scroll box has no scrollbar. A trackpad scrolls it with a sideways
-swipe and a mouse wheel with Shift held (GPUI turns Shift+wheel into a
-sideways scroll on Wayland and X11). A plain wheel scrolls the history.
+Every cell is a `TextView` of its own. A view takes its place in the
+window's selection order when its paint ends, and a cell's ends before the
+message around it, so the cells count as coming before their message, and
+a selection that took both would copy them out of order. So the cells
+take part in selections only while the pointer rests on the table with no
+button held (`TableState::armed`); a drag that started in a cell drops
+them once it leaves the table. Selecting in one cell, or from one cell
+into another, works, in reading order. A selection of the text around a
+table never reaches the cells and copies the whole table in its place, a
+line per row and a tab between cells (the node's `text`). A drag from the
+text into a cell stops at the table, and a drag from a cell out of the
+table takes no cell. `ui::markdown::tests` pins each case. "Copy table",
+in the box's corner while the pointer is over it, copies the table as
+Markdown.
 
-A `MarkdownPlugin` can take a table over and draw it any way it likes, but
-then its cells leave the message's selection. A custom block is copied
-whole when a selection spans it and can't be partly selected. A selectable
-`TextView` nested in each cell doesn't help: a view takes its place in the
-selection order when its paint ends, and a cell's ends before the message
-around it does, so the cells count as coming before the message and a drag
-from the message into a cell selects the wrong way.
+Selection scopes (`TextSelectionScopeId`, `.text_selection_scope(...)`)
+can't keep the cells apart instead: gpui-component's `Root` makes the
+window's scope its dialog's, its sheet's or the default again every time
+it renders (`WindowState::prepare`), which undoes any other scope a frame
+later.
+
+An absolutely positioned element with no offsets goes where it would have
+gone in the flow, after its siblings, not at the parent's top left. A
+`canvas` that measures or hit-tests its parent needs `.top_0().left_0()`.
 
 ## Icons
 

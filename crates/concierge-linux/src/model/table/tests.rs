@@ -1,0 +1,194 @@
+use super::{
+    Align, Cell, ColumnNeeds, ColumnWidths, Look, Run, Table, WORD_FLOOR_MAX, column_widths, words,
+};
+
+fn needs(columns: &[(f32, f32)]) -> Vec<ColumnNeeds> {
+    columns
+        .iter()
+        .map(|&(word, cell)| ColumnNeeds { word, cell })
+        .collect()
+}
+
+fn assert_widths(layout: &ColumnWidths, expected: &[f32]) {
+    assert_eq!(layout.widths.len(), expected.len(), "{layout:?}");
+    for (width, expected) in layout.widths.iter().zip(expected) {
+        assert!(
+            (width - expected).abs() < 0.01,
+            "{:?} isn't {expected:?}",
+            layout.widths
+        );
+    }
+}
+
+#[test]
+fn with_room_for_every_cell_the_columns_share_out_the_rest() {
+    let layout = column_widths(&needs(&[(40., 100.), (60., 300.)]), 800., WORD_FLOOR_MAX);
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[200., 600.]);
+}
+
+#[test]
+fn the_widest_columns_wrap_down_to_one_width_and_the_narrow_ones_keep_theirs() {
+    let layout = column_widths(
+        &needs(&[(60., 100.), (80., 400.), (90., 600.)]),
+        800.,
+        WORD_FLOOR_MAX,
+    );
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[100., 350., 350.]);
+}
+
+#[test]
+fn no_column_gets_narrower_than_its_longest_word_while_the_table_fits() {
+    let layout = column_widths(
+        &needs(&[(60., 100.), (150., 400.), (90., 600.)]),
+        490.,
+        WORD_FLOOR_MAX,
+    );
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[100., 195., 195.]);
+
+    let tighter = column_widths(
+        &needs(&[(60., 100.), (150., 400.), (90., 600.)]),
+        380.,
+        WORD_FLOOR_MAX,
+    );
+    assert!(!tighter.scrolls);
+    assert_widths(&tighter, &[100., 150., 130.]);
+}
+
+#[test]
+fn a_word_longer_than_the_floor_breaks_before_the_table_scrolls() {
+    // The second column holds an address 500 px long.
+    let layout = column_widths(
+        &needs(&[(60., 100.), (500., 500.), (90., 600.)]),
+        400.,
+        WORD_FLOOR_MAX,
+    );
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[100., WORD_FLOOR_MAX, 140.]);
+}
+
+#[test]
+fn a_long_word_wraps_with_the_other_columns_rather_than_squeeze_them() {
+    // With room for more than the floors, the address's column wraps down to
+    // the same width as the prose beside it, not the prose to its words.
+    let layout = column_widths(
+        &needs(&[(60., 100.), (370., 370.), (110., 900.)]),
+        700.,
+        WORD_FLOOR_MAX,
+    );
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[100., 300., 300.]);
+}
+
+#[test]
+fn below_the_floors_the_table_keeps_them_and_scrolls() {
+    let layout = column_widths(
+        &needs(&[(60., 100.), (500., 500.), (90., 600.)]),
+        300.,
+        WORD_FLOOR_MAX,
+    );
+    assert!(layout.scrolls);
+    assert_widths(&layout, &[60., WORD_FLOOR_MAX, 90.]);
+    assert!((layout.total() - 310.).abs() < 0.01);
+}
+
+#[test]
+fn columns_of_prose_wrap_between_words_instead_of_scrolling() {
+    // THE-280: in the Quick panel, two columns of long sentences of short
+    // words. A floor of half the widest cell would have scrolled the table.
+    let layout = column_widths(&needs(&[(90., 800.), (100., 900.)]), 400., WORD_FLOOR_MAX);
+    assert!(!layout.scrolls);
+    assert_widths(&layout, &[200., 200.]);
+}
+
+#[test]
+fn the_columns_fill_the_box_at_every_width_it_fits_in() {
+    let columns = needs(&[
+        (48., 70.),
+        (120., 340.),
+        (90., 610.),
+        (420., 420.),
+        (60., 64.),
+    ]);
+    let floors: f32 = columns.iter().map(|c| c.word.min(WORD_FLOOR_MAX)).sum();
+    let mut previous: Option<Vec<f32>> = None;
+    for available in (0..1600_u16).step_by(7) {
+        let available = f32::from(available);
+        let layout = column_widths(&columns, available, WORD_FLOOR_MAX);
+        assert_eq!(layout.scrolls, available < floors - 0.01, "at {available}");
+        if !layout.scrolls {
+            assert!((layout.total() - available).abs() < 0.01, "at {available}");
+        }
+        for (width, column) in layout.widths.iter().zip(&columns) {
+            assert!(
+                *width >= column.word.min(WORD_FLOOR_MAX) - 0.01,
+                "at {available}"
+            );
+        }
+        // Widening the box never narrows a column.
+        if let Some(previous) = previous {
+            for (width, before) in layout.widths.iter().zip(previous) {
+                assert!(*width >= before - 0.01, "at {available}");
+            }
+        }
+        previous = Some(layout.widths);
+    }
+}
+
+#[test]
+fn a_table_with_no_columns_takes_no_room() {
+    let layout = column_widths(&[], 500., WORD_FLOOR_MAX);
+    assert!(!layout.scrolls);
+    assert_eq!(layout.widths, Vec::<f32>::new());
+}
+
+#[test]
+fn a_column_of_empty_cells_shares_the_room_equally() {
+    let layout = column_widths(&needs(&[(0., 0.), (0., 0.)]), 300., WORD_FLOOR_MAX);
+    assert_widths(&layout, &[150., 150.]);
+}
+
+fn run(text: &str, strong: bool) -> Run {
+    Run {
+        text: text.to_owned(),
+        look: Look {
+            strong,
+            ..Look::default()
+        },
+    }
+}
+
+#[test]
+fn words_split_at_whitespace_and_run_on_across_styles() {
+    let runs = [
+        run("A  house", false),
+        run("hold", true),
+        run(" spirit ", false),
+    ];
+    assert_eq!(
+        words(&runs),
+        vec![
+            vec![run("A", false)],
+            vec![run("house", false), run("hold", true)],
+            vec![run("spirit", false)],
+        ]
+    );
+    assert_eq!(words(&[run("   ", false)]), Vec::<Vec<Run>>::new());
+}
+
+#[test]
+fn a_table_reads_as_tab_separated_text() {
+    let cell = |text: &str| Cell {
+        markdown: text.to_owned(),
+        runs: vec![run(text, false)],
+    };
+    let table = Table {
+        align: vec![Align::Left, Align::Right],
+        rows: vec![vec![cell("Name"), cell("Tone")], vec![cell("Servan")]],
+        markdown: String::new(),
+    };
+    assert_eq!(table.columns(), 2);
+    assert_eq!(table.text(), "Name\tTone\nServan");
+}

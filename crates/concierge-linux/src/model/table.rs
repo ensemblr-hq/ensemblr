@@ -1,0 +1,236 @@
+//! A Markdown table in Claude's text, as plain data, and how its columns
+//! share the width of the box it is drawn in. Pure: `ui::markdown::table`
+//! parses the table, measures its words with the real text style and draws
+//! it.
+//!
+//! A column is never narrower than its longest word, unless that word is
+//! longer than [`WORD_FLOOR_MAX`], and the table wraps its columns between
+//! words before it scrolls sideways in its own box.
+
+/// The widest a column's floor gets, in pixels: a word wider than this, such
+/// as a long address or a hash, may break when the table is short of room,
+/// rather than hold every other column to its longest word or scroll.
+pub(crate) const WORD_FLOOR_MAX: f32 = 160.;
+
+/// A Markdown table: its rows, the header first, and how each column is
+/// aligned.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Table {
+    /// Every column's alignment, from the delimiter row.
+    pub(crate) align: Vec<Align>,
+    /// The rows, the header first. A row still streaming in may be short.
+    pub(crate) rows: Vec<Vec<Cell>>,
+    /// The table's Markdown source, which "Copy table" copies.
+    pub(crate) markdown: String,
+}
+
+impl Table {
+    /// How many columns the table has: as many as its longest row.
+    pub(crate) fn columns(&self) -> usize {
+        self.rows.iter().map(Vec::len).max().unwrap_or(0)
+    }
+
+    /// The table as text: a line per row, its cells separated by tabs.
+    pub(crate) fn text(&self) -> String {
+        self.rows
+            .iter()
+            .map(|row| row.iter().map(Cell::text).collect::<Vec<_>>().join("\t"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// How a column's cells are aligned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// One cell: its Markdown, which it is drawn from, and its text in runs of
+/// one style, which its width is measured from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Cell {
+    pub(crate) markdown: String,
+    pub(crate) runs: Vec<Run>,
+}
+
+impl Cell {
+    /// The cell's text, without its Markdown.
+    pub(crate) fn text(&self) -> String {
+        self.runs.iter().map(|run| run.text.as_str()).collect()
+    }
+}
+
+/// A stretch of a cell's text drawn in one style.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Run {
+    pub(crate) text: String,
+    pub(crate) look: Look,
+}
+
+/// The style of a run, as far as it changes the run's width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Look {
+    pub(crate) strong: bool,
+    pub(crate) emphasis: bool,
+    pub(crate) code: bool,
+}
+
+/// The words in `runs`, each as the pieces of runs it is made of: a word in
+/// bold that runs on in plain text is one word of two pieces. Text breaks
+/// into words at whitespace, which is where a line wraps.
+pub(crate) fn words(runs: &[Run]) -> Vec<Vec<Run>> {
+    let mut words = Vec::new();
+    let mut word: Vec<Run> = Vec::new();
+    for run in runs {
+        let mut piece = String::new();
+        for character in run.text.chars() {
+            if character.is_whitespace() {
+                if !piece.is_empty() {
+                    word.push(Run {
+                        text: std::mem::take(&mut piece),
+                        look: run.look,
+                    });
+                }
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            } else {
+                piece.push(character);
+            }
+        }
+        if !piece.is_empty() {
+            word.push(Run {
+                text: piece,
+                look: run.look,
+            });
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// What a column's cells need, in pixels, with the cell's padding and
+/// divider.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ColumnNeeds {
+    /// Its longest word: any narrower and that word breaks.
+    pub(crate) word: f32,
+    /// Its widest cell on one line: any wider and the column is wider than
+    /// its text.
+    pub(crate) cell: f32,
+}
+
+/// How wide each column is drawn, and whether the table is wider than its
+/// box and scrolls.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ColumnWidths {
+    pub(crate) widths: Vec<f32>,
+    pub(crate) scrolls: bool,
+}
+
+impl ColumnWidths {
+    /// The width of the whole table.
+    pub(crate) fn total(&self) -> f32 {
+        self.widths.iter().sum()
+    }
+}
+
+/// How `columns` share `available` pixels, the inside of the table's box.
+///
+/// With room for every cell on one line, each column takes its widest cell
+/// and the room left over is shared in proportion to them, so the table
+/// fills its box. With less, the widest columns wrap between words, all down
+/// to one common width, while narrower ones keep their full width: wrapping
+/// every column by the same share would push the last word of a column that
+/// nearly fits onto a line of its own. No column goes below its floor, its
+/// longest word or `word_max` if that is less, so only a word longer than
+/// `word_max` ever breaks. Below the floors the table keeps them and
+/// scrolls.
+pub(crate) fn column_widths(
+    columns: &[ColumnNeeds],
+    available: f32,
+    word_max: f32,
+) -> ColumnWidths {
+    let cells: Vec<f32> = columns
+        .iter()
+        .map(|column| column.cell.max(column.word).max(0.))
+        .collect();
+    let floors: Vec<f32> = columns
+        .iter()
+        .zip(&cells)
+        .map(|(column, cell)| column.word.min(word_max).clamp(0., *cell))
+        .collect();
+    let available = available.max(0.);
+    if cells.iter().sum::<f32>() <= available {
+        ColumnWidths {
+            widths: share_out(&cells, available),
+            scrolls: false,
+        }
+    } else if floors.iter().sum::<f32>() <= available {
+        ColumnWidths {
+            widths: level(&floors, &cells, available),
+            scrolls: false,
+        }
+    } else {
+        ColumnWidths {
+            widths: floors,
+            scrolls: true,
+        }
+    }
+}
+
+/// `widths` grown in proportion to them until they add up to `total`, or
+/// equally when they are all zero.
+fn share_out(widths: &[f32], total: f32) -> Vec<f32> {
+    let sum: f32 = widths.iter().sum();
+    let spare = total - sum;
+    if sum > 0. {
+        widths
+            .iter()
+            .map(|width| width + spare * width / sum)
+            .collect()
+    } else {
+        let count = f32::from(u16::try_from(widths.len()).unwrap_or(u16::MAX).max(1));
+        widths.iter().map(|_| total / count).collect()
+    }
+}
+
+/// Every column at one common width `level`, kept between its `low` and its
+/// `high`, the level chosen so the columns add up to `total`. Needs the
+/// `low`s to add up to no more than `total` and the `high`s to no less.
+fn level(low: &[f32], high: &[f32], total: f32) -> Vec<f32> {
+    let at_level = |level: f32| -> Vec<f32> {
+        low.iter()
+            .zip(high)
+            .map(|(low, high)| level.clamp(*low, *high))
+            .collect()
+    };
+    let at = |level: f32| -> f32 { at_level(level).iter().sum() };
+    // The sum is piecewise linear in the level, bending only where the level
+    // meets a column's low or high, so find the stretch between two bends
+    // where it reaches `total` and solve that stretch exactly.
+    let mut bends: Vec<f32> = low.iter().chain(high).copied().collect();
+    bends.sort_by(f32::total_cmp);
+    let mut from = bends.first().copied().unwrap_or(0.);
+    if at(from) >= total {
+        return at_level(from);
+    }
+    for &to in &bends {
+        let (sum_from, sum_to) = (at(from), at(to));
+        // `sum_from` is under `total`, so a stretch that reaches it rises.
+        if sum_to >= total {
+            return at_level(from + (total - sum_from) * (to - from) / (sum_to - sum_from));
+        }
+        from = to;
+    }
+    high.to_vec()
+}
+
+#[cfg(test)]
+mod tests;

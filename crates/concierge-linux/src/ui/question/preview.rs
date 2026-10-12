@@ -4,7 +4,7 @@
 use concierge_client::Question;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StyleRefinement, Styled as _, div, px, rems,
+    SharedString, Styled as _, div, px, rems,
 };
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewStyle};
@@ -88,19 +88,17 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
         PreviewStyle::Markdown | PreviewStyle::Code => div()
             .text_sm()
             .child(
-                TextView::markdown(("question-preview-text", focus), text).style(
-                    TextViewStyle::default()
-                        .paragraph_gap(rems(0.5))
-                        .heading_font_size(|level, base| match level {
-                            1 | 2 => base,
-                            _ => base - px(1.),
-                        })
-                        // On the pane's own surface, not on a box of its own.
-                        .table(markdown::scrolling(
-                            StyleRefinement::default().bg(gpui::transparent_black()),
-                        ))
-                        .table_cell(StyleRefinement::default().bg(gpui::transparent_black())),
-                ),
+                TextView::markdown(("question-preview-text", focus), text)
+                    .style(
+                        TextViewStyle::default()
+                            .paragraph_gap(rems(0.5))
+                            .heading_font_size(|level, base| match level {
+                                1 | 2 => base,
+                                _ => base - px(1.),
+                            }),
+                    )
+                    // Tables on the pane's own surface, not on a box of their own.
+                    .markdown_extensions(markdown::pane_tables()),
             )
             .into_any_element(),
         PreviewStyle::Monospace => div()

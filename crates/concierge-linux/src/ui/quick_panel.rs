@@ -339,7 +339,7 @@ impl QuickPanel {
                         .text_size(px(CHAT_TEXT_SIZE))
                         .child(
                             TextView::markdown("quick-answer-text", answer.text.clone())
-                                .style(markdown::style()),
+                                .plugin(markdown::Claude),
                         ),
                 )
             })

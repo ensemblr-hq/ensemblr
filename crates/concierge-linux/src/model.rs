@@ -32,6 +32,7 @@ pub(crate) mod skew;
 pub(crate) mod status;
 pub(crate) mod storage;
 pub(crate) mod subagents;
+pub(crate) mod table;
 pub(crate) mod tasks;
 pub(crate) mod timeline;
 pub(crate) mod transcript;

@@ -62,7 +62,7 @@ pub(super) fn message(
             let state = messages.state(item, text, Shown::Markdown, cx);
             let body = TextView::new(&state)
                 .selectable(true)
-                .style(markdown::style());
+                .plugin(markdown::Claude);
             if answer {
                 v_flex()
                     .gap_1()
@@ -345,7 +345,7 @@ pub(super) fn command_output(
         .child(
             TextView::new(&state)
                 .selectable(true)
-                .style(markdown::style())
+                .plugin(markdown::Claude)
                 // A style of its own stops the text taking its colour from
                 // around it.
                 .text_color(cx.theme().muted_foreground),
