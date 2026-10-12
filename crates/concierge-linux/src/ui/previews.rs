@@ -1,7 +1,8 @@
 //! Previews of files in the Task's history: each turn's Outputs as picture
-//! tiles and file cards, and the pictures the user sent as thumbnails. Every
-//! one opens its file in the app the desktop picks, but an Output found gone,
-//! which shows faded and doesn't react to the pointer until it is back.
+//! tiles and file cards, and the pictures the user sent as thumbnails. A
+//! click on one opens its file as the file's menu's Open does, and a right
+//! click opens that menu (`ui::file_menu`). An Output found gone shows
+//! faded and opens nothing on a click until it is back; its menu says so.
 //!
 //! A picture's tile has a fixed size, read or not. A text file's card folds
 //! its first lines away until the user opens them, and once open keeps room
@@ -14,9 +15,9 @@ use std::rc::Rc;
 use concierge_core::OutputChange;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, div, img, px,
+    AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ObjectFit, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
@@ -24,7 +25,9 @@ use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::previews::{Found, PreviewKind, SNIPPET_LINES, file_line};
 use crate::model::rows::{OutputFile, tally};
+use crate::state::app::AppState;
 use crate::state::previews::{Content, Preview, Previews};
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element, with_menu};
 use crate::ui::parts::{file_icon, file_name, no_text_selection};
 
 /// The space between tiles and cards.
@@ -60,6 +63,7 @@ pub(crate) fn outputs_block(
     files: &[OutputFile],
     previews: &Entity<Previews>,
     toggle_lines: &ToggleLines,
+    app: &Entity<AppState>,
     cx: &mut App,
 ) -> AnyElement {
     let (pictures, others): (Vec<&OutputFile>, Vec<&OutputFile>) = files
@@ -73,13 +77,14 @@ pub(crate) fn outputs_block(
             let preview = previews.update(cx, |previews, cx| {
                 previews.get(&file.path, file.revision, cx)
             });
-            picture_tile(
+            let tile = picture_tile(
                 SharedString::from(format!("output-picture-{row}-{n}")),
                 file,
                 preview.as_ref(),
                 tile,
                 cx,
-            )
+            );
+            output_element(tile, file, FileTarget::of(&file.path), app)
         })
         .collect();
     let cards: Vec<AnyElement> = others
@@ -89,13 +94,14 @@ pub(crate) fn outputs_block(
             let preview = previews.update(cx, |previews, cx| {
                 previews.get(&file.path, file.revision, cx)
             });
-            file_card(
+            let card = file_card(
                 SharedString::from(format!("output-file-{row}-{n}")).into(),
                 file,
                 preview.as_ref(),
                 toggle_lines,
                 cx,
-            )
+            );
+            output_element(card, file, FileTarget::file(&file.path), app)
         })
         .collect();
     no_text_selection(v_flex().id(("outputs", row)))
@@ -124,23 +130,24 @@ pub(crate) fn outputs_block(
         .into_any_element()
 }
 
-/// A picture the user sent with a message.
+/// A picture the user sent with a message, its menu from `host`.
 pub(crate) fn attachment_thumbnail(
     id: impl Into<ElementId>,
     path: &Path,
     previews: &Entity<Previews>,
+    (host, app): (MenuHost, &Entity<AppState>),
     cx: &mut App,
 ) -> AnyElement {
     let preview = previews.update(cx, |previews, cx| previews.latest(path, cx));
-    opens(div().id(id), path, cx)
+    let thumbnail = clickable(div().id(id), path, cx)
         .size(px(THUMBNAIL_SIDE))
         .flex_none()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
-        .child(picture(path, preview.as_ref(), Corners::All, 1., cx))
-        .into_any_element()
+        .child(picture(path, preview.as_ref(), Corners::All, 1., cx));
+    file_element(thumbnail, FileTarget::of(path), host, app)
 }
 
 /// One picture a turn made: the picture, then its name and what happened
@@ -151,8 +158,8 @@ fn picture_tile(
     preview: Option<&Preview>,
     (width, height): (f32, f32),
     cx: &App,
-) -> AnyElement {
-    output_opens(v_flex().id(id), file, cx)
+) -> Stateful<Div> {
+    output_clickable(v_flex().id(id), file, cx)
         .w(px(width))
         .flex_none()
         .rounded_lg()
@@ -200,7 +207,6 @@ fn picture_tile(
                         }),
                 ),
         )
-        .into_any_element()
 }
 
 /// One other file a turn made: its icon, name and size, and for a text file
@@ -211,7 +217,7 @@ fn file_card(
     preview: Option<&Preview>,
     toggle_lines: &ToggleLines,
     cx: &App,
-) -> AnyElement {
+) -> Stateful<Div> {
     let found = if file.gone {
         Found::Missing
     } else {
@@ -227,7 +233,7 @@ fn file_card(
         None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
     };
     let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
-    output_opens(v_flex().id(id), file, cx)
+    output_clickable(v_flex().id(id), file, cx)
         .w(px(CARD_WIDTH))
         .flex_none()
         .rounded_lg()
@@ -276,7 +282,6 @@ fn file_card(
         .when_some(lines.filter(|_| file.open), |card, lines| {
             card.child(first_lines(lines, cx))
         })
-        .into_any_element()
 }
 
 /// The button on a text file's card that opens its first lines, or folds
@@ -386,32 +391,45 @@ fn picture(
     }
 }
 
-/// `element`, opening the file at `path` on a click, with its whole path as
-/// the tooltip.
-fn opens<E>(element: E, path: &Path, cx: &App) -> E
+/// `element`, looking like it opens the file at `path` on a click, with its
+/// whole path as the tooltip.
+fn clickable<E>(element: E, path: &Path, cx: &App) -> E
 where
     E: gpui::StatefulInteractiveElement + gpui::Styled,
 {
-    let opened = path.to_path_buf();
     let tooltip = SharedString::from(path.display().to_string());
     let hover = cx.theme().muted_foreground.opacity(0.5);
     element
         .cursor_pointer()
         .hover(move |style| style.border_color(hover))
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .on_click(move |_, _, cx| cx.open_with_system(&opened))
 }
 
-/// `element`, opening `file` as [`opens`] does, unless it is gone: then it
-/// neither opens nor reacts to the pointer.
-fn output_opens<E>(element: E, file: &OutputFile, cx: &App) -> E
+/// `element`, looking like it opens `file` as [`clickable`] does, unless it
+/// is gone: then it doesn't react to the pointer.
+fn output_clickable<E>(element: E, file: &OutputFile, cx: &App) -> E
 where
     E: gpui::StatefulInteractiveElement + gpui::Styled,
 {
     if file.gone {
         element.debug_selector(|| "gone-output".to_owned())
     } else {
-        opens(element, &file.path, cx)
+        clickable(element, &file.path, cx)
+    }
+}
+
+/// `element`, one of a turn's Outputs, opening `file` on a click and its
+/// menu on a right click; a gone one keeps only its menu, which says so.
+fn output_element(
+    element: Stateful<Div>,
+    file: &OutputFile,
+    target: FileTarget,
+    app: &Entity<AppState>,
+) -> AnyElement {
+    if file.gone {
+        with_menu(element, target, MenuHost::Own, app)
+    } else {
+        file_element(element, target, MenuHost::Own, app)
     }
 }
 

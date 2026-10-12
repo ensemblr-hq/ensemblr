@@ -90,6 +90,74 @@ impl ContentBlock {
             extra: Map::new(),
         }
     }
+
+    /// Whether this is the result of a call Claude Code refused before it
+    /// ran, under a permission rule: one of the deny rules a Task's Access
+    /// level sets, or a permission nobody granted. A call refused in answer
+    /// to a permission request reads as whatever the answer said, so only
+    /// whoever answered knows that one.
+    ///
+    /// Claude Code 2.1.296 words these "Permission to use Bash with command
+    /// rm has been denied." and "Claude requested permissions to use Bash,
+    /// but you haven't granted it yet."
+    #[must_use]
+    pub fn is_refusal(&self) -> bool {
+        self.refused_tool().is_some()
+    }
+
+    /// The tool a refusal names, when this is one as [`Self::is_refusal`]
+    /// says, so a caller that knows the call's tool can check it's the
+    /// same. Only a name shaped like Claude Code's own tools (`Bash`) or an
+    /// MCP server's (`mcp__server__tool`) counts, so a tool's own error
+    /// such as "Permission to use this API has been denied" isn't one.
+    #[must_use]
+    pub fn refused_tool(&self) -> Option<&str> {
+        let Self::ToolResult {
+            content,
+            is_error: true,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let text = match content {
+            Value::String(text) => text.as_str(),
+            Value::Array(blocks) => blocks
+                .iter()
+                .find_map(|block| block.get("text").and_then(Value::as_str))
+                .unwrap_or_default(),
+            _ => "",
+        };
+        refused_tool(text.trim_start())
+    }
+}
+
+/// The tool Claude Code names in `text` if `text` is one of its refusals.
+fn refused_tool(text: &str) -> Option<&str> {
+    if let Some(rest) = text.strip_prefix("Permission to use ") {
+        let (tool, after) = tool_name(rest)?;
+        let denied = after.starts_with(" has been denied")
+            || (after.starts_with(" with ") && after.contains(" has been denied"));
+        return denied.then_some(tool);
+    }
+    let rest = text.strip_prefix("Claude requested permissions to use ")?;
+    let (tool, after) = tool_name(rest)?;
+    after
+        .starts_with(", but you haven't granted it yet")
+        .then_some(tool)
+}
+
+/// The tool name `text` starts with, and what follows it.
+fn tool_name(text: &str) -> Option<(&str, &str)> {
+    let end = text
+        .find(|c: char| c.is_whitespace() || c == ',')
+        .unwrap_or(text.len());
+    let (tool, after) = text.split_at(end);
+    let shaped = tool.starts_with("mcp__") || tool.starts_with(|c: char| c.is_ascii_uppercase());
+    let named = tool
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    (shaped && named).then_some((tool, after))
 }
 
 /// The blocks this crate knows, as they're written.

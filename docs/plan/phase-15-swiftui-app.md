@@ -44,6 +44,15 @@ macOS 26 and later.
   checkboxes, which show what Concierge keeps on disk, deleted Tasks
   included, and move files to the Trash through the daemon (ADR 0051,
   THE-267).
+- The Task header's button that opens the Task's Scratch in Finder, with a
+  menu of its Project directory and Folders from the daemon's
+  `TaskDirectories` request, and the same items in the sidebar's Task menu.
+  The right-click menu on every file the Task shows: Open through
+  `NSWorkspace`, Show in folder with `activateFileViewerSelectingURLs`, an
+  Open with… submenu built from `urlsForApplicationsToOpenURL:`, Copy path,
+  and Copy image on pictures. Open never runs a file: `concierge-core`'s
+  `Opening` sends scripts, programs and launchers (`.command`, `.app`) to
+  Finder instead (THE-277).
 - Work files kept apart, from the `work_file` the daemon puts on every
   Output: out of the turn cards, and in a folded "Work files (N)" section
   under the Outputs. A file that is gone leaves the Outputs and greys out

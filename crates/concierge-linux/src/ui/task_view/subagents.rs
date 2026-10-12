@@ -16,7 +16,7 @@ use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::Item;
 use crate::ui::parts::{heading, muted, no_text_selection, now_ms};
 use crate::ui::task_view::history::{TOOL_ROW_HEIGHT, state_mark};
-use crate::ui::task_view::message::message;
+use crate::ui::task_view::message::{Files, message};
 use crate::ui::task_view::{ROW_GAP, TaskView};
 
 /// The space between the cards of Subagents started together.
@@ -132,7 +132,9 @@ pub(super) fn subagent_end(
         };
         return muted(why, cx).into_any_element();
     };
-    let label = if result.failed {
+    let label = if result.refused {
+        heading("Refused", cx).into_any_element()
+    } else if result.failed {
         div()
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
@@ -143,6 +145,14 @@ pub(super) fn subagent_end(
         heading("Result", cx).into_any_element()
     };
     // Keyed by the card's item, which no message of its own uses.
-    let body = message(view, item, Author::Claude, &result.output, &[], false, cx);
+    let body = message(
+        view,
+        item,
+        Author::Claude,
+        &result.output,
+        Files::default(),
+        false,
+        cx,
+    );
     v_flex().gap_1().child(label).child(body).into_any_element()
 }

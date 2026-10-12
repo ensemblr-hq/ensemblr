@@ -48,6 +48,7 @@ use crate::ui::quick_panel::{
 mod automation;
 mod composer;
 mod connectors;
+mod files;
 mod hotkeys;
 mod questions;
 mod settings;
@@ -55,6 +56,7 @@ mod setup;
 mod share;
 mod storage;
 mod subagents;
+mod tables;
 mod timeline;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -368,6 +370,7 @@ fn history() -> Vec<Entry> {
                 call: call.to_owned(),
                 output: output.to_owned(),
                 failed: false,
+                refused: false,
             },
         )
     };
@@ -379,6 +382,7 @@ fn history() -> Vec<Entry> {
                 text: "Sort the March invoices into one summary I can send to my accountant."
                     .to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         ),
         tool(2, "c1", "Bash", r#"{"command": "ls ~/Documents/Invoices/2026-03"}"#),
@@ -392,6 +396,7 @@ fn history() -> Vec<Entry> {
                 text: "I found **four invoices** for March:\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n| Figma | €45.00 |\n| Hetzner | €38.12 |\n| Linear | €96.00 |\n\nI'll put them in `march-summary.md` next to the PDFs."
                     .to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         ),
         entry(
@@ -576,6 +581,7 @@ fn quick_history() -> Vec<Entry> {
                 author: Author::User,
                 text: "What do I owe for March?".to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         ),
         entry(
@@ -594,6 +600,7 @@ fn quick_history() -> Vec<Entry> {
                        big one at €1,240.00."
                     .to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         ),
     ]

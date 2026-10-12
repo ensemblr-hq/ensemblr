@@ -462,6 +462,11 @@ impl Drop for CliSession {
         self.stdin_writer.abort();
         self.stdout_reader.abort();
         self.stderr_reader.abort();
+        // The reader may not have reached the end of stdout yet: the
+        // process can be reaped first, or something it left running can
+        // hold the pipe. A request still waiting would otherwise wait out
+        // its whole timeout; it ends as `Exited`, as it would have.
+        pipes::close(&self.pending);
     }
 }
 

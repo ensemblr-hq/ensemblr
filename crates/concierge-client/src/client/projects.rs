@@ -1,9 +1,9 @@
-//! Folders, Outputs and Projects.
+//! Folders, Outputs, a Task's directories and Projects.
 
 use std::path::PathBuf;
 
 use concierge_core::{ProjectId, TaskId};
-use concierge_protocol::{ProjectInfo, Request, Response};
+use concierge_protocol::{ProjectInfo, Request, Response, TaskDirectories};
 
 use super::Client;
 use crate::error::ClientError;
@@ -161,6 +161,20 @@ impl Client {
     pub async fn open_instructions(&self, project: ProjectId) -> Result<PathBuf, ClientError> {
         match self.request(Request::OpenInstructions { project }).await? {
             Response::Instructions { path } => Ok(path),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Where `task`'s Scratch and its Project's directory are, made if they
+    /// weren't there, for the user to open in the file manager.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Task is gone.
+    pub async fn task_directories(&self, task: TaskId) -> Result<TaskDirectories, ClientError> {
+        match self.request(Request::TaskDirectories { task }).await? {
+            Response::TaskDirectories { directories } => Ok(directories),
             _ => Err(ClientError::Unexpected),
         }
     }

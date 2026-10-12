@@ -10,7 +10,10 @@ publish.workspace = true
 # Everything is Linux-only: on macOS the crate is a stub `main`, so the
 # workspace still builds there (ADR 0005).
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd.workspace = true
+# `open_uri` opens, and shows, a file the Task made in the desktop's apps;
+# `raw_handle` and `wayland` name the window the portal's dialogs belong to.
+# GPUI's own copy turns on `open_uri` and `wayland` already.
+ashpd = { workspace = true, features = ["open_uri", "raw_handle", "wayland"] }
 chrono.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
@@ -24,8 +27,9 @@ ksni.workspace = true
 percent-encoding.workspace = true
 raw-window-handle.workspace = true
 # `poll`, to give up on a clipboard owner that never answers; `stdio`, to
-# let go of `concierge share`'s pipes once the app it started is running.
-rustix = { workspace = true, features = ["event", "stdio"] }
+# let go of `concierge share`'s pipes once the app it started is running;
+# `fs`, to open a file Open looks at without waiting on a pipe.
+rustix = { workspace = true, features = ["event", "fs", "stdio"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

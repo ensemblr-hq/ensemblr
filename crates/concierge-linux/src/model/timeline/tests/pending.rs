@@ -19,6 +19,7 @@ fn copy(sequence: u64, text: &str, files: Vec<PathBuf>) -> Update {
                 author: Author::User,
                 text: text.to_owned(),
                 attachments: files,
+                mentions: Vec::new(),
             },
         ),
     }
@@ -61,6 +62,7 @@ fn a_sent_message_is_pending_until_its_copy_takes_its_place_once() {
             author: Author::User,
             text: "Plan my week".to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
         })
     );
     assert_eq!(timeline.items().len(), 3);

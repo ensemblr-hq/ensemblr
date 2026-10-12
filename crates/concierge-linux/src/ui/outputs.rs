@@ -1,15 +1,16 @@
 //! The Outputs panel beside the Task view: every Output the Task created or
-//! changed that is still there, newest last, each opening in the app the
-//! desktop picks. Under them, a section that starts folded lists its Work
-//! files, the ones Claude kept for itself, the same way. The header's button
-//! shows or hides the panel.
+//! changed that is still there, newest last. A click opens one as its
+//! menu's Open does, and a right click opens that menu (`ui::file_menu`).
+//! Under them, a section that starts folded lists its Work files, the ones
+//! Claude kept for itself, the same way. The header's button shows or hides
+//! the panel.
 
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
+    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
@@ -18,6 +19,8 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::outputs::{OutputList, work_files_heading};
+use crate::state::app::AppState;
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::parts::{OUTPUTS_GLYPH, file_icon, file_name, heading, no_text_selection};
 use crate::ui::task_view::{HEADER_HEIGHT, TaskView};
@@ -66,6 +69,7 @@ pub(crate) fn outputs_panel(
     list: &OutputList,
     work_open: bool,
     view: WeakEntity<TaskView>,
+    app: &Entity<AppState>,
     cx: &App,
 ) -> impl IntoElement {
     no_text_selection(v_flex().id("outputs"))
@@ -102,10 +106,10 @@ pub(crate) fn outputs_panel(
                     list.outputs
                         .iter()
                         .enumerate()
-                        .map(|(index, path)| file_row(("output", index).into(), path, cx)),
+                        .map(|(index, path)| file_row(("output", index).into(), path, app, cx)),
                 )
                 .when(!list.work_files.is_empty(), |panel| {
-                    panel.child(work_files(&list.work_files, work_open, view, cx))
+                    panel.child(work_files(&list.work_files, work_open, view, app, cx))
                 }),
         )
 }
@@ -116,6 +120,7 @@ fn work_files(
     files: &[PathBuf],
     open: bool,
     view: WeakEntity<TaskView>,
+    app: &Entity<AppState>,
     cx: &App,
 ) -> impl IntoElement {
     let chevron = if open {
@@ -155,25 +160,24 @@ fn work_files(
                     .gap_px()
                     .opacity(WORK_FILE_OPACITY)
                     .children(
-                        files
-                            .iter()
-                            .enumerate()
-                            .map(|(index, path)| file_row(("work-file", index).into(), path, cx)),
+                        files.iter().enumerate().map(|(index, path)| {
+                            file_row(("work-file", index).into(), path, app, cx)
+                        }),
                     ),
             )
         })
 }
 
 /// One file of the panel: its icon, its name and its folder, opening it on
-/// a click, with its whole path as the tooltip.
-fn file_row(id: ElementId, path: &Path, cx: &App) -> impl IntoElement {
-    let opened = path.to_path_buf();
+/// a click and its menu on a right click, with its whole path as the
+/// tooltip.
+fn file_row(id: ElementId, path: &Path, app: &Entity<AppState>, cx: &App) -> AnyElement {
     let full_path = SharedString::from(path.display().to_string());
     let folder = path
         .parent()
         .map(|parent| parent.display().to_string())
         .unwrap_or_default();
-    h_flex()
+    let row = h_flex()
         .id(id)
         .gap_2()
         .px_2()
@@ -182,7 +186,6 @@ fn file_row(id: ElementId, path: &Path, cx: &App) -> impl IntoElement {
         .cursor_pointer()
         .hover(|style| style.bg(cx.theme().muted))
         .tooltip(move |window, cx| Tooltip::new(full_path.clone()).build(window, cx))
-        .on_click(move |_, _, cx| cx.open_with_system(&opened))
         .child(
             file_icon(path)
                 .small()
@@ -199,5 +202,6 @@ fn file_row(id: ElementId, path: &Path, cx: &App) -> impl IntoElement {
                         .text_color(cx.theme().muted_foreground)
                         .child(folder),
                 ),
-        )
+        );
+    file_element(row, FileTarget::of(path), MenuHost::Own, app)
 }

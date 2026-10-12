@@ -133,7 +133,8 @@ impl Broker {
             | Request::RenameProject { .. }
             | Request::PlaceProject { .. }
             | Request::PlaceAutomation { .. }
-            | Request::OpenInstructions { .. } => Ok(()),
+            | Request::OpenInstructions { .. }
+            | Request::TaskDirectories { .. } => Ok(()),
             // Reading, subscribing and hosting the overlay.
             Request::ListTasks { .. }
             | Request::Outputs { .. }

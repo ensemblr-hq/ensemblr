@@ -39,6 +39,8 @@ mod command;
 #[cfg(target_os = "linux")]
 mod control;
 #[cfg(target_os = "linux")]
+mod desktop;
+#[cfg(target_os = "linux")]
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod install;

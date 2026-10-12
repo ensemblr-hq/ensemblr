@@ -23,3 +23,5 @@ Four changes, all in the daemon and `concierge-claude`:
 - `EntryKind::CommandOutput` and `CommandOption::terminal_only` are new, and `PROTOCOL_VERSION` is 15. A daemon and a client from either side of the change refuse each other at the handshake; they ship together.
 - A turn stopped this way ends without Claude Code's own record of the interruption. The resumed session continues from what Claude Code saved before it was terminated.
 - The Mac app needs its own view of a Command output entry when it renders history (phase 12).
+
+ADR 0060 keeps the text of the messages `claude` hasn't taken, in `Turn::unread` in place of `Turn::waiting`, and sends them to the next `claude` once when one exits without reading them.

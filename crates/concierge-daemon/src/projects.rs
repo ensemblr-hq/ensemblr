@@ -1,6 +1,6 @@
 //! Projects: making them, renaming them, attaching and detaching their
-//! Folders, finding their Instructions (ADR 0006), and deleting them
-//! (ADR 0030).
+//! Folders, finding their Instructions (ADR 0006) and a Task's directories,
+//! and deleting them (ADR 0030).
 //!
 //! A Project's directory is named by its id and made when the Project is.
 //! Renaming the Project never moves it, which is what keeps Claude Code's
@@ -12,12 +12,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{Name, Project, ProjectId, TaskId};
-use concierge_protocol::{Failure, FailureKind, ProjectInfo};
+use concierge_protocol::{Failure, FailureKind, ProjectInfo, TaskDirectories};
 use concierge_store::{Event, ProjectEvent, Reader};
 use uuid::Uuid;
 
 use crate::folder;
-use crate::registry::{Registry, internal};
+use crate::registry::{Registry, internal, unknown_task};
 use crate::task::record::folder_paths;
 
 impl Registry {
@@ -158,6 +158,36 @@ impl Registry {
             })
     }
 
+    /// Makes `task`'s Scratch, and its Project's directory when it is in a
+    /// Project, if they aren't there, and returns where they are, for the
+    /// user to open in the file manager.
+    pub(crate) async fn task_directories(&self, task: TaskId) -> Result<TaskDirectories, Failure> {
+        let project = self
+            .shared
+            .store
+            .read(move |reader| reader.task(task))
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_task(task))?
+            .task
+            .project();
+        let layout = &self.shared.layout;
+        let scratch = layout
+            .prepare_scratch(task)
+            .await
+            .map_err(|error| unmade("the Task's Scratch", &error))?;
+        let project = match project {
+            Some(project) => Some(
+                layout
+                    .prepare_project(&self.project(project).await?)
+                    .await
+                    .map_err(|error| unmade("the Project's directory", &error))?,
+            ),
+            None => None,
+        };
+        Ok(TaskDirectories { scratch, project })
+    }
+
     /// Deletes `project`. Its Tasks, archived ones too, leave it first and
     /// stay; then its directory goes, and its Instructions with it. Refused
     /// while an Automation runs in it, whose Runs would have nowhere to go.
@@ -270,5 +300,13 @@ pub(crate) fn unknown_project(project: ProjectId) -> Failure {
     Failure::new(
         FailureKind::UnknownProject,
         format!("There's no Project {project}."),
+    )
+}
+
+/// Why a directory the daemon keeps couldn't be made, for the client.
+fn unmade(what: &str, error: &io::Error) -> Failure {
+    Failure::new(
+        FailureKind::Internal,
+        format!("Couldn't make {what}: {error}"),
     )
 }

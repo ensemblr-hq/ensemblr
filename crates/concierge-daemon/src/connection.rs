@@ -535,6 +535,7 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         },
         contents @ (Request::History { .. }
         | Request::Outputs { .. }
+        | Request::TaskDirectories { .. }
         | Request::FindFiles { .. }
         | Request::Search { .. }) => return answer_contents(&registry, contents).await,
         claude @ (Request::CheckClaude | Request::SignInClaude { .. } | Request::CancelSignIn) => {
@@ -562,7 +563,7 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
 }
 
 /// Answers a request for what Tasks hold: a Task's history, its outputs,
-/// the files it could attach, and a search of every Task.
+/// its directories, the files it could attach, and a search of every Task.
 async fn answer_contents(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::History {
@@ -574,6 +575,9 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
         },
         Request::Outputs { task } => Response::Outputs {
             outputs: registry.outputs(task).await?,
+        },
+        Request::TaskDirectories { task } => Response::TaskDirectories {
+            directories: registry.task_directories(task).await?,
         },
         Request::FindFiles { task, query, limit } => Response::Files {
             files: files::find(registry, task, &query, limit).await?,

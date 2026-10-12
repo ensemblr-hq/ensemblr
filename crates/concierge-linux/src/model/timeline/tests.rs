@@ -5,7 +5,7 @@ use concierge_client::{
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 
-use super::{AnsweredQuestions, Item, Timeline, ToolCall, ToolResult};
+use super::{AnsweredQuestions, Item, Timeline, ToolCall, ToolResult, TurnEnd};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -29,6 +29,7 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
             author,
             text: text.to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
         },
     )
 }
@@ -124,6 +125,7 @@ fn a_tool_result_completes_its_call() {
                 call: "c1".to_owned(),
                 output: "ok".to_owned(),
                 failed: false,
+                refused: false,
             },
         ),
     });
@@ -137,6 +139,7 @@ fn a_tool_result_completes_its_call() {
             result: Some(ToolResult {
                 output: "ok".to_owned(),
                 failed: false,
+                refused: false,
             }),
         })]
     );
@@ -262,6 +265,126 @@ fn an_interrupted_turn_drops_its_partial_answer_and_says_so() {
 }
 
 #[test]
+fn a_failed_turn_is_remembered_on_the_turn_it_ended_with_its_notice() {
+    let mut timeline = Timeline::new(
+        vec![
+            message(1, Author::User, "First"),
+            message(2, Author::Claude, "Done."),
+            message(3, Author::User, "Second"),
+        ],
+        &TaskState {
+            task: TaskInfo {
+                status: TaskStatus::Working,
+                ..state(None, vec![]).task
+            },
+            ..state(None, vec![])
+        },
+    );
+
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Failed {
+            message: "claude exited".to_owned(),
+        },
+    });
+
+    assert_eq!(timeline.turn_end(0), None);
+    assert_eq!(
+        timeline.turn_end(2),
+        Some(&TurnEnd::Failed {
+            reason: "claude exited".to_owned(),
+            notice: Some(3),
+        })
+    );
+    assert!(matches!(
+        timeline.items().get(3),
+        Some(Item::Notice { text, .. }) if text == "The turn failed: claude exited"
+    ));
+}
+
+#[test]
+fn a_stopped_turn_is_remembered_as_stopped() {
+    let mut timeline = Timeline::new(
+        vec![message(1, Author::User, "Go")],
+        &TaskState {
+            task: TaskInfo {
+                status: TaskStatus::Working,
+                ..state(None, vec![]).task
+            },
+            ..state(None, vec![])
+        },
+    );
+
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Interrupted,
+    });
+
+    assert_eq!(timeline.turn_end(0), Some(&TurnEnd::Interrupted));
+}
+
+#[test]
+fn a_task_read_while_failed_marks_no_turn_failed() {
+    let failed = TaskState {
+        task: TaskInfo {
+            status: TaskStatus::Failed {
+                message: "Claude stopped.".to_owned(),
+            },
+            ..state(None, vec![]).task
+        },
+        ..state(None, vec![])
+    };
+
+    let timeline = Timeline::new(
+        vec![
+            message(1, Author::User, "First"),
+            message(2, Author::Claude, "Done."),
+            message(3, Author::User, "Second"),
+        ],
+        &failed,
+    );
+
+    // Its `claude` may have ended between turns, after the last one went
+    // fine.
+    assert_eq!(timeline.turn_end(0), None);
+    assert_eq!(timeline.turn_end(2), None);
+}
+
+#[test]
+fn a_refused_call_is_no_failure() {
+    let mut timeline = Timeline::default();
+    timeline.apply(Update::Entry {
+        entry: entry(
+            1,
+            EntryKind::ToolCall {
+                call: "c1".to_owned(),
+                tool: "Write".to_owned(),
+                input: "{}".to_owned(),
+            },
+        ),
+    });
+    timeline.apply(Update::Entry {
+        entry: entry(
+            2,
+            EntryKind::ToolResult {
+                call: "c1".to_owned(),
+                output: "The user refused to let Claude use this tool.".to_owned(),
+                failed: true,
+                refused: true,
+            },
+        ),
+    });
+
+    let Some(Item::Tool(ToolCall {
+        result: Some(result),
+        ..
+    })) = timeline.items().first()
+    else {
+        panic!("no finished call in {:?}", timeline.items());
+    };
+    assert!(result.refused);
+    assert!(!result.is_failure());
+}
+
+#[test]
 fn a_notice_keeps_where_the_user_can_deal_with_it() {
     let remedy = NoticeRemedy::NetworkSettings {
         refused: vec!["mcp.linear.app".to_owned()],
@@ -336,6 +459,7 @@ fn result(sequence: u64, call: &str) -> Entry {
             call: call.to_owned(),
             output: "User has answered your questions".to_owned(),
             failed: false,
+            refused: false,
         },
     )
 }

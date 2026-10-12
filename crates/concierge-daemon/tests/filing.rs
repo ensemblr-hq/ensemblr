@@ -15,7 +15,9 @@ mod support;
 
 use std::time::Duration;
 
-use concierge_client::{Client, ClientError, FailureKind, TaskInfo, TaskListEvent, Update};
+use concierge_client::{
+    Client, ClientError, FailureKind, TaskInfo, TaskListEvent, TaskStatus, TurnOutcome, Update,
+};
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use serde_json::Value;
 use support::{
@@ -61,6 +63,22 @@ async fn until_titled(client: &Client, task: TaskId, title: &str) {
         titled.is_ok(),
         "expected {title:?}, the Task is titled {:?}",
         info(client, task).await.title
+    );
+}
+
+/// Waits until `task` knows its `claude` ended, failing the test if it
+/// doesn't in time.
+async fn until_failed(client: &Client, task: TaskId) {
+    let failed = timeout(PATIENCE, async {
+        while !matches!(info(client, task).await.status, TaskStatus::Failed { .. }) {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        failed.is_ok(),
+        "expected the Task to fail, it is {:?}",
+        info(client, task).await.status
     );
 }
 
@@ -116,8 +134,44 @@ async fn a_title_the_first_claude_had_no_time_for_is_asked_of_the_next() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
     turn(&client, task.id, "hello").await;
+    // Its turn ends a moment before it does. Until the Task has seen it
+    // end, a message still goes to it, as the next test shows.
+    until_failed(&client, task.id).await;
     harness.play(&format!("{HANDSHAKE}{REPLY}"));
     turn(&client, task.id, "again").await;
+    until_titled(&client, task.id, "Saying hello").await;
+
+    let asked = title_requests(&harness);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0]["request"]["description"], "hello");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_is_asked_of_the_claude_after_one_that_ended_with_a_message_unread() {
+    // The first `claude` ends its turn, then takes a second to exit, and
+    // reads neither the title request nor the message sent meanwhile.
+    let first = format!("{HANDSHAKE}{REPLY}sleep 1\nexit 0\n");
+    let harness = Harness::with(&Fake {
+        scenario: &first,
+        title: Some("Saying hello"),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    turn(&client, task.id, "hello").await;
+    harness.play(&format!("{HANDSHAKE}{REPLY}{REPLY}"));
+    // The next `claude` takes the message the first never read, whether
+    // it went to the first or, on a slow machine, straight to the next.
+    let again = turn(&client, task.id, "again").await;
+    turn(&client, task.id, "once more").await;
+    assert_eq!(
+        again.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{again:?}"
+    );
     until_titled(&client, task.id, "Saying hello").await;
 
     let asked = title_requests(&harness);

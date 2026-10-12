@@ -19,6 +19,18 @@ pub struct ProjectInfo {
     pub folders: Vec<PathBuf>,
 }
 
+/// Where a Task's own directories are, for the client to open in the
+/// file manager. Both exist: the daemon makes them when they don't.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskDirectories {
+    /// The Task's Scratch.
+    pub scratch: PathBuf,
+    /// Its Project's directory, where the Instructions are, when it is in
+    /// a Project.
+    #[serde(default)]
+    pub project: Option<PathBuf>,
+}
+
 /// A file a Task created or changed: one line of its file list.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct OutputInfo {

@@ -274,6 +274,7 @@ impl<'a> Follow<'a> {
                 author: Author::User,
                 text,
                 attachments,
+                ..
             } => self.show_user_message(text, attachments),
             EntryKind::Message {
                 author: Author::Claude,
@@ -288,9 +289,7 @@ impl<'a> Follow<'a> {
                 self.end_line();
                 eprintln!("{}", render::tool_call(tool, input));
             }
-            EntryKind::ToolResult { output, failed, .. } => {
-                eprintln!("{}", render::tool_result(output, *failed));
-            }
+            kind @ EntryKind::ToolResult { .. } => show_tool_result("", kind),
             kind => self.show_change(kind),
         }
     }
@@ -306,9 +305,7 @@ impl<'a> Follow<'a> {
             EntryKind::ToolCall { tool, input, .. } => {
                 eprintln!("  {}", render::tool_call(tool, input));
             }
-            EntryKind::ToolResult { output, failed, .. } => {
-                eprintln!("  {}", render::tool_result(output, *failed));
-            }
+            EntryKind::ToolResult { .. } => show_tool_result("  ", kind),
             _ => {}
         }
     }
@@ -571,6 +568,20 @@ impl Follow<'_> {
             out("\n");
             self.mid_line = false;
         }
+    }
+}
+
+/// Prints the tool result `kind` on one line, after `indent`; nothing for
+/// any other entry.
+fn show_tool_result(indent: &str, kind: &EntryKind) {
+    if let EntryKind::ToolResult {
+        output,
+        failed,
+        refused,
+        ..
+    } = kind
+    {
+        eprintln!("{indent}{}", render::tool_result(output, *failed, *refused));
     }
 }
 

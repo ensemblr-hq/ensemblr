@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
-use crate::project::{OutputInfo, ProjectInfo};
+use crate::project::{OutputInfo, ProjectInfo, TaskDirectories};
 use crate::question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution,
@@ -196,6 +196,38 @@ fn project_and_output_responses_survive_the_wire() {
 }
 
 #[test]
+fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
+    assert_eq!(
+        round_trip(&Request::TaskDirectories { task: task() }),
+        json!({"type": "task_directories", "task": TASK})
+    );
+    let in_project = Response::TaskDirectories {
+        directories: TaskDirectories {
+            scratch: "/data/scratch/t".into(),
+            project: Some("/data/projects/p".into()),
+        },
+    };
+    assert_eq!(
+        round_trip(&in_project)["directories"]["project"],
+        json!("/data/projects/p")
+    );
+    let alone: Response = serde_json::from_value(json!({
+        "type": "task_directories",
+        "directories": {"scratch": "/data/scratch/t"},
+    }))
+    .unwrap();
+    assert_eq!(
+        alone,
+        Response::TaskDirectories {
+            directories: TaskDirectories {
+                scratch: "/data/scratch/t".into(),
+                project: None,
+            },
+        }
+    );
+}
+
+#[test]
 fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
     let info: OutputInfo =
         serde_json::from_value(json!({"path": "/home/ada/report.md", "change": "created"}))
@@ -257,6 +289,7 @@ fn every_request_survives_the_wire() {
             path: "/home/ada/Taxes".into(),
         },
         Request::Outputs { task: task() },
+        Request::TaskDirectories { task: task() },
         Request::ListProjects,
         Request::CreateProject {
             name: "Taxes".to_owned(),
@@ -462,9 +495,9 @@ fn a_response_carries_its_request_id_and_an_ok_or_an_err() {
     );
 }
 
-#[test]
-fn updates_survive_the_wire() {
-    let info = TaskInfo {
+/// A Task in a Project with every field set, whose `claude` failed.
+fn failed_task_info() -> TaskInfo {
+    TaskInfo {
         id: task(),
         title: Some("Hello".to_owned()),
         archived: false,
@@ -482,7 +515,12 @@ fn updates_survive_the_wire() {
         created: 1,
         last_activity: 2,
         place: 7,
-    };
+    }
+}
+
+#[test]
+fn updates_survive_the_wire() {
+    let info = failed_task_info();
     let entry = |sequence, kind| Entry {
         id: EntryId {
             machine: MACHINE.parse::<MachineId>().unwrap(),
@@ -500,6 +538,7 @@ fn updates_survive_the_wire() {
                     author: Author::Claude,
                     text: "Hi".to_owned(),
                     attachments: Vec::new(),
+                    mentions: Vec::new(),
                 },
             ),
         },
@@ -622,6 +661,34 @@ fn an_entry_names_its_subagent_only_when_it_has_one() {
     }))
     .unwrap();
     assert_eq!(older, own);
+}
+
+#[test]
+fn a_tool_result_says_whether_it_was_refused_and_an_older_one_reads_as_not() {
+    let refused = EntryKind::ToolResult {
+        call: "toolu_write".to_owned(),
+        output: "The user refused to let Claude use this tool.".to_owned(),
+        failed: true,
+        refused: true,
+    };
+
+    assert_eq!(round_trip(&refused)["refused"], json!(true));
+    let older: EntryKind = serde_json::from_value(json!({
+        "type": "tool_result",
+        "call": "toolu_read",
+        "output": "No such file",
+        "failed": true
+    }))
+    .unwrap();
+    assert_eq!(
+        older,
+        EntryKind::ToolResult {
+            call: "toolu_read".to_owned(),
+            output: "No such file".to_owned(),
+            failed: true,
+            refused: false,
+        }
+    );
 }
 
 #[test]

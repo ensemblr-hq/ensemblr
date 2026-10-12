@@ -81,6 +81,45 @@ async fn two_tasks_in_a_project_run_in_its_directory_where_its_instructions_are(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_tasks_directories_are_made_for_the_file_manager_before_it_has_run() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let alone = client
+        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    let in_project = client
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Ask,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    let directories = client.task_directories(alone.id).await.unwrap();
+    assert_eq!(directories.scratch, harness.scratch(alone.id));
+    assert_eq!(directories.project, None);
+    assert!(directories.scratch.is_dir());
+
+    let directories = client.task_directories(in_project.id).await.unwrap();
+    assert_eq!(directories.scratch, harness.scratch(in_project.id));
+    assert_eq!(
+        directories.project,
+        Some(harness.project_directory(project.id))
+    );
+    assert!(directories.scratch.is_dir());
+
+    let unknown: TaskId = "0190f0e2-6c1e-7b1a-9f00-00000000beef".parse().unwrap();
+    assert!(refused_as(
+        &client.task_directories(unknown).await.unwrap_err(),
+        FailureKind::UnknownTask
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn renaming_a_project_keeps_its_directory_and_so_its_memory() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;

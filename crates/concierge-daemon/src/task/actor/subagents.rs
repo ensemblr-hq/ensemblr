@@ -281,6 +281,7 @@ impl Actor {
                 call: running.call.clone(),
                 output,
                 failed,
+                refused: false,
                 subagent: running.parent.clone(),
             }])
             .await;

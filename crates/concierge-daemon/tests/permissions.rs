@@ -11,7 +11,7 @@ mod support;
 use std::time::Duration;
 
 use concierge_client::{
-    ClientError, FailureKind, PermissionAnswer, Resolution, TaskStatus, Update,
+    ClientError, EntryKind, FailureKind, PermissionAnswer, Resolution, TaskStatus, Update,
 };
 use concierge_core::ApprovalMode;
 use serde_json::Value;
@@ -35,6 +35,17 @@ const ASKS_TO_DELETE: &str = r#"<
 > {"type":"system","subtype":"init","session_id":"{{session_id}}"}
 > {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /tmp/x"},"tool_use_id":"call-1"}}
 <
+> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
+"#;
+
+/// Reads the message, calls Write and asks to, reads the answer, gets the
+/// call's result as an error and ends the turn.
+const CALLS_WRITE: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call-1","name":"Write","input":{"file_path":"/home/user/note.txt","content":"hi"}}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/home/user/note.txt","content":"hi"},"tool_use_id":"call-1"}}
+<
+> {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"Not there.","is_error":true}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
 > {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
 "#;
 
@@ -126,6 +137,46 @@ async fn a_refusal_reaches_claude_with_its_message() {
         matches!(&error, ClientError::Daemon(failure) if failure.kind == FailureKind::UnknownPermissionRequest),
         "{error:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_the_user_refused_records_as_refused_not_as_a_failure() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{CALLS_WRITE}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    client
+        .send_message(task.id, "write a note", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+    let answer = PermissionAnswer::Deny {
+        message: Some("Not there.".to_owned()),
+    };
+    client
+        .answer_permission(task.id, "perm-1", answer)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    let history = client.history(task.id, None, 100).await.unwrap().entries;
+    let result = history
+        .iter()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::ToolResult {
+                call,
+                failed,
+                refused,
+                ..
+            } if call == "call-1" => Some((*failed, *refused)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no result for call-1 in {history:?}"));
+    assert_eq!(result, (true, true));
 }
 
 #[tokio::test(flavor = "multi_thread")]

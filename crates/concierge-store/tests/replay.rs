@@ -209,6 +209,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             author: Author::User,
             text: text(rng),
             attachments: attachments(rng),
+            mentions: Vec::new(),
             subagent: None,
         },
         0 => TaskActivity::Message {
@@ -216,6 +217,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             author: Author::Claude,
             text: text(rng),
             attachments: Vec::new(),
+            mentions: Vec::new(),
             subagent: None,
         },
         1 => TaskActivity::ToolCalled {
@@ -230,6 +232,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             call: format!("call-{n}"),
             output: text(rng),
             failed: rng.chance(),
+            refused: false,
             subagent: None,
         },
         _ => {

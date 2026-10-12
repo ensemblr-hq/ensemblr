@@ -192,6 +192,11 @@ pub enum EntryKind {
         /// Left out when there are none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<PathBuf>,
+        /// The files the user's message mentions with "@" that were there
+        /// and the Task reached when it was sent, by their absolute paths.
+        /// Left out when there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<PathBuf>,
     },
     /// Claude called a tool.
     ToolCall {
@@ -208,8 +213,14 @@ pub enum EntryKind {
         call: String,
         /// What the tool returned.
         output: String,
-        /// Whether the tool reported an error, or the user refused it.
+        /// Whether the tool reported an error, or the call was refused.
         failed: bool,
+        /// Whether the call never ran: the user refused it, or a rule did,
+        /// such as one of the Task's Access level's. Only a failed call is,
+        /// and it isn't a failure of Claude's. Absent from a daemon that
+        /// didn't tell the two apart.
+        #[serde(default)]
+        refused: bool,
     },
     /// The Task created or changed a file.
     Output {

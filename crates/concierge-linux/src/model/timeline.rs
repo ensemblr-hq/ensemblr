@@ -14,6 +14,9 @@
 //! items, each marked with the card it belongs to: the Subagent's call that
 //! Claude made, which a nested Subagent's work counts under too.
 
+mod ends;
+mod files;
+
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::PathBuf;
@@ -36,6 +39,9 @@ pub(crate) enum Item {
         /// The files the user sent with it, as the daemon copied them into
         /// the Task's Scratch.
         attachments: Vec<PathBuf>,
+        /// The files the user's message mentions with "@", as the daemon
+        /// found them when it was sent.
+        mentions: Vec<PathBuf>,
     },
     /// A tool Claude called, with its result once it has one.
     Tool(ToolCall),
@@ -152,8 +158,33 @@ impl ToolCall {
 pub(crate) struct ToolResult {
     /// Its output.
     pub(crate) output: String,
-    /// Whether it failed or the user refused it.
+    /// Whether it failed or was refused.
     pub(crate) failed: bool,
+    /// Whether it never ran: the user refused it, or a rule such as one of
+    /// the Access level's did. That is no failure of Claude's.
+    pub(crate) refused: bool,
+}
+
+impl ToolResult {
+    /// Whether the tool ran and failed.
+    pub(crate) const fn is_failure(&self) -> bool {
+        self.failed && !self.refused
+    }
+}
+
+/// How a turn ended, when it didn't end the usual way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TurnEnd {
+    /// The user stopped it.
+    Interrupted,
+    /// It ended in an error.
+    Failed {
+        /// What went wrong, as the daemon said it.
+        reason: String,
+        /// The notice that says so in the history, while the history has
+        /// it.
+        notice: Option<usize>,
+    },
 }
 
 /// A message the user sent that the history doesn't have yet: on its way to
@@ -221,6 +252,10 @@ pub(crate) struct Timeline {
     called: HashMap<usize, u64>,
     /// The Subagents running, by their call, in the order they started.
     running: Vec<String>,
+    /// How the turns that didn't end the usual way ended, by the turn's
+    /// first item. The history doesn't keep it, so only turns that ended
+    /// since it was read are here.
+    ends: HashMap<usize, TurnEnd>,
     /// The user's messages the history doesn't have yet: the one on its way
     /// first, where its copy will be, then the refused ones in the order
     /// they were sent.
@@ -260,6 +295,8 @@ impl Timeline {
         timeline.answered = timeline
             .asked
             .saturating_sub(usize::from(is_on_a_turn(&state.task.status)));
+        // A Task that is Failed doesn't say its last turn failed: the daemon
+        // also fails one whose `claude` ended between turns.
         *self = timeline;
     }
 
@@ -407,40 +444,6 @@ impl Timeline {
         refused
     }
 
-    /// Every Output, each once, in the order the Task first created or
-    /// changed it. Work files aren't among them.
-    pub(crate) fn outputs(&self) -> Vec<&PathBuf> {
-        self.files(false)
-    }
-
-    /// Every Work file, each once, in the order the Task first created or
-    /// changed it.
-    pub(crate) fn work_files(&self) -> Vec<&PathBuf> {
-        self.files(true)
-    }
-
-    /// Whether the Task created or changed any file, an Output or a Work
-    /// file.
-    pub(crate) fn has_files(&self) -> bool {
-        self.items
-            .iter()
-            .any(|item| matches!(item, Item::Output { .. }))
-    }
-
-    /// The Work files when `work`, else the Outputs, each once.
-    fn files(&self, work: bool) -> Vec<&PathBuf> {
-        let mut seen = HashSet::new();
-        self.items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Output {
-                    path, work_file, ..
-                } if *work_file == work && seen.insert(path) => Some(path),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// Applies one update from the Task's subscription.
     pub(crate) fn apply(&mut self, update: Update) {
         match update {
@@ -470,15 +473,27 @@ impl Timeline {
             }
             Update::TurnFinished { outcome } => {
                 self.partial = None;
+                let turn = self.turn_of(self.answered);
                 self.answered = (self.answered + 1).min(self.asked);
                 // A turn's end comes untimed; it takes the time of the item
                 // before it.
                 let at = self.last_stamp();
                 match outcome {
                     TurnOutcome::Completed => {}
-                    TurnOutcome::Interrupted => self.notice("Stopped.".to_owned(), at),
+                    TurnOutcome::Interrupted => {
+                        self.ends.insert(turn, TurnEnd::Interrupted);
+                        self.notice("Stopped.".to_owned(), at);
+                    }
                     TurnOutcome::Failed { message } => {
+                        let notice = Some(self.items.len());
                         self.notice(format!("The turn failed: {message}"), at);
+                        self.ends.insert(
+                            turn,
+                            TurnEnd::Failed {
+                                reason: message,
+                                notice,
+                            },
+                        );
                     }
                 }
             }
@@ -507,6 +522,7 @@ impl Timeline {
                 author,
                 text,
                 attachments,
+                mentions,
             } => {
                 match author {
                     // Claude's finished message replaces what streamed in;
@@ -524,6 +540,7 @@ impl Timeline {
                         author,
                         text,
                         attachments,
+                        mentions,
                     },
                     at,
                     owner,
@@ -552,7 +569,17 @@ impl Timeline {
                 call,
                 output,
                 failed,
-            } => self.finish_tool(call, ToolResult { output, failed }, at, owner),
+                refused,
+            } => self.finish_tool(
+                call,
+                ToolResult {
+                    output,
+                    failed,
+                    refused,
+                },
+                at,
+                owner,
+            ),
             EntryKind::Output {
                 path,
                 change,

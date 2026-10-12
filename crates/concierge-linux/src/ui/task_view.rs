@@ -50,7 +50,7 @@ use crate::state::transcript::Messages;
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
-use crate::ui::folders::{attach_button, folder_strip};
+use crate::ui::folders::{attach_button, folder_strip, places_button};
 use crate::ui::outputs::{Outputs, outputs_panel, outputs_toggle};
 use crate::ui::parts::{brand, brand_text, muted, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
@@ -420,6 +420,7 @@ impl TaskView {
                     .children(info.and_then(|info| status_mark(&info.status, cx)))
                     .children(self.subagents_running(cx)),
             )
+            .children(info.map(|info| places_button(&self.model, info, cx)))
             .child(attach_button(&self.model, cx))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
             .children(info.map(|info| {
@@ -576,6 +577,7 @@ impl Render for TaskView {
             return self.deleted_screen(cx).into_any_element();
         }
         let info = model.info().cloned();
+        let app = model.app().clone();
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
@@ -618,6 +620,7 @@ impl Render for TaskView {
                     &list,
                     self.work_files_open,
                     cx.entity().downgrade(),
+                    &app,
                     cx,
                 ))
             })

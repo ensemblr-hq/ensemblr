@@ -85,7 +85,12 @@ pub(super) async fn read_stdout(
             break;
         }
     }
-    let mut pending = lock(&pending);
+    close(&pending);
+}
+
+/// Marks stdout as ended: nothing waiting gets answered any more.
+pub(super) fn close(pending: &Mutex<Pending>) {
+    let mut pending = lock(pending);
     pending.closed = true;
     // Dropping the senders wakes every waiting control request.
     pending.controls.clear();

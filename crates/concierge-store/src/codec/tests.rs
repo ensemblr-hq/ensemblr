@@ -189,6 +189,29 @@ fn records_from_before_models_and_attachments_read_without_them() {
 }
 
 #[test]
+fn a_message_keeps_what_it_mentions_and_one_from_before_mentions_reads_none() {
+    let message = Event::Activity(TaskActivity::Message {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        author: crate::event::Author::User,
+        text: "Read @notes.md".to_owned(),
+        attachments: Vec::new(),
+        mentions: vec!["/scratch/notes.md".into()],
+        subagent: None,
+    });
+    let old: StoredEvent = from_json(
+        r#"{"group":"activity","kind":"message","task":"00000000-0000-0000-0000-000000000001","author":"user","text":"Read @notes.md","attachments":["/scratch/attachments/a.pdf"]}"#,
+    )
+    .unwrap();
+
+    assert_eq!(round_trip(&message), Some(message));
+    let Some(Event::Activity(TaskActivity::Message { mentions, .. })) = old.to_event().unwrap()
+    else {
+        panic!("not a message");
+    };
+    assert_eq!(mentions, Vec::<std::path::PathBuf>::new());
+}
+
+#[test]
 fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out() {
     let task = TaskId::from_uuid(Uuid::from_u128(1));
     let subagent = Some("toolu_agent".to_owned());
@@ -198,6 +221,7 @@ fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out
             author: crate::event::Author::Claude,
             text: "a.txt says alpha".to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
             subagent: subagent.clone(),
         }),
         Event::Activity(TaskActivity::ToolCalled {
@@ -212,6 +236,7 @@ fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out
             call: "toolu_read".to_owned(),
             output: "alpha".to_owned(),
             failed: false,
+            refused: false,
             subagent,
         }),
     ];
@@ -246,6 +271,33 @@ fn records_from_before_subagents_read_as_claudes_own() {
         panic!("not a tool call");
     };
     assert_eq!(subagent, None);
+}
+
+#[test]
+fn a_refused_call_survives_a_round_trip_and_one_from_before_refusals_reads_as_failed() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let refused = Event::Activity(TaskActivity::ToolFinished {
+        task,
+        call: "toolu_write".to_owned(),
+        output: "The user refused to let Claude use this tool.".to_owned(),
+        failed: true,
+        refused: true,
+        subagent: None,
+    });
+    let old: StoredEvent = from_json(
+        r#"{"group":"activity","kind":"tool_finished","task":"00000000-0000-0000-0000-000000000001","call":"c","output":"no","failed":true}"#,
+    )
+    .unwrap();
+
+    assert_eq!(round_trip(&refused), Some(refused));
+    let Some(Event::Activity(TaskActivity::ToolFinished {
+        failed, refused, ..
+    })) = old.to_event().unwrap()
+    else {
+        panic!("not a tool result");
+    };
+    assert!(failed);
+    assert!(!refused);
 }
 
 #[test]

@@ -18,8 +18,9 @@ use std::path::PathBuf;
 
 use concierge_client::{
     AutomationSpec, ClaudeStatus, Client, ClientError, ConnectorChangeSpec, ConnectorInfo,
-    ConnectorScope, ConnectorStatus, ConnectorsReport, FailureKind, NamedConnectorSetting,
-    PermissionAnswer, PermissionPrompt, TaskListEvent, TaskSubscription, TriggerSpec, Update,
+    ConnectorScope, ConnectorStatus, ConnectorsReport, EntryKind, FailureKind,
+    NamedConnectorSetting, PermissionAnswer, PermissionPrompt, TaskListEvent, TaskSubscription,
+    TriggerSpec, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, ConnectorKind, ConnectorSetting, ProjectId, TaskId,
@@ -946,11 +947,19 @@ async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted
     assert_eq!(last_cwd(&harness), harness.project_directory(project));
 }
 
+/// What Claude Code says of the call once its request is refused, and the
+/// end of the turn.
+const REFUSED_RESULT: &str = r#"<
+> {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-2","content":"The Connector is off.","is_error":true}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
+"#;
+
 /// Reads the message, starts a turn a second later, once the `mcp_status`
-/// answer is in, and asks to call `tool`.
+/// answer is in, and asks to call `tool`. Once answered, the call's result
+/// is an error and the turn ends.
 fn calls(tool: &str) -> String {
     format!(
-        "<\nsleep 1\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n> {{\"type\":\"control_request\",\"request_id\":\"perm-2\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"{tool}\",\"input\":{{}},\"tool_use_id\":\"call-2\"}}}}\n"
+        "<\nsleep 1\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n> {{\"type\":\"control_request\",\"request_id\":\"perm-2\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"{tool}\",\"input\":{{}},\"tool_use_id\":\"call-2\"}}}}\n{REFUSED_RESULT}"
     )
 }
 
@@ -992,7 +1001,7 @@ async fn new_to_its_claude(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connector_new_to_a_tasks_claude_that_is_off_for_the_task_is_refused() {
-    let (harness, client, _task, _subscription) =
+    let (harness, client, task, mut subscription) =
         new_to_its_claude(ConnectorSetting::Off, "mcp__linear__list_issues").await;
 
     let refused = |harness: &Harness| {
@@ -1006,6 +1015,19 @@ async fn a_connector_new_to_a_tasks_claude_that_is_off_for_the_task_is_refused()
         })
     };
     eventually(|| refused(&harness)).await;
+    // The call never ran: its result records as refused, not as failed.
+    updates_until(&mut subscription, turn_finished).await;
+    let history = client.history(task, None, 100).await.unwrap().entries;
+    let result = history.iter().find_map(|entry| match &entry.kind {
+        EntryKind::ToolResult {
+            call,
+            failed,
+            refused,
+            ..
+        } if call == "call-2" => Some((*failed, *refused)),
+        _ => None,
+    });
+    assert_eq!(result, Some((true, true)), "{history:?}");
 
     // The catalog knows it now, so the next `claude` leaves it out.
     run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;

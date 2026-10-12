@@ -971,3 +971,24 @@ fn a_subagents_permission_request_names_the_subagent_and_claudes_names_none() {
     assert_eq!(subagents.agent_id.as_deref(), Some("a0b4ecf9b7d0678fd"));
     assert_eq!(claudes.agent_id, None);
 }
+
+#[test]
+fn only_the_known_error_subtypes_are_errors() {
+    let subtypes = [
+        ("success", false),
+        ("error_during_execution", true),
+        ("error_max_turns", true),
+        ("error_max_budget_usd", true),
+        ("error_something_new", false),
+    ];
+
+    for (name, error) in subtypes {
+        assert_eq!(
+            ResultSubtype::from(name.to_owned()).is_error(),
+            error,
+            "{name}"
+        );
+    }
+}
+
+mod refusals;

@@ -1,11 +1,11 @@
 //! Attachment chips: the file's icon and name, in the composer with a button
 //! that takes it off the message, and in the history opening the file the
-//! way an Output opens.
+//! way an Output opens, with the same right-click menu (`ui::file_menu`).
 
 use std::path::Path;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, App, ClickEvent, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
@@ -13,6 +13,8 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 
+use crate::state::app::AppState;
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::parts::{file_icon, file_name};
 
 /// A chip's height.
@@ -28,8 +30,9 @@ pub(crate) type Remove = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub(crate) enum ChipAction {
     /// A button on the chip takes the Attachment off the message.
     Remove(Remove),
-    /// A click on the chip opens the file.
-    Open,
+    /// A click on the chip opens the file, and a right click opens its
+    /// menu, from where `MenuHost` says.
+    Open(MenuHost, Entity<AppState>),
     /// Nothing: the chip only shows the file, as the Share picker's
     /// preview does.
     Show,
@@ -80,13 +83,12 @@ pub(crate) fn attachment_chip(
             )
             .into_any_element(),
         ChipAction::Show => chip.pr_2p5().into_any_element(),
-        ChipAction::Open => {
-            let opened = path.to_path_buf();
-            chip.pr_2p5()
+        ChipAction::Open(host, app) => {
+            let chip = chip
+                .pr_2p5()
                 .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().secondary_hover))
-                .on_click(move |_, _, cx| cx.open_with_system(&opened))
-                .into_any_element()
+                .hover(|style| style.bg(cx.theme().secondary_hover));
+            file_element(chip, FileTarget::file(path), host, &app)
         }
     }
 }

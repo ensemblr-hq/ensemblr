@@ -362,6 +362,19 @@ pub enum ResultSubtype {
     Other(String),
 }
 
+impl ResultSubtype {
+    /// Whether the turn ended in an error, whatever `is_error` says. A
+    /// subtype this crate doesn't know isn't taken as one: a new way to end
+    /// a turn may well be a normal one.
+    #[must_use]
+    pub const fn is_error(&self) -> bool {
+        matches!(
+            self,
+            Self::ErrorDuringExecution | Self::ErrorMaxTurns | Self::ErrorMaxBudgetUsd
+        )
+    }
+}
+
 impl From<String> for ResultSubtype {
     fn from(name: String) -> Self {
         match name.as_str() {

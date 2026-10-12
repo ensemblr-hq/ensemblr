@@ -4,8 +4,8 @@ use std::mem;
 
 use concierge_claude::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
-    PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent, TurnResult,
-    UserMessage,
+    PermissionDecision, PermissionRequest, QuestionRequest, ResultSubtype, Session, StreamEvent,
+    TurnResult, UserMessage,
 };
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 use concierge_store::TaskActivity;
@@ -88,17 +88,47 @@ impl Actor {
             // The send recorded the user's message already; its replay only
             // says Claude took it, with everything written before it.
             if message.parent_tool_use_id.is_none() {
-                self.turn.waiting = 0;
+                self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
                 self.settle_status();
             }
             return;
         }
-        let mut activities =
-            self.without_launches(&message, record::user_activities(task, &message));
+        let activities = self.without_launches(&message, record::user_activities(task, &message));
+        let mut activities = self.with_refusals(activities);
         activities.extend(self.file_tool_outputs(&message).await);
         self.record_activities(activities).await;
         self.subagents_answered(&message).await;
+    }
+
+    /// `activities` with the results of the calls refused in answer to their
+    /// permission request marked refused. Each refusal is forgotten once
+    /// its call's result came.
+    fn with_refusals(&mut self, activities: Vec<TaskActivity>) -> Vec<TaskActivity> {
+        activities
+            .into_iter()
+            .map(|activity| match activity {
+                TaskActivity::ToolFinished {
+                    task,
+                    call,
+                    output,
+                    failed,
+                    refused,
+                    subagent,
+                } => {
+                    let answered_no = self.refused.remove(&call);
+                    TaskActivity::ToolFinished {
+                        task,
+                        refused: refused || (failed && answered_no),
+                        call,
+                        output,
+                        failed,
+                        subagent,
+                    }
+                }
+                other => other,
+            })
+            .collect()
     }
 
     /// A turn's result. One that names a local slash command such as
@@ -107,7 +137,12 @@ impl Actor {
     /// about the context window.
     async fn on_turn_result(&mut self, result: &TurnResult) {
         if result.local_command.is_some() {
-            self.turn.waiting = self.turn.waiting.saturating_sub(1);
+            if !self.turn.unread.is_empty() {
+                self.turn.unread.remove(0);
+            }
+            if self.turn.unread.is_empty() {
+                self.turn.resent = false;
+            }
         } else {
             self.measure_result(result);
         }
@@ -190,9 +225,11 @@ impl Actor {
         };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
+        // An error subtype fails the turn even when `is_error` is false; one
+        // `concierge-claude` doesn't know ends it as completed.
         let outcome = if interrupted {
             TurnOutcome::Interrupted
-        } else if result.is_error {
+        } else if result.is_error || result.subtype.is_error() {
             TurnOutcome::Failed {
                 message: describe_result(result),
             }
@@ -203,7 +240,7 @@ impl Actor {
         self.turn.interrupting = false;
         self.turn.stop_by = None;
         if interrupted && result.is_error {
-            self.turn.waiting = 0;
+            self.turn.all_read();
         }
         // Messages held for a `claude` on the Task's model wait behind this
         // turn, so an interrupt ends them with it.
@@ -229,12 +266,17 @@ impl Actor {
                 "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
                 name.title()
             );
-            if let Slot::Running(session) = &mut self.session
-                && let Err(error) = session
-                    .answer_permission(&request.id, PermissionDecision::deny(message))
-                    .await
+            let Slot::Running(session) = &mut self.session else {
+                return;
+            };
+            match session
+                .answer_permission(&request.id, PermissionDecision::deny(message))
+                .await
             {
-                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
+                Ok(()) => self.refused.extend(request.tool_use_id),
+                Err(error) => {
+                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
+                }
             }
             return;
         }
@@ -259,6 +301,7 @@ impl Actor {
             id: request.id,
             kind,
             prompt: prompt.clone(),
+            call: request.tool_use_id,
             agent: request.agent_id,
             ask_first,
         });
@@ -291,12 +334,28 @@ impl Actor {
     }
 }
 
+/// The text of a user message, its text blocks one per line.
+fn text_of(message: &UserMessage) -> String {
+    let texts: Vec<&str> = message
+        .message
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            ContentBlock::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    texts.join("\n")
+}
+
 fn describe_result(result: &TurnResult) -> String {
     if !result.errors.is_empty() {
         return record::sanitize(&result.errors.join("; "));
     }
-    match result.result.as_deref() {
-        Some(text) if !text.trim().is_empty() => record::sanitize(text),
+    match (result.result.as_deref(), &result.subtype) {
+        (Some(text), _) if !text.trim().is_empty() => record::sanitize(text),
+        (_, ResultSubtype::ErrorMaxTurns) => "Claude took as many steps as it may.".to_owned(),
+        (_, ResultSubtype::ErrorMaxBudgetUsd) => "Claude reached its spending limit.".to_owned(),
         _ => "Claude's turn ended in an error.".to_owned(),
     }
 }
