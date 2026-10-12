@@ -25,7 +25,7 @@ use crate::model::quick::{Answer, Phase};
 use crate::model::timeline::{Item, Timeline};
 use crate::state::app::AppState;
 use crate::state::composer::look_up;
-use crate::state::task::{Sent, TaskModel};
+use crate::state::task::{Refused, Sent, TaskModel};
 
 /// The question reached the Chat's history, so the box it was typed in can
 /// be cleared.
@@ -234,7 +234,9 @@ impl QuickPanelState {
         };
         self.number = questions(chat.read(cx).timeline()) + 1;
         let attachments = self.asked_with.clone();
-        chat.update(cx, |chat, cx| chat.send(question, attachments, cx));
+        chat.update(cx, |chat, cx| {
+            chat.send(question, attachments, Refused::BackToDraft, cx)
+        });
         self.refresh(cx);
     }
 

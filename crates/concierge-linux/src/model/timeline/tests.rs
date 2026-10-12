@@ -424,3 +424,5 @@ fn a_commands_output_is_its_own_item_not_a_message_from_claude() {
     );
     assert_eq!(timeline.items().len(), 2);
 }
+
+mod pending;

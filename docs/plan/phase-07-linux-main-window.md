@@ -129,6 +129,11 @@ The Task view's history then grew ways to follow a long turn (ADR 0031):
 
 - While Claude works, the history ends with a row that says what it is
   doing and how long the turn has run.
+- The user's message shows at the end of the history the moment it is
+  sent, with that row under it, and the daemon's copy takes its place
+  without moving anything. A message the daemon refuses stays there with
+  the reason, Retry and Edit, and goes back into the Task's draft when the
+  Task closes (ADR 0052, THE-271).
 - Once a turn is over, the tool calls and notes before its answer fold
   behind one row that says how long Claude worked, how many tools it called
   and how many failed. A click opens them again.

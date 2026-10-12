@@ -5,6 +5,8 @@
 //! `fake_daemon` (tests only) stands in for the daemon where a test needs to
 //! see what the UI asks of it.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 pub(crate) mod app;
 pub(crate) mod automation;
 pub(crate) mod composer;
@@ -25,3 +27,13 @@ pub(crate) mod shortcuts;
 pub(crate) mod storage;
 pub(crate) mod task;
 pub(crate) mod transcript;
+
+/// The time now, in milliseconds since the Unix epoch, as the daemon counts
+/// it.
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}

@@ -110,9 +110,15 @@ fn shown_composer<'a>(
     (composer, task, cx)
 }
 
-/// The composer tried to send: with no daemon, the Task says why it couldn't.
+/// The composer tried to send: the message shows in the Task's history,
+/// and with no daemon it says why it didn't go.
 fn tried_to_send(task: &Entity<TaskModel>, cx: &mut VisualTestContext) -> bool {
-    task.read_with(cx, |task, _| task.error() == Some(NOT_CONNECTED))
+    task.read_with(cx, |task, _| {
+        task.timeline()
+            .pending()
+            .iter()
+            .any(|pending| pending.failed.as_deref() == Some(NOT_CONNECTED))
+    })
 }
 
 #[gpui::test]
@@ -126,7 +132,8 @@ fn by_default_enter_sends_and_shift_enter_adds_a_line(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("enter");
     assert!(tried_to_send(&task, cx));
-    assert_eq!(text(&composer, cx), "Book the train\n");
+    // It left the field for the history, which shows it as typed.
+    assert_eq!(text(&composer, cx), "");
 }
 
 #[gpui::test]
@@ -142,7 +149,7 @@ fn with_ctrl_enter_to_send_enter_adds_a_line_and_ctrl_enter_sends(cx: &mut TestA
 
     cx.simulate_keystrokes("ctrl-enter");
     assert!(tried_to_send(&task, cx));
-    assert_eq!(text(&composer, cx), "Book the train\n");
+    assert_eq!(text(&composer, cx), "");
 }
 
 /// What the composer holds as Attachments.

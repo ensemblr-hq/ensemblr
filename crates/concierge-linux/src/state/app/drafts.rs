@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use concierge_core::{ProjectId, Share, TaskId};
 use gpui::Context;
 
-use super::{ALREADY_STARTING, AppState, DraftWaiting, ShareReturned};
+use super::{ALREADY_STARTING, AppState, DraftReturned, DraftWaiting, ShareReturned};
 use crate::model::draft::{Draft, DraftFor};
 use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
@@ -109,6 +109,22 @@ impl AppState {
     pub(crate) fn give_back_draft(&mut self, task: TaskId, text: String, files: Vec<PathBuf>) {
         self.composer_drafts
             .give_back(DraftFor::Task(task), text, files);
+    }
+
+    /// Puts a message `task` couldn't send, which no box holds any more,
+    /// into its draft after what the draft holds. A Composer open on the
+    /// Task takes the draft up again, so its next save keeps the message
+    /// (ADR 0052).
+    pub(crate) fn add_back_to_draft(
+        &mut self,
+        task: TaskId,
+        text: &str,
+        files: Vec<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.composer_drafts
+            .add_back(DraftFor::Task(task), text, files);
+        cx.emit(DraftReturned(task));
     }
 
     /// Why no new Task can start now, if one can't.

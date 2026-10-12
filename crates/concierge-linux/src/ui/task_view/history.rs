@@ -1,6 +1,7 @@
 //! The rows of the Task's history: messages, tool calls, answered
 //! Questions, a finished turn's folded work, each turn's Outputs, the
-//! answer Claude is writing, and the row that says Claude is at work.
+//! answer Claude is writing, the user's messages the daemon doesn't have
+//! yet, and the row that says Claude is at work.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -23,7 +24,7 @@ use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
-use crate::ui::task_view::message::{command_output, message};
+use crate::ui::task_view::message::{command_output, message, pending_message};
 use crate::ui::task_view::{CHAT_TEXT_SIZE, ROW_GAP, TaskView, readable, shortened};
 
 /// The height of a tool call's row, and of a finished turn's work row.
@@ -86,6 +87,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             let partial = model.timeline().partial().unwrap_or_default().to_owned();
             TextView::markdown("partial", partial).into_any_element()
         }
+        Row::Pending { id, .. } => pending_message(&view, id, cx),
         Row::Working => working_row(&view, cx),
     };
     let row = h_flex()
@@ -201,7 +203,7 @@ fn work_row(
 fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
     let model = view.read(cx).model.read(cx);
     let live = model.is_on_a_turn();
-    let activity = activity(model.timeline(), live, model.is_sending());
+    let activity = activity(model.timeline(), live);
     let began = turn_began(model.timeline()).filter(|_| live);
     let waiting = activity == Activity::Waiting;
     let marker = if waiting {

@@ -135,6 +135,21 @@ impl Drafts {
         self.save(owner, draft);
     }
 
+    /// Puts a message the daemon refused into `owner`'s draft after what it
+    /// holds, as a Share goes in: `text` after a blank line, the cursor at
+    /// the end, and `files` after the Attachments there, each once. For a
+    /// message no field holds any more, so nothing in the draft is it.
+    pub(crate) fn add_back(&mut self, owner: DraftFor, text: &str, files: Vec<PathBuf>) {
+        let current = self.drafts.remove(&owner).unwrap_or_default();
+        let joined = appended(&current.text, text);
+        let added: Vec<PathBuf> = files
+            .into_iter()
+            .filter(|path| !current.files.contains(path))
+            .collect();
+        let kept = [current.files, added].concat();
+        self.save(owner, Draft::new(joined.text, joined.cursor, kept));
+    }
+
     /// Lets go of `task`'s draft, once the Task is deleted.
     pub(crate) fn forget(&mut self, task: TaskId) {
         self.drafts.remove(&DraftFor::Task(task));

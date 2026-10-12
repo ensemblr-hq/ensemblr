@@ -197,7 +197,7 @@ impl TaskView {
             self.copied = None;
         }
         let live = model.is_on_a_turn();
-        let working = live || model.is_sending();
+        let working = model.is_working();
         let shown = rows(
             model.timeline(),
             &Fold {

@@ -29,7 +29,7 @@ const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 /// What a test keeps alive while it runs: the runtime the app's I/O runs
 /// on, and the directories of the speech model and the Task's files.
 struct Kept {
-    _runtime: Runtime,
+    runtime: Runtime,
     _models: TempDir,
     files: TempDir,
 }
@@ -58,7 +58,7 @@ fn task_view(
         gpui::base::Root::new(task, window, cx)
     });
     let kept = Kept {
-        _runtime: runtime,
+        runtime,
         _models: models,
         files: tempfile::tempdir().unwrap(),
     };
@@ -447,3 +447,4 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 }
 
 mod copying;
+mod sending;
