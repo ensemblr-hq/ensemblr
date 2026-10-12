@@ -12,6 +12,7 @@
 //! directory's and Folders' configuration, shell startup files, autostart
 //! entries and the user's programs stay read-only.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
@@ -113,6 +114,8 @@ pub struct Reach {
     /// without changing how its parent is shown.
     protected: Vec<PathBuf>,
     network: NetworkPolicy,
+    /// The ports on this machine's `127.0.0.1` the sandbox forwards.
+    ports: Vec<u16>,
 }
 
 impl Reach {
@@ -189,6 +192,7 @@ impl Reach {
             exceptions: builder.exceptions,
             protected: builder.protected,
             network: network(level, config),
+            ports: forwarded_ports(config),
         }
     }
 
@@ -225,6 +229,15 @@ impl Reach {
     #[must_use]
     pub const fn network(&self) -> &NetworkPolicy {
         &self.network
+    }
+
+    /// The ports on this machine's `127.0.0.1` the sandbox forwards from
+    /// its own, whatever [`Reach::network`] says: those MCP servers'
+    /// exceptions list, each once, in order (ADR 0054). Every other port on
+    /// the sandbox's `127.0.0.1` is its own.
+    #[must_use]
+    pub fn ports(&self) -> &[u16] {
+        &self.ports
     }
 
     pub(crate) const fn shown(&self) -> &Rules<Show> {
@@ -274,6 +287,17 @@ fn network(level: AccessLevel, config: &Config) -> NetworkPolicy {
         ),
         AccessLevel::HomeAccess | AccessLevel::FullAccess => NetworkPolicy::Open,
     }
+}
+
+/// The ports MCP servers' exceptions in `config` forward, each once, in
+/// order. The same at every level: a server that needs one needs it there.
+fn forwarded_ports(config: &Config) -> Vec<u16> {
+    let ports: BTreeSet<u16> = config
+        .servers
+        .iter()
+        .flat_map(|server| server.ports.iter().copied())
+        .collect();
+    ports.into_iter().collect()
 }
 
 /// A directory a Task reaches whole, and what it is to the Task.

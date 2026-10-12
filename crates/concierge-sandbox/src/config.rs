@@ -7,14 +7,17 @@
 //! {
 //!   "network": { "allow": ["pypi.org", "*.example.com"] },
 //!   "mcpServers": {
-//!     "notes": { "read": ["~/Notes"], "write": ["~/Notes/Inbox"], "hosts": ["api.notes.app"] }
+//!     "notes": { "read": ["~/Notes"], "write": ["~/Notes/Inbox"], "hosts": ["api.notes.app"] },
+//!     "mail": { "ports": [2587] }
 //!   }
 //! }
 //! ```
 //!
 //! An MCP server runs in the same sandbox as `claude`, so its exception
 //! widens the whole sandbox of every Task below Full access. Claude Code's
-//! own file tools still can't reach an exception's paths.
+//! own file tools still can't reach an exception's paths. A port under
+//! `ports` is one an app listens on at this machine's `127.0.0.1`; the
+//! sandbox forwards it from its own (ADR 0054).
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
@@ -24,6 +27,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
 use crate::network::HostPattern;
+use crate::sandbox::PROXY_PORT;
 
 /// The user's sandbox settings. The default has no extra hosts and no
 /// exceptions.
@@ -46,6 +50,10 @@ pub struct ServerException {
     pub write: Vec<PathBuf>,
     /// Hosts it may reach at every level below Full access.
     pub hosts: Vec<HostPattern>,
+    /// Ports on this machine's `127.0.0.1` it may reach at every level
+    /// below Full access, forwarded from the sandbox's own `127.0.0.1`.
+    /// Never 0 or [`PROXY_PORT`].
+    pub ports: Vec<u16>,
 }
 
 /// Why the sandbox settings couldn't be read.
@@ -75,6 +83,30 @@ pub enum ConfigError {
         /// The path as written.
         text: String,
     },
+    /// A server's `ports` hold one the sandbox can't forward.
+    #[error(
+        "{}: the `ports` of the MCP server \"{server}\" can't hold {port}: {reason}",
+        path.display()
+    )]
+    Port {
+        /// The file.
+        path: PathBuf,
+        /// The server's name.
+        server: String,
+        /// The port.
+        port: u16,
+        /// Why not.
+        reason: &'static str,
+    },
+}
+
+/// Why the sandbox can't forward `port`, or `None` when it can.
+fn unforwardable(port: u16) -> Option<&'static str> {
+    match port {
+        0 => Some("0 isn't a port"),
+        PROXY_PORT => Some("the sandbox's own proxy listens on it"),
+        _ => None,
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -102,6 +134,8 @@ struct Server {
     write: Vec<String>,
     #[serde(default, deserialize_with = "host_patterns")]
     hosts: Vec<HostPattern>,
+    #[serde(default)]
+    ports: Vec<u16>,
 }
 
 /// Reads a list of hosts, refusing the first that isn't a [`HostPattern`].
@@ -155,11 +189,24 @@ impl Config {
             .servers
             .into_iter()
             .map(|(name, server)| {
+                let refused = server
+                    .ports
+                    .iter()
+                    .find_map(|&port| unforwardable(port).map(|reason| (port, reason)));
+                if let Some((port, reason)) = refused {
+                    return Err(ConfigError::Port {
+                        path: path.to_owned(),
+                        server: name,
+                        port,
+                        reason,
+                    });
+                }
                 Ok(ServerException {
                     name,
                     read: expand(server.read)?,
                     write: expand(server.write)?,
                     hosts: server.hosts,
+                    ports: server.ports,
                 })
             })
             .collect::<Result<_, ConfigError>>()?;
@@ -223,6 +270,50 @@ mod tests {
         );
         assert_eq!(notes.write, [PathBuf::from("/home/ada")]);
         assert_eq!(notes.hosts[0].to_string(), "api.notes.app");
+        assert_eq!(notes.ports, Vec::<u16>::new());
+    }
+
+    #[test]
+    fn a_servers_ports_are_read() {
+        let config =
+            parse(r#"{ "mcpServers": { "plugin:hm:mailspring": { "ports": [2587, 8080] } } }"#)
+                .unwrap();
+
+        let mail = &config.servers[0];
+        assert_eq!(mail.name, "plugin:hm:mailspring");
+        assert_eq!(mail.ports, [2587, 8080]);
+        assert!(mail.read.is_empty() && mail.write.is_empty() && mail.hosts.is_empty());
+    }
+
+    #[test]
+    fn port_0_and_the_proxys_own_port_are_refused_naming_the_file_and_the_key() {
+        for (port, reason) in [(0, "0 isn't a port"), (3128, "proxy listens on it")] {
+            let text =
+                format!(r#"{{ "mcpServers": {{ "mail": {{ "ports": [2587, {port}] }} }} }}"#);
+
+            let error = parse(&text).unwrap_err();
+
+            assert!(
+                matches!(error, ConfigError::Port { port: refused, ref server, .. } if refused == port && server == "mail"),
+                "{error:?}"
+            );
+            let message = error.to_string();
+            assert!(message.starts_with("/cfg/sandbox.json: "), "{message}");
+            assert!(message.contains("`ports`"), "{message}");
+            assert!(message.contains("\"mail\""), "{message}");
+            assert!(message.ends_with(reason), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_port_out_of_range_is_refused() {
+        for port in ["70000", "-1", "\"2587\""] {
+            let text = format!(r#"{{ "mcpServers": {{ "mail": {{ "ports": [{port}] }} }} }}"#);
+            assert!(
+                matches!(parse(&text), Err(ConfigError::Invalid { .. })),
+                "{port}"
+            );
+        }
     }
 
     #[test]

@@ -4,7 +4,9 @@
 //! forwards every connection to this proxy's Unix socket, and the proxy
 //! decides per host and port whether to open the real connection. It speaks
 //! only what `HTTPS_PROXY` and `HTTP_PROXY` clients send: `CONNECT host:port`
-//! tunnels and absolute-form `http://` requests.
+//! tunnels and absolute-form `http://` requests. The bridge asks for a
+//! tunnel to `127.0.0.1` itself for each port the sandbox forwards, and those
+//! pass whatever the policy says (ADR 0054).
 
 use std::future::Future;
 use std::io;
@@ -39,6 +41,9 @@ const MAX_CONNECTIONS: usize = 256;
 const MAX_REFUSED: usize = 16;
 /// How long a client turned away at the cap gets to take its answer.
 const TURN_AWAY_TIMEOUT: Duration = Duration::from_secs(5);
+/// The host a forwarded port is reached on, as the bridge asks for it: this
+/// machine's own `127.0.0.1`.
+const FORWARDED_HOST: &str = "127.0.0.1";
 /// Request headers that describe the client's hop to the proxy, not the
 /// request. `Host` is rebuilt from the URL.
 const DROPPED_HEADERS: [&str; 5] = [
@@ -85,6 +90,8 @@ pub struct Proxy {
 
 struct Config {
     policy: NetworkPolicy,
+    /// The ports on [`FORWARDED_HOST`] that pass whatever `policy` says.
+    forwarded: Vec<u16>,
     refusal: String,
     refused: Refused,
 }
@@ -115,7 +122,8 @@ impl Proxy {
     ///
     /// Requests for hosts `policy` doesn't allow get a 403 whose body ends
     /// with `refusal`; requests for a port it doesn't allow get a 403 that
-    /// names the port. A connection beyond the proxy's cap gets a 503. A file
+    /// names the port. A port in `forwarded` on `127.0.0.1` passes whatever
+    /// `policy` says. A connection beyond the proxy's cap gets a 503. A file
     /// already at `socket` is an error and is left alone.
     ///
     /// # Errors
@@ -129,18 +137,20 @@ impl Proxy {
     pub async fn start(
         socket: impl Into<PathBuf>,
         policy: NetworkPolicy,
+        forwarded: &[u16],
         refusal: impl Into<String>,
     ) -> Result<Self, ProxyError> {
-        Self::serve_at_most(socket.into(), policy, refusal.into(), MAX_CONNECTIONS)
+        let config = Config {
+            policy,
+            forwarded: forwarded.to_vec(),
+            refusal: refusal.into(),
+            refused: Refused::default(),
+        };
+        Self::serve_at_most(socket.into(), config, MAX_CONNECTIONS)
     }
 
     /// [`Proxy::start`] with `limit` connections at once.
-    fn serve_at_most(
-        socket: PathBuf,
-        policy: NetworkPolicy,
-        refusal: String,
-        limit: usize,
-    ) -> Result<Self, ProxyError> {
+    fn serve_at_most(socket: PathBuf, config: Config, limit: usize) -> Result<Self, ProxyError> {
         let listener = UnixListener::bind(&socket).map_err(|source| ProxyError::Bind {
             path: socket.clone(),
             source,
@@ -154,13 +164,8 @@ impl Proxy {
                 source,
             });
         }
-        let refused = Refused::default();
-        let config = Arc::new(Config {
-            policy,
-            refusal,
-            refused: refused.clone(),
-        });
-        let acceptor = tokio::spawn(accept_loop(listener, config, limit));
+        let refused = config.refused.clone();
+        let acceptor = tokio::spawn(accept_loop(listener, Arc::new(config), limit));
         Ok(Self {
             socket,
             acceptor,
@@ -274,6 +279,33 @@ impl Target {
     }
 }
 
+/// What the proxy makes of a request for a host and port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// The request goes through.
+    Allowed,
+    /// The policy doesn't reach the host.
+    HostRefused,
+    /// The policy reaches the host, but not on that port.
+    PortRefused,
+}
+
+/// Judges a request for `port` on `host` by `policy`. A port in `forwarded`
+/// on [`FORWARDED_HOST`] passes whatever the policy says, since the user
+/// forwarded it for an MCP server; by another name, such as `localhost`, the
+/// same port is judged like any other.
+fn judge(policy: &NetworkPolicy, forwarded: &[u16], host: &str, port: u16) -> Verdict {
+    if host == FORWARDED_HOST && forwarded.contains(&port) {
+        Verdict::Allowed
+    } else if !policy.allows(host) {
+        Verdict::HostRefused
+    } else if !policy.allows_port(port) {
+        Verdict::PortRefused
+    } else {
+        Verdict::Allowed
+    }
+}
+
 async fn handle(client: &mut UnixStream, config: &Config) -> io::Result<()> {
     let (head, rest) = match read_head(client).await {
         Ok(read) => read,
@@ -320,24 +352,26 @@ async fn relay(
     rest: &[u8],
 ) -> io::Result<()> {
     let (host, port) = target.destination();
-    let allowed = config.policy.allows(host);
-    let port_allowed = config.policy.allows_port(port);
-    tracing::debug!(host, port, allowed, port_allowed, "proxy request");
-    if !allowed {
-        config.refused.add(host);
-        let body = format!(
-            "Concierge's sandbox didn't let this Task reach {host}. {}\n",
-            config.refusal
-        );
-        return respond(client, 403, "Forbidden", &body).await;
-    }
-    if !port_allowed {
-        let [http, https] = ALLOWLIST_PORTS;
-        let body = format!(
-            "Concierge's sandbox didn't let this Task reach port {port} on {host}. \
-             At this Task's Access level only ports {http} and {https} are open.\n"
-        );
-        return respond(client, 403, "Forbidden", &body).await;
+    let verdict = judge(&config.policy, &config.forwarded, host, port);
+    tracing::debug!(host, port, ?verdict, "proxy request");
+    match verdict {
+        Verdict::Allowed => {}
+        Verdict::HostRefused => {
+            config.refused.add(host);
+            let body = format!(
+                "Concierge's sandbox didn't let this Task reach {host}. {}\n",
+                config.refusal
+            );
+            return respond(client, 403, "Forbidden", &body).await;
+        }
+        Verdict::PortRefused => {
+            let [http, https] = ALLOWLIST_PORTS;
+            let body = format!(
+                "Concierge's sandbox didn't let this Task reach port {port} on {host}. \
+                 At this Task's Access level only ports {http} and {https} are open.\n"
+            );
+            return respond(client, 403, "Forbidden", &body).await;
+        }
     }
     let Some(mut upstream) = open_upstream(client, config, host, port).await? else {
         return Ok(());
@@ -826,8 +860,13 @@ mod tests {
     async fn a_connection_beyond_the_cap_gets_a_503() {
         let directory = tempfile::tempdir().unwrap();
         let socket = directory.path().join("proxy.sock");
-        let proxy =
-            Proxy::serve_at_most(socket.clone(), NetworkPolicy::Open, String::new(), 2).unwrap();
+        let config = Config {
+            policy: NetworkPolicy::Open,
+            forwarded: Vec::new(),
+            refusal: String::new(),
+            refused: Refused::default(),
+        };
+        let proxy = Proxy::serve_at_most(socket.clone(), config, 2).unwrap();
         let mut held = Vec::new();
         for _ in 0..2 {
             held.push(UnixStream::connect(&socket).await.unwrap());
@@ -843,6 +882,57 @@ mod tests {
         assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
         assert!(answer.ends_with("Try again shortly.\n"), "{answer}");
         drop((held, proxy));
+    }
+
+    #[test]
+    fn a_forwarded_port_on_127_0_0_1_passes_any_policy() {
+        let empty = NetworkPolicy::Allowlist(Vec::new());
+        for policy in [&empty, &NetworkPolicy::Open] {
+            assert_eq!(judge(policy, &[2587], "127.0.0.1", 2587), Verdict::Allowed);
+        }
+    }
+
+    #[test]
+    fn other_loopback_ports_and_names_stay_refused_below_home_access() {
+        let localhost = NetworkPolicy::Allowlist(vec!["localhost".parse().unwrap()]);
+        let empty = NetworkPolicy::Allowlist(Vec::new());
+
+        assert_eq!(
+            judge(&empty, &[2587], "127.0.0.1", 2588),
+            Verdict::HostRefused
+        );
+        assert_eq!(
+            judge(&empty, &[2587], "localhost", 2587),
+            Verdict::HostRefused
+        );
+        assert_eq!(judge(&empty, &[2587], "::1", 2587), Verdict::HostRefused);
+        assert_eq!(judge(&empty, &[], "127.0.0.1", 2587), Verdict::HostRefused);
+        assert_eq!(
+            judge(&localhost, &[2587], "localhost", 2587),
+            Verdict::PortRefused
+        );
+        assert_eq!(
+            judge(&localhost, &[2587], "localhost", 443),
+            Verdict::Allowed
+        );
+    }
+
+    #[test]
+    fn a_forwarded_port_on_another_host_is_judged_by_the_policy() {
+        let policy = NetworkPolicy::Allowlist(vec!["example.com".parse().unwrap()]);
+
+        assert_eq!(
+            judge(&policy, &[2587], "example.com", 2587),
+            Verdict::PortRefused
+        );
+        assert_eq!(
+            judge(&policy, &[2587], "10.0.0.1", 2587),
+            Verdict::HostRefused
+        );
+        assert_eq!(
+            judge(&NetworkPolicy::Open, &[], "127.0.0.1", 2588),
+            Verdict::Allowed
+        );
     }
 
     #[tokio::test]

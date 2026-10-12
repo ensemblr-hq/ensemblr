@@ -8,7 +8,7 @@ use concierge_core::{AccessLevel, Grant, Grants};
 use tempfile::TempDir;
 
 use super::{BROWSER_CONTROL_HOSTS, Reach, Root, RootKind, Show};
-use crate::config::Config;
+use crate::config::{Config, ServerException};
 use crate::lists::ATTACHMENTS;
 use crate::network::NetworkPolicy;
 use crate::places::{Places, claude_projects_entry};
@@ -320,6 +320,34 @@ fn a_sandboxed_reach_never_gains_the_bridge() {
 
     assert!(!with.network().allows(BROWSER_CONTROL_HOSTS[0]));
     assert_eq!(with.network(), without.network());
+}
+
+#[test]
+fn every_level_forwards_the_ports_of_every_exception_once_in_order() {
+    let home = Fixture::new(&[]);
+    let server = |name: &str, ports: &[u16]| ServerException {
+        name: name.to_owned(),
+        read: Vec::new(),
+        write: Vec::new(),
+        hosts: Vec::new(),
+        ports: ports.to_vec(),
+    };
+    let config = Config {
+        allow: Vec::new(),
+        servers: vec![server("mail", &[8080, 2587]), server("notes", &[2587])],
+    };
+    let places = home.places(None, vec![home.folder.clone()]);
+
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        let reach = Reach::new(level, &places, &config).unwrap();
+        assert_eq!(reach.ports(), [2587, 8080], "{level}");
+    }
+    let without = home.reach(AccessLevel::FolderAccess, None);
+    assert_eq!(without.ports(), Vec::<u16>::new());
 }
 
 #[test]
