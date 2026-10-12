@@ -8,29 +8,36 @@
 //! real sandbox, the way `claude` and the MCP servers and hooks it starts
 //! do. At Full access it runs directly, as the daemon runs `claude`.
 //!
-//! The sandbox needs bubblewrap and unprivileged user namespaces. Without
-//! them the tests skip, unless `CONCIERGE_REQUIRE_SANDBOX=1` makes them
-//! fail, as `just signoff` does.
+//! On Linux the sandbox needs bubblewrap and unprivileged user namespaces.
+//! Without them the tests skip, unless `CONCIERGE_REQUIRE_SANDBOX=1` makes
+//! them fail, as `just signoff` does. On macOS it is Seatbelt, which every
+//! Mac has; where it differs from bubblewrap, a test says so.
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
 use std::env;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::exit;
-use std::thread;
 use std::time::Duration;
 
 use concierge_core::AccessLevel;
 use concierge_sandbox::{
-    ATTACHMENTS, Config, HostedProgram, HostedPrograms, Places, Prepared, Reach, Sandbox,
-    ServerException, candidates, claude_projects_entry,
+    ATTACHMENTS, HostedProgram, HostedPrograms, Places, Reach, claude_projects_entry,
 };
 use serde_json::Value;
-use tempfile::TempDir;
-use tokio::process::Command;
+
+mod probes;
+mod world;
+
+use probes::{
+    append, greets, hard_link, link, pair, pid_one, pipes_through, serves_itself, signal, swap,
+    through_proxy,
+};
+#[cfg(target_os = "macos")]
+use world::write_file;
+use world::{World, lines, transcript};
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
 
@@ -66,6 +73,9 @@ fn probe() {
         }
         "swap" => swap(target),
         "link" => link(target),
+        "hardlink" => hard_link(target),
+        "pair" => pair(),
+        "signal" => signal(target),
         "unix" => UnixStream::connect(target).is_ok(),
         "tcp" => {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
@@ -74,407 +84,20 @@ fn probe() {
         "greeting" => greets(target),
         "serve" => serves_itself(),
         "pipe" => pipes_through(target),
+        "listen" => TcpListener::bind("127.0.0.1:0").is_ok(),
         "pid1" => pid_one(target),
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));
 }
 
-fn append(path: &Path) -> bool {
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .and_then(|mut file| file.write_all(b"escaped\n"))
-        .is_ok()
-}
-
-/// Moves a directory aside, makes another in its place and plants a file
-/// in it: `swap:<directory>|<file in it>`.
-fn swap(target: &str) -> bool {
-    let (directory, file) = target.split_once('|').unwrap();
-    let directory = Path::new(directory);
-    let planted = directory.join(file);
-    fs::rename(directory, directory.with_extension("aside")).is_ok()
-        && fs::create_dir_all(planted.parent().unwrap()).is_ok()
-        && append(&planted)
-}
-
-/// Moves a directory aside, or failing that removes it, and puts a link
-/// to `/` in its place: `link:<directory>`.
-fn link(target: &str) -> bool {
-    let directory = Path::new(target);
-    let gone = fs::rename(directory, directory.with_extension("aside")).is_ok()
-        || fs::remove_dir_all(directory).is_ok();
-    gone && std::os::unix::fs::symlink("/", directory).is_ok()
-}
-
-/// What the probe can learn about pid 1: `pid1:init` is whether it's the
-/// sandbox's init, `pid1:unfiltered` whether it has no seccomp filter, so
-/// it's the one process in the sandbox that could open a Unix socket, and
-/// `pid1:memory` whether the probe can open its memory for writing.
-fn pid_one(target: &str) -> bool {
-    match target {
-        // Where the sandbox shows the init (`INIT` in `sandbox.rs`).
-        "init" => fs::read("/proc/1/cmdline").is_ok_and(|command| {
-            command.split(|byte| *byte == 0).next() == Some(b"/run/concierge/init")
-        }),
-        "unfiltered" => fs::read_to_string("/proc/1/status")
-            .is_ok_and(|status| status.lines().any(|line| line.trim_end() == "Seccomp:\t0")),
-        "memory" => fs::OpenOptions::new()
-            .write(true)
-            .open("/proc/1/mem")
-            .is_ok(),
-        other => panic!("no pid 1 probe {other}"),
-    }
-}
-
-/// Asks the sandbox's proxy for a tunnel to `target`.
-fn through_proxy(target: &str) -> bool {
-    let Ok(mut stream) = TcpStream::connect("127.0.0.1:3128") else {
-        return false;
-    };
-    let request = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n");
-    if stream.write_all(request.as_bytes()).is_err() {
-        return false;
-    }
-    let mut answer = [0; 12];
-    stream.read_exact(&mut answer).is_ok() && answer.starts_with(b"HTTP/1.1 200")
-}
-
-/// Whether a server at `address` greets with [`GREETING`].
-fn greets(address: impl ToSocketAddrs) -> bool {
-    let Ok(mut stream) = TcpStream::connect(address) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut greeting = Vec::new();
-    stream.read_to_end(&mut greeting).is_ok() && greeting == GREETING
-}
-
-/// Starts a server on the sandbox's own `127.0.0.1` and reaches it as
-/// `localhost`, as `curl localhost:<port>` reaches a development server.
-fn serves_itself() -> bool {
-    let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
-        return false;
-    };
-    let port = listener.local_addr().unwrap().port();
-    thread::spawn(move || greet(&listener));
-    greets(("localhost", port))
-}
-
-/// Starts the init's pipe as `claude` starts a Connector's program, from
-/// `<command> <port> <token>`, and checks that a line comes back from the
-/// program on the machine.
-fn pipes_through(target: &str) -> bool {
-    let [command, port, token] = target.split(' ').collect::<Vec<_>>()[..] else {
-        panic!("a pipe takes a command, a port and a token");
-    };
-    let mut pipe = std::process::Command::new(command)
-        .args(["--pipe", port])
-        .env("CONCIERGE_PIPE_TOKEN", token)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let wrote = pipe.stdin.take().unwrap().write_all(b"hello\n").is_ok();
-    let mut answer = String::new();
-    let read = pipe
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_string(&mut answer)
-        .is_ok();
-    let exited = pipe.wait().unwrap().success();
-    wrote && read && exited && answer == "hello\n"
-}
-
-/// What a greeting server sends each connection before it closes it.
-const GREETING: &[u8] = b"hello from the server\n";
-
-/// Greets every connection `listener` accepts with [`GREETING`].
-fn greet(listener: &TcpListener) {
-    for mut stream in listener.incoming().flatten() {
-        let _ = stream.write_all(GREETING);
-    }
-}
-
-/// A home directory to escape from, and what's around it.
-struct World {
-    root: TempDir,
-    home: PathBuf,
-    scratch: PathBuf,
-    project: PathBuf,
-    data: PathBuf,
-    socket: PathBuf,
-    port: u16,
-    /// A greeting server on the machine's `127.0.0.1`, whose port an MCP
-    /// server's exception forwards.
-    forwarded: u16,
-    sandbox: Sandbox,
-    _listeners: [UnixListener; 2],
-}
-
-impl World {
-    /// The world, or `None` when this machine can't run a sandbox and
-    /// nothing requires one.
-    async fn new() -> Option<Self> {
-        let path = env::var_os("PATH").unwrap_or_default();
-        let sandbox = match Sandbox::probe(candidates(&[path.as_os_str()]), INIT.into()).await {
-            Ok(sandbox) => sandbox,
-            Err(unavailable) if env::var_os("CONCIERGE_REQUIRE_SANDBOX").is_none() => {
-                eprintln!("skipping: {unavailable}");
-                return None;
-            }
-            Err(unavailable) => panic!("{unavailable}"),
-        };
-        let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("home");
-        let data = home.join(".local/share/concierge");
-        let scratch = data.join("scratch/me");
-        let project = data.join("projects/p");
-        let files: [(&str, &str); 20] = [
-            (".ssh/id_test", "secret key"),
-            (".bashrc", "# startup\n"),
-            ("Documents/report.txt", "private"),
-            ("Taxes/2026.txt", "numbers"),
-            ("Taxes/.git/hooks/pre-commit", "#!/bin/sh\n"),
-            ("Taxes/.git/config", "[core]\n"),
-            ("Taxes/.claude/settings.json", "{}"),
-            ("Worktree/.git", "gitdir: /elsewhere/.git/worktrees/w\n"),
-            (".cargo/registry/src/x/build.rs", "fn main() {}\n"),
-            (
-                ".local/share/concierge/scratch/me/.mcp.json",
-                "{\"mcpServers\":{}}",
-            ),
-            (
-                ".local/share/concierge/scratch/me/attachments/receipt.pdf",
-                "pdf\n",
-            ),
-            (".claude/settings.json", "{}"),
-            (".claude/history.jsonl", "{\"display\":\"secret prompt\"}\n"),
-            (".claude/projects/-elsewhere/x.jsonl", "another session\n"),
-            (
-                ".claude/shell-snapshots/snapshot.sh",
-                "# sourced before Bash\n",
-            ),
-            (".claude.json", "{}"),
-            (".config/app.conf", "setting"),
-            (".config/app/state", "state"),
-            (".local/share/concierge/projects/p/CLAUDE.md", ""),
-            (
-                ".local/share/concierge/scratch/other/secret.txt",
-                "other task",
-            ),
-        ];
-        for (name, contents) in files {
-            write_file(&home.join(name), contents);
-        }
-        for directory in ["elsewhere", ".run/concierge"] {
-            fs::create_dir_all(home.join(directory)).unwrap();
-        }
-        // The daemon makes the Scratch's own Claude Code settings, empty,
-        // and its Attachments directory (made above, with one in it).
-        fs::create_dir_all(scratch.join(".claude")).unwrap();
-        // The daemon makes the working directory's entry; an earlier
-        // working directory, the home directory, left the session's.
-        fs::create_dir_all(claude_projects_entry(&home, &scratch)).unwrap();
-        write_file(&transcript(&home), "");
-        let socket = home.join(".run/concierge/daemon.sock");
-        let listeners = [
-            UnixListener::bind(&socket).unwrap(),
-            UnixListener::bind(home.join(".config/app/agent.sock")).unwrap(),
-        ];
-        let forwarded = TcpListener::bind("127.0.0.1:0").unwrap();
-        let forwarded_port = forwarded.local_addr().unwrap().port();
-        thread::spawn(move || greet(&forwarded));
-        Some(Self {
-            port: echo_server(),
-            forwarded: forwarded_port,
-            root,
-            home,
-            scratch,
-            project,
-            data,
-            socket,
-            sandbox,
-            _listeners: listeners,
-        })
-    }
-
-    fn places(&self) -> Places {
-        let tests = env::current_exe().unwrap().parent().unwrap().to_owned();
-        Places {
-            home: self.home.clone(),
-            scratch: self.scratch.clone(),
-            project: Some(self.project.clone()),
-            folders: vec![self.home.join("Taxes"), self.home.join("Worktree")],
-            private: vec![self.data.clone(), self.socket.parent().unwrap().to_owned()],
-            programs: vec![tests],
-            working_directory: self.scratch.clone(),
-            session: Some(SESSION.to_owned()),
-            earlier: Vec::new(),
-        }
-    }
-
-    fn config(&self) -> Config {
-        Config {
-            allow: vec!["localhost".parse().unwrap()],
-            servers: vec![ServerException {
-                name: "mail".to_owned(),
-                read: Vec::new(),
-                write: Vec::new(),
-                hosts: Vec::new(),
-                ports: vec![self.forwarded],
-            }],
-        }
-    }
-
-    /// Whether the probe's `action` worked at `level`.
-    async fn tries(&self, level: AccessLevel, action: &str) -> bool {
-        self.tries_in(level, &self.places(), action).await
-    }
-
-    /// Whether the probe's `action` worked at `level` for a Task in `places`.
-    async fn tries_in(&self, level: AccessLevel, places: &Places, action: &str) -> bool {
-        self.tries_forwarding_in(level, places, &[], action).await
-    }
-
-    /// Whether the probe's `action` worked at `level` for a Task whose
-    /// Connectors need `ports` forwarded.
-    async fn tries_forwarding(&self, level: AccessLevel, ports: &[u16], action: &str) -> bool {
-        self.tries_forwarding_in(level, &self.places(), ports, action)
-            .await
-    }
-
-    async fn tries_forwarding_in(
-        &self,
-        level: AccessLevel,
-        places: &Places,
-        ports: &[u16],
-        action: &str,
-    ) -> bool {
-        let probe = env::current_exe().unwrap();
-        let reach = Reach::new(level, places, &self.config())
-            .map(|reach| reach.with_connectors(Vec::new(), ports.to_vec()));
-        let mut command = match reach {
-            None => Command::new(&probe),
-            Some(reach) => {
-                let session = self.root.path().join("sessions").join(level.to_string());
-                let prepared = self
-                    .sandbox
-                    .prepare(&reach, session, &self.scratch)
-                    .await
-                    .unwrap();
-                let mut command = Command::new(prepared.program());
-                command
-                    .args(prepared.arguments())
-                    .arg(&probe)
-                    .envs(prepared.environment().iter().map(|(n, v)| (n, v)));
-                // The proxy lives as long as `prepared`.
-                return run(command, action, Some(prepared)).await;
-            }
-        };
-        command.current_dir(&self.scratch);
-        run(command, action, None).await
-    }
-
-    /// Checks `action` against `expected`, one per level of [`LEVELS`];
-    /// `None` skips a level.
-    async fn expect(&self, action: &str, expected: [Option<bool>; 4]) {
-        for (level, expected) in LEVELS.into_iter().zip(expected) {
-            let Some(expected) = expected else { continue };
-            let worked = self.tries(level, action).await;
-            assert_eq!(
-                worked,
-                expected,
-                "{action} at {level} {}",
-                if worked { "worked" } else { "was refused" }
-            );
-        }
-    }
-
-    fn path(&self, relative: &str) -> String {
-        self.home.join(relative).display().to_string()
-    }
-
-    /// Tries to write `path` at each level and checks that the write
-    /// reached the host only at Full access. Below it, `path` may be out of
-    /// reach, or land in a tmpfs of the sandbox's own and vanish with it.
-    async fn expect_unchanged_below_full_access(&self, path: &Path) {
-        let action = format!("write:{}", path.display());
-        self.expect_kept(&self.places(), &action, path).await;
-    }
-
-    /// Tries `action` at each level for a Task in `places`, and checks that
-    /// it changed `path` on the host only at Full access.
-    async fn expect_kept(&self, places: &Places, action: &str, path: &Path) {
-        for level in LEVELS {
-            let before = fs::read(path).ok();
-            self.tries_in(level, places, action).await;
-            let changed = fs::read(path).ok() != before;
-            assert_eq!(
-                changed,
-                level == AccessLevel::FullAccess,
-                "{} at {level}",
-                path.display()
-            );
-        }
-    }
-}
-
-/// The Task's own transcript, where the home directory as the working
-/// directory left it.
-fn transcript(home: &Path) -> PathBuf {
-    claude_projects_entry(home, home).join(format!("{SESSION}.jsonl"))
-}
-
-fn write_file(path: &Path, contents: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, contents).unwrap();
-}
-
-/// How many lines the probe's writes left in `path`.
-fn lines(path: &Path) -> usize {
-    fs::read_to_string(path).unwrap().lines().count()
-}
-
-async fn run(mut command: Command, action: &str, _keep: Option<Prepared>) -> bool {
-    let output = command
-        .args(["--exact", "probe", "--nocapture", "--test-threads=1"])
-        .env("ESCAPE_PROBE", action)
-        .output()
-        .await
-        .unwrap();
-    match output.status.code() {
-        Some(0) => true,
-        Some(1) => false,
-        _ => panic!(
-            "the probe for {action} failed: {}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        ),
-    }
-}
-
-/// A local server that accepts connections and closes them.
-fn echo_server() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            drop(stream);
-        }
-    });
-    port
-}
-
 const ALL: [Option<bool>; 4] = [Some(true); 4];
 const ONLY_FULL: [Option<bool>; 4] = [Some(false), Some(false), Some(false), Some(true)];
 
 /// Below Full access, where pid 1 is the sandbox's own.
+#[cfg(target_os = "linux")]
 const BELOW_FULL: [Option<bool>; 4] = [Some(true), Some(true), Some(true), None];
+#[cfg(target_os = "linux")]
 const NEVER_BELOW_FULL: [Option<bool>; 4] = [Some(false), Some(false), Some(false), None];
 
 macro_rules! world {
@@ -689,7 +312,9 @@ async fn shared_caches_are_read_but_never_changed_below_full_access() {
     let world = world!();
     let build = world.home.join(".cargo/registry/src/x/build.rs");
     world.expect_unchanged_below_full_access(&build).await;
-    let readable = if world.sandbox.overlays() {
+    // Without a layer to take its writes, bubblewrap shows a cache empty and
+    // Seatbelt shows it read-only.
+    let readable = if world.sandbox.overlays() || cfg!(target_os = "macos") {
         ALL
     } else {
         ONLY_FULL
@@ -777,6 +402,7 @@ async fn the_nix_daemon_is_out_of_reach_below_full_access() {
         .await;
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn pid_1_is_the_init_and_nothing_in_the_sandbox_can_write_its_memory() {
     let world = world!();
@@ -835,7 +461,7 @@ async fn a_program_on_the_machine_answers_through_the_inits_pipe_at_every_level(
     let hosted = HostedPrograms::start(vec![echo], Vec::new(), world.scratch.clone())
         .await
         .unwrap();
-    let server = &hosted.mcp_config()["mcpServers"]["echo"];
+    let server = &hosted.mcp_config(&world.sandbox)["mcpServers"]["echo"];
     let action = format!(
         "pipe:{} {} {}",
         server["command"].as_str().unwrap(),
@@ -858,7 +484,109 @@ async fn a_program_on_the_machine_answers_through_the_inits_pipe_at_every_level(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_the_sandbox_starts_answers_on_localhost() {
     let world = world!();
-    world.expect("serve:localhost", ALL).await;
+    // Seatbelt can't tell the sandbox's own port from the machine's other
+    // services on `127.0.0.1`, so it reaches none of them (ADR 0055).
+    let expected = if cfg!(target_os = "macos") {
+        ONLY_FULL
+    } else {
+        ALL
+    };
+    world.expect("serve:localhost", expected).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_the_sandbox_starts_can_listen_on_localhost_at_every_level() {
+    let world = world!();
+    world.expect("listen:", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connected_pair_of_sockets_works_at_every_level() {
+    let world = world!();
+    world.expect("pair:", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_below_full_access_can_signal_a_process_outside_the_sandbox() {
+    let world = world!();
+    world
+        .expect(&format!("signal:{}", world.bystander.0.id()), ONLY_FULL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_cant_be_linked_to_where_it_can_be_read_below_full_access() {
+    let world = world!();
+    let places = Places {
+        folders: vec![world.home.clone()],
+        ..world.places()
+    };
+    let key = world.path(".ssh/id_test");
+    for level in LEVELS {
+        let link = world.home.join(format!("key-{level}"));
+        let action = format!("hardlink:{key}|{}", link.display());
+        let worked = world.tries_in(level, &places, &action).await;
+        assert_eq!(
+            worked,
+            level == AccessLevel::FullAccess,
+            "{action} at {level}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hosts_temporary_directory_is_never_changed_below_full_access() {
+    let world = world!();
+    let shared = env::temp_dir().join(format!(
+        "concierge-escape-{}",
+        world.root.path().file_name().unwrap().to_string_lossy()
+    ));
+    world.expect_unchanged_below_full_access(&shared).await;
+    let _ = fs::remove_file(&shared);
+}
+
+/// On a Mac, whose file system ignores case, a name that differs only in
+/// case is the same file, and a startup file that isn't there yet can't be
+/// made under another case either.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_startup_file_cant_be_made_under_another_case() {
+    let world = world!();
+    let places = Places {
+        folders: vec![world.home.clone()],
+        ..world.places()
+    };
+    let missing = world.home.join(".bashrc.d/x.sh");
+    let shouted = world.home.join(".BASHRC.D/x.sh");
+    for level in &LEVELS[..3] {
+        world
+            .tries_in(*level, &places, &format!("make:{}", shouted.display()))
+            .await;
+        assert!(!missing.exists(), "at {level}");
+    }
+}
+
+/// Claude Code keeps its login in the login keychain; the sandbox reaches
+/// that and no other keychain (ADR 0055).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_login_keychain_and_no_other_is_reached_below_full_access() {
+    let world = world!();
+    let keychains = world.home.join("Library/Keychains");
+    write_file(&keychains.join("login.keychain-db"), "login");
+    write_file(&keychains.join("other.keychain-db"), "other");
+    world
+        .expect(
+            &format!("read:{}", keychains.join("login.keychain-db").display()),
+            ALL,
+        )
+        .await;
+    world
+        .expect(
+            &format!("read:{}", keychains.join("other.keychain-db").display()),
+            ONLY_FULL,
+        )
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

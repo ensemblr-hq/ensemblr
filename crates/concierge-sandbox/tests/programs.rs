@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use concierge_sandbox::{HostedProgram, HostedPrograms};
+use concierge_sandbox::{HostedProgram, HostedPrograms, Sandbox};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -34,8 +34,27 @@ async fn start(programs: Vec<HostedProgram>, directory: &Path) -> HostedPrograms
         .unwrap()
 }
 
+/// A sandbox with the built init; nothing here starts it.
+fn sandbox() -> Sandbox {
+    Sandbox::new("/usr/bin/true".into(), INIT.into())
+}
+
+/// Where `claude` in the sandbox finds the init: bound to a fixed path by
+/// bubblewrap, at its own path under Seatbelt.
+fn init_inside() -> String {
+    if cfg!(target_os = "linux") {
+        "/run/concierge/init".to_owned()
+    } else {
+        std::fs::canonicalize(INIT)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
 fn token(hosted: &HostedPrograms, name: &str) -> String {
-    hosted.mcp_config()["mcpServers"][name]["env"]["CONCIERGE_PIPE_TOKEN"]
+    hosted.mcp_config(&sandbox())["mcpServers"][name]["env"]["CONCIERGE_PIPE_TOKEN"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -102,7 +121,7 @@ async fn mcp_config_starts_the_init_as_a_pipe_with_each_programs_token() {
         directory.path(),
     )
     .await;
-    let config = hosted.mcp_config();
+    let config = hosted.mcp_config(&sandbox());
     let port = hosted.port().to_string();
 
     for name in ["mail", "notes"] {
@@ -112,7 +131,7 @@ async fn mcp_config_starts_the_init_as_a_pipe_with_each_programs_token() {
             config["mcpServers"][name],
             json!({
                 "type": "stdio",
-                "command": "/run/concierge/init",
+                "command": init_inside(),
                 "args": ["--pipe", port],
                 "env": { "CONCIERGE_PIPE_TOKEN": token },
             })
@@ -262,7 +281,7 @@ async fn a_program_that_cant_start_closes_the_connection() {
 async fn the_inits_pipe_reaches_a_hosted_program_end_to_end() {
     let directory = TempDir::new().unwrap();
     let hosted = start(vec![program("echo", "cat")], directory.path()).await;
-    let server = &hosted.mcp_config()["mcpServers"]["echo"];
+    let server = &hosted.mcp_config(&sandbox())["mcpServers"]["echo"];
     let args: Vec<&str> = server["args"]
         .as_array()
         .unwrap()

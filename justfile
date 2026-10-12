@@ -35,7 +35,7 @@ check: nix-fmt-check flake-check rust-check
 ci: nix-fmt-check flake-check rust-fmt-check deny
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
-# work. On Linux the escape tests must run a real sandbox, not skip.
+# work. The escape tests must run a real sandbox, not skip.
 # Run `just check` on HEAD and post it to GitHub as `just check (<platform>)`.
 signoff:
     #!/usr/bin/env bash
@@ -49,7 +49,7 @@ signoff:
         echo "signoff: push $sha first; GitHub can only mark a commit it has" >&2
         exit 1
     fi
-    {{ if os() == "linux" { "export CONCIERGE_REQUIRE_SANDBOX=1" } else { "" } }}
+    export CONCIERGE_REQUIRE_SANDBOX=1
     just check
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state=success -f context="just check ({{ platform }})" \
@@ -222,6 +222,40 @@ daemon-stop:
 [linux]
 daemon-logs:
     journalctl --user --unit concierge-daemon.service --follow
+
+launchd_label := "dev.soldunov.concierge.daemon"
+launch_agent := home_directory() / "Library/LaunchAgents" / (launchd_label + ".plist")
+daemon_log := home_directory() / "Library/Logs/Concierge/daemon.log"
+
+# Runs this checkout's debug build; `just daemon-logs` follows it.
+# Build the daemon and (re)start it as a launchd agent.
+[macos]
+daemon-start:
+    cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
+    mkdir -p "$(dirname "{{ launch_agent }}")" "$(dirname "{{ daemon_log }}")"
+    sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
+        -e "s|@log@|{{ daemon_log }}|" \
+        crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
+    plutil -insert EnvironmentVariables -json '{"CONCIERGE_LOG":"info,concierge_daemon=debug"}' "{{ launch_agent }}"
+    plutil -lint -s "{{ launch_agent }}"
+    if launchctl print "gui/$(id -u)/{{ launchd_label }}" >/dev/null 2>&1; then \
+        launchctl bootout "gui/$(id -u)/{{ launchd_label }}"; \
+    fi
+    launchctl bootstrap "gui/$(id -u)" "{{ launch_agent }}"
+
+# Removing the plist keeps it from starting again at the next login.
+# Stop the daemon's launchd agent and remove it.
+[macos]
+daemon-stop:
+    if launchctl print "gui/$(id -u)/{{ launchd_label }}" >/dev/null 2>&1; then \
+        launchctl bootout "gui/$(id -u)/{{ launchd_label }}"; \
+    fi
+    rm -f "{{ launch_agent }}"
+
+# Follow the daemon's log.
+[macos]
+daemon-logs:
+    tail -F "{{ daemon_log }}"
 
 # --- Remote Mac (from Linux) ------------------------------------------------
 

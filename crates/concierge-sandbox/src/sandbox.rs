@@ -12,47 +12,81 @@ use tokio::fs::DirBuilder;
 
 use crate::network::HostPattern;
 use crate::platform;
-use crate::proxy::{Proxy, ProxyError};
+use crate::proxy::{Endpoint, Proxy, ProxyError};
 use crate::reach::{CLAUDE_TELEMETRY_HOSTS, Reach};
 use crate::rules;
 
 /// The port the sandbox's programs reach the proxy on, inside the
-/// sandbox's own network namespace.
+/// sandbox's own network namespace, on Linux. On macOS the proxy listens
+/// on a port of the machine's own the system picks.
 pub const PROXY_PORT: u16 = 3128;
 
-/// Where a sandbox finds what the daemon prepared for it: the proxy's
-/// socket and the Claude Code settings.
-pub(crate) const SESSION: &str = "/run/concierge/session";
-
-/// Where a sandbox finds the init program.
-pub(crate) const INIT: &str = "/run/concierge/init";
-
-/// The proxy's socket in a session directory.
+/// The proxy's socket in a session directory, on Linux.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "only bubblewrap reaches the proxy through a socket"
+    )
+)]
 pub(crate) const PROXY_SOCKET: &str = "proxy.sock";
 
 /// The Claude Code settings in a session directory.
-const SETTINGS: &str = "settings.json";
+pub(crate) const SETTINGS: &str = "settings.json";
 
-/// Variables every sandboxed process gets: the proxy, for every tool that
-/// reads the usual variables and for Node's own `fetch`, and no
-/// self-updates of a Claude Code that can't write its own install. Loopback
-/// stays off the proxy: a server the sandbox starts listens on its own
-/// `127.0.0.1`, and the init forwards the ports [`Reach::ports`] names from
-/// there to this machine's (ADR 0054).
-const ENVIRONMENT: [(&str, &str); 10] = [
-    ("HTTP_PROXY", "http://127.0.0.1:3128"),
-    ("HTTPS_PROXY", "http://127.0.0.1:3128"),
-    ("ALL_PROXY", "http://127.0.0.1:3128"),
-    ("http_proxy", "http://127.0.0.1:3128"),
-    ("https_proxy", "http://127.0.0.1:3128"),
-    ("all_proxy", "http://127.0.0.1:3128"),
+/// The variables that point every tool, and Node's own `fetch`, at the
+/// proxy, given as `http://` and its `host:port`.
+const PROXY_VARIABLES: [&str; 6] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+];
+
+/// Variables every sandboxed process gets besides the proxy's: no
+/// self-updates of a Claude Code that can't write its own install, and
+/// loopback off the proxy. On Linux a server the sandbox starts listens on
+/// its own `127.0.0.1`, and the init forwards the ports [`Reach::ports`]
+/// names from there to this machine's (ADR 0054); on macOS those ports are
+/// the machine's own, the only ones on `127.0.0.1` the sandbox may connect
+/// to besides the proxy's (ADR 0055).
+const ENVIRONMENT: [(&str, &str); 4] = [
     ("NO_PROXY", "localhost,127.0.0.1,::1"),
     ("no_proxy", "localhost,127.0.0.1,::1"),
     ("NODE_USE_ENV_PROXY", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
 ];
 
-/// An OS sandbox that works on this machine: bubblewrap on Linux.
+/// What a sandbox is prepared in: the daemon's private directory for it,
+/// and where its proxy listens.
+pub(crate) struct Session<'a> {
+    /// The directory, which only the daemon writes.
+    pub(crate) directory: &'a Path,
+    /// Where the proxy listens, as the daemon reaches it.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "bubblewrap's proxy port is always the same")
+    )]
+    pub(crate) proxy: &'a Endpoint,
+}
+
+/// What a platform needs to start a `claude` in its sandbox.
+pub(crate) struct Entry {
+    /// The sandbox program's arguments, before `claude`'s path.
+    pub(crate) arguments: Vec<OsString>,
+    /// Directories to make in the session directory, private, for the
+    /// sandbox to write; they go with it.
+    pub(crate) directories: Vec<&'static str>,
+    /// The proxy's `host:port`, as programs in the sandbox reach it.
+    pub(crate) proxy: String,
+    /// Variables to set besides the proxy's and [`ENVIRONMENT`].
+    pub(crate) environment: Vec<(&'static str, OsString)>,
+}
+
+/// An OS sandbox that works on this machine: bubblewrap on Linux, Seatbelt
+/// on macOS.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sandbox {
     program: PathBuf,
@@ -123,7 +157,7 @@ impl Sandbox {
                     let overlays = match platform::try_overlay(&program, &init).await {
                         Ok(()) => true,
                         Err(reason) => {
-                            tracing::info!(program = %program.display(), %reason, "this sandbox shows caches empty");
+                            tracing::info!(program = %program.display(), %reason, "this sandbox can't layer caches");
                             false
                         }
                     };
@@ -151,9 +185,18 @@ impl Sandbox {
         &self.program
     }
 
+    /// The path `claude` inside this sandbox starts `concierge-sandbox-init`
+    /// by: where bubblewrap binds it on Linux, its own path on macOS, where
+    /// the profile lets the sandbox read it.
+    #[must_use]
+    pub fn init_inside(&self) -> PathBuf {
+        platform::init_inside(&self.init)
+    }
+
     /// Whether the sandbox shows the user's caches under a layer of its own,
-    /// which takes its writes and is gone when it stops. Where it can't, it
-    /// shows them empty, so tools fetch again and nothing lasts.
+    /// which takes its writes and is gone when it stops. Where it can't,
+    /// bubblewrap shows them empty, so tools fetch again and nothing lasts,
+    /// and Seatbelt shows them read-only.
     #[must_use]
     pub const fn overlays(&self) -> bool {
         self.overlays
@@ -162,7 +205,8 @@ impl Sandbox {
     /// Prepares a sandbox for one `claude` that reaches `reach` and runs in
     /// `working_directory`: makes `session`, a private directory only this
     /// sandbox uses, writes Claude Code's settings into it and starts the
-    /// proxy on a socket in it.
+    /// proxy, on a socket in it on Linux and on a port of `127.0.0.1` on
+    /// macOS.
     ///
     /// # Errors
     ///
@@ -202,42 +246,65 @@ impl Sandbox {
             .create(&session)
             .await
             .map_err(failed)?;
-        for leftover in [PROXY_SOCKET, SETTINGS] {
+        for leftover in platform::LEFTOVERS {
             remove(&session.join(leftover)).await.map_err(failed)?;
         }
+        let proxy = platform::start_proxy(reach, &session, refusal(reach)).await?;
         let owned = reach.clone();
         let init = self.init.clone();
         let overlays = self.overlays;
         let host_session = session.clone();
+        let endpoint = proxy.endpoint().clone();
         let directory = working_directory.to_owned();
         let extra = extra_settings.clone();
         // Both walk the file system.
-        let (settings, arguments) = tokio::task::spawn_blocking(move || {
+        let (settings, entry) = tokio::task::spawn_blocking(move || {
             let settings = rules::merged(rules::claude_settings(&owned), &extra).to_string();
-            let arguments = platform::arguments(&owned, overlays, &init, &host_session, &directory);
-            (settings, arguments)
+            let session = Session {
+                directory: &host_session,
+                proxy: &endpoint,
+            };
+            let entry = platform::entry(&owned, overlays, &init, &session, &directory);
+            (settings, entry)
         })
         .await
         .map_err(|error| failed(io::Error::other(error)))?;
         write_private(&session.join(SETTINGS), settings.as_bytes())
             .await
             .map_err(failed)?;
-        let proxy = Proxy::start(
-            session.join(PROXY_SOCKET),
-            reach.network().clone(),
-            reach.ports(),
-            reach.connector_hosts(),
-            refusal(reach),
-        )
-        .await?;
+        let mut directories = Vec::new();
+        for name in entry.directories {
+            let path = session.join(name);
+            DirBuilder::new()
+                .mode(0o700)
+                .create(&path)
+                .await
+                .map_err(failed)?;
+            directories.push(path);
+        }
+        let url = OsString::from(format!("http://{}", entry.proxy));
+        let environment = PROXY_VARIABLES
+            .iter()
+            .map(|name| (OsString::from(name), url.clone()))
+            .chain(
+                ENVIRONMENT
+                    .iter()
+                    .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+            )
+            .chain(
+                entry
+                    .environment
+                    .into_iter()
+                    .map(|(name, value)| (OsString::from(name), value)),
+            )
+            .collect();
         Ok(Prepared {
             program: self.program.clone(),
-            arguments,
-            environment: ENVIRONMENT
-                .iter()
-                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-                .collect(),
+            arguments: entry.arguments,
+            environment,
+            settings: platform::settings(&session),
             proxy: Some(proxy),
+            directories,
             session,
         })
     }
@@ -260,12 +327,16 @@ fn refusal(reach: &Reach) -> String {
 
 /// A sandbox ready for one `claude`: the command that enters it and the
 /// proxy it reaches the network through. Dropping it stops the proxy and
-/// removes the session directory.
+/// removes the session directory, with what the sandbox wrote in it.
 pub struct Prepared {
     program: PathBuf,
     arguments: Vec<OsString>,
     environment: Vec<(OsString, OsString)>,
+    /// The Claude Code settings as `claude` sees them.
+    settings: PathBuf,
     proxy: Option<Proxy>,
+    /// Directories in the session directory the sandbox writes.
+    directories: Vec<PathBuf>,
     session: PathBuf,
 }
 
@@ -302,7 +373,7 @@ impl Prepared {
     /// sandbox, for `--settings`.
     #[must_use]
     pub fn settings(&self) -> PathBuf {
-        Path::new(SESSION).join(SETTINGS)
+        self.settings.clone()
     }
 
     /// The hosts its proxy refused so far because the Access level doesn't
@@ -335,11 +406,14 @@ impl Drop for Prepared {
     fn drop(&mut self) {
         // The proxy goes first: it removes its socket.
         drop(self.proxy.take());
-        let settings = self.session.join(SETTINGS);
-        for result in [
-            std::fs::remove_file(&settings),
+        // `remove_dir_all` doesn't follow links, so a link the sandbox left
+        // in its own directory can't take the daemon anywhere else.
+        let directories = self.directories.iter().map(std::fs::remove_dir_all);
+        let rest = [
+            std::fs::remove_file(self.session.join(SETTINGS)),
             std::fs::remove_dir(&self.session),
-        ] {
+        ];
+        for result in directories.chain(rest) {
             if let Err(error) = result
                 && error.kind() != io::ErrorKind::NotFound
             {
@@ -349,24 +423,13 @@ impl Drop for Prepared {
     }
 }
 
-/// Where bubblewrap may be: each directory of the `PATH`s given, in order,
-/// then `/usr/bin`, whose copy a distribution's security policy may allow
-/// when others are refused.
+/// Where the sandbox program may be. On Linux, bubblewrap: each directory
+/// of the `PATH`s given, in order, then `/usr/bin`, whose copy a
+/// distribution's security policy may allow when others are refused. On
+/// macOS, only the system's own `/usr/bin/sandbox-exec`.
 #[must_use]
 pub fn candidates(paths: &[&OsStr]) -> Vec<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let found = paths
-        .iter()
-        .flat_map(std::env::split_paths)
-        .filter(|directory| directory.is_absolute())
-        .map(|directory| directory.join(platform::PROGRAM))
-        .chain([Path::new("/usr/bin").join(platform::PROGRAM)]);
-    for candidate in found {
-        if !candidates.contains(&candidate) {
-            candidates.push(candidate);
-        }
-    }
-    candidates
+    platform::candidates(paths)
 }
 
 async fn is_executable(path: &Path) -> bool {
@@ -412,6 +475,7 @@ mod tests {
         assert_eq!(without_telemetry(refused), ["mcp.linear.app"]);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn candidates_follow_the_paths_in_order_and_end_with_the_systems_own() {
         let found = candidates(&[
@@ -426,5 +490,13 @@ mod tests {
                 .map(|directory| PathBuf::from(directory).join(crate::platform::PROGRAM))
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_only_candidate_is_the_systems_own_sandbox_exec() {
+        let found = candidates(&[OsStr::new("/opt/homebrew/bin:/a/bin")]);
+
+        assert_eq!(found, [PathBuf::from("/usr/bin/sandbox-exec")]);
     }
 }

@@ -49,6 +49,12 @@ uuid = { workspace = true, features = ["v4", "v7"] }
 futures-util.workspace = true
 zbus.workspace = true
 
+# The boot session (`sysctlbyname`) and a client's parent process
+# (`proc_pidinfo`), which rustix doesn't cover. IOKit and CoreFoundation, for
+# the wake, are linked by hand in `automation/power.rs`.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 concierge-client.workspace = true
 tempfile.workspace = true

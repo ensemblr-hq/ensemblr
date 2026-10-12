@@ -33,7 +33,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
-use crate::sandbox::{INIT, PROXY_PORT};
+use crate::sandbox::{PROXY_PORT, Sandbox};
 
 /// The variable `concierge-sandbox-init --pipe` reads its token from.
 const TOKEN_VARIABLE: &str = "CONCIERGE_PIPE_TOKEN";
@@ -170,10 +170,11 @@ impl HostedPrograms {
     /// `{"mcpServers": {<name>: {"type":"stdio","command":<the init's path
     /// inside the sandbox>,"args":["--pipe","<port>"],"env":
     /// {"CONCIERGE_PIPE_TOKEN":"<that program's token>"}}}}`, one entry per
-    /// program, for `--mcp-config`. An entry by the same name as a server
-    /// the user configured takes its place.
+    /// program, for the `--mcp-config` of a `claude` in `sandbox`. An entry
+    /// by the same name as a server the user configured takes its place.
     #[must_use]
-    pub fn mcp_config(&self) -> Value {
+    pub fn mcp_config(&self, sandbox: &Sandbox) -> Value {
+        let init = sandbox.init_inside();
         let port = self.port.to_string();
         let servers: Map<String, Value> = self
             .shared
@@ -182,7 +183,7 @@ impl HostedPrograms {
             .map(|hosted| {
                 let server = json!({
                     "type": "stdio",
-                    "command": INIT,
+                    "command": init,
                     "args": ["--pipe", port],
                     "env": { TOKEN_VARIABLE: hosted.token },
                 });

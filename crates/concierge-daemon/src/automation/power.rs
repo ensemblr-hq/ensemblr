@@ -6,6 +6,12 @@
 //! only a new login fires the login-or-wake Trigger. When logind's half is
 //! missing from either token, [`same_login`] compares the boot ids alone.
 //! Wake comes from logind's `PrepareForSleep` signal on the system bus.
+//!
+//! On macOS the token is the boot session's UUID, `kern.bootsessionuuid`,
+//! with an empty login half, `<uuid>/`: there is no logind to say when the
+//! login began, so a reboot is a login and a daemon restart isn't. Sleep
+//! and wake come from `IOKit`'s system power notifications, on a thread that
+//! runs a run loop for them; it lets every sleep go ahead at once.
 
 use tokio::sync::broadcast;
 
@@ -139,7 +145,210 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::cell::Cell;
+    use std::ffi::{CStr, c_void};
+    use std::future::{Ready, ready};
+    use std::time::Duration;
+
+    use tokio::sync::{broadcast, oneshot};
+
+    use super::PowerEvent;
+
+    /// `mach_port_t`, which `io_connect_t` and `io_object_t` are.
+    type MachPort = u32;
+    type NotificationPort = *mut c_void;
+    type RunLoop = *mut c_void;
+    type RunLoopSource = *mut c_void;
+    type CfString = *const c_void;
+    /// `IOServiceInterestCallback`.
+    type InterestCallback = extern "C" fn(*mut c_void, MachPort, u32, *mut c_void);
+
+    // `iokit_common_msg(…)` from IOKit's `IOMessage.h`.
+    const CAN_SYSTEM_SLEEP: u32 = 0xE000_0270;
+    const SYSTEM_WILL_SLEEP: u32 = 0xE000_0280;
+    const SYSTEM_HAS_POWERED_ON: u32 = 0xE000_0300;
+
+    /// `kCFRunLoopRunFinished`: the run loop has no sources left.
+    const RUN_FINISHED: i32 = 1;
+
+    /// How often the thread looks whether anyone still listens.
+    const CHECK_EVERY: Duration = Duration::from_secs(5);
+
+    #[expect(
+        unsafe_code,
+        reason = "IOKit's power notifications have no safe binding"
+    )]
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IORegisterForSystemPower(
+            refcon: *mut c_void,
+            port: *mut NotificationPort,
+            callback: InterestCallback,
+            notifier: *mut MachPort,
+        ) -> MachPort;
+        fn IODeregisterForSystemPower(notifier: *mut MachPort) -> i32;
+        fn IOAllowPowerChange(root: MachPort, notification: isize) -> i32;
+        fn IOServiceClose(connection: MachPort) -> i32;
+        fn IONotificationPortGetRunLoopSource(port: NotificationPort) -> RunLoopSource;
+        fn IONotificationPortDestroy(port: NotificationPort);
+    }
+
+    #[expect(unsafe_code, reason = "CoreFoundation's run loop has no safe binding")]
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        #[link_name = "kCFRunLoopDefaultMode"]
+        static DEFAULT_MODE: CfString;
+        fn CFRunLoopGetCurrent() -> RunLoop;
+        fn CFRunLoopAddSource(run_loop: RunLoop, source: RunLoopSource, mode: CfString);
+        fn CFRunLoopRemoveSource(run_loop: RunLoop, source: RunLoopSource, mode: CfString);
+        fn CFRunLoopRunInMode(mode: CfString, seconds: f64, return_after_source: u8) -> i32;
+    }
+
+    /// What the power callback works with, on the watching thread's stack.
+    struct Context {
+        events: broadcast::Sender<PowerEvent>,
+        /// The root power domain's connection, which allows a sleep.
+        root: Cell<MachPort>,
+    }
+
+    pub(super) fn login_token() -> Ready<Option<String>> {
+        let token = boot_session().map(|session| format!("{session}/"));
+        if token.is_none() {
+            tracing::warn!("couldn't read the boot session; every daemon start counts as a login");
+        }
+        ready(token)
+    }
+
+    /// `kern.bootsessionuuid`: a UUID that changes with every boot.
+    #[expect(unsafe_code, reason = "sysctlbyname has no safe binding")]
+    fn boot_session() -> Option<String> {
+        let mut buffer = [0_u8; 64];
+        let mut length = buffer.len();
+        // SAFETY: the name is NUL-terminated, `buffer` is writable for
+        // `length` bytes, and no new value is set.
+        let status = unsafe {
+            libc::sysctlbyname(
+                c"kern.bootsessionuuid".as_ptr(),
+                buffer.as_mut_ptr().cast(),
+                &raw mut length,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        let session = CStr::from_bytes_until_nul(buffer.get(..length)?).ok()?;
+        let session = session.to_str().ok()?.trim();
+        (!session.is_empty()).then(|| session.to_owned())
+    }
+
+    pub(super) async fn watch(events: broadcast::Sender<PowerEvent>) -> Result<(), String> {
+        let (done, finished) = oneshot::channel();
+        std::thread::Builder::new()
+            .name("concierge-power".to_owned())
+            .spawn(move || {
+                let _sent = done.send(run(&events));
+            })
+            .map_err(|error| format!("Concierge can't hear the machine wake: {error}."))?;
+        finished
+            .await
+            .unwrap_or_else(|_| Err("Concierge stopped hearing the machine wake.".to_owned()))
+    }
+
+    /// Registers for power notifications and runs this thread's run loop
+    /// until nobody receives `events` any more.
+    #[expect(unsafe_code, reason = "registers with IOKit and runs a CFRunLoop")]
+    fn run(events: &broadcast::Sender<PowerEvent>) -> Result<(), String> {
+        let context = Context {
+            events: events.clone(),
+            root: Cell::new(0),
+        };
+        let mut port: NotificationPort = std::ptr::null_mut();
+        let mut notifier: MachPort = 0;
+        // SAFETY: `context` outlives the registration, which ends below
+        // before it goes; the out-pointers are live locals.
+        let root = unsafe {
+            IORegisterForSystemPower(
+                (&raw const context).cast_mut().cast(),
+                &raw mut port,
+                on_power,
+                &raw mut notifier,
+            )
+        };
+        if root == 0 {
+            return Err(
+                "Concierge can't hear the machine wake: IOKit refused its power notifications."
+                    .to_owned(),
+            );
+        }
+        // The callback runs only inside the run loop below, on this thread.
+        context.root.set(root);
+        // SAFETY: `port` is the notification port IOKit just made, and the
+        // run loop is this thread's.
+        let (run_loop, source) = unsafe {
+            let source = IONotificationPortGetRunLoopSource(port);
+            let run_loop = CFRunLoopGetCurrent();
+            CFRunLoopAddSource(run_loop, source, DEFAULT_MODE);
+            (run_loop, source)
+        };
+        tracing::info!("listening for sleep and wake");
+        let mut outcome = Ok(());
+        while events.receiver_count() > 0 {
+            // SAFETY: runs this thread's run loop, which holds the source.
+            let result = unsafe { CFRunLoopRunInMode(DEFAULT_MODE, CHECK_EVERY.as_secs_f64(), 0) };
+            if result == RUN_FINISHED {
+                outcome = Err(
+                    "Concierge stopped hearing the machine wake: its run loop ended.".to_owned(),
+                );
+                break;
+            }
+        }
+        // SAFETY: each of these came from the registration above and is
+        // released once; the callback can't run after the source is gone.
+        unsafe {
+            CFRunLoopRemoveSource(run_loop, source, DEFAULT_MODE);
+            IODeregisterForSystemPower(&raw mut notifier);
+            IOServiceClose(root);
+            IONotificationPortDestroy(port);
+        }
+        outcome
+    }
+
+    /// `IOKit`'s power callback: tells the engine, and lets every sleep go
+    /// ahead, since `IOKit` waits for an answer before it sleeps.
+    #[expect(unsafe_code, reason = "reads the context IOKit hands back")]
+    extern "C" fn on_power(
+        refcon: *mut c_void,
+        _service: MachPort,
+        message: u32,
+        argument: *mut c_void,
+    ) {
+        // SAFETY: `refcon` is the `Context` `run` registered, alive until it
+        // deregisters, and this runs on its thread inside its run loop.
+        let context = unsafe { &*refcon.cast::<Context>() };
+        let event = match message {
+            SYSTEM_WILL_SLEEP => Some(PowerEvent::Sleeping),
+            SYSTEM_HAS_POWERED_ON => Some(PowerEvent::Woke),
+            _ => None,
+        };
+        // Nobody receiving means the engine stopped; the run loop notices.
+        if let Some(event) = event {
+            let _sent = context.events.send(event);
+        }
+        if matches!(message, CAN_SYSTEM_SLEEP | SYSTEM_WILL_SLEEP) {
+            // SAFETY: `root` is the live connection from the registration,
+            // and `argument` is the notification id IOKit passed with it.
+            unsafe {
+                IOAllowPowerChange(context.root.get(), argument as isize);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod platform {
     use std::future::{Ready, ready};
 
@@ -161,6 +370,35 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::same_login;
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn on_macos_the_token_is_the_boot_session_alone() {
+        let token = super::login_token().await.unwrap();
+
+        assert_eq!(token.len(), 37, "{token}");
+        assert!(token.ends_with('/'), "{token}");
+        assert_eq!(super::login_token().await, Some(token));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn on_macos_watching_registers_with_iokit_and_stops_when_nobody_listens() {
+        use std::time::Duration;
+
+        let (events, received) = tokio::sync::broadcast::channel(4);
+        let watching = tokio::spawn(super::watch(events));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!watching.is_finished());
+
+        drop(received);
+        let outcome = tokio::time::timeout(Duration::from_secs(15), watching)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(outcome, Ok(()));
+    }
 
     #[test]
     fn the_same_boot_and_login_time_is_the_same_login() {

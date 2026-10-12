@@ -67,11 +67,16 @@ impl ConnectorName {
     /// itself for any other.
     #[must_use]
     pub fn title(&self) -> &str {
-        match self.origin() {
-            ConnectorOrigin::Plugin(plugin) => &self.0[PLUGIN_PREFIX.len() + plugin.len() + 1..],
-            ConnectorOrigin::ClaudeAi => &self.0[CLAUDE_AI_PREFIX.len()..],
-            ConnectorOrigin::Configured => &self.0,
-        }
+        let title = match self.origin() {
+            ConnectorOrigin::Plugin(plugin) => self
+                .0
+                .strip_prefix(PLUGIN_PREFIX)
+                .and_then(|rest| rest.strip_prefix(plugin))
+                .and_then(|rest| rest.strip_prefix(':')),
+            ConnectorOrigin::ClaudeAi => self.0.strip_prefix(CLAUDE_AI_PREFIX),
+            ConnectorOrigin::Configured => None,
+        };
+        title.unwrap_or(&self.0)
     }
 
     /// Where the server's definition comes from, as far as its name says.

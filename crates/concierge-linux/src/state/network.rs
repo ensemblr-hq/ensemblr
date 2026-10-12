@@ -30,14 +30,20 @@ pub(crate) struct NetworkModel {
     refusal: Option<String>,
     /// The connection the settings were read on.
     generation: u64,
+    loading: Option<Task<()>>,
+    saves: Saves,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// The changes on their way to the daemon.
+#[derive(Default)]
+struct Saves {
     /// Whether a save is on its way to the daemon.
     in_flight: bool,
     /// The save for the changes made while one was on its way.
     next: Option<NetworkSettings>,
-    loading: Option<Task<()>>,
     /// The tasks of the saves, until they are done.
-    saving: Vec<Task<()>>,
-    _subscriptions: Vec<Subscription>,
+    tasks: Vec<Task<()>>,
 }
 
 impl NetworkModel {
@@ -57,10 +63,8 @@ impl NetworkModel {
             load_failed: None,
             refusal: None,
             generation: 0,
-            in_flight: false,
-            next: None,
             loading: None,
-            saving: Vec::new(),
+            saves: Saves::default(),
             _subscriptions: subscriptions,
         };
         this.load(cx);
@@ -172,9 +176,9 @@ impl NetworkModel {
         if to == *from || !editable(from) {
             return false;
         }
-        if self.in_flight {
+        if self.saves.in_flight {
             self.asked = Some(to.clone());
-            self.next = Some(to);
+            self.saves.next = Some(to);
             cx.notify();
         } else {
             self.send(to, cx);
@@ -193,19 +197,19 @@ impl NetworkModel {
             return;
         };
         let (allow, servers) = request(stored, &to);
-        self.in_flight = true;
+        self.saves.in_flight = true;
         self.refusal = None;
         self.asked = Some(to);
         let saved = app
             .io()
             .run(async move { client.set_network_settings(allow, servers).await });
-        self.saving.retain(|task| !task.is_ready());
-        self.saving.push(cx.spawn(async move |this, cx| {
+        self.saves.tasks.retain(|task| !task.is_ready());
+        self.saves.tasks.push(cx.spawn(async move |this, cx| {
             let Some(saved) = saved.await else {
                 // The runtime stopped, as it does when the app quits.
                 let _gone = this.update(cx, |this, cx| {
-                    this.in_flight = false;
-                    this.next = None;
+                    this.saves.in_flight = false;
+                    this.saves.next = None;
                     this.asked = None;
                     cx.notify();
                 });
@@ -220,12 +224,12 @@ impl NetworkModel {
     /// now says is taken in. Changes made meanwhile go next, and a refusal
     /// of this one is dropped; otherwise the wait ends and a refusal shows.
     fn saved(&mut self, saved: Result<NetworkSettings, ClientError>, cx: &mut Context<'_, Self>) {
-        self.in_flight = false;
+        self.saves.in_flight = false;
         match &saved {
             Ok(settings) => self.stored = Some(settings.clone()),
             Err(error) => tracing::warn!(%error, "couldn't save the network settings"),
         }
-        if let Some(next) = self.next.take() {
+        if let Some(next) = self.saves.next.take() {
             self.send(next, cx);
             return;
         }

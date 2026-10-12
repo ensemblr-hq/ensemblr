@@ -7,9 +7,7 @@ use concierge_client::{
     ClientError, ConnectorChangeSpec, ConnectorInfo, ConnectorStatus, ConnectorTool,
     ConnectorsReport, FailureKind, NamedConnectorSetting,
 };
-use concierge_core::{
-    ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting, DEFAULT_CONNECTOR_SETTING,
-};
+use concierge_core::{ConnectorKind, ConnectorName, ConnectorOrigin, ConnectorSetting};
 
 use crate::model::diagnostics::status::{Status, Tone, sentence};
 
@@ -104,13 +102,11 @@ impl ConnectorRow {
 /// `name` without where it comes from: `mailspring` for
 /// `plugin:hm:mailspring`.
 pub(crate) fn title(name: &str) -> &str {
-    let Some(start) = ConnectorName::new(name)
-        .ok()
-        .map(|parsed| name.len() - parsed.title().len())
-    else {
+    let Ok(parsed) = ConnectorName::new(name) else {
         return name;
     };
-    &name[start..]
+    let start = name.len().saturating_sub(parsed.title().len());
+    name.get(start..).unwrap_or(name)
 }
 
 /// Where the Connector called `name` comes from, when its title leaves it

@@ -360,8 +360,8 @@ fn title_of(name: &str) -> &str {
     // `ConnectorName::title` borrows from the name it holds, so work on the
     // text itself.
     ConnectorName::new(name).map_or(name, |valid| {
-        let title = valid.title();
-        &name[name.len() - title.len()..]
+        let start = name.len().saturating_sub(valid.title().len());
+        name.get(start..).unwrap_or(name)
     })
 }
 

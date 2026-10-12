@@ -95,18 +95,23 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
 /// `settings` describe on the host, gives that `claude` each in place of
 /// the user's definition, and forwards their port. Returns the plan with
 /// that port, the running programs and their names; a daemon that can't
-/// run them leaves them to start inside the sandbox.
+/// run them, or has no sandbox, leaves them to start inside the sandbox.
 async fn host_programs(
     shared: &Shared,
     mut plan: Plan,
     settings: &mut SpawnSettings,
 ) -> (Plan, Option<HostedPrograms>, Vec<ConnectorName>) {
+    let Ok(sandbox) = &shared.sandboxing.sandbox else {
+        return (plan, None, Vec::new());
+    };
     let Some((programs, names)) =
         connectors::host(shared, &plan, &settings.working_directory).await
     else {
         return (plan, None, Vec::new());
     };
-    settings.mcp_configs.push(programs.mcp_config().to_string());
+    settings
+        .mcp_configs
+        .push(programs.mcp_config(sandbox).to_string());
     plan.ports.push(programs.port());
     (plan, Some(programs), names)
 }

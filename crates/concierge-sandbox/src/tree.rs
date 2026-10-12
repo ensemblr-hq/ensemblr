@@ -86,6 +86,18 @@ impl<T: Copy + PartialEq> Rules<T> {
         self.by_path.contains_key(path)
     }
 
+    /// Each rule, a directory's before the rules under it. Where several
+    /// hold a path, the last of them is the deepest and decides it.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only Seatbelt is built from the rules themselves")
+    )]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&Path, T)> + '_ {
+        self.by_path
+            .iter()
+            .map(|(path, value)| (path.as_path(), *value))
+    }
+
     /// The value `path` gets.
     pub(crate) fn get(&self, path: &Path) -> T {
         self.by_path
@@ -212,7 +224,8 @@ mod tests {
     #[test]
     fn the_walk_goes_into_directories_only_where_decisions_change() {
         let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("home");
+        // The walk doesn't follow links, such as macOS's `/var`.
+        let home = fs::canonicalize(root.path()).unwrap().join("home");
         for directory in ["Documents", "Taxes", ".ssh"] {
             fs::create_dir_all(home.join(directory)).unwrap();
         }
@@ -246,15 +259,16 @@ mod tests {
 
     #[test]
     fn a_subtree_decided_alike_is_reported_once() {
-        let root = tempfile::tempdir().unwrap();
-        fs::create_dir_all(root.path().join("a/b/c")).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(directory.path()).unwrap();
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
         let mut rules = Rules::new(false);
-        rules.set(root.path().join("a"), true);
-        rules.set(root.path().join("a/b"), true);
+        rules.set(root.join("a"), true);
+        rules.set(root.join("a/b"), true);
 
         let mut nodes = Vec::new();
         rules.walk(|node| nodes.push(node));
 
-        assert_eq!(uniform(&nodes, root.path()), [(PathBuf::from("a"), true)]);
+        assert_eq!(uniform(&nodes, &root), [(PathBuf::from("a"), true)]);
     }
 }

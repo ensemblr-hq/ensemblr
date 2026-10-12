@@ -32,14 +32,14 @@ pub use concierge_protocol::{
     ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorTool, ConnectorsReport,
     ConsentRequest, ContextWindowUsage, Diagnostics, Entry, EntryId, EntryKind, Failure,
     FailureKind, FileMatch, GrantAvailability, GrantStatus, HistoryCursor, HistoryPage, LogSink,
-    ModelOption, NamedConnectorSetting, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo,
-    PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, Place, ProjectInfo, Question,
-    QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED,
-    Resolution, RunCause, RunInfo, RunOutcome, RunState, SearchHit, ServerException, ServerHosts,
-    SignInMethod, SignInProgress, SnippetPart, SocketPathError, StorageItem, StorageItemKind,
-    StorageKind, StorageReport, StorageTotals, StorageUsage, Support, TaskInfo, TaskState,
-    TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome, Update,
-    WebhookInfo, default_socket_path, plain_label,
+    ModelOption, NamedConnectorSetting, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo,
+    OverlayInfo, PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, Place, ProjectInfo,
+    Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution,
+    RECOMMENDED, Resolution, RunCause, RunInfo, RunOutcome, RunState, SearchHit, ServerException,
+    ServerHosts, SignInMethod, SignInProgress, SnippetPart, SocketPathError, StorageItem,
+    StorageItemKind, StorageKind, StorageReport, StorageTotals, StorageUsage, Support, TaskInfo,
+    TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome,
+    Update, WebhookInfo, default_socket_path, plain_label,
 };
 pub use error::ClientError;
 pub use size::readable_size;

@@ -1,15 +1,15 @@
-//! The proxy against real sockets: a Unix client, the proxy and a local TCP
-//! server standing in for the internet.
+//! The proxy against real sockets: a Unix or loopback TCP client, the proxy
+//! and a local TCP server standing in for the internet.
 #![expect(clippy::unwrap_used, reason = "a broken fixture should fail the test")]
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use concierge_sandbox::{HostPattern, NetworkPolicy, Proxy, ProxyError};
+use concierge_sandbox::{Endpoint, HostPattern, NetworkPolicy, Proxy, ProxyError};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, UnixStream};
+use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::time::timeout;
 
 const REFUSAL: &str = "Add the host to this Task's allowlist.";
@@ -81,7 +81,7 @@ async fn read_to_end(stream: &mut UnixStream) -> String {
 }
 
 async fn exchange(proxy: &Proxy, request: &[u8]) -> String {
-    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     client.write_all(request).await.unwrap();
     read_to_end(&mut client).await
 }
@@ -92,7 +92,7 @@ fn connect_request(host: &str, port: u16) -> Vec<u8> {
 
 async fn assert_echo_through_tunnel(proxy: &Proxy, host: &str) {
     let port = echo_server().await;
-    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     client
         .write_all(&connect_request(host, port))
         .await
@@ -112,7 +112,7 @@ async fn assert_echo_through_tunnel(proxy: &Proxy, host: &str) {
 /// The first line and the headers of the proxy's answer, without waiting for
 /// the end: a tunnel that opens stays open.
 async fn answer_head(proxy: &Proxy, request: &[u8]) -> String {
-    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     client.write_all(request).await.unwrap();
     String::from_utf8(read_head(&mut client).await).unwrap()
 }
@@ -420,7 +420,7 @@ async fn malformed_requests_get_a_400() {
 async fn oversized_head_gets_a_400() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, NetworkPolicy::Open).await;
-    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     let mut head = b"GET http://example.com/ HTTP/1.1\r\nX-Pad: ".to_vec();
     head.resize(70 * 1024, b'a');
     // The proxy may close before it has read it all.
@@ -468,7 +468,7 @@ async fn closed_port_gets_a_502_naming_the_target() {
 async fn dropping_the_proxy_removes_the_socket_and_stops_accepting() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, NetworkPolicy::Open).await;
-    let socket = proxy.socket().to_path_buf();
+    let socket = proxy.socket().unwrap().to_path_buf();
     assert!(socket.exists());
 
     drop(proxy);
@@ -482,7 +482,7 @@ async fn dropping_the_proxy_ends_open_tunnels() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, NetworkPolicy::Open).await;
     let port = echo_server().await;
-    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     client
         .write_all(&connect_request("127.0.0.1", port))
         .await
@@ -501,7 +501,7 @@ async fn socket_file_is_private_to_its_owner() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, NetworkPolicy::Open).await;
 
-    let mode = std::fs::metadata(proxy.socket())
+    let mode = std::fs::metadata(proxy.socket().unwrap())
         .unwrap()
         .permissions()
         .mode();
@@ -546,7 +546,7 @@ async fn a_forwarded_port_on_127_0_0_1_tunnels_through_an_allowlist_and_others_s
     let (other, other_port) = local_listener().await;
     let proxy = start_forwarding(&dir, allow(&["claude.ai"]), &[port]).await;
 
-    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     client
         .write_all(&connect_request("127.0.0.1", port))
         .await
@@ -615,4 +615,68 @@ async fn name_that_does_not_resolve_gets_a_502() {
         response.contains("couldn't reach nothing.invalid:443"),
         "{response}"
     );
+}
+
+#[tokio::test]
+async fn a_proxy_on_loopback_tunnels_like_one_on_a_socket() {
+    let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], &[], REFUSAL)
+        .await
+        .unwrap();
+    let Endpoint::Loopback(address) = proxy.endpoint().clone() else {
+        panic!("{:?}", proxy.endpoint());
+    };
+    assert!(address.ip().is_loopback(), "{address}");
+    assert_eq!(proxy.socket(), None);
+    let port = echo_server().await;
+
+    let mut client = TcpStream::connect(address).await.unwrap();
+    client
+        .write_all(&connect_request("127.0.0.1", port))
+        .await
+        .unwrap();
+    let head = String::from_utf8(read_head(&mut client).await).unwrap();
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    client.write_all(b"ping").await.unwrap();
+    let mut echoed = [0_u8; 4];
+    timeout(WAIT, client.read_exact(&mut echoed))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&echoed, b"ping");
+}
+
+#[tokio::test]
+async fn a_proxy_on_loopback_refuses_what_its_policy_does() {
+    let proxy = Proxy::start_on_loopback(allow(&["example.com"]), &[], &[], REFUSAL)
+        .await
+        .unwrap();
+    let Endpoint::Loopback(address) = proxy.endpoint().clone() else {
+        panic!("{:?}", proxy.endpoint());
+    };
+
+    let mut client = TcpStream::connect(address).await.unwrap();
+    client
+        .write_all(&connect_request("elsewhere.test", 443))
+        .await
+        .unwrap();
+    let head = String::from_utf8(read_head(&mut client).await).unwrap();
+
+    assert!(head.starts_with("HTTP/1.1 403"), "{head}");
+    assert_eq!(proxy.refused_hosts(), ["elsewhere.test"]);
+}
+
+#[tokio::test]
+async fn a_stopped_proxy_on_loopback_takes_no_more_connections() {
+    let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], &[], REFUSAL)
+        .await
+        .unwrap();
+    let Endpoint::Loopback(address) = proxy.endpoint().clone() else {
+        panic!("{:?}", proxy.endpoint());
+    };
+
+    drop(proxy);
+    tokio::task::yield_now().await;
+
+    let refused = timeout(WAIT, TcpStream::connect(address)).await.unwrap();
+    assert!(refused.is_err(), "{refused:?}");
 }

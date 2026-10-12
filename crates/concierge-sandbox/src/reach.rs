@@ -21,8 +21,9 @@ use concierge_core::{AccessLevel, Grant, Grants};
 
 use crate::config::Config;
 use crate::lists::{
-    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, GIT, PRIVATE_SYSTEM,
-    PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
+    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, GIT, PLATFORM_CACHES,
+    PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION,
+    PROTECTED, RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, claude_projects_entry, is_session_id};
@@ -101,6 +102,8 @@ impl Show {
 #[derive(Debug, Clone)]
 pub struct Reach {
     level: AccessLevel,
+    /// The user's home directory, links resolved.
+    home: PathBuf,
     /// How the OS sandbox shows each path.
     shown: Rules<Show>,
     /// The paths Claude Code's file tools may write: the Scratch, the
@@ -183,6 +186,7 @@ impl Reach {
         builder.claude_state(places);
         builder.startup(level, places);
         builder.relative(SECRETS, Show::Omit);
+        builder.relative(PLATFORM_SECRETS, Show::Omit);
         for private in &places.private {
             builder.show(private, Show::Omit);
         }
@@ -191,6 +195,7 @@ impl Reach {
         builder.protect(level, places);
         Self {
             level,
+            home: fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone()),
             shown: builder.shown,
             editable: builder.editable,
             exceptions: builder.exceptions,
@@ -260,6 +265,15 @@ impl Reach {
         }
     }
 
+    /// The user's home directory, links resolved.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only Seatbelt names the keychain under it")
+    )]
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
+    }
+
     /// The Access level.
     #[must_use]
     pub const fn level(&self) -> AccessLevel {
@@ -301,10 +315,6 @@ impl Reach {
         &self.exceptions
     }
 
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only bubblewrap binds over the workspace so far")
-    )]
     pub(crate) fn protected(&self) -> &[PathBuf] {
         &self.protected
     }
@@ -509,6 +519,7 @@ impl Builder {
     /// `~`, would show all of it, so it's left out.
     fn tools(&mut self, programs: &[PathBuf]) {
         self.relative(TOOLS, Show::Read);
+        self.relative(PLATFORM_TOOLS, Show::Read);
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
         for program in programs.iter().filter(|program| program.is_absolute()) {
             let holds_home = fs::canonicalize(program)
@@ -518,18 +529,20 @@ impl Builder {
             }
         }
         self.cover_relative(CACHES, Show::Cache);
+        self.cover_relative(PLATFORM_CACHES, Show::Cache);
     }
 
-    /// Covers each entry of [`STARTUP`] read-only wherever the home
-    /// directory around it is writable: at Home access, or in a workspace
-    /// directory that is the home directory or holds it. One that is itself
-    /// a workspace directory stays writable; the user granted it.
+    /// Covers each entry of [`STARTUP`], and of this platform's own list,
+    /// read-only wherever the home directory around it is writable: at Home
+    /// access, or in a workspace directory that is the home directory or
+    /// holds it. One that is itself a workspace directory stays writable;
+    /// the user granted it.
     fn startup(&mut self, level: AccessLevel, places: &Places) {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
         let roots: Vec<PathBuf> = workspace_roots(level, places)
             .filter_map(|root| fs::canonicalize(root).ok())
             .collect();
-        for relative in STARTUP {
+        for relative in STARTUP.iter().chain(PLATFORM_STARTUP) {
             let path = home.join(relative);
             let in_root = roots
                 .iter()

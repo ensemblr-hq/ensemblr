@@ -386,6 +386,16 @@ async fn a_connector_set_to_ask_first_asks_even_in_auto() {
     assert_eq!(prompt.tool, "mcp__plugin_hm_mailspring__send_draft");
 }
 
+/// Whether a sandbox started with `sandbox` reaches `port` on the
+/// machine's loopback: bubblewrap hands it to the init after the proxy's,
+/// and Seatbelt's profile lets the sandbox connect to it (ADR 0055).
+fn forwards(sandbox: &[String], port: &str) -> bool {
+    let seatbelt = format!("(remote ip \"localhost:{port}\")");
+    sandbox.iter().any(|argument| {
+        argument.split(',').any(|forwarded| forwarded == port) || argument.contains(&seatbelt)
+    })
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn below_full_access_an_app_is_forwarded_and_what_is_off_still_left_out() {
     let harness = harness(true);
@@ -405,12 +415,7 @@ async fn below_full_access_an_app_is_forwarded_and_what_is_off_still_left_out() 
     run_task(&client, AccessLevel::FolderAccess, ApprovalMode::Ask).await;
 
     let sandbox = harness.sandbox_arguments().expect("a sandboxed claude");
-    assert!(
-        sandbox
-            .iter()
-            .any(|argument| argument.split(',').any(|port| port == "2587")),
-        "{sandbox:?}"
-    );
+    assert!(forwards(&sandbox, "2587"), "{sandbox:?}");
     // `--settings` names the file where the sandbox shows it; on this side
     // it is in the one sandbox session beside the daemon's socket.
     assert!(flag(&harness, "--settings").is_some());
@@ -484,12 +489,7 @@ async fn below_full_access_a_program_runs_on_the_host_in_place_of_the_users() {
     assert_eq!(rea["args"][0], "--pipe", "{config}");
     let port = rea["args"][1].as_str().unwrap().to_owned();
     let sandbox = harness.sandbox_arguments().expect("a sandboxed claude");
-    assert!(
-        sandbox
-            .iter()
-            .any(|argument| argument.split(',').any(|forwarded| forwarded == port)),
-        "{port} in {sandbox:?}"
-    );
+    assert!(forwards(&sandbox, &port), "{port} in {sandbox:?}");
     // The catalog keeps the user's own definition of it.
     let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
     assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));

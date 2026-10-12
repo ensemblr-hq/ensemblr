@@ -1,24 +1,27 @@
 //! The HTTP proxy the daemon runs for each sandbox.
 //!
-//! A sandbox has no network of its own. Its bridge (`concierge-sandbox-init`)
-//! forwards every connection to this proxy's Unix socket, and the proxy
-//! decides per host and port whether to open the real connection. It speaks
-//! only what `HTTPS_PROXY` and `HTTP_PROXY` clients send: `CONNECT host:port`
-//! tunnels and absolute-form `http://` requests. The bridge asks for a
-//! tunnel to `127.0.0.1` itself for each port the sandbox forwards, and those
-//! pass whatever the policy says (ADR 0054). A Connector's host passes on its
-//! own port the same way.
+//! A sandbox reaches the network only through this proxy, which decides per
+//! host and port whether to open the real connection. On Linux the sandbox
+//! has no network of its own: its bridge (`concierge-sandbox-init`) forwards
+//! every connection to this proxy's Unix socket. On macOS, where a sandbox
+//! shares the machine's network, the proxy listens on a port of this
+//! machine's `127.0.0.1`, the only one Seatbelt lets the sandbox connect to
+//! (ADR 0055). It speaks only what `HTTPS_PROXY` and `HTTP_PROXY` clients
+//! send: `CONNECT host:port` tunnels and absolute-form `http://` requests.
+//! The bridge asks for a tunnel to `127.0.0.1` itself for each port the
+//! sandbox forwards, and those pass whatever the policy says (ADR 0054). A
+//! Connector's host passes on its own port the same way (ADR 0056).
 
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
-use tokio::net::{TcpStream, UnixListener, UnixStream, lookup_host};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
+use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream, lookup_host};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
@@ -76,15 +79,27 @@ pub enum ProxyError {
         #[source]
         source: io::Error,
     },
+    /// No port on `127.0.0.1` could be listened on.
+    #[error("couldn't listen on 127.0.0.1 for the proxy")]
+    Listen(#[source] io::Error),
 }
 
-/// A running proxy, listening on a Unix socket.
+/// Where a proxy listens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Endpoint {
+    /// A Unix socket, which only its owner may connect to.
+    Socket(PathBuf),
+    /// A port on this machine's `127.0.0.1`.
+    Loopback(SocketAddr),
+}
+
+/// A running proxy, listening on a Unix socket or a port on `127.0.0.1`.
 ///
 /// Dropping it stops the accept loop, ends every open connection and removes
-/// the socket file.
+/// the socket file, if it has one.
 #[derive(Debug)]
 pub struct Proxy {
-    socket: PathBuf,
+    endpoint: Endpoint,
     acceptor: JoinHandle<()>,
     refused: Refused,
 }
@@ -145,14 +160,36 @@ impl Proxy {
         connectors: &[(HostPattern, u16)],
         refusal: impl Into<String>,
     ) -> Result<Self, ProxyError> {
-        let config = Config {
-            policy,
-            forwarded: forwarded.to_vec(),
-            connectors: connectors.to_vec(),
-            refusal: refusal.into(),
-            refused: Refused::default(),
-        };
+        let config = Config::new(policy, forwarded, connectors, refusal.into());
         Self::serve_at_most(socket.into(), config, MAX_CONNECTIONS)
+    }
+
+    /// Like [`Proxy::start`], listening on a port of this machine's
+    /// `127.0.0.1` that the system picks, which [`Proxy::endpoint`] names.
+    /// Any process on this machine can connect to it; it reaches nothing
+    /// for them that they can't reach themselves.
+    ///
+    /// # Errors
+    ///
+    /// Fails when no port can be listened on.
+    pub async fn start_on_loopback(
+        policy: NetworkPolicy,
+        forwarded: &[u16],
+        connectors: &[(HostPattern, u16)],
+        refusal: impl Into<String>,
+    ) -> Result<Self, ProxyError> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .map_err(ProxyError::Listen)?;
+        let address = listener.local_addr().map_err(ProxyError::Listen)?;
+        let config = Config::new(policy, forwarded, connectors, refusal.into());
+        let refused = config.refused.clone();
+        let acceptor = tokio::spawn(accept_loop(listener, Arc::new(config), MAX_CONNECTIONS));
+        Ok(Self {
+            endpoint: Endpoint::Loopback(address),
+            acceptor,
+            refused,
+        })
     }
 
     /// [`Proxy::start`] with `limit` connections at once.
@@ -173,16 +210,25 @@ impl Proxy {
         let refused = config.refused.clone();
         let acceptor = tokio::spawn(accept_loop(listener, Arc::new(config), limit));
         Ok(Self {
-            socket,
+            endpoint: Endpoint::Socket(socket),
             acceptor,
             refused,
         })
     }
 
-    /// The path of the Unix socket.
+    /// Where it listens.
     #[must_use]
-    pub fn socket(&self) -> &Path {
-        &self.socket
+    pub const fn endpoint(&self) -> &Endpoint {
+        &self.endpoint
+    }
+
+    /// The path of its Unix socket, if it listens on one.
+    #[must_use]
+    pub fn socket(&self) -> Option<&Path> {
+        match &self.endpoint {
+            Endpoint::Socket(socket) => Some(socket),
+            Endpoint::Loopback(_) => None,
+        }
     }
 
     /// The hosts it refused so far because the policy doesn't list them,
@@ -193,10 +239,29 @@ impl Proxy {
     }
 }
 
+impl Config {
+    fn new(
+        policy: NetworkPolicy,
+        forwarded: &[u16],
+        connectors: &[(HostPattern, u16)],
+        refusal: String,
+    ) -> Self {
+        Self {
+            policy,
+            forwarded: forwarded.to_vec(),
+            connectors: connectors.to_vec(),
+            refusal,
+            refused: Refused::default(),
+        }
+    }
+}
+
 impl Drop for Proxy {
     fn drop(&mut self) {
         self.acceptor.abort();
-        remove_socket(&self.socket);
+        if let Endpoint::Socket(socket) = &self.endpoint {
+            remove_socket(socket);
+        }
     }
 }
 
@@ -208,16 +273,47 @@ fn remove_socket(socket: &Path) {
     }
 }
 
+/// A client's connection: from the bridge's Unix socket, or from
+/// `127.0.0.1`.
+trait Client: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + 'static> Client for T {}
+
+/// What a proxy listens with.
+trait Listen: Send + 'static {
+    /// What a connection comes in as.
+    type Connection: Client;
+
+    /// The next connection.
+    fn next(&self) -> impl Future<Output = io::Result<Self::Connection>> + Send;
+}
+
+impl Listen for UnixListener {
+    type Connection = UnixStream;
+
+    async fn next(&self) -> io::Result<UnixStream> {
+        self.accept().await.map(|(stream, _)| stream)
+    }
+}
+
+impl Listen for TcpListener {
+    type Connection = TcpStream;
+
+    async fn next(&self) -> io::Result<TcpStream> {
+        self.accept().await.map(|(stream, _)| stream)
+    }
+}
+
 /// Accepts connections until aborted, serving at most `limit` at once. The
 /// `JoinSet` owns every connection task, so aborting this loop drops it and
 /// aborts them too.
-async fn accept_loop(listener: UnixListener, config: Arc<Config>, limit: usize) {
+async fn accept_loop(listener: impl Listen, config: Arc<Config>, limit: usize) {
     let permits = Arc::new(Semaphore::new(limit));
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => match Arc::clone(&permits).try_acquire_owned() {
+            accepted = listener.next() => match accepted {
+                Ok(stream) => match Arc::clone(&permits).try_acquire_owned() {
                     Ok(permit) => {
                         connections.spawn(serve(stream, Arc::clone(&config), permit));
                     }
@@ -236,7 +332,7 @@ async fn accept_loop(listener: UnixListener, config: Arc<Config>, limit: usize) 
 }
 
 /// Serves one connection, holding its `permit` until it ends.
-async fn serve(mut client: UnixStream, config: Arc<Config>, permit: OwnedSemaphorePermit) {
+async fn serve(mut client: impl Client, config: Arc<Config>, permit: OwnedSemaphorePermit) {
     if let Err(error) = handle(&mut client, &config).await {
         tracing::debug!(kind = ?error.kind(), "proxy connection ended with an I/O error");
     }
@@ -245,7 +341,7 @@ async fn serve(mut client: UnixStream, config: Arc<Config>, permit: OwnedSemapho
 }
 
 /// Answers a connection beyond the cap with a 503 and closes it.
-async fn turn_away(mut client: UnixStream) {
+async fn turn_away(mut client: impl Client) {
     tracing::debug!("proxy is at its connection cap");
     let answer = respond(
         &mut client,
@@ -259,7 +355,7 @@ async fn turn_away(mut client: UnixStream) {
     close(&mut client).await;
 }
 
-async fn close(client: &mut UnixStream) {
+async fn close(client: &mut impl Client) {
     if let Err(error) = client.shutdown().await {
         tracing::debug!(kind = ?error.kind(), "proxy couldn't close a client connection");
     }
@@ -323,7 +419,7 @@ fn judge(
     }
 }
 
-async fn handle(client: &mut UnixStream, config: &Config) -> io::Result<()> {
+async fn handle(client: &mut impl Client, config: &Config) -> io::Result<()> {
     let (head, rest) = match read_head(client).await {
         Ok(read) => read,
         Err(HeadError::TooLarge) => {
@@ -362,7 +458,7 @@ async fn handle(client: &mut UnixStream, config: &Config) -> io::Result<()> {
 /// Checks the policy, opens the upstream connection and passes bytes both ways
 /// until one side closes. `rest` is what the client sent after its head.
 async fn relay(
-    client: &mut UnixStream,
+    client: &mut impl Client,
     config: &Config,
     request: &Head<'_>,
     target: &Target,
@@ -418,7 +514,7 @@ async fn relay(
 
 /// Opens the upstream connection, or answers the client with why it can't.
 async fn open_upstream(
-    client: &mut UnixStream,
+    client: &mut impl Client,
     config: &Config,
     host: &str,
     port: u16,
@@ -525,7 +621,7 @@ fn is_own_address(address: IpAddr) -> bool {
 }
 
 /// Answers with a plain-text body and asks the client to close.
-async fn respond(client: &mut UnixStream, code: u16, reason: &str, body: &str) -> io::Result<()> {
+async fn respond(client: &mut impl Client, code: u16, reason: &str, body: &str) -> io::Result<()> {
     let response = format!(
         "HTTP/1.1 {code} {reason}\r\n\
          Content-Type: text/plain; charset=utf-8\r\n\
@@ -548,13 +644,13 @@ enum HeadError {
 
 /// Reads up to the blank line that ends the head. Returns the head, blank line
 /// included, and whatever followed it in the same reads.
-async fn read_head(client: &mut UnixStream) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
+async fn read_head(client: &mut impl Client) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
     timeout(HEAD_TIMEOUT, read_head_bytes(client))
         .await
         .map_err(|_elapsed| HeadError::Timeout)?
 }
 
-async fn read_head_bytes(client: &mut UnixStream) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
+async fn read_head_bytes(client: &mut impl Client) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0_u8; 4096];
     loop {
@@ -754,266 +850,4 @@ fn is_dropped(line: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::Ipv4Addr;
-
-    use tokio::net::TcpListener;
-
-    use super::*;
-
-    async fn listener() -> (TcpListener, SocketAddr) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        (listener, address)
-    }
-
-    fn resolves_to(addresses: Vec<SocketAddr>) -> std::future::Ready<io::Result<Vec<SocketAddr>>> {
-        std::future::ready(Ok(addresses))
-    }
-
-    fn is_only_local(result: &Result<TcpStream, ConnectError>) -> bool {
-        matches!(result, Err(ConnectError::OnlyLocal))
-    }
-
-    #[test]
-    fn own_addresses_include_mapped_forms() {
-        for text in [
-            "127.0.0.1",
-            "127.8.9.10",
-            "::1",
-            "169.254.1.1",
-            "fe80::1",
-            "0.0.0.0",
-            "::",
-            "::ffff:127.0.0.1",
-            "::ffff:169.254.0.1",
-            "::ffff:0.0.0.0",
-        ] {
-            assert!(is_own_address(text.parse().unwrap()), "{text}");
-        }
-    }
-
-    #[test]
-    fn private_and_public_addresses_are_not_own() {
-        for text in [
-            "10.0.0.5",
-            "172.16.0.1",
-            "192.168.1.20",
-            "fc00::1",
-            "93.184.216.34",
-            "2001:db8::1",
-            "::ffff:192.168.1.1",
-        ] {
-            assert!(!is_own_address(text.parse().unwrap()), "{text}");
-        }
-    }
-
-    #[test]
-    fn only_ip_literals_and_localhost_name_this_machine() {
-        for host in ["127.0.0.1", "::1", "localhost", "LocalHost", "localhost."] {
-            assert!(names_this_machine(host), "{host}");
-        }
-        for host in ["foo.localhost", "example.com", "localhost.example.com"] {
-            assert!(!names_this_machine(host), "{host}");
-        }
-    }
-
-    #[tokio::test]
-    async fn name_resolving_only_to_this_machine_is_refused() {
-        let (_server, address) = listener().await;
-        let local = vec![
-            address,
-            SocketAddr::from((Ipv4Addr::UNSPECIFIED, 80)),
-            "[::1]:80".parse().unwrap(),
-            "[::ffff:127.0.0.1]:80".parse().unwrap(),
-        ];
-        let result = connect_allowed("rebind.example.com", resolves_to(local)).await;
-        assert!(is_only_local(&result));
-    }
-
-    #[test]
-    fn mixed_resolution_keeps_non_local_addresses_in_order() {
-        let resolved: Vec<SocketAddr> = [
-            "127.0.0.1:443",
-            "10.0.0.7:443",
-            "[::1]:443",
-            "[2001:db8::1]:443",
-            "169.254.9.9:443",
-            "192.168.1.2:443",
-        ]
-        .iter()
-        .map(|text| text.parse().unwrap())
-        .collect();
-
-        let kept = usable_addresses("nas.example.com", resolved.clone());
-        let expected: Vec<SocketAddr> = ["10.0.0.7:443", "[2001:db8::1]:443", "192.168.1.2:443"]
-            .iter()
-            .map(|text| text.parse().unwrap())
-            .collect();
-        assert_eq!(kept, expected);
-
-        assert_eq!(usable_addresses("localhost", resolved.clone()), resolved);
-    }
-
-    #[tokio::test]
-    async fn explicit_ip_literal_keeps_its_loopback_address() {
-        let (_server, address) = listener().await;
-        let result = connect_allowed("127.0.0.1", resolves_to(vec![address])).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    async fn localhost_by_name_tries_addresses_in_order_until_one_works() {
-        let (_server, address) = listener().await;
-        let (closed, closed_address) = listener().await;
-        drop(closed);
-        let result =
-            connect_allowed("Localhost.", resolves_to(vec![closed_address, address])).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
-    async fn resolution_failure_is_an_io_error_not_a_refusal() {
-        let failing = async { Err(io::Error::other("no such host")) };
-        let result = connect_allowed("nope.example.com", failing).await;
-        assert!(matches!(result, Err(ConnectError::Io(_))));
-    }
-
-    #[tokio::test]
-    async fn a_connection_beyond_the_cap_gets_a_503() {
-        let directory = tempfile::tempdir().unwrap();
-        let socket = directory.path().join("proxy.sock");
-        let config = Config {
-            policy: NetworkPolicy::Open,
-            forwarded: Vec::new(),
-            connectors: Vec::new(),
-            refusal: String::new(),
-            refused: Refused::default(),
-        };
-        let proxy = Proxy::serve_at_most(socket.clone(), config, 2).unwrap();
-        let mut held = Vec::new();
-        for _ in 0..2 {
-            held.push(UnixStream::connect(&socket).await.unwrap());
-        }
-
-        let mut extra = UnixStream::connect(&socket).await.unwrap();
-        let mut answer = String::new();
-        timeout(Duration::from_secs(5), extra.read_to_string(&mut answer))
-            .await
-            .unwrap()
-            .unwrap();
-
-        assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
-        assert!(answer.ends_with("Try again shortly.\n"), "{answer}");
-        drop((held, proxy));
-    }
-
-    #[test]
-    fn a_forwarded_port_on_127_0_0_1_passes_any_policy() {
-        let empty = NetworkPolicy::Allowlist(Vec::new());
-        for policy in [&empty, &NetworkPolicy::Open] {
-            assert_eq!(
-                judge(policy, &[2587], &[], "127.0.0.1", 2587),
-                Verdict::Allowed
-            );
-        }
-    }
-
-    #[test]
-    fn other_loopback_ports_and_names_stay_refused_below_home_access() {
-        let localhost = NetworkPolicy::Allowlist(vec!["localhost".parse().unwrap()]);
-        let empty = NetworkPolicy::Allowlist(Vec::new());
-
-        assert_eq!(
-            judge(&empty, &[2587], &[], "127.0.0.1", 2588),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&empty, &[2587], &[], "localhost", 2587),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&empty, &[2587], &[], "::1", 2587),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&empty, &[], &[], "127.0.0.1", 2587),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&localhost, &[2587], &[], "localhost", 2587),
-            Verdict::PortRefused
-        );
-        assert_eq!(
-            judge(&localhost, &[2587], &[], "localhost", 443),
-            Verdict::Allowed
-        );
-    }
-
-    #[test]
-    fn a_forwarded_port_on_another_host_is_judged_by_the_policy() {
-        let policy = NetworkPolicy::Allowlist(vec!["example.com".parse().unwrap()]);
-
-        assert_eq!(
-            judge(&policy, &[2587], &[], "example.com", 2587),
-            Verdict::PortRefused
-        );
-        assert_eq!(
-            judge(&policy, &[2587], &[], "10.0.0.1", 2587),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&NetworkPolicy::Open, &[], &[], "127.0.0.1", 2588),
-            Verdict::Allowed
-        );
-    }
-
-    #[test]
-    fn a_connectors_host_passes_on_its_own_port_whatever_the_allowlist_says() {
-        let empty = NetworkPolicy::Allowlist(Vec::new());
-        let connectors = [("mcp.example.com".parse().unwrap(), 8443)];
-
-        assert_eq!(
-            judge(&empty, &[], &connectors, "mcp.example.com", 8443),
-            Verdict::Allowed
-        );
-        assert_eq!(
-            judge(&empty, &[], &connectors, "MCP.example.com.", 8443),
-            Verdict::Allowed
-        );
-    }
-
-    #[test]
-    fn a_connectors_hosts_other_ports_and_other_hosts_stay_with_the_policy() {
-        let empty = NetworkPolicy::Allowlist(Vec::new());
-        let listed = NetworkPolicy::Allowlist(vec!["mcp.example.com".parse().unwrap()]);
-        let connectors = [("mcp.example.com".parse().unwrap(), 8443)];
-
-        assert_eq!(
-            judge(&empty, &[], &connectors, "mcp.example.com", 443),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&listed, &[], &connectors, "mcp.example.com", 22),
-            Verdict::PortRefused
-        );
-        assert_eq!(
-            judge(&listed, &[], &connectors, "mcp.example.com", 443),
-            Verdict::Allowed
-        );
-        assert_eq!(
-            judge(&empty, &[], &connectors, "other.example.com", 8443),
-            Verdict::HostRefused
-        );
-        assert_eq!(
-            judge(&empty, &[], &connectors, "127.0.0.1", 8443),
-            Verdict::HostRefused
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_resolution_is_an_io_error() {
-        let result = connect_allowed("empty.example.com", resolves_to(Vec::new())).await;
-        assert!(matches!(result, Err(ConnectError::Io(_))));
-    }
-}
+mod tests;
