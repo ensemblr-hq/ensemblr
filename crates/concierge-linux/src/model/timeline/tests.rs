@@ -29,6 +29,7 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
             author,
             text: text.to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
         },
     )
 }
@@ -284,7 +285,7 @@ fn a_stopped_turn_is_remembered_as_stopped() {
 }
 
 #[test]
-fn a_task_read_while_failed_failed_on_its_last_turn() {
+fn a_task_read_while_failed_marks_no_turn_failed() {
     let failed = TaskState {
         task: TaskInfo {
             status: TaskStatus::Failed {
@@ -304,14 +305,10 @@ fn a_task_read_while_failed_failed_on_its_last_turn() {
         &failed,
     );
 
+    // Its `claude` may have ended between turns, after the last one went
+    // fine.
     assert_eq!(timeline.turn_end(0), None);
-    assert_eq!(
-        timeline.turn_end(2),
-        Some(&TurnEnd::Failed {
-            reason: "Claude stopped.".to_owned(),
-            notice: None,
-        })
-    );
+    assert_eq!(timeline.turn_end(2), None);
 }
 
 #[test]

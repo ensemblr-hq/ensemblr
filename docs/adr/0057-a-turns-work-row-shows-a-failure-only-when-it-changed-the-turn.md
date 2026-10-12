@@ -7,7 +7,7 @@ ADR 0031 has the work row count the tool calls that failed: "Worked for 1m 23s �
 **A tool result says whether the call was refused.** `EntryKind::ToolResult`, and `TaskActivity::ToolFinished` in the store, get `refused` next to `failed`. A refused call is still `failed`, so a client that doesn't read `refused` shows it as before, and a record or a daemon from before the field reads as not refused. A call is refused when it never ran:
 
 - The user refused it in answer to its permission request, or the daemon did because its Connector is Off (ADR 0056). The Task's actor remembers the call each refusal named, from the request's `tool_use_id`, and marks that call's result refused when it comes. Claude Code tells Claude whatever the refusal said, so nothing in the result itself says who refused it.
-- Claude Code refused it under a permission rule, such as the deny rules a Task's Access level sets from `Reach`, or because nobody granted it. `concierge-claude` recognises these by the words Claude Code 2.1.296 writes: "Permission to use … denied" and "Claude requested permissions to …, but you haven't granted it yet."
+- Claude Code refused it under a permission rule, such as the deny rules a Task's Access level sets from `Reach`, or because nobody granted it. `concierge-claude` recognises these by the words Claude Code 2.1.296 writes: "Permission to use <tool> has been denied", or "Permission to use <tool> with … has been denied", and "Claude requested permissions to use <tool>, but you haven't granted it yet." The tool must be named the way Claude Code names its own tools (`Bash`) or an MCP server's (`mcp__server__tool`), so an MCP tool's own error, such as "Permission to use this API was denied", still reads as a failure.
 
 A command the OS sandbox stopped partway, such as a write to a read-only path, ran and failed. It reads as a failure.
 
@@ -23,11 +23,11 @@ A command the OS sandbox stopped partway, such as a write to a read-only path, r
 
 - **Keeping the count, in the muted color.** Quieter, but the number still says something went wrong after most turns that went fine, and it counts refusals the user chose.
 - **Telling refusals from failures by text alone.** The refusal the user writes in a client can say anything, and the standard one is Concierge's own words. The daemon answered the request, so it knows.
-- **Recording how each turn ended in the store.** The work row could then show an old turn's failure after the history is read again. It needs a new kind of event in the replicated log and a new kind of entry, for something the Task view shows for the last turn already: a reread keeps the last turn's failure from a Task that is Failed, and earlier turns lose it, as their "The turn failed" notice did before.
+- **Recording how each turn ended in the store.** The work row could then show an old turn's failure after the history is read again. It needs a new kind of event in the replicated log and a new kind of entry, for something the Task view shows as the turn ends. After a reread, a turn's failure is gone, as its "The turn failed" notice was before.
 
 ## Consequences
 
 - ADR 0031's "· 1 failed" is gone from the work row. The rest of ADR 0031 holds.
-- A turn that failed earlier in the history shows its failure only until the history is read again, as after a reconnect or on opening the Task anew, unless it is the last turn of a Task that is Failed.
+- A turn that failed shows its failure only until the history is read again, as after a reconnect or on opening the Task anew. After that only the history itself can show one: Claude's last tool call failed and Claude said nothing after it. A Task that is Failed doesn't mark its last turn failed, because the daemon also fails a Task whose `claude` ended between turns, after a turn that went fine.
 - A refusal from Claude Code in other words than 2.1.296's reads as a failure until `concierge-claude` learns them. It can show in red only when it was Claude's last call and Claude said nothing after.
-- `concierge` on the terminal still prints a refused call as failed.
+- `concierge` on the terminal prints a refused call with its own quiet mark and the word "refused", not as failed.

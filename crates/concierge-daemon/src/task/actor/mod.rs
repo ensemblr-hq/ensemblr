@@ -225,8 +225,14 @@ struct Started {
 /// replay, and its result, which names the command, acknowledges it.
 #[derive(Debug, Default)]
 struct Turn {
-    /// Messages written to `claude` that no replay has acknowledged yet.
-    waiting: u32,
+    /// Messages written to `claude` that no replay has acknowledged yet,
+    /// oldest first, as `claude` was given them. A `claude` that exits
+    /// before it takes any of them hands them to the next one.
+    unread: Vec<String>,
+    /// The messages in `unread` went to a `claude` that exited without
+    /// reading them already, so they go to no third: another such exit
+    /// fails the turn.
+    resent: bool,
     /// Claude took a message, by its turn's `Init` or a replay, and the
     /// turn's result hasn't arrived yet.
     started: bool,
@@ -244,7 +250,13 @@ struct Turn {
 impl Turn {
     /// Whether Claude is working on a turn, or has messages to start one.
     const fn is_running(&self) -> bool {
-        self.waiting > 0 || self.started
+        !self.unread.is_empty() || self.started
+    }
+
+    /// Claude took every message written to it so far.
+    fn all_read(&mut self) {
+        self.unread.clear();
+        self.resent = false;
     }
 }
 

@@ -10,7 +10,7 @@ use concierge_core::TaskId;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -21,10 +21,14 @@ use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
-use crate::ui::parts::file_name;
+use crate::ui::parts::{brand, file_name};
 
 /// A chip's height.
 const CHIP_HEIGHT: f32 = 24.;
+
+/// The height of the rule between the button that opens the Task's places
+/// and the one that attaches a Folder.
+const RULE_HEIGHT: f32 = 16.;
 
 /// The button in the Task header that attaches a Folder.
 pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoElement {
@@ -43,12 +47,14 @@ pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoEle
         .on_click(move |_, _, cx| model.update(cx, TaskModel::attach_folder))
 }
 
-/// What the button that opens the Task's Scratch says.
-pub(crate) const OPEN_SCRATCH: &str = "Open Scratch folder";
+/// What the button that opens the Task's Scratch says. The Scratch isn't a
+/// Folder (GLOSSARY.md), so the words don't call it one.
+pub(crate) const OPEN_SCRATCH: &str = "Open Scratch";
 
 /// The button in the Task header that opens the Task's Scratch in the file
 /// manager. When the Task reaches more, its Project's directory or Folders,
-/// a menu beside it lists them all.
+/// a menu beside it lists them all. A rule after it keeps it apart from the
+/// button that attaches a Folder, whose folder icon looks much like its own.
 pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
     let task = info.id;
     let app = model.read(cx).app().clone();
@@ -69,14 +75,27 @@ pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App
                 app.open_task_place(task, TaskPlace::Scratch, window, cx);
             });
         });
-    if places.len() == 1 {
-        return button.into_any_element();
-    }
-    DropdownButton::new("task-places")
-        .small()
-        .ghost()
-        .button(button)
-        .dropdown_menu(move |menu, _, _| places_menu(menu, task, &places, &app))
+    let control = if places.len() == 1 {
+        button.into_any_element()
+    } else {
+        DropdownButton::new("task-places")
+            .small()
+            .ghost()
+            .button(button)
+            .dropdown_menu(move |menu, _, _| places_menu(menu, task, &places, &app))
+            .into_any_element()
+    };
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .child(control)
+        .child(
+            div()
+                .w(px(1.))
+                .h(px(RULE_HEIGHT))
+                .mx_0p5()
+                .bg(cx.theme().border),
+        )
         .into_any_element()
 }
 
@@ -111,11 +130,13 @@ pub(crate) fn places_menu(
         .fold(menu.separator(), |menu, place| menu.item(item(place)))
 }
 
-fn place_icon(place: &TaskPlace) -> IconName {
+/// A place's icon. The Project's directory has the Project's own, as the
+/// sidebar draws it, so it doesn't pass for the Scratch.
+pub(crate) fn place_icon(place: &TaskPlace) -> Icon {
     match place {
-        TaskPlace::Scratch => IconName::FolderOpen,
-        TaskPlace::ProjectDirectory => IconName::FolderClosed,
-        TaskPlace::Folder(_) => IconName::Folder,
+        TaskPlace::Scratch => Icon::new(IconName::FolderOpen),
+        TaskPlace::ProjectDirectory => Icon::new(IconName::Folder).text_color(brand()),
+        TaskPlace::Folder(_) => Icon::new(IconName::Folder),
     }
 }
 

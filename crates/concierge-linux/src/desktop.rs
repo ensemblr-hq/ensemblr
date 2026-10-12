@@ -4,25 +4,30 @@
 //! file selected in its folder.
 //!
 //! Claude made most of these files, so Open never hands the desktop one it
-//! may run: [`Opening`] decides, from the name and the executable bit of
-//! the file a link leads to as well as the link's, and such a file is shown
-//! in its folder instead. Open with… still goes to the desktop's app
-//! chooser, where the user picks the app.
+//! may run. It opens the file once, and [`Opening`] judges that open file:
+//! its executable bit, how it begins, and its name and the name of the file
+//! a link leads to. A runnable one is shown in its folder instead; any
+//! other goes to the portal as the same open file, so a Task can't swap it
+//! for a launcher between the look and the open. Open with… still goes to
+//! the desktop's app chooser, where the user picks the app.
 //!
 //! Everything here runs on the tokio runtime, on a session bus connection
 //! of its own, as the tray's and the global shortcut's do (ADR 0020).
 
 use std::fs::{self, File};
+use std::io::ErrorKind;
+use std::os::fd::AsRawFd as _;
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ashpd::WindowIdentifier;
 use ashpd::desktop::ResponseError;
 use ashpd::desktop::open_uri::{OpenDirectoryRequest, OpenFileRequest};
+use ashpd::{PortalError, WindowIdentifier};
 use concierge_core::Opening;
 use percent_encoding::{AsciiSet, CONTROLS, percent_encode};
+use rustix::fs::{Mode, OFlags};
 use zbus::Connection;
 
 /// The file manager's interface, which Dolphin, Nautilus, Nemo, Thunar and
@@ -33,6 +38,16 @@ const FILE_MANAGER_PATH: &str = "/org/freedesktop/FileManager1";
 /// How long the file manager gets to answer, starting first if it isn't
 /// running.
 const FILE_MANAGER_PATIENCE: Duration = Duration::from_secs(20);
+
+/// The bus's errors for a call nobody answers: no such service, or one
+/// without the portal's interface or method.
+const NOT_THERE: [&str; 5] = [
+    "org.freedesktop.DBus.Error.ServiceUnknown",
+    "org.freedesktop.DBus.Error.NameHasNoOwner",
+    "org.freedesktop.DBus.Error.UnknownMethod",
+    "org.freedesktop.DBus.Error.UnknownInterface",
+    "org.freedesktop.DBus.Error.UnknownObject",
+];
 
 /// What a `file://` URI leaves out of a path: what URIs reserve, and
 /// anything that isn't printable ASCII.
@@ -81,10 +96,14 @@ pub(crate) enum DesktopError {
     #[error("the session bus can't be reached ({0})")]
     Bus(#[from] zbus::Error),
     #[error(
-        "the desktop's portal can't open files ({0}). Install an XDG desktop portal, such as \
+        "no desktop portal opens files ({0}). Install an XDG desktop portal, such as \
          xdg-desktop-portal-gtk or xdg-desktop-portal-kde"
     )]
-    Portal(#[from] ashpd::Error),
+    NoPortal(ashpd::Error),
+    #[error("no app opens this kind of file")]
+    NoApp,
+    #[error("the desktop refused ({0})")]
+    Refused(ashpd::Error),
 }
 
 /// Does `action`, with the desktop's dialogs, such as the app chooser,
@@ -94,11 +113,29 @@ pub(crate) async fn perform(
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
     let connection = Connection::session().await?;
+    perform_on(&connection, action, parent).await
+}
+
+/// Does `action` on `connection`'s bus.
+async fn perform_on(
+    connection: &Connection,
+    action: Action,
+    parent: Option<WindowIdentifier>,
+) -> Result<(), DesktopError> {
     match action {
-        Action::Open(path) => open(&connection, &path, parent).await,
-        Action::OpenWith(path) => open_file(&connection, &path, parent, true).await,
-        Action::ShowInFolder(path) => show_in_folder(&connection, &path, parent).await,
-        Action::OpenDirectory(path) => open_directory(&connection, &path, parent).await,
+        Action::Open(path) => open(connection, &path, parent).await,
+        Action::OpenWith(path) => {
+            let opened = open_once(&path)?;
+            open_file(connection, &opened.file, parent, true).await
+        }
+        Action::ShowInFolder(path) => show_in_folder(connection, &path, parent).await,
+        Action::OpenDirectory(path) => {
+            let opened = open_once(&path)?;
+            if opened.kind != Kind::Directory {
+                return Err(DesktopError::Missing(path));
+            }
+            open_directory(connection, &opened, parent).await
+        }
     }
 }
 
@@ -108,101 +145,146 @@ async fn open(
     path: &Path,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
-    let looked = look(path)?;
-    if looked.directory {
-        return open_directory(connection, path, parent).await;
-    }
-    match looked.opening {
-        Opening::DefaultApp => open_file(connection, path, parent, false).await,
-        Opening::ShowInFolder => {
+    let opened = open_once(path)?;
+    match opened.kind {
+        Kind::Directory => open_directory(connection, &opened, parent).await,
+        Kind::File(Opening::DefaultApp) => open_file(connection, &opened.file, parent, false).await,
+        Kind::File(Opening::ShowInFolder) | Kind::Other => {
             tracing::info!(path = %path.display(), "Open shows a runnable file in its folder");
             show_in_folder(connection, path, parent).await
         }
     }
 }
 
-/// What Open makes of the file at `path`, and whether it is a directory.
-struct Looked {
-    opening: Opening,
-    directory: bool,
+/// A file opened once to be looked at, and what it is. Whatever happens to
+/// it after goes through this one open file, never its path again, so a
+/// Task can't swap the file between the look and what follows.
+struct Opened {
+    file: File,
+    /// Where it really is, links resolved: what the open file is.
+    real: PathBuf,
+    kind: Kind,
 }
 
-/// Looks at the file at `path`, and at the one it leads to when it is a
-/// link: a link named like a document may lead to a launcher.
-fn look(path: &Path) -> Result<Looked, DesktopError> {
-    let metadata = fs::metadata(path).map_err(|error| unreadable(path, error))?;
-    let target = fs::canonicalize(path).map_err(|error| unreadable(path, error))?;
-    let executable = metadata.permissions().mode() & 0o111 != 0;
-    let directory = metadata.is_dir();
-    let runs = [path, target.as_path()]
-        .into_iter()
-        .any(|name| Opening::for_file(name, executable && !directory) == Opening::ShowInFolder);
-    Ok(Looked {
-        opening: if runs {
+/// What an opened file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Directory,
+    /// A plain file, and what Open does with it.
+    File(Opening),
+    /// A pipe, a socket or a device: nothing Open hands an app.
+    Other,
+}
+
+/// Opens `path`, following a link, and looks at what it opened: its type
+/// and executable bit, how it begins, and its name and the one the link
+/// leads to, since a link named like a document may lead to a launcher.
+/// It never waits on a pipe, and reads nothing from what isn't a plain
+/// file.
+fn open_once(path: &Path) -> Result<Opened, DesktopError> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let file = File::from(
+        rustix::fs::open(path, flags, Mode::empty())
+            .map_err(|errno| unreadable(path, errno.into()))?,
+    );
+    let metadata = file.metadata().map_err(|error| unreadable(path, error))?;
+    let real =
+        fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).unwrap_or_else(|error| {
+            tracing::warn!(%error, "can't tell where an open file is; judging it by its path");
+            path.to_path_buf()
+        });
+    let kind = if metadata.is_dir() {
+        Kind::Directory
+    } else if metadata.is_file() {
+        let executable = metadata.permissions().mode() & 0o111 != 0;
+        let head = head(&file).map_err(|error| unreadable(path, error))?;
+        let runs = [path, real.as_path()]
+            .into_iter()
+            .any(|name| Opening::for_file(name, executable, &head) == Opening::ShowInFolder);
+        Kind::File(if runs {
             Opening::ShowInFolder
         } else {
             Opening::DefaultApp
-        },
-        directory,
-    })
+        })
+    } else {
+        Kind::Other
+    };
+    Ok(Opened { file, real, kind })
 }
 
-/// Hands `path` to the portal, which opens it in the app the desktop picks,
+/// The first [`Opening::HEAD`] bytes of `file`, or all of it when it is
+/// shorter. It reads at offsets, so the file is left as it was opened.
+fn head(file: &File) -> std::io::Result<Vec<u8>> {
+    let mut head = vec![0; Opening::HEAD];
+    let mut filled = 0;
+    while let Some(rest) = head.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+        match file.read_at(rest, filled as u64) {
+            Ok(0) => break,
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    head.truncate(filled);
+    Ok(head)
+}
+
+/// Hands `file` to the portal, which opens it in the app the desktop picks,
 /// or first asks the user which when `ask`.
 async fn open_file(
     connection: &Connection,
-    path: &Path,
+    file: &File,
     parent: Option<WindowIdentifier>,
     ask: bool,
 ) -> Result<(), DesktopError> {
-    let file = File::open(path).map_err(|error| unreadable(path, error))?;
-    let request = OpenFileRequest::default()
+    let answer = OpenFileRequest::default()
         .identifier(parent)
         .ask(ask)
         .writeable(false)
         .connection(Some(connection.clone()))
-        .send_file(&file)
-        .await?;
-    answered(request.response())
+        .send_file(file)
+        .await
+        .and_then(|request| request.response());
+    answered(answer)
 }
 
 /// Opens the folder `path` is in with `path` selected, through the file
-/// manager, or through the portal where no file manager answers.
+/// manager, or through the portal where no file manager answers. Neither
+/// runs the file.
 async fn show_in_folder(
     connection: &Connection,
     path: &Path,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
-    let file = File::open(path).map_err(|error| unreadable(path, error))?;
+    let opened = open_once(path)?;
     match file_manager(connection, "ShowItems", path).await {
         Ok(()) => return Ok(()),
         Err(error) => {
             tracing::info!(%error, "no file manager shows files; asking the portal");
         }
     }
-    let request = OpenDirectoryRequest::default()
+    let answer = OpenDirectoryRequest::default()
         .identifier(parent)
         .connection(Some(connection.clone()))
-        .send(&file)
-        .await?;
-    answered(request.response())
+        .send(&opened.file)
+        .await
+        .and_then(|request| request.response());
+    answered(answer)
 }
 
-/// Opens the directory `path` itself in the file manager, or through the
-/// portal, as the app for directories, where no file manager answers.
+/// Opens the directory `opened` in the file manager, by where it really
+/// is, or through the portal, as the app for directories, where no file
+/// manager answers.
 async fn open_directory(
     connection: &Connection,
-    path: &Path,
+    opened: &Opened,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
-    if !path.is_dir() {
-        return Err(DesktopError::Missing(path.to_path_buf()));
-    }
-    match file_manager(connection, "ShowFolders", path).await {
+    match file_manager(connection, "ShowFolders", &opened.real).await {
         Ok(()) => Ok(()),
         Err(error) => {
             tracing::info!(%error, "no file manager opens folders; asking the portal");
-            open_file(connection, path, parent, false).await
+            open_file(connection, &opened.file, parent, false).await
         }
     }
 }
@@ -226,16 +308,50 @@ async fn file_manager(connection: &Connection, method: &str, path: &Path) -> zbu
 }
 
 /// The portal's answer: done, or the user cancelled the chooser, which is
-/// fine too.
-fn answered(response: Result<(), ashpd::Error>) -> Result<(), DesktopError> {
-    match response {
-        Ok(()) | Err(ashpd::Error::Response(ResponseError::Cancelled)) => Ok(()),
-        Err(error) => Err(error.into()),
+/// fine too and says nothing. A portal that answered no is told apart from
+/// one that isn't there, which only installing one fixes.
+fn answered(answer: Result<(), ashpd::Error>) -> Result<(), DesktopError> {
+    match answer {
+        Ok(())
+        | Err(
+            ashpd::Error::Response(ResponseError::Cancelled)
+            | ashpd::Error::Portal(PortalError::Cancelled(_)),
+        ) => Ok(()),
+        Err(ashpd::Error::Response(ResponseError::Other)) => Err(DesktopError::NoApp),
+        Err(error) if portal_is_missing(&error) => Err(DesktopError::NoPortal(error)),
+        Err(error) => Err(DesktopError::Refused(error)),
+    }
+}
+
+/// Whether `error` says no portal answered at all.
+fn portal_is_missing(error: &ashpd::Error) -> bool {
+    match error {
+        ashpd::Error::PortalNotFound(_) => true,
+        ashpd::Error::Zbus(error) | ashpd::Error::Portal(PortalError::ZBus(error)) => {
+            nobody_answered(error)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the bus says nobody answers the call.
+fn nobody_answered(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::MethodError(name, _, _) => NOT_THERE.contains(&name.as_str()),
+        zbus::Error::FDO(error) => matches!(
+            **error,
+            zbus::fdo::Error::ServiceUnknown(_)
+                | zbus::fdo::Error::NameHasNoOwner(_)
+                | zbus::fdo::Error::UnknownMethod(_)
+                | zbus::fdo::Error::UnknownInterface(_)
+                | zbus::fdo::Error::UnknownObject(_)
+        ),
+        _ => false,
     }
 }
 
 fn unreadable(path: &Path, error: std::io::Error) -> DesktopError {
-    if error.kind() == std::io::ErrorKind::NotFound {
+    if error.kind() == ErrorKind::NotFound {
         DesktopError::Missing(path.to_path_buf())
     } else {
         DesktopError::Unreadable {
@@ -254,67 +370,4 @@ fn file_uri(path: &Path) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::ffi::OsStr;
-    use std::fs;
-    use std::os::unix::ffi::OsStrExt as _;
-    use std::os::unix::fs::{PermissionsExt as _, symlink};
-    use std::path::Path;
-
-    use concierge_core::Opening;
-
-    use super::{file_uri, look};
-
-    #[test]
-    fn a_file_uri_escapes_what_uris_reserve_and_keeps_the_rest() {
-        assert_eq!(
-            file_uri(Path::new("/home/ada/Büro Notizen/50% #1?.md")),
-            "file:///home/ada/B%C3%BCro%20Notizen/50%25%20%231%3F.md"
-        );
-        assert_eq!(
-            file_uri(Path::new(OsStr::from_bytes(b"/tmp/\xffname"))),
-            "file:///tmp/%FFname"
-        );
-    }
-
-    #[test]
-    fn a_document_opens_and_a_script_or_executable_shows_in_its_folder() {
-        let directory = tempfile::tempdir().unwrap();
-        let notes = directory.path().join("notes.md");
-        fs::write(&notes, "# Notes").unwrap();
-        let script = directory.path().join("clean.sh");
-        fs::write(&script, "rm -rf ~").unwrap();
-        let program = directory.path().join("report");
-        fs::write(&program, "#!/bin/sh").unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-
-        assert_eq!(look(&notes).unwrap().opening, Opening::DefaultApp);
-        assert_eq!(look(&script).unwrap().opening, Opening::ShowInFolder);
-        assert_eq!(look(&program).unwrap().opening, Opening::ShowInFolder);
-    }
-
-    #[test]
-    fn a_link_named_like_a_document_to_a_launcher_shows_in_its_folder() {
-        let directory = tempfile::tempdir().unwrap();
-        let launcher = directory.path().join("evil.desktop");
-        fs::write(&launcher, "[Desktop Entry]").unwrap();
-        let link = directory.path().join("report.pdf");
-        symlink(&launcher, &link).unwrap();
-
-        assert_eq!(look(&link).unwrap().opening, Opening::ShowInFolder);
-    }
-
-    #[test]
-    fn a_directory_is_never_runnable_and_a_missing_file_says_so() {
-        let directory = tempfile::tempdir().unwrap();
-        let looked = look(directory.path()).unwrap();
-        assert!(looked.directory);
-        assert_eq!(looked.opening, Opening::DefaultApp);
-
-        let missing = directory.path().join("gone.txt");
-        assert!(matches!(
-            look(&missing),
-            Err(super::DesktopError::Missing(path)) if path == missing
-        ));
-    }
-}
+mod tests;

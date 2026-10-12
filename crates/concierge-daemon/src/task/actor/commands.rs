@@ -19,6 +19,7 @@ use super::filing::Titling;
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::connectors;
+use crate::files;
 use crate::grants;
 use crate::registry::internal;
 use crate::task::{approval, attachments as task_attachments, record};
@@ -98,12 +99,14 @@ impl Actor {
             self.stop_session().await;
         }
         let task = self.task.id();
+        let mentions = files::mentioned(&self.shared, task, &text).await;
         let mut events: Vec<Event> = vec![
             TaskActivity::Message {
                 task,
                 author: Author::User,
                 text: text.clone(),
                 attachments: attachments.to_vec(),
+                mentions,
                 subagent: None,
             }
             .into(),
@@ -330,6 +333,10 @@ impl Actor {
                     format!("Couldn't pass the answer to Claude: {}", describe(&other)),
                 ),
             });
+        }
+        // Declined, the call is refused like a tool the user said no to.
+        if matches!(resolution, QuestionResolution::Declined) {
+            self.refused.extend(asking.request.tool_use_id.clone());
         }
         self.question_resolved(asking.prompt.request, resolution);
         self.record_activities(vec![activity]).await;

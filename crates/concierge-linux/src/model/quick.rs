@@ -163,6 +163,7 @@ mod tests {
                 author,
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         )
     }

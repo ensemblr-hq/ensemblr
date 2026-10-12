@@ -35,6 +35,7 @@ fn copy(sequence: u64, text: &str) -> TaskFeed {
                 author: Author::User,
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
             subagent: None,
         },

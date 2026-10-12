@@ -38,6 +38,9 @@ pub(crate) enum Item {
         /// The files the user sent with it, as the daemon copied them into
         /// the Task's Scratch.
         attachments: Vec<PathBuf>,
+        /// The files the user's message mentions with "@", as the daemon
+        /// found them when it was sent.
+        mentions: Vec<PathBuf>,
     },
     /// A tool Claude called, with its result once it has one.
     Tool(ToolCall),
@@ -246,7 +249,7 @@ pub(crate) struct Timeline {
     running: Vec<String>,
     /// How the turns that didn't end the usual way ended, by the turn's
     /// first item. The history doesn't keep it, so only turns that ended
-    /// since it was read are here, and the last one when the Task failed.
+    /// since it was read are here.
     ends: HashMap<usize, TurnEnd>,
     /// The user's messages the history doesn't have yet: the one on its way
     /// first, where its copy will be, then the refused ones in the order
@@ -287,19 +290,8 @@ impl Timeline {
         timeline.answered = timeline
             .asked
             .saturating_sub(usize::from(is_on_a_turn(&state.task.status)));
-        // A Task that failed failed on its last turn.
-        if let TaskStatus::Failed { message } = &state.task.status
-            && !timeline.items.is_empty()
-        {
-            let last = timeline.turn_of(timeline.asked.saturating_sub(1));
-            timeline.ends.insert(
-                last,
-                TurnEnd::Failed {
-                    reason: message.clone(),
-                    notice: None,
-                },
-            );
-        }
+        // A Task that is Failed doesn't say its last turn failed: the daemon
+        // also fails one whose `claude` ended between turns.
         *self = timeline;
     }
 
@@ -538,6 +530,7 @@ impl Timeline {
                 author,
                 text,
                 attachments,
+                mentions,
             } => {
                 match author {
                     // Claude's finished message replaces what streamed in;
@@ -555,6 +548,7 @@ impl Timeline {
                         author,
                         text,
                         attachments,
+                        mentions,
                     },
                     at,
                     owner,

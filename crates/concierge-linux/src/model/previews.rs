@@ -19,6 +19,8 @@ pub(crate) const THUMBNAIL: (u32, u32) = (720, 480);
 const SNIPPET_WIDTH: usize = 160;
 
 /// The images the decoder reads, besides SVG, which GPUI draws itself.
+/// Copy image decodes with the same decoder, so these are the pictures it
+/// can put on the clipboard ([`copies_as_image`]).
 const RASTER: [&str; 9] = [
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico",
 ];
@@ -40,17 +42,27 @@ pub(crate) enum PreviewKind {
     Card,
 }
 
+/// Whether Copy image can put the picture at `path` on the clipboard: it
+/// decodes it, so not an SVG, which only GPUI draws.
+pub(crate) fn copies_as_image(path: &Path) -> bool {
+    RASTER.contains(&extension(path).as_str())
+}
+
+/// `path`'s extension, in lower case.
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default()
+}
+
 impl PreviewKind {
     /// The preview the file at `path` gets, from its extension.
     pub(crate) fn of(path: &Path) -> Self {
-        let extension = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_default();
+        let extension = extension(path);
         let extension = extension.as_str();
         match FileKind::of(path) {
-            FileKind::Image if extension == "svg" || RASTER.contains(&extension) => Self::Image,
+            FileKind::Image if extension == "svg" || copies_as_image(path) => Self::Image,
             FileKind::Text | FileKind::Code => Self::Text,
             FileKind::Data if !BINARY_DATA.contains(&extension) => Self::Text,
             FileKind::Document | FileKind::Spreadsheet if TEXT_DOCUMENTS.contains(&extension) => {
@@ -176,7 +188,10 @@ mod tests {
 
     use concierge_core::OutputChange;
 
-    use super::{Found, PreviewKind, file_line, size, snippet, thumbnail_crop, thumbnail_size};
+    use super::{
+        Found, PreviewKind, copies_as_image, file_line, size, snippet, thumbnail_crop,
+        thumbnail_size,
+    };
 
     #[test]
     fn a_thumbnail_keeps_the_middle_of_a_wide_picture_and_the_top_of_a_tall_one() {
@@ -206,6 +221,17 @@ mod tests {
         assert_eq!(kind("store.sqlite"), PreviewKind::Card);
         assert_eq!(kind("report.docx"), PreviewKind::Card);
         assert_eq!(kind("strip.stl"), PreviewKind::Card);
+    }
+
+    #[test]
+    fn copy_image_takes_the_pictures_it_decodes_but_not_svg() {
+        let copies = |path: &str| copies_as_image(Path::new(path));
+        assert!(copies("preview.PNG"));
+        assert!(copies("photo.jpeg"));
+        assert!(copies("icon.ico"));
+        assert!(!copies("diagram.svg"));
+        assert!(!copies("photo.heic"));
+        assert!(!copies("notes.md"));
     }
 
     #[test]

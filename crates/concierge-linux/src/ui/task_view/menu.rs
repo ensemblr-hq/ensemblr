@@ -51,11 +51,11 @@ fn transcript_menu(
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
-    if let Some(file) = take_pressed(cx)
+    if let Some(file) = take_pressed(item, cx)
         && let Some(view) = view.upgrade()
     {
         let app = view.read(cx).model.read(cx).app().clone();
-        return file_items(menu, &file, &app);
+        return file_items(menu, &file, &app, cx);
     }
     let selected = TextSelection::selected_text(window, cx);
     let view = view.clone();

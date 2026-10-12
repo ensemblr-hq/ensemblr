@@ -192,6 +192,11 @@ pub enum EntryKind {
         /// Left out when there are none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<PathBuf>,
+        /// The files the user's message mentions with "@" that were there
+        /// and the Task reached when it was sent, by their absolute paths.
+        /// Left out when there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<PathBuf>,
     },
     /// Claude called a tool.
     ToolCall {

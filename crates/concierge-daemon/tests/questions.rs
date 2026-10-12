@@ -204,6 +204,48 @@ async fn declining_tells_claude_the_user_declined_and_history_says_so() {
     );
 }
 
+/// Reads the message, calls `AskUserQuestion` and asks, reads the answer,
+/// gets the call's result as an error and ends the turn.
+const ASKS_AND_IS_DECLINED: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call-1","name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","header":"Format","multiSelect":false,"options":[{"label":"Table","description":"Rows"}]}]}}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","header":"Format","multiSelect":false,"options":[{"label":"Table","description":"Rows"}]}]},"tool_use_id":"call-1"}}
+<
+> {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"The user declined to answer.","is_error":true}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declined_questions_call_records_as_refused_not_as_a_failure() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_AND_IS_DECLINED}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "plan the report", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, awaiting_answer).await;
+
+    client
+        .answer_question(task.id, "perm-1", QuestionAnswer::Declined)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    let history = client.history(task.id, None, 100).await.unwrap().entries;
+    let result = history.iter().find_map(|entry| match &entry.kind {
+        EntryKind::ToolResult {
+            call,
+            failed,
+            refused,
+            ..
+        } if call == "call-1" => Some((*failed, *refused)),
+        _ => None,
+    });
+    assert_eq!(result, Some((true, true)), "{history:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_that_doesnt_fit_is_refused_and_the_questions_keep_waiting() {
     let (harness, _) = in_auto_mode(ASKS, awaiting_answer).await;

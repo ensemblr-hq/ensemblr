@@ -27,6 +27,14 @@ use crate::ui::previews::attachment_thumbnail;
 use crate::ui::task_view::menu::ROW_GROUP;
 use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, TaskView};
 
+/// The files a user's message shows: what was sent with it, then what it
+/// mentions with "@" (ADR 0058).
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Files<'a> {
+    pub(super) attachments: &'a [PathBuf],
+    pub(super) mentions: &'a [PathBuf],
+}
+
 /// A message, at `item` in the timeline; `answer` when it is Claude's answer
 /// to a turn that is over.
 pub(super) fn message(
@@ -34,12 +42,21 @@ pub(super) fn message(
     item: usize,
     author: Author,
     text: &str,
-    attachments: &[PathBuf],
+    files: Files<'_>,
     answer: bool,
     cx: &mut App,
 ) -> AnyElement {
     match author {
-        Author::User => users(view, item, text, attachments, cx),
+        Author::User => {
+            // A message with text has the row's menu (`history::render_row`),
+            // which a file's takes over.
+            let host = if text.is_empty() {
+                MenuHost::Own
+            } else {
+                MenuHost::Row(item)
+            };
+            users(view, item, text, files, host, cx)
+        }
         Author::Claude => {
             let messages = view.read(cx).messages.clone();
             let state = messages.state(item, text, Shown::Markdown, cx);
@@ -63,19 +80,17 @@ fn users(
     view: &Entity<TaskView>,
     item: usize,
     text: &str,
-    attachments: &[PathBuf],
+    Files {
+        attachments,
+        mentions,
+    }: Files<'_>,
+    host: MenuHost,
     cx: &mut App,
 ) -> AnyElement {
     let this = view.read(cx);
     let previews = this.previews.clone();
     let messages = this.messages.clone();
     let app = this.model.read(cx).app().clone();
-    // A message with text has the row's menu, which a file's takes over.
-    let host = if text.is_empty() {
-        MenuHost::Own
-    } else {
-        MenuHost::Row
-    };
     let (pictures, files): (Vec<&PathBuf>, Vec<&PathBuf>) = attachments
         .iter()
         .partition(|path| PreviewKind::of(path) == PreviewKind::Image);
@@ -90,6 +105,33 @@ fn users(
                 (host, &app),
                 cx,
             )
+        })
+        .collect();
+    // Mentions are chips like the Attachments that aren't pictures, after
+    // them: a picture mentioned is a file the message points at, not one
+    // it shows.
+    let chips: Vec<AnyElement> = files
+        .iter()
+        .enumerate()
+        .map(|(n, path)| (format!("sent-{item}-{n}"), *path))
+        .chain(
+            mentions
+                .iter()
+                .enumerate()
+                .map(|(n, path)| (format!("mentioned-{item}-{n}"), path)),
+        )
+        .map(|(id, path)| {
+            let chip = attachment_chip(
+                SharedString::from(id.clone()),
+                path,
+                ChipAction::Open(host, app.clone()),
+                cx,
+            );
+            div()
+                .flex_none()
+                .debug_selector(move || id)
+                .child(chip)
+                .into_any_element()
         })
         .collect();
     let body = (!text.is_empty()).then(|| {
@@ -124,21 +166,14 @@ fn users(
                     .child(body),
             )
         })
-        .when(!files.is_empty(), |message| {
+        .when(!chips.is_empty(), |message| {
             message.child(
                 h_flex()
                     .max_w(px(READING_WIDTH * 0.8))
                     .flex_wrap()
                     .justify_end()
                     .gap_1p5()
-                    .children(files.iter().enumerate().map(|(n, path)| {
-                        attachment_chip(
-                            SharedString::from(format!("sent-{item}-{n}")),
-                            path,
-                            ChipAction::Open(host, app.clone()),
-                            cx,
-                        )
-                    })),
+                    .children(chips),
             )
         })
         .into_any_element()
@@ -168,7 +203,19 @@ pub(super) fn pending_message(view: &Entity<TaskView>, id: u64, cx: &mut App) ->
             model.is_sending(),
         )
     };
-    let bubble = users(view, key, &pending.text, &pending.attachments, cx);
+    // Its row has no menu, so its files open their own.
+    let bubble = users(
+        view,
+        key,
+        &pending.text,
+        // What it mentions is known once the daemon has it.
+        Files {
+            attachments: &pending.attachments,
+            mentions: &[],
+        },
+        MenuHost::Own,
+        cx,
+    );
     let Some(reason) = pending.failed else {
         return bubble;
     };

@@ -279,15 +279,36 @@ mod tests {
             author: Author::User,
             text: "File these".to_owned(),
             attachments: vec!["/scratch/attachments/a.pdf".into()],
+            mentions: Vec::new(),
         });
         let without = round_trip(&EntryKind::Message {
             author: Author::Claude,
             text: "Done".to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
         });
 
         assert_eq!(with["attachments"], json!(["/scratch/attachments/a.pdf"]));
         assert!(without.get("attachments").is_none());
+    }
+
+    #[test]
+    fn a_user_message_lists_what_it_mentions_and_one_from_before_mentions_none() {
+        let message = EntryKind::Message {
+            author: Author::User,
+            text: "Read @notes.md".to_owned(),
+            attachments: Vec::new(),
+            mentions: vec!["/scratch/notes.md".into()],
+        };
+        let with = round_trip(&message);
+        let old: EntryKind = serde_json::from_value(
+            json!({"type": "message", "author": "user", "text": "Read @notes.md"}),
+        )
+        .unwrap();
+
+        assert_eq!(with["mentions"], json!(["/scratch/notes.md"]));
+        assert_eq!(serde_json::from_value::<EntryKind>(with).unwrap(), message);
+        assert!(matches!(old, EntryKind::Message { mentions, .. } if mentions.is_empty()));
     }
 
     #[test]

@@ -27,8 +27,9 @@ ksni.workspace = true
 percent-encoding.workspace = true
 raw-window-handle.workspace = true
 # `poll`, to give up on a clipboard owner that never answers; `stdio`, to
-# let go of `concierge share`'s pipes once the app it started is running.
-rustix = { workspace = true, features = ["event", "stdio"] }
+# let go of `concierge share`'s pipes once the app it started is running;
+# `fs`, to open a file Open looks at without waiting on a pipe.
+rustix = { workspace = true, features = ["event", "fs", "stdio"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

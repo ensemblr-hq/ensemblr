@@ -31,6 +31,7 @@ fn message(n: u128, text: &str) -> Event {
         author: Author::User,
         text: text.to_owned(),
         attachments: Vec::new(),
+        mentions: Vec::new(),
         subagent: None,
     })
 }
@@ -901,6 +902,7 @@ fn a_task_is_placed_by_its_start_its_users_messages_and_where_it_was_dragged() {
             author: Author::Claude,
             text: "Done".to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
             subagent: None,
         }))
         .unwrap();

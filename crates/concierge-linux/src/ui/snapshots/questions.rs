@@ -295,6 +295,7 @@ fn show_quick_panel(
                         author,
                         text: text.to_owned(),
                         attachments: Vec::new(),
+                        mentions: Vec::new(),
                     },
                 )
             };

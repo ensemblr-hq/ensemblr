@@ -49,6 +49,7 @@ fn history() -> Vec<concierge_client::Entry> {
         author,
         text: text.to_owned(),
         attachments: Vec::new(),
+        mentions: Vec::new(),
     };
     vec![
         entry(1, says(Author::User, QUESTION)),

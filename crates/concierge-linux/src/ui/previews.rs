@@ -80,7 +80,7 @@ pub(crate) fn outputs_block(
                 tile,
                 cx,
             );
-            file_element(tile, FileTarget::picture(&file.path), MenuHost::Own, app)
+            file_element(tile, FileTarget::of(&file.path), MenuHost::Own, app)
         })
         .collect();
     let cards: Vec<AnyElement> = others
@@ -143,7 +143,7 @@ pub(crate) fn attachment_thumbnail(
         .border_color(cx.theme().border)
         .bg(cx.theme().muted.opacity(0.4))
         .child(picture(path, preview.as_ref(), Corners::All, 1., cx));
-    file_element(thumbnail, FileTarget::picture(path), host, app)
+    file_element(thumbnail, FileTarget::of(path), host, app)
 }
 
 /// One picture a turn made: the picture, then its name and what happened

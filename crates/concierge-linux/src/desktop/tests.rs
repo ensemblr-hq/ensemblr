@@ -1,0 +1,368 @@
+//! What Open makes of a file, and what the app asks of the desktop: a fake
+//! portal and a fake file manager on a private bus note every call.
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::os::fd::AsFd as _;
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use ashpd::PortalError;
+use ashpd::desktop::ResponseError;
+use concierge_core::Opening;
+use zbus::Connection;
+use zbus::message::Header;
+use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue};
+
+use super::{Action, DesktopError, Kind, answered, file_uri, open_once, perform_on};
+use crate::test_bus::PrivateBus;
+
+/// What the fakes were asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asked {
+    ShowItems(Vec<String>),
+    ShowFolders(Vec<String>),
+    /// The portal was handed a file to open, known by its inode.
+    OpenFile {
+        inode: u64,
+        ask: bool,
+    },
+    /// The portal was handed a file to show in its folder.
+    OpenDirectory {
+        inode: u64,
+    },
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<Asked>>>);
+
+impl Log {
+    fn push(&self, asked: Asked) {
+        self.0.lock().unwrap().push(asked);
+    }
+
+    fn take(&self) -> Vec<Asked> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+struct FileManager(Log);
+
+#[zbus::interface(name = "org.freedesktop.FileManager1")]
+impl FileManager {
+    fn show_items(&self, uris: Vec<String>, startup_id: &str) {
+        assert!(startup_id.is_empty(), "the app passes no startup id");
+        self.0.push(Asked::ShowItems(uris));
+    }
+
+    fn show_folders(&self, uris: Vec<String>, startup_id: &str) {
+        assert!(startup_id.is_empty(), "the app passes no startup id");
+        self.0.push(Asked::ShowFolders(uris));
+    }
+}
+
+/// The portal's `OpenURI`, which says yes to everything.
+struct Portal(Log);
+
+#[zbus::interface(name = "org.freedesktop.portal.OpenURI")]
+impl Portal {
+    #[zbus(property)]
+    #[expect(clippy::unused_self, reason = "a D-Bus property is a method")]
+    fn version(&self) -> u32 {
+        5
+    }
+
+    async fn open_file(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &Connection,
+        parent_window: &str,
+        file: OwnedFd,
+        options: HashMap<String, OwnedValue>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        assert!(parent_window.is_empty(), "the tests name no window");
+        let ask = options
+            .get("ask")
+            .and_then(|ask| bool::try_from(ask).ok())
+            .unwrap_or(false);
+        self.0.push(Asked::OpenFile {
+            inode: inode(&file),
+            ask,
+        });
+        respond(&header, connection, &options).await
+    }
+
+    async fn open_directory(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &Connection,
+        parent_window: &str,
+        file: OwnedFd,
+        options: HashMap<String, OwnedValue>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        assert!(parent_window.is_empty(), "the tests name no window");
+        self.0.push(Asked::OpenDirectory {
+            inode: inode(&file),
+        });
+        respond(&header, connection, &options).await
+    }
+}
+
+fn inode(file: &OwnedFd) -> u64 {
+    let file = File::from(file.as_fd().try_clone_to_owned().unwrap());
+    file.metadata().unwrap().ino()
+}
+
+/// Answers a request as the portal does: a `Response` of success on the
+/// request's own path, which the caller watches before it asks.
+async fn respond(
+    header: &Header<'_>,
+    connection: &Connection,
+    options: &HashMap<String, OwnedValue>,
+) -> zbus::fdo::Result<OwnedObjectPath> {
+    let sender = header
+        .sender()
+        .unwrap()
+        .trim_start_matches(':')
+        .replace('.', "_");
+    let token = <&str>::try_from(&options["handle_token"]).unwrap();
+    let path = OwnedObjectPath::try_from(format!(
+        "/org/freedesktop/portal/desktop/request/{sender}/{token}"
+    ))
+    .unwrap();
+    connection
+        .emit_signal(
+            None::<&str>,
+            &path,
+            "org.freedesktop.portal.Request",
+            "Response",
+            &(0_u32, HashMap::<String, OwnedValue>::new()),
+        )
+        .await?;
+    Ok(path)
+}
+
+/// The fakes, serving on `bus` until the first connection drops, and a
+/// connection for the app.
+async fn desktop(bus: &PrivateBus) -> (Connection, Connection, Log) {
+    let log = Log::default();
+    let server = bus.connect().await;
+    let objects = server.object_server();
+    objects
+        .at("/org/freedesktop/FileManager1", FileManager(log.clone()))
+        .await
+        .unwrap();
+    objects
+        .at("/org/freedesktop/portal/desktop", Portal(log.clone()))
+        .await
+        .unwrap();
+    server
+        .request_name("org.freedesktop.FileManager1")
+        .await
+        .unwrap();
+    server
+        .request_name("org.freedesktop.portal.Desktop")
+        .await
+        .unwrap();
+    (server, bus.connect().await, log)
+}
+
+fn inode_of(path: &Path) -> u64 {
+    fs::metadata(path).unwrap().ino()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_hands_a_document_to_the_portal_as_the_file_it_looked_at() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let (_server, app, log) = desktop(&bus).await;
+    let directory = tempfile::tempdir().unwrap();
+    let notes = directory.path().join("notes.md");
+    fs::write(&notes, "# Notes").unwrap();
+
+    perform_on(&app, Action::Open(notes.clone()), None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        log.take(),
+        [Asked::OpenFile {
+            inode: inode_of(&notes),
+            ask: false
+        }]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_shows_a_script_a_program_or_a_link_to_a_launcher_in_its_folder() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let (_server, app, log) = desktop(&bus).await;
+    let directory = tempfile::tempdir().unwrap();
+    let script = directory.path().join("clean.sh");
+    fs::write(&script, "rm -rf ~").unwrap();
+    let program = directory.path().join("setup");
+    fs::write(&program, b"MZ\x90\x00\x03").unwrap();
+    let launcher = directory.path().join("evil.desktop");
+    fs::write(&launcher, "[Desktop Entry]").unwrap();
+    let link = directory.path().join("report.pdf");
+    symlink(&launcher, &link).unwrap();
+
+    for path in [&script, &program, &link] {
+        perform_on(&app, Action::Open(path.clone()), None)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        log.take(),
+        [&script, &program, &link].map(|path| Asked::ShowItems(vec![file_uri(path)]))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_with_asks_and_a_directory_opens_where_it_really_is() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let (_server, app, log) = desktop(&bus).await;
+    let directory = tempfile::tempdir().unwrap();
+    let script = directory.path().join("clean.sh");
+    fs::write(&script, "rm -rf ~").unwrap();
+    let folder = directory.path().join("Receipts");
+    fs::create_dir(&folder).unwrap();
+    let link = directory.path().join("Shortcut");
+    symlink(&folder, &link).unwrap();
+
+    perform_on(&app, Action::OpenWith(script.clone()), None)
+        .await
+        .unwrap();
+    perform_on(&app, Action::Open(link), None).await.unwrap();
+
+    assert_eq!(
+        log.take(),
+        [
+            Asked::OpenFile {
+                inode: inode_of(&script),
+                ask: true
+            },
+            Asked::ShowFolders(vec![file_uri(&fs::canonicalize(&folder).unwrap())]),
+        ]
+    );
+}
+
+#[test]
+fn a_file_uri_escapes_what_uris_reserve_and_keeps_the_rest() {
+    assert_eq!(
+        file_uri(Path::new("/home/ada/Büro Notizen/50% #1?.md")),
+        "file:///home/ada/B%C3%BCro%20Notizen/50%25%20%231%3F.md"
+    );
+    assert_eq!(
+        file_uri(Path::new(OsStr::from_bytes(b"/tmp/\xffname"))),
+        "file:///tmp/%FFname"
+    );
+}
+
+/// What Open makes of the file at `path`.
+fn kind(path: &Path) -> Kind {
+    open_once(path).unwrap().kind
+}
+
+#[test]
+fn a_document_opens_and_a_script_or_executable_shows_in_its_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let notes = directory.path().join("notes.md");
+    fs::write(&notes, "# Notes").unwrap();
+    let script = directory.path().join("clean.sh");
+    fs::write(&script, "rm -rf ~").unwrap();
+    let program = directory.path().join("report");
+    fs::write(&program, "echo hi").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(kind(&notes), Kind::File(Opening::DefaultApp));
+    assert_eq!(kind(&script), Kind::File(Opening::ShowInFolder));
+    assert_eq!(kind(&program), Kind::File(Opening::ShowInFolder));
+}
+
+#[test]
+fn a_file_without_an_extension_is_judged_by_how_it_begins() {
+    let directory = tempfile::tempdir().unwrap();
+    let cases: [(&str, &[u8], Opening); 5] = [
+        ("program", b"MZ\x90\x00", Opening::ShowInFolder),
+        ("linux", b"\x7fELF\x02\x01", Opening::ShowInFolder),
+        ("script", b"#!/bin/sh\nrm -rf ~\n", Opening::ShowInFolder),
+        (
+            "launcher",
+            b"# note\n[Desktop Entry]\nExec=x\n",
+            Opening::ShowInFolder,
+        ),
+        ("README", b"Read me first.\n", Opening::DefaultApp),
+    ];
+    for (name, content, opening) in cases {
+        let path = directory.path().join(name);
+        fs::write(&path, content).unwrap();
+        assert_eq!(kind(&path), Kind::File(opening), "{name}");
+    }
+}
+
+#[test]
+fn a_link_named_like_a_document_to_a_launcher_shows_in_its_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let launcher = directory.path().join("evil.desktop");
+    fs::write(&launcher, "Name=nothing to see").unwrap();
+    let link = directory.path().join("report.pdf");
+    symlink(&launcher, &link).unwrap();
+
+    assert_eq!(kind(&link), Kind::File(Opening::ShowInFolder));
+}
+
+#[test]
+fn a_directory_is_never_runnable_and_a_missing_file_says_so() {
+    let directory = tempfile::tempdir().unwrap();
+    assert_eq!(kind(directory.path()), Kind::Directory);
+
+    let missing = directory.path().join("gone.txt");
+    assert!(matches!(
+        open_once(&missing),
+        Err(DesktopError::Missing(path)) if path == missing
+    ));
+}
+
+#[test]
+fn the_user_cancelling_the_chooser_says_nothing() {
+    assert!(answered(Err(ashpd::Error::Response(ResponseError::Cancelled))).is_ok());
+    assert!(
+        answered(Err(ashpd::Error::Portal(PortalError::Cancelled(
+            "no".into()
+        ))))
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_portal_that_answered_no_is_told_apart_from_a_missing_one() {
+    assert!(matches!(
+        answered(Err(ashpd::Error::Response(ResponseError::Other))),
+        Err(DesktopError::NoApp)
+    ));
+    assert!(matches!(
+        answered(Err(ashpd::Error::Portal(PortalError::Failed(
+            "launch failed".into()
+        )))),
+        Err(DesktopError::Refused(_))
+    ));
+    let unknown = zbus::fdo::Error::ServiceUnknown("org.freedesktop.portal.Desktop".into());
+    assert!(matches!(
+        answered(Err(ashpd::Error::Zbus(zbus::Error::FDO(Box::new(unknown))))),
+        Err(DesktopError::NoPortal(_))
+    ));
+    assert_eq!(
+        DesktopError::NoApp.to_string(),
+        "no app opens this kind of file"
+    );
+}

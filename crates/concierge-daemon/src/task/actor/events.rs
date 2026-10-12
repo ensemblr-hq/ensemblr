@@ -88,7 +88,7 @@ impl Actor {
             // The send recorded the user's message already; its replay only
             // says Claude took it, with everything written before it.
             if message.parent_tool_use_id.is_none() {
-                self.turn.waiting = 0;
+                self.turn.all_read();
                 self.turn.started = true;
                 self.settle_status();
             }
@@ -137,7 +137,12 @@ impl Actor {
     /// about the context window.
     async fn on_turn_result(&mut self, result: &TurnResult) {
         if result.local_command.is_some() {
-            self.turn.waiting = self.turn.waiting.saturating_sub(1);
+            if !self.turn.unread.is_empty() {
+                self.turn.unread.remove(0);
+            }
+            if self.turn.unread.is_empty() {
+                self.turn.resent = false;
+            }
         } else {
             self.measure_result(result);
         }
@@ -220,9 +225,11 @@ impl Actor {
         };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
+        // An error subtype fails the turn even when `is_error` is false; one
+        // `concierge-claude` doesn't know ends it as completed.
         let outcome = if interrupted {
             TurnOutcome::Interrupted
-        } else if result.is_error {
+        } else if result.is_error || result.subtype.is_error() {
             TurnOutcome::Failed {
                 message: describe_result(result),
             }
@@ -233,7 +240,7 @@ impl Actor {
         self.turn.interrupting = false;
         self.turn.stop_by = None;
         if interrupted && result.is_error {
-            self.turn.waiting = 0;
+            self.turn.all_read();
         }
         // Messages held for a `claude` on the Task's model wait behind this
         // turn, so an interrupt ends them with it.
@@ -259,13 +266,17 @@ impl Actor {
                 "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
                 name.title()
             );
-            self.refused.extend(request.tool_use_id);
-            if let Slot::Running(session) = &mut self.session
-                && let Err(error) = session
-                    .answer_permission(&request.id, PermissionDecision::deny(message))
-                    .await
+            let Slot::Running(session) = &mut self.session else {
+                return;
+            };
+            match session
+                .answer_permission(&request.id, PermissionDecision::deny(message))
+                .await
             {
-                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
+                Ok(()) => self.refused.extend(request.tool_use_id),
+                Err(error) => {
+                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
+                }
             }
             return;
         }

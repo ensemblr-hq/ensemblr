@@ -154,6 +154,7 @@ fn history_with_attachments() -> Vec<Entry> {
                 "/home/me/.local/share/concierge/scratch/attachments/hetzner-march.pdf".into(),
                 "/home/me/.local/share/concierge/scratch/attachments/linear-receipt.png".into(),
             ],
+            mentions: Vec::new(),
         },
     ));
     entries

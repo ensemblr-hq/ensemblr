@@ -29,7 +29,7 @@ use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
-use crate::ui::task_view::message::{command_output, message, pending_message};
+use crate::ui::task_view::message::{Files, command_output, message, pending_message};
 use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
 use crate::ui::task_view::{CHAT_TEXT_SIZE, ROW_GAP, TaskView, readable, shortened};
 
@@ -166,7 +166,14 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
             author,
             text,
             attachments,
-        }) => message(view, item, author, &text, &attachments, answer, cx),
+            mentions,
+        }) => {
+            let files = Files {
+                attachments: &attachments,
+                mentions: &mentions,
+            };
+            message(view, item, author, &text, files, answer, cx)
+        }
         Some(Item::Notice { text, remedy }) => {
             let app = this.model.read(cx).app().downgrade();
             notice_row(item, &text, remedy, app, cx)

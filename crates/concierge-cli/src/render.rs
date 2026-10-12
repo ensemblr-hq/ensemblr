@@ -186,13 +186,22 @@ pub(crate) fn tool_call(tool: &str, input: &str) -> String {
     format!("• {} {}", visible(tool), one_line(&detail))
 }
 
-/// One line on a tool's result.
-pub(crate) fn tool_result(output: &str, failed: bool) -> String {
-    let mark = if failed { "✗" } else { "✓" };
+/// One line on a tool's result. A call that was refused never ran, so it
+/// gets its own mark and says so rather than reading as a failure, as in
+/// the Linux UI (ADR 0057).
+pub(crate) fn tool_result(output: &str, failed: bool, refused: bool) -> String {
     let first = output
         .lines()
         .find(|line| !line.trim().is_empty())
         .unwrap_or("");
+    if refused {
+        return if first.is_empty() {
+            "  ⊘ refused".to_owned()
+        } else {
+            format!("  ⊘ refused: {}", one_line(first))
+        };
+    }
+    let mark = if failed { "✗" } else { "✓" };
     format!("  {mark} {}", one_line(first))
 }
 
@@ -405,11 +414,20 @@ mod tests {
     #[test]
     fn a_tool_result_shows_its_first_line_and_whether_it_failed() {
         assert_eq!(
-            tool_result("\nwrote 3 lines\nmore", false),
+            tool_result("\nwrote 3 lines\nmore", false, false),
             "  ✓ wrote 3 lines"
         );
-        assert_eq!(tool_result("denied", true), "  ✗ denied");
-        assert!(tool_result(&"x".repeat(300), false).chars().count() < 110);
+        assert_eq!(tool_result("denied", true, false), "  ✗ denied");
+        assert!(tool_result(&"x".repeat(300), false, false).chars().count() < 110);
+    }
+
+    #[test]
+    fn a_refused_call_says_refused_and_is_not_marked_failed() {
+        assert_eq!(
+            tool_result("The user refused to let Claude use this tool.", true, true),
+            "  ⊘ refused: The user refused to let Claude use this tool."
+        );
+        assert_eq!(tool_result("", true, true), "  ⊘ refused");
     }
 
     #[test]
@@ -479,6 +497,6 @@ mod tests {
             tool_call("Bash\u{1b}", r#"{"command":"ls \u001b[2J"}"#),
             "• Bash\\u{1b} ls \\u{1b}[2J"
         );
-        assert_eq!(tool_result("ok\u{7}", false), "  ✓ ok\\u{7}");
+        assert_eq!(tool_result("ok\u{7}", false, false), "  ✓ ok\\u{7}");
     }
 }

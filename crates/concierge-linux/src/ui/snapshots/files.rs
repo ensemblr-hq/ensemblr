@@ -52,12 +52,13 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
     let picture = picture.to_path_buf();
     let window = cx
         .open_window(size(px(300.), px(260.)), |window, cx| {
-            let menu = PopupMenu::build(window, cx, |menu, _, _| match scene {
-                Scene::Picture => file_items(menu, &FileTarget::picture(&picture), &app),
+            let menu = PopupMenu::build(window, cx, |menu, _, cx| match scene {
+                Scene::Picture => file_items(menu, &FileTarget::of(&picture), &app, cx),
                 Scene::Missing => file_items(
                     menu,
-                    &FileTarget::picture(&picture.with_file_name("deleted.png")),
+                    &FileTarget::of(&picture.with_file_name("deleted.png")),
                     &app,
+                    cx,
                 ),
                 Scene::Places => places_menu(
                     menu,

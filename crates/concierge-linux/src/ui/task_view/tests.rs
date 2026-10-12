@@ -117,6 +117,7 @@ fn history(files: &Path) -> Vec<Entry> {
                 author: Author::User,
                 text: "Make a chart like this".to_owned(),
                 attachments: vec![sent],
+                mentions: Vec::new(),
             },
         ),
         entry(
@@ -142,6 +143,7 @@ fn history(files: &Path) -> Vec<Entry> {
                 author: Author::Claude,
                 text: "Here's the chart.".to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         ),
         entry(
@@ -478,6 +480,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 }
 
 mod copying;
+mod mentions;
 
 #[gpui::test]
 fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut TestAppContext) {
@@ -499,6 +502,7 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
                 author: Author::User,
                 text: "Read both".to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             },
         ),
         starts(2, "a1"),

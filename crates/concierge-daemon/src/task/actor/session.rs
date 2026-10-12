@@ -190,14 +190,19 @@ impl Actor {
     }
 
     /// Writes a message to the running `claude`. It counts as waiting for
-    /// Claude to take it even if the write fails: the exit that follows
-    /// fails it.
+    /// Claude to take it even if the write fails, or isn't tried because
+    /// `claude` has exited: the exit that follows hands it to the next
+    /// `claude`, or fails it.
     pub(super) async fn write_message(&mut self, text: &str) {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
         self.unused_until = None;
-        self.turn.waiting = self.turn.waiting.saturating_add(1);
+        self.turn.unread.push(text.to_owned());
+        if session.has_exited() {
+            tracing::info!(task = %self.task.id(), "claude exited before a message reached it");
+            return;
+        }
         match session.send_user_message(text).await {
             Ok(()) => {
                 self.resume = true;
@@ -227,13 +232,17 @@ impl Actor {
         };
         self.sandbox = None;
         self.computer_use = None;
+        self.refused.clear();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
-        // Messages held for a `claude` on the Task's model end with the
-        // turn they waited behind, as they would have inside `claude`.
-        self.queued.clear();
         self.withdraw_prompts();
         // Its Subagents ended with it, without results.
         self.forget_subagents();
+        if self.resend_unread().await {
+            return;
+        }
+        // Messages held for a `claude` on the Task's model end with the
+        // turn they waited behind, as they would have inside `claude`.
+        self.queued.clear();
         if self.turn.is_running() {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Failed {
@@ -243,6 +252,32 @@ impl Actor {
         }
         self.turn = Turn::default();
         self.set_status(TaskStatus::Failed { message });
+    }
+
+    /// Hands the messages a `claude` that just exited never read to the
+    /// next one, which resumes the session, and returns whether it did.
+    /// Only when nothing says Claude started on them: no replay of them,
+    /// and no turn under way, whose `init` may have come before its replay.
+    /// A message Claude took and then lost stays lost, since sending it
+    /// again could answer it twice. They go to the next `claude` once.
+    async fn resend_unread(&mut self) -> bool {
+        let turn = &self.turn;
+        if turn.unread.is_empty() || turn.started || turn.resent || turn.interrupting {
+            return false;
+        }
+        tracing::info!(task = %self.task.id(), messages = turn.unread.len(), "claude exited before it read the messages; sending them to the next one");
+        // The messages sent after them wait behind them, in order.
+        let unread = mem::take(&mut self.turn.unread);
+        let held = mem::take(&mut self.turn.held);
+        let queued = mem::take(&mut self.queued);
+        self.queued = unread.into_iter().chain(queued).chain(held).collect();
+        self.turn = Turn {
+            resent: true,
+            ..Turn::default()
+        };
+        self.start_session().await;
+        self.settle_status();
+        true
     }
 
     /// `claude` ended and its events haven't all been read: they're read
@@ -350,6 +385,7 @@ impl Actor {
         };
         self.withdraw_prompts();
         self.forget_subagents();
+        self.refused.clear();
         if working {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Interrupted).await;

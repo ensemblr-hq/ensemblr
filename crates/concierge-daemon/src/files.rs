@@ -7,6 +7,7 @@
 //! (`task::launch`). At Full access, which has no sandbox, the list shows
 //! what Home access would, so secrets never appear in it.
 
+mod mentions;
 mod search;
 
 use std::fs;
@@ -17,7 +18,7 @@ use concierge_core::{AccessLevel, TaskId};
 use concierge_protocol::{Failure, FailureKind, FileMatch, Place};
 use concierge_sandbox::{Config, Places, Reach, RootKind};
 
-use crate::registry::{Registry, internal, unknown_task};
+use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::task::launch;
 use search::{Budget, Root, Search};
 
@@ -38,49 +39,123 @@ pub(crate) async fn find(
     query: &str,
     limit: u32,
 ) -> Result<Vec<FileMatch>, Failure> {
-    let shared = &registry.shared;
-    let (summary, project, outputs) = shared
-        .store
-        .read(move |reader| {
-            let Some(summary) = reader.task(task)? else {
-                return Ok(None);
-            };
-            let project = match summary.task.project() {
-                Some(project) => reader.project(project)?,
-                None => None,
-            };
-            Ok(Some((summary, project, reader.outputs(task)?)))
-        })
-        .await
-        .map_err(|error| internal(&error))?
-        .ok_or_else(|| unknown_task(task))?;
-    let task = summary.task;
-    let places = launch::reachable_places(shared, &task, project.as_ref())
-        .map_err(|message| Failure::new(FailureKind::InvalidRequest, message))?;
-    let config = match &shared.sandboxing.settings {
-        Some(path) => Config::load(path, &places.home)
-            .await
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "couldn't read the sandbox settings; searching with the defaults");
-                Config::default()
-            }),
-        None => Config::default(),
-    };
-    let level = task.access().level();
-    let outputs: Vec<PathBuf> = outputs
-        .iter()
-        .map(|output| output.path().to_owned())
-        .collect();
+    let reached = Reached::of(&registry.shared, task).await?;
     let query = query.to_owned();
     let limit = usize::try_from(limit.min(MAX_MATCHES)).unwrap_or(0);
-    tokio::task::spawn_blocking(move || search_in(level, &places, &config, &outputs, &query, limit))
+    tokio::task::spawn_blocking(move || {
+        search_in(
+            reached.level,
+            &reached.places,
+            &reached.config,
+            &reached.outputs,
+            &query,
+            limit,
+        )
+    })
+    .await
+    .map_err(|error| {
+        Failure::new(
+            FailureKind::Internal,
+            format!("The search for files stopped: {error}"),
+        )
+    })
+}
+
+/// The files the user's message `text` to `task` mentions with "@": the
+/// ones "@" could have offered, resolved against where the Task's `claude`
+/// runs (ADR 0058). None when they can't be told, which only costs the
+/// message its file chips.
+pub(crate) async fn mentioned(shared: &Shared, task: TaskId, text: &str) -> Vec<PathBuf> {
+    if mentions::written(text).is_empty() {
+        return Vec::new();
+    }
+    let reached = match Reached::of(shared, task).await {
+        Ok(reached) => reached,
+        Err(failure) => {
+            tracing::warn!(%task, %failure, "couldn't tell what a message mentions");
+            return Vec::new();
+        }
+    };
+    let text = text.to_owned();
+    tokio::task::spawn_blocking(move || mentioned_in(&reached, &text))
         .await
-        .map_err(|error| {
-            Failure::new(
-                FailureKind::Internal,
-                format!("The search for files stopped: {error}"),
-            )
+        .unwrap_or_else(|error| {
+            tracing::warn!(%task, %error, "couldn't tell what a message mentions");
+            Vec::new()
         })
+}
+
+/// What a Task reaches, as "@" looks through it.
+struct Reached {
+    level: AccessLevel,
+    places: Places,
+    config: Config,
+    outputs: Vec<PathBuf>,
+}
+
+impl Reached {
+    async fn of(shared: &Shared, task: TaskId) -> Result<Self, Failure> {
+        let (summary, project, outputs) = shared
+            .store
+            .read(move |reader| {
+                let Some(summary) = reader.task(task)? else {
+                    return Ok(None);
+                };
+                let project = match summary.task.project() {
+                    Some(project) => reader.project(project)?,
+                    None => None,
+                };
+                Ok(Some((summary, project, reader.outputs(task)?)))
+            })
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_task(task))?;
+        let task = summary.task;
+        let places = launch::reachable_places(shared, &task, project.as_ref())
+            .map_err(|message| Failure::new(FailureKind::InvalidRequest, message))?;
+        let config = match &shared.sandboxing.settings {
+            Some(path) => Config::load(path, &places.home)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "couldn't read the sandbox settings; searching with the defaults");
+                    Config::default()
+                }),
+            None => Config::default(),
+        };
+        Ok(Self {
+            level: task.access().level(),
+            places,
+            config,
+            outputs: outputs
+                .iter()
+                .map(|output| output.path().to_owned())
+                .collect(),
+        })
+    }
+}
+
+/// The files `text` mentions that a Task which reached what `reached`
+/// says could have been offered: one of its Outputs, or a file in a place
+/// it reaches whole that its level shows. Blocks.
+fn mentioned_in(reached: &Reached, text: &str) -> Vec<PathBuf> {
+    let listing = Reach::for_listing(reached.level, &reached.places, &reached.config);
+    let roots: Vec<PathBuf> = Reach::roots(reached.level, &reached.places)
+        .into_iter()
+        .filter_map(|root| fs::canonicalize(&root.path).ok())
+        .collect();
+    let outputs: Vec<PathBuf> = reached
+        .outputs
+        .iter()
+        .filter_map(|output| fs::canonicalize(output).ok())
+        .collect();
+    let offered = |path: &Path| {
+        listing.shows(path)
+            && (outputs.iter().any(|output| output == path)
+                || roots.iter().any(|root| path.starts_with(root)))
+    };
+    let working_directory = fs::canonicalize(&reached.places.working_directory)
+        .unwrap_or_else(|_| reached.places.working_directory.clone());
+    mentions::resolve(text, &working_directory, offered)
 }
 
 /// Searches what a Task at `level` with `places` reaches. Blocks.

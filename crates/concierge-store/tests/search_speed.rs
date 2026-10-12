@@ -101,6 +101,7 @@ fn a_search_over_100_000_events_returns_in_under_100_ms() {
                         },
                         text: words.sentence(),
                         attachments: Vec::new(),
+                        mentions: Vec::new(),
                         subagent: None,
                     })
                 }

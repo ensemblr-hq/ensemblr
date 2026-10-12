@@ -189,6 +189,29 @@ fn records_from_before_models_and_attachments_read_without_them() {
 }
 
 #[test]
+fn a_message_keeps_what_it_mentions_and_one_from_before_mentions_reads_none() {
+    let message = Event::Activity(TaskActivity::Message {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        author: crate::event::Author::User,
+        text: "Read @notes.md".to_owned(),
+        attachments: Vec::new(),
+        mentions: vec!["/scratch/notes.md".into()],
+        subagent: None,
+    });
+    let old: StoredEvent = from_json(
+        r#"{"group":"activity","kind":"message","task":"00000000-0000-0000-0000-000000000001","author":"user","text":"Read @notes.md","attachments":["/scratch/attachments/a.pdf"]}"#,
+    )
+    .unwrap();
+
+    assert_eq!(round_trip(&message), Some(message));
+    let Some(Event::Activity(TaskActivity::Message { mentions, .. })) = old.to_event().unwrap()
+    else {
+        panic!("not a message");
+    };
+    assert_eq!(mentions, Vec::<std::path::PathBuf>::new());
+}
+
+#[test]
 fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out() {
     let task = TaskId::from_uuid(Uuid::from_u128(1));
     let subagent = Some("toolu_agent".to_owned());
@@ -198,6 +221,7 @@ fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out
             author: crate::event::Author::Claude,
             text: "a.txt says alpha".to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
             subagent: subagent.clone(),
         }),
         Event::Activity(TaskActivity::ToolCalled {

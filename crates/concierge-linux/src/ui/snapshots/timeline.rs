@@ -130,6 +130,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         author,
         text: text.to_owned(),
         attachments,
+        mentions: Vec::new(),
     };
     let calls = |call: &str, tool: &str, input: String| EntryKind::ToolCall {
         call: call.to_owned(),
@@ -174,11 +175,12 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         ),
         entry(
             40,
-            says(
-                Author::User,
-                "Here's the whiteboard from Monday. Chart revenue and costs like it and write up March.",
-                vec![files[0].clone()],
-            ),
+            EntryKind::Message {
+                author: Author::User,
+                text: "Here's the whiteboard from Monday. Chart revenue and costs like it and @margin.png, and write up March.".to_owned(),
+                attachments: vec![files[0].clone()],
+                mentions: vec![files[3].clone()],
+            },
         ),
         entry(
             43,

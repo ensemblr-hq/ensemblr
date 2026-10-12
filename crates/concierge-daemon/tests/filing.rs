@@ -16,7 +16,7 @@ mod support;
 use std::time::Duration;
 
 use concierge_client::{
-    Client, ClientError, FailureKind, TaskInfo, TaskListEvent, TaskStatus, Update,
+    Client, ClientError, FailureKind, TaskInfo, TaskListEvent, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use serde_json::Value;
@@ -161,10 +161,17 @@ async fn a_title_is_asked_of_the_claude_after_one_that_ended_with_a_message_unre
 
     turn(&client, task.id, "hello").await;
     harness.play(&format!("{HANDSHAKE}{REPLY}{REPLY}"));
-    // Its exit fails this turn; on a machine slow enough that it had
-    // exited already, the next `claude` takes the message instead.
-    turn(&client, task.id, "again").await;
+    // The next `claude` takes the message the first never read, whether
+    // it went to the first or, on a slow machine, straight to the next.
+    let again = turn(&client, task.id, "again").await;
     turn(&client, task.id, "once more").await;
+    assert_eq!(
+        again.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        }),
+        "{again:?}"
+    );
     until_titled(&client, task.id, "Saying hello").await;
 
     let asked = title_requests(&harness);

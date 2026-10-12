@@ -174,6 +174,10 @@ pub(crate) enum StoredActivity {
         /// message written before Attachments existed.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<PathBuf>,
+        /// Absent from messages that mention no file with "@", and from
+        /// every message written before mentions were recorded.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<PathBuf>,
         /// The call that started the Subagent that wrote it. Absent from
         /// the user's and Claude's own messages, and from every message
         /// written before Subagents were recorded.
@@ -580,6 +584,7 @@ impl StoredActivity {
                 author,
                 text,
                 attachments,
+                mentions,
                 subagent,
                 ..
             } => Self::Message {
@@ -587,6 +592,7 @@ impl StoredActivity {
                 author: StoredAuthor::from_author(*author),
                 text: text.clone(),
                 attachments: attachments.clone(),
+                mentions: mentions.clone(),
                 subagent: subagent.clone(),
             },
             TaskActivity::ToolCalled {
@@ -657,12 +663,14 @@ impl StoredActivity {
                 author,
                 text,
                 attachments,
+                mentions,
                 subagent,
             } => TaskActivity::Message {
                 task: task(id),
                 author: author.to_author(),
                 text: text.clone(),
                 attachments: attachments.clone(),
+                mentions: mentions.clone(),
                 subagent: subagent.clone(),
             },
             Self::ToolCalled {

@@ -110,6 +110,7 @@ fn a_message_keeps_its_attachments_in_history() {
         author: Author::User,
         text: "File this".to_owned(),
         attachments: attachments.clone(),
+        mentions: Vec::new(),
         subagent: None,
     });
     store

@@ -70,6 +70,7 @@ pub(crate) fn assistant_activities(task: TaskId, message: &AssistantMessage) -> 
                     author: concierge_store::Author::Claude,
                     text: text.clone(),
                     attachments: Vec::new(),
+                    mentions: Vec::new(),
                     subagent: subagent.clone(),
                 })
             }
@@ -327,6 +328,7 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             author,
             text,
             attachments,
+            mentions,
             ..
         } => EntryKind::Message {
             author: match author {
@@ -335,6 +337,7 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             },
             text: capped(text),
             attachments: attachments.clone(),
+            mentions: mentions.clone(),
         },
         TaskActivity::ToolCalled {
             call, tool, input, ..
@@ -512,6 +515,7 @@ mod tests {
                 author: Author::User,
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
                 subagent: None,
             }),
         }

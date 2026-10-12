@@ -24,7 +24,7 @@ use crate::model::file_menu::TaskPlace;
 use crate::model::storage::deletion::Deletion;
 use crate::model::tasks;
 use crate::state::app::AppState;
-use crate::ui::folders::OPEN_SCRATCH;
+use crate::ui::folders::{OPEN_SCRATCH, place_icon};
 
 /// A Task row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
@@ -395,25 +395,19 @@ fn task_menu(
 fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
     let task = target.task;
     let places = [
-        Some((TaskPlace::Scratch, OPEN_SCRATCH, IconName::FolderOpen)),
-        target.project.map(|_| {
-            (
-                TaskPlace::ProjectDirectory,
-                "Open Project directory",
-                IconName::FolderClosed,
-            )
-        }),
+        Some((TaskPlace::Scratch, OPEN_SCRATCH)),
+        target
+            .project
+            .map(|_| (TaskPlace::ProjectDirectory, "Open Project directory")),
     ];
-    for (place, label, icon) in places.into_iter().flatten() {
+    for (place, label) in places.into_iter().flatten() {
         let app = target.app.clone();
-        menu = menu.item(
-            PopupMenuItem::new(label)
-                .icon(icon)
-                .on_click(move |_, window, cx| {
-                    let place = place.clone();
-                    app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
-                }),
-        );
+        menu = menu.item(PopupMenuItem::new(label).icon(place_icon(&place)).on_click(
+            move |_, window, cx| {
+                let place = place.clone();
+                app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
+            },
+        ));
     }
     menu
 }

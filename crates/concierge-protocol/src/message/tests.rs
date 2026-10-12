@@ -509,6 +509,7 @@ fn updates_survive_the_wire() {
                     author: Author::Claude,
                     text: "Hi".to_owned(),
                     attachments: Vec::new(),
+                    mentions: Vec::new(),
                 },
             ),
         },

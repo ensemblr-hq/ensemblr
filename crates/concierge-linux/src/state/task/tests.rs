@@ -50,6 +50,7 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
             author,
             text: text.to_owned(),
             attachments: Vec::new(),
+            mentions: Vec::new(),
         },
         subagent: None,
     }
@@ -135,6 +136,7 @@ fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext
                 author: Author::Claude,
                 text: "Sure, here they are.".to_owned(),
                 attachments: Vec::new(),
+                mentions: Vec::new(),
             })
         );
         assert_eq!(
