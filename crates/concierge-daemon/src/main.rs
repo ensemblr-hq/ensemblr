@@ -1,10 +1,13 @@
 //! `concierge-daemon`: the headless daemon (ADR 0003).
 //!
-//! Run by a systemd user unit on Linux. It finds the user's `claude`, keeps
-//! its history, Project directories and every Task's Scratch under
-//! `$XDG_DATA_HOME/concierge`, serves clients
-//! on `$XDG_RUNTIME_DIR/concierge/daemon.sock` (or `CONCIERGE_SOCKET`) and
-//! stops cleanly on SIGTERM or SIGINT.
+//! Run by a systemd user unit on Linux and a launchd agent on macOS. It
+//! finds the user's `claude`, keeps its history, Project directories and
+//! every Task's Scratch in its data directory, serves clients on
+//! `daemon.sock` (or `CONCIERGE_SOCKET`) and stops cleanly on SIGTERM or
+//! SIGINT. On Linux the data directory is `$XDG_DATA_HOME/concierge` and the
+//! socket is `$XDG_RUNTIME_DIR/concierge/daemon.sock`. On macOS both, and the
+//! sandbox settings below, are in `~/Library/Application Support/Concierge`;
+//! the XDG variables don't count there.
 //!
 //! A Task that holds Computer use gets `concierge-computer-use-mcp`, which
 //! it also expects next to its own binary. A Task at Full access is told
@@ -17,7 +20,9 @@
 //!
 //! Automations' webhooks are served on `127.0.0.1:47831`, or on the port in
 //! `CONCIERGE_WEBHOOK_PORT`; a port that is taken turns webhooks off and the
-//! daemon runs on. Login and wake come from logind on the system bus.
+//! daemon runs on. Login and wake come from logind on the system bus on
+//! Linux, and from the boot session and `IOKit`'s power notifications on
+//! macOS.
 //!
 //! The daemon keeps one `claude` started ahead of the next Chat so its first
 //! token comes sooner (ADR 0023). `CONCIERGE_WARM_SPARE=0` turns that off.
@@ -27,7 +32,9 @@
 //! stops them at once if told to, then exits with status 75 so the service
 //! manager starts the upgraded binary (ADR 0025).
 //!
-//! It logs to the journal when systemd started it, and to stderr otherwise.
+//! It logs to the journal when systemd started it, and to stderr otherwise,
+//! which the development launchd agent sends to
+//! `~/Library/Logs/Concierge/daemon.log`.
 //! `CONCIERGE_LOG` picks what gets logged, in `tracing`'s target syntax:
 //! `info` (the default), `debug`, or `info,concierge_daemon=debug`.
 
@@ -120,9 +127,14 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let cli = find_claude().await;
     let sandbox = find_sandbox(cli.as_ref()).await;
     let settings = config_directory(&home).join("sandbox.json");
-    let trash = data_home(&home).join("Trash");
-    let config = Config::new(socket, data, home, cli.clone())
-        .with_trash(trash)
+    // macOS's Trash is `~/.Trash`, which the daemon finds itself.
+    let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
+    let config = Config::new(socket, data, home, cli.clone());
+    let config = match trash {
+        Some(trash) => config.with_trash(trash),
+        None => config,
+    };
+    let config = config
         .with_claude_search(ClaudeSearch::LoginShell)
         .with_notifier(Arc::new(DesktopNotifier::new()))
         .with_sandbox(sandbox)
@@ -202,9 +214,9 @@ async fn find_claude() -> Option<Cli> {
     }
 }
 
-/// The sandbox for Tasks below Full access: the first `bwrap` on the login
-/// shell's `PATH`, then on the daemon's own, then in `/usr/bin`, that can
-/// start one here.
+/// The sandbox for Tasks below Full access: on Linux the first `bwrap` on
+/// the login shell's `PATH`, then on the daemon's own, then in `/usr/bin`,
+/// that can start one here; on macOS the system's `sandbox-exec`.
 async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
     let init = env::current_exe()
         .ok()
@@ -224,7 +236,7 @@ async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
     let sandbox = Sandbox::probe(candidates(&paths), init).await;
     match &sandbox {
         Ok(sandbox) => {
-            tracing::info!(program = %sandbox.program().display(), "Tasks below Full access run in bubblewrap");
+            tracing::info!(program = %sandbox.program().display(), "Tasks below Full access run in this sandbox");
         }
         Err(unavailable) => tracing::warn!(%unavailable, "only Full access can run"),
     }
@@ -333,8 +345,12 @@ fn parse_port(value: &str) -> Option<u16> {
     value.trim().parse().ok().filter(|port| *port != 0)
 }
 
-/// `$XDG_CONFIG_HOME/concierge`, or `~/.config/concierge`.
+/// The directory of the user's settings: the data directory on macOS,
+/// `$XDG_CONFIG_HOME/concierge`, or `~/.config/concierge`, elsewhere.
 fn config_directory(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return data_directory(home);
+    }
     env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -342,9 +358,18 @@ fn config_directory(home: &Path) -> PathBuf {
         .join("concierge")
 }
 
-/// `$XDG_DATA_HOME/concierge`, or `~/.local/share/concierge`.
+/// The data directory: `~/Library/Application Support/Concierge` on macOS,
+/// `$XDG_DATA_HOME/concierge`, or `~/.local/share/concierge`, elsewhere.
+/// `concierge_protocol::default_socket_path` puts the socket in the macOS
+/// one.
 fn data_directory(home: &Path) -> PathBuf {
-    data_home(home).join("concierge")
+    if cfg!(target_os = "macos") {
+        home.join("Library")
+            .join("Application Support")
+            .join("Concierge")
+    } else {
+        data_home(home).join("concierge")
+    }
 }
 
 /// `$XDG_DATA_HOME`, or `~/.local/share`: where the daemon's data
@@ -405,7 +430,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
 
-    use super::{client_command, data_directory, parse_port, parse_switch};
+    use super::{client_command, config_directory, data_directory, parse_port, parse_switch};
 
     #[test]
     fn the_terminal_client_goes_by_its_name_only_when_the_path_finds_the_same_file() {
@@ -439,8 +464,16 @@ mod tests {
     fn history_lives_under_the_users_data_directory() {
         let data = data_directory(Path::new("/home/user"));
 
-        assert!(data.ends_with("concierge"));
         assert!(data.is_absolute());
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                data,
+                Path::new("/home/user/Library/Application Support/Concierge")
+            );
+            assert_eq!(config_directory(Path::new("/home/user")), data);
+        } else {
+            assert!(data.ends_with("concierge"));
+        }
     }
 
     #[test]

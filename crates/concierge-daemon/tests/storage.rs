@@ -96,9 +96,13 @@ fn item<'a>(task: &'a TaskStorage, path: &Path) -> &'a StorageItem {
         .unwrap_or_else(|| panic!("{} isn't listed: {task:?}", path.display()))
 }
 
-/// What the home trash holds, by name.
+/// What the home trash holds, by name: Finder's `.Trash` on macOS.
 fn trashed(harness: &Harness) -> Vec<String> {
-    let files = harness.home().join(".local/share/Trash/files");
+    let files = if cfg!(target_os = "macos") {
+        harness.home().join(".Trash")
+    } else {
+        harness.home().join(".local/share/Trash/files")
+    };
     let mut names: Vec<String> = fs::read_dir(files).map_or_else(
         |_| Vec::new(),
         |entries| {

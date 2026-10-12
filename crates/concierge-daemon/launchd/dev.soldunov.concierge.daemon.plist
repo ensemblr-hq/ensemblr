@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The daemon's launchd agent on macOS, the counterpart of
+  systemd/concierge-daemon.service. @daemon@ is the daemon's binary and @log@
+  the file its output goes to; launchd expands neither `~` nor variables.
+
+  `just daemon-start` puts this checkout's debug build and
+  ~/Library/Logs/Concierge/daemon.log there, adds debug logging and loads it
+  from ~/Library/LaunchAgents. The signed app ships its own (phase 16).
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.soldunov.concierge.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@daemon@</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- A restart a client asked for (ADR 0025) exits with status 75, which
+       isn't a successful exit, so launchd starts the upgraded binary. SIGTERM
+       ends the daemon with status 0, which leaves it stopped. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>2</integer>
+  <!-- SIGTERM goes to the daemon, which stops every Task's claude itself;
+       whatever is left after this many seconds gets SIGKILL. -->
+  <key>ExitTimeOut</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>@log@</string>
+  <key>StandardErrorPath</key>
+  <string>@log@</string>
+</dict>
+</plist>

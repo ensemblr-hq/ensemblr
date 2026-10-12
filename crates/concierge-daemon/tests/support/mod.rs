@@ -135,11 +135,20 @@ pub(crate) struct Fake<'a> {
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
 /// replaces `{{arguments}}`, one per line, then skips them, the `--`, and
-/// the init program with its two arguments, and runs the rest.
+/// the init program with its two arguments, and runs the rest. On macOS it
+/// stands in for `sandbox-exec`, whose `--` comes right before `claude`.
+#[cfg(target_os = "linux")]
 const FAKE_BWRAP: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > '{{arguments}}'
 while [ "$1" != -- ]; do shift; done
 shift 4
+exec "$@"
+"#;
+#[cfg(target_os = "macos")]
+const FAKE_BWRAP: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > '{{arguments}}'
+while [ "$1" != -- ]; do shift; done
+shift 1
 exec "$@"
 "#;
 

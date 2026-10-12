@@ -4,7 +4,8 @@
 //!
 //! The filter tests run this test binary as the program: with `INIT_PROBE`
 //! set, the `probe` test tries one thing and exits 0 if it worked or 1 if it
-//! was refused.
+//! was refused. The filter is seccomp's, so they run on Linux only; macOS
+//! runs no init, and Seatbelt keeps Unix sockets out of reach (ADR 0055).
 #![expect(clippy::unwrap_used, reason = "a broken fixture should fail the test")]
 
 use std::env;
@@ -132,6 +133,7 @@ fn worked_under_init(action: &str) -> bool {
 }
 
 /// Whether the probe for `action` worked run directly, without init.
+#[cfg(target_os = "linux")]
 fn worked_directly(action: &str) -> bool {
     match probe_command(action).status().unwrap().code() {
         Some(0) => true,
@@ -140,12 +142,14 @@ fn worked_directly(action: &str) -> bool {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn program_cannot_create_a_unix_socket() {
     assert!(worked_directly("unix"));
     assert!(!worked_under_init("unix"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn program_cannot_connect_to_a_unix_socket_it_can_see() {
     let dir = TempDir::new().unwrap();
@@ -157,6 +161,7 @@ fn program_cannot_connect_to_a_unix_socket_it_can_see() {
     assert!(!worked_under_init(&action));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn programs_the_program_starts_inherit_the_filter() {
     assert!(worked_directly("child:unix"));
@@ -168,6 +173,7 @@ fn program_can_still_make_a_socket_pair() {
     assert!(worked_under_init("pair"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn program_cannot_make_a_datagram_socket_pair() {
     assert!(worked_directly("datagram-pair"));

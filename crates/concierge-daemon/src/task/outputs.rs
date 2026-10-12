@@ -468,6 +468,8 @@ mod tests {
         );
     }
 
+    // APFS refuses a name that isn't UTF-8.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_file_whose_name_isnt_utf8_is_left_out_of_a_scan() {
         use std::ffi::OsStr;

@@ -12,13 +12,14 @@
 //!   reaches and gives it an empty network, which reaches out only through
 //!   a [`Proxy`] the daemon runs, filtered by the level's [`NetworkPolicy`].
 //!
-//! bubblewrap on Linux; macOS gets Seatbelt (`sandbox-exec`) in phase 13.
+//! bubblewrap on Linux, Seatbelt (`sandbox-exec`) on macOS (ADR 0055).
 //! Each platform's code lives in its own module behind
-//! `#[cfg(target_os = "...")]`; the public API is the same on both. The
-//! `concierge-sandbox-init` binary runs first inside the sandbox: it
-//! bridges the proxy into the sandbox's network, then runs `claude` under a
-//! seccomp filter that keeps every Unix socket out of its reach and its
-//! children's (ADR 0017).
+//! `#[cfg(target_os = "...")]`; the public API is the same on both. On
+//! Linux the `concierge-sandbox-init` binary runs first inside the sandbox:
+//! it bridges the proxy into the sandbox's network, then runs `claude`
+//! under a seccomp filter that keeps every Unix socket out of its reach and
+//! its children's (ADR 0017). On macOS the Seatbelt profile does both: it
+//! lets the sandbox connect only to its proxy's port and to no Unix socket.
 
 mod config;
 mod lists;
@@ -34,15 +35,15 @@ mod tree;
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
 mod platform;
-#[cfg(not(target_os = "linux"))]
-#[path = "unsupported.rs"]
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
 mod platform;
 
 pub use config::{Config, ConfigError, ServerException};
 pub use lists::ATTACHMENTS;
 pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
 pub use places::{Places, claude_projects_entry};
-pub use proxy::{Proxy, ProxyError};
+pub use proxy::{Endpoint, Proxy, ProxyError};
 pub use reach::{
     BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, FOLDER_ACCESS_HOSTS, Reach, Root,
     RootKind,

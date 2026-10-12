@@ -39,8 +39,9 @@ impl Store {
     /// Opens the database at `path`, creating it if it doesn't exist, and
     /// brings its schema up to date. The directory must exist already.
     ///
-    /// On Linux the daemon keeps it at
-    /// `$XDG_DATA_HOME/concierge/concierge.db`.
+    /// The daemon keeps it at `$XDG_DATA_HOME/concierge/concierge.db` on
+    /// Linux and `~/Library/Application Support/Concierge/concierge.db` on
+    /// macOS.
     ///
     /// # Errors
     ///

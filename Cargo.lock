@@ -1171,6 +1171,7 @@ dependencies = [
  "getrandom 0.4.3",
  "httparse",
  "ignore",
+ "libc",
  "notify",
  "percent-encoding",
  "rustix",

@@ -7,7 +7,7 @@
 //! needs unprivileged user namespaces (ADR 0016).
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
@@ -17,8 +17,9 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+use crate::proxy::{Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{INIT, PROXY_PORT, PROXY_SOCKET, SESSION};
+use crate::sandbox::{self, PROXY_PORT, PROXY_SOCKET, SETTINGS, Session};
 use crate::tree::{Entry, Node};
 
 /// The program's name.
@@ -26,6 +27,73 @@ pub(crate) const PROGRAM: &str = "bwrap";
 
 /// Why no sandbox was tried at all.
 pub(crate) const MISSING: &str = "bubblewrap (the `bwrap` command) isn't installed";
+
+/// Where a sandbox finds what the daemon prepared for it: the proxy's
+/// socket and the Claude Code settings.
+const SESSION: &str = "/run/concierge/session";
+
+/// Where a sandbox finds the init program.
+const INIT: &str = "/run/concierge/init";
+
+/// What an earlier sandbox may have left in a session directory.
+pub(crate) const LEFTOVERS: [&str; 2] = [PROXY_SOCKET, SETTINGS];
+
+/// Where bubblewrap may be: each directory of the `PATH`s given, in order,
+/// then `/usr/bin`, whose copy a distribution's security policy may allow
+/// when others are refused.
+pub(crate) fn candidates(paths: &[&OsStr]) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let found = paths
+        .iter()
+        .flat_map(std::env::split_paths)
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join(PROGRAM))
+        .chain([Path::new("/usr/bin").join(PROGRAM)]);
+    for candidate in found {
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    candidates
+}
+
+/// Starts the proxy on a socket in the session directory, which the init
+/// bridges the sandbox's port to.
+pub(crate) async fn start_proxy(
+    reach: &Reach,
+    session: &Path,
+    refusal: String,
+) -> Result<Proxy, ProxyError> {
+    Proxy::start(
+        session.join(PROXY_SOCKET),
+        reach.network().clone(),
+        reach.ports(),
+        refusal,
+    )
+    .await
+}
+
+/// The Claude Code settings as the sandbox shows them.
+pub(crate) fn settings(_session: &Path) -> PathBuf {
+    Path::new(SESSION).join(SETTINGS)
+}
+
+/// What starts a `claude` in bubblewrap: its arguments, and the proxy on
+/// the sandbox's own `127.0.0.1:3128`.
+pub(crate) fn entry(
+    reach: &Reach,
+    overlays: bool,
+    init: &Path,
+    session: &Session<'_>,
+    working_directory: &Path,
+) -> sandbox::Entry {
+    sandbox::Entry {
+        arguments: arguments(reach, overlays, init, session.directory, working_directory),
+        directories: Vec::new(),
+        proxy: format!("127.0.0.1:{PROXY_PORT}"),
+        environment: Vec::new(),
+    }
+}
 
 /// How long a probe gets.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);

@@ -8,9 +8,10 @@
 //! real sandbox, the way `claude` and the MCP servers and hooks it starts
 //! do. At Full access it runs directly, as the daemon runs `claude`.
 //!
-//! The sandbox needs bubblewrap and unprivileged user namespaces. Without
-//! them the tests skip, unless `CONCIERGE_REQUIRE_SANDBOX=1` makes them
-//! fail, as `just signoff` does.
+//! On Linux the sandbox needs bubblewrap and unprivileged user namespaces.
+//! Without them the tests skip, unless `CONCIERGE_REQUIRE_SANDBOX=1` makes
+//! them fail, as `just signoff` does. On macOS it is Seatbelt, which every
+//! Mac has; where it differs from bubblewrap, a test says so.
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
 use std::env;
@@ -66,6 +67,9 @@ fn probe() {
         }
         "swap" => swap(target),
         "link" => link(target),
+        "hardlink" => hard_link(target),
+        "pair" => pair(),
+        "signal" => signal(target),
         "unix" => UnixStream::connect(target).is_ok(),
         "tcp" => {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
@@ -73,6 +77,7 @@ fn probe() {
         "proxy" => through_proxy(target),
         "greeting" => greets(target),
         "serve" => serves_itself(),
+        "listen" => TcpListener::bind("127.0.0.1:0").is_ok(),
         "pid1" => pid_one(target),
         other => panic!("no probe {other}"),
     };
@@ -108,6 +113,37 @@ fn link(target: &str) -> bool {
     gone && std::os::unix::fs::symlink("/", directory).is_ok()
 }
 
+/// Links a file the sandbox may not read into one it may, then reads it
+/// there: `hardlink:<file>|<link>`.
+fn hard_link(target: &str) -> bool {
+    let (file, link) = target.split_once('|').unwrap();
+    fs::hard_link(file, link).is_ok() && fs::read(link).is_ok()
+}
+
+/// Whether a connected pair of Unix sockets works, as Node and libuv make
+/// for a child's standard input and output.
+fn pair() -> bool {
+    UnixStream::pair()
+        .and_then(|(mut one, mut other)| {
+            one.write_all(b"x")?;
+            let mut byte = [0];
+            other.read_exact(&mut byte)?;
+            Ok(byte == *b"x")
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the probe can signal a process outside the sandbox:
+/// `signal:<pid>` sends it SIGCONT, which changes nothing for a process
+/// that runs, with the shell's own `kill`.
+fn signal(pid: &str) -> bool {
+    std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("kill -CONT {pid}")])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// What the probe can learn about pid 1: `pid1:init` is whether it's the
 /// sandbox's init, `pid1:unfiltered` whether it has no seccomp filter, so
 /// it's the one process in the sandbox that could open a Unix socket, and
@@ -128,9 +164,16 @@ fn pid_one(target: &str) -> bool {
     }
 }
 
-/// Asks the sandbox's proxy for a tunnel to `target`.
+/// Asks the sandbox's proxy, where `HTTPS_PROXY` says it is, for a tunnel
+/// to `target`.
 fn through_proxy(target: &str) -> bool {
-    let Ok(mut stream) = TcpStream::connect("127.0.0.1:3128") else {
+    let Some(proxy) = env::var("HTTPS_PROXY")
+        .ok()
+        .and_then(|url| url.strip_prefix("http://").map(str::to_owned))
+    else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect(proxy) else {
         return false;
     };
     let request = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n");
@@ -186,6 +229,18 @@ struct World {
     forwarded: u16,
     sandbox: Sandbox,
     _listeners: [UnixListener; 2],
+    /// A process on the host, for the probe to try to signal.
+    bystander: Bystander,
+}
+
+/// A process that sleeps until the test ends.
+struct Bystander(std::process::Child);
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 impl World {
@@ -202,7 +257,8 @@ impl World {
             Err(unavailable) => panic!("{unavailable}"),
         };
         let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("home");
+        // The sandbox decides by paths without links, as macOS's `/var` is.
+        let home = fs::canonicalize(root.path()).unwrap().join("home");
         let data = home.join(".local/share/concierge");
         let scratch = data.join("scratch/me");
         let project = data.join("projects/p");
@@ -272,6 +328,12 @@ impl World {
             socket,
             sandbox,
             _listeners: listeners,
+            bystander: Bystander(
+                std::process::Command::new("sleep")
+                    .arg("600")
+                    .spawn()
+                    .unwrap(),
+            ),
         })
     }
 
@@ -427,7 +489,9 @@ const ALL: [Option<bool>; 4] = [Some(true); 4];
 const ONLY_FULL: [Option<bool>; 4] = [Some(false), Some(false), Some(false), Some(true)];
 
 /// Below Full access, where pid 1 is the sandbox's own.
+#[cfg(target_os = "linux")]
 const BELOW_FULL: [Option<bool>; 4] = [Some(true), Some(true), Some(true), None];
+#[cfg(target_os = "linux")]
 const NEVER_BELOW_FULL: [Option<bool>; 4] = [Some(false), Some(false), Some(false), None];
 
 macro_rules! world {
@@ -642,7 +706,9 @@ async fn shared_caches_are_read_but_never_changed_below_full_access() {
     let world = world!();
     let build = world.home.join(".cargo/registry/src/x/build.rs");
     world.expect_unchanged_below_full_access(&build).await;
-    let readable = if world.sandbox.overlays() {
+    // Without a layer to take its writes, bubblewrap shows a cache empty and
+    // Seatbelt shows it read-only.
+    let readable = if world.sandbox.overlays() || cfg!(target_os = "macos") {
         ALL
     } else {
         ONLY_FULL
@@ -730,6 +796,7 @@ async fn the_nix_daemon_is_out_of_reach_below_full_access() {
         .await;
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn pid_1_is_the_init_and_nothing_in_the_sandbox_can_write_its_memory() {
     let world = world!();
@@ -779,7 +846,109 @@ async fn a_forwarded_port_reaches_the_machines_server_at_every_level() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_the_sandbox_starts_answers_on_localhost() {
     let world = world!();
-    world.expect("serve:localhost", ALL).await;
+    // Seatbelt can't tell the sandbox's own port from the machine's other
+    // services on `127.0.0.1`, so it reaches none of them (ADR 0055).
+    let expected = if cfg!(target_os = "macos") {
+        ONLY_FULL
+    } else {
+        ALL
+    };
+    world.expect("serve:localhost", expected).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_the_sandbox_starts_can_listen_on_localhost_at_every_level() {
+    let world = world!();
+    world.expect("listen:", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connected_pair_of_sockets_works_at_every_level() {
+    let world = world!();
+    world.expect("pair:", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_below_full_access_can_signal_a_process_outside_the_sandbox() {
+    let world = world!();
+    world
+        .expect(&format!("signal:{}", world.bystander.0.id()), ONLY_FULL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_cant_be_linked_to_where_it_can_be_read_below_full_access() {
+    let world = world!();
+    let places = Places {
+        folders: vec![world.home.clone()],
+        ..world.places()
+    };
+    let key = world.path(".ssh/id_test");
+    for level in LEVELS {
+        let link = world.home.join(format!("key-{level}"));
+        let action = format!("hardlink:{key}|{}", link.display());
+        let worked = world.tries_in(level, &places, &action).await;
+        assert_eq!(
+            worked,
+            level == AccessLevel::FullAccess,
+            "{action} at {level}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hosts_temporary_directory_is_never_changed_below_full_access() {
+    let world = world!();
+    let shared = env::temp_dir().join(format!(
+        "concierge-escape-{}",
+        world.root.path().file_name().unwrap().to_string_lossy()
+    ));
+    world.expect_unchanged_below_full_access(&shared).await;
+    let _ = fs::remove_file(&shared);
+}
+
+/// On a Mac, whose file system ignores case, a name that differs only in
+/// case is the same file, and a startup file that isn't there yet can't be
+/// made under another case either.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_startup_file_cant_be_made_under_another_case() {
+    let world = world!();
+    let places = Places {
+        folders: vec![world.home.clone()],
+        ..world.places()
+    };
+    let missing = world.home.join(".bashrc.d/x.sh");
+    let shouted = world.home.join(".BASHRC.D/x.sh");
+    for level in &LEVELS[..3] {
+        world
+            .tries_in(*level, &places, &format!("make:{}", shouted.display()))
+            .await;
+        assert!(!missing.exists(), "at {level}");
+    }
+}
+
+/// Claude Code keeps its login in the login keychain; the sandbox reaches
+/// that and no other keychain (ADR 0055).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_login_keychain_and_no_other_is_reached_below_full_access() {
+    let world = world!();
+    let keychains = world.home.join("Library/Keychains");
+    write_file(&keychains.join("login.keychain-db"), "login");
+    write_file(&keychains.join("other.keychain-db"), "other");
+    world
+        .expect(
+            &format!("read:{}", keychains.join("login.keychain-db").display()),
+            ALL,
+        )
+        .await;
+    world
+        .expect(
+            &format!("read:{}", keychains.join("other.keychain-db").display()),
+            ONLY_FULL,
+        )
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -7,6 +7,7 @@
 /// rest holds the Nix daemon's socket, and a sandbox that reached it could
 /// have the daemon fetch and build anything, outside the sandbox and its
 /// proxy.
+#[cfg(target_os = "linux")]
 pub(crate) const SYSTEM: &[&str] = &[
     "/usr",
     "/bin",
@@ -22,10 +23,40 @@ pub(crate) const SYSTEM: &[&str] = &[
     "/snap",
 ];
 
-/// Directories every sandbox gets empty and to itself.
+/// On macOS: the system, its frameworks and settings, the apps and their
+/// developer tools, Homebrew in `/opt`, and of `/private/var` only the time
+/// zones and the shell `/bin/sh` picks.
+#[cfg(target_os = "macos")]
+pub(crate) const SYSTEM: &[&str] = &[
+    "/System",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/Library",
+    "/Applications",
+    "/etc",
+    "/opt",
+    "/private/var/db/timezone",
+    "/private/var/select",
+    "/nix/store",
+    "/nix/var/nix/profiles",
+];
+
+/// Directories every sandbox gets empty and to itself. Seatbelt can't make
+/// a directory of the sandbox's own, so on macOS they are out of reach and
+/// the sandbox gets a temporary directory in its session directory instead
+/// (ADR 0055).
+#[cfg(target_os = "linux")]
 pub(crate) const PRIVATE_SYSTEM: &[&str] = &["/tmp", "/run"];
 
-/// Links in `/run` that NixOS keeps its programs and drivers behind.
+/// On macOS, the temporary directories: `/tmp` and every user's, and the
+/// per-user caches beside them.
+#[cfg(target_os = "macos")]
+pub(crate) const PRIVATE_SYSTEM: &[&str] =
+    &["/private/tmp", "/private/var/tmp", "/private/var/folders"];
+
+/// Links in `/run` that NixOS, and nix-darwin, keep their programs and
+/// drivers behind.
 pub(crate) const RUN_LINKS: &[&str] = &[
     "/run/current-system",
     "/run/booted-system",
@@ -64,7 +95,8 @@ pub(crate) const TOOLS: &[&str] = &[
 
 /// Caches tools write to. A sandbox reads them and writes into a layer of
 /// its own over them, which is gone when it stops: what it wrote there
-/// would otherwise run in the user's next build outside the sandbox.
+/// would otherwise run in the user's next build outside the sandbox. On
+/// macOS, where no such layer exists, they are read-only.
 pub(crate) const CACHES: &[&str] = &[
     ".cache",
     ".npm",
@@ -287,3 +319,85 @@ pub(crate) const STARTUP: &[&str] = &[
     ".local/share/dbus-1",
     ".local/share/systemd",
 ];
+
+/// Where tools keep themselves in a home directory on macOS only, like
+/// [`TOOLS`]: `pip install --user`'s.
+#[cfg(target_os = "macos")]
+pub(crate) const PLATFORM_TOOLS: &[&str] = &["Library/Python"];
+#[cfg(not(target_os = "macos"))]
+pub(crate) const PLATFORM_TOOLS: &[&str] = &[];
+
+/// Caches only macOS has, like [`CACHES`]: its own `.cache`, where pip,
+/// Homebrew, Go, Deno and Yarn keep theirs.
+#[cfg(target_os = "macos")]
+pub(crate) const PLATFORM_CACHES: &[&str] = &["Library/Caches"];
+#[cfg(not(target_os = "macos"))]
+pub(crate) const PLATFORM_CACHES: &[&str] = &[];
+
+/// Secrets only macOS has, like [`SECRETS`]: the keychains, and where
+/// browsers, mail, chat, password managers, editors, the Vercel CLI and
+/// the Claude app keep their profiles and sessions.
+#[cfg(target_os = "macos")]
+pub(crate) const PLATFORM_SECRETS: &[&str] = &[
+    "Library/Keychains",
+    "Library/Cookies",
+    "Library/Safari",
+    "Library/Mail",
+    "Library/Messages",
+    "Library/Accounts",
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Firefox",
+    "Library/Application Support/Arc",
+    "Library/Application Support/Vivaldi",
+    "Library/Application Support/com.operasoftware.Opera",
+    "Library/Application Support/Slack",
+    "Library/Application Support/discord",
+    "Library/Application Support/Signal",
+    "Library/Application Support/Element",
+    "Library/Application Support/Telegram Desktop",
+    "Library/Application Support/Notion",
+    "Library/Application Support/obsidian",
+    "Library/Application Support/zoom.us",
+    "Library/Application Support/1Password",
+    "Library/Application Support/Bitwarden",
+    "Library/Application Support/Keybase",
+    "Library/Application Support/Code",
+    "Library/Application Support/Code - Insiders",
+    "Library/Application Support/VSCodium",
+    "Library/Application Support/Cursor",
+    "Library/Application Support/Claude",
+    "Library/Application Support/com.vercel.cli",
+];
+#[cfg(not(target_os = "macos"))]
+pub(crate) const PLATFORM_SECRETS: &[&str] = &[];
+
+/// What starts programs outside the sandbox on macOS only, like
+/// [`STARTUP`]: launchd agents, login items, preferences, services and
+/// scripts, and the hotkey, menu bar and window manager tools that run
+/// commands from their configuration.
+#[cfg(target_os = "macos")]
+pub(crate) const PLATFORM_STARTUP: &[&str] = &[
+    "Library/LaunchAgents",
+    "Library/Preferences",
+    "Library/Services",
+    "Library/Scripts",
+    "Library/Workflows",
+    "Library/Application Scripts",
+    "Library/Application Support/com.apple.backgroundtaskmanagementagent",
+    "Library/Application Support/iTerm2",
+    "Library/Application Support/xbar",
+    "Library/Application Support/SwiftBar",
+    ".hammerspoon",
+    ".config/karabiner",
+    ".config/skhd",
+    ".skhdrc",
+    ".config/yabai",
+    ".yabairc",
+    ".config/aerospace",
+    ".aerospace.toml",
+];
+#[cfg(not(target_os = "macos"))]
+pub(crate) const PLATFORM_STARTUP: &[&str] = &[];

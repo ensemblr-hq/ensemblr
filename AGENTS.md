@@ -36,7 +36,9 @@ native dependency also goes in `packaging/appimage/build-deps.sh`.
 - macOS: Swift, `xcodebuild` and the C linker come from Xcode (26 or later;
   tested with 27), never from Nix. The shell sets `DEVELOPER_DIR` to a full
   Xcode and keeps Nix's clang, SDK and `NIX_LDFLAGS` out, so Rust binaries
-  link only system libraries. `nix/devshell.nix` explains how.
+  link only system libraries. `nix/devshell.nix` explains how. The escape
+  tests run under Seatbelt, the system's `/usr/bin/sandbox-exec`, which
+  every Mac has.
 
 ## Commands
 
@@ -68,7 +70,7 @@ matter:
 | `just xcodeproj` | Regenerates `macos/Concierge.xcodeproj` from `macos/project.yml`. |
 | `just xcode` | Regenerates the project and opens it in Xcode. |
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
-| `just daemon-start` | Linux: builds the daemon and `concierge-sandbox-init` and (re)starts it as a systemd user unit running this checkout's debug build. `daemon-stop` and `daemon-logs` go with it. |
+| `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
@@ -105,14 +107,14 @@ Cargo.toml                 virtual workspace: shared package fields, deps, lints
 crates/
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
-  concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018)
+  concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022)
   concierge-dictation/    the Linux UI's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)
   concierge-ffi/           UniFFI bindings over the client for Swift (ADR 0003)
-  concierge-daemon/        the headless daemon, its dev systemd unit (ADR 0003)
+  concierge-daemon/        the headless daemon, its dev systemd unit and launchd agent (ADR 0003)
   concierge-cli/           `concierge`, the terminal client (ADR 0003)
   concierge-linux/         the GPUI Linux UI binary (ADR 0005)
 macos/
