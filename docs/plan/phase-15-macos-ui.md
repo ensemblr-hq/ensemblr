@@ -15,7 +15,8 @@ bridge, is canceled (ADR 0063).
 The macOS app is the GPUI app from Linux, built for macOS, and it looks and
 behaves the same. The only visible differences are the title bar, which holds
 the native traffic lights, and the UI font, which is the macOS system font.
-There is no Liquid Glass and no vibrancy.
+The chrome is translucent over a plain blur of what is behind the window, as
+on Linux; there is no Liquid Glass and no tinted vibrancy (ADR 0063).
 
 ## Work
 

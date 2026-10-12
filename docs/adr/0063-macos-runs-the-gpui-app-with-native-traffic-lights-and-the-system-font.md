@@ -6,13 +6,13 @@ The requirement changed on 2026-10-11: the Mac app has no Liquid Glass and no vi
 
 ## What differs on macOS
 
-Three things differ in how the app looks.
+Two things differ in how the app looks. The translucent chrome is the same as on Linux.
 
 **The title bar holds the real traffic lights.** Windows open with `TitlebarOptions { appears_transparent: true, traffic_light_position: Some(…) }`. The app draws no window buttons there and leaves room for the traffic lights on the left. A double click on the title bar does what the system setting says (GPUI's `titlebar_double_click`). Full screen, Split View and Stage Manager come from AppKit.
 
 **UI text uses the system font.** The family name is `.SystemUIFont`, which GPUI's macOS text system resolves to `.AppleSystemUIFont` (SF Pro) on the pinned GPUI 0.3.8 and GPUI Kit 0.7.1. Monospace text keeps the bundled JetBrains Mono.
 
-**Windows are opaque.** There is no blur and no vibrancy.
+**The chrome blurs what is behind the window, as on Linux.** The Main window and the overlays ask GPUI for its `Blurred` background: an `NSVisualEffectView` behind the window with its tint and its extra saturation taken out, a plain blur like the one `KWin` gives the Linux app. AppKit clips it to the window, and the overlays round their windows to their cards' corners. With Reduce transparency turned on, the chrome is opaque, as on a Linux desktop that doesn't blur. There is still no Liquid Glass and no tinted vibrancy material.
 
 ## Platform code
 
@@ -48,7 +48,8 @@ Platform code is one module per concern: tray icon, global hotkey, single instan
 
 - **Keep SwiftUI, as ADR 0002 says.** Rejected. It means two UIs that drift, and Liquid Glass is no longer wanted.
 - **A thin Swift shell that hosts GPUI views.** Rejected. It adds a second toolchain and a bridge for nothing the UI needs.
-- **Vibrancy behind GPUI with `NSVisualEffectView`.** Rejected. The requirement dropped it, and the Mac would stop looking like Linux.
+- **Opaque windows on macOS.** This was the first build. In review the flat chrome looked unlike Linux, where the sidebar and title bar show the desktop blurred, so it was dropped for GPUI's plain blur.
+- **AppKit's vibrancy materials or Liquid Glass.** Rejected. Their tint and lensing would make the Mac look unlike Linux, and the requirement dropped them.
 
 ## Consequences
 
