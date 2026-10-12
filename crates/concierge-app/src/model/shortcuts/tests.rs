@@ -183,9 +183,24 @@ fn two_commands_on_one_keystroke_each_name_the_other() {
     );
     assert_eq!(shortcuts.clash(Command::OpenSettings), None);
     assert_eq!(
-        Clash::Command(Command::Quit).message(),
-        "Also the shortcut for Quit"
+        Clash::Command(Command::NewChat).message(),
+        "Also the shortcut for New Chat"
     );
+}
+
+#[test]
+fn quit_closes_the_windows_on_macos_and_says_so() {
+    if cfg!(target_os = "macos") {
+        // The menu-bar icon's Quit ends the app there (ADR 0063).
+        assert_eq!(Command::Quit.label(), "Close all windows");
+        assert!(
+            Command::Quit
+                .description()
+                .is_some_and(|said| said.contains("menu-bar icon"))
+        );
+    } else {
+        assert_eq!(Command::Quit.label(), "Quit");
+    }
 }
 
 #[test]

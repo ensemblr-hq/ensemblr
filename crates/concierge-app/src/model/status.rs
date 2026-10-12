@@ -124,6 +124,18 @@ pub(crate) const fn can_return(tray: &Tray, hotkey: &Hotkey, single_instance: bo
         || matches!(hotkey, Hotkey::Starting | Hotkey::Bound { .. })
 }
 
+/// Whether macOS shows Concierge's Dock icon: while the Main window is open,
+/// and with no window while the menu-bar icon is missing, since the Dock
+/// icon is then the way back. Otherwise Concierge lives in the menu bar
+/// (ADR 0063). The pop-up panels don't count: they never activate the app.
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "only macOS has a Dock")
+)]
+pub(crate) const fn dock_icon(main_window: bool, tray: &Tray) -> bool {
+    main_window || matches!(tray, Tray::Unavailable { .. })
+}
+
 impl Hotkey {
     /// The keys the desktop put the shortcut `id` on: `None` until it is
     /// bound, and empty when the user took the keys off it.
@@ -248,7 +260,7 @@ const fn tray_consequence(can_return: bool) -> &'static str {
     if cfg!(target_os = "macos") {
         return if can_return {
             "Closing this window leaves Concierge running. Click its Dock icon to open this \
-             window, and quit it with ⌘Q."
+             window, and quit it from the Dock icon's menu."
         } else {
             "Closing this window quits Concierge."
         };
@@ -389,7 +401,8 @@ mod tests {
     };
 
     use super::{
-        Connection, Hotkey, Remedy, Severity, Tray, Trigger, can_return, hotkey_notice, notices,
+        Connection, Hotkey, Remedy, Severity, Tray, Trigger, can_return, dock_icon, hotkey_notice,
+        notices,
     };
 
     fn bound() -> Hotkey {
@@ -577,12 +590,39 @@ mod tests {
 
         let detail = shown[0].detail.as_deref().unwrap();
         assert!(detail.contains("leaves Concierge running"), "{detail}");
+        // ⌘Q only closes the windows on macOS; the Dock icon quits.
         let quit = if cfg!(target_os = "macos") {
-            "⌘Q"
+            "the Dock icon's menu"
         } else {
             "Ctrl+Q"
         };
         assert!(detail.contains(quit), "{detail}");
+    }
+
+    #[test]
+    fn the_dock_icon_shows_while_the_main_window_is_open() {
+        let missing = Tray::Unavailable {
+            reason: String::new(),
+        };
+
+        assert!(dock_icon(true, &Tray::Shown));
+        assert!(dock_icon(true, &Tray::Starting));
+        assert!(dock_icon(true, &missing));
+    }
+
+    #[test]
+    fn with_no_main_window_concierge_lives_in_the_menu_bar_while_its_icon_is_there() {
+        assert!(!dock_icon(false, &Tray::Shown));
+        // A hidden start doesn't flash a Dock icon while the menu-bar icon
+        // goes up.
+        assert!(!dock_icon(false, &Tray::Starting));
+        // Without the menu-bar icon, the Dock icon is the way back.
+        assert!(dock_icon(
+            false,
+            &Tray::Unavailable {
+                reason: String::new(),
+            }
+        ));
     }
 
     #[test]

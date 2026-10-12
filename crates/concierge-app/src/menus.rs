@@ -2,9 +2,13 @@
 //! menu every Mac app has.
 //!
 //! The Edit menu's items carry their OS actions, so AppKit fills in their
-//! keys and the text fields' own actions do the work. Settings… and Quit are
-//! the in-app shortcuts' actions, so the menu shows the keys the user picked
-//! for them.
+//! keys and the text fields' own actions do the work. Settings… and Close
+//! All Windows are the in-app shortcuts' actions, so the menu shows the keys
+//! the user picked for them.
+//!
+//! The app menu has no Quit. Quit's shortcut, ⌘Q, closes the windows and
+//! Concierge stays in the menu bar; the menu-bar icon's Quit ends it (ADR
+//! 0063).
 
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, actions};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
@@ -42,7 +46,7 @@ pub(crate) fn set(cx: &mut App) {
             MenuItem::action("Hide Others", HideOthers),
             MenuItem::action("Show All", ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Quit Concierge", Quit),
+            MenuItem::action("Close All Windows", Quit),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),
