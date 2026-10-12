@@ -73,7 +73,7 @@ let
   # works whatever PATH Plasma and the app that hosts the menu have.
   kdePlugin =
     if cfg.share.kde.package ? override then
-      cfg.share.kde.package.override { conciergeLinux = "${cfg.package}/bin/concierge-linux"; }
+      cfg.share.kde.package.override { conciergeApp = "${cfg.package}/bin/concierge-app"; }
     else
       cfg.share.kde.package;
 in
@@ -139,7 +139,7 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Whether to start `concierge-linux --hidden` with the graphical
+        Whether to start `concierge-app --hidden` with the graphical
         session, for the tray icon and the global hotkey.
       '';
     };
@@ -272,7 +272,7 @@ in
         X-SwitchMethod = "keep-old";
       };
       Service = {
-        ExecStart = "${cfg.package}/bin/concierge-linux --hidden";
+        ExecStart = "${cfg.package}/bin/concierge-app --hidden";
         Restart = "on-failure";
         RestartSec = 2;
       };

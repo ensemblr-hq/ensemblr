@@ -30,3 +30,5 @@ It does have `apply_flag_settings`, the request its own remote control uses to c
 - After the level goes back to the default, a Task's next message waits for a fresh `claude` to start.
 - Claude Code ignores an `effortLevel` it doesn't know without saying so. The daemon only sends levels it fitted to what the model lists, so this doesn't come up.
 - The Mac app (phase 15) gets the same submenu through `set_thinking_level` on the client.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

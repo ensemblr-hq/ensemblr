@@ -2,8 +2,8 @@
 # `.envrc`.
 #
 # Linux gets a C toolchain and the native libraries GPUI links or dlopens.
-# macOS gets no C toolchain from Nix at all: Swift, xcodebuild and the linker
-# cargo calls all come from the user's Xcode, which Nix cannot provide.
+# macOS gets no C toolchain from Nix at all: the linker and the SDK cargo
+# uses come from the user's Xcode, which Nix cannot provide.
 {
   lib,
   stdenv,
@@ -31,10 +31,6 @@
   pipewire,
   vulkan-loader,
   wayland,
-  # macOS
-  periphery,
-  swiftlint,
-  xcodegen,
 }:
 
 let
@@ -65,7 +61,7 @@ let
       pkg-config
       # The sandbox below Full access (ADR 0004); the escape tests run it.
       bubblewrap
-      # `concierge-linux`'s D-Bus tests run a private `dbus-daemon`.
+      # `concierge-app`'s D-Bus tests run a private `dbus-daemon`.
       dbus
       # Sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS for the PipeWire
       # bindings that Computer use's screen capture builds (ADR 0022), and
@@ -86,17 +82,13 @@ let
   };
 
   darwin = mkShellNoCC {
-    packages = tools ++ [
-      periphery
-      swiftlint
-      xcodegen
-    ];
+    packages = tools;
     # The Rust toolchain goes on PATH here rather than in `packages`: as a
     # package, rust-overlay propagates Nix's clang wrapper, libiconv and
     # NIX_LDFLAGS, and Rust binaries would then link dylibs from /nix/store
     # that a shipped .app cannot load.
     #
-    # Then point every Apple tool at a full Xcode. Keep a DEVELOPER_DIR the
+    # Then point every Apple tool at an Xcode. Keep a DEVELOPER_DIR the
     # user chose (an Xcode beta, say) unless it is a Nix SDK, then fall back
     # to xcode-select, then to /Applications/Xcode.app when xcode-select names
     # the Command Line Tools, which have no xcodebuild.

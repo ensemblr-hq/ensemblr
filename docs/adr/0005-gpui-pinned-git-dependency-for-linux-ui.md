@@ -15,3 +15,5 @@ The published `gpui` crate on crates.io has been frozen at 0.2.2 since October 2
 - GNOME has no layer-shell, so on GNOME the Quick panel is a regular window. GNOME also needs the AppIndicator extension to show the tray icon.
 - The global hotkey goes through the XDG GlobalShortcuts portal via `ashpd`, because the `global-hotkey` crate only supports X11 on Linux. KDE, GNOME 48+ and Hyprland have the portal; COSMIC and wlroots compositors don't yet.
 - ADR 0015 changes where GPUI comes from: GPUI Kit's `gpui-pre` snapshots on crates.io, not a Zed git commit.
+
+Update (ADR 0063): GPUI also runs the macOS UI. One crate, `concierge-app` (was `concierge-linux`), builds for both platforms, with platform code in `linux` and `macos` submodules.

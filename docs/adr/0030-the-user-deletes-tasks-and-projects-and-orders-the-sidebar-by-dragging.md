@@ -33,3 +33,5 @@ Update (ADR 0051): a deleted Task now moves to a projection of its own with its 
 - A Run whose Task was deleted stays in its Automation's history.
 - The CLI has `concierge delete` and `concierge project delete`.
 - The Mac app (phase 15) can show the same sidebar through the same requests.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

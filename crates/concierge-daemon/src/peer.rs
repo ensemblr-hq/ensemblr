@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn the_app_started_by_the_desktop_is_outside() {
-        // concierge-linux ← systemd --user ← init.
+        // concierge-app ← systemd --user ← init.
         let stat = table(&[(500, 400, 500), (400, 1, 400)]);
         assert_eq!(verdict(500, DAEMON, Some(DAEMON), stat), Verdict::Outside);
     }

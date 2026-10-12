@@ -58,8 +58,8 @@
         {
           rust-doctor = pkgs.callPackage ./nix/rust-doctor.nix { inherit rustPlatform; };
         }
-        # Concierge itself, from this revision (phase 11). The Mac app is
-        # built with Xcode, not here.
+        # Concierge itself, from this revision (phase 11). The macOS app is
+        # built with cargo on a Mac, not here.
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
           let
             concierge = pkgs.callPackage ./nix/concierge.nix {
@@ -91,10 +91,10 @@
                 "libexec/concierge/browser-host"
               ];
             };
-            concierge-linux = slice "concierge-linux" {
-              mainProgram = "concierge-linux";
+            concierge-app = slice "concierge-app" {
+              mainProgram = "concierge-app";
               paths = [
-                "bin/concierge-linux"
+                "bin/concierge-app"
                 "share/applications/${appId}.desktop"
                 "share/applications/${appId}.share.desktop"
                 "share/icons/hicolor/scalable/apps/${appId}.svg"

@@ -5,8 +5,7 @@
 # differences live in the justfile, not here.
 
 [scripts]
-# Builds the dev shell, allows .envrc, fetches crates and, on macOS,
-# generates macos/Concierge.xcodeproj.
+# Builds the dev shell, allows .envrc and fetches crates.
 setup = "nix develop -c just setup"
 
 [scripts.run.check]
@@ -23,15 +22,10 @@ icon = "test-tube"
 command = "nix develop -c just signoff"
 icon = "badge-check"
 
-# The GPUI app on Linux, the SwiftUI app on macOS.
+# The GPUI app, on Linux and on macOS.
 [scripts.run.app]
 command = "nix develop -c just app"
 icon = "monitor"
-
-# macOS only: opens the generated project in Xcode.
-[scripts.run.xcode]
-command = "nix develop -c just xcode"
-icon = "hammer"
 
 # Linux only: runs `just check` on the Mac over SSH (CONCIERGE_MAC_HOST).
 [scripts.run.mac-check]

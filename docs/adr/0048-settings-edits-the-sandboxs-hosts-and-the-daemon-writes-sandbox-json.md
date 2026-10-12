@@ -34,3 +34,5 @@ ADR 0017 has the user list extra hosts for Folder access under `network.allow` i
 - `HostPattern` no longer derives `Deserialize`. `sandbox.json` reads its hosts through a helper in `concierge-sandbox`'s `config`.
 - Hosts added in Settings reach Tasks and Runs from the next time their `claude` starts. One that is running keeps the sandbox it started with.
 - The Mac app gets the same section in phase 15, through the same requests.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

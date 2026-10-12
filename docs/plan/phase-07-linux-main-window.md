@@ -37,7 +37,7 @@ through `concierge-client`.
   Claude Code is installed and signed in, links to the setup guide, starts
   `claude auth login` for a Claude subscription or the Anthropic Console,
   and moves on by itself once both pass. The Quick panel points to it.
-- No behaviour in the UI. If the SwiftUI app would need the same logic, it
+- No behaviour in the UI. If the macOS app would need the same logic, it
   belongs in the daemon.
 - View-model tests with GPUI's test context.
 

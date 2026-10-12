@@ -1,0 +1,95 @@
+//! What the clipboard holds beyond text, for the composers' paste: the files
+//! a file manager copied, a place to keep a pasted picture until its message
+//! takes it (ADR 0035), and copying a picture to the clipboard as an image
+//! for the menu on a Task's files.
+//!
+//! GPUI reads text and pictures off the clipboard but not copied files, and
+//! writes only text, so the platform half does those: the compositor or the
+//! X server on Linux, the general pasteboard on macOS. Every read and copy
+//! runs off the UI thread.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use chrono::Local;
+use gpui::{App, AppContext as _, Global, Image, Task};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+mod offer;
+mod pictures;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
+/// Reads the files on the clipboard: `None` when it holds none.
+type ReadFiles = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
+
+/// The app's clipboard: where pasted pictures wait, and how the clipboard's
+/// files are read.
+struct Clipboard {
+    pictures: Option<PathBuf>,
+    read_files: ReadFiles,
+}
+
+impl Global for Clipboard {}
+
+/// Sets the clipboard up for the app. Without it, paste takes text only.
+pub(crate) fn start(cx: &mut App) {
+    let pictures = pictures::directory();
+    if pictures.is_none() {
+        tracing::warn!("there's no cache directory; pasted pictures can't be kept");
+    }
+    cx.set_global(Clipboard {
+        pictures,
+        read_files: Arc::new(platform::read_copied_files),
+    });
+}
+
+/// Sets the clipboard up with pictures kept in `pictures` and its files
+/// read by `read_files`, for the tests.
+#[cfg(test)]
+pub(crate) fn install(
+    pictures: &Path,
+    read_files: impl Fn() -> Option<Vec<PathBuf>> + Send + Sync + 'static,
+    cx: &mut App,
+) {
+    cx.set_global(Clipboard {
+        pictures: Some(pictures.to_path_buf()),
+        read_files: Arc::new(read_files),
+    });
+}
+
+/// The files the clipboard holds, read off the UI thread. `None` when the
+/// app has no clipboard set up.
+pub(crate) fn copied_files(cx: &App) -> Option<Task<Option<Vec<PathBuf>>>> {
+    let read_files = Arc::clone(&cx.try_global::<Clipboard>()?.read_files);
+    Some(cx.background_spawn(async move { read_files() }))
+}
+
+/// Keeps a pasted `image` as a file for an Attachment, off the UI thread,
+/// and returns where, or what to tell the user.
+pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, String>> {
+    let directory = cx
+        .try_global::<Clipboard>()
+        .and_then(|clipboard| clipboard.pictures.clone());
+    cx.background_spawn(async move {
+        let directory = directory.ok_or_else(|| platform::NOWHERE_FOR_PICTURES.to_owned())?;
+        pictures::keep(&directory, &image, Local::now()).map_err(|error| {
+            tracing::warn!(%error, directory = %directory.display(), "couldn't keep a pasted picture");
+            format!("Couldn't keep the pasted picture: {error}")
+        })
+    })
+}
+
+/// Puts the picture at `path` on the clipboard as an image, off the UI
+/// thread, so it pastes into another app as one. Resolves to what to tell
+/// the user when it couldn't.
+pub(crate) fn copy_image(path: &Path, cx: &App) -> Task<Result<(), String>> {
+    let path = path.to_path_buf();
+    cx.background_spawn(async move { platform::copy_image(&path) })
+}

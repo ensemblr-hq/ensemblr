@@ -1,5 +1,10 @@
 # Phase 14: UniFFI bridge for Swift
 
+> Canceled on 2026-10-11. macOS runs the GPUI app from Linux, so Swift never
+> reaches the daemon and nothing needs a bridge (ADR 0063,
+> [phase 15](phase-15-macos-ui.md)). `concierge-ffi` and `ConciergeKit` are
+> removed. The text below is kept as history.
+
 - Linear: [THE-249](https://linear.app/theswisscheese/issue/THE-249)
 - Milestone: M4 macOS app
 - Depends on: [phase 12](phase-12-linux-release-gate.md). Testing it end to

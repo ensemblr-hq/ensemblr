@@ -37,8 +37,8 @@ runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 # The Cargo packages whose binaries ship, and the binaries. The daemon finds
 # concierge-sandbox-init and concierge-computer-use-mcp next to itself.
-packages=(concierge-daemon concierge-sandbox concierge-computer-use concierge-cli concierge-linux)
-binaries=(concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge concierge-linux)
+packages=(concierge-daemon concierge-sandbox concierge-computer-use concierge-cli concierge-app)
+binaries=(concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge concierge-app)
 
 # Neither GPU drivers nor PipeWire come from the AppImage; see above.
 host_libraries=('libvulkan.so*' 'libGL.so*' 'libGLX*' 'libGLdispatch*' 'libEGL*'
@@ -127,7 +127,7 @@ check_appimage() {
     local bin="$scratch/squashfs-root/usr/bin" lib="$scratch/squashfs-root/usr/lib"
     "$bin/concierge-daemon" --version
     "$bin/concierge" --version
-    "$bin/concierge-linux" --version
+    "$bin/concierge-app" --version
     for library in "${host_libraries[@]}"; do
         if compgen -G "$lib/$library" >/dev/null; then
             fail "bundled $library, which has to come from the host"

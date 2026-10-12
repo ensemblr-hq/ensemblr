@@ -1,5 +1,5 @@
 //! `concierge share` and `concierge browser-host` against a fake
-//! `concierge-linux` (ADR 0039): what they write on its stdin, and what they
+//! `concierge-app` (ADR 0039): what they write on its stdin, and what they
 //! make of the line it answers with. No daemon is involved. Sharing works
 //! with the Linux app only, so these run on Linux.
 #![cfg(target_os = "linux")]
@@ -24,7 +24,7 @@ const FAKE_APP: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$FAKE_DIR/arguments"
 cat > "$FAKE_DIR/share.json"
 if [ -n "$FAKE_FAIL" ]; then
-    echo "concierge-linux: $FAKE_FAIL" >&2
+    echo "concierge-app: $FAKE_FAIL" >&2
     exit 1
 fi
 echo "$FAKE_ANSWER"
@@ -41,7 +41,7 @@ struct Fake {
 impl Fake {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let program = directory.path().join("concierge-linux");
+        let program = directory.path().join("concierge-app");
         fs::write(&program, FAKE_APP).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         Self { directory }
@@ -56,7 +56,7 @@ impl Fake {
         let mut child = Command::new(env!("CARGO_BIN_EXE_concierge"))
             .args(arguments)
             .current_dir(self.path())
-            .env("CONCIERGE_LINUX", self.path().join("concierge-linux"))
+            .env("CONCIERGE_APP", self.path().join("concierge-app"))
             .env("FAKE_DIR", self.path())
             .env("FAKE_ANSWER", answer)
             .env("FAKE_FAIL", fail)

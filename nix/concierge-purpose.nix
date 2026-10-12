@@ -1,5 +1,5 @@
 # "Send to Concierge" in KDE's Share menu: the Purpose plugin in
-# integrations/kde-purpose, which starts `concierge-linux --share` with the
+# integrations/kde-purpose, which starts `concierge-app --share` with the
 # files Spectacle, Gwenview or Okular hand it. Purpose loads it from
 # QT_PLUGIN_PATH, so installing this package into the user's profile is enough.
 #
@@ -12,9 +12,9 @@
   stdenv,
   cmake,
   kdePackages,
-  # What the plugin runs; null leaves it to look `concierge-linux` up on PATH.
+  # What the plugin runs; null leaves it to look `concierge-app` up on PATH.
   # home-manager passes the Concierge package's binary.
-  conciergeLinux ? null,
+  conciergeApp ? null,
 }:
 
 stdenv.mkDerivation {
@@ -36,7 +36,7 @@ stdenv.mkDerivation {
     kdePackages.purpose
   ];
 
-  cmakeFlags = lib.optional (conciergeLinux != null) "-DCONCIERGE_LINUX=${conciergeLinux}";
+  cmakeFlags = lib.optional (conciergeApp != null) "-DCONCIERGE_APP=${conciergeApp}";
 
   # A plugin, not a program: there is nothing to wrap.
   dontWrapQtApps = true;

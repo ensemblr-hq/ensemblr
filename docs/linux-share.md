@@ -55,10 +55,10 @@ The plugin is built against the Qt and KDE Frameworks of the flake's nixpkgs, an
 
 The global shortcut "Send selection to Concierge" sends the text selected on screen, or the clipboard's text when nothing is selected. Concierge asks the desktop for it through the GlobalShortcuts portal, along with the Quick panel's, and suggests Ctrl+Alt+S. KDE Plasma and GNOME ask you to confirm it the first time.
 
-Where there is no portal, bind `concierge-linux --share-selection` to a key yourself, the way [Opening the Quick panel on Linux](linux-quick-panel.md) describes for `--quick-panel`. In Hyprland:
+Where there is no portal, bind `concierge-app --share-selection` to a key yourself, the way [Opening the Quick panel on Linux](linux-quick-panel.md) describes for `--quick-panel`. In Hyprland:
 
 ```
-bind = CTRL ALT, S, exec, concierge-linux --share-selection
+bind = CTRL ALT, S, exec, concierge-app --share-selection
 ```
 
 The picker opens first and reads the selection once it has the keyboard: on Wayland, only the window with the keyboard can read the selection.
@@ -96,7 +96,7 @@ concierge share --task 0190f0e2 notes.md  # straight into a Task, by the start o
 
 `concierge share` starts the app if it isn't running. It reads stdin whenever stdin isn't a terminal. With `--task` or `--new` it skips the picker; the message still waits in the Composer for you to send it. From the AppImage, run `Concierge-<version>-x86_64.AppImage cli share …`.
 
-`concierge-linux` takes the same things directly, for scripts and launchers: `concierge-linux --share [--task ID | --new] [--text TEXT] [--url URL] [--title TITLE] [FILE | URL ...]`. Files and links given without `--share` are shared too, which is how desktops pass them.
+`concierge-app` takes the same things directly, for scripts and launchers: `concierge-app --share [--task ID | --new] [--text TEXT] [--url URL] [--title TITLE] [FILE | URL ...]`. Files and links given without `--share` are shared too, which is how desktops pass them.
 
 Over D-Bus, the running app takes a Share with `Share(a{sv} share, a{sv} platform_data)`:
 

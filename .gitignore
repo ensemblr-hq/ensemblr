@@ -6,16 +6,6 @@
 /result-*
 .direnv/
 
-# Xcode: the project is generated from macos/project.yml
-/macos/Concierge.xcodeproj/
-xcuserdata/
-DerivedData/
-*.xcuserstate
-
-# SwiftPM
-.build/
-.swiftpm/
-
 # Editors and OS
 .DS_Store
 .idea/

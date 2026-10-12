@@ -3,7 +3,7 @@ Type=Application
 Name=Concierge
 GenericName=Assistant
 Comment=Claude for work outside code repositories
-Exec=concierge-linux %U
+Exec=concierge-app %U
 Icon=dev.soldunov.concierge
 Terminal=false
 Categories=Utility;
@@ -14,4 +14,4 @@ Actions=quick-panel;
 
 [Desktop Action quick-panel]
 Name=Quick panel
-Exec=concierge-linux --quick-panel
+Exec=concierge-app --quick-panel

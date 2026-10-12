@@ -5,7 +5,9 @@ How Concierge gets built, phase by phase. Each phase is one issue in the
 in Linear and one file in this directory, with the same content. When a
 phase's scope changes, update its file and its issue together.
 
-Linux comes first. The macOS half of the daemon (phase 13) starts once the
+Linux comes first. macOS runs the same GPUI app as Linux (ADR 0063), so
+there is no separate Swift UI and phase 14, the UniFFI bridge, is canceled.
+The macOS half of the daemon (phase 13) starts once the
 Linux packaging (phase 11) is done; Linear has the release gate, phase 12,
 running after the macOS phases.
 Machines sync (phase 18) needs only the Linux gate, so it can run alongside
@@ -32,8 +34,8 @@ numbered ADR before the code that depends on it.
 | 11 | [Linux packaging](phase-11-linux-packaging.md) | [THE-245](https://linear.app/theswisscheese/issue/THE-245) | M3 Linux release | 4, 7 |
 | 12 | [Linux release gate](phase-12-linux-release-gate.md) | [THE-247](https://linear.app/theswisscheese/issue/THE-247) | M3 Linux release | 6, 8, 9, 10, 11 |
 | 13 | [Daemon on macOS](phase-13-macos-daemon.md) | [THE-248](https://linear.app/theswisscheese/issue/THE-248) | M4 macOS app | 11 |
-| 14 | [UniFFI bridge for Swift](phase-14-uniffi-bridge.md) | [THE-249](https://linear.app/theswisscheese/issue/THE-249) | M4 macOS app | 12 |
-| 15 | [SwiftUI app](phase-15-swiftui-app.md) | [THE-251](https://linear.app/theswisscheese/issue/THE-251) | M4 macOS app | 13, 14 |
+| 14 | [UniFFI bridge for Swift](phase-14-uniffi-bridge.md) (canceled, ADR 0063) | [THE-249](https://linear.app/theswisscheese/issue/THE-249) | M4 macOS app | |
+| 15 | [macOS UI: the GPUI app](phase-15-macos-ui.md) | [THE-251](https://linear.app/theswisscheese/issue/THE-251) | M4 macOS app | 13 |
 | 16 | [macOS signing, notarization and packaging](phase-16-macos-signing.md) | [THE-252](https://linear.app/theswisscheese/issue/THE-252) | M4 macOS app | 15 |
 | 17 | [Grants on macOS](phase-17-macos-grants.md) | [THE-253](https://linear.app/theswisscheese/issue/THE-253) | M4 macOS app | 16 |
 | 18 | [Machines: Pairing and peer-to-peer sync](phase-18-machines-sync.md) | [THE-250](https://linear.app/theswisscheese/issue/THE-250) | M5 Machines sync | 12 |
@@ -63,9 +65,7 @@ flowchart LR
   P10 --> P12
   P11 --> P12
   P11 --> P13[13 macOS daemon]
-  P12 --> P14[14 UniFFI]
-  P13 --> P15[15 SwiftUI app]
-  P14 --> P15
+  P13 --> P15[15 macOS UI]
   P15 --> P16[16 Signing]
   P16 --> P17[17 macOS Grants]
   P12 --> P18[18 Sync]

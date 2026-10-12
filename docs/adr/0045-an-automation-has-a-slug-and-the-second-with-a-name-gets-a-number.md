@@ -21,3 +21,5 @@ An Automation saved before it had a slug reads with the one its name makes, and 
 - `AutomationInfo` has a `slug` field, and `PROTOCOL_VERSION` is 14. A daemon and a client from either side of the change refuse each other at the handshake; they ship together.
 - Once Machines sync Automations, two Machines can each make a `receipts-2`. Whatever merges them has to number one of them again.
 - `concierge-ffi` can expose `Slug::for_name` when the Mac app gets its editor (phase 12).
+
+Update (ADR 0063): The macOS app is the GPUI app and links `concierge-core` directly. `concierge-ffi` is gone, so nothing needs to expose this to Swift.

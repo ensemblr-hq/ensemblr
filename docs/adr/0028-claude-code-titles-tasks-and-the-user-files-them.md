@@ -33,3 +33,5 @@ A Task used to take the first line of its first message as its title, and once i
 - The title request's shape comes from Claude Code 2.1.292's handler. `just test-live-claude` sends it to the installed `claude`. A Claude Code that drops the request leaves Tasks with their first-line titles and nothing else breaks.
 - An archived Task keeps its rank and comes back pinned.
 - The Mac app (phase 15) can show the same sidebar through the same requests.
+
+Update (ADR 0063): The Mac app is this same GPUI app, so what this ADR left for the Mac app needs no work of its own.

@@ -1,7 +1,7 @@
 # "Send to Concierge" in KDE's Share menu, the one Spectacle, Gwenview and
 # Okular show. The menu comes from the Purpose framework and each item is a Qt
 # plugin; this one is modelled on Purpose's own Telegram plugin and does as
-# little: it starts `concierge-linux --share` with the files it is handed.
+# little: it starts `concierge-app --share` with the files it is handed.
 #
 # It links against the host's Qt 6 and KF6, so it can't ride in the AppImage.
 # nix/concierge-purpose.nix builds it; Purpose finds it through
@@ -22,7 +22,7 @@ find_package(KF6 REQUIRED COMPONENTS CoreAddons Purpose)
 # What the plugin runs: a bare name is looked up on PATH, which an app started
 # from a launcher may not have right, so nix/concierge-purpose.nix passes the
 # store path of the app. Purpose's `exec:` constraint takes either.
-set(CONCIERGE_LINUX "concierge-linux" CACHE STRING "The concierge-linux program: a name on PATH or an absolute path")
+set(CONCIERGE_APP "concierge-app" CACHE STRING "The concierge-app program: a name on PATH or an absolute path")
 configure_file(conciergeplugin.json.in "${CMAKE_CURRENT_BINARY_DIR}/conciergeplugin.json" @ONLY)
 
 # kcoreaddons_add_plugin wants one; KDECMakeSettings leaves it unset here.
@@ -35,4 +35,4 @@ kcoreaddons_add_plugin(conciergeplugin
 target_link_libraries(conciergeplugin Qt6::Core KF6::CoreAddons KF6::Purpose)
 # The plugin's metadata is the generated file, found through the include path.
 target_include_directories(conciergeplugin PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_compile_definitions(conciergeplugin PRIVATE CONCIERGE_LINUX="${CONCIERGE_LINUX}")
+target_compile_definitions(conciergeplugin PRIVATE CONCIERGE_APP="${CONCIERGE_APP}")

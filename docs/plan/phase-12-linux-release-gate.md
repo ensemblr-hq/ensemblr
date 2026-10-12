@@ -11,7 +11,7 @@
 ## Goal
 
 Prove the Linux version works on the desktops and distributions we support
-before any Swift work starts. The whole macOS track waits on this phase.
+before the Linux release.
 
 ## Work
 

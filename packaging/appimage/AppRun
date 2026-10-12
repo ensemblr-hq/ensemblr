@@ -2,7 +2,7 @@
 # The AppImage's entry point (ADR 0024). The AppImage runtime mounts the
 # image and sets APPDIR to it.
 #
-#   Concierge.AppImage [flags]        the app, concierge-linux
+#   Concierge.AppImage [flags]        the app, concierge-app
 #   Concierge.AppImage daemon [flags] the daemon, as its systemd unit runs it
 #   Concierge.AppImage cli [args]     the terminal client, concierge
 #
@@ -22,6 +22,6 @@ cli)
     exec "$dir/usr/bin/concierge" "$@"
     ;;
 *)
-    exec "$dir/usr/bin/concierge-linux" "$@"
+    exec "$dir/usr/bin/concierge-app" "$@"
     ;;
 esac

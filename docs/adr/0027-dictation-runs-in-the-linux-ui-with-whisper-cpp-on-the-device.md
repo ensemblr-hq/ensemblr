@@ -38,3 +38,5 @@ The stream asks for mono 32-bit float at 16 kHz, the format Whisper reads, so Pi
 - whisper.cpp's own logging is switched off. When it fails, the error says what failed, not why.
 - `just test` needs neither a microphone nor the network. `just test-live-dictation` downloads the model, records five seconds and prints the transcript; CI never runs it.
 - Other languages need a multilingual model and a language setting. Nothing in the API stops that, but it is out of scope here.
+
+Update (ADR 0063): The macOS UI is now the GPUI app. Its composer shows no microphone button, and dictation there is macOS's own in every text field.

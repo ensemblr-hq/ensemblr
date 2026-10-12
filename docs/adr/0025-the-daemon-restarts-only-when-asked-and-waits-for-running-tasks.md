@@ -33,3 +33,5 @@ A new Concierge binary doesn't replace a running daemon. The daemon holds Tasks,
 - `Welcome.daemon` is now part of what clients rely on, so its shape stays frozen with the rest of the handshake.
 - The CLI has `concierge daemon restart [--now] [--cancel]`. The Mac app can show the same notice through the same calls, which `concierge-ffi` can expose.
 - A systemd unit stopped by `systemctl --user stop` isn't restarted by this. Only a daemon that runs under a supervisor comes back; started by hand, it exits and stays gone.
+
+Update (ADR 0063): The macOS app is the GPUI app, so it shows the same notice through the same calls. `concierge-ffi` no longer exists.

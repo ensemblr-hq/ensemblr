@@ -1,13 +1,9 @@
 # Concierge task runner. Run inside the Nix dev shell; `just` lists the
-# recipes this platform has. Swift recipes exist only on macOS.
+# recipes this platform has.
 
 # --norc: Nix's bash reads /etc/bashrc even non-interactively under SSH.
 set shell := ["bash", "--norc", "-euo", "pipefail", "-c"]
 
-macos := justfile_directory() / "macos"
-swift_sources := "Concierge Packages"
-derived_data := justfile_directory() / "target" / "xcode"
-mac_app := derived_data / "Build/Products/Debug/Concierge.app"
 nix_files := "flake.nix nix/*.nix"
 mac_host := env("CONCIERGE_MAC_HOST", "10.24.24.6")
 mac_dir := "/tmp/concierge"
@@ -17,17 +13,15 @@ default:
     @just --list
 
 # Ensemblr's setup script runs this in every new workspace.
-# Allow .envrc, fetch crates and, on macOS, generate the Xcode project.
+# Allow .envrc and fetch crates.
 setup:
     if command -v direnv >/dev/null; then direnv allow; fi
     cargo fetch --locked
-    {{ if os() == "macos" { "just xcodeproj" } else { "true" } }}
 
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
-# Every gate. The Swift half only runs on macOS.
+# Every gate.
 check: nix-fmt-check flake-check rust-check
-    {{ if os() == "macos" { "just swift-check" } else { "true" } }}
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
@@ -56,11 +50,10 @@ signoff:
         -f description="Passed on $(uname -n)"
     echo "signoff: marked $sha as passing just check ({{ platform }})"
 
-# Format Nix, Rust and, on macOS, Swift.
+# Format Nix and Rust.
 fmt:
     nixfmt {{ nix_files }}
     cargo fmt --all
-    {{ if os() == "macos" { "just swift-fmt" } else { "true" } }}
 
 nix-fmt-check:
     nixfmt --check {{ nix_files }}
@@ -76,9 +69,9 @@ flake-check:
 package:
     nix build .#concierge -L
 
-# Build and start this platform's UI: GPUI on Linux, the SwiftUI app on macOS.
+# Build and start the app.
 app:
-    {{ if os() == "macos" { "just mac-app" } else { "cargo run -p concierge-linux" } }}
+    cargo run -p concierge-app
 
 # Runs outside the dev shell, on Ubuntu 24.04 only: the release workflow runs
 # it (ADR 0024). Anywhere else, use `just appimage-docker`.
@@ -106,7 +99,7 @@ appimage-docker:
 # target/ui-snapshots/.
 [linux]
 ui-snapshots:
-    cargo nextest run -p concierge-linux --locked --run-ignored ignored-only
+    cargo nextest run -p concierge-app --locked --run-ignored ignored-only
 
 # --- Rust -------------------------------------------------------------------
 
@@ -146,51 +139,7 @@ test-live-dictation:
 # would attach, read from the compositor and from the X server.
 [linux]
 test-live-clipboard:
-    CONCIERGE_LIVE_CLIPBOARD=1 cargo nextest run -p concierge-linux --locked --no-capture the_desktops_clipboard_lists_the_copied_files
-
-# --- Swift (macOS only) -----------------------------------------------------
-
-# Swift formatting, SwiftLint, a build of the app and Periphery.
-[macos]
-swift-check: swift-fmt-check swiftlint mac-build periphery
-
-# Regenerate macos/Concierge.xcodeproj from macos/project.yml.
-[macos]
-xcodeproj:
-    cd {{ macos }} && xcodegen generate --quiet
-
-# Open the generated project in Xcode.
-[macos]
-xcode: xcodeproj
-    open {{ macos }}/Concierge.xcodeproj
-
-[macos]
-swift-fmt:
-    cd {{ macos }} && xcrun swift-format format --in-place --recursive --parallel {{ swift_sources }}
-
-[macos]
-swift-fmt-check:
-    cd {{ macos }} && xcrun swift-format lint --strict --recursive --parallel {{ swift_sources }}
-
-[macos]
-swiftlint:
-    cd {{ macos }} && swiftlint lint --strict --quiet
-
-# Debug build of the app, signed ad hoc, into target/xcode.
-[macos]
-mac-build: xcodeproj
-    xcodebuild -project {{ macos }}/Concierge.xcodeproj -scheme Concierge -configuration Debug \
-        -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath {{ derived_data }} -quiet build
-
-# Runs in the foreground: output shows here, and stopping the recipe quits it.
-# Build the app and run it.
-[macos]
-mac-app: mac-build
-    {{ mac_app }}/Contents/MacOS/Concierge
-
-[macos]
-periphery: xcodeproj
-    cd {{ macos }} && periphery scan --quiet
+    CONCIERGE_LIVE_CLIPBOARD=1 cargo nextest run -p concierge-app --locked --no-capture the_desktops_clipboard_lists_the_copied_files
 
 # --- Daemon and CLI ---------------------------------------------------------
 
