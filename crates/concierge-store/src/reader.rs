@@ -4,11 +4,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, Output, Project, ProjectId, Run, TaskId,
+    Automation, AutomationId, ConnectorChoices, MachineId, Output, Project, ProjectId, Run, TaskId,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
 
+use crate::catalog::{self, CatalogEntry};
 use crate::error::StoreError;
+use crate::projection::key;
 use crate::query::{self, Cursor, DeletedTask, HistoryPage, RunSummary, SearchHit, TaskSummary};
 use crate::store::RESERVED_META;
 
@@ -52,6 +54,61 @@ impl Reader {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// Every Connector in the catalog, in name order.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn catalog(&self) -> Result<Vec<CatalogEntry>, StoreError> {
+        catalog::entries(&self.connection)
+    }
+
+    /// What the defaults every Task starts from say about Connectors; see
+    /// [`defaults_meta`](crate::defaults_meta).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn connector_defaults(&self) -> Result<ConnectorChoices, StoreError> {
+        catalog::defaults(&self.connection)
+    }
+
+    /// What the Project says about Connectors, or `None` when the store
+    /// doesn't know it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn project_connectors(
+        &self,
+        project: ProjectId,
+    ) -> Result<Option<ConnectorChoices>, StoreError> {
+        catalog::of_row(&self.connection, "projects", key(project.uuid()))
+    }
+
+    /// What the Automation says about Connectors, or `None` when the store
+    /// doesn't know it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn automation_connectors(
+        &self,
+        automation: AutomationId,
+    ) -> Result<Option<ConnectorChoices>, StoreError> {
+        catalog::of_row(&self.connection, "automations", key(automation.uuid()))
+    }
+
+    /// What the Task says about Connectors, or `None` when the store
+    /// doesn't know it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn task_connectors(&self, task: TaskId) -> Result<Option<ConnectorChoices>, StoreError> {
+        catalog::of_row(&self.connection, "tasks", key(task.uuid()))
     }
 
     /// Every Project but the deleted ones, in the user's order: those the

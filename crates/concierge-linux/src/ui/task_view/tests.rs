@@ -435,6 +435,34 @@ fn a_notice_about_refused_hosts_links_to_the_network_section(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_notice_about_a_connector_links_to_the_connectors_section(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    let notices = vec![entry(
+        1,
+        EntryKind::Notice {
+            text: "The Connector \"mailspring\" didn't start.".to_owned(),
+            remedy: Some(NoticeRemedy::Connectors {
+                connectors: vec!["plugin:hm:mailspring".to_owned()],
+            }),
+        },
+    )];
+    attach(&model, notices, TaskStatus::Idle, cx);
+    draw(cx);
+
+    let link = cx.debug_bounds("notice-remedy-0").unwrap();
+    cx.simulate_click(link.center(), Modifiers::none());
+
+    let app = model.read_with(cx, |model, _| model.app().clone());
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.selection(),
+            Some(Selection::Settings(SettingsSection::Connectors))
+        );
+        assert_eq!(app.pointed_connectors(), ["plugin:hm:mailspring"]);
+    });
+}
+
+#[gpui::test]
 fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAppContext) {
     let (_view, model, cx, _kept) = task_view(cx);
 

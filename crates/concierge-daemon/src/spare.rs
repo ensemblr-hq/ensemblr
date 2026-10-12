@@ -5,7 +5,8 @@
 //! Scratch made in advance, and a `claude` running with exactly what a
 //! plain new Chat with that id and Scratch starts with, in the Approval
 //! mode, on the model and at the thinking level a new Chat starts with
-//! (ADR 0032, ADR 0036, ADR 0040). Nothing is written to the history until
+//! (ADR 0032, ADR 0036, ADR 0040), and with the default Connectors
+//! (ADR 0056). Nothing is written to the history until
 //! a Chat adopts it, so an unused reservation never shows. A Chat that is
 //! not plain, or whose settings differ, starts its own `claude` as it
 //! always did.
@@ -28,6 +29,7 @@ use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
 use crate::config::WarmSpareSetup;
+use crate::connectors::{self, Launched, Plan};
 use crate::describe::describe;
 use crate::registry::Shared;
 use crate::remembered;
@@ -96,6 +98,8 @@ struct Reservation {
     scratch: PathBuf,
     /// What a new Chat started with when the spare started.
     start: ChatStart,
+    /// What it was started with for its Connectors.
+    connectors: Plan,
     settings: SpawnSettings,
     /// The `claude` binary it was started from.
     build: Option<Build>,
@@ -131,6 +135,7 @@ enum Reason {
     Exited,
     ClaudeChanged,
     DefaultsChanged,
+    ConnectorsChanged,
 }
 
 impl fmt::Display for Reason {
@@ -143,6 +148,7 @@ impl fmt::Display for Reason {
             Self::DefaultsChanged => {
                 "new Chats start in another Approval mode, on another model or at another thinking level now"
             }
+            Self::ConnectorsChanged => "new Chats start with other Connectors now",
         })
     }
 }
@@ -258,6 +264,11 @@ impl Inner {
             scratch: reservation.scratch,
             warm: Warm {
                 session,
+                connectors: Launched::new(
+                    &reservation.connectors,
+                    reservation.settings.working_directory.clone(),
+                    Vec::new(),
+                ),
                 working_directory: reservation.settings.working_directory,
                 model: reservation.settings.model,
                 effort: reservation.settings.effort,
@@ -281,11 +292,13 @@ impl Inner {
         )
         .with_model(request.model().cloned())
         .with_thinking_level(request.thinking_level());
+        let connectors = connectors::for_plain_chat(&self.shared).await?;
         let planned = launch::plain_chat_settings(
             &task,
             self.shared.layout.home(),
             &reservation.scratch,
             self.shared.terminal_client.as_deref(),
+            &connectors,
         );
         if planned.as_ref() != Some(&reservation.settings) {
             tracing::warn!("a plain Chat wouldn't start like the warm spare; starting its own");
@@ -318,9 +331,14 @@ impl Inner {
     /// the spare: a Chat that asked for the spare's mode outright can
     /// still take it.
     async fn check(&self, reservation: &Reservation, start: &ChatStart) -> Option<Reason> {
-        self.stale(reservation)
-            .await
-            .or_else(|| (*start != reservation.start).then_some(Reason::DefaultsChanged))
+        if let Some(reason) = self.stale(reservation).await {
+            return Some(reason);
+        }
+        if *start != reservation.start {
+            return Some(Reason::DefaultsChanged);
+        }
+        let connectors = connectors::for_plain_chat(&self.shared).await;
+        (connectors.as_ref() != Some(&reservation.connectors)).then_some(Reason::ConnectorsChanged)
     }
 
     /// Whether the reservation is still the one made for `task`: no Chat
@@ -377,6 +395,9 @@ impl Inner {
     async fn prepare(&self, start: ChatStart) -> Result<(), PrepareError> {
         let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
         let build = backend.cli().build().await;
+        let connectors = connectors::for_plain_chat(&self.shared)
+            .await
+            .ok_or(PrepareError::Connectors)?;
         let task = TaskId::from_uuid(Uuid::now_v7());
         let scratch = self
             .shared
@@ -397,6 +418,7 @@ impl Inner {
             self.shared.layout.home(),
             &scratch,
             self.shared.terminal_client.as_deref(),
+            &connectors,
         ) else {
             self.remove_scratch(&scratch).await;
             return Err(PrepareError::NotPlain);
@@ -407,6 +429,7 @@ impl Inner {
             task,
             scratch: scratch.clone(),
             start,
+            connectors,
             settings: settings.clone(),
             build,
             since: Instant::now(),
@@ -551,6 +574,8 @@ enum PrepareError {
     Scratch(#[source] io::Error),
     #[error("a plain Chat has no settings")]
     NotPlain,
+    #[error("couldn't read the Connectors a new Chat starts with")]
+    Connectors,
     #[error("claude didn't start")]
     Start(#[source] concierge_claude::StartError),
 }

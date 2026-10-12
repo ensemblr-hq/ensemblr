@@ -1,5 +1,5 @@
 //! Connectors: the MCP servers Claude Code would load in a Task, and what
-//! the user lets Tasks do with each (ADR 0055).
+//! the user lets Tasks do with each (ADR 0056).
 //!
 //! A Connector has one setting, Allowed, Ask first or Off. The default for
 //! every Task is Allowed unless the user set another; a Project, an

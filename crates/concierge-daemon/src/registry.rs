@@ -87,6 +87,11 @@ pub(crate) struct Shared {
     /// Held while files go to the trash, from the scan that allows each to
     /// the move (ADR 0051).
     pub(crate) storage: tokio::sync::Mutex<()>,
+    /// Held while the catalog of Connectors or their defaults change, from
+    /// the read a change is based on to its write, so two `claude`s
+    /// reporting at once, or two changes to the defaults, can't undo each
+    /// other (ADR 0056).
+    pub(crate) connectors: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -122,6 +127,7 @@ impl Shared {
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),
             storage: tokio::sync::Mutex::default(),
+            connectors: tokio::sync::Mutex::default(),
         }
     }
 
@@ -182,6 +188,12 @@ impl Shared {
         lock(&self.statuses).insert(task.id, task.status.clone());
         lock(&self.list)
             .retain(|subscriber| subscriber.send(Update::TaskChanged { task: task.clone() }));
+    }
+
+    /// Tells the Task list's subscribers that the Connectors, or what a
+    /// scope says about them, changed (ADR 0056).
+    pub(crate) fn publish_connectors(&self) {
+        lock(&self.list).retain(|subscriber| subscriber.send(Update::ConnectorsChanged));
     }
 
     /// Tells the Task list's subscribers that `task` was deleted.

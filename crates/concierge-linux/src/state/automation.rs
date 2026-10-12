@@ -1,12 +1,14 @@
 //! The open Automation's editor: the draft the form fills in, the request in
 //! flight and what the daemon last said about it.
 
+use concierge_client::ConnectorScope;
 use concierge_core::{AutomationId, TaskId};
-use gpui::{App, Context, Entity, Subscription, Task};
+use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::automations::form::{Field, Shown, field_error, refusal};
 use crate::model::automations::{AutomationDraft, DraftError};
 use crate::state::app::AppState;
+use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::folder_chooser::choose_folder;
 
 /// What the editor waits for the daemon to do.
@@ -41,6 +43,10 @@ pub(crate) struct AutomationModel {
     confirming_delete: bool,
     /// Which fields show their errors under them.
     shown: Shown,
+    /// The Connectors its Runs get. They change at once, apart from the
+    /// form and its Save, as the Enabled switch does; a new Automation's
+    /// go out once it is saved.
+    connectors: Entity<ConnectorsModel>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation.
     _following: Subscription,
@@ -62,6 +68,10 @@ impl AutomationModel {
                     .map(AutomationDraft::from_info)
             })
             .unwrap_or_default();
+        let target = id.map_or(Target::Unsaved, |automation| {
+            Target::Scope(ConnectorScope::Automation { automation })
+        });
+        let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
         Self {
             _following: cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
             app,
@@ -73,6 +83,7 @@ impl AutomationModel {
             pending: None,
             confirming_delete: false,
             shown: Shown::default(),
+            connectors,
         }
     }
 
@@ -99,6 +110,11 @@ impl AutomationModel {
 
     pub(crate) const fn id(&self) -> Option<AutomationId> {
         self.id
+    }
+
+    /// The Connectors its Runs get.
+    pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
+        &self.connectors
     }
 
     pub(crate) const fn draft(&self) -> &AutomationDraft {
@@ -216,6 +232,8 @@ impl AutomationModel {
                 this.note = Some(SAVED.to_owned());
                 this.sync_unsaved(cx);
                 if creating {
+                    this.connectors
+                        .update(cx, |connectors, cx| connectors.adopt(saved.id, cx));
                     // Opens the saved Automation in place of this blank form.
                     this.app
                         .update(cx, |app, cx| app.select_automation(saved.id, cx));

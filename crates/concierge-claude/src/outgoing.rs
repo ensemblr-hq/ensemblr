@@ -31,6 +31,9 @@ pub(crate) enum Request {
     /// Stops work Claude Code runs beside the conversation, such as a
     /// Subagent, by the id it started under.
     StopBackground(String),
+    /// Asks which MCP servers the session loaded, how each is reached,
+    /// whether it connected and which tools it offers.
+    McpStatus,
 }
 
 /// What the session remembers about a permission request until the user
@@ -90,6 +93,9 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         // answers with an empty success, then reports the work ended with
         // the status `stopped`.
         Request::StopBackground(id) => json!({"subtype": "stop_task", "task_id": id}),
+        // The TypeScript Agent SDK's `mcpServerStatus`. Claude Code 2.1.296
+        // answers with `{"mcpServers": [...]}`; see `crate::mcp`.
+        Request::McpStatus => json!({"subtype": "mcp_status"}),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
 }

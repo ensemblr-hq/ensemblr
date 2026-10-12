@@ -314,7 +314,7 @@ fn last_run(reader: &Reader, automation: AutomationId) -> Result<Option<u64>, St
         .map(|summary| summary.started.wall_millis()))
 }
 
-fn unknown_automation(automation: AutomationId) -> Failure {
+pub(crate) fn unknown_automation(automation: AutomationId) -> Failure {
     Failure::new(
         FailureKind::UnknownAutomation,
         format!("There's no Automation {automation}."),

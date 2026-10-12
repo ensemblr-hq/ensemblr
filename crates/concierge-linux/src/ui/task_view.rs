@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use concierge_client::{PermissionPrompt, TaskInfo, TaskStatus};
+use concierge_client::{ConnectorScope, PermissionPrompt, TaskInfo, TaskStatus};
 use concierge_core::{ApprovalMode, Grant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -39,12 +39,14 @@ use crate::model::grants::{
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::subagents::running_label;
 use crate::model::tasks;
+use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::motion;
 use crate::state::previews::Previews;
 use crate::state::task::TaskModel;
 use crate::state::transcript::Messages;
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::composer::Composer;
+use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
 use crate::ui::folders::{attach_button, folder_strip};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
@@ -120,6 +122,11 @@ pub(crate) struct TaskView {
     /// The answer copied a moment ago, by its item.
     copied: Option<usize>,
     clearing: Option<Task<()>>,
+    /// The Connectors the Task gets, and its list in the header's panel.
+    connectors: Entity<ConnectorsModel>,
+    connector_list: Entity<ConnectorList>,
+    /// Whether the header's Connectors panel is open.
+    connectors_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -144,7 +151,17 @@ impl TaskView {
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let previews = cx.new(Previews::new);
         let app = model.read(cx).app().clone();
+        let task = model.read(cx).id();
+        let connectors = cx.new(|cx| {
+            ConnectorsModel::new(
+                app.clone(),
+                Target::Scope(ConnectorScope::Task { task }),
+                cx,
+            )
+        });
+        let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
         let subscriptions = vec![
+            cx.observe(&connectors, |_, _, cx| cx.notify()),
             // A Computer use session starting or ending greys out or brings
             // back what widens this Task.
             cx.observe(&app, |_, _, cx| cx.notify()),
@@ -174,6 +191,9 @@ impl TaskView {
             newest_answer: None,
             copied: None,
             clearing: None,
+            connectors,
+            connector_list,
+            connectors_open: false,
             _subscriptions: subscriptions,
         };
         view.lay_out(cx);
@@ -375,7 +395,38 @@ impl TaskView {
                 access_picker(&self.model, info, self.model.read(cx).is_changing_access())
             }))
             .children(info.map(|info| grants_picker(&self.model, info)))
+            .children(self.connectors_button(cx))
             .children(outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)))
+    }
+
+    /// How many Connectors the Task gets, opening the list where it can
+    /// choose otherwise, once the daemon has said.
+    fn connectors_button(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
+        let view = cx.entity().downgrade();
+        connectors_popover(
+            &self.connectors,
+            &self.connector_list,
+            self.connectors_open,
+            move |open, _, cx| {
+                let open = *open;
+                let _gone = view.update(cx, |view, cx| view.set_connectors_open(open, cx));
+            },
+            cx,
+        )
+    }
+
+    /// Opens or closes the header's Connectors panel.
+    pub(crate) fn set_connectors_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        if self.connectors_open != open {
+            self.connectors_open = open;
+            cx.notify();
+        }
+    }
+
+    /// The Connectors the Task gets.
+    #[cfg(test)]
+    pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
+        &self.connectors
     }
 
     /// How many Subagents are running, beside the status, while any are.

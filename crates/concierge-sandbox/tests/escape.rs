@@ -25,8 +25,8 @@ use std::time::Duration;
 
 use concierge_core::AccessLevel;
 use concierge_sandbox::{
-    ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, ServerException, candidates,
-    claude_projects_entry,
+    ATTACHMENTS, Config, HostedProgram, HostedPrograms, Places, Prepared, Reach, Sandbox,
+    ServerException, candidates, claude_projects_entry,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -73,6 +73,7 @@ fn probe() {
         "proxy" => through_proxy(target),
         "greeting" => greets(target),
         "serve" => serves_itself(),
+        "pipe" => pipes_through(target),
         "pid1" => pid_one(target),
         other => panic!("no probe {other}"),
     };
@@ -160,6 +161,33 @@ fn serves_itself() -> bool {
     let port = listener.local_addr().unwrap().port();
     thread::spawn(move || greet(&listener));
     greets(("localhost", port))
+}
+
+/// Starts the init's pipe as `claude` starts a Connector's program, from
+/// `<command> <port> <token>`, and checks that a line comes back from the
+/// program on the machine.
+fn pipes_through(target: &str) -> bool {
+    let [command, port, token] = target.split(' ').collect::<Vec<_>>()[..] else {
+        panic!("a pipe takes a command, a port and a token");
+    };
+    let mut pipe = std::process::Command::new(command)
+        .args(["--pipe", port])
+        .env("CONCIERGE_PIPE_TOKEN", token)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let wrote = pipe.stdin.take().unwrap().write_all(b"hello\n").is_ok();
+    let mut answer = String::new();
+    let read = pipe
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut answer)
+        .is_ok();
+    let exited = pipe.wait().unwrap().success();
+    wrote && read && exited && answer == "hello\n"
 }
 
 /// What a greeting server sends each connection before it closes it.
@@ -310,8 +338,27 @@ impl World {
 
     /// Whether the probe's `action` worked at `level` for a Task in `places`.
     async fn tries_in(&self, level: AccessLevel, places: &Places, action: &str) -> bool {
+        self.tries_forwarding_in(level, places, &[], action).await
+    }
+
+    /// Whether the probe's `action` worked at `level` for a Task whose
+    /// Connectors need `ports` forwarded.
+    async fn tries_forwarding(&self, level: AccessLevel, ports: &[u16], action: &str) -> bool {
+        self.tries_forwarding_in(level, &self.places(), ports, action)
+            .await
+    }
+
+    async fn tries_forwarding_in(
+        &self,
+        level: AccessLevel,
+        places: &Places,
+        ports: &[u16],
+        action: &str,
+    ) -> bool {
         let probe = env::current_exe().unwrap();
-        let mut command = match Reach::new(level, places, &self.config()) {
+        let reach = Reach::new(level, places, &self.config())
+            .map(|reach| reach.with_connectors(Vec::new(), ports.to_vec()));
+        let mut command = match reach {
             None => Command::new(&probe),
             Some(reach) => {
                 let session = self.root.path().join("sessions").join(level.to_string());
@@ -774,6 +821,38 @@ async fn a_forwarded_port_reaches_the_machines_server_at_every_level() {
     world
         .expect(&format!("greeting:127.0.0.1:{}", world.forwarded), ALL)
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_on_the_machine_answers_through_the_inits_pipe_at_every_level() {
+    let world = world!();
+    let echo = HostedProgram {
+        name: "echo".to_owned(),
+        command: "cat".to_owned(),
+        args: Vec::new(),
+        env: Vec::new(),
+    };
+    let hosted = HostedPrograms::start(vec![echo], Vec::new(), world.scratch.clone())
+        .await
+        .unwrap();
+    let server = &hosted.mcp_config()["mcpServers"]["echo"];
+    let action = format!(
+        "pipe:{} {} {}",
+        server["command"].as_str().unwrap(),
+        hosted.port(),
+        server["env"]["CONCIERGE_PIPE_TOKEN"].as_str().unwrap()
+    );
+
+    for level in &LEVELS[..3] {
+        assert!(
+            world
+                .tries_forwarding(*level, &[hosted.port()], &action)
+                .await,
+            "{level}"
+        );
+    }
+    // Without the port forwarded, the pipe finds nothing to connect to.
+    assert!(!world.tries(AccessLevel::Sandboxed, &action).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -12,6 +12,7 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
 };
 
+use crate::connectors::{limit_automation, resolve_names, unlimit_automation};
 use crate::project::{ProjectRef, absolute};
 use crate::{CliError, Level, attach_task, out, render};
 
@@ -112,10 +113,21 @@ pub(crate) struct Fields {
     /// Switch a Grant on for each Run. Repeat it for more.
     #[arg(long = "grant", value_enum)]
     grants: Vec<GrantName>,
+    /// Let each Run use only this Connector (an MCP server, by its name or
+    /// its title, as `concierge connectors` shows). Repeat it for more; every
+    /// other Connector is Off for the Automation. Without it, its Runs
+    /// follow the defaults. On `edit` the ones named replace what it was
+    /// limited to.
+    #[arg(long = "connector", value_name = "NAME")]
+    connectors: Vec<String>,
 }
 
 /// What `edit` can take away.
 #[derive(Debug, Default, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per kind of thing `edit` can take away"
+)]
 pub(crate) struct Removals {
     /// Take the Automation out of its Project.
     #[arg(long, conflicts_with = "project")]
@@ -126,6 +138,9 @@ pub(crate) struct Removals {
     /// Switch every Grant off.
     #[arg(long, conflicts_with = "grants")]
     no_grants: bool,
+    /// Drop the limit on Connectors: its Runs follow the defaults again.
+    #[arg(long, conflicts_with = "connectors")]
+    all_connectors: bool,
 }
 
 /// When an Automation runs: exactly one of these.
@@ -295,24 +310,33 @@ async fn list(client: &Client) -> Result<(), CliError> {
 
 async fn create(
     client: &Client,
-    fields: Fields,
+    mut fields: Fields,
     trigger: TriggerArguments,
 ) -> Result<(), CliError> {
+    let connectors = std::mem::take(&mut fields.connectors);
+    // Looked up first, so a name that's wrong leaves no Automation behind.
+    let names = limit_names(client, &connectors).await?;
     let made = client
         .create_automation(new_spec(client, fields, trigger).await?)
         .await?;
+    let id = made.id;
     out(&automation_table(&[made], render::now_millis()));
+    if let Some(names) = names {
+        limit_automation(client, id, &names).await?;
+    }
     Ok(())
 }
 
 async fn edit(
     client: &Client,
     automation: &AutomationRef,
-    fields: Fields,
+    mut fields: Fields,
     trigger: TriggerArguments,
     removals: &Removals,
 ) -> Result<(), CliError> {
     let id = automation.resolve(client).await?;
+    let connectors = std::mem::take(&mut fields.connectors);
+    let names = limit_names(client, &connectors).await?;
     let current = current_spec(client, id).await?;
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
@@ -321,7 +345,25 @@ async fn edit(
     let spec = edited_spec(current, fields, project, trigger, removals);
     let updated = client.update_automation(id, spec).await?;
     out(&automation_table(&[updated], render::now_millis()));
+    if let Some(names) = names {
+        limit_automation(client, id, &names).await?;
+    } else if removals.all_connectors {
+        unlimit_automation(client, id).await?;
+    }
     Ok(())
+}
+
+/// The Connectors `--connector` limits an Automation to, as their names,
+/// or `None` when none is named.
+async fn limit_names(
+    client: &Client,
+    connectors: &[String],
+) -> Result<Option<Vec<String>>, CliError> {
+    if connectors.is_empty() {
+        Ok(None)
+    } else {
+        resolve_names(client, connectors).await.map(Some)
+    }
 }
 
 /// Turns the Automation on or off, and says what being off means.
@@ -808,6 +850,7 @@ mod tests {
                 no_project: true,
                 no_folders: true,
                 no_grants: true,
+                all_connectors: false,
             },
         );
 
@@ -967,5 +1010,49 @@ mod tests {
         assert_eq!(until(5 * 60_000, 0), "in 5m");
         assert_eq!(until(3 * 3_600_000, 0), "in 3h");
         assert_eq!(until(2 * 86_400_000, 0), "in 2d");
+    }
+    #[derive(Debug, clap::Parser)]
+    struct Wrapper {
+        #[command(subcommand)]
+        command: super::AutomationCommand,
+    }
+
+    fn parsed(arguments: &[&str]) -> Result<Wrapper, clap::Error> {
+        use clap::Parser as _;
+        Wrapper::try_parse_from(std::iter::once("automation").chain(arguments.iter().copied()))
+    }
+
+    #[test]
+    fn connector_repeats_and_all_connectors_conflicts_with_it_on_edit() {
+        let made = parsed(&[
+            "create",
+            "--name",
+            "Triage",
+            "--prompt",
+            "Go",
+            "--terminal",
+            "--connector",
+            "mailspring",
+            "--connector",
+            "Slack",
+        ])
+        .unwrap();
+        let super::AutomationCommand::Create { fields, .. } = made.command else {
+            panic!("not a create");
+        };
+
+        assert_eq!(fields.connectors, ["mailspring", "Slack"]);
+        assert!(parsed(&["edit", "triage", "--all-connectors"]).is_ok());
+        assert!(
+            parsed(&[
+                "edit",
+                "triage",
+                "--connector",
+                "mailspring",
+                "--all-connectors"
+            ])
+            .is_err()
+        );
+        assert!(parsed(&["create", "--all-connectors"]).is_err());
     }
 }

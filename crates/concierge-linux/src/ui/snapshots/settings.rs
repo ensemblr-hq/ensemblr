@@ -3,25 +3,29 @@
 //! Defaults with a default model Claude Code no longer offers, and Network
 //! with hosts a Task refused, with a file it can't change, and with one it
 //! can't read; Storage with live and deleted Tasks, after a cleanup, asking
-//! before one, on a fresh install, and when the daemon can't measure.
+//! before one, on a fresh install, and when the daemon can't measure;
+//! Connectors with one expanded, with one a Task's notice pointed out, and
+//! from a daemon that doesn't know them yet.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability,
-    GrantStatus, LogSink, ModelOption, NetworkSettings, NewTaskDefaults, ServerException,
-    StorageKind, StorageUsage, Support,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, ClientError, Diagnostics, Failure,
+    FailureKind, GrantAvailability, GrantStatus, LogSink, ModelOption, NetworkSettings,
+    NewTaskDefaults, ServerException, StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
-use super::{headless_app, storage, task_id};
+use super::{connectors, headless_app, storage, task_id};
 use crate::model::defaults::{DefaultsChange, confirmation};
 use crate::model::network::HostList;
 use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray, Trigger};
+use crate::state::app::AppState;
+use crate::state::connectors::ConnectorsModel;
 use crate::state::shortcuts;
 use crate::state::storage::StorageModel;
 use crate::ui::main_window::{MainWindow, key_binding};
@@ -37,6 +41,12 @@ enum Scene {
     Confirming,
     /// Defaults whose model Claude Code no longer offers.
     ModelGone,
+    /// Connectors, with a program's tools showing.
+    Connectors,
+    /// Connectors from a Task's notice about one that didn't start.
+    ConnectorsPointed,
+    /// Connectors from a daemon that doesn't know them yet.
+    ConnectorsUnsupported,
     /// Network, with hosts a Task refused and a wildcard being typed.
     Network,
     /// Network with a file home-manager links into the Nix store.
@@ -62,6 +72,9 @@ impl Scene {
         match self {
             Self::Hotkeys => SettingsSection::Hotkeys,
             Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
+            Self::Connectors | Self::ConnectorsPointed | Self::ConnectorsUnsupported => {
+                SettingsSection::Connectors
+            }
             Self::Network | Self::NetworkReadOnly | Self::NetworkInvalid => {
                 SettingsSection::Network
             }
@@ -87,8 +100,8 @@ impl Scene {
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
             Self::Storage => 1340.,
             Self::StorageCleaned => 1440.,
-            Self::StorageCleanup => 1100.,
-            Self::StorageFailed => 480.,
+            Self::StorageCleanup | Self::Connectors | Self::ConnectorsPointed => 1100.,
+            Self::StorageFailed | Self::ConnectorsUnsupported => 480.,
             Self::About => 860.,
         }
     }
@@ -298,6 +311,38 @@ fn show_storage(scene: Scene, model: &Entity<StorageModel>, cx: &mut gpui::App) 
     });
 }
 
+/// Gives the Connectors model what the daemon would have said for `scene`.
+fn show_connectors(scene: Scene, model: &Entity<ConnectorsModel>, cx: &mut gpui::App) {
+    model.update(cx, |model, cx| {
+        if matches!(scene, Scene::ConnectorsUnsupported) {
+            let refused = ClientError::Daemon(Failure {
+                kind: FailureKind::Unsupported,
+                message: "this daemon doesn't know the request \"connectors\"".to_owned(),
+            });
+            model.load_refused(&refused, cx);
+            return;
+        }
+        model.loaded_report(connectors::report(), cx);
+        if matches!(scene, Scene::Connectors) {
+            model.toggle("filesystem", cx);
+        }
+    });
+}
+
+/// Opens Settings on `scene`'s section, the way the user got there.
+fn open_section(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {
+    match scene {
+        Scene::Network => {
+            let refused = ["mcp.linear.app", "sentry.io"].map(str::to_owned).to_vec();
+            app.open_network_settings(refused, cx);
+        }
+        Scene::ConnectorsPointed => {
+            app.open_connectors_settings(vec!["plugin:hm:n8n-mcp".to_owned()], cx);
+        }
+        _ => app.show_settings_section(scene.section(), cx),
+    }
+}
+
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -319,12 +364,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 app.set_tray(Tray::Shown, cx);
             }
             app.select(Some(task_id(1)), cx);
-            if matches!(scene, Scene::Network) {
-                let refused = ["mcp.linear.app", "sentry.io"].map(str::to_owned).to_vec();
-                app.open_network_settings(refused, cx);
-            } else {
-                app.show_settings_section(scene.section(), cx);
-            }
+            open_section(scene, app, cx);
         });
     });
     let mut main = None;
@@ -358,6 +398,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         };
         if let Some(model) = settings.read(cx).storage_model().cloned() {
             show_storage(scene, &model, cx);
+        }
+        if let Some(model) = settings.read(cx).connectors_model().cloned() {
+            show_connectors(scene, &model, cx);
         }
         if let Some(model) = network_model {
             model.update(cx, |model, cx| {
@@ -413,6 +456,15 @@ fn render_settings() {
         (Scene::Defaults, "settings-screen-defaults"),
         (Scene::Confirming, "settings-screen-defaults-confirm"),
         (Scene::ModelGone, "settings-screen-defaults-model-gone"),
+        (Scene::Connectors, "settings-screen-connectors"),
+        (
+            Scene::ConnectorsPointed,
+            "settings-screen-connectors-pointed",
+        ),
+        (
+            Scene::ConnectorsUnsupported,
+            "settings-screen-connectors-unsupported",
+        ),
         (Scene::Network, "settings-screen-network"),
         (Scene::NetworkReadOnly, "settings-screen-network-read-only"),
         (Scene::NetworkInvalid, "settings-screen-network-invalid"),

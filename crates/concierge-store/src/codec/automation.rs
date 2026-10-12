@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    Corrupt, StoredAccess, StoredApprovalMode, corrupt, folder_paths, to_folder, to_folders,
-    to_name,
+    Corrupt, StoredAccess, StoredApprovalMode, StoredConnectorChoices, corrupt, folder_paths,
+    to_folder, to_folders, to_name,
 };
 use crate::event::AutomationEvent;
 
@@ -28,6 +28,11 @@ pub(crate) enum StoredAutomationEvent {
     Placed {
         automation: Uuid,
         rank: i64,
+    },
+    ConnectorsChanged {
+        automation: Uuid,
+        #[serde(default)]
+        choices: StoredConnectorChoices,
     },
     RunStarted {
         run: StoredRun,
@@ -150,6 +155,13 @@ impl StoredAutomationEvent {
                 automation: automation.uuid(),
                 rank: *rank,
             },
+            AutomationEvent::ConnectorsChanged {
+                automation,
+                choices,
+            } => Self::ConnectorsChanged {
+                automation: automation.uuid(),
+                choices: StoredConnectorChoices::from_choices(choices),
+            },
             AutomationEvent::RunStarted(run) => Self::RunStarted {
                 run: StoredRun::from_run(*run),
             },
@@ -169,6 +181,13 @@ impl StoredAutomationEvent {
             Self::Placed { automation, rank } => AutomationEvent::Placed {
                 automation: AutomationId::from_uuid(*automation),
                 rank: *rank,
+            },
+            Self::ConnectorsChanged {
+                automation,
+                choices,
+            } => AutomationEvent::ConnectorsChanged {
+                automation: AutomationId::from_uuid(*automation),
+                choices: choices.to_choices(),
             },
             Self::RunStarted { run } => AutomationEvent::RunStarted(run.to_run()),
             Self::RunEnded { run, outcome } => match outcome.to_outcome() {

@@ -22,6 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::connectors;
 use crate::diagnostics;
 use crate::files;
 use crate::folder;
@@ -562,11 +563,16 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         storage @ (Request::Storage | Request::TaskStorage { .. } | Request::TrashFiles { .. }) => {
             return answer_storage(&registry, storage).await;
         }
-        Request::Connectors { .. } | Request::SetConnectors { .. } => {
-            return Err(Failure::new(
-                FailureKind::Unsupported,
-                "This daemon doesn't know Connectors yet.",
-            ));
+        Request::Connectors { scope } => Response::Connectors {
+            report: Box::new(connectors::report(&registry.shared, scope).await?),
+        },
+        Request::SetConnectors {
+            scope,
+            replace,
+            changes,
+        } => {
+            connectors::set(&registry, scope, replace, changes).await?;
+            Response::Done
         }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart

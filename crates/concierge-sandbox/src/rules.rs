@@ -29,6 +29,44 @@ pub(crate) fn claude_settings(reach: &Reach) -> Value {
     json!({ "permissions": { "deny": deny } })
 }
 
+/// `generated` with `extra` merged in: each array under `permissions`
+/// after the generated one of the same name, every other key, under
+/// `permissions` or beside it, set from `extra`. The generated rules all
+/// stay, so `extra` can add to them but never take one away: what would
+/// replace one of their arrays, or `permissions` itself, is ignored. An
+/// `extra` that isn't an object adds nothing.
+#[must_use]
+pub(crate) fn merged(generated: Value, extra: &Value) -> Value {
+    let Some(extra) = extra.as_object() else {
+        return generated;
+    };
+    let mut settings = match generated {
+        Value::Object(settings) => settings,
+        other => return other,
+    };
+    for (key, value) in extra {
+        if key != "permissions" {
+            settings.insert(key.clone(), value.clone());
+            continue;
+        }
+        let (Some(added), Some(Value::Object(permissions))) =
+            (value.as_object(), settings.get_mut(key))
+        else {
+            continue;
+        };
+        for (name, rules) in added {
+            match (permissions.get_mut(name), rules) {
+                (Some(Value::Array(own)), Value::Array(more)) => own.extend(more.iter().cloned()),
+                (Some(Value::Array(_)), _) => {}
+                _ => {
+                    permissions.insert(name.clone(), rules.clone());
+                }
+            }
+        }
+    }
+    Value::Object(settings)
+}
+
 /// What Claude Code's file tools may read.
 fn readable(reach: &Reach) -> Rules<bool> {
     let mut readable = reach.shown().map(false, |show| show != Show::Omit);
@@ -80,7 +118,49 @@ fn pattern(tool: &str, path: &Path, directory: bool) -> Option<String> {
 mod tests {
     use std::path::Path;
 
-    use super::pattern;
+    use serde_json::json;
+
+    use super::{merged, pattern};
+
+    #[test]
+    fn extra_permissions_follow_the_generated_ones_and_other_keys_are_set() {
+        let generated = json!({ "permissions": { "deny": ["Bash", "Read(//home/ada/.ssh/**)"] } });
+        let extra = json!({
+            "permissions": {
+                "deny": ["mcp__linear"],
+                "ask": ["mcp__mail"],
+                "defaultMode": "default",
+            },
+            "deniedMcpServers": [{ "serverName": "linear" }],
+        });
+
+        assert_eq!(
+            merged(generated, &extra).to_string(),
+            json!({
+                "permissions": {
+                    "deny": ["Bash", "Read(//home/ada/.ssh/**)", "mcp__linear"],
+                    "ask": ["mcp__mail"],
+                    "defaultMode": "default",
+                },
+                "deniedMcpServers": [{ "serverName": "linear" }],
+            })
+            .to_string()
+        );
+    }
+
+    #[test]
+    fn extra_settings_cant_take_a_generated_rule_away() {
+        let generated = json!({ "permissions": { "deny": ["Bash"] } });
+
+        for extra in [
+            json!({ "permissions": { "deny": "nothing" } }),
+            json!({ "permissions": "none" }),
+            json!("not an object"),
+            json!({}),
+        ] {
+            assert_eq!(merged(generated.clone(), &extra), generated, "{extra}");
+        }
+    }
 
     #[test]
     fn a_directory_rule_covers_everything_in_it() {

@@ -541,14 +541,14 @@ pub enum Request {
         servers: Vec<ServerHosts>,
     },
     /// Every Connector this Machine knows, each with its default and what a
-    /// Task in `scope` gets, and what `scope` itself says (ADR 0055). A
+    /// Task in `scope` gets, and what `scope` itself says (ADR 0056). A
     /// Project, Automation or Task the daemon doesn't know fails with
     /// `UnknownProject`, `UnknownAutomation` or `UnknownTask`. Answered with [`Response::Connectors`](crate::Response::Connectors).
     Connectors {
         /// Whose say to read.
         scope: ConnectorScope,
     },
-    /// Changes what `scope` says about Connectors (ADR 0055). With
+    /// Changes what `scope` says about Connectors (ADR 0056). With
     /// `replace`, everything it said before goes first, so `changes` is all
     /// it says afterwards. A change for a Task stops its `claude`, winding
     /// down a turn in progress, and the next message starts it again with

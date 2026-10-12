@@ -1,0 +1,98 @@
+//! The Task header's Connectors: how many this Task gets, on a button that
+//! opens the list, where each can follow the default or get its own
+//! setting for this Task alone.
+
+use gpui::{
+    Anchor, App, Entity, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _,
+    Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::popover::Popover;
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+
+use super::{CONNECTORS_GLYPH, ConnectorList};
+use crate::model::connectors::{TASK_NOTE, allowed_count, count_label};
+use crate::model::selection::SettingsSection;
+use crate::state::connectors::ConnectorsModel;
+use crate::ui::settings::parts::note;
+
+/// How wide the panel is.
+const PANEL_WIDTH: f32 = 560.;
+
+/// How tall the list gets before it scrolls.
+const LIST_HEIGHT: f32 = 420.;
+
+/// The button and its panel, once the daemon has said which Connectors
+/// the Task gets. `open` is whether the panel shows; `on_open_change`
+/// hears the user open or close it.
+pub(crate) fn connectors_popover(
+    model: &Entity<ConnectorsModel>,
+    list: &Entity<ConnectorList>,
+    open: bool,
+    on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Option<Popover> {
+    let report = model.read(cx).shown()?;
+    let label = count_label(allowed_count(&report));
+    let (list, app) = (list.clone(), model.read(cx).app().clone());
+    Some(
+        Popover::new("task-connectors")
+            .anchor(Anchor::TopRight)
+            .open(open)
+            .on_open_change(on_open_change)
+            .trigger(
+                Button::new("task-connectors-button")
+                    .small()
+                    .ghost()
+                    .icon(CONNECTORS_GLYPH)
+                    .label(label)
+                    .tooltip("The MCP servers this Task's Claude can use"),
+            )
+            .content(move |_, _, cx| {
+                let app = app.clone();
+                v_flex()
+                    .w(px(PANEL_WIDTH))
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                v_flex()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(cx.theme().foreground)
+                                            .child("Connectors for this Task"),
+                                    )
+                                    .child(note(TASK_NOTE, cx)),
+                            )
+                            .child(
+                                Button::new("task-connectors-defaults")
+                                    .xsmall()
+                                    .ghost()
+                                    .label("Defaults…")
+                                    .tooltip("Open Settings' Connectors section")
+                                    .on_click(move |_, _, cx| {
+                                        app.update(cx, |app, cx| {
+                                            app.show_settings_section(
+                                                SettingsSection::Connectors,
+                                                cx,
+                                            );
+                                        });
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("task-connectors-list")
+                            .max_h(px(LIST_HEIGHT))
+                            .overflow_y_scrollbar()
+                            .child(list.clone()),
+                    )
+            }),
+    )
+}

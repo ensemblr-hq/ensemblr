@@ -245,7 +245,8 @@ async fn a_level_change_while_claude_starts_stops_that_start_and_leaves_one_clau
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_naming_the_exception() {
+async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_sending_the_user_to_connectors()
+{
     let harness = sandboxed(&format!(
         "{HANDSHAKE}{REPLY_WITH_FAILED_SERVER}{REPLY_WITH_FAILED_SERVER}"
     ));
@@ -275,7 +276,7 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_naming_the_ex
     assert!(notices[0].contains("\"notes\""), "{}", notices[0]);
     assert!(notices[0].contains("sandbox.json"), "{}", notices[0]);
     assert!(notices[0].contains("Folder access"), "{}", notices[0]);
-    assert!(notices[0].contains("under Network"), "{}", notices[0]);
+    assert!(notices[0].contains("under Connectors"), "{}", notices[0]);
     let remedies: Vec<&NoticeRemedy> = history
         .iter()
         .filter_map(|entry| match &entry.kind {
@@ -283,11 +284,10 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_naming_the_ex
             _ => None,
         })
         .collect();
-    // The stand-in `claude` reaches for no host, so the proxy refused none.
     assert_eq!(
         remedies,
-        [&NoticeRemedy::NetworkSettings {
-            refused: Vec::new()
+        [&NoticeRemedy::Connectors {
+            connectors: vec!["notes".to_owned()]
         }]
     );
 }

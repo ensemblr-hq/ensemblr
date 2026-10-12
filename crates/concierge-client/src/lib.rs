@@ -32,7 +32,7 @@ pub use concierge_protocol::{
     ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorTool, ConnectorsReport,
     ConsentRequest, ContextWindowUsage, Diagnostics, Entry, EntryId, EntryKind, Failure,
     FailureKind, FileMatch, GrantAvailability, GrantStatus, HistoryCursor, HistoryPage, LogSink,
-    ModelOption, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo,
+    ModelOption, NamedConnectorSetting, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo,
     PROTOCOL_VERSION, PermissionAnswer, PermissionPrompt, Place, ProjectInfo, Question,
     QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED,
     Resolution, RunCause, RunInfo, RunOutcome, RunState, SearchHit, ServerException, ServerHosts,

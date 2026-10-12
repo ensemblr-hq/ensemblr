@@ -138,6 +138,12 @@ pub(crate) struct AppState {
     /// The hosts a Task's proxy refused, from the notice the user last
     /// followed to Settings' Network section, for it to offer to add.
     refused_hosts: Vec<String>,
+    /// The Connectors a Task's notice named, from the notice the user last
+    /// followed to Settings' Connectors section, for it to point out.
+    pointed_connectors: Vec<String>,
+    /// How many times the daemon said the Connectors changed, so whatever
+    /// shows them asks again.
+    connectors_revision: u64,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -225,6 +231,8 @@ impl AppState {
             before_settings: None,
             settings_section: SettingsSection::default(),
             refused_hosts: Vec::new(),
+            pointed_connectors: Vec::new(),
+            connectors_revision: 0,
             unsaved_edits: false,
             pending_switch: None,
             error: None,
@@ -314,8 +322,10 @@ impl AppState {
                     self.open(None, cx);
                 }
             }
-            // Connectors aren't shown yet.
-            ListFeed::Event(TaskListEvent::ConnectorsChanged) => {}
+            // Whatever shows Connectors follows this and asks again.
+            ListFeed::Event(TaskListEvent::ConnectorsChanged) => {
+                self.connectors_revision += 1;
+            }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
             }
@@ -648,6 +658,11 @@ impl AppState {
     /// How many times the daemon has answered, reconnects included.
     pub(crate) const fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// How many times the daemon said the Connectors changed.
+    pub(crate) const fn connectors_revision(&self) -> u64 {
+        self.connectors_revision
     }
 
     /// The banners the Main window shows.

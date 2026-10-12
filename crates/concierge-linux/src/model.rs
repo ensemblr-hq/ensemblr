@@ -6,6 +6,7 @@ pub(crate) mod attachments;
 pub(crate) mod automations;
 pub(crate) mod composer;
 pub(crate) mod computer_use;
+pub(crate) mod connectors;
 pub(crate) mod context_window;
 pub(crate) mod defaults;
 pub(crate) mod diagnostics;

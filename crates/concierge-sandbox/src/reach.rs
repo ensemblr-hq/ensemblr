@@ -26,6 +26,7 @@ use crate::lists::{
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, claude_projects_entry, is_session_id};
+use crate::sandbox::PROXY_PORT;
 use crate::tree::{self, Entry, Rules};
 
 /// Hosts Claude Code itself needs at every level: the API, sign-in, and
@@ -114,6 +115,9 @@ pub struct Reach {
     /// without changing how its parent is shown.
     protected: Vec<PathBuf>,
     network: NetworkPolicy,
+    /// Hosts a Task's Connectors reach on one port each, past an
+    /// allowlist's own hosts and ports.
+    connector_hosts: Vec<(HostPattern, u16)>,
     /// The ports on this machine's `127.0.0.1` the sandbox forwards.
     ports: Vec<u16>,
 }
@@ -192,6 +196,7 @@ impl Reach {
             exceptions: builder.exceptions,
             protected: builder.protected,
             network: network(level, config),
+            connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
         }
     }
@@ -219,6 +224,42 @@ impl Reach {
         Self { network, ..self }
     }
 
+    /// This reach with what a Task's Connectors need: each `(host, port)`
+    /// allowed on that port at Sandboxed and Folder access (open levels
+    /// need nothing), and `ports` on this machine's 127.0.0.1 forwarded at
+    /// every level below Full access, joined with the exceptions' ports,
+    /// each once, in order.
+    ///
+    /// A host is allowed on its own port only; its other ports stay with
+    /// the allowlist. Port 0 and the proxy's own port can't be forwarded
+    /// and are left out.
+    #[must_use]
+    pub fn with_connectors(self, hosts: Vec<(HostPattern, u16)>, ports: Vec<u16>) -> Self {
+        let mut connector_hosts = self.connector_hosts;
+        if matches!(self.network, NetworkPolicy::Allowlist(_)) {
+            for host in hosts {
+                if !connector_hosts.contains(&host) {
+                    connector_hosts.push(host);
+                }
+            }
+        }
+        let ports: BTreeSet<u16> = self
+            .ports
+            .iter()
+            .copied()
+            .chain(
+                ports
+                    .into_iter()
+                    .filter(|port| ![0, PROXY_PORT].contains(port)),
+            )
+            .collect();
+        Self {
+            connector_hosts,
+            ports: ports.into_iter().collect(),
+            ..self
+        }
+    }
+
     /// The Access level.
     #[must_use]
     pub const fn level(&self) -> AccessLevel {
@@ -231,10 +272,18 @@ impl Reach {
         &self.network
     }
 
+    /// The hosts a Task's Connectors reach past [`Reach::network`], each on
+    /// its one port. Empty where the network is open.
+    #[must_use]
+    pub fn connector_hosts(&self) -> &[(HostPattern, u16)] {
+        &self.connector_hosts
+    }
+
     /// The ports on this machine's `127.0.0.1` the sandbox forwards from
     /// its own, whatever [`Reach::network`] says: those MCP servers'
-    /// exceptions list, each once, in order (ADR 0054). Every other port on
-    /// the sandbox's `127.0.0.1` is its own.
+    /// exceptions list and those a Task's Connectors need, each once, in
+    /// order (ADR 0054). Every other port on the sandbox's `127.0.0.1` is
+    /// its own.
     #[must_use]
     pub fn ports(&self) -> &[u16] {
         &self.ports

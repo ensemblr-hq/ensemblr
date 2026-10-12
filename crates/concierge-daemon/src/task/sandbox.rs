@@ -14,13 +14,15 @@ use std::path::{Path, PathBuf};
 use concierge_claude::{SpawnSettings, Wrapper};
 use concierge_core::{AccessLevel, Grants};
 use concierge_sandbox::{
-    ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, Unavailable, claude_projects_entry,
+    ATTACHMENTS, Config, HostedPrograms, Places, Prepared, Reach, Sandbox, Unavailable,
+    claude_projects_entry,
 };
-use concierge_store::NoticeRemedy;
+use serde_json::json;
 use tokio::fs::{self, DirBuilder, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
+use crate::connectors::Plan;
 use crate::registry::Shared;
 
 /// What the daemon runs Tasks below Full access with.
@@ -45,15 +47,37 @@ impl Sandboxing {
     }
 }
 
+/// A Task's `claude` below Full access: the sandbox it runs in, and the
+/// Programs on this computer the daemon runs on the host for it. Both have
+/// to live as long as that `claude`.
+#[derive(Debug)]
+pub(crate) struct Sandboxed {
+    pub(crate) prepared: Prepared,
+    #[expect(
+        dead_code,
+        reason = "held, never read: dropping it stops the programs with their claude"
+    )]
+    pub(crate) programs: Option<HostedPrograms>,
+}
+
+impl Sandboxed {
+    /// The hosts its proxy refused so far; see [`Prepared::refused_hosts`].
+    pub(crate) fn refused_hosts(&self) -> Vec<String> {
+        self.prepared.refused_hosts()
+    }
+}
+
 /// Puts the `claude` that `settings` describe in the sandbox of `level`,
-/// for a Task whose Scratch, Project directory and Folders `places` holds.
-/// The sandbox lives as long as what this returns. The error is a message
-/// for the user.
+/// for a Task whose Scratch, Project directory and Folders `places` holds,
+/// with what its Connectors need as `connectors` plans it (ADR 0056). The
+/// sandbox lives as long as what this returns. The error is a message for
+/// the user.
 pub(crate) async fn enter(
     shared: &Shared,
     level: AccessLevel,
     grants: Grants,
     places: Places,
+    connectors: &Plan,
     settings: &mut SpawnSettings,
 ) -> Result<Prepared, String> {
     let sandboxing = &shared.sandboxing;
@@ -83,13 +107,15 @@ pub(crate) async fn enter(
         .map_err(|error| format!("Couldn't prepare the Task's Scratch: {error}."))?;
     let reach = Reach::new(level, &places, &config)
         .ok_or_else(|| format!("{level} has no sandbox."))?
-        .with_grants(grants);
+        .with_grants(grants)
+        .with_connectors(connectors.hosts.clone(), connectors.ports.clone());
     let session = sandboxing
         .socket_directory
         .join("sandbox")
         .join(Uuid::new_v4().simple().to_string());
+    let extra = connectors.settings().unwrap_or_else(|| json!({}));
     let prepared = sandbox
-        .prepare(&reach, session, &settings.working_directory)
+        .prepare_with(&reach, session, &settings.working_directory, &extra)
         .await
         .map_err(|error| format!("Couldn't prepare the sandbox: {error}."))?;
     settings.settings = Some(prepared.settings().display().to_string());
@@ -164,129 +190,4 @@ pub(crate) fn programs(shared: &Shared) -> Vec<PathBuf> {
         programs.push(directory);
     }
     programs
-}
-
-/// What a Task is told when MCP servers didn't start inside its sandbox,
-/// and where it sends the user: Settings' Network section, below Home
-/// access, with the hosts the sandbox refused by then (ADR 0048). `servers`
-/// isn't empty.
-pub(crate) fn servers_failed(
-    shared: &Shared,
-    servers: &[String],
-    level: AccessLevel,
-    refused: Vec<String>,
-) -> (String, Option<NoticeRemedy>) {
-    servers_failed_in(&shared.sandboxing.settings_file(), servers, level, refused)
-}
-
-/// [`servers_failed`], with the exceptions in `settings_file`. An HTTP
-/// server an app runs on this machine's `127.0.0.1` needs its port
-/// forwarded at every level, Home access included (ADR 0054).
-fn servers_failed_in(
-    settings_file: &str,
-    servers: &[String],
-    level: AccessLevel,
-    refused: Vec<String>,
-) -> (String, Option<NoticeRemedy>) {
-    let names: Vec<String> = servers
-        .iter()
-        .map(|server| format!("\"{server}\""))
-        .collect();
-    let example = servers.first().map_or("name", String::as_str);
-    let which = match names.as_slice() {
-        [one] => format!("The MCP server {one} didn't start at {level}."),
-        many => format!(
-            "These MCP servers didn't start at {level}: {}.",
-            many.join(", ")
-        ),
-    };
-    let it = if servers.len() == 1 { "it" } else { "one" };
-    let blocked = match refused.as_slice() {
-        [] => String::new(),
-        hosts => format!(" The sandbox refused {}.", hosts.join(", ")),
-    };
-    let hosts = match level {
-        AccessLevel::Sandboxed => format!(
-            " Sandboxed reaches only Claude's own hosts: if {it} needs another, give the Task \
-             Folder access and add the host in Concierge's Settings, under Network."
-        ),
-        AccessLevel::FolderAccess => {
-            format!(" If {it} needs a host, add it in Concierge's Settings, under Network.")
-        }
-        AccessLevel::HomeAccess | AccessLevel::FullAccess => String::new(),
-    };
-    let text = format!(
-        "{which}{blocked}{hosts} A server that needs files outside the sandbox, or a host at \
-         every level, gets an exception in {settings_file}, for example {{\"mcpServers\": \
-         {{\"{example}\": {{\"read\": [\"~/its/files\"], \"write\": [], \"hosts\": \
-         [\"api.example.com\"]}}}}}}. A server an app runs on this machine, at \
-         http://127.0.0.1:<port>, needs that port under \"ports\", for example \
-         {{\"mcpServers\": {{\"{example}\": {{\"ports\": [2587]}}}}}}. Concierge reads the file \
-         each time it starts Claude for a Task."
-    );
-    let remedy =
-        (level < AccessLevel::HomeAccess).then_some(NoticeRemedy::NetworkSettings { refused });
-    (text, remedy)
-}
-
-#[cfg(test)]
-mod tests {
-    use concierge_core::AccessLevel;
-    use concierge_store::NoticeRemedy;
-
-    use super::servers_failed_in;
-
-    #[test]
-    fn the_notice_tells_how_to_forward_a_port_at_every_level() {
-        let servers = ["plugin:hm:mailspring".to_owned()];
-        for level in [
-            AccessLevel::Sandboxed,
-            AccessLevel::FolderAccess,
-            AccessLevel::HomeAccess,
-        ] {
-            let (text, _) = servers_failed_in("/cfg/sandbox.json", &servers, level, Vec::new());
-
-            assert!(
-                text.starts_with(&format!(
-                    "The MCP server \"plugin:hm:mailspring\" didn't start at {level}."
-                )),
-                "{text}"
-            );
-            assert!(text.contains("an exception in /cfg/sandbox.json"), "{text}");
-            assert!(
-                text.contains("{\"mcpServers\": {\"plugin:hm:mailspring\": {\"ports\": [2587]}}}"),
-                "{text}"
-            );
-            assert!(text.contains("\"hosts\": [\"api.example.com\"]"), "{text}");
-        }
-    }
-
-    #[test]
-    fn only_a_level_below_home_access_is_sent_to_the_network_settings() {
-        let servers = ["a".to_owned(), "b".to_owned()];
-        let refused = vec!["mcp.linear.app".to_owned()];
-
-        let (text, remedy) = servers_failed_in(
-            "/cfg/sandbox.json",
-            &servers,
-            AccessLevel::FolderAccess,
-            refused.clone(),
-        );
-        assert!(
-            text.starts_with(
-                "These MCP servers didn't start at Folder access: \"a\", \"b\". The sandbox \
-                 refused mcp.linear.app."
-            ),
-            "{text}"
-        );
-        assert_eq!(remedy, Some(NoticeRemedy::NetworkSettings { refused }));
-
-        let (_, remedy) = servers_failed_in(
-            "/cfg/sandbox.json",
-            &servers,
-            AccessLevel::HomeAccess,
-            Vec::new(),
-        );
-        assert_eq!(remedy, None);
-    }
 }

@@ -1,6 +1,6 @@
 //! Connectors as clients see them: every MCP server Claude Code would load,
 //! what each is, whether it works, and what the defaults, a Project, an
-//! Automation or a Task say about it (ADR 0055).
+//! Automation or a Task say about it (ADR 0056).
 
 use concierge_core::{AutomationId, ConnectorKind, ConnectorSetting, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,12 @@ pub struct ConnectorInfo {
     /// says otherwise.
     #[serde(with = "wire::connector_setting")]
     pub default: ConnectorSetting,
+    /// What a Task in the scope would get if the scope said nothing about
+    /// this Connector: the first opinion below the scope, down to the
+    /// defaults, else Allowed. What "Default" means in a scope's list. For
+    /// [`ConnectorScope::Defaults`] it is Allowed.
+    #[serde(with = "wire::connector_setting")]
+    pub inherited: ConnectorSetting,
     /// What a Task in the scope gets: the first layer with an opinion,
     /// from the scope down to the defaults. For
     /// [`ConnectorScope::Defaults`] it equals `default`.
@@ -175,6 +181,7 @@ mod tests {
             location: Some("http://127.0.0.1:2587/mcp".to_owned()),
             tools: Vec::new(),
             default: ConnectorSetting::Allowed,
+            inherited: ConnectorSetting::Allowed,
             effective: ConnectorSetting::AskFirst,
             seen: 1,
         };

@@ -13,9 +13,14 @@
 //! [`Store::rebuild_projections`] recreates them from it. A [`Reader`] reads
 //! them, and history and search, on a connection of its own.
 //!
+//! Beside the log, the store keeps this Machine's catalog of Connectors
+//! ([`CatalogEntry`]): what its Claude Code configuration holds, which
+//! never replicates.
+//!
 //! Nothing in the API is SQL or Claude Code's own format, and nothing here
 //! reads Claude Code's transcripts.
 
+mod catalog;
 mod codec;
 mod error;
 mod event;
@@ -26,6 +31,7 @@ mod reader;
 mod schema;
 mod store;
 
+pub use catalog::{CatalogEntry, CatalogStatus, CatalogTool, CatalogTransport, defaults_meta};
 pub use error::{DatabaseError, StoreError};
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, EventId, NoticeRemedy, ProjectEvent,

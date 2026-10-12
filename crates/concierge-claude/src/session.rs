@@ -16,11 +16,12 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
 
-use crate::backend::{Backend, Exit, PendingTitle, Session};
+use crate::backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
 use crate::cli::{Cli, LoginStatus, OptionalFlags};
 use crate::command;
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
+use crate::mcp;
 use crate::options::{SessionOptions, Tracker};
 use crate::outgoing::{self, Request};
 use crate::permission::{PermissionDecision, PermissionRequestId};
@@ -409,6 +410,13 @@ impl Session for CliSession {
                     .filter(|title| !title.is_empty())
                     .map(str::to_owned)
             })
+        }))
+    }
+
+    fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
+        let answer = self.send_control(Request::McpStatus, CONTROL_TIMEOUT)?;
+        Ok(Box::pin(async move {
+            answer.await.map(|payload| mcp::servers(&payload))
         }))
     }
 

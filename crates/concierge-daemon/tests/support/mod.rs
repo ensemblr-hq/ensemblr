@@ -131,6 +131,10 @@ pub(crate) struct Fake<'a> {
     /// quotes. Without one it turns the request down, like a `claude` that
     /// can't make titles.
     pub(crate) title: Option<&'a str>,
+    /// Its answer to `mcp_status`, a JSON object on one line without
+    /// single quotes. Without one it turns the request down, like a
+    /// `claude` that can't report its MCP servers.
+    pub(crate) mcp_status: Option<&'a str>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -196,6 +200,13 @@ impl Harness {
             writeln!(
                 wrapper,
                 "FAKE_CLAUDE_TITLE='{title}'; export FAKE_CLAUDE_TITLE"
+            )
+            .unwrap();
+        }
+        if let Some(status) = fake.mcp_status {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_MCP_STATUS='{status}'; export FAKE_CLAUDE_MCP_STATUS"
             )
             .unwrap();
         }

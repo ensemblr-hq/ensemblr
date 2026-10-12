@@ -16,9 +16,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod automation;
+mod connector;
 mod question;
 
 pub(crate) use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
+pub(crate) use connector::{StoredCatalogEntry, StoredConnectorChoices};
 pub(crate) use question::StoredAnsweredQuestion;
 
 use crate::event::{Author, Event, NoticeRemedy, ProjectEvent, TaskActivity, TaskEvent};
@@ -79,6 +81,11 @@ pub(crate) enum StoredProjectEvent {
     Deleted {
         project: Uuid,
     },
+    ConnectorsChanged {
+        project: Uuid,
+        #[serde(default)]
+        choices: StoredConnectorChoices,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -137,6 +144,11 @@ pub(crate) enum StoredTaskEvent {
         /// default.
         #[serde(default)]
         level: Option<String>,
+    },
+    ConnectorsChanged {
+        task: Uuid,
+        #[serde(default)]
+        choices: StoredConnectorChoices,
     },
     Archived {
         task: Uuid,
@@ -372,6 +384,10 @@ impl StoredProjectEvent {
             ProjectEvent::Deleted { project } => Self::Deleted {
                 project: project.uuid(),
             },
+            ProjectEvent::ConnectorsChanged { project, choices } => Self::ConnectorsChanged {
+                project: project.uuid(),
+                choices: StoredConnectorChoices::from_choices(choices),
+            },
         }
     }
 
@@ -405,6 +421,13 @@ impl StoredProjectEvent {
             }),
             Self::Deleted { project: id } => Ok(ProjectEvent::Deleted {
                 project: project(id),
+            }),
+            Self::ConnectorsChanged {
+                project: id,
+                choices,
+            } => Ok(ProjectEvent::ConnectorsChanged {
+                project: project(id),
+                choices: choices.to_choices(),
             }),
             Self::Unknown => return Ok(None),
         }
@@ -459,6 +482,10 @@ impl StoredTaskEvent {
             TaskEvent::ThinkingLevelChanged { level, .. } => Self::ThinkingLevelChanged {
                 task: id,
                 level: level.map(|level| level.word().to_owned()),
+            },
+            TaskEvent::ConnectorsChanged { choices, .. } => Self::ConnectorsChanged {
+                task: id,
+                choices: StoredConnectorChoices::from_choices(choices),
             },
             TaskEvent::Archived { .. } => Self::Archived { task: id },
             TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
@@ -523,6 +550,10 @@ impl StoredTaskEvent {
                     task: task(id),
                     level,
                 }),
+            Self::ConnectorsChanged { task: id, choices } => Ok(TaskEvent::ConnectorsChanged {
+                task: task(id),
+                choices: choices.to_choices(),
+            }),
             Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
             Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
             Self::Deleted { task: id } => Ok(TaskEvent::Deleted { task: task(id) }),

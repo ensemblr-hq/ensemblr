@@ -29,9 +29,15 @@ async fn start(dir: &TempDir, policy: NetworkPolicy) -> Proxy {
 }
 
 async fn start_forwarding(dir: &TempDir, policy: NetworkPolicy, forwarded: &[u16]) -> Proxy {
-    Proxy::start(dir.path().join("proxy.sock"), policy, forwarded, REFUSAL)
-        .await
-        .unwrap()
+    Proxy::start(
+        dir.path().join("proxy.sock"),
+        policy,
+        forwarded,
+        &[],
+        REFUSAL,
+    )
+    .await
+    .unwrap()
 }
 
 async fn local_listener() -> (TcpListener, u16) {
@@ -509,7 +515,7 @@ async fn existing_file_at_the_socket_path_is_an_error_and_is_kept() {
     let path: PathBuf = dir.path().join("proxy.sock");
     std::fs::write(&path, b"not mine to delete").unwrap();
 
-    let error = Proxy::start(&path, NetworkPolicy::Open, &[], REFUSAL)
+    let error = Proxy::start(&path, NetworkPolicy::Open, &[], &[], REFUSAL)
         .await
         .unwrap_err();
 

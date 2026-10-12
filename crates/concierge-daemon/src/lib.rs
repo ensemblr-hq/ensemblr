@@ -73,6 +73,7 @@ mod claude_setup;
 mod computer_use;
 mod config;
 mod connection;
+mod connectors;
 mod daemon;
 mod describe;
 mod diagnostics;

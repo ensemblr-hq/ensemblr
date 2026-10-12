@@ -19,11 +19,16 @@
 //! bridges the proxy into the sandbox's network, then runs `claude` under a
 //! seccomp filter that keeps every Unix socket out of its reach and its
 //! children's (ADR 0017).
+//!
+//! A Connector's program on this computer runs outside the sandbox instead:
+//! [`HostedPrograms`] starts it on the host, and `claude` reaches it through
+//! a forwarded port and the init's `--pipe` mode (ADR 0056).
 
 mod config;
 mod lists;
 mod network;
 mod places;
+mod programs;
 mod proxy;
 mod reach;
 mod rules;
@@ -42,6 +47,7 @@ pub use config::{Config, ConfigError, ServerException};
 pub use lists::ATTACHMENTS;
 pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
 pub use places::{Places, claude_projects_entry};
+pub use programs::{HostedProgram, HostedPrograms};
 pub use proxy::{Proxy, ProxyError};
 pub use reach::{
     BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, FOLDER_ACCESS_HOSTS, Reach, Root,

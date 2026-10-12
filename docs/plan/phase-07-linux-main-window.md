@@ -166,6 +166,15 @@ model and the database take; every Task, deleted ones included, with its
 files; the orphans; and ways to move any of it to the trash. Deleting a Task
 lists the files it made outside its Scratch with checkboxes, unticked.
 
+Settings has a Connectors section (ADR 0056, THE-274): every MCP server
+Claude Code loads, with its kind (Online service, App on this computer or
+Program on this computer), its status and the reason when it didn't start,
+its tools, and an Allowed / Ask first / Off switch for all Tasks. A Program
+on this computer warns that it reaches the user's files from any Access
+level. The Automation editor, a Project's "Connectors…" dialog and the Task
+header's Connectors control override the default for their Runs, Tasks or
+one Task.
+
 ## Done when
 
 - On KDE Plasma and Hyprland a user can start a Chat and a Cowork task,

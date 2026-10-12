@@ -31,7 +31,9 @@
 # A `generate_session_title` request is answered as soon as it is read,
 # whichever step reads it, and the step goes on to read the next line: with
 # the title in FAKE_CLAUDE_TITLE, or turned down like a claude that has no
-# such request when that is unset.
+# such request when that is unset. An `mcp_status` request is answered the
+# same way: with the JSON object in FAKE_CLAUDE_MCP_STATUS as the answer, or
+# turned down when that is unset.
 
 set -u
 
@@ -84,6 +86,7 @@ read_line() {
 		request_id=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
 		case "$line" in
 		*'"subtype":"generate_session_title"'*) answer_title ;;
+		*'"subtype":"mcp_status"'*) answer_mcp_status ;;
 		*) break ;;
 		esac
 	done
@@ -98,6 +101,16 @@ answer_title() {
 			"$request_id" "$FAKE_CLAUDE_TITLE"
 	else
 		printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Unsupported control request subtype: generate_session_title"}}\n' \
+			"$request_id"
+	fi
+}
+
+answer_mcp_status() {
+	if [ -n "${FAKE_CLAUDE_MCP_STATUS:-}" ]; then
+		printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":%s}}\n' \
+			"$request_id" "$FAKE_CLAUDE_MCP_STATUS"
+	else
+		printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"Unsupported control request subtype: mcp_status"}}\n' \
 			"$request_id"
 	fi
 }

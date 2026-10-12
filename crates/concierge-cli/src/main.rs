@@ -10,6 +10,7 @@
 //! and `concierge attach` picks it up again.
 
 mod automation;
+mod connectors;
 mod daemon;
 mod defaults;
 mod diagnostics;
@@ -31,6 +32,7 @@ use concierge_client::{Client, ClientError, FailureKind, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
+use crate::connectors::ConnectorsArgs;
 use crate::daemon::DaemonCommand;
 use crate::defaults::DefaultsCommand;
 use crate::follow::{Follow, Until};
@@ -188,6 +190,11 @@ enum Command {
         #[command(subcommand)]
         command: Option<NetworkCommand>,
     },
+    /// List every MCP server Claude Code loads, as Connectors, and what
+    /// Tasks may do with each at any Access level: Allowed, Ask first or
+    /// Off. `connectors set` changes one, for every Task or, with
+    /// `--project`, `--automation` or `--task`, for just those.
+    Connectors(ConnectorsArgs),
     /// Show what Concierge and its Tasks keep on disk, deleted Tasks
     /// included: Scratch, Outputs, Claude Code session files, attachments,
     /// the speech model and the database. `storage clean` moves deleted
@@ -386,6 +393,7 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         }
         command @ (Command::Defaults { .. }
         | Command::Network { .. }
+        | Command::Connectors(_)
         | Command::Storage { .. }
         | Command::Diagnostics) => {
             settings(&client, command).await?;
@@ -478,6 +486,7 @@ async fn settings(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Defaults { command } => defaults::defaults(client, command).await?,
         Command::Network { command } => network::network(client, command).await?,
+        Command::Connectors(args) => connectors::connectors(client, args).await?,
         Command::Storage { show, command } => storage::storage(client, show, command).await?,
         Command::Diagnostics => diagnostics::diagnostics(client).await?,
         _ => {}

@@ -31,7 +31,7 @@ const NO_NEW_HOSTS: &str = "Computer use is running, so the hosts Tasks may reac
     until it stops. Stop Computer use first.";
 /// Why a change to what Connectors Tasks get is refused while a session
 /// runs: allowing one widens every Task it reaches, and Claude's pointer
-/// could make the change in the Settings screen (ADR 0055).
+/// could make the change in the Settings screen (ADR 0056).
 const NO_NEW_CONNECTORS: &str = "Computer use is running, so the Connectors Tasks get can't \
     change until it stops. Stop Computer use first.";
 /// Why moving files to the trash is refused while a session runs: it

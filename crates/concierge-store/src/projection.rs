@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use crate::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
-    StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent, StoredRun,
-    StoredRunOutcome, StoredTask, StoredTaskEvent, attach, detach, from_json, to_json,
+    StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
+    StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent, attach, detach, from_json, to_json,
 };
 use crate::error::StoreError;
 use crate::hlc::Hlc;
@@ -25,7 +25,7 @@ use crate::query::{MATCH_END, MATCH_START};
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 9;
+const FOLD_VERSION: i64 = 10;
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -140,6 +140,9 @@ fn apply_project(
             )?;
             Ok(())
         }
+        StoredProjectEvent::ConnectorsChanged { project, choices } => {
+            set_connectors(transaction, "projects", *project, choices)
+        }
         StoredProjectEvent::Unknown => Ok(()),
     }
 }
@@ -197,6 +200,10 @@ fn apply_task(
                 thinking_level: level.clone(),
                 ..stored
             })
+        }
+        StoredTaskEvent::ConnectorsChanged { task, choices } => {
+            set_connectors(transaction, "tasks", *task, choices)?;
+            touch(transaction, *task, at)
         }
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
@@ -267,10 +274,34 @@ fn apply_automation(
             )?;
             Ok(())
         }
+        StoredAutomationEvent::ConnectorsChanged {
+            automation,
+            choices,
+        } => set_connectors(transaction, "automations", *automation, choices),
         StoredAutomationEvent::RunStarted { run } => start_run(transaction, run, at, machine),
         StoredAutomationEvent::RunEnded { run, outcome } => end_run(transaction, *run, *outcome),
         StoredAutomationEvent::Unknown => Ok(()),
     }
+}
+
+/// Keeps `choices` in the `connectors` column of the row of `table` with
+/// `id`, `NULL` for choices that say nothing.
+fn set_connectors(
+    transaction: &Transaction<'_>,
+    table: &str,
+    id: Uuid,
+    choices: &StoredConnectorChoices,
+) -> Result<(), StoreError> {
+    let choices = if choices.is_empty() {
+        None
+    } else {
+        Some(json(choices)?)
+    };
+    transaction.execute(
+        &format!("UPDATE {table} SET connectors = ?2 WHERE id = ?1"),
+        params![key(id), choices],
+    )?;
+    Ok(())
 }
 
 /// Gives `task` its title. A title isn't activity: see

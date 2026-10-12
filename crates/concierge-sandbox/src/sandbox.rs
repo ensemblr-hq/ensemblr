@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use concierge_core::AccessLevel;
+use serde_json::{Value, json};
 use tokio::fs::DirBuilder;
 
 use crate::network::HostPattern;
@@ -172,6 +173,25 @@ impl Sandbox {
         session: PathBuf,
         working_directory: &Path,
     ) -> Result<Prepared, SandboxError> {
+        self.prepare_with(reach, session, working_directory, &json!({}))
+            .await
+    }
+
+    /// [`Sandbox::prepare`], with `extra_settings` merged into the Claude
+    /// Code settings it writes: arrays under `permissions` concatenated
+    /// after the generated ones, every other top-level key set from
+    /// `extra_settings`. Nothing in it takes a generated rule away.
+    ///
+    /// # Errors
+    ///
+    /// A [`SandboxError`] when the directory or the proxy can't be set up.
+    pub async fn prepare_with(
+        &self,
+        reach: &Reach,
+        session: PathBuf,
+        working_directory: &Path,
+        extra_settings: &Value,
+    ) -> Result<Prepared, SandboxError> {
         let failed = |source| SandboxError::Session {
             path: session.clone(),
             source,
@@ -190,9 +210,10 @@ impl Sandbox {
         let overlays = self.overlays;
         let host_session = session.clone();
         let directory = working_directory.to_owned();
+        let extra = extra_settings.clone();
         // Both walk the file system.
         let (settings, arguments) = tokio::task::spawn_blocking(move || {
-            let settings = rules::claude_settings(&owned).to_string();
+            let settings = rules::merged(rules::claude_settings(&owned), &extra).to_string();
             let arguments = platform::arguments(&owned, overlays, &init, &host_session, &directory);
             (settings, arguments)
         })
@@ -205,6 +226,7 @@ impl Sandbox {
             session.join(PROXY_SOCKET),
             reach.network().clone(),
             reach.ports(),
+            reach.connector_hosts(),
             refusal(reach),
         )
         .await?;

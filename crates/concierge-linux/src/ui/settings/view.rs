@@ -4,7 +4,7 @@
 //! is built the first time its section is shown and lives as long as this
 //! visit to Settings.
 
-use concierge_client::Support;
+use concierge_client::{ConnectorScope, Support};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
@@ -16,6 +16,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::about::AboutPane;
+use super::connectors::ConnectorsPane;
 use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
 use super::hotkeys::HotkeysPane;
@@ -23,6 +24,7 @@ use super::network::NetworkPane;
 use super::storage::StoragePane;
 use crate::model::selection::SettingsSection;
 use crate::state::app::AppState;
+use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
 use crate::state::network::NetworkModel;
@@ -42,10 +44,13 @@ pub(crate) struct SettingsView {
     focus: FocusHandle,
     hotkeys: Option<Entity<HotkeysPane>>,
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
+    connectors: Option<(Entity<ConnectorsModel>, Entity<ConnectorsPane>)>,
     network: Option<(Entity<NetworkModel>, Entity<NetworkPane>)>,
     storage: Option<(Entity<StorageModel>, Entity<StoragePane>)>,
     diagnostics: Option<(Entity<DiagnosticsModel>, Entity<DiagnosticsPane>)>,
     about: Option<Entity<AboutPane>>,
+    /// The section the last frame showed.
+    shown: Option<SettingsSection>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -63,10 +68,12 @@ impl SettingsView {
             focus: cx.focus_handle(),
             hotkeys: None,
             defaults: None,
+            connectors: None,
             network: None,
             storage: None,
             diagnostics: None,
             about: None,
+            shown: None,
             subscriptions,
         }
     }
@@ -86,6 +93,12 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn defaults_model(&self) -> Option<&Entity<DefaultsModel>> {
         self.defaults.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Connectors model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn connectors_model(&self) -> Option<&Entity<ConnectorsModel>> {
+        self.connectors.as_ref().map(|(model, _)| model)
     }
 
     /// The Network model, once its pane was shown.
@@ -150,6 +163,25 @@ impl SettingsView {
                     self.defaults = Some((model, pane));
                 }
                 self.defaults.as_ref().map_or_else(
+                    || div().into_any_element(),
+                    |(_, pane)| pane.clone().into_any_element(),
+                )
+            }
+            SettingsSection::Connectors => {
+                match &self.connectors {
+                    // Coming back to the section reads them again.
+                    Some((model, _)) if self.shown != Some(section) => {
+                        model.update(cx, ConnectorsModel::load);
+                    }
+                    Some(_) => {}
+                    None => {
+                        let target = Target::Scope(ConnectorScope::Defaults);
+                        let model = cx.new(|cx| ConnectorsModel::new(app, target, cx));
+                        let pane = cx.new(|cx| ConnectorsPane::new(model.clone(), cx));
+                        self.connectors = Some((model, pane));
+                    }
+                }
+                self.connectors.as_ref().map_or_else(
                     || div().into_any_element(),
                     |(_, pane)| pane.clone().into_any_element(),
                 )
@@ -296,6 +328,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let current = self.app.read(cx).settings_section();
         let pane = self.pane(current, window, cx);
+        self.shown = Some(current);
         v_flex()
             .id("settings")
             .key_context("Settings")

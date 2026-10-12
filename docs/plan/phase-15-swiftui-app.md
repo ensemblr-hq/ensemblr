@@ -44,6 +44,11 @@ macOS 26 and later.
   checkboxes, which show what Concierge keeps on disk, deleted Tasks
   included, and move files to the Trash through the daemon (ADR 0051,
   THE-267).
+- Settings' Connectors section, the Connectors list in the Automation editor
+  and a Project's "Connectors…" dialog, and the Connectors control in the
+  Task header, which list every MCP server Claude Code loads with its kind,
+  status and tools and set each one Allowed, Ask first or Off through the
+  daemon (ADR 0056, THE-274).
 - Liquid Glass on macOS 26 and later, vibrancy materials on macOS 15, and
   macOS 27 APIs behind `#available(macOS 27, *)`. Shared styling lives in the
   `DesignSystem` module.

@@ -1171,3 +1171,124 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
     assert_eq!(text(&output.stderr), "");
     harness.stop().await;
 }
+
+// The Connectors tests need a daemon that knows Connectors. Until it does,
+// it answers "This daemon doesn't know Connectors yet." and they fail.
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connectors_says_when_claude_code_has_loaded_no_mcp_server_yet() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let listed = harness.concierge(&["connectors"]).await;
+
+    assert!(listed.status.success(), "{listed:?}");
+    assert!(
+        text(&listed.stdout).contains("Concierge lists the MCP servers Claude Code loads"),
+        "{listed:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connectors_set_stores_a_setting_for_a_name_and_shows_it_back() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let task = harness
+        .client()
+        .await
+        .create_task(ApprovalMode::Ask)
+        .await
+        .unwrap()
+        .id
+        .to_string();
+    let set = harness
+        .concierge(&[
+            "connectors",
+            "set",
+            "plugin:hm:ledger",
+            "off",
+            "--task",
+            &task,
+        ])
+        .await;
+    let others = harness
+        .concierge(&["connectors", "set", "--others", "ask"])
+        .await;
+
+    assert!(set.status.success(), "{set:?}");
+    assert!(
+        text(&set.stdout).contains("plugin:hm:ledger: Off"),
+        "{set:?}"
+    );
+    assert!(
+        text(&set.stderr).contains("hasn't seen a Connector by that name"),
+        "{set:?}"
+    );
+    assert!(others.status.success(), "{others:?}");
+    assert!(
+        text(&others.stdout).contains("Connectors not named: Ask first"),
+        "{others:?}"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connectors_set_refuses_a_setting_it_doesnt_know() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let output = harness
+        .concierge(&["connectors", "set", "plugin:hm:ledger", "sometimes"])
+        .await;
+
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        text(&output.stderr).contains("isn't a setting; use allowed, ask, off or default"),
+        "{}",
+        text(&output.stderr)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_made_with_connector_can_use_only_those() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let made = harness
+        .concierge(&[
+            "automation",
+            "create",
+            "--name",
+            "Triage",
+            "--prompt",
+            "Sort the mail",
+            "--terminal",
+            "--connector",
+            "plugin:hm:ledger",
+        ])
+        .await;
+    let shown = harness
+        .concierge(&["connectors", "--automation", "triage"])
+        .await;
+    let freed = harness
+        .concierge(&["automation", "edit", "triage", "--all-connectors"])
+        .await;
+    let shown_again = harness
+        .concierge(&["connectors", "--automation", "triage"])
+        .await;
+
+    assert!(made.status.success(), "{made:?}");
+    assert!(
+        text(&made.stderr).contains("Its Runs can use only: plugin:hm:ledger."),
+        "{made:?}"
+    );
+    let shown = text(&shown.stdout);
+    assert!(shown.contains("plugin:hm:ledger: Allowed"), "{shown}");
+    assert!(
+        shown.contains("The Automation says about Connectors it doesn't name: Off"),
+        "{shown}"
+    );
+    assert!(freed.status.success(), "{freed:?}");
+    let shown_again = text(&shown_again.stdout);
+    assert!(!shown_again.contains("plugin:hm:ledger"), "{shown_again}");
+    harness.stop().await;
+}

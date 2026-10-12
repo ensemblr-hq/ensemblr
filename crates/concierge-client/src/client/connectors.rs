@@ -1,5 +1,5 @@
 //! Connectors, as Settings, the Project and Automation editors, a Task's
-//! header and `concierge connectors` show and change them (ADR 0055).
+//! header and `concierge connectors` show and change them (ADR 0056).
 
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Request, Response,
