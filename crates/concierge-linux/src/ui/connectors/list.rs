@@ -18,8 +18,8 @@ use super::{
 };
 use crate::model::connectors::{ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, warns};
 use crate::model::diagnostics::status::Tone;
-use crate::model::status::Connection;
-use crate::state::connectors::{ConnectorsModel, Target};
+use crate::model::grants::HELD_BACK;
+use crate::state::connectors::ConnectorsModel;
 use crate::ui::settings::parts::{alert, group, note};
 
 /// Where the list shows, which names its element ids.
@@ -231,9 +231,10 @@ impl Render for ConnectorList {
         let Some(report) = model.shown() else {
             return v_flex().w_full().child(not_shown(&self.model, cx));
         };
-        // A new Automation keeps its choices here until it is saved.
-        let unsaved = model.target() == Target::Unsaved;
-        let locked = !unsaved && *model.app().read(cx).connection() != Connection::Ready;
+        let locked = model.is_locked(cx);
+        let held_back = model
+            .is_held_back(cx)
+            .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
         let mut rows: Vec<AnyElement> = report
             .connectors
             .iter()
@@ -247,6 +248,7 @@ impl Render for ConnectorList {
             .w_full()
             .gap_3()
             .children(refusal)
+            .children(held_back)
             .child(group(rows, cx))
     }
 }

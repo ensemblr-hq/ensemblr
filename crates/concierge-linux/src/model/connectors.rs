@@ -47,8 +47,8 @@ pub(crate) const UNSUPPORTED: &str = "The Concierge daemon running now doesn't k
 pub(crate) const OTHERS: &str = "Other Connectors";
 
 /// What the Task's popover says about a change.
-pub(crate) const TASK_NOTE: &str = "Changing one restarts Claude for this Task at your next \
-     message.";
+pub(crate) const TASK_NOTE: &str = "Changing one stops Claude in this Task; your next message \
+     starts it again with it.";
 
 /// What the Automation editor's section says.
 pub(crate) const AUTOMATION_LINE: &str = "What each Run gets. Turn Other Connectors off to limit \
@@ -206,12 +206,15 @@ pub(crate) fn followed(report: &ConnectorsReport, info: &ConnectorInfo) -> Conne
     report.others.unwrap_or(info.inherited)
 }
 
-/// How many Connectors a Task in the scope `report` came from gets.
+/// How many Connectors a Task in the scope `report` came from gets: not
+/// the ones Off, nor the ones Claude Code itself turned off.
 pub(crate) fn allowed_count(report: &ConnectorsReport) -> usize {
     report
         .connectors
         .iter()
-        .filter(|info| info.effective != ConnectorSetting::Off)
+        .filter(|info| {
+            info.effective != ConnectorSetting::Off && info.status != ConnectorStatus::Disabled
+        })
         .count()
 }
 
@@ -238,16 +241,16 @@ pub(crate) fn is_unsupported(error: &ClientError) -> bool {
     matches!(error, ClientError::Daemon(failure) if failure.kind == FailureKind::Unsupported)
 }
 
-/// `report` as a new Automation starts it: every Connector from the
-/// defaults' report, and nothing said about any of them yet.
+/// `report` as a new Automation starts it: every Connector from the report
+/// of its Project, or of the defaults, getting what a Task there gets, and
+/// nothing said about any of them yet.
 pub(crate) fn unsaid(report: ConnectorsReport) -> ConnectorsReport {
     ConnectorsReport {
         connectors: report
             .connectors
             .into_iter()
             .map(|info| ConnectorInfo {
-                effective: info.default,
-                inherited: info.default,
+                inherited: info.effective,
                 ..info
             })
             .collect(),

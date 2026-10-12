@@ -22,15 +22,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    AutomationSpec, Client, ClientError, ComputerUseEvent, ComputerUseSubscription, EntryKind,
-    FailureKind, PermissionAnswer, RunCause, RunInfo, TaskInfo, TriggerSpec, TurnOutcome, Update,
+    AutomationSpec, Client, ClientError, ComputerUseEvent, ComputerUseSubscription,
+    ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind, PermissionAnswer, RunCause,
+    RunInfo, TaskInfo, TriggerSpec, TurnOutcome, Update,
 };
 use concierge_computer_use::wire::{self, CallReply, CallRequest, Hello, HelloReply};
 use concierge_computer_use::{
     Backend, FAKE_TRIGGER, FakeBackend, FakeCall, FakeKillSwitch, KillSwitch, ToolCall,
     ToolFailure, ToolOutput,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, Grant, TaskId};
 use concierge_daemon::ComputerUseSetup;
 use serde_json::Value;
 use support::{
@@ -876,6 +877,61 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
         .await
         .unwrap();
     rig.client.attach_folder(other.id, &wider).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
+    let rig = rig(Options::default()).await;
+    let (task, shim) = rig.granted().await;
+    let project = rig.client.create_project("Home", Vec::new()).await.unwrap();
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+    let off = || {
+        vec![ConnectorChangeSpec {
+            connector: Some("linear".to_owned()),
+            setting: Some(ConnectorSetting::Off),
+        }]
+    };
+
+    for scope in [
+        ConnectorScope::Defaults,
+        ConnectorScope::Project {
+            project: project.id,
+        },
+        ConnectorScope::Task { task },
+    ] {
+        let refused = rig
+            .client
+            .set_connectors(scope, false, off())
+            .await
+            .unwrap_err();
+        let message = refusal(refused);
+        assert!(
+            message.contains("the Connectors Tasks get can't change"),
+            "{scope:?}: {message}"
+        );
+    }
+    let created = rig
+        .client
+        .create_automation_with_connectors(
+            automation("Limited", TriggerSpec::TerminalCommand),
+            off(),
+        )
+        .await
+        .unwrap_err();
+    assert!(refusal(created).contains("no work can start or change outside its Task"));
+    // Reading them is always fine.
+    rig.client
+        .connectors(ConnectorScope::Defaults)
+        .await
+        .unwrap();
+
+    rig.client.stop_computer_use(task).await.unwrap();
+    assert_eq!(next_update(&mut host).await, hidden(task));
+    rig.client
+        .set_connectors(ConnectorScope::Defaults, false, off())
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

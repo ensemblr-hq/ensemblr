@@ -43,6 +43,22 @@ impl FakeDaemon {
     /// Starts answering. `respond` gets each request (the frame's `request`
     /// object) and returns the outcome; see [`done`] and [`refused`].
     pub(crate) fn start(respond: impl Fn(&Value) -> Value + Send + Sync + 'static) -> Self {
+        Self::serving(respond, false)
+    }
+
+    /// Starts answering each request on a thread of its own, as the real
+    /// daemon does, so one held answer doesn't hold back the next. A request
+    /// is recorded as it arrives, before it is answered.
+    pub(crate) fn start_concurrent(
+        respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
+        Self::serving(respond, true)
+    }
+
+    fn serving(
+        respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
+        concurrent: bool,
+    ) -> Self {
         let socket = std::env::temp_dir().join(format!(
             "concierge-linux-test-{}-{}.sock",
             std::process::id(),
@@ -80,7 +96,13 @@ impl FakeDaemon {
                             Arc::clone(&streams),
                             Arc::clone(&respond),
                         );
-                        thread::spawn(move || serve(stream, &requests, &streams, &*respond));
+                        thread::spawn(move || {
+                            if concurrent {
+                                serve_concurrently(stream, &requests, &streams, &respond);
+                            } else {
+                                serve(stream, &requests, &streams, &*respond);
+                            }
+                        });
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(POLL),
                     Err(_) => return,
@@ -295,6 +317,42 @@ fn serve(
         if write_frame(&mut writer, &response).is_err() {
             return;
         }
+    }
+}
+
+/// Welcomes one client, then answers each of its requests on a thread of
+/// its own until it goes.
+fn serve_concurrently(
+    mut stream: UnixStream,
+    requests: &Mutex<Vec<Value>>,
+    streams: &Arc<Mutex<Vec<UnixStream>>>,
+    respond: &Arc<Responder>,
+) {
+    if read_frame(&mut stream).is_none() {
+        return;
+    }
+    let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    if write_frame(&mut writer, &welcome).is_err() {
+        return;
+    }
+    while let Some(frame) = read_frame(&mut stream) {
+        requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(frame.clone());
+        let Ok(mut writer) = stream.try_clone() else {
+            return;
+        };
+        let (streams, respond) = (Arc::clone(streams), Arc::clone(respond));
+        thread::spawn(move || {
+            let outcome = respond(&frame["request"]);
+            let response = json!({"frame": "response", "id": frame["id"], "outcome": outcome});
+            let _held = streams.lock().unwrap_or_else(PoisonError::into_inner);
+            let _closed = write_frame(&mut writer, &response);
+        });
     }
 }
 

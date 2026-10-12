@@ -12,7 +12,7 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
 };
 
-use crate::connectors::{limit_automation, resolve_names, unlimit_automation};
+use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
 use crate::{CliError, Level, attach_task, out, render};
 
@@ -115,11 +115,16 @@ pub(crate) struct Fields {
     grants: Vec<GrantName>,
     /// Let each Run use only this Connector (an MCP server, by its name or
     /// its title, as `concierge connectors` shows). Repeat it for more; every
-    /// other Connector is Off for the Automation. Without it, its Runs
-    /// follow the defaults. On `edit` the ones named replace what it was
-    /// limited to.
+    /// other Connector is Off for the Automation. This replaces everything
+    /// the Automation says about Connectors, whatever `concierge connectors
+    /// set --automation` chose before. Without it, `create` leaves its Runs
+    /// following the defaults and `edit` leaves its Connectors as they are.
     #[arg(long = "connector", value_name = "NAME")]
     connectors: Vec<String>,
+    /// Take a `--connector` name this computer hasn't seen, for a Connector
+    /// of another Machine. Without it, such a name is refused as a typo.
+    #[arg(long, requires = "connectors")]
+    unseen: bool,
 }
 
 /// What `edit` can take away.
@@ -138,7 +143,9 @@ pub(crate) struct Removals {
     /// Switch every Grant off.
     #[arg(long, conflicts_with = "grants")]
     no_grants: bool,
-    /// Drop the limit on Connectors: its Runs follow the defaults again.
+    /// Drop the limit on Connectors: this replaces everything the
+    /// Automation says about Connectors with nothing, so its Runs follow the
+    /// defaults (and their Project's say) again.
     #[arg(long, conflicts_with = "connectors")]
     all_connectors: bool,
 }
@@ -315,14 +322,21 @@ async fn create(
 ) -> Result<(), CliError> {
     let connectors = std::mem::take(&mut fields.connectors);
     // Looked up first, so a name that's wrong leaves no Automation behind.
-    let names = limit_names(client, &connectors).await?;
-    let made = client
-        .create_automation(new_spec(client, fields, trigger).await?)
-        .await?;
-    let id = made.id;
+    let names = limit_names(client, &connectors, fields.unseen).await?;
+    let spec = new_spec(client, fields, trigger).await?;
+    // The limit is saved with the Automation, in one write, so no Run ever
+    // starts without it.
+    let made = match &names {
+        Some(names) => {
+            client
+                .create_automation_with_connectors(spec, limit_to(names))
+                .await?
+        }
+        None => client.create_automation(spec).await?,
+    };
     out(&automation_table(&[made], render::now_millis()));
     if let Some(names) = names {
-        limit_automation(client, id, &names).await?;
+        limited(&names);
     }
     Ok(())
 }
@@ -336,33 +350,52 @@ async fn edit(
 ) -> Result<(), CliError> {
     let id = automation.resolve(client).await?;
     let connectors = std::mem::take(&mut fields.connectors);
-    let names = limit_names(client, &connectors).await?;
+    let names = limit_names(client, &connectors, fields.unseen).await?;
     let current = current_spec(client, id).await?;
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
         None => None,
     };
     let spec = edited_spec(current, fields, project, trigger, removals);
-    let updated = client.update_automation(id, spec).await?;
+    // What it says about Connectors changes in the same write as the rest.
+    let changes = match &names {
+        Some(names) => Some(limit_to(names)),
+        None => removals.all_connectors.then(Vec::new),
+    };
+    let updated = match changes {
+        Some(changes) => {
+            client
+                .update_automation_with_connectors(id, spec, changes)
+                .await?
+        }
+        None => client.update_automation(id, spec).await?,
+    };
     out(&automation_table(&[updated], render::now_millis()));
     if let Some(names) = names {
-        limit_automation(client, id, &names).await?;
+        limited(&names);
     } else if removals.all_connectors {
-        unlimit_automation(client, id).await?;
+        eprintln!("Its Runs follow the defaults for Connectors.");
     }
     Ok(())
 }
 
+/// Says which Connectors an Automation's Runs are limited to.
+fn limited(names: &[String]) {
+    eprintln!("Its Runs can use only: {}.", names.join(", "));
+}
+
 /// The Connectors `--connector` limits an Automation to, as their names,
-/// or `None` when none is named.
+/// or `None` when none is named. `unseen` takes names this computer hasn't
+/// seen.
 async fn limit_names(
     client: &Client,
     connectors: &[String],
+    unseen: bool,
 ) -> Result<Option<Vec<String>>, CliError> {
     if connectors.is_empty() {
         Ok(None)
     } else {
-        resolve_names(client, connectors).await.map(Some)
+        resolve_names(client, connectors, unseen).await.map(Some)
     }
 }
 

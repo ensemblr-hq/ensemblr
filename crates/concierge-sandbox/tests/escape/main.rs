@@ -590,6 +590,43 @@ async fn the_login_keychain_and_no_other_is_reached_below_full_access() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_mcp_servers_concierge_gives_claude_are_a_private_file_that_goes_with_the_session() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let world = world!();
+    let reach = Reach::new(AccessLevel::Sandboxed, &world.places(), &world.config()).unwrap();
+    let session = world.root.path().join("servers");
+    let servers = serde_json::json!({"mcpServers": {"echo": {"env": {"TOKEN": "secret"}}}});
+    let prepared = world
+        .sandbox
+        .prepare_with(
+            &reach,
+            session.clone(),
+            &world.scratch,
+            &serde_json::json!({}),
+            Some(&servers),
+        )
+        .await
+        .unwrap();
+
+    let file = session.join("mcp.json");
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written, servers);
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let inside = prepared.mcp_config().unwrap().to_owned();
+    if cfg!(target_os = "linux") {
+        assert_eq!(inside, Path::new("/run/concierge/session/mcp.json"));
+    } else {
+        assert_eq!(inside, file);
+    }
+    drop(prepared);
+    assert!(!session.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn claude_code_is_told_what_each_level_keeps_out() {
     let world = world!();
     let deny_at = |level: AccessLevel| {

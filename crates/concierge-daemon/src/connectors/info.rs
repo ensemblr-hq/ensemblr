@@ -55,14 +55,14 @@ pub(crate) fn kind(entry: &CatalogEntry) -> ConnectorKind {
 }
 
 /// Where a Connector is: its URL without what may sign in to it, or the
-/// program and its arguments. `None` for a claude.ai connector, which
-/// claude.ai reaches for the user, and for a transport Concierge doesn't
-/// know.
+/// program and its arguments with what looks like a credential left out.
+/// `None` for a claude.ai connector, which claude.ai reaches for the user,
+/// and for a transport Concierge doesn't know.
 fn location(transport: &CatalogTransport) -> Option<String> {
     match transport {
         CatalogTransport::Program { command, args, .. } => Some(
-            std::iter::once(command.as_str())
-                .chain(args.iter().map(String::as_str))
+            std::iter::once(command.clone())
+                .chain(redacted(args))
                 .collect::<Vec<_>>()
                 .join(" "),
         ),
@@ -71,6 +71,86 @@ fn location(transport: &CatalogTransport) -> Option<String> {
         | CatalogTransport::WebSocket { url } => Some(without_secrets(url)),
         CatalogTransport::ClaudeAi { .. } | CatalogTransport::Unknown => None,
     }
+}
+
+/// What a hidden value shows instead.
+const HIDDEN: &str = "…";
+
+/// Words in the name of an option or a variable whose value is a
+/// credential.
+const SECRET_WORDS: [&str; 7] = [
+    "key",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "auth",
+    "credential",
+];
+
+/// The shortest argument that is taken for a key by its looks alone.
+const KEY_LIKE: usize = 24;
+
+/// `args` with what looks like a credential shown as [`HIDDEN`]: the value
+/// of an option or a `NAME=value` whose name says it is one, the argument
+/// after such an option, a variable in capitals set inline, an argument
+/// that looks like a key, and what may sign in to a URL.
+fn redacted(args: &[String]) -> Vec<String> {
+    let mut shown = Vec::with_capacity(args.len());
+    let mut hide_next = false;
+    for argument in args {
+        if std::mem::take(&mut hide_next) && !argument.starts_with('-') {
+            shown.push(HIDDEN.to_owned());
+            continue;
+        }
+        if argument.contains("://") {
+            shown.push(without_secrets(argument));
+        } else if let Some((name, _)) = argument.split_once('=')
+            && (names_secret(name) || is_variable(name))
+        {
+            shown.push(format!("{name}={HIDDEN}"));
+        } else if argument.starts_with('-') && names_secret(argument) {
+            hide_next = true;
+            shown.push(argument.clone());
+        } else if looks_like_key(argument) {
+            shown.push(HIDDEN.to_owned());
+        } else {
+            shown.push(argument.clone());
+        }
+    }
+    shown
+}
+
+/// Whether `name`, an option or a variable, says its value is a
+/// credential.
+fn names_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|word| name.contains(word))
+}
+
+/// Whether `name` is a variable in capitals, `API_KEY` or `HOME`, as a
+/// program's arguments set one inline.
+fn is_variable(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_uppercase())
+        && name.chars().all(|character| {
+            character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
+        })
+}
+
+/// Whether `argument` looks like a key or a token by itself: long, one
+/// word of letters, digits, `-`, `_` and `.`, with both letters and
+/// digits, and no path in it.
+fn looks_like_key(argument: &str) -> bool {
+    argument.len() >= KEY_LIKE
+        && argument
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_.".contains(character))
+        && argument.chars().any(|character| character.is_ascii_digit())
+        && argument
+            .chars()
+            .any(|character| character.is_ascii_alphabetic())
 }
 
 /// `url` without its query, its fragment and any user and password, which
@@ -103,7 +183,7 @@ mod tests {
     use concierge_protocol::ConnectorStatus;
     use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
 
-    use super::{info, without_secrets};
+    use super::{info, redacted, without_secrets};
 
     fn entry(name: &str, transport: CatalogTransport) -> CatalogEntry {
         CatalogEntry {
@@ -111,6 +191,7 @@ mod tests {
             transport,
             status: CatalogStatus::NeedsSignIn,
             error: None,
+            error_code: None,
             tools: Vec::new(),
             scope: None,
             source: None,
@@ -192,5 +273,45 @@ mod tests {
 
         assert_eq!(shown.default, ConnectorSetting::Off);
         assert_eq!(shown.effective, ConnectorSetting::Allowed);
+    }
+
+    #[test]
+    fn a_programs_arguments_are_shown_without_credentials() {
+        let args: Vec<String> = [
+            "--api-key=sk-ant-123",
+            "--token",
+            "abc",
+            "--verbose",
+            "--password",
+            "--port=8080",
+            "API_KEY=xyz",
+            "HOME=/home/ada",
+            "mode=fast",
+            "https://me:pw@mcp.example.com/sse?key=1",
+            "ghp_0123456789abcdefABCDEF0123",
+            "@modelcontextprotocol/server-filesystem",
+            "/home/ada/notes",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+
+        assert_eq!(
+            redacted(&args),
+            [
+                "--api-key=…",
+                "--token",
+                "…",
+                "--verbose",
+                "--password",
+                "--port=8080",
+                "API_KEY=…",
+                "HOME=…",
+                "mode=fast",
+                "https://mcp.example.com/sse",
+                "…",
+                "@modelcontextprotocol/server-filesystem",
+                "/home/ada/notes",
+            ]
+        );
     }
 }

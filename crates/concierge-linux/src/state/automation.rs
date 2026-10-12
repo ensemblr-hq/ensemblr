@@ -45,7 +45,8 @@ pub(crate) struct AutomationModel {
     shown: Shown,
     /// The Connectors its Runs get. They change at once, apart from the
     /// form and its Save, as the Enabled switch does; a new Automation's
-    /// go out once it is saved.
+    /// are saved with it. The editor of the saved Automation keeps this
+    /// one, so nothing on its way is lost.
     connectors: Entity<ConnectorsModel>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation.
@@ -68,9 +69,12 @@ impl AutomationModel {
                     .map(AutomationDraft::from_info)
             })
             .unwrap_or_default();
-        let target = id.map_or(Target::Unsaved, |automation| {
-            Target::Scope(ConnectorScope::Automation { automation })
-        });
+        let target = id.map_or(
+            Target::Unsaved {
+                project: draft.project,
+            },
+            |automation| Target::Scope(ConnectorScope::Automation { automation }),
+        );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
         Self {
             _following: cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
@@ -192,7 +196,14 @@ impl AutomationModel {
         if !self.is_editable() {
             return;
         }
+        let project = self.draft.project;
         change(&mut self.draft);
+        if self.id.is_none() && self.draft.project != project {
+            let project = self.draft.project;
+            self.connectors.update(cx, |connectors, cx| {
+                connectors.set_unsaved_project(project, cx);
+            });
+        }
         self.note = None;
         if self.shown.shows_all() {
             // The banner names what is still wrong, so it follows the edits.
@@ -218,9 +229,16 @@ impl AutomationModel {
         };
         let creating = self.id.is_none();
         let id = self.id;
+        // A new Automation's Connectors are saved with it, in one write, so
+        // no Run starts without them. A saved one's went out already.
+        let choices = creating
+            .then(|| self.connectors.read(cx).choices())
+            .flatten();
+        let through = choices.as_ref().map(|(_, through)| *through);
+        let connectors = choices.map(|(changes, _)| changes);
         let saved = self
             .app
-            .update(cx, |app, cx| app.save_automation(id, spec, cx));
+            .update(cx, |app, cx| app.save_automation(id, spec, connectors, cx));
         self.start(
             Pending::Saving,
             saved,
@@ -232,8 +250,9 @@ impl AutomationModel {
                 this.note = Some(SAVED.to_owned());
                 this.sync_unsaved(cx);
                 if creating {
-                    this.connectors
-                        .update(cx, |connectors, cx| connectors.adopt(saved.id, cx));
+                    this.connectors.update(cx, |connectors, cx| {
+                        connectors.saved(saved.id, through.unwrap_or(0), cx);
+                    });
                     // Opens the saved Automation in place of this blank form.
                     this.app
                         .update(cx, |app, cx| app.select_automation(saved.id, cx));

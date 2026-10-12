@@ -3,14 +3,16 @@
 //! Each `claude` sees the servers its own configuration gives it: the
 //! user's and the plugins' everywhere, a directory's own where it runs, and
 //! none of those its Task turned off. So a report adds and updates the
-//! servers it names, and forgets a server it leaves out only when that
-//! `claude` would have loaded it.
+//! servers it names, a directory's own under that directory, and forgets a
+//! server it leaves out only when that `claude` would have loaded it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use concierge_claude::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 use concierge_core::ConnectorName;
-use concierge_store::{CatalogEntry, CatalogStatus, CatalogTool, CatalogTransport};
+use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport};
+
+use super::applies::{self, same_directory};
 
 /// The `claude` a report comes from, as far as the fold needs it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,10 +33,10 @@ pub(crate) struct Reporter {
 /// What a report changes in the catalog.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Folded {
-    /// The entries to write down, replacing those of the same name.
+    /// The entries to write down, replacing those with the same key.
     pub(crate) save: Vec<CatalogEntry>,
     /// The entries to forget.
-    pub(crate) remove: Vec<ConnectorName>,
+    pub(crate) remove: Vec<CatalogKey>,
 }
 
 impl Folded {
@@ -58,8 +60,18 @@ pub(crate) fn fold(
         let Ok(name) = ConnectorName::new(server.name.as_str()) else {
             continue;
         };
-        let earlier = existing.iter().find(|entry| entry.name == name);
         let overridden = reporter.overridden.contains(&name);
+        // A server Concierge defined reports none of its own scope, so its
+        // entry is the one this `claude` would have loaded.
+        let earlier = if overridden {
+            applies::find(existing, &name, &reporter.working_directory)
+        } else {
+            let key = CatalogKey {
+                name: name.clone(),
+                directory: directory_of(server, reporter),
+            };
+            existing.iter().find(|entry| entry.key() == key)
+        };
         let entry = learned(name.clone(), server, earlier, overridden, reporter, seen);
         if earlier.is_none_or(|earlier| !same_but_seen(earlier, &entry)) {
             save.push(entry);
@@ -71,7 +83,7 @@ pub(crate) fn fold(
             .iter()
             .filter(|entry| !listed.contains(&entry.name))
             .filter(|entry| would_load(entry, reporter))
-            .map(|entry| entry.name.clone())
+            .map(CatalogEntry::key)
             .collect()
     } else {
         Vec::new()
@@ -91,6 +103,7 @@ fn learned(
     seen: u64,
 ) -> CatalogEntry {
     let (status, error) = status(server);
+    let error_code = server.error_code.clone();
     let tools: Vec<CatalogTool> = server.tools.iter().map(tool).collect();
     // A server that didn't connect offers no tools; the ones it offered
     // when it last did are what Settings lists.
@@ -105,6 +118,7 @@ fn learned(
             Some(earlier) => CatalogEntry {
                 status,
                 error,
+                error_code,
                 tools,
                 seen,
                 ..earlier.clone()
@@ -114,6 +128,7 @@ fn learned(
                 transport: CatalogTransport::Unknown,
                 status,
                 error,
+                error_code,
                 tools,
                 scope: server.scope.clone(),
                 source: server.source.clone(),
@@ -122,19 +137,26 @@ fn learned(
             },
         };
     }
-    let directory = is_directorys(server.scope.as_deref(), server.source.as_deref())
-        .then(|| reporter.working_directory.clone());
     CatalogEntry {
         name,
         transport: transport(&server.config),
         status,
         error,
+        error_code,
         tools,
         scope: server.scope.clone(),
         source: server.source.clone(),
-        directory,
+        directory: directory_of(server, reporter),
         seen,
     }
+}
+
+/// The directory whose configuration defines `server`, as the `claude`
+/// `reporter` describes it: its working directory for a directory's own
+/// server, and none for one every `claude` loads.
+fn directory_of(server: &McpServerStatus, reporter: &Reporter) -> Option<PathBuf> {
+    is_directorys(server.scope.as_deref(), server.source.as_deref())
+        .then(|| reporter.working_directory.clone())
 }
 
 /// Whether `earlier` and `entry` differ in nothing but when they were seen,
@@ -179,10 +201,6 @@ fn is_directorys(scope: Option<&str>, source: Option<&str>) -> bool {
     const DIRECTORY: [&str; 2] = ["project", "local"];
     source.is_some_and(|source| DIRECTORY.contains(&source))
         || (source.is_none() && scope.is_some_and(|scope| DIRECTORY.contains(&scope)))
-}
-
-fn same_directory(left: &Path, right: &Path) -> bool {
-    left.components().eq(right.components())
 }
 
 /// How the catalog keeps `config`. A server's headers never reach it.
@@ -236,7 +254,7 @@ mod tests {
 
     use concierge_claude::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
     use concierge_core::ConnectorName;
-    use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
+    use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTransport};
 
     use super::{Reporter, fold};
 
@@ -244,11 +262,19 @@ mod tests {
         ConnectorName::new(text).unwrap()
     }
 
+    fn key(text: &str, directory: Option<&str>) -> CatalogKey {
+        CatalogKey {
+            name: name(text),
+            directory: directory.map(PathBuf::from),
+        }
+    }
+
     fn server(name: &str, source: &str, config: McpServerConfig) -> McpServerStatus {
         McpServerStatus {
             name: name.to_owned(),
             state: McpServerState::Connected,
             error: None,
+            error_code: None,
             scope: Some(source.to_owned()),
             source: Some(source.to_owned()),
             config,
@@ -322,7 +348,10 @@ mod tests {
         );
 
         let gone = fold(&existing, &[], &from, 2);
-        assert_eq!(gone.remove, vec![name("linear"), name("plugin:hm:rea")]);
+        assert_eq!(
+            gone.remove,
+            vec![key("linear", None), key("plugin:hm:rea", None)]
+        );
 
         let denied = Reporter {
             denied: vec![name("plugin:hm:rea")],
@@ -330,7 +359,7 @@ mod tests {
         };
         assert_eq!(
             fold(&existing, &[], &denied, 2).remove,
-            vec![name("linear")]
+            vec![key("linear", None)]
         );
 
         let unknown = Reporter {
@@ -350,7 +379,7 @@ mod tests {
         assert!(fold(&existing, &[], &reporter("/elsewhere"), 2).is_empty());
         assert_eq!(
             fold(&existing, &[], &reporter("/work"), 2).remove,
-            vec![name("files")]
+            vec![key("files", Some("/work"))]
         );
     }
 
@@ -422,5 +451,47 @@ mod tests {
             saved[0].error.as_deref(),
             Some("Claude Code reported it as \"sleeping\".")
         );
+    }
+
+    #[test]
+    fn the_same_name_in_two_directories_is_kept_twice_and_each_updated_in_its_own() {
+        let files = |url: &str| server("files", "project", http(url));
+        let mut existing = catalog(&[files("https://taxes/")], &reporter("/work/taxes"));
+        existing.extend(catalog(&[files("https://mail/")], &reporter("/work/mail")));
+        assert_eq!(existing.len(), 2);
+
+        let folded = fold(
+            &existing,
+            &[files("https://taxes-2/")],
+            &reporter("/work/taxes"),
+            2,
+        );
+
+        assert_eq!(folded.remove, Vec::new());
+        assert_eq!(folded.save.len(), 1);
+        assert_eq!(
+            folded.save[0].directory.as_deref(),
+            Some(std::path::Path::new("/work/taxes"))
+        );
+        assert_eq!(
+            folded.save[0].transport,
+            CatalogTransport::Http {
+                url: "https://taxes-2/".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn a_report_keeps_claude_codes_code_for_why_a_server_didnt_start() {
+        let waiting = McpServerStatus {
+            state: McpServerState::Failed,
+            error: Some("MCP server not approved for this project".to_owned()),
+            error_code: Some("APPROVAL_REQUIRED".to_owned()),
+            ..server("files", "project", http("https://c/"))
+        };
+
+        let saved = catalog(&[waiting], &reporter("/work"));
+
+        assert_eq!(saved[0].error_code.as_deref(), Some("APPROVAL_REQUIRED"));
     }
 }

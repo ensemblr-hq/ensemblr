@@ -17,7 +17,10 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ConnectorChange, ConnectorChoices,
     ConnectorName, ConnectorSetting, Name, TaskDefinition, Trigger,
 };
-use concierge_store::{AutomationEvent, Event, ProjectEvent, TaskEvent};
+use concierge_store::{
+    AutomationEvent, CatalogEntry, CatalogStatus, CatalogTransport, Event, ProjectEvent, Store,
+    TaskEvent,
+};
 use uuid::Uuid;
 
 fn connector(name: &str) -> ConnectorName {
@@ -74,7 +77,7 @@ fn each_scope_reads_back_what_it_said_last_and_survives_a_rebuild() {
         ])
         .unwrap();
 
-    let check = |store: &concierge_store::Store| {
+    let check = |store: &Store| {
         let reader = store.reader().unwrap();
         assert_eq!(
             reader.project_connectors(project_id(1)).unwrap(),
@@ -124,4 +127,82 @@ fn changing_a_tasks_connectors_counts_as_activity() {
 
     let after = store.reader().unwrap().task(task_id(1)).unwrap().unwrap();
     assert!(after.last_activity > before.last_activity);
+}
+
+#[test]
+fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
+    let (directory, mut store, _) = store();
+    let automation = automation(store.machine());
+    store
+        .append_all([
+            Event::Project(ProjectEvent::Created(project(1, "Taxes"))),
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Automation(AutomationEvent::Saved(automation.clone())),
+        ])
+        .unwrap();
+    drop(store);
+    // What schema 8 had: no `connectors` columns and no catalog.
+    let path = directory.path().join("concierge.db");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE projects DROP COLUMN connectors;
+             ALTER TABLE tasks DROP COLUMN connectors;
+             ALTER TABLE automations DROP COLUMN connectors;
+             DROP TABLE connectors;
+             PRAGMA user_version = 8;",
+        )
+        .unwrap();
+
+    let mut store = Store::open(&path).unwrap();
+    let check = |store: &Store| {
+        let reader = store.reader().unwrap();
+        assert!(reader.task(task_id(1)).unwrap().is_some());
+        assert!(reader.automation(automation.id()).unwrap().is_some());
+        assert_eq!(
+            reader.project_connectors(project_id(1)).unwrap(),
+            Some(ConnectorChoices::new())
+        );
+        assert_eq!(
+            reader.task_connectors(task_id(1)).unwrap(),
+            Some(ConnectorChoices::new())
+        );
+        assert_eq!(
+            reader.automation_connectors(automation.id()).unwrap(),
+            Some(ConnectorChoices::new())
+        );
+    };
+    check(&store);
+    store.rebuild_projections().unwrap();
+    check(&store);
+
+    let entry = CatalogEntry {
+        name: connector("linear"),
+        transport: CatalogTransport::Http {
+            url: "https://mcp.linear.app/mcp".to_owned(),
+        },
+        status: CatalogStatus::Connected,
+        error: None,
+        error_code: None,
+        tools: Vec::new(),
+        scope: Some("user".to_owned()),
+        source: Some("user".to_owned()),
+        directory: None,
+        seen: 1,
+    };
+    store
+        .update_catalog(std::slice::from_ref(&entry), &[])
+        .unwrap();
+    store
+        .append(Event::Task(TaskEvent::ConnectorsChanged {
+            task: task_id(1),
+            choices: off("rea"),
+        }))
+        .unwrap();
+    let reader = store.reader().unwrap();
+    assert_eq!(reader.catalog().unwrap(), vec![entry]);
+    assert_eq!(
+        reader.task_connectors(task_id(1)).unwrap(),
+        Some(off("rea"))
+    );
 }

@@ -34,6 +34,11 @@ pub(crate) const PROXY_SOCKET: &str = "proxy.sock";
 /// The Claude Code settings in a session directory.
 pub(crate) const SETTINGS: &str = "settings.json";
 
+/// The MCP servers Concierge gives `claude` in a session directory, for
+/// `--mcp-config`. A file rather than the JSON itself, since the JSON holds
+/// tokens and every user of the machine can read a process's arguments.
+pub(crate) const MCP_CONFIG: &str = "mcp.json";
+
 /// The variables that point every tool, and Node's own `fetch`, at the
 /// proxy, given as `http://` and its `host:port`.
 const PROXY_VARIABLES: [&str; 6] = [
@@ -217,14 +222,17 @@ impl Sandbox {
         session: PathBuf,
         working_directory: &Path,
     ) -> Result<Prepared, SandboxError> {
-        self.prepare_with(reach, session, working_directory, &json!({}))
+        self.prepare_with(reach, session, working_directory, &json!({}), None)
             .await
     }
 
     /// [`Sandbox::prepare`], with `extra_settings` merged into the Claude
     /// Code settings it writes: arrays under `permissions` concatenated
     /// after the generated ones, every other top-level key set from
-    /// `extra_settings`. Nothing in it takes a generated rule away.
+    /// `extra_settings`. Nothing in it takes a generated rule away. With
+    /// `mcp_config`, writes it beside the settings, readable by the user
+    /// alone, for `--mcp-config` ([`Prepared::mcp_config`]); it goes with
+    /// the session directory.
     ///
     /// # Errors
     ///
@@ -235,6 +243,7 @@ impl Sandbox {
         session: PathBuf,
         working_directory: &Path,
         extra_settings: &Value,
+        mcp_config: Option<&Value>,
     ) -> Result<Prepared, SandboxError> {
         let failed = |source| SandboxError::Session {
             path: session.clone(),
@@ -272,6 +281,11 @@ impl Sandbox {
         write_private(&session.join(SETTINGS), settings.as_bytes())
             .await
             .map_err(failed)?;
+        if let Some(config) = mcp_config {
+            write_private(&session.join(MCP_CONFIG), config.to_string().as_bytes())
+                .await
+                .map_err(failed)?;
+        }
         let mut directories = Vec::new();
         for name in entry.directories {
             let path = session.join(name);
@@ -303,6 +317,7 @@ impl Sandbox {
             arguments: entry.arguments,
             environment,
             settings: platform::settings(&session),
+            mcp_config: mcp_config.map(|_| platform::inside(&session, MCP_CONFIG)),
             proxy: Some(proxy),
             directories,
             session,
@@ -334,6 +349,8 @@ pub struct Prepared {
     environment: Vec<(OsString, OsString)>,
     /// The Claude Code settings as `claude` sees them.
     settings: PathBuf,
+    /// The MCP servers Concierge gives `claude`, as it sees them.
+    mcp_config: Option<PathBuf>,
     proxy: Option<Proxy>,
     /// Directories in the session directory the sandbox writes.
     directories: Vec<PathBuf>,
@@ -376,6 +393,14 @@ impl Prepared {
         self.settings.clone()
     }
 
+    /// The file of MCP servers [`Sandbox::prepare_with`] was given, as
+    /// `claude` sees it inside the sandbox, for `--mcp-config`; `None` when
+    /// it was given none.
+    #[must_use]
+    pub fn mcp_config(&self) -> Option<&Path> {
+        self.mcp_config.as_deref()
+    }
+
     /// The hosts its proxy refused so far because the Access level doesn't
     /// reach them, each once, in the order it first refused them, less
     /// Claude Code's own telemetry ([`CLAUDE_TELEMETRY_HOSTS`]).
@@ -408,12 +433,13 @@ impl Drop for Prepared {
         drop(self.proxy.take());
         // `remove_dir_all` doesn't follow links, so a link the sandbox left
         // in its own directory can't take the daemon anywhere else.
+        // In order: the session directory goes once it is empty.
         let directories = self.directories.iter().map(std::fs::remove_dir_all);
-        let rest = [
-            std::fs::remove_file(self.session.join(SETTINGS)),
-            std::fs::remove_dir(&self.session),
-        ];
-        for result in directories.chain(rest) {
+        let files = [SETTINGS, MCP_CONFIG]
+            .into_iter()
+            .map(|name| std::fs::remove_file(self.session.join(name)));
+        let session = std::iter::once_with(|| std::fs::remove_dir(&self.session));
+        for result in directories.chain(files).chain(session) {
             if let Err(error) = result
                 && error.kind() != io::ErrorKind::NotFound
             {

@@ -282,7 +282,9 @@ pub(crate) enum StoredAuthor {
     Claude,
 }
 
-/// Where a notice sends the user, as the log keeps it.
+/// Where a notice sends the user, as the log keeps it. A remedy a newer
+/// Concierge wrote reads as [`StoredNoticeRemedy::Unknown`], so the notice
+/// keeps its text and goes without one (ADR 0011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "to", rename_all = "snake_case")]
 pub(crate) enum StoredNoticeRemedy {
@@ -294,6 +296,8 @@ pub(crate) enum StoredNoticeRemedy {
         #[serde(default)]
         connectors: Vec<String>,
     },
+    #[serde(other)]
+    Unknown,
 }
 
 impl StoredNoticeRemedy {
@@ -308,15 +312,17 @@ impl StoredNoticeRemedy {
         }
     }
 
-    fn to_remedy(&self) -> NoticeRemedy {
-        match self {
+    /// The remedy, or `None` for one this version doesn't know.
+    fn to_remedy(&self) -> Option<NoticeRemedy> {
+        Some(match self {
             Self::NetworkSettings { refused } => NoticeRemedy::NetworkSettings {
                 refused: refused.clone(),
             },
             Self::Connectors { connectors } => NoticeRemedy::Connectors {
                 connectors: connectors.clone(),
             },
-        }
+            Self::Unknown => return None,
+        })
     }
 }
 
@@ -695,7 +701,7 @@ impl StoredActivity {
             } => TaskActivity::Notice {
                 task: task(id),
                 text: text.clone(),
-                remedy: remedy.as_ref().map(StoredNoticeRemedy::to_remedy),
+                remedy: remedy.as_ref().and_then(StoredNoticeRemedy::to_remedy),
             },
             Self::CommandOutput {
                 task: id,

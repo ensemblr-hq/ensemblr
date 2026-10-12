@@ -1,9 +1,12 @@
 use std::sync::{Arc, Mutex};
 
 use concierge_client::{
-    AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
+    AutomationInfo, AutomationSpec, ConnectorScope, TaskInfo, TaskListEvent, TaskStatus,
+    TriggerSpec,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, MachineId, ProjectId, TaskId,
+};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -15,6 +18,7 @@ use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+use crate::state::connectors::Target;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
 fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
@@ -514,5 +518,101 @@ fn a_run_whose_task_was_deleted_opens_nothing(cx: &mut TestAppContext) {
             Some(Selection::Automation(automation_id()))
         );
         assert_eq!(app.selected(), None);
+    });
+}
+
+#[gpui::test]
+fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestAppContext) {
+    let connectors = json!({
+        "connectors": [{
+            "name": "claude.ai Slack",
+            "kind": "online_service",
+            "status": "connected",
+            "tools": [],
+            "default": "allowed",
+            "inherited": "allowed",
+            "effective": "allowed",
+            "seen": 1,
+        }],
+        "named": [],
+    });
+    let saved = serde_json::to_value(receipts()).unwrap();
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": connectors}}),
+        Some("create_automation") => json!({"ok": {"type": "automation", "automation": saved}}),
+        Some("automation_runs") => json!({"ok": {"type": "runs", "runs": []}}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    let list = editor.read_with(cx, |editor, _| editor.connectors().clone());
+    wait_until(cx, |cx| {
+        list.read_with(cx, |list, _| list.shown().is_some())
+    });
+    list.update(cx, |list, cx| {
+        list.set(None, Some(ConnectorSetting::Off), cx);
+        list.set(
+            Some("claude.ai Slack".to_owned()),
+            Some(ConnectorSetting::Allowed),
+            cx,
+        );
+    });
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| *draft = AutomationDraft::from_info(&receipts()), cx);
+        editor.save(cx);
+    });
+    wait_until(cx, |cx| {
+        editor.read_with(cx, |editor, _| editor.id().is_some())
+    });
+
+    let created = fake.requests("create_automation");
+    assert_eq!(created.len(), 1);
+    assert_eq!(
+        created[0]["connectors"],
+        json!([
+            {"connector": "claude.ai Slack", "setting": "allowed"},
+            {"connector": null, "setting": "off"},
+        ])
+    );
+    assert_eq!(fake.requests("set_connectors").len(), 0);
+    // The editor keeps its list, which now follows the saved Automation.
+    editor.read_with(cx, |editor, _| assert_eq!(editor.connectors(), &list));
+    list.read_with(cx, |list, _| {
+        assert_eq!(
+            list.target(),
+            Target::Scope(ConnectorScope::Automation {
+                automation: automation_id()
+            })
+        );
+    });
+}
+
+#[gpui::test]
+fn choosing_a_project_for_a_new_automation_bases_its_connectors_on_it(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap();
+
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.project = Some(project), cx);
+    });
+
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(
+            editor.connectors().read(cx).target(),
+            Target::Unsaved {
+                project: Some(project)
+            }
+        );
     });
 }

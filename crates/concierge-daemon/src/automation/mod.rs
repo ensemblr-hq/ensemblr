@@ -23,9 +23,11 @@ mod state;
 mod watch;
 mod webhook;
 
-use concierge_core::{Automation, AutomationId, Slug, TaskId, Trigger};
-use concierge_protocol::{AutomationInfo, AutomationSpec, Failure, FailureKind, RunInfo};
-use concierge_store::{AutomationEvent, MAX_PAGE, Reader, StoreError};
+use concierge_core::{Automation, AutomationId, ConnectorChoices, Slug, TaskId, Trigger};
+use concierge_protocol::{
+    AutomationInfo, AutomationSpec, ConnectorChangeSpec, Failure, FailureKind, RunInfo,
+};
+use concierge_store::{AutomationEvent, Event, MAX_PAGE, Reader, StoreError};
 use uuid::Uuid;
 
 pub use clock::{Clock, PowerEvent, SystemClock};
@@ -35,6 +37,7 @@ pub(crate) use state::TriggerBoard;
 pub(crate) use webhook::WebhookListener;
 
 use self::spec::{invalid, new_secret};
+use crate::connectors;
 use crate::registry::{Registry, internal};
 
 impl Registry {
@@ -77,36 +80,45 @@ impl Registry {
             .ok_or_else(|| unknown_automation(automation))
     }
 
-    /// Makes an Automation, with this Machine as its Home machine.
+    /// Makes an Automation, with this Machine as its Home machine, saying
+    /// what `connectors` say about Connectors, made to choices that say
+    /// nothing, when given (ADR 0056). Both are written at once, before the
+    /// trigger engine hears of it.
     pub(crate) async fn create_automation(
         &self,
         spec: AutomationSpec,
+        connectors: Option<Vec<ConnectorChangeSpec>>,
     ) -> Result<AutomationInfo, Failure> {
+        let choices = connectors.map(connectors::choices_of).transpose()?;
         let id = AutomationId::from_uuid(Uuid::now_v7());
         let automation = self
             .build_automation(id, self.shared.store.machine(), spec, None)
             .await?;
         let _changing = self.automations.lock().await;
         let automation = self.with_free_slug(automation, None).await?;
-        self.save_automation(&automation).await?;
+        self.save_automation(&automation, choices).await?;
         tracing::info!(automation = %id, "created an Automation");
         Ok(self.automation_info(&automation, None))
     }
 
     /// Replaces what the user edits in `automation`. Its Home machine, its
     /// Runs and, unless the Trigger changed kind, its webhook secret stay.
+    /// With `connectors`, what it says about Connectors is replaced too, in
+    /// the same write; without, it stays (ADR 0056).
     pub(crate) async fn update_automation(
         &self,
         automation: AutomationId,
         spec: AutomationSpec,
+        connectors: Option<Vec<ConnectorChangeSpec>>,
     ) -> Result<AutomationInfo, Failure> {
+        let choices = connectors.map(connectors::choices_of).transpose()?;
         let _changing = self.automations.lock().await;
         let current = self.automation(automation).await?;
         let updated = self
             .build_automation(automation, current.home_machine(), spec, Some(&current))
             .await?;
         let updated = self.with_free_slug(updated, Some(&current)).await?;
-        self.save_automation(&updated).await?;
+        self.save_automation(&updated, choices).await?;
         self.described(&updated).await
     }
 
@@ -124,7 +136,7 @@ impl Registry {
             return self.described(&current).await;
         }
         let changed = current.with_enabled(enabled);
-        self.save_automation(&changed).await?;
+        self.save_automation(&changed, None).await?;
         tracing::info!(%automation, enabled, "turned an Automation on or off");
         self.described(&changed).await
     }
@@ -172,7 +184,7 @@ impl Registry {
         )
         .with_slug(current.slug().clone())
         .with_enabled(current.enabled());
-        self.save_automation(&rotated).await?;
+        self.save_automation(&rotated, None).await?;
         self.described(&rotated).await
     }
 
@@ -258,7 +270,12 @@ impl Registry {
     /// so that Run can't put an older one back on top of this one. The
     /// clock is read once it holds the lock: a Run whose checkpoint landed
     /// first was then fired before the save.
-    async fn save_automation(&self, automation: &Automation) -> Result<(), Failure> {
+    async fn save_automation(
+        &self,
+        automation: &Automation,
+        connectors: Option<ConnectorChoices>,
+    ) -> Result<(), Failure> {
+        let says_connectors = connectors.is_some();
         // Its Project, checked again where no deletion can slip in.
         let _alive = self.shared.project_deletions.read().await;
         if let Some(project) = automation.definition().project() {
@@ -279,14 +296,26 @@ impl Registry {
                 clock::to_millis(now).to_string(),
             );
             let meta = vec![checkpoint, seen];
+            let mut events: Vec<Event> = vec![AutomationEvent::Saved(automation.clone()).into()];
+            // In the same write, so no Run can start with the Automation
+            // and without what it says about Connectors.
+            if let Some(choices) = connectors {
+                events.push(
+                    AutomationEvent::ConnectorsChanged {
+                        automation: automation.id(),
+                        choices,
+                    }
+                    .into(),
+                );
+            }
             self.shared
                 .store
-                .append_with_meta(
-                    vec![AutomationEvent::Saved(automation.clone()).into()],
-                    meta,
-                )
+                .append_with_meta(events, meta)
                 .await
                 .map_err(|error| internal(&error))?;
+        }
+        if says_connectors {
+            self.shared.publish_connectors();
         }
         self.shared.triggers.reload(Some(automation.id())).await;
         Ok(())

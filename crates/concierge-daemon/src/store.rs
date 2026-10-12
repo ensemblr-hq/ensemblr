@@ -9,8 +9,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use concierge_core::{ConnectorName, MachineId};
-use concierge_store::{CatalogEntry, Event, Reader, Recorded, Store, StoreError};
+use concierge_core::MachineId;
+use concierge_store::{CatalogEntry, CatalogKey, Event, Reader, Recorded, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automation;
@@ -28,7 +28,7 @@ enum Message {
     /// Write `save` down in the catalog of Connectors and forget `remove`.
     Catalog {
         save: Vec<CatalogEntry>,
-        remove: Vec<ConnectorName>,
+        remove: Vec<CatalogKey>,
         answer: oneshot::Sender<Result<(), StoreError>>,
     },
     /// Read the value of a meta key.
@@ -121,7 +121,7 @@ impl StoreHandle {
     pub(crate) async fn update_catalog(
         &self,
         save: Vec<CatalogEntry>,
-        remove: Vec<ConnectorName>,
+        remove: Vec<CatalogKey>,
     ) -> Result<(), StoreFailure> {
         if save.is_empty() && remove.is_empty() {
             return Ok(());

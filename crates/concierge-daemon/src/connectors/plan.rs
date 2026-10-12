@@ -1,20 +1,34 @@
 //! What a Task's `claude` starts with for its Connectors (ADR 0056).
 //!
-//! The Task's effective setting decides for each Connector the catalog
-//! holds, and for each one a layer names. Off leaves the server out with
-//! Claude Code's `deniedMcpServers`, which reaches plugin and claude.ai
-//! servers too; Ask first adds an `ask` rule on its tools. Below Full
-//! access a Connector that loads is also let through the sandbox: an
-//! Online service's host on its own port, an App on this computer's port
-//! on the loopback, and a Program on this computer started on the host.
+//! The Task's effective setting decides for each Connector that applies in
+//! its working directory, and for each one a layer names. Off leaves the
+//! server out with Claude Code's `deniedMcpServers`, which reaches plugin
+//! and claude.ai servers too; Ask first adds an `ask` rule on its tools.
+//! Below Full access a Connector that loads is also let through the
+//! sandbox: an Online service's host on its own port and an App on this
+//! computer's port on the loopback. An allowed Program on this computer is
+//! started on the host; one that asks first stays in the sandbox, where
+//! nothing else in the sandbox can reach it without the question.
+//!
+//! A server Claude Code won't load, one the user turned off in Claude Code
+//! or a project's server waiting for their approval, opens nothing.
+
+use std::path::Path;
 
 use concierge_claude::mcp_tool_prefix;
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{
     AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting, HostPattern,
 };
-use concierge_store::{CatalogEntry, CatalogTransport};
+use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
 use serde_json::{Map, Value, json};
+
+use super::applies;
+
+/// Claude Code's codes for a server it won't start until something changes
+/// outside Concierge: a project's server the user hasn't approved, and one a
+/// managed policy blocks.
+const NOT_LOADED: [&str; 2] = ["APPROVAL_REQUIRED", "POLICY_BLOCKED"];
 
 /// What a Task's `claude` starts with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,8 +43,8 @@ pub(crate) struct Plan {
     /// Below Full access, the ports of the Apps on this computer it gets,
     /// on the loopback.
     pub(crate) ports: Vec<u16>,
-    /// Below Full access, the Programs on this computer it gets, which the
-    /// daemon runs on the host for it.
+    /// Below Full access, the allowed Programs on this computer it gets,
+    /// which the daemon runs on the host for it.
     pub(crate) programs: Vec<Program>,
 }
 
@@ -48,15 +62,18 @@ pub(crate) struct Program {
 }
 
 impl Plan {
-    /// The plan for a Task at `level` whose layers, the most specific
-    /// first, are `layers`, with the Connectors `catalog` holds.
+    /// The plan for a Task at `level` running in `working_directory` whose
+    /// layers, the most specific first, are `layers`, with the Connectors
+    /// `catalog` holds that apply there.
     pub(crate) fn new(
         catalog: &[CatalogEntry],
         layers: &[&ConnectorChoices],
         level: AccessLevel,
+        working_directory: &Path,
     ) -> Self {
+        let applying = applies::in_directory(catalog, working_directory);
         let mut names: Vec<ConnectorName> =
-            catalog.iter().map(|entry| entry.name.clone()).collect();
+            applying.iter().map(|entry| entry.name.clone()).collect();
         names.extend(
             layers
                 .iter()
@@ -76,16 +93,18 @@ impl Plan {
                 ConnectorSetting::Allowed => {}
             }
             if level != AccessLevel::FullAccess
-                && let Some(entry) = catalog.iter().find(|entry| entry.name == name)
+                && let Some(entry) = applying.iter().find(|entry| entry.name == name)
+                && loads(entry)
             {
-                plan.let_through(entry);
+                plan.let_through(entry, setting);
             }
         }
         plan
     }
 
-    /// Lets the Connector `entry` describes through the sandbox.
-    fn let_through(&mut self, entry: &CatalogEntry) {
+    /// Lets the Connector `entry` describes through the sandbox, as its
+    /// `setting` allows.
+    fn let_through(&mut self, entry: &CatalogEntry, setting: ConnectorSetting) {
         match &entry.transport {
             CatalogTransport::Http { url }
             | CatalogTransport::Sse { url }
@@ -105,9 +124,13 @@ impl Plan {
                 }
             }
             // Concierge's own Computer use server needs Full access, and a
-            // Program without a command can't be started.
+            // Program without a command can't be started. One that asks
+            // first stays in the sandbox: anything there could reach it on
+            // the host without the question.
             CatalogTransport::Program { command, args, env }
-                if !command.is_empty() && entry.name.as_str() != SERVER_NAME =>
+                if setting == ConnectorSetting::Allowed
+                    && !command.is_empty()
+                    && entry.name.as_str() != SERVER_NAME =>
             {
                 self.programs.push(Program {
                     name: entry.name.clone(),
@@ -160,6 +183,17 @@ impl Plan {
     }
 }
 
+/// Whether Claude Code would load the server `entry` describes: not one the
+/// user turned off in Claude Code, a project's server waiting for their
+/// approval, or one a managed policy blocks.
+fn loads(entry: &CatalogEntry) -> bool {
+    entry.status != CatalogStatus::Disabled
+        && !entry
+            .error_code
+            .as_deref()
+            .is_some_and(|code| NOT_LOADED.contains(&code))
+}
+
 /// The permission rule that matches every tool of the Connector `name`:
 /// its tools' prefix without the trailing `__`.
 fn rule(name: &ConnectorName) -> String {
@@ -171,6 +205,8 @@ fn rule(name: &ConnectorName) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use concierge_core::{
         AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting,
     };
@@ -189,6 +225,7 @@ mod tests {
             transport,
             status: CatalogStatus::Connected,
             error: None,
+            error_code: None,
             tools: Vec::new(),
             scope: Some("user".to_owned()),
             source: Some("user".to_owned()),
@@ -237,7 +274,7 @@ mod tests {
 
     #[test]
     fn with_nothing_said_every_connector_is_allowed_and_nothing_is_added() {
-        let plan = Plan::new(&catalog(), &[], AccessLevel::FullAccess);
+        let plan = Plan::new(&catalog(), &[], AccessLevel::FullAccess, Path::new("/work"));
 
         assert_eq!(plan, Plan::default());
         assert_eq!(plan.settings(), None);
@@ -252,7 +289,12 @@ mod tests {
             ConnectorSetting::AskFirst,
         );
 
-        let plan = Plan::new(&catalog(), &[&task, &defaults], AccessLevel::FullAccess);
+        let plan = Plan::new(
+            &catalog(),
+            &[&task, &defaults],
+            AccessLevel::FullAccess,
+            Path::new("/work"),
+        );
 
         assert_eq!(
             plan.settings(),
@@ -274,14 +316,19 @@ mod tests {
             ConnectorSetting::Off,
         );
 
-        let plan = Plan::new(&[], &[&automation, &project], AccessLevel::FullAccess);
+        let plan = Plan::new(
+            &[],
+            &[&automation, &project],
+            AccessLevel::FullAccess,
+            Path::new("/work"),
+        );
 
         assert_eq!(plan.denied, [name("added-later")]);
     }
 
     #[test]
     fn below_full_access_what_loads_is_let_through_the_sandbox() {
-        let plan = Plan::new(&catalog(), &[], AccessLevel::Sandboxed);
+        let plan = Plan::new(&catalog(), &[], AccessLevel::Sandboxed, Path::new("/work"));
 
         assert_eq!(
             plan.hosts,
@@ -304,7 +351,12 @@ mod tests {
     fn a_connector_that_is_off_is_not_let_through() {
         let everything_off = ConnectorChoices::only([]);
 
-        let plan = Plan::new(&catalog(), &[&everything_off], AccessLevel::FolderAccess);
+        let plan = Plan::new(
+            &catalog(),
+            &[&everything_off],
+            AccessLevel::FolderAccess,
+            Path::new("/work"),
+        );
 
         assert_eq!(plan.denied.len(), 4);
         assert!(plan.hosts.is_empty() && plan.ports.is_empty() && plan.programs.is_empty());
@@ -332,8 +384,116 @@ mod tests {
         ];
 
         assert_eq!(
-            Plan::new(&catalog, &[], AccessLevel::HomeAccess).programs,
+            Plan::new(&catalog, &[], AccessLevel::HomeAccess, Path::new("/work")).programs,
             Vec::new()
         );
+    }
+
+    fn program(text: &str) -> CatalogEntry {
+        entry(
+            text,
+            CatalogTransport::Program {
+                command: text.to_owned(),
+                args: Vec::new(),
+                env: Vec::new(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_program_that_asks_first_stays_in_the_sandbox() {
+        let defaults = set(
+            ConnectorChoices::new(),
+            "plugin:hm:rea",
+            ConnectorSetting::AskFirst,
+        );
+
+        let plan = Plan::new(
+            &catalog(),
+            &[&defaults],
+            AccessLevel::Sandboxed,
+            Path::new("/work"),
+        );
+
+        assert_eq!(plan.programs, Vec::new());
+        assert_eq!(plan.ask_first, [name("plugin:hm:rea")]);
+        // An Online service or an App that asks first is still reached.
+        assert_eq!(plan.ports, [2587]);
+    }
+
+    #[test]
+    fn a_directorys_own_connector_applies_in_that_directory_alone() {
+        let own = CatalogEntry {
+            directory: Some(PathBuf::from("/work/taxes")),
+            scope: Some("project".to_owned()),
+            source: Some("project".to_owned()),
+            ..program("ledger")
+        };
+        let other = CatalogEntry {
+            directory: Some(PathBuf::from("/work/mail")),
+            ..entry("mail-files", url("https://files.example.com/"))
+        };
+        let catalog = [own, other];
+        let plan_in = |directory: &str| {
+            Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::FolderAccess,
+                Path::new(directory),
+            )
+        };
+
+        let there = plan_in("/work/taxes");
+        assert_eq!(there.programs.len(), 1);
+        assert_eq!(there.hosts, Vec::new());
+        let elsewhere = plan_in("/work/elsewhere");
+        assert!(elsewhere.programs.is_empty() && elsewhere.hosts.is_empty());
+        // Off leaves it out where it applies.
+        let off = ConnectorChoices::only([]);
+        let denied = Plan::new(
+            &catalog,
+            &[&off],
+            AccessLevel::FolderAccess,
+            Path::new("/work/taxes"),
+        );
+        assert_eq!(denied.denied, [name("ledger")]);
+    }
+
+    #[test]
+    fn what_claude_code_wont_load_opens_nothing() {
+        let disabled = CatalogEntry {
+            status: CatalogStatus::Disabled,
+            ..program("off-in-claude-code")
+        };
+        let waiting = CatalogEntry {
+            status: CatalogStatus::Failed,
+            error_code: Some("APPROVAL_REQUIRED".to_owned()),
+            ..entry("waiting", url("https://waiting.example.com/"))
+        };
+        let blocked = CatalogEntry {
+            error_code: Some("POLICY_BLOCKED".to_owned()),
+            ..entry("blocked", url("http://127.0.0.1:4000/"))
+        };
+        let wildcard = entry("everywhere", url("https://*.com/mcp"));
+        let failed = CatalogEntry {
+            status: CatalogStatus::Failed,
+            error_code: Some("CONNECT_TIMEOUT".to_owned()),
+            ..entry("flaky", url("https://flaky.example.com/"))
+        };
+
+        let plan = Plan::new(
+            &[disabled, waiting, blocked, wildcard, failed],
+            &[],
+            AccessLevel::FolderAccess,
+            Path::new("/work"),
+        );
+
+        assert!(
+            plan.programs.is_empty() && plan.ports.is_empty(),
+            "{plan:?}"
+        );
+        // A server that failed for another reason is still let through, so
+        // it can start once it works.
+        assert_eq!(plan.hosts, [("flaky.example.com".parse().unwrap(), 443)]);
     }
 }

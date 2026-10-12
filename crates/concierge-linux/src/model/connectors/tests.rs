@@ -195,6 +195,12 @@ fn default_comes_to_what_the_task_gets_unless_the_task_names_the_connector() {
 fn the_header_counts_the_connectors_the_task_gets() {
     let report = task_report();
     assert_eq!(allowed_count(&report), 1);
+
+    // One Claude Code turned off doesn't load, whatever Concierge says.
+    let mut turned_off = report.clone();
+    turned_off.connectors[0].status = ConnectorStatus::Disabled;
+    assert_eq!(allowed_count(&turned_off), 0);
+
     assert_eq!(count_label(1), "1 Connector");
     assert_eq!(count_label(3), "3 Connectors");
     assert_eq!(count_label(0), "No Connectors");
@@ -255,10 +261,17 @@ fn a_change_to_the_defaults_is_every_tasks_default() {
 }
 
 #[test]
-fn a_new_automation_starts_from_the_defaults_and_sends_everything_it_says() {
+fn a_new_automation_starts_from_what_its_project_gives_and_sends_everything_it_says() {
+    // The Project turns mailspring off; a new Automation in it says nothing
+    // yet, so mailspring follows the Project.
     let fresh = unsaid(task_report());
     assert_eq!(fresh.named.len(), 0);
-    assert_eq!(fresh.connectors[1].effective, ConnectorSetting::Allowed);
+    assert_eq!(fresh.connectors[1].effective, ConnectorSetting::Off);
+    assert_eq!(fresh.connectors[1].inherited, ConnectorSetting::Off);
+    assert_eq!(
+        followed(&fresh, &fresh.connectors[1]),
+        ConnectorSetting::Off
+    );
     assert_eq!(all_said(&fresh).len(), 0);
 
     let chosen = with_change(

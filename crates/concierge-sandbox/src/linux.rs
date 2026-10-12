@@ -19,7 +19,7 @@ use tokio::time::timeout;
 
 use crate::proxy::{Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{self, PROXY_PORT, PROXY_SOCKET, SETTINGS, Session};
+use crate::sandbox::{self, MCP_CONFIG, PROXY_PORT, PROXY_SOCKET, SETTINGS, Session};
 use crate::tree::{Entry, Node};
 
 /// The program's name.
@@ -42,7 +42,7 @@ pub(crate) fn init_inside(_init: &Path) -> PathBuf {
 }
 
 /// What an earlier sandbox may have left in a session directory.
-pub(crate) const LEFTOVERS: [&str; 2] = [PROXY_SOCKET, SETTINGS];
+pub(crate) const LEFTOVERS: [&str; 3] = [PROXY_SOCKET, SETTINGS, MCP_CONFIG];
 
 /// Where bubblewrap may be: each directory of the `PATH`s given, in order,
 /// then `/usr/bin`, whose copy a distribution's security policy may allow
@@ -81,8 +81,14 @@ pub(crate) async fn start_proxy(
 }
 
 /// The Claude Code settings as the sandbox shows them.
-pub(crate) fn settings(_session: &Path) -> PathBuf {
-    Path::new(SESSION).join(SETTINGS)
+pub(crate) fn settings(session: &Path) -> PathBuf {
+    inside(session, SETTINGS)
+}
+
+/// The file `name` in the session directory as the sandbox shows it: the
+/// whole directory is bound read-only at [`SESSION`].
+pub(crate) fn inside(_session: &Path, name: &str) -> PathBuf {
+    Path::new(SESSION).join(name)
 }
 
 /// What starts a `claude` in bubblewrap: its arguments, and the proxy on

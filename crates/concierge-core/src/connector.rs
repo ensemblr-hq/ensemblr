@@ -255,7 +255,9 @@ pub struct ConnectorAddress {
 
 impl ConnectorAddress {
     /// The address `url` names, or `None` when its scheme isn't `http`,
-    /// `https`, `ws` or `wss`, or it has no host or a port that isn't one.
+    /// `https`, `ws` or `wss`, or it has no host, a host that isn't one
+    /// exact name or IP address (`*.example.com` names many), or a port
+    /// that isn't one.
     #[must_use]
     pub fn parse(url: &str) -> Option<Self> {
         let (scheme, rest) = url.split_once("://")?;
@@ -270,16 +272,18 @@ impl ConnectorAddress {
             .map_or(authority, |(_, host)| host);
         let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
             let (host, after) = bracketed.split_once(']')?;
+            host.parse::<Ipv6Addr>().ok()?;
             (host, after.strip_prefix(':'))
         } else {
-            match authority.rsplit_once(':') {
+            let (host, port) = match authority.rsplit_once(':') {
                 Some((host, port)) => (host, Some(port)),
                 None => (authority, None),
+            };
+            if !is_exact_host(host) {
+                return None;
             }
+            (host, port)
         };
-        if host.is_empty() {
-            return None;
-        }
         let port = match port {
             Some(port) => port.parse().ok().filter(|port| *port != 0)?,
             None => default_port,
@@ -304,6 +308,31 @@ impl ConnectorAddress {
                 .parse::<Ipv6Addr>()
                 .is_ok_and(|address| address.is_loopback())
     }
+}
+
+/// The longest host name, without a trailing dot.
+const MAX_HOST: usize = 253;
+
+/// The longest label of a host name.
+const MAX_LABEL: usize = 63;
+
+/// Whether `host` is one exact host name or IPv4 address: dot-separated
+/// labels of ASCII letters, digits, `-` and `_`, none empty and none
+/// starting or ending with `-`, with at most one trailing dot. A `*`, a
+/// space or a percent-encoded byte names no single host.
+fn is_exact_host(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    !host.is_empty()
+        && host.len() <= MAX_HOST
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= MAX_LABEL
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || "-_".contains(character))
+        })
 }
 
 /// One change to what a Project, an Automation, a Task or the defaults say
@@ -529,6 +558,57 @@ mod tests {
             "host:80",
         ] {
             assert_eq!(ConnectorAddress::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_address_names_one_exact_host_or_none() {
+        for wide in [
+            "https://*.com/mcp",
+            "https://*/mcp",
+            "https://mcp.*.example.com/",
+            "https://exa mple.com/",
+            "https://ex%61mple.com/",
+            "https://-bad.example.com/",
+            "https://a..b/",
+            "http://[not-an-address]:80/",
+            "http://[::1/",
+        ] {
+            assert_eq!(ConnectorAddress::parse(wide), None, "{wide}");
+            assert_eq!(
+                ConnectorKind::of_url(wide),
+                ConnectorKind::OnlineService,
+                "{wide}"
+            );
+        }
+        assert_eq!(
+            ConnectorAddress::parse("https://mcp.example.com./x").map(|address| address.host),
+            Some("mcp.example.com.".to_owned())
+        );
+        assert!(ConnectorAddress::parse("http://10.0.0.7:8080/").is_some());
+    }
+
+    #[test]
+    fn a_name_on_the_loopback_is_this_computers_and_a_name_like_it_isnt() {
+        for loopback in [
+            "http://localhost./mcp",
+            "http://app.localhost:9/",
+            "http://127.255.0.1/",
+        ] {
+            assert!(
+                ConnectorAddress::parse(loopback).is_some_and(|address| address.is_loopback()),
+                "{loopback}"
+            );
+        }
+        for elsewhere in [
+            "http://localhost.example.com/",
+            "http://notlocalhost/",
+            "http://128.0.0.1/",
+        ] {
+            assert!(
+                ConnectorAddress::parse(elsewhere).is_some_and(|address| !address.is_loopback()),
+                "{elsewhere}"
+            );
         }
     }
 

@@ -7,7 +7,7 @@
 //! it alone, and a program's environment, which can hold secrets, stays in
 //! it and never reaches the log.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use concierge_core::{ConnectorChoices, ConnectorName};
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
@@ -19,6 +19,10 @@ use crate::error::StoreError;
 pub(crate) const DEFAULTS_KEY: &str = "connector_defaults";
 
 /// One Connector as the last `claude` that loaded it reported it.
+///
+/// A server from one directory's configuration (a Project's `.mcp.json`, or
+/// the user's settings for that directory) is its directory's alone, so the
+/// catalog keeps one entry per name and directory: [`CatalogEntry::key`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogEntry {
     /// Its name, as Claude Code has it.
@@ -29,6 +33,9 @@ pub struct CatalogEntry {
     pub status: CatalogStatus,
     /// Why it didn't, in Claude Code's words.
     pub error: Option<String>,
+    /// Claude Code's code for why it didn't, when it gave one:
+    /// `APPROVAL_REQUIRED` for a project's server the user hasn't approved.
+    pub error_code: Option<String>,
     /// The tools it offered the last time it connected.
     pub tools: Vec<CatalogTool>,
     /// The scope Claude Code read its definition from: `user`, `project`,
@@ -43,6 +50,28 @@ pub struct CatalogEntry {
     /// When a `claude` last reported it, in milliseconds since the Unix
     /// epoch.
     pub seen: u64,
+}
+
+impl CatalogEntry {
+    /// What tells this entry from every other in the catalog.
+    #[must_use]
+    pub fn key(&self) -> CatalogKey {
+        CatalogKey {
+            name: self.name.clone(),
+            directory: self.directory.clone(),
+        }
+    }
+}
+
+/// What tells a catalog entry from every other: its Connector's name, and
+/// the directory whose configuration defines it, `None` for a server every
+/// `claude` loads wherever it runs.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CatalogKey {
+    /// The Connector's name.
+    pub name: ConnectorName,
+    /// The directory whose configuration defines it, if one does.
+    pub directory: Option<PathBuf>,
 }
 
 /// How Claude Code reaches a Connector.
@@ -134,12 +163,19 @@ pub struct CatalogTool {
     pub destructive: bool,
 }
 
-/// Writes each of `save` down, replacing the entry of the same name, and
-/// forgets each of `remove`.
+/// The `directory` column for `directory`: its path, or empty for none.
+fn directory_column(directory: Option<&Path>) -> String {
+    directory.map_or_else(String::new, |directory| {
+        directory.to_string_lossy().into_owned()
+    })
+}
+
+/// Writes each of `save` down, replacing the entry with the same key, and
+/// forgets each entry `remove` names.
 pub(crate) fn update(
     transaction: &Transaction<'_>,
     save: &[CatalogEntry],
-    remove: &[ConnectorName],
+    remove: &[CatalogKey],
 ) -> Result<(), StoreError> {
     for entry in save {
         let record = to_json(&StoredCatalogEntry::from_entry(entry)).map_err(|error| {
@@ -148,28 +184,33 @@ pub(crate) fn update(
             }
         })?;
         transaction.execute(
-            "INSERT OR REPLACE INTO connectors (name, seen, record) VALUES (?1, ?2, ?3)",
+            "INSERT OR REPLACE INTO connectors (name, directory, seen, record)
+             VALUES (?1, ?2, ?3, ?4)",
             params![
                 entry.name.as_str(),
+                directory_column(entry.directory.as_deref()),
                 i64::try_from(entry.seen).unwrap_or(i64::MAX),
                 record
             ],
         )?;
     }
-    for name in remove {
+    for key in remove {
         transaction.execute(
-            "DELETE FROM connectors WHERE name = ?1",
-            params![name.as_str()],
+            "DELETE FROM connectors WHERE name = ?1 AND directory = ?2",
+            params![
+                key.name.as_str(),
+                directory_column(key.directory.as_deref())
+            ],
         )?;
     }
     Ok(())
 }
 
-/// Every entry, in name order. One whose name or record this version can't
-/// read is left out.
+/// Every entry, in name order, then by directory with the one of none
+/// first. One whose name or record this version can't read is left out.
 pub(crate) fn entries(connection: &Connection) -> Result<Vec<CatalogEntry>, StoreError> {
-    let mut statement =
-        connection.prepare_cached("SELECT name, seen, record FROM connectors ORDER BY name")?;
+    let mut statement = connection
+        .prepare_cached("SELECT name, seen, record FROM connectors ORDER BY name, directory")?;
     let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -256,6 +297,7 @@ mod tests {
             transport,
             status: CatalogStatus::Connected,
             error: None,
+            error_code: None,
             tools: vec![CatalogTool {
                 name: "list".to_owned(),
                 description: Some("Lists".to_owned()),
@@ -306,13 +348,51 @@ mod tests {
         store
             .update_catalog(
                 std::slice::from_ref(&failed),
-                std::slice::from_ref(&program.name),
+                std::slice::from_ref(&program.key()),
             )
             .unwrap();
         assert_eq!(reader.catalog().unwrap(), vec![failed]);
 
         store.rebuild_projections().unwrap();
         assert_eq!(reader.catalog().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_name_in_two_directories_is_two_entries() {
+        let directory = TempDir::new().unwrap();
+        let mut store = Store::open(directory.path().join("c.db")).unwrap();
+        let in_directory = |path: &str, url: &str| CatalogEntry {
+            directory: Some(path.into()),
+            scope: Some("project".to_owned()),
+            source: Some("project".to_owned()),
+            ..entry(
+                "files",
+                CatalogTransport::Http {
+                    url: url.to_owned(),
+                },
+            )
+        };
+        let global = entry(
+            "files",
+            CatalogTransport::Http {
+                url: "https://global/".to_owned(),
+            },
+        );
+        let taxes = in_directory("/work/taxes", "https://taxes/");
+        let mail = in_directory("/work/mail", "https://mail/");
+        store
+            .update_catalog(&[taxes.clone(), global.clone(), mail.clone()], &[])
+            .unwrap();
+        let reader = store.reader().unwrap();
+        assert_eq!(
+            reader.catalog().unwrap(),
+            vec![global.clone(), mail.clone(), taxes.clone()]
+        );
+
+        store
+            .update_catalog(&[], std::slice::from_ref(&taxes.key()))
+            .unwrap();
+        assert_eq!(reader.catalog().unwrap(), vec![global, mail]);
     }
 
     #[test]

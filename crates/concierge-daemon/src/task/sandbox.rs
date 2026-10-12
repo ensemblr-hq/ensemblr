@@ -17,7 +17,7 @@ use concierge_sandbox::{
     ATTACHMENTS, Config, HostedPrograms, Places, Prepared, Reach, Sandbox, Unavailable,
     claude_projects_entry,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::fs::{self, DirBuilder, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
@@ -69,15 +69,18 @@ impl Sandboxed {
 
 /// Puts the `claude` that `settings` describe in the sandbox of `level`,
 /// for a Task whose Scratch, Project directory and Folders `places` holds,
-/// with what its Connectors need as `connectors` plans it (ADR 0056). The
-/// sandbox lives as long as what this returns. The error is a message for
-/// the user.
+/// with what its Connectors need as `connectors` plans it and `servers`,
+/// the MCP servers that take the place of its hosted Programs (ADR 0056).
+/// `servers` goes in a private file the sandbox reads, named by
+/// `--mcp-config`. The sandbox lives as long as what this returns. The
+/// error is a message for the user.
 pub(crate) async fn enter(
     shared: &Shared,
     level: AccessLevel,
     grants: Grants,
     places: Places,
     connectors: &Plan,
+    servers: Option<&Value>,
     settings: &mut SpawnSettings,
 ) -> Result<Prepared, String> {
     let sandboxing = &shared.sandboxing;
@@ -115,10 +118,19 @@ pub(crate) async fn enter(
         .join(Uuid::new_v4().simple().to_string());
     let extra = connectors.settings().unwrap_or_else(|| json!({}));
     let prepared = sandbox
-        .prepare_with(&reach, session, &settings.working_directory, &extra)
+        .prepare_with(
+            &reach,
+            session,
+            &settings.working_directory,
+            &extra,
+            servers,
+        )
         .await
         .map_err(|error| format!("Couldn't prepare the sandbox: {error}."))?;
     settings.settings = Some(prepared.settings().display().to_string());
+    if let Some(file) = prepared.mcp_config() {
+        settings.mcp_configs.push(file.display().to_string());
+    }
     settings.wrapper = Some(Wrapper {
         program: prepared.program().to_owned(),
         arguments: prepared.arguments().to_vec(),

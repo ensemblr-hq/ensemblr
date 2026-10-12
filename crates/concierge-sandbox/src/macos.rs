@@ -40,7 +40,7 @@ use tokio::time::timeout;
 use crate::network::NetworkPolicy;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{self, SETTINGS, Session};
+use crate::sandbox::{self, MCP_CONFIG, SETTINGS, Session};
 
 /// The program's name. Concierge runs the system's own, in `/usr/bin`.
 pub(crate) const PROGRAM: &str = "sandbox-exec";
@@ -67,7 +67,7 @@ pub(crate) fn init_inside(init: &Path) -> PathBuf {
 
 /// What an earlier sandbox may have left in a session directory. Its
 /// temporary directory goes with the sandbox that made it.
-pub(crate) const LEFTOVERS: [&str; 1] = [SETTINGS];
+pub(crate) const LEFTOVERS: [&str; 2] = [SETTINGS, MCP_CONFIG];
 
 /// How long a probe gets.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -205,7 +205,13 @@ pub(crate) async fn start_proxy(
 /// The Claude Code settings, where they are: the sandbox reads them in
 /// place.
 pub(crate) fn settings(session: &Path) -> PathBuf {
-    session.join(SETTINGS)
+    inside(session, SETTINGS)
+}
+
+/// The file `name` in the session directory, where the sandbox reads it in
+/// place.
+pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
+    session.join(name)
 }
 
 /// What starts a `claude` under Seatbelt: the profile for `reach`, the
@@ -259,8 +265,10 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
         }
     }
     let settings = session.join(SETTINGS);
+    let servers = session.join(MCP_CONFIG);
     let temporary = session.join(TEMPORARY);
     rule(&mut profile, "allow", "file-read*", "literal", &settings);
+    rule(&mut profile, "allow", "file-read*", "literal", &servers);
     rule(
         &mut profile,
         "allow",
@@ -273,7 +281,7 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
     rule(&mut profile, "allow", "file-read*", "literal", init);
     rule(&mut profile, "deny", "file-write*", "literal", init);
     let login = keychain(&mut profile, reach.home());
-    reached.extend([settings, temporary, login, init.to_owned()]);
+    reached.extend([settings, servers, temporary, login, init.to_owned()]);
     decided.extend(reached.iter().cloned());
     // Over the writable directories they're in, so those stay whole.
     for path in reach.protected() {
@@ -660,6 +668,13 @@ mod tests {
                 session.join("settings.json").display()
             ),
         );
+        let servers = line_of(
+            &profile,
+            &format!(
+                "(allow file-read* (literal \"{}\"))",
+                session.join("mcp.json").display()
+            ),
+        );
         let temporary = line_of(
             &profile,
             &format!(
@@ -667,7 +682,10 @@ mod tests {
                 session.join("tmp").display()
             ),
         );
-        assert!(private < settings && private < temporary, "{profile}");
+        assert!(
+            private < settings && private < servers && private < temporary,
+            "{profile}"
+        );
     }
 
     #[test]

@@ -56,6 +56,16 @@ pub(crate) struct Harness {
 
 impl Harness {
     pub(crate) fn start(scenario: &str) -> Self {
+        Self::serving(scenario, None)
+    }
+
+    /// A daemon whose `claude` plays `scenario` and answers `mcp_status`
+    /// with `mcp_status`, a JSON object on one line without single quotes.
+    pub(crate) fn reporting(scenario: &str, mcp_status: &str) -> Self {
+        Self::serving(scenario, Some(mcp_status))
+    }
+
+    fn serving(scenario: &str, mcp_status: Option<&str>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = |name: &str| directory.path().join(name).display().to_string();
         fs::write(path("scenario"), scenario).unwrap();
@@ -70,6 +80,13 @@ impl Harness {
             ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
         ] {
             writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+        }
+        if let Some(status) = mcp_status {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_MCP_STATUS='{status}'; export FAKE_CLAUDE_MCP_STATUS"
+            )
+            .unwrap();
         }
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
         fs::write(path("claude"), wrapper).unwrap();

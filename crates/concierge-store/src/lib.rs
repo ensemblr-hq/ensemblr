@@ -31,7 +31,9 @@ mod reader;
 mod schema;
 mod store;
 
-pub use catalog::{CatalogEntry, CatalogStatus, CatalogTool, CatalogTransport, defaults_meta};
+pub use catalog::{
+    CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport, defaults_meta,
+};
 pub use error::{DatabaseError, StoreError};
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, EventId, NoticeRemedy, ProjectEvent,

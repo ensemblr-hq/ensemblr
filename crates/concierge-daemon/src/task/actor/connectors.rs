@@ -111,8 +111,10 @@ impl Actor {
             }
             // It stopped first; what it would have said is out of date.
             Err(SessionError::Exited) => return,
+            // Logged once per `claude`: one that turns it down isn't asked
+            // again, and its Connectors stay as the catalog last had them.
             Err(error) => {
-                tracing::debug!(task = %self.task.id(), error = %describe(&error), "claude didn't report its MCP servers");
+                tracing::info!(task = %self.task.id(), error = %describe(&error), "claude didn't report its MCP servers; the Connectors it loaded aren't known");
                 self.mcp_status = McpStatus::TurnedDown;
                 failed_in_init(&init)
             }

@@ -47,7 +47,7 @@ pub(crate) fn connectors_popover(
                     .ghost()
                     .icon(CONNECTORS_GLYPH)
                     .label(label)
-                    .tooltip("The MCP servers this Task's Claude can use"),
+                    .tooltip("The Connectors this Task's Claude can use"),
             )
             .content(move |_, _, cx| {
                 let app = app.clone();

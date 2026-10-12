@@ -14,7 +14,7 @@ use gpui_component::{ActiveTheme as _, IconName, v_flex};
 use self::row::{RowState, connector_row};
 use super::parts::{alert, group, note_with_code, section};
 use crate::model::connectors::{DEFAULTS_LINE, EMPTY, INTRO};
-use crate::model::status::Connection;
+use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{empty, not_shown};
 
@@ -71,7 +71,7 @@ impl ConnectorsPane {
     fn rows(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
         let report = model.shown()?;
-        let locked = *model.app().read(cx).connection() != Connection::Ready;
+        let locked = model.is_locked(cx);
         let pointed = self.pointed(cx);
         let mut rows: Vec<AnyElement> = report
             .connectors
@@ -110,6 +110,11 @@ impl Render for ConnectorsPane {
                 cx,
             )
         });
+        let held_back = self
+            .model
+            .read(cx)
+            .is_held_back(cx)
+            .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
         let body = self.rows(cx).unwrap_or_else(|| not_shown(&self.model, cx));
         v_flex()
             .w_full()
@@ -117,6 +122,7 @@ impl Render for ConnectorsPane {
             .text_color(cx.theme().foreground)
             .child(note_with_code(INTRO, cx))
             .children(refusal)
+            .children(held_back)
             .child(body)
     }
 }

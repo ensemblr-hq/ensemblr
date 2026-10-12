@@ -14,11 +14,13 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::PathBuf;
 
 use concierge_client::{
     AutomationSpec, Client, ClientError, ConnectorChangeSpec, ConnectorInfo, ConnectorScope,
-    ConnectorStatus, ConnectorsReport, FailureKind, NamedConnectorSetting, TaskListEvent,
-    TriggerSpec, Update,
+    ConnectorStatus, ConnectorsReport, FailureKind, NamedConnectorSetting, PermissionAnswer,
+    PermissionPrompt, TaskListEvent, TaskSubscription, TriggerSpec, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, ConnectorKind, ConnectorSetting, ProjectId, TaskId,
@@ -85,10 +87,15 @@ async fn run_task(client: &Client, level: AccessLevel, mode: ApprovalMode) -> Ta
 
 /// Waits until the catalog holds the four servers [`STATUS`] reports.
 async fn learned(client: &Client) -> ConnectorsReport {
+    holding(client, 4).await
+}
+
+/// Waits until the defaults' report lists `count` Connectors.
+async fn holding(client: &Client, count: usize) -> ConnectorsReport {
     timeout(PATIENCE, async {
         loop {
             let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
-            if report.connectors.len() == 4 {
+            if report.connectors.len() == count {
                 return report;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -96,6 +103,24 @@ async fn learned(client: &Client) -> ConnectorsReport {
     })
     .await
     .expect("the report in the catalog in time")
+}
+
+/// The one sandbox session beside the daemon's socket, as the daemon sees
+/// it.
+fn session(harness: &Harness) -> PathBuf {
+    let sessions = harness.socket().with_file_name("sandbox");
+    fs::read_dir(sessions)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+}
+
+/// The Claude Code settings the one sandboxed `claude` started with.
+fn sandbox_settings(harness: &Harness) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(session(harness).join("settings.json")).unwrap())
+        .unwrap()
 }
 
 /// The argument the last `claude` got for `flag`, if any.
@@ -419,11 +444,7 @@ async fn below_full_access_an_app_is_forwarded_and_what_is_off_still_left_out() 
     // `--settings` names the file where the sandbox shows it; on this side
     // it is in the one sandbox session beside the daemon's socket.
     assert!(flag(&harness, "--settings").is_some());
-    let sessions = harness.socket().with_file_name("sandbox");
-    let session = fs::read_dir(sessions).unwrap().next().unwrap().unwrap();
-    let settings: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(session.path().join("settings.json")).unwrap())
-            .unwrap();
+    let settings = sandbox_settings(&harness);
     assert_eq!(
         settings["deniedMcpServers"],
         serde_json::json!([{"serverName": "rea"}]),
@@ -482,15 +503,405 @@ async fn below_full_access_a_program_runs_on_the_host_in_place_of_the_users() {
 
     run_task(&client, AccessLevel::Sandboxed, ApprovalMode::Ask).await;
 
+    // `--mcp-config` names a file the sandbox shows, never the servers
+    // themselves: their tokens stay off the command line.
+    let given = flag(&harness, "--mcp-config").expect("a server in rea's place");
+    assert!(given.ends_with("/mcp.json"), "{given}");
+    let file = session(&harness).join("mcp.json");
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let config: serde_json::Value =
-        serde_json::from_str(&flag(&harness, "--mcp-config").expect("a server in rea's place"))
-            .unwrap();
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     let rea = &config["mcpServers"]["rea"];
     assert_eq!(rea["args"][0], "--pipe", "{config}");
+    let token = rea["env"]["CONCIERGE_PIPE_TOKEN"].as_str().unwrap();
+    assert!(
+        !harness
+            .invocations()
+            .iter()
+            .any(|line| line.contains(token))
+    );
     let port = rea["args"][1].as_str().unwrap().to_owned();
     let sandbox = harness.sandbox_arguments().expect("a sandboxed claude");
     assert!(forwards(&sandbox, &port), "{port} in {sandbox:?}");
     // The catalog keeps the user's own definition of it.
     let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
     assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn below_full_access_a_program_that_asks_first_stays_in_the_sandbox_and_asks() {
+    let harness = harness(true);
+    let client = harness.client().await;
+    run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
+    learned(&client).await;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![change(Some("rea"), Some(ConnectorSetting::AskFirst))],
+        )
+        .await
+        .unwrap();
+
+    run_task(&client, AccessLevel::Sandboxed, ApprovalMode::Ask).await;
+
+    // Nothing runs it on the host: anything in the sandbox could reach it
+    // there without the question.
+    assert_eq!(flag(&harness, "--mcp-config"), None);
+    let settings = sandbox_settings(&harness);
+    let ask = settings["permissions"]["ask"].as_array().unwrap();
+    assert!(ask.contains(&serde_json::json!("mcp__rea")), "{settings}");
+}
+
+/// Reads the message, then a Subagent asks to call Mailspring's
+/// `send_draft`, and waits.
+const SUBAGENT_ASKS_MAILSPRING: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"mcp__plugin_hm_mailspring__send_draft","input":{"draft":"d1"},"tool_use_id":"call-1","agent_id":"a1"}}
+"#;
+
+/// A Task in Auto whose defaults set Mailspring to Ask first, with its
+/// `claude` playing `scenario`, sent one message, and the permission
+/// prompt it gets.
+async fn asked_first(
+    scenario: &str,
+) -> (Harness, Client, TaskId, TaskSubscription, PermissionPrompt) {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{scenario}"),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![change(
+                Some("plugin:hm:mailspring"),
+                Some(ConnectorSetting::AskFirst),
+            )],
+        )
+        .await
+        .unwrap();
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "send it", Vec::new())
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+    let Some(Update::PermissionRequested { prompt }) = updates.last().cloned() else {
+        panic!("{updates:?}");
+    };
+    (harness, client, task, subscription, prompt)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_call_to_a_connector_set_to_ask_first_asks_even_in_auto() {
+    let (_harness, _client, _task, _subscription, prompt) =
+        asked_first(SUBAGENT_ASKS_MAILSPRING).await;
+
+    assert_eq!(prompt.tool, "mcp__plugin_hm_mailspring__send_draft");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_first_prompt_keeps_waiting_when_the_task_switches_to_auto() {
+    let (harness, client, task, _subscription, prompt) = asked_first(ASKS_MAILSPRING).await;
+
+    client
+        .set_approval_mode(task, ApprovalMode::Ask)
+        .await
+        .unwrap();
+    client
+        .set_approval_mode(task, ApprovalMode::Auto)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+    let answered = |harness: &Harness| {
+        harness
+            .stdin()
+            .iter()
+            .filter(|line| {
+                line["type"] == "control_response"
+                    && line["response"]["request_id"] == prompt.request.as_str()
+            })
+            .count()
+    };
+    assert_eq!(answered(&harness), 0, "the switch answered it");
+    // It is still the user's to answer.
+    client
+        .answer_permission(task, prompt.request.clone(), PermissionAnswer::Allow)
+        .await
+        .unwrap();
+    eventually(|| answered(&harness) == 1).await;
+}
+
+/// What a `claude` in a Project's directory reports: a server of that
+/// directory's own `.mcp.json`, and one of the user's.
+const PROJECT_STATUS: &str = r#"{"mcpServers":[{"name":"ledger","status":"connected","scope":"project","source":"project","config":{"type":"http","url":"https://ledger.example.com/mcp"},"tools":[]},{"name":"linear","status":"connected","scope":"user","source":"user","config":{"type":"http","url":"https://mcp.linear.app/mcp"},"tools":[]}]}"#;
+
+fn names(report: &ConnectorsReport) -> Vec<&str> {
+    report
+        .connectors
+        .iter()
+        .map(|connector| connector.name.as_str())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_own_connector_shows_only_where_its_tasks_run() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        mcp_status: Some(PROJECT_STATUS),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap().id;
+    let inside = client
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Ask,
+            Some(project),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = client.subscribe_task(inside).await.unwrap();
+    client
+        .send_message(inside, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    holding(&client, 2).await;
+    let outside = client
+        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    let spec = |project| AutomationSpec {
+        name: "Ledger".to_owned(),
+        prompt: "Balance it".to_owned(),
+        project,
+        folders: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Auto,
+        trigger: TriggerSpec::TerminalCommand,
+    };
+    let in_project = client
+        .create_automation(spec(Some(project)))
+        .await
+        .unwrap()
+        .id;
+    let anywhere = client
+        .create_automation(AutomationSpec {
+            name: "Anywhere".to_owned(),
+            ..spec(None)
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let report = |scope| {
+        let client = &client;
+        async move { client.connectors(scope).await.unwrap() }
+    };
+    let both = ["ledger", "linear"];
+    assert_eq!(names(&report(ConnectorScope::Defaults).await), both);
+    assert_eq!(
+        names(&report(ConnectorScope::Project { project }).await),
+        both
+    );
+    assert_eq!(
+        names(&report(ConnectorScope::Task { task: inside }).await),
+        both
+    );
+    assert_eq!(
+        names(
+            &report(ConnectorScope::Automation {
+                automation: in_project
+            })
+            .await
+        ),
+        both
+    );
+    assert_eq!(
+        names(&report(ConnectorScope::Task { task: outside }).await),
+        ["linear"]
+    );
+    assert_eq!(
+        names(
+            &report(ConnectorScope::Automation {
+                automation: anywhere
+            })
+            .await
+        ),
+        ["linear"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemon_probes_claude_codes_mcp_servers_once_it_starts_without_a_message() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        mcp_status: Some(STATUS),
+        probe: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+
+    let report = learned(&client).await;
+
+    assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));
+    // In the home directory, with nothing of a Task's, and no message.
+    let invocations = harness.invocations();
+    assert_eq!(invocations.len(), 1, "{invocations:?}");
+    assert!(!invocations[0].contains("--append-system-prompt"));
+    assert!(!invocations[0].contains("--mcp-config"));
+    let cwd = fs::read_to_string(harness.directory.path().join("cwd")).unwrap();
+    assert_eq!(PathBuf::from(cwd.trim()), harness.home());
+    assert!(
+        !harness.stdin().iter().any(|line| line["type"] == "user"),
+        "the probe sent a message"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launch_with_hosted_programs_probes_its_working_directory_in_the_background() {
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}{REPLY}"),
+        sandbox: true,
+        mcp_status: Some(STATUS),
+        probe: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let probes = |harness: &Harness| {
+        harness
+            .invocations()
+            .iter()
+            .filter(|line| !line.contains("--append-system-prompt"))
+            .count()
+    };
+    learned(&client).await;
+    assert_eq!(probes(&harness), 1);
+
+    run_task(&client, AccessLevel::Sandboxed, ApprovalMode::Ask).await;
+
+    eventually(|| probes(&harness) == 2).await;
+    // A Task at Full access hosts nothing, and probes nothing more.
+    run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(probes(&harness), 2);
+}
+
+fn triage(project: Option<ProjectId>) -> AutomationSpec {
+    AutomationSpec {
+        name: "Triage".to_owned(),
+        prompt: "Triage the inbox".to_owned(),
+        project,
+        folders: Vec::new(),
+        access: AccessLevel::Sandboxed,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Auto,
+        trigger: TriggerSpec::TerminalCommand,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_is_created_and_updated_with_its_connectors_in_one_request() {
+    let harness = harness(false);
+    let client = harness.client().await;
+    let limited = vec![
+        change(
+            Some("plugin:hm:mailspring"),
+            Some(ConnectorSetting::Allowed),
+        ),
+        change(None, Some(ConnectorSetting::Off)),
+    ];
+
+    let automation = client
+        .create_automation_with_connectors(triage(None), limited)
+        .await
+        .unwrap()
+        .id;
+    let scope = ConnectorScope::Automation { automation };
+    let said = client.connectors(scope).await.unwrap();
+    assert_eq!(
+        said.named,
+        [NamedConnectorSetting {
+            name: "plugin:hm:mailspring".to_owned(),
+            setting: ConnectorSetting::Allowed,
+        }]
+    );
+    assert_eq!(said.others, Some(ConnectorSetting::Off));
+
+    // An update without Connectors keeps them.
+    client
+        .update_automation(automation, triage(None))
+        .await
+        .unwrap();
+    assert_eq!(client.connectors(scope).await.unwrap(), said);
+
+    // An update with them replaces what it said.
+    client
+        .update_automation_with_connectors(
+            automation,
+            triage(None),
+            vec![change(Some("linear"), Some(ConnectorSetting::AskFirst))],
+        )
+        .await
+        .unwrap();
+    let replaced = client.connectors(scope).await.unwrap();
+    assert_eq!(
+        replaced.named,
+        [NamedConnectorSetting {
+            name: "linear".to_owned(),
+            setting: ConnectorSetting::AskFirst,
+        }]
+    );
+    assert_eq!(replaced.others, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_with_a_name_no_connector_can_have_is_not_made_or_changed() {
+    let harness = harness(false);
+    let client = harness.client().await;
+    let invalid = || vec![change(Some("bad\nname"), Some(ConnectorSetting::Off))];
+
+    let created = client
+        .create_automation_with_connectors(triage(None), invalid())
+        .await
+        .unwrap_err();
+
+    assert!(
+        refused_as(&created, FailureKind::InvalidRequest),
+        "{created:?}"
+    );
+    assert_eq!(client.list_automations().await.unwrap(), []);
+
+    let automation = client.create_automation(triage(None)).await.unwrap();
+    let renamed = AutomationSpec {
+        name: "Renamed".to_owned(),
+        ..triage(None)
+    };
+    let updated = client
+        .update_automation_with_connectors(automation.id, renamed, invalid())
+        .await
+        .unwrap_err();
+    assert!(
+        refused_as(&updated, FailureKind::InvalidRequest),
+        "{updated:?}"
+    );
+    assert_eq!(
+        client.list_automations().await.unwrap()[0].spec.name,
+        automation.spec.name
+    );
 }

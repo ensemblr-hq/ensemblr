@@ -109,6 +109,10 @@ impl Clock for ManualClock {
 
 /// How the fake `claude` behaves.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one way the fake differs from the default, set by name"
+)]
 pub(crate) struct Fake<'a> {
     /// What it plays every time it starts.
     pub(crate) scenario: &'a str,
@@ -135,6 +139,9 @@ pub(crate) struct Fake<'a> {
     /// single quotes. Without one it turns the request down, like a
     /// `claude` that can't report its MCP servers.
     pub(crate) mcp_status: Option<&'a str>,
+    /// The daemon probes Claude Code's MCP servers for the catalog of
+    /// Connectors: once it starts, and after a launch with hosted Programs.
+    pub(crate) probe: bool,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -176,6 +183,7 @@ pub(crate) struct Harness {
     tick: Duration,
     computer_use: Option<ComputerUseSetup>,
     warm_spare: Option<WarmSpareSetup>,
+    probe: bool,
     daemon: Option<Daemon>,
 }
 
@@ -261,6 +269,7 @@ impl Harness {
             tick: fake.tick.unwrap_or(TICK),
             computer_use: fake.computer_use.clone(),
             warm_spare: fake.warm_spare,
+            probe: fake.probe,
             daemon: None,
         };
         harness.restart();
@@ -284,7 +293,8 @@ impl Harness {
             webhook: self.webhook,
             tick: self.tick,
         })
-        .with_terminal_client(TERMINAL_CLIENT);
+        .with_terminal_client(TERMINAL_CLIENT)
+        .with_catalog_probe(self.probe);
         let config = if self.webhook {
             config.with_webhook_port(0)
         } else {

@@ -21,6 +21,11 @@ pub struct McpServerStatus {
     pub state: McpServerState,
     /// Why it didn't, in Claude Code's words.
     pub error: Option<String>,
+    /// Claude Code's code for why it didn't, when it has one:
+    /// `APPROVAL_REQUIRED` for a project's server the user hasn't approved,
+    /// `POLICY_BLOCKED` for one a managed policy blocks, and others. New
+    /// codes come with new Claude Code versions.
+    pub error_code: Option<String>,
     /// The scope its definition comes from: `user`, `project`, `local`,
     /// `dynamic`, `claudeai`, `managed`, `enterprise`.
     pub scope: Option<String>,
@@ -209,6 +214,7 @@ fn server(server: &Value) -> Option<McpServerStatus> {
                 .unwrap_or_default(),
         ),
         error: text(fields, "error"),
+        error_code: text(fields, "errorCode"),
         scope: text(fields, "scope"),
         source: text(fields, "source"),
         config: McpServerConfig::from_value(fields.get("config")),
@@ -233,18 +239,20 @@ fn text(fields: &Map<String, Value>, key: &str) -> Option<String> {
 /// so `claude.ai Google Calendar` becomes `claude_ai_Google_Calendar`. A
 /// permission rule of the prefix without its trailing `__` matches every
 /// tool the server offers.
+///
+/// Claude Code's replace works on JavaScript's UTF-16 code units, so a
+/// character outside the Basic Multilingual Plane, such as an emoji,
+/// becomes two `_`.
 #[must_use]
 pub fn mcp_tool_prefix(server: &str) -> String {
-    let normalized: String = server
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let mut normalized = String::with_capacity(server.len());
+    for character in server.chars() {
+        if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
+            normalized.push(character);
+        } else {
+            normalized.extend(std::iter::repeat_n('_', character.len_utf16()));
+        }
+    }
     if !server.starts_with("claude.ai ") {
         return format!("mcp__{normalized}__");
     }
@@ -274,6 +282,16 @@ mod tests {
     }
 
     #[test]
+    fn a_character_outside_the_basic_plane_becomes_two_underscores() {
+        assert_eq!(mcp_tool_prefix("mail📬box"), "mcp__mail__box__");
+        assert_eq!(mcp_tool_prefix("café"), "mcp__caf___");
+        assert_eq!(
+            mcp_tool_prefix("claude.ai 📬 Mail"),
+            "mcp__claude_ai_Mail__"
+        );
+    }
+
+    #[test]
     fn a_claude_ai_prefix_collapses_and_trims_underscores() {
         assert_eq!(
             mcp_tool_prefix("claude.ai Google Calendar"),
@@ -298,6 +316,7 @@ mod tests {
              "config": {"type": "http", "url": "http://127.0.0.1:2587/mcp",
                         "headers": {"Authorization": "Bearer secret"}}},
             {"name": "plugin:hm:n8n-mcp", "status": "failed", "error": "502",
+             "errorCode": "APPROVAL_REQUIRED",
              "config": {"type": "sse", "url": "https://n8n.example.com/sse"}},
             {"name": "claude.ai Slack", "status": "connected", "scope": "claudeai",
              "source": "claudeai",
@@ -340,6 +359,8 @@ mod tests {
         );
         assert!(!format!("{:?}", servers[1]).contains("secret"));
         assert_eq!(servers[2].error.as_deref(), Some("502"));
+        assert_eq!(servers[2].error_code.as_deref(), Some("APPROVAL_REQUIRED"));
+        assert_eq!(servers[1].error_code, None);
         assert!(matches!(servers[2].config, McpServerConfig::Sse { .. }));
         assert_eq!(
             servers[3].config,

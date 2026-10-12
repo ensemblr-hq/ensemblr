@@ -2,17 +2,21 @@
 //! as the daemon reports them (ADR 0056), for Settings' Connectors section,
 //! the Automation editor, a Project's list and a Task's header. It reads
 //! them when it is made, when the daemon comes back and whenever the daemon
-//! says they changed. Each change goes out at once and shows until the
-//! daemon's next report takes it in; a new Automation keeps its choices
-//! until it is saved, then sends them all.
+//! says they changed. Each change shows at once and stays until the
+//! daemon's next report takes it in. Changes go out one request at a time,
+//! so the daemon, which runs requests side by side, makes them in the order
+//! they were made; the ones made while a request is out go together in the
+//! next. A new Automation keeps its choices until it is saved with them.
 
 use std::collections::HashSet;
 
 use concierge_client::{ConnectorChangeSpec, ConnectorScope, ConnectorsReport};
-use concierge_core::{AutomationId, ConnectorSetting};
-use gpui::{Context, Entity, Subscription, Task};
+use concierge_core::{AutomationId, ConnectorSetting, ProjectId};
+use gpui::{App, Context, Entity, Subscription, Task};
 
 use crate::model::connectors::{all_said, change_subject, is_unsupported, unsaid, with_change};
+use crate::model::grants::HELD_BACK;
+use crate::model::status::Connection;
 use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::loading::Loading;
 
@@ -21,9 +25,23 @@ use crate::state::loading::Loading;
 pub(crate) enum Target {
     /// A scope the daemon keeps.
     Scope(ConnectorScope),
-    /// An Automation that isn't saved yet: the defaults' Connectors, with
-    /// choices kept here until [`ConnectorsModel::adopt`].
-    Unsaved,
+    /// An Automation that isn't saved yet, in `project` if it has one: the
+    /// Connectors as that Project's Tasks get them, or as the defaults give
+    /// them, with choices kept here until [`ConnectorsModel::saved`].
+    Unsaved { project: Option<ProjectId> },
+}
+
+impl Target {
+    /// The scope whose report the model shows.
+    const fn read_from(self) -> ConnectorScope {
+        match self {
+            Self::Scope(scope) => scope,
+            Self::Unsaved {
+                project: Some(project),
+            } => ConnectorScope::Project { project },
+            Self::Unsaved { project: None } => ConnectorScope::Defaults,
+        }
+    }
 }
 
 /// The Connectors and what one scope says about them.
@@ -39,6 +57,8 @@ pub(crate) struct ConnectorsModel {
     next_change: u64,
     /// Every change up to this one was answered.
     answered: u64,
+    /// Every change up to this one went out, or was dropped.
+    sent: u64,
     /// Why the Connectors couldn't be read.
     load_failed: Option<String>,
     /// The daemon doesn't know Connectors yet.
@@ -52,8 +72,8 @@ pub(crate) struct ConnectorsModel {
     /// The Connectors whose tools show, by name.
     expanded: HashSet<String>,
     loading: Option<Task<()>>,
-    /// The changes on their way, until they are done.
-    sending: Vec<Task<()>>,
+    /// The request out with changes, until the daemon answers it.
+    sending: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -74,6 +94,7 @@ impl ConnectorsModel {
             asked: Vec::new(),
             next_change: 1,
             answered: 0,
+            sent: 0,
             load_failed: None,
             unsupported: false,
             refusal: None,
@@ -81,7 +102,7 @@ impl ConnectorsModel {
             revision: 0,
             expanded: HashSet::new(),
             loading: None,
-            sending: Vec::new(),
+            sending: None,
             _subscriptions: subscriptions,
         };
         this.load(cx);
@@ -97,10 +118,7 @@ impl ConnectorsModel {
         let Some(client) = app.client().cloned() else {
             return;
         };
-        let scope = match self.target {
-            Target::Scope(scope) => scope,
-            Target::Unsaved => ConnectorScope::Defaults,
-        };
+        let scope = self.target.read_from();
         let covers = self.answered;
         let read = app.io().run(async move { client.connectors(scope).await });
         self.loading = Some(cx.spawn(async move |this, cx| {
@@ -127,7 +145,7 @@ impl ConnectorsModel {
     fn loaded(&mut self, report: ConnectorsReport, covers: u64) {
         self.report = Some(match self.target {
             Target::Scope(_) => report,
-            Target::Unsaved => unsaid(report),
+            Target::Unsaved { .. } => unsaid(report),
         });
         if matches!(self.target, Target::Scope(_)) {
             self.asked.retain(|(number, _)| *number > covers);
@@ -158,29 +176,46 @@ impl ConnectorsModel {
         setting: Option<ConnectorSetting>,
         cx: &mut Context<'_, Self>,
     ) {
-        let change = ConnectorChangeSpec { connector, setting };
+        if self.is_held_back(cx) {
+            self.refusal = Some(HELD_BACK.to_owned());
+            cx.notify();
+            return;
+        }
         let number = self.next_change;
         self.next_change += 1;
-        self.asked.push((number, change.clone()));
+        self.asked
+            .push((number, ConnectorChangeSpec { connector, setting }));
         self.refusal = None;
-        if let Target::Scope(scope) = self.target {
-            self.send(scope, false, vec![change], number, cx);
-        }
+        self.send_next(cx);
         cx.notify();
     }
 
-    /// Sends `changes` to `scope`; `last` is the newest change they carry.
-    fn send(
-        &mut self,
-        scope: ConnectorScope,
-        replace: bool,
-        changes: Vec<ConnectorChangeSpec>,
-        last: u64,
-        cx: &mut Context<'_, Self>,
-    ) {
+    /// Sends every change that hasn't gone out, in one request, unless one
+    /// is out already: its answer sends the rest.
+    fn send_next(&mut self, cx: &mut Context<'_, Self>) {
+        let Target::Scope(scope) = self.target else {
+            return;
+        };
+        if self.sending.is_some() {
+            return;
+        }
+        let after = self.sent;
+        let changes: Vec<ConnectorChangeSpec> = self
+            .asked
+            .iter()
+            .filter(|(number, _)| *number > after)
+            .map(|(_, change)| change.clone())
+            .collect();
+        let Some(last) = self.asked.last().map(|(number, _)| *number) else {
+            return;
+        };
+        if changes.is_empty() {
+            return;
+        }
+        self.sent = last;
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
-            self.asked.retain(|(number, _)| *number > last);
+            self.drop_changes(after, last);
             self.refusal = Some(NOT_CONNECTED.to_owned());
             return;
         };
@@ -190,67 +225,81 @@ impl ConnectorsModel {
         };
         let sent = app
             .io()
-            .run(async move { client.set_connectors(scope, replace, changes).await });
-        let task = cx.spawn(async move |this, cx| {
+            .run(async move { client.set_connectors(scope, false, changes).await });
+        self.sending = Some(cx.spawn(async move |this, cx| {
             let sent = sent.await;
             let _gone = this.update(cx, |this, cx| {
+                this.sending = None;
                 match sent {
                     Some(Ok(())) => {
-                        this.answered = this.answered.max(last);
+                        this.answered = last;
                         this.load(cx);
                     }
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't change the Connectors");
-                        this.forget(last, replace);
+                        this.drop_changes(after, last);
                         this.refusal = Some(format!("Couldn't change {subject}: {error}"));
                     }
                     // The runtime stopped, as it does when the app quits.
-                    None => this.forget(last, replace),
+                    None => this.drop_changes(after, last),
                 }
+                this.send_next(cx);
                 cx.notify();
             });
-        });
-        self.sending.retain(|task| !task.is_ready());
-        self.sending.push(task);
+        }));
     }
 
-    /// Drops the change numbered `last`, or every one up to it when they went
-    /// out together.
-    fn forget(&mut self, last: u64, together: bool) {
-        self.asked.retain(|(number, _)| {
-            if together {
-                *number > last
-            } else {
-                *number != last
-            }
-        });
+    /// Drops the changes numbered after `after` up to `last`, which went out
+    /// together and didn't take.
+    fn drop_changes(&mut self, after: u64, last: u64) {
+        self.asked
+            .retain(|(number, _)| *number <= after || *number > last);
     }
 
-    /// Makes the choices kept for a new Automation its own, now that it is
-    /// saved as `automation`, and follows it from then on.
-    pub(crate) fn adopt(&mut self, automation: AutomationId, cx: &mut Context<'_, Self>) {
-        if self.target != Target::Unsaved {
+    /// What a new Automation is saved with: everything its list says, as
+    /// changes to choices that say nothing, and the number of the last
+    /// change they carry. `None` while the Connectors couldn't be read, so
+    /// the list says nothing the user chose.
+    pub(crate) fn choices(&self) -> Option<(Vec<ConnectorChangeSpec>, u64)> {
+        let shown = self.shown()?;
+        Some((all_said(&shown), self.next_change - 1))
+    }
+
+    /// Follows the new Automation now that it is saved as `automation` with
+    /// the changes up to `through`. The ones made since go out to it.
+    pub(crate) fn saved(
+        &mut self,
+        automation: AutomationId,
+        through: u64,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !matches!(self.target, Target::Unsaved { .. }) {
             return;
         }
-        let scope = ConnectorScope::Automation { automation };
-        self.target = Target::Scope(scope);
-        let said = self
-            .shown()
-            .map(|shown| all_said(&shown))
-            .unwrap_or_default();
-        let last = self.next_change - 1;
-        if said.is_empty() {
-            self.asked.clear();
-            self.load(cx);
-        } else {
-            self.send(scope, true, said, last, cx);
-        }
-        // The editor that showed this one makes way for the saved
-        // Automation's, so the change goes on without it.
-        for task in self.sending.drain(..) {
-            task.detach();
-        }
+        self.target = Target::Scope(ConnectorScope::Automation { automation });
+        self.answered = through;
+        self.sent = through;
+        self.asked.retain(|(number, _)| *number > through);
+        self.load(cx);
+        self.send_next(cx);
         cx.notify();
+    }
+
+    /// Bases an unsaved Automation's list on `project`'s Connectors, or the
+    /// defaults' for `None`. What the user chose stays.
+    pub(crate) fn set_unsaved_project(
+        &mut self,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.target {
+            Target::Unsaved { project: shown } if shown != project => {
+                self.target = Target::Unsaved { project };
+                self.load(cx);
+                cx.notify();
+            }
+            Target::Unsaved { .. } | Target::Scope(_) => {}
+        }
     }
 
     /// Shows or hides the tools of the Connector called `name`.
@@ -289,6 +338,7 @@ impl ConnectorsModel {
         &self.app
     }
 
+    #[cfg(test)]
     pub(crate) const fn target(&self) -> Target {
         self.target
     }
@@ -300,6 +350,26 @@ impl ConnectorsModel {
     /// Whether the daemon doesn't know Connectors yet.
     pub(crate) const fn is_unsupported(&self) -> bool {
         self.unsupported
+    }
+
+    /// Whether a Computer use session holds every change back (ADR 0056).
+    pub(crate) fn is_held_back(&self, cx: &App) -> bool {
+        self.app.read(cx).new_work_held_back()
+    }
+
+    /// Whether the list takes no changes now: a Computer use session holds
+    /// them back, or the daemon a saved scope's change would go to isn't
+    /// there.
+    pub(crate) fn is_locked(&self, cx: &App) -> bool {
+        let offline = matches!(self.target, Target::Scope(_))
+            && *self.app.read(cx).connection() != Connection::Ready;
+        offline || self.is_held_back(cx)
+    }
+
+    /// Whether a read of the Connectors is on its way.
+    #[cfg(test)]
+    pub(crate) const fn is_loading(&self) -> bool {
+        self.loading.is_some()
     }
 
     /// Whether a change waits for the daemon.

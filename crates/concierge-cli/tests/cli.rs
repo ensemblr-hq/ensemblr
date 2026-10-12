@@ -751,9 +751,6 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
     harness.stop().await;
 }
 
-// The Connectors tests need a daemon that knows Connectors. Until it does,
-// it answers "This daemon doesn't know Connectors yet." and they fail.
-
 #[tokio::test(flavor = "multi_thread")]
 async fn connectors_says_when_claude_code_has_loaded_no_mcp_server_yet() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -786,6 +783,7 @@ async fn connectors_set_stores_a_setting_for_a_name_and_shows_it_back() {
             "set",
             "plugin:hm:ledger",
             "off",
+            "--unseen",
             "--task",
             &task,
         ])
@@ -843,6 +841,7 @@ async fn an_automation_made_with_connector_can_use_only_those() {
             "--terminal",
             "--connector",
             "plugin:hm:ledger",
+            "--unseen",
         ])
         .await;
     let shown = harness
@@ -869,5 +868,69 @@ async fn an_automation_made_with_connector_can_use_only_those() {
     assert!(freed.status.success(), "{freed:?}");
     let shown_again = text(&shown_again.stdout);
     assert!(!shown_again.contains("plugin:hm:ledger"), "{shown_again}");
+    harness.stop().await;
+}
+
+/// What the fake `claude` reports about its MCP servers: two Connectors
+/// titled Slack and one titled mailspring.
+const TWO_SLACKS: &str = r#"{"mcpServers":[{"name":"claude.ai Slack","status":"needs-auth","scope":"claudeai","source":"claudeai","config":{"type":"claudeai-proxy","url":"https://mcp.slack.com/mcp","id":"srv"}},{"name":"plugin:hm:slack","status":"connected","scope":"dynamic","source":"plugin","config":{"type":"http","url":"https://slack.example.com/mcp"},"tools":[]},{"name":"plugin:hm:mailspring","status":"connected","scope":"dynamic","source":"plugin","config":{"type":"http","url":"http://127.0.0.1:2587/mcp"},"tools":[]}]}"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ambiguous_or_unknown_connector_makes_no_automation() {
+    let harness = Harness::reporting(&format!("{HANDSHAKE}{REPLY}"), TWO_SLACKS);
+    let client = harness.client().await;
+    // A `claude` has to start for Concierge to learn the Connectors.
+    task_with_message(&client, "hello", |update| {
+        matches!(update, Update::TurnFinished { .. })
+    })
+    .await;
+    for _ in 0..200 {
+        let report = client
+            .connectors(concierge_client::ConnectorScope::Defaults)
+            .await
+            .unwrap();
+        if report.connectors.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let create = |connector: &'static str| {
+        let harness = &harness;
+        async move {
+            harness
+                .concierge(&[
+                    "automation",
+                    "create",
+                    "--name",
+                    "Triage",
+                    "--prompt",
+                    "Sort the mail",
+                    "--terminal",
+                    "--connector",
+                    connector,
+                ])
+                .await
+        }
+    };
+
+    let ambiguous = create("slack").await;
+    let unknown = create("mailsprng").await;
+    let listed = harness.concierge(&["automation", "list"]).await;
+
+    assert!(!ambiguous.status.success(), "{ambiguous:?}");
+    let said = text(&ambiguous.stderr);
+    assert!(said.contains("2 Connectors match slack"), "{said}");
+    assert!(!unknown.status.success(), "{unknown:?}");
+    let said = text(&unknown.stderr);
+    assert!(
+        said.contains("this computer has no Connector called mailsprng; did you mean mailspring (plugin:hm:mailspring)?"),
+        "{said}"
+    );
+    assert!(listed.status.success(), "{listed:?}");
+    assert!(!text(&listed.stdout).contains("Triage"), "{listed:?}");
+    assert!(
+        client.list_automations().await.unwrap().is_empty(),
+        "an Automation was left behind"
+    );
     harness.stop().await;
 }

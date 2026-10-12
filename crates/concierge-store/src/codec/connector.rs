@@ -66,6 +66,8 @@ pub(crate) struct StoredCatalogEntry {
     status: String,
     #[serde(default)]
     error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error_code: Option<String>,
     #[serde(default)]
     tools: Vec<StoredTool>,
     #[serde(default)]
@@ -135,6 +137,7 @@ impl StoredCatalogEntry {
             },
             status: entry.status.word().to_owned(),
             error: entry.error.clone(),
+            error_code: entry.error_code.clone(),
             tools: entry
                 .tools
                 .iter()
@@ -174,6 +177,7 @@ impl StoredCatalogEntry {
             },
             status: CatalogStatus::from_word(&self.status).unwrap_or(CatalogStatus::Failed),
             error: self.error.clone(),
+            error_code: self.error_code.clone(),
             tools: self
                 .tools
                 .iter()

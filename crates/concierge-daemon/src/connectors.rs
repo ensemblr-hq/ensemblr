@@ -9,30 +9,39 @@
 //! from the next `claude` a Task starts; a change to a Task stops its
 //! `claude`, as a Grant change does, and the next message starts it again.
 
+mod applies;
 mod fold;
 mod hosting;
 mod info;
 mod notice;
 mod plan;
+mod probe;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use concierge_claude::McpServerStatus;
-use concierge_core::{ConnectorChange, ConnectorChoices, ConnectorName, Task};
+use concierge_core::{
+    AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, Task, WorkingDirectory,
+};
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Failure, FailureKind,
     NamedConnectorSetting,
 };
-use concierge_store::{AutomationEvent, Event, ProjectEvent, Reader, StoreError, defaults_meta};
+use concierge_store::{
+    AutomationEvent, CatalogEntry, Event, ProjectEvent, Reader, StoreError, defaults_meta,
+};
 
 pub(crate) use fold::Reporter;
 pub(crate) use hosting::host;
 pub(crate) use notice::{Failed, servers_failed};
 pub(crate) use plan::Plan;
+pub(crate) use probe::{CatalogProbes, probe_after_launch, probe_after_start};
 
 use crate::automation::unknown_automation;
+use crate::layout::Layout;
 use crate::projects::unknown_project;
 use crate::registry::{Registry, Shared, internal, unknown_task};
+use crate::store::StoreFailure;
 
 /// What a Task's running `claude` was started with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -129,6 +138,78 @@ fn layers(reader: &Reader, scope: ConnectorScope) -> Result<Option<Layers>, Stor
     })
 }
 
+/// Which of the catalog's entries a report about a scope shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Shown {
+    /// Those a `claude` in this directory loads: a Task's working
+    /// directory, or a Project's.
+    In(PathBuf),
+    /// Those every `claude` loads: an Automation in no Project, whose Runs
+    /// may run anywhere.
+    Everywhere,
+    /// Every name once, as last seen: the defaults, which every Task
+    /// starts from wherever it runs.
+    Latest,
+}
+
+impl Shown {
+    fn pick<'a>(&self, catalog: &'a [CatalogEntry]) -> Vec<&'a CatalogEntry> {
+        match self {
+            Self::In(directory) => applies::in_directory(catalog, directory),
+            Self::Everywhere => applies::everywhere(catalog),
+            Self::Latest => applies::latest(catalog),
+        }
+    }
+}
+
+/// What a report about `scope` shows: the entries that apply where its
+/// Tasks run. A Project that went missing shows what applies everywhere.
+fn shown(reader: &Reader, layout: &Layout, scope: ConnectorScope) -> Result<Shown, StoreError> {
+    let in_project = |project| -> Result<Shown, StoreError> {
+        Ok(reader.project(project)?.map_or(Shown::Everywhere, |found| {
+            Shown::In(layout.project_directory(&found))
+        }))
+    };
+    match scope {
+        ConnectorScope::Defaults => Ok(Shown::Latest),
+        ConnectorScope::Project { project } => in_project(project),
+        ConnectorScope::Automation { automation } => {
+            match reader
+                .automation(automation)?
+                .and_then(|found| found.definition().project())
+            {
+                Some(project) => in_project(project),
+                None => Ok(Shown::Everywhere),
+            }
+        }
+        ConnectorScope::Task { task } => match reader.task(task)? {
+            Some(summary) => {
+                let project = match summary.task.project() {
+                    Some(project) => reader.project(project)?,
+                    None => None,
+                };
+                Ok(working_directory(layout, &summary.task, project.as_ref())
+                    .map_or(Shown::Everywhere, Shown::In))
+            }
+            None => Ok(Shown::Everywhere),
+        },
+    }
+}
+
+/// Where `task`, in `project` when it is in one, runs its `claude`, as
+/// its launch decides; `None` for a Task whose Project is missing.
+pub(crate) fn working_directory(
+    layout: &Layout,
+    task: &Task,
+    project: Option<&concierge_core::Project>,
+) -> Option<PathBuf> {
+    match task.working_directory() {
+        WorkingDirectory::Home => Some(layout.home().to_owned()),
+        WorkingDirectory::Scratch => Some(layout.scratch(task.id())),
+        WorkingDirectory::Project(_) => project.map(|project| layout.project_directory(project)),
+    }
+}
+
 /// What a request about `scope` fails with when the daemon doesn't know
 /// what it belongs to.
 fn unknown(scope: ConnectorScope) -> Failure {
@@ -143,7 +224,10 @@ fn unknown(scope: ConnectorScope) -> Failure {
     }
 }
 
-/// Every Connector this Machine knows, and what `scope` says about them.
+/// Every Connector this Machine knows that applies where `scope`'s Tasks
+/// run, and what `scope` says about them: a directory's own Connector shows
+/// for a Task or a Project in that directory alone, and for the defaults
+/// once, as last seen.
 ///
 /// # Errors
 ///
@@ -153,16 +237,24 @@ pub(crate) async fn report(
     shared: &Shared,
     scope: ConnectorScope,
 ) -> Result<ConnectorsReport, Failure> {
-    let (catalog, layers) = shared
+    let layout = shared.layout.clone();
+    let (catalog, layers, shown) = shared
         .store
-        .read(move |reader| Ok((reader.catalog()?, layers(reader, scope)?)))
+        .read(move |reader| {
+            Ok((
+                reader.catalog()?,
+                layers(reader, scope)?,
+                shown(reader, &layout, scope)?,
+            ))
+        })
         .await
         .map_err(|error| internal(&error))?;
     let layers = layers.ok_or_else(|| unknown(scope))?;
     let refs: Vec<&ConnectorChoices> = layers.iter().collect();
     let defaults = layers.last().cloned().unwrap_or_default();
-    let mut connectors: Vec<_> = catalog
-        .iter()
+    let mut connectors: Vec<_> = shown
+        .pick(&catalog)
+        .into_iter()
         .map(|entry| (entry, info::info(entry, &refs, &defaults)))
         .collect();
     connectors.sort_by(|(left, _), (right, _)| {
@@ -181,6 +273,16 @@ pub(crate) async fn report(
             .collect(),
         others: own.others(),
     })
+}
+
+/// What an Automation says about Connectors once `specs` are made to
+/// choices that say nothing: what a create or an update of it carries.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a name no Connector can have.
+pub(crate) fn choices_of(specs: Vec<ConnectorChangeSpec>) -> Result<ConnectorChoices, Failure> {
+    Ok(changed(ConnectorChoices::new(), true, &changes(specs)?))
 }
 
 /// The changes `specs` ask for.
@@ -319,9 +421,13 @@ pub(crate) async fn refresh(shared: &Shared, report: &[McpServerStatus], reporte
     shared.publish_connectors();
 }
 
-/// What `task`'s `claude` starts with for its Connectors. The error is a
-/// message for the user.
-pub(crate) async fn for_launch(shared: &Shared, task: &Task) -> Result<Plan, String> {
+/// What `task`'s `claude`, which runs in `working_directory`, starts with
+/// for its Connectors. The error is a message for the user.
+pub(crate) async fn for_launch(
+    shared: &Shared,
+    task: &Task,
+    working_directory: &Path,
+) -> Result<Plan, String> {
     let level = task.access().level();
     let task = task.clone();
     let (catalog, layers) = shared
@@ -330,24 +436,32 @@ pub(crate) async fn for_launch(shared: &Shared, task: &Task) -> Result<Plan, Str
         .await
         .map_err(|error| format!("Couldn't read the Task's Connectors: {error}"))?;
     let refs: Vec<&ConnectorChoices> = layers.iter().collect();
-    Ok(Plan::new(&catalog, &refs, level))
+    Ok(Plan::new(&catalog, &refs, level, working_directory))
+}
+
+/// What a `claude` at Full access in `working_directory` starts with for
+/// its Connectors when only the defaults speak.
+async fn for_defaults(shared: &Shared, working_directory: &Path) -> Result<Plan, StoreFailure> {
+    let (catalog, defaults) = shared
+        .store
+        .read(|reader| Ok((reader.catalog()?, reader.connector_defaults()?)))
+        .await?;
+    Ok(Plan::new(
+        &catalog,
+        &[&ConnectorChoices::new(), &defaults],
+        AccessLevel::FullAccess,
+        working_directory,
+    ))
 }
 
 /// What a plain new Chat's `claude` starts with for its Connectors: the
-/// defaults alone, at Full access, as [`for_launch`] would plan it for a
-/// Chat that says nothing of its own and is in no Project. A store that
-/// can't be read gives `None`, and no warm spare is offered.
+/// defaults alone, at Full access in the home directory, as [`for_launch`]
+/// would plan it for a Chat that says nothing of its own and is in no
+/// Project. A store that can't be read gives `None`, and no warm spare is
+/// offered.
 pub(crate) async fn for_plain_chat(shared: &Shared) -> Option<Plan> {
-    let read = shared
-        .store
-        .read(|reader| Ok((reader.catalog()?, reader.connector_defaults()?)))
-        .await;
-    match read {
-        Ok((catalog, defaults)) => Some(Plan::new(
-            &catalog,
-            &[&ConnectorChoices::new(), &defaults],
-            concierge_core::AccessLevel::FullAccess,
-        )),
+    match for_defaults(shared, shared.layout.home()).await {
+        Ok(plan) => Some(plan),
         Err(error) => {
             tracing::warn!(%error, "couldn't read the Connectors a new Chat starts with");
             None

@@ -4,6 +4,7 @@
 //! (ADR 0004, ADR 0006, ADR 0014, ADR 0036, ADR 0056).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use concierge_claude::{PermissionMode, SpawnSettings};
 use concierge_computer_use::SERVER_NAME;
@@ -11,6 +12,7 @@ use concierge_core::{AccessLevel, ConnectorName, Grant, Project, Task, WorkingDi
 use concierge_protocol::ModelOption;
 use concierge_sandbox::HostedPrograms;
 use concierge_store::Reader;
+use serde_json::Value;
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::connectors::{self, Launched, Plan};
@@ -40,7 +42,7 @@ pub(crate) struct Launch {
 /// Project's directory if they aren't there, prepares its sandbox below
 /// Full access, and returns what its `claude` starts with. The error is a
 /// message for the user.
-pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, String> {
+pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
     let run = run_origin(shared, task).await;
     let scratch = shared
@@ -64,23 +66,34 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
     let settings = settings(task, project.as_ref(), &places, surroundings)?;
     let mut settings = fitted(settings, task, &shared.offered.models());
     check_folders(&settings).await?;
-    let plan = connectors::for_launch(shared, task).await?;
+    let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     let level = task.access().level();
     if level == AccessLevel::FullAccess {
         return unsandboxed(shared, task, settings, &plan);
     }
     let mut reachable = reachable(shared, task, &settings, scratch, project_directory);
     reachable.earlier = other_projects(shared, task).await?;
-    let (plan, programs, hosted) = host_programs(shared, plan, &mut settings).await;
+    let Hosting {
+        plan,
+        programs,
+        names: hosted,
+        servers,
+    } = host_programs(shared, plan, &settings).await;
     let prepared = sandbox::enter(
         shared,
         level,
         task.access().grants(),
         reachable,
         &plan,
+        servers.as_ref(),
         &mut settings,
     )
     .await?;
+    if !hosted.is_empty() {
+        // The catalog learns their own definitions afresh in the
+        // background: this `claude` reports Concierge's.
+        connectors::probe_after_launch(shared, &settings.working_directory);
+    }
     let connectors = Launched::new(&plan, settings.working_directory.clone(), hosted);
     Ok(Launch {
         settings,
@@ -91,29 +104,47 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
     })
 }
 
+/// The Programs on this computer the daemon runs on the host for one
+/// `claude` below Full access.
+struct Hosting {
+    /// The plan, with their port forwarded.
+    plan: Plan,
+    /// The running programs, which live as long as that `claude`.
+    programs: Option<HostedPrograms>,
+    /// Their Connectors' names.
+    names: Vec<ConnectorName>,
+    /// The MCP servers that take their place in that `claude`, for its
+    /// `--mcp-config`. It holds their tokens, so it goes in a private file
+    /// in the sandbox's session directory, never on the command line.
+    servers: Option<Value>,
+}
+
 /// Runs the Programs on this computer `plan` gives the `claude` that
-/// `settings` describe on the host, gives that `claude` each in place of
-/// the user's definition, and forwards their port. Returns the plan with
-/// that port, the running programs and their names; a daemon that can't
-/// run them, or has no sandbox, leaves them to start inside the sandbox.
-async fn host_programs(
-    shared: &Shared,
-    mut plan: Plan,
-    settings: &mut SpawnSettings,
-) -> (Plan, Option<HostedPrograms>, Vec<ConnectorName>) {
+/// `settings` describe on the host, and forwards their port. A daemon that
+/// can't run them, or has no sandbox, leaves them to start inside the
+/// sandbox.
+async fn host_programs(shared: &Shared, mut plan: Plan, settings: &SpawnSettings) -> Hosting {
+    let none = |plan| Hosting {
+        plan,
+        programs: None,
+        names: Vec::new(),
+        servers: None,
+    };
     let Ok(sandbox) = &shared.sandboxing.sandbox else {
-        return (plan, None, Vec::new());
+        return none(plan);
     };
     let Some((programs, names)) =
         connectors::host(shared, &plan, &settings.working_directory).await
     else {
-        return (plan, None, Vec::new());
+        return none(plan);
     };
-    settings
-        .mcp_configs
-        .push(programs.mcp_config(sandbox).to_string());
     plan.ports.push(programs.port());
-    (plan, Some(programs), names)
+    Hosting {
+        plan,
+        servers: Some(programs.mcp_config(sandbox)),
+        programs: Some(programs),
+        names,
+    }
 }
 
 /// `task`'s Project, or `None` when it is in none. The error is a message
