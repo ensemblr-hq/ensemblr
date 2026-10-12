@@ -206,7 +206,12 @@ async fn the_daemon_process_exits_with_the_restart_status() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let socket = path("run").join("concierge").join("daemon.sock");
+    // macOS keeps the socket in the data directory and ignores XDG.
+    let socket = if cfg!(target_os = "macos") {
+        path("home").join("Library/Application Support/Concierge/daemon.sock")
+    } else {
+        path("run").join("concierge").join("daemon.sock")
+    };
     let client = timeout(PATIENCE, async {
         loop {
             if let Ok(client) = Client::connect(&socket, "restart test").await {

@@ -481,7 +481,10 @@ mod tests {
     #[tokio::test]
     async fn changes_count_only_inside_the_folder_and_outside_the_daemons_own_files() {
         let directory = tempfile::tempdir().unwrap();
-        let inbox = directory.path().join("inbox");
+        // The layout resolves links, such as macOS's `/var`, and so do the
+        // paths a watcher reports.
+        let root = std::fs::canonicalize(directory.path()).unwrap();
+        let inbox = root.join("inbox");
         let data = inbox.join("concierge");
         std::fs::create_dir_all(&data).unwrap();
         let (mut watching, mut outcomes) = watching(&data);
@@ -490,15 +493,17 @@ mod tests {
         settle(&mut watching, &mut outcomes).await;
         let now = Instant::now();
 
-        assert!(!watching.observe(
-            Ok(created(&directory.path().join("elsewhere"))),
-            now,
-            |_| false
-        ));
+        assert!(!watching.observe(Ok(created(&root.join("elsewhere"))), now, |_| false));
         assert!(!watching.observe(Ok(created(&data.join("scratch/x"))), now, |_| false));
         assert!(!watching.observe(Ok(created(&data.join("projects/p/x"))), now, |_| false));
         assert!(!watching.observe(Ok(created(&data.join("concierge.db-wal"))), now, |_| false));
-        assert!(watching.observe(Ok(created(&data.join("notes.txt"))), now, |_| false));
+        // On macOS the socket and the settings are files in the data
+        // directory, so every file there is the daemon's.
+        assert_eq!(
+            watching.observe(Ok(created(&data.join("notes.txt"))), now, |_| false),
+            !cfg!(target_os = "macos")
+        );
+        assert!(watching.observe(Ok(created(&data.join("notes/today.txt"))), now, |_| false));
         let read = Ok(Event::new(EventKind::Access(AccessKind::Any)).add_path(inbox.join("a")));
         assert!(!watching.observe(read, now, |_| false));
         assert!(!watching.observe(Ok(created(&inbox.join("a"))), now, |_| true));

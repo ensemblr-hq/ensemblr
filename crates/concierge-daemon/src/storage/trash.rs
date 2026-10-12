@@ -8,6 +8,9 @@
 //! file system's `$topdir/.Trash/$uid` or `$topdir/.Trash-$uid`, as the
 //! [Trash specification] says.
 //!
+//! On macOS the home trash is Finder's, `~/.Trash`, and a path on another
+//! volume isn't moved.
+//!
 //! [Trash specification]: https://specifications.freedesktop.org/trash-spec/latest/
 
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -50,6 +53,7 @@ struct Trash {
     info: Option<PathBuf>,
     /// The folder a record's path is relative to, or `None` for an absolute
     /// one.
+    #[cfg(target_os = "linux")]
     top: Option<PathBuf>,
 }
 
@@ -270,19 +274,18 @@ mod platform {
 
     use super::Trash;
 
-    /// The user's Trash, `~/.Trash`, beside the home trash's parent. Finder
-    /// keeps no record of where a file came from there. A file on another
-    /// volume isn't moved: the volume's own Trash needs Finder.
+    /// The user's Trash, `home_trash`: `~/.Trash`, where Finder keeps no
+    /// record of where a file came from. A file on another volume isn't
+    /// moved: the volume's own Trash needs Finder.
     pub(super) fn trash_for(
         path: &Path,
         metadata: &fs::Metadata,
         home_trash: &Path,
     ) -> io::Result<Trash> {
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| home_trash.to_owned());
-        let files = home.join(".Trash");
-        let same = fs::metadata(&home).is_ok_and(|home| home.dev() == metadata.dev());
+        let same = home_trash
+            .ancestors()
+            .find_map(|ancestor| fs::metadata(ancestor).ok())
+            .is_some_and(|trash| trash.dev() == metadata.dev());
         if !same {
             return Err(io::Error::other(format!(
                 "{} is on another volume; move it to the Trash in Finder",
@@ -290,9 +293,8 @@ mod platform {
             )));
         }
         Ok(Trash {
-            files,
+            files: home_trash.to_owned(),
             info: None,
-            top: None,
         })
     }
 
@@ -305,17 +307,30 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    use std::os::unix::fs::symlink;
     use std::path::Path;
 
     use super::{move_to_trash, numbered};
 
+    /// Where `trash` keeps the files moved to it.
+    fn files(trash: &Path) -> std::path::PathBuf {
+        if cfg!(target_os = "macos") {
+            trash.to_owned()
+        } else {
+            trash.join("files")
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn trashed_record(trash: &Path, name: &str) -> String {
         fs::read_to_string(trash.join("info").join(format!("{name}.trashinfo"))).unwrap()
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_file_goes_to_the_home_trash_with_a_record_of_where_it_was() {
+        use std::os::unix::fs::PermissionsExt as _;
+
         let home = tempfile::tempdir().unwrap();
         let trash = home.path().join(".local/share/Trash");
         let file = home.path().join("notes 2026.md");
@@ -348,14 +363,23 @@ mod tests {
         }
 
         assert_eq!(
-            fs::read_to_string(trash.join("files/out.txt")).unwrap(),
+            fs::read_to_string(files(&trash).join("out.txt")).unwrap(),
             "one"
         );
         assert_eq!(
-            fs::read_to_string(trash.join("files/out.txt.2")).unwrap(),
+            fs::read_to_string(files(&trash).join("out.txt.2")).unwrap(),
             "two"
         );
-        assert!(trash.join("info/out.txt.2.trashinfo").exists());
+        assert_eq!(
+            trash.join("info/out.txt.2.trashinfo").exists(),
+            cfg!(target_os = "linux")
+        );
+    }
+
+    #[test]
+    fn a_name_is_numbered_from_the_second_try() {
+        assert_eq!(numbered("a.md".as_ref(), 1), "a.md");
+        assert_eq!(numbered("a.md".as_ref(), 3), "a.md.3");
     }
 
     #[test]
@@ -369,7 +393,7 @@ mod tests {
         move_to_trash(&folder, &trash).unwrap();
 
         assert!(!folder.exists());
-        assert!(trash.join("files/scratch/attachments/a.png").exists());
+        assert!(files(&trash).join("scratch/attachments/a.png").exists());
     }
 
     #[test]
@@ -412,13 +436,13 @@ mod tests {
             encode(Path::new("/home/ada/My Notes/ü%.md")),
             "/home/ada/My%20Notes/%C3%BC%25.md"
         );
-        assert_eq!(numbered("a.md".as_ref(), 1), "a.md");
-        assert_eq!(numbered("a.md".as_ref(), 3), "a.md.3");
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn another_file_system_uses_a_sticky_shared_trash_or_its_own() {
+        use std::os::unix::fs::PermissionsExt as _;
+
         use super::platform::top_trash;
 
         let top = tempfile::tempdir().unwrap();

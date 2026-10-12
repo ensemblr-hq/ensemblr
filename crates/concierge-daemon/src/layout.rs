@@ -2,7 +2,8 @@
 //! directory and every Task's Scratch (ADR 0006).
 //!
 //! All of it lives under one data directory, `$XDG_DATA_HOME/concierge` on
-//! Linux:
+//! Linux and `~/Library/Application Support/Concierge` on macOS, where the
+//! daemon's socket and the sandbox settings are too:
 //!
 //! ```text
 //! concierge.db             the history (ADR 0007)
@@ -46,6 +47,18 @@ const CLAUDE_DIRECTORY: &str = ".claude";
 /// runtime directories.
 const OWN_NAME: &str = "concierge";
 
+/// The directory beside the socket that holds every sandbox's session, as
+/// the daemon names it: in the data directory on macOS.
+const SANDBOX_SESSIONS: &str = "sandbox";
+
+/// The user's trash, relative to the home directory: the XDG home trash
+/// on Linux, Finder's on macOS.
+const HOME_TRASH: &str = if cfg!(target_os = "macos") {
+    ".Trash"
+} else {
+    ".local/share/Trash"
+};
+
 /// The paths the daemon works with.
 #[derive(Debug, Clone)]
 pub(crate) struct Layout {
@@ -60,9 +73,9 @@ pub(crate) struct Layout {
 
 impl Layout {
     /// A layout under `data`, for a user whose home directory is `home`.
-    /// Claude Code's directory is `$CLAUDE_CONFIG_DIR` when that is set,
-    /// and Concierge's config and runtime directories follow the XDG
-    /// variables.
+    /// Claude Code's directory is `$CLAUDE_CONFIG_DIR` when that is set.
+    /// Concierge's config and runtime directories follow the XDG variables
+    /// on Linux; on macOS they are the data directory itself.
     pub(crate) fn new(data: PathBuf, home: PathBuf) -> Self {
         Self::with_environment(
             data,
@@ -85,17 +98,23 @@ impl Layout {
         // which the daemon resolves; so resolve what is compared with them.
         let home = resolved(home);
         let data = resolved(data);
-        let config = absolute(xdg_config).unwrap_or_else(|| home.join(".config"));
         let mut own_directories = vec![
             home.join(CLAUDE_DIRECTORY),
-            config.join(OWN_NAME),
             data.join(PROJECTS),
             data.join(SCRATCH),
         ];
+        if cfg!(target_os = "macos") {
+            // The sockets and the settings are files in the data directory,
+            // which `is_own` counts; the sandbox sessions are beside them.
+            own_directories.push(data.join(SANDBOX_SESSIONS));
+        } else {
+            let config = absolute(xdg_config).unwrap_or_else(|| home.join(".config"));
+            own_directories.push(config.join(OWN_NAME));
+            own_directories.extend(absolute(xdg_runtime).map(|runtime| runtime.join(OWN_NAME)));
+        }
         own_directories.extend(absolute(claude_config));
-        own_directories.extend(absolute(xdg_runtime).map(|runtime| runtime.join(OWN_NAME)));
         Self {
-            trash: home.join(".local/share/Trash"),
+            trash: home.join(HOME_TRASH),
             data,
             home,
             own_directories,
@@ -104,7 +123,7 @@ impl Layout {
 
     /// This layout moving what Storage removes to the home trash at
     /// `trash`, `$XDG_DATA_HOME/Trash`, rather than the one in the home
-    /// directory's `.local/share`.
+    /// directory: `.local/share/Trash` on Linux, `.Trash` on macOS.
     #[must_use]
     pub(crate) fn with_trash(self, trash: Option<PathBuf>) -> Self {
         match trash {
@@ -141,8 +160,9 @@ impl Layout {
     /// a watched Folder must not count it as the user's change: the history
     /// database and its journals, a Project's directory, a Task's Scratch,
     /// Claude Code's own directory and state file, `$CLAUDE_CONFIG_DIR`, and
-    /// Concierge's config and runtime directories. A Run that writes its
-    /// transcript under a watched home directory would otherwise start
+    /// Concierge's config and runtime directories, which on macOS are the
+    /// files and sandbox sessions in the data directory. A Run that writes
+    /// its transcript under a watched home directory would otherwise start
     /// itself again.
     pub(crate) fn is_own(&self, path: &Path) -> bool {
         let file_starts_with = |directory: &Path, prefix: &str| {
@@ -157,6 +177,7 @@ impl Layout {
             .any(|directory| path.starts_with(directory))
             || file_starts_with(&self.data, DATABASE)
             || file_starts_with(&self.home, CLAUDE_STATE)
+            || (cfg!(target_os = "macos") && path.parent() == Some(self.data.as_path()))
     }
 
     /// The user's home directory: where a Task outside any Project runs at
@@ -311,6 +332,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn what_the_daemon_and_claude_write_is_its_own() {
         let layout = environment(Some("/opt/claude-config"), None, Some("/run/user/1000"));
@@ -337,6 +359,41 @@ mod tests {
             "/home/ada/sub/.claude.json",
             "/data/notes.txt",
             "/run/user/1000/other/x",
+        ] {
+            assert!(!layout.is_own(theirs.as_ref()), "{theirs}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_files_and_sandbox_sessions_in_the_data_directory_are_the_daemons_own() {
+        // `/home` resolves elsewhere on macOS; `/Users/ada` stays.
+        let layout = Layout::with_environment(
+            "/data".into(),
+            "/Users/ada".into(),
+            Some("/opt/claude-config".into()),
+            Some("/srv/config".into()),
+            None,
+        );
+
+        for own in [
+            "/data/concierge.db-wal",
+            "/data/daemon.sock",
+            "/data/sandbox.json",
+            "/data/sandbox/session/proxy.sock",
+            "/data/scratch/t/out.txt",
+            "/Users/ada/.claude/settings.json",
+            "/Users/ada/.claude.json",
+            "/opt/claude-config/history.jsonl",
+        ] {
+            assert!(layout.is_own(own.as_ref()), "{own}");
+        }
+        for theirs in [
+            "/Users/ada/notes.txt",
+            "/Users/ada/.config/concierge/x",
+            "/srv/config/concierge/x",
+            "/Users/ada/sub/.claude.json",
+            "/data/folders/inbox/receipt.pdf",
         ] {
             assert!(!layout.is_own(theirs.as_ref()), "{theirs}");
         }
@@ -370,6 +427,7 @@ mod tests {
         assert!(!layout.is_own(&real.join("notes.txt")));
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_config_directory_follows_xdg_config_home_when_it_is_absolute() {
         let moved = environment(None, Some("/etc/ada"), None);
@@ -385,14 +443,16 @@ mod tests {
         let layout = layout("/data".as_ref());
         let moved = layout.clone().with_trash(Some("/srv/ada/Trash".into()));
 
-        assert_eq!(
-            layout.trash(),
-            std::path::Path::new("/home/ada/.local/share/Trash")
-        );
+        let home_trash = if cfg!(target_os = "macos") {
+            ".Trash"
+        } else {
+            ".local/share/Trash"
+        };
+        assert_eq!(layout.trash(), layout.home().join(home_trash));
         assert_eq!(moved.trash(), std::path::Path::new("/srv/ada/Trash"));
         assert_eq!(
             layout.claude_projects(),
-            std::path::Path::new("/home/ada/.claude/projects")
+            layout.home().join(".claude/projects")
         );
         assert_eq!(layout.models(), std::path::Path::new("/data/models"));
     }

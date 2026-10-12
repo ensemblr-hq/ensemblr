@@ -31,36 +31,58 @@ enum Scene {
 
 /// The sample history of `scene`, timed back from now so the clocks read
 /// sensibly.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one entry per line of the sample history"
-)]
 fn history(scene: Scene) -> Vec<Entry> {
-    let began = now_ms() - 140_000;
-    let mut sequence = 0;
-    let mut entry = |seconds: u64, kind: EntryKind, subagent: Option<&str>| {
-        sequence += 1;
+    let mut sample = Sample {
+        began: now_ms() - 140_000,
+        sequence: 0,
+    };
+    match scene {
+        Scene::Working => working(&mut sample),
+        Scene::Done => done(&mut sample),
+    }
+}
+
+/// Numbers a sample history's entries and times them from when it began.
+struct Sample {
+    began: u64,
+    sequence: u64,
+}
+
+impl Sample {
+    /// The next entry: `kind`, `seconds` after the start, in `subagent`'s
+    /// history if it's a Subagent's.
+    fn entry(&mut self, seconds: u64, kind: EntryKind, subagent: Option<&str>) -> Entry {
+        self.sequence += 1;
         Entry {
             id: EntryId {
                 machine: MACHINE.parse::<MachineId>().unwrap(),
-                sequence,
+                sequence: self.sequence,
             },
-            at: began + seconds * 1_000,
+            at: self.began + seconds * 1_000,
             kind,
             subagent: subagent.map(str::to_owned),
         }
-    };
-    let says = |author, text: &str| EntryKind::Message {
+    }
+}
+
+fn says(author: Author, text: &str) -> EntryKind {
+    EntryKind::Message {
         author,
         text: text.to_owned(),
         attachments: Vec::new(),
-    };
-    let calls = |call: &str, tool: &str, input: &str| EntryKind::ToolCall {
+    }
+}
+
+fn calls(call: &str, tool: &str, input: &str) -> EntryKind {
+    EntryKind::ToolCall {
         call: call.to_owned(),
         tool: tool.to_owned(),
         input: input.to_owned(),
-    };
-    let starts = |call: &str, description: &str, kind: &str| EntryKind::ToolCall {
+    }
+}
+
+fn starts(call: &str, description: &str, kind: &str) -> EntryKind {
+    EntryKind::ToolCall {
         call: call.to_owned(),
         tool: "Agent".to_owned(),
         input: serde_json::json!({
@@ -69,185 +91,198 @@ fn history(scene: Scene) -> Vec<Entry> {
             "prompt": "Find the renewal date and notice period.",
         })
         .to_string(),
-    };
-    let returns = |call: &str, output: &str, failed| EntryKind::ToolResult {
+    }
+}
+
+fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
+    EntryKind::ToolResult {
         call: call.to_owned(),
         output: output.to_owned(),
         failed,
-    };
-    match scene {
-        Scene::Working => vec![
-            entry(
-                0,
-                says(
-                    Author::User,
-                    "Which of the three vendor contracts renews first?",
-                ),
-                None,
-            ),
-            entry(
-                3,
-                says(
-                    Author::Claude,
-                    "I'll read the three contracts side by side.",
-                ),
-                None,
-            ),
-            entry(
-                4,
-                starts("a1", "Read the ACME contract", "general-purpose"),
-                None,
-            ),
-            entry(4, starts("a2", "Read the Globex contract", "Explore"), None),
-            entry(
-                4,
-                starts("a3", "Read the Initech contract", "general-purpose"),
-                None,
-            ),
-            entry(
-                6,
-                calls("r1", "Read", r#"{"file_path": "contracts/acme.pdf"}"#),
-                Some("a1"),
-            ),
-            entry(
-                7,
-                calls("r2", "Read", r#"{"file_path": "contracts/globex.pdf"}"#),
-                Some("a2"),
-            ),
-            entry(
-                8,
-                calls("r3", "Read", r#"{"file_path": "contracts/initech.pdf"}"#),
-                Some("a3"),
-            ),
-            entry(9, returns("r3", "The file is encrypted.", true), Some("a3")),
-            entry(11, returns("r1", "ok", false), Some("a1")),
-            entry(12, returns("r2", "ok", false), Some("a2")),
-            entry(
-                14,
-                says(
-                    Author::Claude,
-                    "The renewal clause is in section 9; checking the annex for the notice period.",
-                ),
-                Some("a2"),
-            ),
-            entry(
-                15,
-                calls(
-                    "g1",
-                    "Grep",
-                    r#"{"pattern": "notice period", "path": "contracts/globex-annex.pdf"}"#,
-                ),
-                Some("a2"),
-            ),
-            entry(16, returns("g1", "ok", false), Some("a2")),
-            entry(
-                17,
-                calls(
-                    "g2",
-                    "Grep",
-                    r#"{"pattern": "renew", "path": "contracts/acme.pdf"}"#,
-                ),
-                Some("a1"),
-            ),
-            entry(19, returns("g2", "ok", false), Some("a1")),
-            entry(
-                21,
-                returns(
-                    "a3",
-                    "Couldn't open `initech.pdf`: the file is encrypted.",
-                    true,
-                ),
-                None,
-            ),
-            entry(
-                26,
-                calls(
-                    "b1",
-                    "Bash",
-                    r#"{"command": "pdftotext contracts/globex-annex.pdf -"}"#,
-                ),
-                Some("a2"),
-            ),
-            entry(
-                38,
-                returns(
-                    "a1",
-                    "ACME renews on **1 March 2027** and needs 60 days' notice.",
-                    false,
-                ),
-                None,
-            ),
-        ],
-        Scene::Done => vec![
-            entry(
-                0,
-                says(
-                    Author::User,
-                    "Tidy the receipts folder and file each one by vendor.",
-                ),
-                None,
-            ),
-            entry(3, says(Author::Claude, "Listing the folder first."), None),
-            entry(
-                4,
-                calls("c1", "Bash", r#"{"command": "ls receipts"}"#),
-                None,
-            ),
-            entry(5, returns("c1", "ok", false), None),
-            entry(
-                6,
-                starts("a1", "Sort the 2025 receipts", "general-purpose"),
-                None,
-            ),
-            entry(
-                6,
-                starts("a2", "Sort the 2026 receipts", "general-purpose"),
-                None,
-            ),
-            entry(
-                8,
-                calls(
-                    "m1",
-                    "Bash",
-                    r#"{"command": "mkdir -p receipts/acme receipts/globex"}"#,
-                ),
-                Some("a1"),
-            ),
-            entry(9, returns("m1", "ok", false), Some("a1")),
-            entry(
-                10,
-                calls(
-                    "m2",
-                    "Bash",
-                    r#"{"command": "mv receipts/2025-*acme* receipts/acme/"}"#,
-                ),
-                Some("a1"),
-            ),
-            entry(11, returns("m2", "ok", false), Some("a1")),
-            entry(
-                12,
-                calls("m3", "Read", r#"{"file_path": "receipts/2026-03-02.pdf"}"#),
-                Some("a2"),
-            ),
-            entry(
-                47,
-                returns(
-                    "a1",
-                    "Filed **14 receipts** from 2025:\n\n- ACME GmbH: 9\n- Globex: 5",
-                    false,
-                ),
-                None,
-            ),
-            entry(
-                49,
-                says(
-                    Author::Claude,
-                    "The 2025 receipts are filed by vendor. I stopped the 2026 pass when you asked; it hadn't moved anything yet.",
-                ),
-                None,
-            ),
-        ],
     }
+}
+
+/// Three Subagents started together, Claude's turn still on.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one entry per line of the sample history"
+)]
+fn working(sample: &mut Sample) -> Vec<Entry> {
+    vec![
+        sample.entry(
+            0,
+            says(
+                Author::User,
+                "Which of the three vendor contracts renews first?",
+            ),
+            None,
+        ),
+        sample.entry(
+            3,
+            says(
+                Author::Claude,
+                "I'll read the three contracts side by side.",
+            ),
+            None,
+        ),
+        sample.entry(
+            4,
+            starts("a1", "Read the ACME contract", "general-purpose"),
+            None,
+        ),
+        sample.entry(4, starts("a2", "Read the Globex contract", "Explore"), None),
+        sample.entry(
+            4,
+            starts("a3", "Read the Initech contract", "general-purpose"),
+            None,
+        ),
+        sample.entry(
+            6,
+            calls("r1", "Read", r#"{"file_path": "contracts/acme.pdf"}"#),
+            Some("a1"),
+        ),
+        sample.entry(
+            7,
+            calls("r2", "Read", r#"{"file_path": "contracts/globex.pdf"}"#),
+            Some("a2"),
+        ),
+        sample.entry(
+            8,
+            calls("r3", "Read", r#"{"file_path": "contracts/initech.pdf"}"#),
+            Some("a3"),
+        ),
+        sample.entry(9, returns("r3", "The file is encrypted.", true), Some("a3")),
+        sample.entry(11, returns("r1", "ok", false), Some("a1")),
+        sample.entry(12, returns("r2", "ok", false), Some("a2")),
+        sample.entry(
+            14,
+            says(
+                Author::Claude,
+                "The renewal clause is in section 9; checking the annex for the notice period.",
+            ),
+            Some("a2"),
+        ),
+        sample.entry(
+            15,
+            calls(
+                "g1",
+                "Grep",
+                r#"{"pattern": "notice period", "path": "contracts/globex-annex.pdf"}"#,
+            ),
+            Some("a2"),
+        ),
+        sample.entry(16, returns("g1", "ok", false), Some("a2")),
+        sample.entry(
+            17,
+            calls(
+                "g2",
+                "Grep",
+                r#"{"pattern": "renew", "path": "contracts/acme.pdf"}"#,
+            ),
+            Some("a1"),
+        ),
+        sample.entry(19, returns("g2", "ok", false), Some("a1")),
+        sample.entry(
+            21,
+            returns(
+                "a3",
+                "Couldn't open `initech.pdf`: the file is encrypted.",
+                true,
+            ),
+            None,
+        ),
+        sample.entry(
+            26,
+            calls(
+                "b1",
+                "Bash",
+                r#"{"command": "pdftotext contracts/globex-annex.pdf -"}"#,
+            ),
+            Some("a2"),
+        ),
+        sample.entry(
+            38,
+            returns(
+                "a1",
+                "ACME renews on **1 March 2027** and needs 60 days' notice.",
+                false,
+            ),
+            None,
+        ),
+    ]
+}
+
+/// The turn over: its work folded, its Subagents done and stopped.
+fn done(sample: &mut Sample) -> Vec<Entry> {
+    vec![
+        sample.entry(
+            0,
+            says(
+                Author::User,
+                "Tidy the receipts folder and file each one by vendor.",
+            ),
+            None,
+        ),
+        sample.entry(3, says(Author::Claude, "Listing the folder first."), None),
+        sample.entry(
+            4,
+            calls("c1", "Bash", r#"{"command": "ls receipts"}"#),
+            None,
+        ),
+        sample.entry(5, returns("c1", "ok", false), None),
+        sample.entry(
+            6,
+            starts("a1", "Sort the 2025 receipts", "general-purpose"),
+            None,
+        ),
+        sample.entry(
+            6,
+            starts("a2", "Sort the 2026 receipts", "general-purpose"),
+            None,
+        ),
+        sample.entry(
+            8,
+            calls(
+                "m1",
+                "Bash",
+                r#"{"command": "mkdir -p receipts/acme receipts/globex"}"#,
+            ),
+            Some("a1"),
+        ),
+        sample.entry(9, returns("m1", "ok", false), Some("a1")),
+        sample.entry(
+            10,
+            calls(
+                "m2",
+                "Bash",
+                r#"{"command": "mv receipts/2025-*acme* receipts/acme/"}"#,
+            ),
+            Some("a1"),
+        ),
+        sample.entry(11, returns("m2", "ok", false), Some("a1")),
+        sample.entry(
+            12,
+            calls("m3", "Read", r#"{"file_path": "receipts/2026-03-02.pdf"}"#),
+            Some("a2"),
+        ),
+        sample.entry(
+            47,
+            returns(
+                "a1",
+                "Filed **14 receipts** from 2025:\n\n- ACME GmbH: 9\n- Globex: 5",
+                false,
+            ),
+            None,
+        ),
+        sample.entry(
+            49,
+            says(
+                Author::Claude,
+                "The 2025 receipts are filed by vendor. I stopped the 2026 pass when you asked; it hadn't moved anything yet.",
+            ),
+            None,
+        ),
+    ]
 }
 
 /// The open Task's model.

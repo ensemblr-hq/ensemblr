@@ -127,10 +127,21 @@ fn clear_stale(path: &Path) -> Result<(), SocketError> {
     })
 }
 
-/// Whether the process on the other end of `stream` runs as this user.
+/// Whether the process on the other end of `stream` runs as this user:
+/// `SO_PEERCRED` on Linux, `getpeereid` on macOS. Every connection is
+/// checked before its handshake, on top of the private directory.
 pub(crate) fn is_same_user(stream: &UnixStream) -> bool {
-    match stream.peer_cred() {
-        Ok(credentials) => credentials.uid() == own_uid(),
+    admits(
+        stream.peer_cred().map(|credentials| credentials.uid()),
+        own_uid(),
+    )
+}
+
+/// Whether a client whose user id reads `peer` may talk to a daemon that
+/// runs as `own`. Credentials that can't be read refuse it.
+fn admits(peer: io::Result<u32>, own: u32) -> bool {
+    match peer {
+        Ok(uid) => uid == own,
         Err(error) => {
             tracing::warn!(%error, "couldn't read a client's credentials; refusing it");
             false
@@ -143,7 +154,9 @@ mod tests {
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-    use super::{SocketError, listen};
+    use tokio::net::UnixStream;
+
+    use super::{SocketError, admits, is_same_user, listen, own_uid};
 
     #[tokio::test]
     async fn the_socket_directory_is_made_private_to_the_user() {
@@ -193,6 +206,33 @@ mod tests {
 
         drop(first);
         let _second = listen(&socket).unwrap();
+    }
+
+    #[test]
+    fn only_a_client_running_as_the_daemons_user_is_admitted() {
+        assert!(admits(Ok(501), 501));
+        assert!(!admits(Ok(0), 501));
+        assert!(!admits(Ok(502), 501));
+        assert!(!admits(Err(std::io::Error::other("no credentials")), 501));
+    }
+
+    #[tokio::test]
+    async fn a_client_of_the_same_user_is_admitted_and_its_process_known() {
+        let root = tempfile::tempdir().unwrap();
+        let socket = root.path().join("concierge").join("daemon.sock");
+        let listener = listen(&socket).unwrap();
+
+        let _client = UnixStream::connect(&socket).await.unwrap();
+        let (accepted, _) = listener.accept().await.unwrap();
+
+        assert!(is_same_user(&accepted));
+        let credentials = accepted.peer_cred().unwrap();
+        assert_eq!(credentials.uid(), own_uid());
+        // The Computer use checks trace the client by its process id.
+        assert_eq!(
+            credentials.pid(),
+            Some(i32::try_from(std::process::id()).unwrap())
+        );
     }
 
     #[tokio::test]

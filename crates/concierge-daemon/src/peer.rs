@@ -10,12 +10,12 @@
 //! systemd service does, a process in that session counts too: that
 //! catches one that double-forked away from its `claude` to lose its
 //! parent, unless it also started a session. A process the daemon can't
-//! trace, because it exited or `/proc` won't say, is refused as well.
+//! trace, because it exited or the system won't say, is refused as well.
+//! Linux reads a process's parent and session from `/proc`, macOS from
+//! `proc_pidinfo` and `getsid`.
 //!
 //! The daemon's own process passes: the integration tests run a client in
 //! it, and no Task runs there.
-
-use std::fs;
 
 use concierge_protocol::{Failure, FailureKind};
 
@@ -29,7 +29,7 @@ const TASK_PROCESS: &str = "A Task's own process can't answer Computer use's pro
 const UNTRACEABLE: &str = "Concierge couldn't tell which process this connection comes from, so \
     it doesn't take Computer use answers from it.";
 
-/// What `/proc/<pid>/stat` says about a process that matters here.
+/// What matters here about a process, as `/proc/<pid>/stat` says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stat {
     pub(crate) parent: i32,
@@ -108,14 +108,15 @@ pub(crate) fn verdict(
     Verdict::Unknown
 }
 
-/// `/proc/<pid>/stat`, read.
+/// `pid`'s parent and session, or `None` when it can't be read.
 fn read_stat(pid: i32) -> Option<Stat> {
-    parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    platform::read_stat(pid)
 }
 
 /// The parent and session from a `/proc/<pid>/stat` line. The command name
 /// in parentheses may hold spaces and parentheses itself, so the fields
 /// are counted from the last `)`.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_stat(line: &str) -> Option<Stat> {
     let (_, rest) = line.rsplit_once(')')?;
     // state, ppid, pgrp, session, …
@@ -124,6 +125,59 @@ pub(crate) fn parse_stat(line: &str) -> Option<Stat> {
     let _group = fields.next()?;
     let session = fields.next()?.parse().ok()?;
     Some(Stat { parent, session })
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::{Stat, parse_stat};
+
+    /// `/proc/<pid>/stat`, read.
+    pub(super) fn read_stat(pid: i32) -> Option<Stat> {
+        parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::mem::size_of;
+
+    use rustix::process::{Pid, getsid};
+
+    use super::Stat;
+
+    /// The parent from `proc_pidinfo`'s short BSD info, which it gives for
+    /// another user's process too (as a root-owned `login` above a
+    /// terminal's shell), the session from `getsid`. A session `getsid` won't tell isn't the daemon's: it
+    /// refuses only a process outside the caller's session, so that one
+    /// reads as 0, which no session is.
+    #[expect(
+        unsafe_code,
+        reason = "proc_pidinfo is the only way to read another process's parent on macOS"
+    )]
+    pub(super) fn read_stat(pid: i32) -> Option<Stat> {
+        let size = i32::try_from(size_of::<libc::proc_bsdshortinfo>()).ok()?;
+        // SAFETY: `proc_bsdshortinfo` is plain integers and byte arrays,
+        // for which all zeroes is a valid value.
+        let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a live, writable `proc_bsdshortinfo` of `size`
+        // bytes, which is the buffer `PROC_PIDT_SHORTBSDINFO` fills.
+        let written = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDT_SHORTBSDINFO,
+                0,
+                (&raw mut info).cast(),
+                size,
+            )
+        };
+        if written != size {
+            return None;
+        }
+        let parent = i32::try_from(info.pbsi_ppid).ok()?;
+        let session =
+            getsid(Some(Pid::from_raw(pid)?)).map_or(0, |session| session.as_raw_nonzero().get());
+        Some(Stat { parent, session })
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +244,21 @@ mod tests {
         // A loop in the table never reaches the top.
         let stat = table(&[(902, 903, 902), (903, 902, 902)]);
         assert_eq!(verdict(902, DAEMON, None, stat), Verdict::Unknown);
+    }
+
+    #[test]
+    fn this_process_reads_with_its_real_parent_and_session() {
+        let own = i32::try_from(std::process::id()).unwrap();
+        let parent = rustix::process::getppid().map_or(0, |pid| pid.as_raw_nonzero().get());
+        let session = rustix::process::getsid(None)
+            .unwrap()
+            .as_raw_nonzero()
+            .get();
+
+        assert_eq!(super::read_stat(own), Some(Stat { parent, session }));
+        // Init or launchd, which belongs to root.
+        assert_eq!(super::read_stat(1).map(|stat| stat.parent), Some(0));
+        assert_eq!(super::read_stat(i32::MAX), None);
     }
 
     #[test]

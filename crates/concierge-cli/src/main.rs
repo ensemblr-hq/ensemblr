@@ -47,7 +47,8 @@ const CLIENT_NAME: &str = concat!("concierge-cli ", env!("CARGO_PKG_VERSION"));
 #[command(name = "concierge", version)]
 struct Arguments {
     /// The daemon's socket. Defaults to `$CONCIERGE_SOCKET`, then
-    /// `$XDG_RUNTIME_DIR/concierge/daemon.sock`.
+    /// `$XDG_RUNTIME_DIR/concierge/daemon.sock` on Linux and
+    /// `~/Library/Application Support/Concierge/daemon.sock` on macOS.
     #[arg(long, global = true, value_name = "PATH")]
     socket: Option<PathBuf>,
     #[command(subcommand)]

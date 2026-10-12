@@ -65,7 +65,8 @@ pub struct Config {
     /// path otherwise. `None` tells no Task about it (ADR 0036).
     pub terminal_client: Option<PathBuf>,
     /// The user's home trash, `$XDG_DATA_HOME/Trash`, which Storage moves
-    /// files to (ADR 0051). `None` means `.local/share/Trash` in `home`.
+    /// files to (ADR 0051). `None` means `.local/share/Trash` in `home` on
+    /// Linux and Finder's `.Trash` in `home` on macOS.
     pub trash: Option<PathBuf>,
 }
 
