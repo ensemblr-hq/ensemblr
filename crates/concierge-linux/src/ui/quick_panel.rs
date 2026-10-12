@@ -27,6 +27,7 @@ use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
 use crate::ui::paste::PasteCatcher;
@@ -336,7 +337,10 @@ impl QuickPanel {
                 column.child(
                     div()
                         .text_size(px(CHAT_TEXT_SIZE))
-                        .child(TextView::markdown("quick-answer-text", answer.text.clone())),
+                        .child(
+                            TextView::markdown("quick-answer-text", answer.text.clone())
+                                .style(markdown::style()),
+                        ),
                 )
             })
             .when(thinking || answer.streaming, |column| {

@@ -90,6 +90,39 @@ impl ContentBlock {
             extra: Map::new(),
         }
     }
+
+    /// Whether this is the result of a call Claude Code refused before it
+    /// ran, under a permission rule: one of the deny rules a Task's Access
+    /// level sets, or a permission nobody granted. A call refused in answer
+    /// to a permission request reads as whatever the answer said, so only
+    /// whoever answered knows that one.
+    ///
+    /// Claude Code 2.1.296 words these "Permission to use Bash with command
+    /// rm has been denied." and "Claude requested permissions to use Bash,
+    /// but you haven't granted it yet."
+    #[must_use]
+    pub fn is_refusal(&self) -> bool {
+        let Self::ToolResult {
+            content,
+            is_error: true,
+            ..
+        } = self
+        else {
+            return false;
+        };
+        let text = match content {
+            Value::String(text) => text.as_str(),
+            Value::Array(blocks) => blocks
+                .iter()
+                .find_map(|block| block.get("text").and_then(Value::as_str))
+                .unwrap_or_default(),
+            _ => "",
+        };
+        let text = text.trim_start();
+        (text.starts_with("Permission to use ") && text.contains(" denied"))
+            || (text.starts_with("Claude requested permissions to ")
+                && text.contains("but you haven't granted it yet"))
+    }
 }
 
 /// The blocks this crate knows, as they're written.

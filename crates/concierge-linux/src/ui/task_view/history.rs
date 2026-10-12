@@ -18,10 +18,13 @@ use gpui_component::spinner::Spinner;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::model::file_menu::tool_file;
 use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_began};
 use crate::model::subagents::SubagentState;
 use crate::model::timeline::{Item, ToolCall};
 use crate::state::app::AppState;
+use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
+use crate::ui::markdown;
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
@@ -103,12 +106,15 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             let toggle_lines: ToggleLines = Rc::new(move |path, cx| {
                 let _gone = weak.update(cx, |view, cx| view.toggle_lines(turn, path, cx));
             });
-            outputs_block(index, &files, &previews, &toggle_lines, cx)
+            let app = view.read(cx).model.read(cx).app().clone();
+            outputs_block(index, &files, &previews, &toggle_lines, &app, cx)
         }
         Row::Partial => {
             let model = view.read(cx).model.read(cx);
             let partial = model.timeline().partial().unwrap_or_default().to_owned();
-            TextView::markdown("partial", partial).into_any_element()
+            TextView::markdown("partial", partial)
+                .style(markdown::style())
+                .into_any_element()
         }
         Row::Pending { id, .. } => pending_message(&view, id, cx),
         Row::Working => working_row(&view, cx),
@@ -210,12 +216,16 @@ fn work_row(
         )
         .child(
             h_flex()
+                .flex_1()
+                .min_w_0()
                 .gap_1()
-                .child(summary.headline())
-                .children(summary.failures().map(|failures| {
+                .child(div().flex_none().child(summary.headline()))
+                .children(summary.failure().map(|failure| {
                     div()
+                        .min_w_0()
+                        .truncate()
                         .text_color(cx.theme().danger)
-                        .child(format!("· {failures}"))
+                        .child(format!("· {failure}"))
                 })),
         )
         .into_any_element()
@@ -283,18 +293,20 @@ fn tool_row(
     cut_off: bool,
     cx: &App,
 ) -> AnyElement {
-    let state = state_mark(
-        match &tool.result {
-            None if cut_off => SubagentState::Stopped,
-            None => SubagentState::Running,
-            Some(result) if result.failed => SubagentState::Failed,
-            Some(_) => SubagentState::Done,
-        },
-        cx,
-    );
+    // A call that failed or was refused is marked quietly: Claude usually
+    // gets past it, and the work row says so when it didn't.
+    let state = match &tool.result {
+        None if cut_off => state_mark(SubagentState::Stopped, cx),
+        None => state_mark(SubagentState::Running, cx),
+        Some(result) if result.refused => quiet_mark(IconName::Ban, cx),
+        Some(result) if result.failed => quiet_mark(IconName::CircleX, cx),
+        Some(_) => state_mark(SubagentState::Done, cx),
+    };
     let call = tool.call.clone();
+    let app = view.read(cx).model.read(cx).app().clone();
     let view = view.downgrade();
-    v_flex()
+    let card = v_flex()
+        .id(("tool-card", item))
         .rounded_lg()
         .bg(cx.theme().muted.opacity(0.5))
         .text_sm()
@@ -355,8 +367,12 @@ fn tool_row(
                             .map(|result| code_block("Result", &result.output, cx)),
                     ),
             )
-        })
-        .into_any_element()
+        });
+    // A call that read, wrote or edited a file has the file's menu.
+    match tool_file(&tool.tool, &tool.input) {
+        Some(path) => with_menu(card, FileTarget::of(&path), MenuHost::Own, &app),
+        None => card.into_any_element(),
+    }
 }
 
 /// How a tool call or a Subagent ended, or a spinner while it runs.
@@ -376,6 +392,15 @@ pub(super) fn state_mark(state: SubagentState, cx: &App) -> AnyElement {
             .text_color(cx.theme().success)
             .into_any_element(),
     }
+}
+
+/// `icon` in the muted text color, for how a tool call ended when that
+/// needs no attention.
+fn quiet_mark(icon: IconName, cx: &App) -> AnyElement {
+    Icon::new(icon)
+        .small()
+        .text_color(cx.theme().muted_foreground)
+        .into_any_element()
 }
 
 fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {

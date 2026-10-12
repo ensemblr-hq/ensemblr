@@ -107,6 +107,9 @@ pub(crate) fn user_activities(task: TaskId, message: &UserMessage) -> Vec<TaskAc
                 call: tool_use_id.clone(),
                 output: tool_output(content),
                 failed: *is_error,
+                // One the user refused, Claude Code can't tell from one
+                // that failed; the actor marks those.
+                refused: block.is_refusal(),
                 subagent: message.parent_tool_use_id.clone(),
             }),
             _ => None,
@@ -344,11 +347,13 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
             call,
             output,
             failed,
+            refused,
             ..
         } => EntryKind::ToolResult {
             call: call.clone(),
             output: capped(output),
             failed: *failed,
+            refused: *refused,
         },
         TaskActivity::OutputRecorded { output, .. } => EntryKind::Output {
             path: output.path().to_owned(),
@@ -585,8 +590,38 @@ mod tests {
         assert_eq!(activities.len(), 1);
         assert!(matches!(
             &activities[0],
-            TaskActivity::ToolFinished { call, output, failed: true, .. }
+            TaskActivity::ToolFinished { call, output, failed: true, refused: false, .. }
                 if call == "call-1" && output == "denied"
+        ));
+    }
+
+    #[test]
+    fn a_call_a_permission_rule_refused_records_as_refused() {
+        let message = UserMessage {
+            message: UserContent {
+                content: vec![ContentBlock::ToolResult {
+                    tool_use_id: "call-1".to_owned(),
+                    content: json!("Permission to use Write has been denied."),
+                    is_error: true,
+                    extra: Map::new(),
+                }],
+                extra: Map::new(),
+            },
+            parent_tool_use_id: None,
+            session_id: String::new(),
+            tool_use_result: None,
+            extra: Map::new(),
+        };
+
+        let activities = user_activities(task(), &message);
+
+        assert!(matches!(
+            &activities[..],
+            [TaskActivity::ToolFinished {
+                failed: true,
+                refused: true,
+                ..
+            }]
         ));
     }
 

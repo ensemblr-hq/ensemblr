@@ -13,7 +13,7 @@ use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
 use crate::grant::GrantStatus;
 use crate::network::NetworkSettings;
-use crate::project::{OutputInfo, ProjectInfo};
+use crate::project::{OutputInfo, ProjectInfo, TaskDirectories};
 use crate::search::SearchHit;
 use crate::storage::{StorageReport, TaskStorage, TrashOutcome};
 use crate::task::{HistoryPage, TaskInfo, TaskState};
@@ -170,5 +170,10 @@ pub enum Response {
     Instructions {
         /// The file. It exists, possibly empty.
         path: PathBuf,
+    },
+    /// Where a Task's Scratch and its Project's directory are.
+    TaskDirectories {
+        /// The directories.
+        directories: TaskDirectories,
     },
 }

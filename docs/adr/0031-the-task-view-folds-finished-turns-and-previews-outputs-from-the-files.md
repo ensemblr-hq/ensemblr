@@ -29,3 +29,5 @@ The Linux Task view showed a turn as it happened: every tool call as a row, Clau
 - A Task opened from the sidebar starts with every finished turn folded.
 - The working row's clock compares the UI's clock with the time the daemon wrote the user's message. Both run on the same machine.
 - The protocol doesn't change.
+
+ADR 0057 drops the count of failed calls from the work row: it shows a failure, in red, only when the turn ended in an error or Claude's last call failed with nothing said after.

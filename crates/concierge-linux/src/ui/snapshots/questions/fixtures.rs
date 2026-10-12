@@ -280,6 +280,7 @@ pub(super) fn history(transcript: Transcript) -> Vec<Entry> {
                 call: "toolu_ask".to_owned(),
                 output: "User has answered your questions".to_owned(),
                 failed: false,
+                refused: false,
             },
         ),
         message(6, Author::Claude, after),

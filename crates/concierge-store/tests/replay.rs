@@ -230,6 +230,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             call: format!("call-{n}"),
             output: text(rng),
             failed: rng.chance(),
+            refused: false,
             subagent: None,
         },
         _ => {

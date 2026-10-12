@@ -82,6 +82,15 @@ pub enum Request {
         #[serde(with = "wire::id")]
         task: TaskId,
     },
+    /// Makes sure a Task's Scratch, and its Project's directory when it is
+    /// in a Project, exist and says where they are, so the client can open
+    /// them in the file manager. Answered with
+    /// [`Response::TaskDirectories`](crate::Response::TaskDirectories).
+    TaskDirectories {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+    },
     /// Every Project, by name. Answered with [`Response::Projects`](crate::Response::Projects).
     ListProjects,
     /// Makes a Project. Answered with [`Response::Project`](crate::Response::Project).

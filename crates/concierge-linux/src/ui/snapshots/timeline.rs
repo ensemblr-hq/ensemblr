@@ -140,6 +140,7 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         call: call.to_owned(),
         output: "ok".to_owned(),
         failed,
+        refused: false,
     };
     let path = |n: usize| files[n].display().to_string();
     let mut history = vec![

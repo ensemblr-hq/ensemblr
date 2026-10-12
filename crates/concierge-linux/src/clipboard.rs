@@ -14,7 +14,7 @@ use std::fs::File;
 use std::io::{self, Read as _};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use chrono::Local;
 use gpui::{App, AppContext as _, Global, Image, Task};
 use rustix::event::{PollFd, PollFlags, Timespec};
 
+mod copy;
 mod pictures;
 mod wayland;
 mod x11;
@@ -69,7 +70,7 @@ pub(crate) fn start(cx: &mut App) {
 /// read by `read_files`, for the tests.
 #[cfg(test)]
 pub(crate) fn install(
-    pictures: &std::path::Path,
+    pictures: &Path,
     read_files: impl Fn() -> Option<Vec<PathBuf>> + Send + Sync + 'static,
     cx: &mut App,
 ) {
@@ -99,6 +100,14 @@ pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, Strin
             format!("Couldn't keep the pasted picture: {error}")
         })
     })
+}
+
+/// Puts the picture at `path` on the desktop's clipboard as an image, off
+/// the UI thread, so it pastes into another app as one. Resolves to what to
+/// tell the user when it couldn't.
+pub(crate) fn copy_image(path: &Path, cx: &App) -> Task<Result<(), String>> {
+    let path = path.to_path_buf();
+    cx.background_spawn(async move { copy::image(&path) })
 }
 
 /// Why the clipboard's files couldn't be read.

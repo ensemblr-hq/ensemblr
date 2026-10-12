@@ -1,6 +1,7 @@
 //! What a message's row in the history does besides showing it: it notes
 //! when the pointer is over it, for Ctrl+A, and a right click opens a menu
-//! with Copy and Select All.
+//! with Copy and Select All, or, on one of the message's Attachments, the
+//! file's menu (`ui::file_menu`).
 
 use std::rc::Rc;
 
@@ -13,6 +14,7 @@ use gpui_component::input::{Copy, SelectAll as SelectAllText};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{Icon, IconName};
 
+use crate::ui::file_menu::{file_items, take_pressed};
 use crate::ui::task_view::TaskView;
 
 /// The hover group of a message's row, so what it shows on hover, such as
@@ -39,8 +41,9 @@ pub(super) fn message_row(row: Div, view: &Entity<TaskView>, item: usize, cx: &A
         .into_any_element()
 }
 
-/// The menu of the message at `item`. What is selected is read now, as the
-/// menu opens: the press on Copy clears the selection before Copy runs.
+/// The menu of the message at `item`, or of the Attachment the right click
+/// landed on. What is selected is read now, as the menu opens: the press on
+/// Copy clears the selection before Copy runs.
 fn transcript_menu(
     menu: PopupMenu,
     view: &WeakEntity<TaskView>,
@@ -48,6 +51,12 @@ fn transcript_menu(
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
+    if let Some(file) = take_pressed(cx)
+        && let Some(view) = view.upgrade()
+    {
+        let app = view.read(cx).model.read(cx).app().clone();
+        return file_items(menu, &file, &app);
+    }
     let selected = TextSelection::selected_text(window, cx);
     let view = view.clone();
     transcript_items(

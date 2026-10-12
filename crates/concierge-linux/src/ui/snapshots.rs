@@ -48,6 +48,7 @@ use crate::ui::quick_panel::{
 mod automation;
 mod composer;
 mod connectors;
+mod files;
 mod hotkeys;
 mod questions;
 mod settings;
@@ -55,6 +56,7 @@ mod setup;
 mod share;
 mod storage;
 mod subagents;
+mod tables;
 mod timeline;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -362,6 +364,7 @@ fn history() -> Vec<Entry> {
                 call: call.to_owned(),
                 output: output.to_owned(),
                 failed: false,
+                refused: false,
             },
         )
     };

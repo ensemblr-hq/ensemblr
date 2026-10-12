@@ -1,6 +1,7 @@
 //! The sidebar's Task rows: the pinned Tasks, each Task's right-click
-//! menu, the box a Task is renamed in, and dragging a Task to pin it, order
-//! a list or move it into a Project.
+//! menu, which also opens its Scratch and its Project's directory in the
+//! file manager, the box a Task is renamed in, and dragging a Task to pin
+//! it, order a list or move it into a Project.
 
 use std::rc::Rc;
 
@@ -19,9 +20,11 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete_task;
 use super::{MainWindow, NESTED_INDENT, ROW_HEIGHT, placeholder, section, status_mark};
+use crate::model::file_menu::TaskPlace;
 use crate::model::storage::deletion::Deletion;
 use crate::model::tasks;
 use crate::state::app::AppState;
+use crate::ui::folders::OPEN_SCRATCH;
 
 /// A Task row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
@@ -328,8 +331,9 @@ fn drop_target<E: Styled + gpui::InteractiveElement>(element: E, cx: &App) -> E 
         .drag_over::<DraggedTask>(move |style, _, _, _| style.bg(lit))
 }
 
-/// A Task's right-click menu: rename it, pin or unpin it, move it into a
-/// Project or out of one, and delete it.
+/// A Task's right-click menu: rename it, pin or unpin it, open its Scratch
+/// and its Project's directory, move it into a Project or out of one, and
+/// delete it.
 fn task_menu(
     menu: PopupMenu,
     target: &MenuTarget,
@@ -372,8 +376,8 @@ fn task_menu(
                     ask_to_delete(app, task, title, window, cx);
                 });
             });
-    menu.item(rename)
-        .item(pin)
+    let menu = menu.item(rename).item(pin).separator();
+    places_items(menu, target)
         .separator()
         .submenu_with_icon(
             Some(Icon::new(Lucide::FolderInput)),
@@ -384,6 +388,34 @@ fn task_menu(
         )
         .separator()
         .item(delete)
+}
+
+/// The items that open the Task's Scratch, and its Project's directory when
+/// it is in a Project, in the file manager.
+fn places_items(mut menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
+    let task = target.task;
+    let places = [
+        Some((TaskPlace::Scratch, OPEN_SCRATCH, IconName::FolderOpen)),
+        target.project.map(|_| {
+            (
+                TaskPlace::ProjectDirectory,
+                "Open Project directory",
+                IconName::FolderClosed,
+            )
+        }),
+    ];
+    for (place, label, icon) in places.into_iter().flatten() {
+        let app = target.app.clone();
+        menu = menu.item(
+            PopupMenuItem::new(label)
+                .icon(icon)
+                .on_click(move |_, window, cx| {
+                    let place = place.clone();
+                    app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
+                }),
+        );
+    }
+    menu
 }
 
 /// The Projects a Task can move into, its own checked, and a way out of

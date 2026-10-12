@@ -293,6 +293,48 @@ typographic family. Static TTFs are what is known to work. An element's
 `font_family("monospace")` goes through fontconfig; use
 `cx.theme().mono_font_family` to get the bundled mono.
 
+## Markdown tables
+
+`TextView` lays a table out one of two ways, chosen in gpui-base's
+`render_table` (`text/node.rs`). By default each column is as wide as the
+number of characters in its longest cell, `w(relative(len))`, and flex
+squeezes them all to the frame. A column of short names next to wide ones
+gets a sliver, and its words break mid-word ("Facto / tum"). Each cell has
+a `min_w_16` floor and the box clips with `overflow_hidden`, so once the
+floors add up to more than the frame the last columns are cut off, with no
+way to scroll to them.
+
+A `table` style with `overflow.x = Some(Overflow::Scroll)` switches to the
+scroll layout. It shapes every cell's text to find each column's widest
+cell, gives a column that width when there is room, and shrinks columns
+down to a floor, their text wrapping between words. Below the floors the
+table scrolls sideways inside its own box, and the rest of the message
+keeps its width. The floor is half the widest cell, clamped to 160–480 px,
+and never more than the widest cell, so a column whose widest cell is
+under 160 px never wraps. A word breaks only when it is wider than its
+column's floor, which takes a word over 160 px: a long address or a hash.
+The floor isn't the widest word, though. A column of long prose stops
+shrinking at up to 480 px and scrolls sooner than it has to. The constants
+are private, so changing the floors means forking gpui-base.
+
+`crates/concierge-linux/src/ui/markdown.rs` holds the style every
+`TextView` of Claude's text uses. Passing any `TextViewStyle` also stops
+the view following its container's text colour, so text drawn in a muted
+colour sets it on the `TextView` itself with `.text_color(...)`, as a slash
+command's output does.
+
+The scroll box has no scrollbar. A trackpad scrolls it with a sideways
+swipe and a mouse wheel with Shift held (GPUI turns Shift+wheel into a
+sideways scroll on Wayland and X11). A plain wheel scrolls the history.
+
+A `MarkdownPlugin` can take a table over and draw it any way it likes, but
+then its cells leave the message's selection. A custom block is copied
+whole when a selection spans it and can't be partly selected. A selectable
+`TextView` nested in each cell doesn't help: a view takes its place in the
+selection order when its paint ends, and a cell's ends before the message
+around it does, so the cells count as coming before the message and a drag
+from the message into a cell selects the wrong way.
+
 ## Icons
 
 `gpui::assets::IconName` names the whole Lucide catalog, but

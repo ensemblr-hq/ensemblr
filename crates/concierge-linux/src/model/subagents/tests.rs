@@ -76,6 +76,7 @@ fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
         call: call.to_owned(),
         output: output.to_owned(),
         failed,
+        refused: false,
     }
 }
 

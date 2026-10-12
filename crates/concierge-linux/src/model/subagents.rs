@@ -62,12 +62,15 @@ pub(crate) fn is_subagent_call(item: &Item) -> bool {
 
 /// Where the Subagent whose card is at `card` is: running while the daemon
 /// says so, which it does before its call reaches the history, and stopped
-/// when it ended without a result.
+/// when it ended without a result, or was refused before it started. Only
+/// its own result says it failed: one that got past a failed tool call of
+/// its own is done.
 pub(crate) fn state(timeline: &Timeline, card: usize) -> SubagentState {
     let Some(Item::Tool(tool)) = timeline.items().get(card) else {
         return SubagentState::Stopped;
     };
     match &tool.result {
+        Some(result) if result.refused => SubagentState::Stopped,
         Some(result) if result.failed => SubagentState::Failed,
         Some(_) => SubagentState::Done,
         None if timeline.running().contains(&tool.call) => SubagentState::Running,

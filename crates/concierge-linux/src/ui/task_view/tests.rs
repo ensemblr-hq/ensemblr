@@ -133,6 +133,7 @@ fn history(files: &Path) -> Vec<Entry> {
                 call: "c1".to_owned(),
                 output: "ok".to_owned(),
                 failed: false,
+                refused: false,
             },
         ),
         entry(

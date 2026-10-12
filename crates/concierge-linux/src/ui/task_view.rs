@@ -47,7 +47,7 @@ use crate::state::transcript::Messages;
 use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::composer::Composer;
 use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
-use crate::ui::folders::{attach_button, folder_strip};
+use crate::ui::folders::{attach_button, folder_strip, places_button};
 use crate::ui::main_window::ToggleOutputs;
 use crate::ui::outputs::outputs_panel;
 use crate::ui::parts::{OUTPUTS_GLYPH, brand, brand_text, muted, no_text_selection};
@@ -389,6 +389,7 @@ impl TaskView {
                     .children(info.and_then(|info| status_mark(&info.status, cx)))
                     .children(self.subagents_running(cx)),
             )
+            .children(info.map(|info| places_button(&self.model, info, cx)))
             .child(attach_button(&self.model, cx))
             .children(info.map(|info| self.approval_picker(info.approval_mode)))
             .children(info.map(|info| {
@@ -545,6 +546,7 @@ impl Render for TaskView {
             return self.deleted_screen(cx).into_any_element();
         }
         let info = model.info().cloned();
+        let app = model.app().clone();
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
@@ -583,7 +585,7 @@ impl Render for TaskView {
                     .child(self.footer(&prompts, cx)),
             )
             .when(!outputs.is_empty() && !outputs_hidden, |view| {
-                view.child(outputs_panel(&outputs, cx))
+                view.child(outputs_panel(&outputs, &app, cx))
             })
             .into_any_element()
     }

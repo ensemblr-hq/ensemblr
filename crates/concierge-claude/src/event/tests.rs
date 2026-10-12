@@ -971,3 +971,5 @@ fn a_subagents_permission_request_names_the_subagent_and_claudes_names_none() {
     assert_eq!(subagents.agent_id.as_deref(), Some("a0b4ecf9b7d0678fd"));
     assert_eq!(claudes.agent_id, None);
 }
+
+mod refusals;

@@ -21,6 +21,8 @@ use gpui_component::{
 use crate::model::previews::PreviewKind;
 use crate::state::transcript::Shown;
 use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::file_menu::MenuHost;
+use crate::ui::markdown;
 use crate::ui::previews::attachment_thumbnail;
 use crate::ui::task_view::menu::ROW_GROUP;
 use crate::ui::task_view::{CHAT_TEXT_SIZE, READING_WIDTH, TaskView};
@@ -41,7 +43,9 @@ pub(super) fn message(
         Author::Claude => {
             let messages = view.read(cx).messages.clone();
             let state = messages.state(item, text, Shown::Markdown, cx);
-            let body = TextView::new(&state).selectable(true);
+            let body = TextView::new(&state)
+                .selectable(true)
+                .style(markdown::style());
             if answer {
                 v_flex()
                     .gap_1()
@@ -65,6 +69,13 @@ fn users(
     let this = view.read(cx);
     let previews = this.previews.clone();
     let messages = this.messages.clone();
+    let app = this.model.read(cx).app().clone();
+    // A message with text has the row's menu, which a file's takes over.
+    let host = if text.is_empty() {
+        MenuHost::Own
+    } else {
+        MenuHost::Row
+    };
     let (pictures, files): (Vec<&PathBuf>, Vec<&PathBuf>) = attachments
         .iter()
         .partition(|path| PreviewKind::of(path) == PreviewKind::Image);
@@ -76,6 +87,7 @@ fn users(
                 SharedString::from(format!("sent-picture-{item}-{n}")),
                 path,
                 &previews,
+                (host, &app),
                 cx,
             )
         })
@@ -123,7 +135,7 @@ fn users(
                         attachment_chip(
                             SharedString::from(format!("sent-{item}-{n}")),
                             path,
-                            ChipAction::Open,
+                            ChipAction::Open(host, app.clone()),
                             cx,
                         )
                     })),
@@ -283,6 +295,13 @@ pub(super) fn command_output(
                 .font_family(cx.theme().mono_font_family.clone())
                 .child(label),
         )
-        .child(TextView::new(&state).selectable(true))
+        .child(
+            TextView::new(&state)
+                .selectable(true)
+                .style(markdown::style())
+                // A style of its own stops the text taking its colour from
+                // around it.
+                .text_color(cx.theme().muted_foreground),
+        )
         .into_any_element()
 }

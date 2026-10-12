@@ -22,7 +22,7 @@ use concierge_core::OutputChange;
 
 use crate::model::subagents::{self, SubagentState, is_subagent_call};
 use crate::model::timeline::{
-    ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, is_subagent_tool,
+    ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, TurnEnd, is_subagent_tool,
 };
 
 /// One row of the Task view's history.
@@ -160,14 +160,17 @@ pub(crate) fn changed(old: &[Row], new: &[Row]) -> Option<(Range<usize>, usize)>
 }
 
 /// What the work of a finished turn came to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WorkSummary {
     /// How many tools Claude called.
     pub(crate) tools: usize,
-    /// How many of them failed or were refused.
-    pub(crate) failed: usize,
     /// How long the turn took, in milliseconds, when its times are known.
     pub(crate) took: Option<u64>,
+    /// Why the turn failed, in a line, when a failure mattered: the turn
+    /// ended in an error, or Claude's last tool call failed and it said
+    /// nothing after. A call that failed on the way, which Claude got past,
+    /// or one that was refused, isn't one.
+    pub(crate) failure: Option<String>,
 }
 
 impl WorkSummary {
@@ -180,11 +183,14 @@ impl WorkSummary {
         }
     }
 
-    /// How many tool calls failed, when any did.
-    pub(crate) fn failures(&self) -> Option<String> {
-        (self.failed > 0).then(|| format!("{} failed", self.failed))
+    /// Why the turn failed, when a failure mattered.
+    pub(crate) fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 }
+
+/// The longest reason a work row gives for a failure, in characters.
+const REASON_LENGTH: usize = 120;
 
 /// What the view folds and how far Claude is.
 #[derive(Debug, Clone, Copy)]
@@ -473,10 +479,9 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
     };
     let (work, answer) = shown.split_at(last_tool + 1);
     let said = |index: &usize| items.get(*index).is_some_and(is_claudes);
-    let last_words = work
-        .iter()
-        .rposition(said)
-        .filter(|_| !answer.iter().any(said));
+    let answered = answer.iter().any(said);
+    let failure = failure(timeline, turn.start, work.last().copied(), answered);
+    let last_words = work.iter().rposition(said).filter(|_| !answered);
     let (work, answer): (Vec<usize>, Vec<usize>) = match last_words {
         Some(at) => (
             work.iter()
@@ -492,14 +497,24 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
     // messages do.
     let asked = |index: &usize| matches!(items.get(*index), Some(Item::Questions(_)));
     let (questions, work): (Vec<usize>, Vec<usize>) = work.into_iter().partition(asked);
-    let answer: Vec<usize> = questions.into_iter().chain(answer).collect();
+    // The work row says why the turn failed, so the notice saying it too
+    // goes.
+    let notice = match timeline.turn_end(turn.start) {
+        Some(TurnEnd::Failed { notice, .. }) => *notice,
+        _ => None,
+    };
+    let answer: Vec<usize> = questions
+        .into_iter()
+        .chain(answer)
+        .filter(|&index| Some(index) != notice)
+        .collect();
     let after = place_cards(&answer, &cards);
     let open = fold.open_turns.contains(&turn.start);
     let steps = work.iter().filter(|_| open).map(|&index| row(index, true));
     head.into_iter()
         .chain([Row::Work {
             turn: turn.start,
-            summary: summary(timeline, turn, &work),
+            summary: summary(timeline, turn, &work, failure),
             open,
         }])
         .chain(steps)
@@ -583,15 +598,70 @@ fn card_rows(timeline: &Timeline, card: usize, fold: &Fold<'_>, followed: bool) 
     std::iter::once(head).chain(step_rows).chain(end).collect()
 }
 
-/// What `work`, the folded items of the turn at `turn`, came to.
-fn summary(timeline: &Timeline, turn: Range<usize>, work: &[usize]) -> WorkSummary {
-    let tools: Vec<&ToolCall> = work
+/// Why the finished turn at `turn` failed, in a line, when a failure
+/// mattered: it ended in an error, or the tool call at `last_tool`, Claude's
+/// last, failed and Claude said nothing after it, `answered` being whether
+/// it did. A turn the user stopped didn't fail.
+fn failure(
+    timeline: &Timeline,
+    turn: usize,
+    last_tool: Option<usize>,
+    answered: bool,
+) -> Option<String> {
+    match timeline.turn_end(turn) {
+        Some(TurnEnd::Failed { reason, .. }) => return Some(one_line(reason)),
+        Some(TurnEnd::Interrupted) => return None,
+        None => {}
+    }
+    if answered {
+        return None;
+    }
+    let Some(Item::Tool(tool)) = timeline.items().get(last_tool?) else {
+        return None;
+    };
+    let result = tool.result.as_ref().filter(|result| result.is_failure())?;
+    let name = if tool.tool.is_empty() {
+        "The last tool call"
+    } else {
+        tool.tool.as_str()
+    };
+    let why = one_line(&result.output);
+    Some(if why.is_empty() {
+        format!("{name} failed")
+    } else {
+        one_line(&format!("{name} failed: {why}"))
+    })
+}
+
+/// The first line of `text` with words in it, trimmed and cut short at
+/// [`REASON_LENGTH`] characters.
+fn one_line(text: &str) -> String {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    let mut chars = line.chars();
+    let shown: String = chars.by_ref().take(REASON_LENGTH).collect();
+    if chars.next().is_some() {
+        format!("{}…", shown.trim_end())
+    } else {
+        shown
+    }
+}
+
+/// What `work`, the folded items of the turn at `turn`, came to, with
+/// `failure` as why it failed.
+fn summary(
+    timeline: &Timeline,
+    turn: Range<usize>,
+    work: &[usize],
+    failure: Option<String>,
+) -> WorkSummary {
+    let tools = work
         .iter()
-        .filter_map(|&index| match timeline.items().get(index) {
-            Some(Item::Tool(tool)) => Some(tool),
-            _ => None,
-        })
-        .collect();
+        .filter(|&&index| matches!(timeline.items().get(index), Some(Item::Tool(_))))
+        .count();
     // A notice may come long before or after the work, when the user changes
     // the Task between turns.
     // A Subagent's steps are its own.
@@ -603,12 +673,9 @@ fn summary(timeline: &Timeline, turn: Range<usize>, work: &[usize]) -> WorkSumma
     let began = worked.first().copied().unwrap_or_default();
     let ended = worked.iter().max().copied().unwrap_or_default();
     WorkSummary {
-        tools: tools.len(),
-        failed: tools
-            .iter()
-            .filter(|tool| tool.result.as_ref().is_some_and(|result| result.failed))
-            .count(),
+        tools,
         took: ended.checked_sub(began).filter(|_| began > 0),
+        failure,
     }
 }
 

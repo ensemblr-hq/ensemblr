@@ -11,6 +11,7 @@ use gpui_component::text::{TextView, TextViewStyle};
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::model::question::{PreviewStyle, unwrapped};
+use crate::ui::markdown;
 
 /// How tall the preview gets before it scrolls: beside the choices, and
 /// under them, where it would push the choices out of a short window.
@@ -95,7 +96,9 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
                             _ => base - px(1.),
                         })
                         // On the pane's own surface, not on a box of its own.
-                        .table(StyleRefinement::default().bg(gpui::transparent_black()))
+                        .table(markdown::scrolling(
+                            StyleRefinement::default().bg(gpui::transparent_black()),
+                        ))
                         .table_cell(StyleRefinement::default().bg(gpui::transparent_black())),
                 ),
             )

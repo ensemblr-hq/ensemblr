@@ -1,0 +1,193 @@
+//! When a finished turn's work row calls out a failure: only when the turn
+//! ended in an error, or Claude's last tool call failed and it said nothing
+//! after. A call Claude got past, or one that was refused, isn't one.
+
+use concierge_client::{Author, EntryKind, TurnOutcome, Update};
+
+use super::{answer, calls, finish, item, returns, says, shown, timeline};
+use crate::model::rows::Row;
+use crate::model::timeline::Timeline;
+
+/// The result of the call `call`: `output`, failed or refused as said.
+fn result(call: &str, output: &str, failed: bool, refused: bool) -> EntryKind {
+    EntryKind::ToolResult {
+        call: call.to_owned(),
+        output: output.to_owned(),
+        failed,
+        refused,
+    }
+}
+
+/// Why the work row of the first turn in `timeline` says the turn failed.
+fn failure(timeline: &Timeline) -> Option<String> {
+    shown(timeline, false)
+        .into_iter()
+        .find_map(|row| match row {
+            Row::Work { summary, .. } => summary.failure,
+            _ => None,
+        })
+}
+
+#[test]
+fn a_turn_claude_got_past_a_failed_call_in_calls_out_no_failure() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Open example.com in a Guest window"),
+        calls("c1", "mcp__chrome__open"),
+        result("c1", "No window with that id", true, false),
+        calls("c2", "mcp__chrome__open"),
+        returns("c2", false),
+        says(Author::Claude, "It's open."),
+    ]);
+    finish(&mut timeline);
+
+    assert_eq!(failure(&timeline), None);
+}
+
+#[test]
+fn a_turn_that_ended_in_an_error_says_why_and_its_notice_goes() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Sort my invoices"),
+        calls("c1", "Bash"),
+        returns("c1", false),
+    ]);
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Failed {
+            message: "Claude took as many steps as it may.".to_owned(),
+        },
+    });
+
+    assert_eq!(
+        failure(&timeline).as_deref(),
+        Some("Claude took as many steps as it may.")
+    );
+    // The notice is the timeline's third item; the work row stands for it.
+    assert!(!shown(&timeline, false).contains(&item(2)));
+}
+
+#[test]
+fn a_turn_that_ended_in_an_error_without_tool_calls_keeps_its_notice() {
+    let mut timeline = timeline(vec![says(Author::User, "Hi")]);
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Failed {
+            message: "claude exited".to_owned(),
+        },
+    });
+
+    assert_eq!(shown(&timeline, false), [item(0), item(1)]);
+}
+
+#[test]
+fn a_turn_whose_last_call_failed_with_nothing_said_after_says_which_failed() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Clean up"),
+        says(Author::Claude, "Cleaning."),
+        calls("c1", "Bash"),
+        result(
+            "c1",
+            "\nExit code 1\nrm: cannot remove 'a': busy",
+            true,
+            false,
+        ),
+    ]);
+    finish(&mut timeline);
+
+    assert_eq!(
+        failure(&timeline).as_deref(),
+        Some("Bash failed: Exit code 1")
+    );
+    // What Claude said before the call still shows as its answer.
+    assert!(shown(&timeline, false).contains(&answer(1)));
+}
+
+#[test]
+fn a_failed_last_call_claude_answered_after_is_no_failure() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Clean up"),
+        calls("c1", "Bash"),
+        result("c1", "Exit code 1", true, false),
+        says(Author::Claude, "That file is busy, so I left it."),
+    ]);
+    finish(&mut timeline);
+
+    assert_eq!(failure(&timeline), None);
+}
+
+#[test]
+fn a_refused_call_is_no_failure_even_last() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Delete the drafts"),
+        calls("c1", "Bash"),
+        result(
+            "c1",
+            "Permission to use Bash with command rm a has been denied.",
+            true,
+            true,
+        ),
+    ]);
+    finish(&mut timeline);
+
+    assert_eq!(failure(&timeline), None);
+}
+
+#[test]
+fn a_turn_the_user_stopped_after_a_failed_call_is_no_failure() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Clean up"),
+        calls("c1", "Bash"),
+        result("c1", "Exit code 1", true, false),
+    ]);
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Interrupted,
+    });
+
+    assert_eq!(failure(&timeline), None);
+}
+
+#[test]
+fn a_long_reason_is_cut_to_one_short_line() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Go"),
+        calls("c1", "Bash"),
+        returns("c1", false),
+    ]);
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Failed {
+            message: format!("{}\nmore", "x".repeat(300)),
+        },
+    });
+
+    let failure = failure(&timeline).unwrap();
+    assert!(failure.ends_with('…'), "{failure}");
+    assert_eq!(failure.chars().count(), 121);
+}
+
+#[test]
+fn only_the_turn_that_failed_says_so() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "First"),
+        calls("c1", "Bash"),
+        returns("c1", false),
+        says(Author::Claude, "Done."),
+    ]);
+    finish(&mut timeline);
+    super::add(&mut timeline, 5, says(Author::User, "Second"));
+    super::add(&mut timeline, 6, calls("c2", "Bash"));
+    super::add(&mut timeline, 7, returns("c2", false));
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Failed {
+            message: "Claude reached its spending limit.".to_owned(),
+        },
+    });
+
+    let failures: Vec<Option<String>> = shown(&timeline, false)
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Work { summary, .. } => Some(summary.failure),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        failures,
+        [None, Some("Claude reached its spending limit.".to_owned())]
+    );
+}

@@ -3,6 +3,7 @@
 //! window.
 
 mod automations;
+mod desktop;
 mod drafts;
 mod filing;
 mod grants;

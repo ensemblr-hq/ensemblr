@@ -19,6 +19,7 @@ mod state;
 mod subagents;
 mod thinking;
 
+use std::collections::HashSet;
 use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -154,6 +155,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         subagents: Subagents::default(),
         partial: String::new(),
         prompts: Vec::new(),
+        refused: HashSet::new(),
         questions: Vec::new(),
         subscribers: Vec::new(),
     };
@@ -281,6 +283,8 @@ struct Waiting {
     /// What the call does, for when the Approval mode changes.
     kind: ActionKind,
     prompt: PermissionPrompt,
+    /// The tool call it asks about, when Claude Code named it.
+    call: Option<String>,
     /// The Subagent that asks, by Claude Code's id for it, or `None` when
     /// Claude asks. Its request outlives Claude's turn.
     agent: Option<String>,
@@ -357,6 +361,9 @@ struct Actor {
     /// The text of the answer being streamed.
     partial: String,
     prompts: Vec<Waiting>,
+    /// The tool calls refused in answer to their permission request, until
+    /// their results come: those record as refused, not failed.
+    refused: HashSet<String>,
     /// Claude's Questions waiting for a client, oldest first.
     questions: Vec<Asking>,
     subscribers: Vec<Subscriber>,

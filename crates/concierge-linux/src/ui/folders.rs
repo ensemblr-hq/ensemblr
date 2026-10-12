@@ -1,18 +1,25 @@
-//! The Task view's Folders: a chip for each Folder the Task can reach, and
-//! the button that attaches another.
+//! The Task view's Folders: a chip for each Folder the Task can reach, the
+//! button that attaches another, and the button that opens the Task's
+//! Scratch in the file manager, with a menu of every place the Task reaches
+//! beside it.
 
 use std::path::{Path, PathBuf};
 
-use concierge_client::ProjectInfo;
+use concierge_client::{ProjectInfo, TaskInfo};
+use concierge_core::TaskId;
+use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
+use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::grants::HELD_BACK;
+use crate::state::app::AppState;
 use crate::state::task::TaskModel;
 use crate::ui::parts::file_name;
 
@@ -26,7 +33,7 @@ pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoEle
     Button::new("attach-folder")
         .small()
         .ghost()
-        .icon(IconName::FolderOpen)
+        .icon(Lucide::FolderPlus)
         .tooltip(if held_back {
             HELD_BACK
         } else {
@@ -34,6 +41,82 @@ pub(crate) fn attach_button(model: &Entity<TaskModel>, cx: &App) -> impl IntoEle
         })
         .disabled(held_back)
         .on_click(move |_, _, cx| model.update(cx, TaskModel::attach_folder))
+}
+
+/// What the button that opens the Task's Scratch says.
+pub(crate) const OPEN_SCRATCH: &str = "Open Scratch folder";
+
+/// The button in the Task header that opens the Task's Scratch in the file
+/// manager. When the Task reaches more, its Project's directory or Folders,
+/// a menu beside it lists them all.
+pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
+    let task = info.id;
+    let app = model.read(cx).app().clone();
+    let project_folders = info
+        .project
+        .and_then(|id| app.read(cx).projects().get(id))
+        .map(|project| project.folders.clone())
+        .unwrap_or_default();
+    let places = task_places(info.project.is_some(), &project_folders, &info.folders);
+    let opener = app.clone();
+    let button = Button::new("open-scratch")
+        .small()
+        .ghost()
+        .icon(IconName::FolderOpen)
+        .tooltip(OPEN_SCRATCH)
+        .on_click(move |_, window, cx| {
+            opener.update(cx, |app, cx| {
+                app.open_task_place(task, TaskPlace::Scratch, window, cx);
+            });
+        });
+    if places.len() == 1 {
+        return button.into_any_element();
+    }
+    DropdownButton::new("task-places")
+        .small()
+        .ghost()
+        .button(button)
+        .dropdown_menu(move |menu, _, _| places_menu(menu, task, &places, &app))
+        .into_any_element()
+}
+
+/// The header's menu of `task`'s places: its own, then its Folders under a
+/// separator.
+pub(crate) fn places_menu(
+    menu: PopupMenu,
+    task: TaskId,
+    places: &[TaskPlace],
+    app: &Entity<AppState>,
+) -> PopupMenu {
+    let (own, folders): (Vec<&TaskPlace>, Vec<&TaskPlace>) = places
+        .iter()
+        .partition(|place| !matches!(place, TaskPlace::Folder(_)));
+    let item = |place: &TaskPlace| {
+        let (app, place) = (app.clone(), place.clone());
+        PopupMenuItem::new(place.label())
+            .icon(place_icon(&place))
+            .on_click(move |_, window, cx| {
+                let place = place.clone();
+                app.update(cx, |app, cx| app.open_task_place(task, place, window, cx));
+            })
+    };
+    let menu = own
+        .into_iter()
+        .fold(menu, |menu, place| menu.item(item(place)));
+    if folders.is_empty() {
+        return menu;
+    }
+    folders
+        .into_iter()
+        .fold(menu.separator(), |menu, place| menu.item(item(place)))
+}
+
+fn place_icon(place: &TaskPlace) -> IconName {
+    match place {
+        TaskPlace::Scratch => IconName::FolderOpen,
+        TaskPlace::ProjectDirectory => IconName::FolderClosed,
+        TaskPlace::Folder(_) => IconName::Folder,
+    }
 }
 
 /// The strip under the Task header: the Project's Folders, which the Task

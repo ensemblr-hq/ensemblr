@@ -545,6 +545,23 @@ async fn a_claude_without_titles_turns_the_request_down() {
 }
 
 #[tokio::test]
+async fn a_title_the_process_ended_before_answering_ends_as_exited() {
+    // It exits without reading the request, and leaves something running
+    // that holds its stdout open past the stop.
+    let fake = Fake::with_environment(
+        &format!("{HANDSHAKE}run sleep 10 2>/dev/null &\nexit 0\n"),
+        &[("FAKE_CLAUDE_TITLE", "Sorting the receipts")],
+    );
+    let mut session = fake.start().await;
+
+    let title = session.request_title("Sort my receipts").unwrap();
+    session.stop().await.unwrap();
+    let title = timeout(PATIENCE, title).await.expect("an answer in time");
+
+    assert!(matches!(title, Err(SessionError::Exited)), "{title:?}");
+}
+
+#[tokio::test]
 async fn the_mcp_servers_arrive_with_how_each_is_reached() {
     let status = json!({"mcpServers": [
         {"name": "plugin:hm:mailspring", "status": "connected", "scope": "dynamic",

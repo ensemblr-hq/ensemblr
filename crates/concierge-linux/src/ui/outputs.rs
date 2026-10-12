@@ -1,10 +1,11 @@
 //! The Outputs panel beside the Task view: every file the Task created or
-//! changed, newest last, each opening in the app the desktop picks.
+//! changed, newest last. A click opens one as its menu's Open does, and a
+//! right click opens that menu (`ui::file_menu`).
 
 use std::path::PathBuf;
 
 use gpui::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::scroll::ScrollableElement as _;
@@ -12,6 +13,8 @@ use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
+use crate::state::app::AppState;
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::parts::{file_icon, file_name, heading, no_text_selection};
 use crate::ui::task_view::HEADER_HEIGHT;
 
@@ -20,7 +23,11 @@ const OUTPUTS_WIDTH: f32 = 232.;
 
 /// The panel listing `outputs`. It has no background of its own: it sits on
 /// the content panel, whose rounded corners it would cover.
-pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
+pub(crate) fn outputs_panel(
+    outputs: &[PathBuf],
+    app: &Entity<AppState>,
+    cx: &App,
+) -> impl IntoElement {
     no_text_selection(v_flex().id("outputs"))
         .w(px(OUTPUTS_WIDTH))
         .h_full()
@@ -52,13 +59,13 @@ pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
                 .gap_px()
                 .overflow_y_scrollbar()
                 .children(outputs.iter().enumerate().map(|(index, path)| {
-                    let opened = path.clone();
+                    let target = FileTarget::of(path);
                     let full_path = SharedString::from(path.display().to_string());
                     let folder = path
                         .parent()
                         .map(|parent| parent.display().to_string())
                         .unwrap_or_default();
-                    h_flex()
+                    let row = h_flex()
                         .id(("output", index))
                         .gap_2()
                         .px_2()
@@ -69,7 +76,6 @@ pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
                         .tooltip(move |window, cx| {
                             Tooltip::new(full_path.clone()).build(window, cx)
                         })
-                        .on_click(move |_, _, cx| cx.open_with_system(&opened))
                         .child(
                             file_icon(path)
                                 .small()
@@ -86,7 +92,8 @@ pub(crate) fn outputs_panel(outputs: &[PathBuf], cx: &App) -> impl IntoElement {
                                         .text_color(cx.theme().muted_foreground)
                                         .child(folder),
                                 ),
-                        )
+                        );
+                    file_element(row, target, MenuHost::Own, app)
                 })),
         )
 }

@@ -132,7 +132,9 @@ pub(super) fn subagent_end(
         };
         return muted(why, cx).into_any_element();
     };
-    let label = if result.failed {
+    let label = if result.refused {
+        heading("Refused", cx).into_any_element()
+    } else if result.failed {
         div()
             .text_xs()
             .font_weight(FontWeight::MEDIUM)

@@ -581,6 +581,7 @@ fn search_finds_messages_and_tool_output_with_the_match_picked_out() {
                 call: "call-1".to_owned(),
                 output: "Revenue rose in the quarterly figures".to_owned(),
                 failed: false,
+                refused: false,
                 subagent: None,
             }),
             message(1, "Nothing relevant here"),
@@ -850,6 +851,7 @@ fn tool_output_holding_the_snippet_markers_still_splits_cleanly() {
             call: "call-1".to_owned(),
             output: "binary \u{2}junk\u{3} then budget".to_owned(),
             failed: false,
+            refused: false,
             subagent: None,
         }))
         .unwrap();

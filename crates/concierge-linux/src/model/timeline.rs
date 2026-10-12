@@ -14,6 +14,8 @@
 //! items, each marked with the card it belongs to: the Subagent's call that
 //! Claude made, which a nested Subagent's work counts under too.
 
+mod ends;
+
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::PathBuf;
@@ -148,8 +150,33 @@ impl ToolCall {
 pub(crate) struct ToolResult {
     /// Its output.
     pub(crate) output: String,
-    /// Whether it failed or the user refused it.
+    /// Whether it failed or was refused.
     pub(crate) failed: bool,
+    /// Whether it never ran: the user refused it, or a rule such as one of
+    /// the Access level's did. That is no failure of Claude's.
+    pub(crate) refused: bool,
+}
+
+impl ToolResult {
+    /// Whether the tool ran and failed.
+    pub(crate) const fn is_failure(&self) -> bool {
+        self.failed && !self.refused
+    }
+}
+
+/// How a turn ended, when it didn't end the usual way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TurnEnd {
+    /// The user stopped it.
+    Interrupted,
+    /// It ended in an error.
+    Failed {
+        /// What went wrong, as the daemon said it.
+        reason: String,
+        /// The notice that says so in the history, while the history has
+        /// it.
+        notice: Option<usize>,
+    },
 }
 
 /// A message the user sent that the history doesn't have yet: on its way to
@@ -217,6 +244,10 @@ pub(crate) struct Timeline {
     called: HashMap<usize, u64>,
     /// The Subagents running, by their call, in the order they started.
     running: Vec<String>,
+    /// How the turns that didn't end the usual way ended, by the turn's
+    /// first item. The history doesn't keep it, so only turns that ended
+    /// since it was read are here, and the last one when the Task failed.
+    ends: HashMap<usize, TurnEnd>,
     /// The user's messages the history doesn't have yet: the one on its way
     /// first, where its copy will be, then the refused ones in the order
     /// they were sent.
@@ -256,6 +287,19 @@ impl Timeline {
         timeline.answered = timeline
             .asked
             .saturating_sub(usize::from(is_on_a_turn(&state.task.status)));
+        // A Task that failed failed on its last turn.
+        if let TaskStatus::Failed { message } = &state.task.status
+            && !timeline.items.is_empty()
+        {
+            let last = timeline.turn_of(timeline.asked.saturating_sub(1));
+            timeline.ends.insert(
+                last,
+                TurnEnd::Failed {
+                    reason: message.clone(),
+                    notice: None,
+                },
+            );
+        }
         *self = timeline;
     }
 
@@ -445,15 +489,27 @@ impl Timeline {
             }
             Update::TurnFinished { outcome } => {
                 self.partial = None;
+                let turn = self.turn_of(self.answered);
                 self.answered = (self.answered + 1).min(self.asked);
                 // A turn's end comes untimed; it takes the time of the item
                 // before it.
                 let at = self.last_stamp();
                 match outcome {
                     TurnOutcome::Completed => {}
-                    TurnOutcome::Interrupted => self.notice("Stopped.".to_owned(), at),
+                    TurnOutcome::Interrupted => {
+                        self.ends.insert(turn, TurnEnd::Interrupted);
+                        self.notice("Stopped.".to_owned(), at);
+                    }
                     TurnOutcome::Failed { message } => {
+                        let notice = Some(self.items.len());
                         self.notice(format!("The turn failed: {message}"), at);
+                        self.ends.insert(
+                            turn,
+                            TurnEnd::Failed {
+                                reason: message,
+                                notice,
+                            },
+                        );
                     }
                 }
             }
@@ -527,7 +583,17 @@ impl Timeline {
                 call,
                 output,
                 failed,
-            } => self.finish_tool(call, ToolResult { output, failed }, at, owner),
+                refused,
+            } => self.finish_tool(
+                call,
+                ToolResult {
+                    output,
+                    failed,
+                    refused,
+                },
+                at,
+                owner,
+            ),
             EntryKind::Output { path, change } => self.push(Item::Output { path, change }, at),
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);

@@ -67,6 +67,7 @@ fn returns(call: &str, failed: bool) -> EntryKind {
         call: call.to_owned(),
         output: "ok".to_owned(),
         failed,
+        refused: false,
     }
 }
 
@@ -151,8 +152,8 @@ fn a_finished_turn_folds_its_work_behind_one_row_and_keeps_the_answer() {
                 turn: 0,
                 summary: WorkSummary {
                     tools: 2,
-                    failed: 1,
                     took: Some(6_000),
+                    failure: None,
                 },
                 open: false,
             },
@@ -423,22 +424,25 @@ fn a_stopped_turn_folds_its_work_and_keeps_saying_it_stopped() {
 }
 
 #[test]
-fn the_work_row_says_how_long_claude_worked_and_what_failed() {
+fn the_work_row_says_how_long_claude_worked_and_why_the_turn_failed() {
     let summary = WorkSummary {
         tools: 6,
-        failed: 1,
         took: Some(83_000),
+        failure: Some("Claude took as many steps as it may.".to_owned()),
     };
     assert_eq!(summary.headline(), "Worked for 1m 23s · 6 tool calls");
-    assert_eq!(summary.failures().as_deref(), Some("1 failed"));
+    assert_eq!(
+        summary.failure(),
+        Some("Claude took as many steps as it may.")
+    );
 
     let quick = WorkSummary {
         tools: 1,
-        failed: 0,
         took: Some(400),
+        failure: None,
     };
     assert_eq!(quick.headline(), "1 tool call");
-    assert_eq!(quick.failures(), None);
+    assert_eq!(quick.failure(), None);
 }
 
 #[test]
@@ -539,8 +543,8 @@ fn only_the_rows_that_differ_are_replaced() {
             turn: 0,
             summary: WorkSummary {
                 tools: 1,
-                failed: 0,
                 took: None,
+                failure: None,
             },
             open: false,
         },
@@ -679,4 +683,5 @@ fn a_stopped_turn_answers_with_what_claude_said_last() {
     assert_eq!(answers(&shown(&silent, false)), [] as [usize; 0]);
 }
 
+mod failures;
 mod pending;

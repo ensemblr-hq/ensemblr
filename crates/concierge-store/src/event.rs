@@ -258,6 +258,9 @@ pub enum TaskActivity {
         output: String,
         /// Whether the tool reported an error.
         failed: bool,
+        /// Whether the call never ran: the user refused it, or a rule did,
+        /// such as one of its Access level's. Only a failed call is.
+        refused: bool,
         /// The Subagent whose call it answers, as in
         /// [`TaskActivity::ToolCalled`].
         subagent: Option<String>,

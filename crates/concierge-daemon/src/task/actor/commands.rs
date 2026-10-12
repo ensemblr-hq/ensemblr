@@ -258,6 +258,9 @@ impl Actor {
                 ),
             });
         }
+        if resolution == Resolution::Denied {
+            self.refused.extend(waiting.call);
+        }
         self.resolved(waiting.prompt.request, resolution);
         Ok(())
     }

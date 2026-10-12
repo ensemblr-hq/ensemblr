@@ -17,6 +17,7 @@
 //! | Memory | [`Project::directory_name`], which keeps it attached |
 //! | Scratch | [`Scratch`], and [`WorkingDirectory::Scratch`] |
 //! | Output | [`Output`] |
+//! | What Open does with a file a Task shows | [`Opening`] |
 //! | Access level and its four levels | [`AccessLevel`] |
 //! | A host Folder access may reach | [`HostPattern`], checked by [`HostPattern::advice`] |
 //! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
@@ -44,6 +45,7 @@ mod id;
 mod machine;
 mod model;
 mod name;
+mod opening;
 mod output;
 mod project;
 mod schedule;
@@ -70,6 +72,7 @@ pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, 
 pub use machine::{Machine, Pairing, PairingWithItself};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};
+pub use opening::Opening;
 pub use output::{Output, OutputChange};
 pub use project::{Instructions, Project};
 pub use schedule::{InvalidSchedule, ParsedSchedule};

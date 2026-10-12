@@ -194,6 +194,9 @@ pub(crate) enum StoredActivity {
         call: String,
         output: String,
         failed: bool,
+        /// Absent before refusals were told apart from failures.
+        #[serde(default)]
+        refused: bool,
         /// As in `Message`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subagent: Option<String>,
@@ -603,6 +606,7 @@ impl StoredActivity {
                 call,
                 output,
                 failed,
+                refused,
                 subagent,
                 ..
             } => Self::ToolFinished {
@@ -610,6 +614,7 @@ impl StoredActivity {
                 call: call.clone(),
                 output: output.clone(),
                 failed: *failed,
+                refused: *refused,
                 subagent: subagent.clone(),
             },
             TaskActivity::OutputRecorded { output, .. } => Self::OutputRecorded {
@@ -678,12 +683,14 @@ impl StoredActivity {
                 call,
                 output,
                 failed,
+                refused,
                 subagent,
             } => TaskActivity::ToolFinished {
                 task: task(id),
                 call: call.clone(),
                 output: output.clone(),
                 failed: *failed,
+                refused: *refused,
                 subagent: subagent.clone(),
             },
             Self::OutputRecorded {

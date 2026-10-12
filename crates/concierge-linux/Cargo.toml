@@ -10,7 +10,10 @@ publish.workspace = true
 # Everything is Linux-only: on macOS the crate is a stub `main`, so the
 # workspace still builds there (ADR 0005).
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd.workspace = true
+# `open_uri` opens, and shows, a file the Task made in the desktop's apps;
+# `raw_handle` and `wayland` name the window the portal's dialogs belong to.
+# GPUI's own copy turns on `open_uri` and `wayland` already.
+ashpd = { workspace = true, features = ["open_uri", "raw_handle", "wayland"] }
 chrono.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
