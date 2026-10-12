@@ -285,6 +285,13 @@ impl ConnectorsModel {
         cx.notify();
     }
 
+    /// Whether the user chose something for an Automation that isn't saved
+    /// yet, which goes out with its first Save. A saved scope's choices go
+    /// out at once, so there is nothing to save.
+    pub(crate) fn has_unsaved_choices(&self) -> bool {
+        matches!(self.target, Target::Unsaved { .. }) && !self.asked.is_empty()
+    }
+
     /// Bases an unsaved Automation's list on `project`'s Connectors, or the
     /// defaults' for `None`. What the user chose stays.
     pub(crate) fn set_unsaved_project(

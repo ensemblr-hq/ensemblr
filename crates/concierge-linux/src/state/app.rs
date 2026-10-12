@@ -148,8 +148,14 @@ pub(crate) struct AppState {
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
-    /// whether to throw the edits away.
+    /// whether to save the edits or throw them away.
     pending_switch: Option<Switch>,
+    /// The user chose to save the edits: `pending_switch` waits for the
+    /// editor to say they are saved, or that the save was refused.
+    saving_to_switch: bool,
+    /// The edits the user saved before closing the Main window are saved:
+    /// the window closes the next time it hears from the app.
+    closing_main_window: bool,
     /// A request the user made that failed, until the next one.
     error: Option<String>,
     /// A Task is being created.
@@ -196,6 +202,9 @@ pub(crate) struct AppState {
     layout_file: Option<Arc<LayoutFile>>,
     /// How many times the user changed the layout.
     layout_changes: u64,
+    /// Where an Automation's prompt is written to open in the user's own
+    /// editor (ADR 0062), or `None` when there is no cache directory.
+    prompt_directory: Option<PathBuf>,
 }
 
 impl EventEmitter<DraftWaiting> for AppState {}
@@ -236,6 +245,8 @@ impl AppState {
             connectors_revision: 0,
             unsaved_edits: false,
             pending_switch: None,
+            saving_to_switch: false,
+            closing_main_window: false,
             error: None,
             creating: false,
             creating_detached: false,
@@ -259,6 +270,7 @@ impl AppState {
             layout: Layout::default(),
             layout_file: None,
             layout_changes: 0,
+            prompt_directory: None,
         }
     }
 

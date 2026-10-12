@@ -111,7 +111,7 @@ pub(crate) struct ScheduleLine {
 }
 
 /// What a disabled Automation's schedule says instead of its next Run.
-const TURNED_OFF: &str = "Turned off, so no Run starts until you turn it on.";
+pub(super) const TURNED_OFF: &str = "Turned off, so no Run starts until you turn it on.";
 
 /// What a schedule that never matches again says.
 const NEVER_AGAIN: &str = "It doesn't match any time from now on.";

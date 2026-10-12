@@ -1,5 +1,5 @@
 //! What [`AppState`] has open in the Main window, and the question before
-//! the editor's unsaved edits are thrown away.
+//! the editor's unsaved edits are saved or thrown away.
 
 use concierge_core::{AutomationId, TaskId};
 use gpui::Context;
@@ -66,6 +66,7 @@ impl AppState {
     pub(super) fn open(&mut self, selection: Option<Selection>, cx: &mut Context<'_, Self>) {
         self.unsaved_edits = false;
         self.pending_switch = None;
+        self.saving_to_switch = false;
         if self.selection != selection {
             let into_settings = matches!(selection, Some(Selection::Settings(_)));
             if into_settings && !self.settings_open() {
@@ -79,21 +80,60 @@ impl AppState {
         cx.notify();
     }
 
-    /// The open editor says whether it holds edits that aren't saved.
+    /// The open editor says whether it holds edits that aren't saved. Once
+    /// it has saved the ones the user chose to save before going on, what
+    /// they asked for happens.
     pub(crate) fn set_unsaved_edits(&mut self, unsaved: bool, cx: &mut Context<'_, Self>) {
-        if self.unsaved_edits != unsaved {
-            self.unsaved_edits = unsaved;
-            if !unsaved {
-                self.pending_switch = None;
-            }
-            cx.notify();
+        if self.unsaved_edits == unsaved {
+            return;
         }
+        self.unsaved_edits = unsaved;
+        if !unsaved {
+            let switch = self.pending_switch.take();
+            if std::mem::take(&mut self.saving_to_switch) {
+                match switch {
+                    Some(Switch::Open(to)) => self.open(to, cx),
+                    Some(Switch::CloseWindow) => self.closing_main_window = true,
+                    None => {}
+                }
+            }
+        }
+        cx.notify();
     }
 
     /// Whether the user asked to open something else and has to say what
     /// becomes of the unsaved edits first.
     pub(crate) const fn is_asking_to_discard(&self) -> bool {
         self.pending_switch.is_some()
+    }
+
+    /// The user chose to save the unsaved edits before going on. The editor
+    /// saves them, and what they asked for waits until it says they are.
+    pub(crate) fn save_before_switch(&mut self, cx: &mut Context<'_, Self>) {
+        if self.pending_switch.is_some() && !self.saving_to_switch {
+            self.saving_to_switch = true;
+            cx.notify();
+        }
+    }
+
+    /// Whether the editor is saving the edits so the user can go on.
+    pub(crate) const fn is_saving_to_switch(&self) -> bool {
+        self.saving_to_switch
+    }
+
+    /// The save the user chose before going on didn't go through: they stay
+    /// in the editor, which says why.
+    pub(crate) fn save_refused(&mut self, cx: &mut Context<'_, Self>) {
+        if std::mem::take(&mut self.saving_to_switch) {
+            self.pending_switch = None;
+            cx.notify();
+        }
+    }
+
+    /// Whether the Main window should close now that the edits the user
+    /// saved before closing it are saved. It says so once.
+    pub(crate) fn take_close_request(&mut self) -> bool {
+        std::mem::take(&mut self.closing_main_window)
     }
 
     /// Whether the Main window may close now. While the editor holds
@@ -111,6 +151,7 @@ impl AppState {
     /// for. True when what they asked for is closing the Main window, which
     /// the window then does.
     pub(crate) fn discard_edits(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        self.saving_to_switch = false;
         match self.pending_switch.take() {
             Some(Switch::Open(to)) => {
                 self.open(to, cx);
@@ -127,6 +168,7 @@ impl AppState {
 
     /// The user chose to keep editing.
     pub(crate) fn keep_editing(&mut self, cx: &mut Context<'_, Self>) {
+        self.saving_to_switch = false;
         if self.pending_switch.take().is_some() {
             cx.notify();
         }
@@ -224,21 +266,70 @@ mod tests {
         app.read_with(cx, |app, _| assert_eq!(app.selection(), None));
     }
 
-    #[gpui::test]
-    fn choosing_to_keep_editing_leaves_everything_as_it_was(cx: &mut TestAppContext) {
-        let (app, _runtime) = app(cx);
+    /// The app with unsaved edits in the editor, asked to open the Task.
+    fn asked_to_open_the_task(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+        let (app, runtime) = app(cx);
         editing(&app, cx);
         app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+        (app, runtime)
+    }
 
-        app.update(cx, AppState::keep_editing);
+    #[gpui::test]
+    fn keeping_on_editing_or_a_refused_save_leaves_everything_as_it_was(cx: &mut TestAppContext) {
+        let refused_save = |app: &mut AppState, cx: &mut gpui::Context<'_, AppState>| {
+            app.save_before_switch(cx);
+            app.save_refused(cx);
+        };
+        let ways: [fn(&mut AppState, &mut gpui::Context<'_, AppState>); 2] =
+            [AppState::keep_editing, refused_save];
+        for stay in ways {
+            let (app, _runtime) = asked_to_open_the_task(cx);
 
+            app.update(cx, stay);
+
+            app.read_with(cx, |app, _| {
+                assert!(!app.is_asking_to_discard());
+                assert!(!app.is_saving_to_switch());
+                assert_eq!(app.selection(), Some(Selection::NewAutomation));
+            });
+            // Still unsaved: asking again asks again.
+            app.update(cx, |app, cx| app.select(Some(task_id()), cx));
+            app.read_with(cx, |app, _| assert!(app.is_asking_to_discard()));
+        }
+    }
+
+    #[gpui::test]
+    fn choosing_save_opens_what_was_asked_for_once_the_edits_are_saved(cx: &mut TestAppContext) {
+        let (app, _runtime) = asked_to_open_the_task(cx);
+
+        app.update(cx, AppState::save_before_switch);
         app.read_with(cx, |app, _| {
-            assert!(!app.is_asking_to_discard());
+            assert!(app.is_saving_to_switch());
+            assert!(app.is_asking_to_discard());
             assert_eq!(app.selection(), Some(Selection::NewAutomation));
         });
-        // Still unsaved: asking again asks again.
-        app.update(cx, |app, cx| app.select(Some(task_id()), cx));
-        app.read_with(cx, |app, _| assert!(app.is_asking_to_discard()));
+
+        // The editor saved them.
+        app.update(cx, |app, cx| app.set_unsaved_edits(false, cx));
+        app.read_with(cx, |app, _| {
+            assert!(!app.is_saving_to_switch());
+            assert!(!app.is_asking_to_discard());
+            assert_eq!(app.selected(), Some(task_id()));
+        });
+    }
+
+    #[gpui::test]
+    fn saving_before_closing_the_main_window_closes_it_once_saved(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        editing(&app, cx);
+        assert!(!app.update(cx, AppState::ask_to_close));
+
+        app.update(cx, AppState::save_before_switch);
+        assert!(!app.update(cx, |app, _| app.take_close_request()));
+
+        app.update(cx, |app, cx| app.set_unsaved_edits(false, cx));
+        assert!(app.update(cx, |app, _| app.take_close_request()));
+        assert!(!app.update(cx, |app, _| app.take_close_request()));
     }
 
     #[gpui::test]

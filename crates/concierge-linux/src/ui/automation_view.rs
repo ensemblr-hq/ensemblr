@@ -1,53 +1,98 @@
-//! The Automation view: the editor for the open Automation, or for a new
-//! one, with its Run history under it. The form is built from the rows
-//! and sections Settings uses, and each field says what is wrong with it
-//! once the user has left it or tried to save.
+//! The Automation screen: the editor for the open Automation, or for a new
+//! one. A header above everything holds its name, what starts it and when,
+//! and Run now, Save and Delete; four tabs below it hold the prompt in an
+//! editor as tall as the tab, the settings, the Connectors and the Run
+//! history. The settings are built from the rows and sections Settings
+//! uses, and each field says what is wrong with it once the user has left
+//! it or tried to save; a dot on a tab says it holds something unsaved, a
+//! red one something Save would refuse.
 
 mod connectors;
+mod header;
 mod history;
+mod prompt;
 mod reach;
 mod standing;
+mod tabs;
 mod trigger;
 
+use concierge_core::AutomationId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
-    px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, actions, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{EditorState, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::switch::Switch;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::Field;
-use crate::model::automations::{AutomationDraft, relative};
+use crate::model::automations::tabs::AutomationTab;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
-use crate::state::automation::{AutomationModel, Pending};
+use crate::state::automation::AutomationModel;
 use crate::ui::connectors::{ConnectorList, Place};
-use crate::ui::parts::{muted, now_ms};
 use crate::ui::settings::parts::{alert, note_with_code};
-use crate::ui::task_view::HEADER_HEIGHT;
-use standing::Standing;
 
-/// How wide the form gets, so lines stay readable. Settings' panes are as
-/// wide.
+actions!(
+    automation,
+    [
+        /// Saves the open Automation, as its Save button does.
+        SaveAutomation,
+        /// Shows the Prompt tab.
+        ShowPromptTab,
+        /// Shows the Settings tab.
+        ShowSettingsTab,
+        /// Shows the Connectors tab.
+        ShowConnectorsTab,
+        /// Shows the Runs tab.
+        ShowRunsTab
+    ]
+);
+
+/// The key context the screen's own keys work in.
+const KEY_CONTEXT: &str = "Automation";
+
+/// How wide the settings get, so lines stay readable. Settings' panes are
+/// as wide.
 const FORM_WIDTH: f32 = 760.;
 
-/// How tall the prompt's box is.
-const PROMPT_HEIGHT: f32 = 120.;
+/// Where the name's text, the tabs and the prompt's editor start, from the
+/// screen's left edge.
+const INSET: f32 = 16.;
+
+/// How far a field's text sits inside its box: gpui-component's padding
+/// for a medium field and its border.
+const FIELD_INSET: f32 = 11.;
+
+/// Binds the screen's keys: Ctrl+S saves and Ctrl+1 to Ctrl+4 show the
+/// tabs, while the keyboard is anywhere in the screen. They aren't among
+/// the shortcuts Settings rebinds.
+pub(crate) fn bind_keys(cx: &mut App) {
+    let context = Some(KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-s", SaveAutomation, context),
+        KeyBinding::new("ctrl-1", ShowPromptTab, context),
+        KeyBinding::new("ctrl-2", ShowSettingsTab, context),
+        KeyBinding::new("ctrl-3", ShowConnectorsTab, context),
+        KeyBinding::new("ctrl-4", ShowRunsTab, context),
+    ]);
+}
 
 /// The open Automation.
 pub(crate) struct AutomationView {
     model: Entity<AutomationModel>,
     app: Entity<AppState>,
+    /// The screen's own, so its keys work while no field has the keyboard.
+    focus: FocusHandle,
+    tab: AutomationTab,
+    /// The saved Automation the tab is remembered for, once there is one.
+    remembered_for: Option<AutomationId>,
     name: Entity<InputState>,
-    prompt: Entity<TextareaState>,
+    prompt: Entity<EditorState>,
     schedule: Entity<InputState>,
     /// The Connectors each Run gets.
     connectors: Entity<ConnectorList>,
@@ -62,13 +107,20 @@ impl AutomationView {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let draft = model.read(cx).draft().clone();
+        let id = model.read(cx).id();
+        // A new Automation opens on its Prompt, a saved one where it was.
+        let tab = id.map_or(AutomationTab::Prompt, |id| {
+            app.read(cx).layout().automation_tab(id)
+        });
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Weekly receipts")
+                .placeholder("Name this Automation")
                 .default_value(draft.name.clone())
         });
         let prompt = cx.new(|cx| {
-            TextareaState::new(window, cx)
+            EditorState::new(window, cx)
+                .language("markdown")
+                .auto_close(false)
                 .placeholder("What should Claude do each time this runs?")
                 .default_value(draft.prompt.clone())
         });
@@ -82,6 +134,7 @@ impl AutomationView {
             // edit refused while saving, shows as it is.
             cx.observe_in(&model, window, |this, _, window, cx| {
                 this.show_draft(window, cx);
+                this.remember_tab(cx);
                 cx.notify();
             }),
             // The daemon's answers, such as the next Run, change what shows.
@@ -107,6 +160,9 @@ impl AutomationView {
         Self {
             model,
             app,
+            focus: cx.focus_handle(),
+            tab,
+            remembered_for: id,
             name,
             prompt,
             schedule,
@@ -139,9 +195,20 @@ impl AutomationView {
         )
     }
 
-    /// Gives the name box the keyboard, as a new Automation opens.
-    pub(crate) fn focus_name(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.name.update(cx, |input, cx| input.focus(window, cx));
+    /// The tab that shows.
+    #[cfg(test)]
+    const fn tab(&self) -> AutomationTab {
+        self.tab
+    }
+
+    /// Gives the screen the keyboard as it opens: a new Automation's name,
+    /// else the tab it opens on.
+    pub(crate) fn focus_first(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.model.read(cx).id().is_none() {
+            self.name.update(cx, |input, cx| input.focus(window, cx));
+        } else {
+            self.focus_tab(window, cx);
+        }
     }
 
     /// The editor this view shows.
@@ -149,121 +216,59 @@ impl AutomationView {
         &self.model
     }
 
-    /// The bar over the form: the name, whether the Trigger is armed or the
-    /// Automation is turned off, the switch that turns it on and off, and
-    /// Run now and Save.
-    fn header(&self, cx: &Context<'_, Self>) -> impl IntoElement {
-        let model = self.model.read(cx);
-        let draft = model.draft();
-        let title = if draft.name.trim().is_empty() {
-            "New Automation".to_owned()
+    /// Shows `tab`, gives it the keyboard and keeps it as the tab the
+    /// Automation opens on.
+    pub(crate) fn show_tab(
+        &mut self,
+        tab: AutomationTab,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.remembered_for = None;
+            self.remember_tab(cx);
+            cx.notify();
+        }
+        self.focus_tab(window, cx);
+    }
+
+    /// The prompt's editor takes the keyboard on the Prompt tab; on the
+    /// others the screen does, so its keys keep working.
+    fn focus_tab(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.tab == AutomationTab::Prompt {
+            self.prompt.update(cx, |input, cx| input.focus(window, cx));
         } else {
-            draft.name.trim().to_owned()
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// Keeps the tab that shows as the one the saved Automation opens on,
+    /// once for each tab: a new Automation's tab once it is saved.
+    fn remember_tab(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(id) = self.model.read(cx).id() else {
+            return;
         };
-        let info = model
-            .id()
-            .and_then(|id| self.app.read(cx).automations().get(id));
-        let pending = model.pending();
-        let connected = self.app.read(cx).client().is_some();
-        let saved = model.id().is_some();
-        let held_back = model.held_back(cx);
-        let (last, standing) = info.map_or((None, None), |info| {
-            (info.last_run, Some(Standing::of(info.enabled, info.armed)))
+        if self.remembered_for == Some(id) {
+            return;
+        }
+        self.remembered_for = Some(id);
+        let tab = self.tab;
+        self.app
+            .update(cx, |app, cx| app.show_automation_tab(id, tab, cx));
+    }
+
+    /// Ctrl+S: saves, when Save isn't greyed out.
+    fn save(&mut self, _: &SaveAutomation, _: &mut Window, cx: &mut Context<'_, Self>) {
+        self.model.update(cx, |model, cx| {
+            if model.can_save(cx) {
+                model.save(cx);
+            }
         });
-        let (save, run) = (self.model.clone(), self.model.clone());
-        h_flex()
-            .id("automation-header")
-            .h(px(HEADER_HEIGHT))
-            .flex_none()
-            .gap_2()
-            .pl_4()
-            .pr_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .children(standing.map(Standing::tag))
-                    .when(model.is_dirty() && saved, |row| {
-                        row.child(muted("Unsaved changes", cx))
-                    })
-                    .children(
-                        last.map(|last| {
-                            muted(format!("Last Run {}", relative(last, now_ms())), cx)
-                        }),
-                    ),
-            )
-            .children(self.enabled_switch(connected, cx))
-            .child(
-                Button::new("run-now")
-                    .small()
-                    .outline()
-                    .icon(IconName::Play)
-                    .label("Run now")
-                    .tooltip(if held_back {
-                        HELD_BACK
-                    } else if model.is_dirty() {
-                        "Starts a Run of the saved Automation, without your unsaved changes"
-                    } else {
-                        "Starts a Run now, without waiting for the Trigger"
-                    })
-                    .loading(pending == Some(Pending::Starting))
-                    .disabled(!saved || !connected || pending.is_some() || held_back)
-                    .on_click(move |_, _, cx| run.update(cx, AutomationModel::run_now)),
-            )
-            .child(
-                Button::new("save-automation")
-                    .small()
-                    .primary()
-                    .icon(IconName::Check)
-                    .label("Save")
-                    .loading(pending == Some(Pending::Saving))
-                    .when(held_back, |button| button.tooltip(HELD_BACK))
-                    .disabled(!model.is_dirty() || pending.is_some() || held_back)
-                    .on_click(move |_, _, cx| save.update(cx, AutomationModel::save)),
-            )
     }
 
-    /// The switch that turns the saved Automation on and off at once, apart
-    /// from the form and its Save.
-    fn enabled_switch(&self, connected: bool, cx: &Context<'_, Self>) -> Option<Switch> {
-        let model = self.model.read(cx);
-        let enabled = model.shows_enabled(cx)?;
-        let busy = model.pending().is_some();
-        let held_back = model.held_back(cx);
-        let switch = self.model.clone();
-        Some(
-            Switch::new("automation-enabled")
-                .small()
-                .label("Enabled")
-                .checked(enabled)
-                .tooltip(match (enabled, held_back) {
-                    (true, _) => "Turn off to stop the Trigger starting Runs. Run now still works.",
-                    (false, true) => HELD_BACK,
-                    (false, false) => "Turn on to let the Trigger start Runs again",
-                })
-                // Turning one off stays possible.
-                .disabled(!connected || busy || (held_back && !enabled))
-                .on_click(move |enabled, _, cx| {
-                    let enabled = *enabled;
-                    switch.update(cx, |model, cx| model.set_enabled(enabled, cx));
-                })
-                .mr_1(),
-        )
-    }
-
-    /// What the last request refused, or did, and why the Trigger can't fire,
-    /// in the boxes Settings uses, over the form.
+    /// What the last request refused, or did, and why the Trigger can't
+    /// fire, in the boxes Settings uses, over every tab.
     fn messages(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let model = self.model.read(cx);
         let theme = cx.theme();
@@ -290,126 +295,93 @@ impl AutomationView {
         said.into_iter().chain(problem).collect()
     }
 
-    /// The name and the prompt, the two things every Automation needs.
-    fn what_section(&self, editable: bool, cx: &Context<'_, Self>) -> impl IntoElement {
-        let model = self.model.read(cx);
-        let name_error = model.field_error(Field::Name).map(|e| e.to_string());
-        let prompt_error = model.field_error(Field::Prompt).map(|e| e.to_string());
-        let danger = cx.theme().danger;
-        v_flex()
-            .gap_5()
-            .child(field(
-                "Name",
-                Some("What the sidebar and the terminal command call it."),
-                Input::new(&self.name)
-                    .disabled(!editable)
-                    .when(name_error.is_some(), |input| input.border_color(danger))
-                    .into_any_element(),
-                name_error.map(|error| field_error(error, danger)),
-                cx,
-            ))
-            .child(field(
-                "Prompt",
-                Some("What Claude is asked on every Run."),
-                Textarea::new(&self.prompt)
-                    .disabled(!editable)
-                    .h(px(PROMPT_HEIGHT))
-                    .when(prompt_error.is_some(), |input| input.border_color(danger))
-                    .into_any_element(),
-                prompt_error.map(|error| field_error(error, danger)),
-                cx,
-            ))
+    /// A tab's sections in a column as wide as Settings' panes, under the
+    /// messages, scrolling on its own.
+    fn column(
+        &self,
+        id: &'static str,
+        sections: Vec<AnyElement>,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let messages = self.messages(cx);
+        h_flex()
+            .id(id)
+            .size_full()
+            .justify_center()
+            .items_start()
+            .overflow_y_scrollbar()
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(px(FORM_WIDTH))
+                    .gap_8()
+                    .px_6()
+                    .py_5()
+                    .when(!messages.is_empty(), |form| {
+                        form.child(v_flex().gap_3().children(messages))
+                    })
+                    .children(sections),
+            )
+            .into_any_element()
     }
 
-    /// Delete, with the question before it.
-    fn delete_row(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        let model = self.model.read(cx);
-        model.id()?;
-        let pending = model.pending();
-        let (ask, confirm, cancel) = (self.model.clone(), self.model.clone(), self.model.clone());
-        Some(if model.is_confirming_delete() {
-            h_flex()
-                .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .child("Delete this Automation? Its Runs, and the Tasks they are, stay."),
-                )
-                .child(
-                    Button::new("confirm-delete")
-                        .small()
-                        .danger()
-                        .label("Delete")
-                        .on_click(move |_, _, cx| confirm.update(cx, AutomationModel::delete)),
-                )
-                .child(
-                    Button::new("cancel-delete")
-                        .small()
-                        .outline()
-                        .label("Cancel")
-                        .on_click(move |_, _, cx| {
-                            cancel.update(cx, AutomationModel::cancel_delete);
-                        }),
-                )
-                .into_any_element()
-        } else {
-            h_flex()
-                .child(
-                    Button::new("delete-automation")
-                        .small()
-                        .ghost()
-                        .text_color(cx.theme().danger)
-                        .icon(IconName::Delete)
-                        .label("Delete Automation")
-                        .loading(pending == Some(Pending::Deleting))
-                        .disabled(pending.is_some())
-                        .on_click(move |_, _, cx| ask.update(cx, AutomationModel::ask_to_delete)),
-                )
-                .into_any_element()
-        })
+    /// What the tab that shows holds.
+    fn tab_content(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let editable = self.model.read(cx).is_editable();
+        let draft: AutomationDraft = self.model.read(cx).draft().clone();
+        let saved = self.model.read(cx).id().is_some();
+        match self.tab {
+            AutomationTab::Prompt => self.prompt_tab(editable, cx),
+            AutomationTab::Settings => self.column(
+                "automation-settings",
+                vec![
+                    self.trigger_section(&draft, editable, cx),
+                    self.where_section(&draft, editable, cx).into_any_element(),
+                    self.access_section(&draft, editable, cx).into_any_element(),
+                    self.grants_section(&draft, editable, cx).into_any_element(),
+                ],
+                cx,
+            ),
+            AutomationTab::Connectors => self.column(
+                "automation-connectors",
+                vec![self.connectors_section(saved, cx)],
+                cx,
+            ),
+            AutomationTab::Runs => self.column("automation-runs", vec![self.history(cx)], cx),
+        }
     }
 }
 
 impl Render for AutomationView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let editable = self.model.read(cx).is_editable();
-        let draft: AutomationDraft = self.model.read(cx).draft().clone();
-        let messages = self.messages(cx);
-        let form = v_flex()
-            .w_full()
-            .max_w(px(FORM_WIDTH))
-            .gap_8()
-            .px_6()
-            .py_5()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .id("automation")
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::save))
+            .on_action(cx.listener(|this, _: &ShowPromptTab, window, cx| {
+                this.show_tab(AutomationTab::Prompt, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowSettingsTab, window, cx| {
+                this.show_tab(AutomationTab::Settings, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowConnectorsTab, window, cx| {
+                this.show_tab(AutomationTab::Connectors, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowRunsTab, window, cx| {
+                this.show_tab(AutomationTab::Runs, window, cx);
+            }))
+            .size_full()
             .text_color(cx.theme().foreground)
-            .when(!messages.is_empty(), |form| {
-                form.child(v_flex().gap_3().children(messages))
-            })
-            .child(self.what_section(editable, cx))
-            .child(self.trigger_section(&draft, editable, cx))
-            .child(self.where_section(&draft, editable, cx))
-            .child(self.access_section(&draft, editable, cx))
-            .child(self.grants_section(&draft, editable, cx))
-            .child(self.connectors_section(self.model.read(cx).id().is_some(), cx))
-            .child(self.history(cx))
-            // Deleting is set apart at the end, below everything it loses.
-            .children(self.delete_row(cx).map(|row| {
+            .child(self.header(window, cx))
+            .child(self.tab_bar(cx))
+            .child(
                 div()
-                    .pt_4()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(row)
-            }));
-        v_flex().size_full().child(self.header(cx)).child(
-            h_flex()
-                .id("automation-body")
-                .flex_1()
-                .min_h_0()
-                .justify_center()
-                .items_start()
-                .overflow_y_scrollbar()
-                .child(form),
-        )
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.tab_content(cx)),
+            )
     }
 }
 
@@ -442,7 +414,7 @@ where
     )
 }
 
-/// The text a one-line or many-line field holds.
+/// The text a one-line field or the prompt's editor holds.
 trait InputText {
     fn text(&self) -> String;
 }
@@ -453,7 +425,7 @@ impl InputText for InputState {
     }
 }
 
-impl InputText for TextareaState {
+impl InputText for EditorState {
     fn text(&self) -> String {
         self.value().to_string()
     }
@@ -510,131 +482,4 @@ fn copy_button(id: &'static str, what: &'static str, text: String) -> impl IntoE
 }
 
 #[cfg(test)]
-mod tests {
-    use concierge_client::{AutomationInfo, AutomationSpec, TriggerSpec};
-    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, MachineId};
-    use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
-    use tokio::runtime::Runtime;
-
-    use super::AutomationView;
-    use crate::runtime::{self, Io};
-    use crate::state::app::AppState;
-    use crate::state::automation::AutomationModel;
-
-    fn automation_id() -> AutomationId {
-        "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
-    }
-
-    fn receipts(name: &str, prompt: &str) -> AutomationInfo {
-        AutomationInfo {
-            id: automation_id(),
-            slug: concierge_core::Slug::of(name).to_string(),
-            spec: AutomationSpec {
-                name: name.to_owned(),
-                prompt: prompt.to_owned(),
-                project: None,
-                folders: Vec::new(),
-                access: AccessLevel::FolderAccess,
-                grants: Vec::new(),
-                approval_mode: ApprovalMode::Auto,
-                trigger: TriggerSpec::Schedule {
-                    cron: "0 9 * * MON".to_owned(),
-                },
-            },
-            home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
-                .parse::<MachineId>()
-                .unwrap(),
-            enabled: true,
-            armed: true,
-            problem: None,
-            next_run: None,
-            last_run: None,
-            webhook: None,
-        }
-    }
-
-    /// The editor of `saved`, in a window of its own, with the app it reads
-    /// and the runtime the app's I/O runs on.
-    fn editor(
-        saved: AutomationInfo,
-        cx: &mut TestAppContext,
-    ) -> (
-        Entity<AutomationView>,
-        Entity<AutomationModel>,
-        Entity<AppState>,
-        &mut VisualTestContext,
-        Runtime,
-    ) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
-        cx.update(gpui_component::init);
-        let app = cx.new(|_| AppState::new(io));
-        app.update(cx, |app, cx| app.automations_loaded(vec![saved], cx));
-        let mut shown: Option<(Entity<AutomationView>, Entity<AutomationModel>)> = None;
-        let (_root, cx) = cx.add_window_view(|window, cx| {
-            let model = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
-            let view = cx.new(|cx| AutomationView::new(model.clone(), app.clone(), window, cx));
-            shown = Some((view.clone(), model));
-            gpui::base::Root::new(view, window, cx)
-        });
-        let (view, model) = shown.unwrap();
-        (view, model, app, cx, runtime)
-    }
-
-    #[gpui::test]
-    fn the_form_shows_the_draft_whoever_changed_it(cx: &mut TestAppContext) {
-        let (view, model, app, cx, _runtime) = editor(receipts("Receipts", "Sort them"), cx);
-        let texts = |cx: &VisualTestContext| view.read_with(cx, AutomationView::texts);
-        assert_eq!(
-            texts(cx),
-            ("Receipts".into(), "Sort them".into(), "0 9 * * MON".into())
-        );
-
-        // A change from another client reaches a form with nothing typed.
-        app.update(cx, |app, cx| {
-            app.automations_loaded(vec![receipts("Receipts 2026", "Sort them by month")], cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(
-            texts(cx),
-            (
-                "Receipts 2026".into(),
-                "Sort them by month".into(),
-                "0 9 * * MON".into()
-            )
-        );
-
-        // A draft changed by anything but typing shows in the boxes too.
-        model.update(cx, |model, cx| {
-            model.edit(|draft| draft.schedule = "*/5 * * * *".to_owned(), cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(texts(cx).2, "*/5 * * * *");
-    }
-
-    #[gpui::test]
-    fn the_terminal_commands_button_copies_it(cx: &mut TestAppContext) {
-        let saved = receipts("Receipts", "Sort them");
-        let saved = AutomationInfo {
-            spec: AutomationSpec {
-                trigger: TriggerSpec::TerminalCommand,
-                ..saved.spec
-            },
-            ..saved
-        };
-        let (_view, _model, _app, cx, _runtime) = editor(saved, cx);
-        // Tall enough that the Trigger section is in view.
-        cx.simulate_resize(size(px(1200.), px(2400.)));
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-
-        let button = cx.debug_bounds("copy-command").unwrap();
-        cx.simulate_click(button.center(), Modifiers::none());
-        let copied = cx
-            .update(|_, cx| cx.read_from_clipboard())
-            .and_then(|item| item.text());
-        assert_eq!(copied.as_deref(), Some("concierge run receipts"));
-    }
-}
+mod tests;

@@ -531,6 +531,27 @@ one. With `submit_on_enter(false)`, every Enter adds a line and then emits
 propagation, and any other Enter falls through to the field, which adds
 the line.
 
+`EditorState` is the code editor: line numbers, folding, soft wrap and
+search, in the theme's mono font. It highlights a language only when
+gpui-component is built with that language's `tree-sitter-*` feature, so
+`concierge-linux` turns on `tree-sitter-markdown` for the Automation's
+prompt. Its `auto_close` is on by default and pairs brackets and quotes as
+they are typed, which gets in the way of prose; the prompt turns it off.
+
+An `Input` keeps its padding whatever it draws. A box made invisible with
+`.border_color(transparent_black())` and `.bg(transparent_black())` keeps
+the text where the framed box has it, so the Automation's name sits
+unframed in the header and gets its frame back with the keyboard, without
+moving. Its text starts 11 px inside the box at the medium size: 10 px of
+padding and the border.
+
+## Tabs
+
+`TabBar::on_click` gets the index of the tab clicked and ignores the tabs'
+own `on_click`. A `Tab`'s `suffix` sits after its label, where the
+Automation screen puts its dots. The underline variant draws the line
+under the whole bar, and its indicator slides to the selected tab.
+
 ## Shortcuts
 
 A key press goes to the keystroke interceptors
@@ -567,6 +588,12 @@ is why opening Settings again gives Settings the keyboard.
 A global action handler (`cx.on_action`) runs while GPUI holds the window
 the key went to, so `window_handle.update` fails inside it. When the work
 needs the window, as focusing a field does, defer it with `cx.defer`.
+
+A key bound in a context works only while the keyboard is inside an
+element with that `key_context`. The Automation screen binds Ctrl+S and
+Ctrl+1 to Ctrl+4 in its own context and tracks a focus handle of its own:
+it takes the keyboard when it opens and when a tab is chosen, so the keys
+work while no field has it.
 
 `KeyBinding::new` panics on a keystroke it can't parse.
 `KeyBinding::load(keys, Box::new(action), None, false, None,

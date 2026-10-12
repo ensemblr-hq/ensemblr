@@ -178,9 +178,21 @@ Claude Code loads, with its kind (Online service, App on this computer or
 Program on this computer), its status and the reason when it didn't start,
 its tools, and an Allowed / Ask first / Off switch for all Tasks. A Program
 on this computer warns that it reaches the user's files from any Access
-level. The Automation editor, a Project's "Connectors…" dialog and the Task
-header's Connectors control override the default for their Runs, Tasks or
-one Task.
+level. The Automation screen's Connectors tab, a Project's "Connectors…"
+dialog and the Task header's Connectors control override the default for
+their Runs, Tasks or one Task.
+
+The Automation screen has tabs (ADR 0062, THE-281). A header above them
+holds the name, edited in place, the Trigger in words with the next Run,
+the Enabled switch, Run now, Save and Delete. The tabs are Prompt,
+Settings, Connectors and Runs. The Prompt tab is a Markdown editor as tall
+as the tab, with a line count and "Open in editor", which opens the prompt
+in the user's own editor and takes in each save there as an unsaved edit.
+A new Automation opens on Prompt and a saved one on the tab it last showed,
+kept in the layout file. A dot on a tab marks unsaved changes there, red
+when Save would refuse one. Ctrl+S saves and Ctrl+1 to Ctrl+4 switch tabs.
+Leaving with unsaved changes asks whether to save them, discard them or
+keep editing.
 
 ## Done when
 

@@ -1,6 +1,7 @@
-//! The New Automation screen in the Main window: just opened with the
-//! keyboard in its name, filled in with a schedule it reads back in words,
-//! and after Save with the fields it found wrong marked.
+//! The New Automation screen in the Main window: just opened on its Prompt
+//! with the keyboard in its name, filled in and on its Settings tab with a
+//! schedule it reads back in words, and after Save with the fields it
+//! found wrong marked and their tabs' dots red.
 
 use std::fs;
 use std::path::Path;
@@ -12,6 +13,7 @@ use gpui_component::{Theme, ThemeMode};
 
 use super::{automations, headless_app, project_id, projects};
 use crate::model::automations::form::Field;
+use crate::model::automations::tabs::AutomationTab;
 use crate::state::automation::AutomationModel;
 use crate::ui::main_window::MainWindow;
 
@@ -26,8 +28,9 @@ enum Scene {
     Invalid,
 }
 
-/// Tall enough for the whole form.
-const HEIGHT: f32 = 1560.;
+/// As tall as the Main window's other scenes: the tabs keep the screen in
+/// view.
+const HEIGHT: f32 = 820.;
 
 fn grants() -> Vec<GrantStatus> {
     vec![
@@ -101,6 +104,15 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             .unwrap();
         fill(scene, &model, cx);
     });
+    if matches!(scene, Scene::Filled) {
+        cx.update_window(window.into(), |_, window, cx| {
+            let view = main.read(cx).automation_view().cloned().unwrap();
+            view.update(cx, |view, cx| {
+                view.show_tab(AutomationTab::Settings, window, cx);
+            });
+        })
+        .unwrap();
+    }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();

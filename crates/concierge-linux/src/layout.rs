@@ -1,21 +1,22 @@
 //! How the Main window is laid out between runs: whether the sidebar is
-//! hidden, which Tasks have their Outputs panel hidden, and which Projects
-//! are collapsed in the sidebar.
+//! hidden, which Tasks have their Outputs panel hidden, which Projects are
+//! collapsed in the sidebar, and the tab each Automation last showed.
 //!
 //! The layout is the UI's own state, not the daemon's: it changes nothing a
 //! Task does, and the Mac app keeps its own the way SwiftUI scenes do. It
 //! lives in `$XDG_STATE_HOME/concierge/main-window.json`, or under
 //! `~/.local/state`. A missing file is the default layout: everything shown.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{AutomationId, ProjectId, TaskId};
 use serde_json::{Map, Value};
 
+use crate::model::automations::tabs::AutomationTab;
 use crate::saved_file::SavedFile;
 
 /// The file, under the XDG state directory.
@@ -30,6 +31,9 @@ const OUTPUTS_HIDDEN: &str = "outputs_hidden";
 /// The key that lists the Projects collapsed in the sidebar.
 const PROJECTS_COLLAPSED: &str = "projects_collapsed";
 
+/// The key that holds the tab each Automation last showed, by its id.
+const AUTOMATION_TABS: &str = "automation_tabs";
+
 /// How the Main window is laid out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Layout {
@@ -38,6 +42,9 @@ pub(crate) struct Layout {
     outputs_hidden: BTreeSet<TaskId>,
     /// The Projects whose Tasks the user folded away in the sidebar.
     projects_collapsed: BTreeSet<ProjectId>,
+    /// The tab each Automation last showed, other than the Prompt, which
+    /// one not listed opens on.
+    automation_tabs: BTreeMap<AutomationId, AutomationTab>,
 }
 
 impl Layout {
@@ -54,6 +61,14 @@ impl Layout {
     /// `project` is collapsed in the sidebar.
     pub(crate) fn project_collapsed(&self, project: ProjectId) -> bool {
         self.projects_collapsed.contains(&project)
+    }
+
+    /// The tab `automation` last showed.
+    pub(crate) fn automation_tab(&self, automation: AutomationId) -> AutomationTab {
+        self.automation_tabs
+            .get(&automation)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// This layout with the sidebar shown if it was hidden, and hidden if
@@ -86,11 +101,44 @@ impl Layout {
         }
     }
 
+    /// This layout with `automation` showing `tab`. Other Automations keep
+    /// theirs.
+    #[must_use]
+    pub(crate) fn show_automation_tab(&self, automation: AutomationId, tab: AutomationTab) -> Self {
+        let others = self.keep_automation_tabs(|kept| kept != automation);
+        // The tab one opens on unless told otherwise isn't kept.
+        let shown = (tab != AutomationTab::default()).then_some((automation, tab));
+        Self {
+            automation_tabs: others.automation_tabs.into_iter().chain(shown).collect(),
+            ..others
+        }
+    }
+
+    /// This layout with only the tabs of the Automations `kept` keeps.
+    #[must_use]
+    pub(crate) fn keep_automation_tabs(&self, kept: impl Fn(AutomationId) -> bool) -> Self {
+        Self {
+            automation_tabs: self
+                .automation_tabs
+                .iter()
+                .filter(|(automation, _)| kept(**automation))
+                .map(|(automation, tab)| (*automation, *tab))
+                .collect(),
+            ..self.clone()
+        }
+    }
+
     fn to_json(&self) -> String {
         let mut saved = Map::new();
         saved.insert(SIDEBAR_HIDDEN.to_owned(), Value::Bool(self.sidebar_hidden));
         saved.insert(OUTPUTS_HIDDEN.to_owned(), ids(&self.outputs_hidden));
         saved.insert(PROJECTS_COLLAPSED.to_owned(), ids(&self.projects_collapsed));
+        let tabs = self
+            .automation_tabs
+            .iter()
+            .map(|(automation, tab)| (automation.to_string(), Value::from(tab.id())))
+            .collect();
+        saved.insert(AUTOMATION_TABS.to_owned(), Value::Object(tabs));
         Value::Object(saved).to_string()
     }
 
@@ -107,8 +155,27 @@ impl Layout {
             sidebar_hidden,
             outputs_hidden: parsed_ids(saved.get(OUTPUTS_HIDDEN)),
             projects_collapsed: parsed_ids(saved.get(PROJECTS_COLLAPSED)),
+            automation_tabs: parsed_tabs(saved.get(AUTOMATION_TABS)),
         })
     }
+}
+
+/// The tabs a JSON object holds by Automation id, leaving out an id or a
+/// tab that doesn't parse.
+fn parsed_tabs(value: Option<&Value>) -> BTreeMap<AutomationId, AutomationTab> {
+    value
+        .and_then(Value::as_object)
+        .map(|tabs| {
+            tabs.iter()
+                .filter_map(|(automation, tab)| {
+                    Some((
+                        automation.parse().ok()?,
+                        AutomationTab::from_id(tab.as_str()?)?,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `set` with `id` taken out if it was in, and put in if it wasn't.
@@ -187,9 +254,10 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use concierge_core::{ProjectId, TaskId};
+    use concierge_core::{AutomationId, ProjectId, TaskId};
 
     use super::{Layout, LayoutFile};
+    use crate::model::automations::tabs::AutomationTab;
 
     fn task(n: u8) -> TaskId {
         format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02x}")
@@ -199,6 +267,12 @@ mod tests {
 
     fn project(n: u8) -> ProjectId {
         format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02x}")
+            .parse()
+            .unwrap()
+    }
+
+    fn automation(n: u8) -> AutomationId {
+        format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02x}")
             .parse()
             .unwrap()
     }
@@ -239,6 +313,31 @@ mod tests {
     }
 
     #[test]
+    fn each_automation_opens_on_the_tab_it_last_showed() {
+        let layout = Layout::default().show_automation_tab(automation(1), AutomationTab::Runs);
+        assert_eq!(layout.automation_tab(automation(1)), AutomationTab::Runs);
+        assert_eq!(layout.automation_tab(automation(2)), AutomationTab::Prompt);
+
+        // Back on the Prompt, it is as if it had never moved.
+        let layout = layout.show_automation_tab(automation(1), AutomationTab::Prompt);
+        assert_eq!(layout, Layout::default());
+    }
+
+    #[test]
+    fn a_deleted_automations_tab_is_forgotten() {
+        let layout = Layout::default()
+            .show_automation_tab(automation(1), AutomationTab::Runs)
+            .show_automation_tab(automation(2), AutomationTab::Settings);
+
+        let kept = layout.keep_automation_tabs(|id| id == automation(2));
+
+        assert_eq!(
+            kept,
+            Layout::default().show_automation_tab(automation(2), AutomationTab::Settings)
+        );
+    }
+
+    #[test]
     fn toggling_leaves_the_layout_it_started_from_alone() {
         let before = Layout::default();
         let _after = before.toggle_sidebar().toggle_outputs(task(1));
@@ -251,7 +350,9 @@ mod tests {
             .toggle_sidebar()
             .toggle_outputs(task(1))
             .toggle_outputs(task(2))
-            .toggle_project(project(1));
+            .toggle_project(project(1))
+            .show_automation_tab(automation(1), AutomationTab::Settings)
+            .show_automation_tab(automation(2), AutomationTab::Runs);
         assert_eq!(Layout::from_json(&layout.to_json()).unwrap(), layout);
     }
 
@@ -264,6 +365,16 @@ mod tests {
         let layout = Layout::from_json(&text).unwrap();
         assert!(!layout.sidebar_hidden());
         assert_eq!(layout, Layout::default().toggle_outputs(task(3)));
+
+        let text = format!(
+            r#"{{"automation_tabs": {{"{}": "runs", "{}": "history", "nope": "runs"}}}}"#,
+            automation(1),
+            automation(2)
+        );
+        assert_eq!(
+            Layout::from_json(&text).unwrap(),
+            Layout::default().show_automation_tab(automation(1), AutomationTab::Runs)
+        );
     }
 
     #[test]
