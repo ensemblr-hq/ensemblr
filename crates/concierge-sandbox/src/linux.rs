@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -180,8 +181,18 @@ pub(crate) fn arguments(
     arguments.push("--".into());
     arguments.push(INIT.into());
     arguments.push(Path::new(SESSION).join(PROXY_SOCKET).into());
-    arguments.push(PROXY_PORT.to_string().into());
+    arguments.push(init_ports(reach.ports()).into());
     arguments
+}
+
+/// The init's ports argument: the proxy's port, then each port it forwards,
+/// separated by commas.
+fn init_ports(forwarded: &[u16]) -> String {
+    iter::once(PROXY_PORT)
+        .chain(forwarded.iter().copied())
+        .map(|port| port.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn push(arguments: &mut Vec<OsString>, words: &[&str]) {
@@ -284,9 +295,15 @@ pub(crate) fn fix(found: bool, failure: Option<&str>) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Mount, mount, pins};
+    use super::{Mount, init_ports, mount, pins};
     use crate::reach::Show;
     use crate::tree::Entry;
+
+    #[test]
+    fn the_init_gets_the_proxys_port_then_the_forwarded_ones() {
+        assert_eq!(init_ports(&[]), "3128");
+        assert_eq!(init_ports(&[2587, 8080]), "3128,2587,8080");
+    }
 
     #[test]
     fn every_directory_below_the_nearest_made_one_is_pinned_in_path_order() {

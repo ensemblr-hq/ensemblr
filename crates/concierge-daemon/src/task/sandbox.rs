@@ -176,6 +176,18 @@ pub(crate) fn servers_failed(
     level: AccessLevel,
     refused: Vec<String>,
 ) -> (String, Option<NoticeRemedy>) {
+    servers_failed_in(&shared.sandboxing.settings_file(), servers, level, refused)
+}
+
+/// [`servers_failed`], with the exceptions in `settings_file`. An HTTP
+/// server an app runs on this machine's `127.0.0.1` needs its port
+/// forwarded at every level, Home access included (ADR 0054).
+fn servers_failed_in(
+    settings_file: &str,
+    servers: &[String],
+    level: AccessLevel,
+    refused: Vec<String>,
+) -> (String, Option<NoticeRemedy>) {
     let names: Vec<String> = servers
         .iter()
         .map(|server| format!("\"{server}\""))
@@ -205,12 +217,76 @@ pub(crate) fn servers_failed(
     };
     let text = format!(
         "{which}{blocked}{hosts} A server that needs files outside the sandbox, or a host at \
-         every level, gets an exception in {}, for example {{\"mcpServers\": {{\"{example}\": {{\"read\": \
-         [\"~/its/files\"], \"write\": [], \"hosts\": [\"api.example.com\"]}}}}}}. Concierge \
-         reads it each time it starts Claude for a Task.",
-        shared.sandboxing.settings_file()
+         every level, gets an exception in {settings_file}, for example {{\"mcpServers\": \
+         {{\"{example}\": {{\"read\": [\"~/its/files\"], \"write\": [], \"hosts\": \
+         [\"api.example.com\"]}}}}}}. A server an app runs on this machine, at \
+         http://127.0.0.1:<port>, needs that port under \"ports\", for example \
+         {{\"mcpServers\": {{\"{example}\": {{\"ports\": [2587]}}}}}}. Concierge reads the file \
+         each time it starts Claude for a Task."
     );
     let remedy =
         (level < AccessLevel::HomeAccess).then_some(NoticeRemedy::NetworkSettings { refused });
     (text, remedy)
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_core::AccessLevel;
+    use concierge_store::NoticeRemedy;
+
+    use super::servers_failed_in;
+
+    #[test]
+    fn the_notice_tells_how_to_forward_a_port_at_every_level() {
+        let servers = ["plugin:hm:mailspring".to_owned()];
+        for level in [
+            AccessLevel::Sandboxed,
+            AccessLevel::FolderAccess,
+            AccessLevel::HomeAccess,
+        ] {
+            let (text, _) = servers_failed_in("/cfg/sandbox.json", &servers, level, Vec::new());
+
+            assert!(
+                text.starts_with(&format!(
+                    "The MCP server \"plugin:hm:mailspring\" didn't start at {level}."
+                )),
+                "{text}"
+            );
+            assert!(text.contains("an exception in /cfg/sandbox.json"), "{text}");
+            assert!(
+                text.contains("{\"mcpServers\": {\"plugin:hm:mailspring\": {\"ports\": [2587]}}}"),
+                "{text}"
+            );
+            assert!(text.contains("\"hosts\": [\"api.example.com\"]"), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_a_level_below_home_access_is_sent_to_the_network_settings() {
+        let servers = ["a".to_owned(), "b".to_owned()];
+        let refused = vec!["mcp.linear.app".to_owned()];
+
+        let (text, remedy) = servers_failed_in(
+            "/cfg/sandbox.json",
+            &servers,
+            AccessLevel::FolderAccess,
+            refused.clone(),
+        );
+        assert!(
+            text.starts_with(
+                "These MCP servers didn't start at Folder access: \"a\", \"b\". The sandbox \
+                 refused mcp.linear.app."
+            ),
+            "{text}"
+        );
+        assert_eq!(remedy, Some(NoticeRemedy::NetworkSettings { refused }));
+
+        let (_, remedy) = servers_failed_in(
+            "/cfg/sandbox.json",
+            &servers,
+            AccessLevel::HomeAccess,
+            Vec::new(),
+        );
+        assert_eq!(remedy, None);
+    }
 }

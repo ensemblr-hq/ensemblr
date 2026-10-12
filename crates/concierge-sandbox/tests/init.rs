@@ -13,6 +13,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio, exit};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -214,8 +215,46 @@ fn hidden_second_stage_without_a_program_is_bad_usage() {
 
 /// A port nothing listens on right now.
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+    let [port] = free_ports();
+    port
+}
+
+/// Different ports nothing listens on right now.
+fn free_ports<const N: usize>() -> [u16; N] {
+    let listeners: [TcpListener; N] =
+        std::array::from_fn(|_| TcpListener::bind("127.0.0.1:0").unwrap());
+    listeners.map(|listener| listener.local_addr().unwrap().port())
+}
+
+/// In place of the proxy: reads each connection's request head and sends it
+/// to the receiver, answers with `answer`, then echoes until it closes.
+fn tunnelling_socket(path: &Path, answer: &'static [u8]) -> mpsc::Receiver<Vec<u8>> {
+    let listener = UnixListener::bind(path).unwrap();
+    let (heads, received) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let heads = heads.clone();
+            thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut byte = [0_u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
+                    head.push(byte[0]);
+                }
+                let _ = heads.send(head);
+                if stream.write_all(answer).is_err() {
+                    return;
+                }
+                let mut buffer = [0_u8; 256];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 || stream.write_all(&buffer[..read]).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    received
 }
 
 /// Echoes every connection until it closes, in place of the proxy.
@@ -250,9 +289,14 @@ fn connect_when_ready(port: u16) -> TcpStream {
 /// Starts init around `cat` with a piped stdin, so the program ends when the
 /// test drops the pipe after killing init.
 fn spawn_bridge(socket: &Path, port: u16) -> Child {
+    spawn_init(socket, &port.to_string())
+}
+
+/// [`spawn_bridge`] with `ports` as init's ports argument.
+fn spawn_init(socket: &Path, ports: &str) -> Child {
     init()
         .arg(socket)
-        .arg(port.to_string())
+        .arg(ports)
         .arg("cat")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -281,6 +325,10 @@ fn bad_usage_exits_two_with_a_usage_line() {
         vec!["/tmp/proxy.sock", "not-a-port", "true"],
         vec!["/tmp/proxy.sock", "0", "true"],
         vec!["/tmp/proxy.sock", "70000", "true"],
+        vec!["/tmp/proxy.sock", "3128,0", "true"],
+        vec!["/tmp/proxy.sock", "3128,mail", "true"],
+        vec!["/tmp/proxy.sock", "3128,", "true"],
+        vec!["/tmp/proxy.sock", ",3128", "true"],
     ] {
         let output = init().args(&args).output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -394,6 +442,85 @@ fn connections_are_bridged_independently() {
     assert_eq!(&buffer, b"two");
 
     stop(child);
+}
+
+#[test]
+fn a_forwarded_port_reaches_the_same_port_through_a_tunnel() {
+    let dir = TempDir::new().unwrap();
+    let socket = dir.path().join("proxy.sock");
+    let heads = tunnelling_socket(
+        &socket,
+        b"HTTP/1.1 200 Connection Established\r\n\r\nhello\n",
+    );
+    let [port, forwarded] = free_ports();
+    let child = spawn_init(&socket, &format!("{port},{forwarded}"));
+
+    let mut stream = connect_when_ready(forwarded);
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    // What the server sent with the proxy's answer comes first.
+    let mut greeting = [0_u8; 6];
+    stream.read_exact(&mut greeting).unwrap();
+    assert_eq!(&greeting, b"hello\n");
+    stream.write_all(b"ping").unwrap();
+    let mut echoed = [0_u8; 4];
+    stream.read_exact(&mut echoed).unwrap();
+    assert_eq!(&echoed, b"ping");
+    assert_eq!(
+        String::from_utf8(heads.recv_timeout(WAIT).unwrap()).unwrap(),
+        format!("CONNECT 127.0.0.1:{forwarded} HTTP/1.1\r\nHost: 127.0.0.1:{forwarded}\r\n\r\n")
+    );
+
+    stop(child);
+}
+
+#[test]
+fn a_tunnel_the_proxy_refuses_ends_the_connection() {
+    let dir = TempDir::new().unwrap();
+    let socket = dir.path().join("proxy.sock");
+    let _heads = tunnelling_socket(
+        &socket,
+        b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n",
+    );
+    let [port, forwarded] = free_ports();
+    let child = spawn_init(&socket, &format!("{port},{forwarded}"));
+
+    let mut stream = connect_when_ready(forwarded);
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    let mut buffer = [0_u8; 8];
+    let read = stream.read(&mut buffer);
+
+    match read {
+        Ok(0) => {}
+        Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+        other => panic!("the connection should end with nothing in it: {other:?}"),
+    }
+    stop(child);
+}
+
+#[test]
+fn a_forwarded_port_that_is_taken_is_a_warning_and_the_program_still_runs() {
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy = taken.local_addr().unwrap().port();
+
+    let output = init()
+        .args([
+            "/nonexistent/proxy.sock",
+            &format!("{},{busy}", free_port()),
+            "sh",
+            "-c",
+            "exit 3",
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(&format!(
+            "couldn't listen on 127.0.0.1:{busy} to forward it"
+        )),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

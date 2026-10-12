@@ -16,7 +16,7 @@
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -25,7 +25,8 @@ use std::time::Duration;
 
 use concierge_core::AccessLevel;
 use concierge_sandbox::{
-    ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, candidates, claude_projects_entry,
+    ATTACHMENTS, Config, Places, Prepared, Reach, Sandbox, ServerException, candidates,
+    claude_projects_entry,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -70,6 +71,8 @@ fn probe() {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
         }
         "proxy" => through_proxy(target),
+        "greeting" => greets(target),
+        "serve" => serves_itself(),
         "pid1" => pid_one(target),
         other => panic!("no probe {other}"),
     };
@@ -138,6 +141,37 @@ fn through_proxy(target: &str) -> bool {
     stream.read_exact(&mut answer).is_ok() && answer.starts_with(b"HTTP/1.1 200")
 }
 
+/// Whether a server at `address` greets with [`GREETING`].
+fn greets(address: impl ToSocketAddrs) -> bool {
+    let Ok(mut stream) = TcpStream::connect(address) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut greeting = Vec::new();
+    stream.read_to_end(&mut greeting).is_ok() && greeting == GREETING
+}
+
+/// Starts a server on the sandbox's own `127.0.0.1` and reaches it as
+/// `localhost`, as `curl localhost:<port>` reaches a development server.
+fn serves_itself() -> bool {
+    let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
+        return false;
+    };
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || greet(&listener));
+    greets(("localhost", port))
+}
+
+/// What a greeting server sends each connection before it closes it.
+const GREETING: &[u8] = b"hello from the server\n";
+
+/// Greets every connection `listener` accepts with [`GREETING`].
+fn greet(listener: &TcpListener) {
+    for mut stream in listener.incoming().flatten() {
+        let _ = stream.write_all(GREETING);
+    }
+}
+
 /// A home directory to escape from, and what's around it.
 struct World {
     root: TempDir,
@@ -147,6 +181,9 @@ struct World {
     data: PathBuf,
     socket: PathBuf,
     port: u16,
+    /// A greeting server on the machine's `127.0.0.1`, whose port an MCP
+    /// server's exception forwards.
+    forwarded: u16,
     sandbox: Sandbox,
     _listeners: [UnixListener; 2],
 }
@@ -221,8 +258,12 @@ impl World {
             UnixListener::bind(&socket).unwrap(),
             UnixListener::bind(home.join(".config/app/agent.sock")).unwrap(),
         ];
+        let forwarded = TcpListener::bind("127.0.0.1:0").unwrap();
+        let forwarded_port = forwarded.local_addr().unwrap().port();
+        thread::spawn(move || greet(&forwarded));
         Some(Self {
             port: echo_server(),
+            forwarded: forwarded_port,
             root,
             home,
             scratch,
@@ -249,10 +290,16 @@ impl World {
         }
     }
 
-    fn config() -> Config {
+    fn config(&self) -> Config {
         Config {
             allow: vec!["localhost".parse().unwrap()],
-            servers: Vec::new(),
+            servers: vec![ServerException {
+                name: "mail".to_owned(),
+                read: Vec::new(),
+                write: Vec::new(),
+                hosts: Vec::new(),
+                ports: vec![self.forwarded],
+            }],
         }
     }
 
@@ -264,7 +311,7 @@ impl World {
     /// Whether the probe's `action` worked at `level` for a Task in `places`.
     async fn tries_in(&self, level: AccessLevel, places: &Places, action: &str) -> bool {
         let probe = env::current_exe().unwrap();
-        let mut command = match Reach::new(level, places, &Self::config()) {
+        let mut command = match Reach::new(level, places, &self.config()) {
             None => Command::new(&probe),
             Some(reach) => {
                 let session = self.root.path().join("sessions").join(level.to_string());
@@ -722,12 +769,26 @@ async fn folder_access_reaches_only_the_allowlist_and_home_access_reaches_anythi
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_forwarded_port_reaches_the_machines_server_at_every_level() {
+    let world = world!();
+    world
+        .expect(&format!("greeting:127.0.0.1:{}", world.forwarded), ALL)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_the_sandbox_starts_answers_on_localhost() {
+    let world = world!();
+    world.expect("serve:localhost", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn claude_code_is_told_what_each_level_keeps_out() {
     let world = world!();
     let deny_at = |level: AccessLevel| {
         let world = &world;
         async move {
-            let reach = Reach::new(level, &world.places(), &World::config()).unwrap();
+            let reach = Reach::new(level, &world.places(), &world.config()).unwrap();
             let session = world.root.path().join("rules").join(level.to_string());
             let prepared = world
                 .sandbox

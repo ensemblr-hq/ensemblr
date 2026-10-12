@@ -25,7 +25,11 @@ fn allow(patterns: &[&str]) -> NetworkPolicy {
 }
 
 async fn start(dir: &TempDir, policy: NetworkPolicy) -> Proxy {
-    Proxy::start(dir.path().join("proxy.sock"), policy, REFUSAL)
+    start_forwarding(dir, policy, &[]).await
+}
+
+async fn start_forwarding(dir: &TempDir, policy: NetworkPolicy, forwarded: &[u16]) -> Proxy {
+    Proxy::start(dir.path().join("proxy.sock"), policy, forwarded, REFUSAL)
         .await
         .unwrap()
 }
@@ -505,7 +509,7 @@ async fn existing_file_at_the_socket_path_is_an_error_and_is_kept() {
     let path: PathBuf = dir.path().join("proxy.sock");
     std::fs::write(&path, b"not mine to delete").unwrap();
 
-    let error = Proxy::start(&path, NetworkPolicy::Open, REFUSAL)
+    let error = Proxy::start(&path, NetworkPolicy::Open, &[], REFUSAL)
         .await
         .unwrap_err();
 
@@ -527,6 +531,40 @@ async fn loopback_allowlisted_by_name_or_address_passes_the_policy() {
 
         assert!(!head.starts_with("HTTP/1.1 403"), "{host}: {head}");
     }
+}
+
+#[tokio::test]
+async fn a_forwarded_port_on_127_0_0_1_tunnels_through_an_allowlist_and_others_stay_refused() {
+    let dir = TempDir::new().unwrap();
+    let port = echo_server().await;
+    let (other, other_port) = local_listener().await;
+    let proxy = start_forwarding(&dir, allow(&["claude.ai"]), &[port]).await;
+
+    let mut client = UnixStream::connect(proxy.socket()).await.unwrap();
+    client
+        .write_all(&connect_request("127.0.0.1", port))
+        .await
+        .unwrap();
+    let head = String::from_utf8(read_head(&mut client).await).unwrap();
+    assert_eq!(head, "HTTP/1.1 200 Connection Established\r\n\r\n");
+    client.write_all(b"mail").await.unwrap();
+    let mut echoed = [0_u8; 4];
+    timeout(WAIT, client.read_exact(&mut echoed))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&echoed, b"mail");
+
+    for (host, refused) in [("127.0.0.1", other_port), ("localhost", port)] {
+        let response = exchange(&proxy, &connect_request(host, refused)).await;
+        assert!(response.starts_with("HTTP/1.1 403"), "{host}: {response}");
+    }
+    let reached = timeout(Duration::from_millis(200), other.accept()).await;
+    assert!(
+        reached.is_err(),
+        "a port that isn't forwarded saw a connection"
+    );
+    assert_eq!(proxy.refused_hosts(), ["127.0.0.1", "localhost"]);
 }
 
 #[tokio::test]

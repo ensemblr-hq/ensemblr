@@ -6,6 +6,13 @@
 //! passes each connection to the proxy's Unix socket, which is bind-mounted
 //! into the sandbox. `HTTPS_PROXY` and `HTTP_PROXY` point at the port.
 //!
+//! The ports after the proxy's are forwarded: an MCP server's exception
+//! names each, for an app that listens on the machine's `127.0.0.1`. The
+//! bridge listens on the same port in the namespace and passes each
+//! connection on through a tunnel the proxy opens to the machine's port
+//! (ADR 0054). A forwarded port it can't listen on is left out with a
+//! warning, and the program starts all the same.
+//!
 //! The program must not open Unix sockets of its own: a tree the sandbox
 //! shows can hold the socket of an SSH agent or an editor's daemon. So the
 //! work is split over two processes. This one, the bridge, listens and
@@ -17,12 +24,13 @@
 //!
 //! ```text
 //! concierge-sandbox-init --check
-//! concierge-sandbox-init <proxy-socket> <port> <program> [arguments...]
+//! concierge-sandbox-init <proxy-socket> <port>[,<forwarded-port>...] <program> [arguments...]
 //! ```
 //!
-//! Exit codes: 2 for a bad command line, 125 when the port can't be bound or
-//! the filter can't be installed, 127 when the program can't be started,
-//! otherwise the program's own code, or 128 plus the signal that killed it.
+//! Exit codes: 2 for a bad command line, 125 when the proxy's port can't be
+//! bound or the filter can't be installed, 127 when the program can't be
+//! started, otherwise the program's own code, or 128 plus the signal that
+//! killed it.
 
 mod bridge;
 mod filter;
@@ -30,14 +38,18 @@ mod reap;
 
 use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::thread;
 
+use bridge::Destination;
+
 const USAGE: &str = "usage: concierge-sandbox-init --check\n       \
-                     concierge-sandbox-init <proxy-socket> <port> <program> [arguments...]";
+                     concierge-sandbox-init <proxy-socket> <port>[,<forwarded-port>...] <program> \
+                     [arguments...]";
 /// The flag that starts the second stage. Not part of the usage: only the
 /// bridge passes it.
 const EXEC_FILTERED: &str = "--exec-filtered";
@@ -63,6 +75,8 @@ enum Invocation {
 struct Run {
     socket: PathBuf,
     port: u16,
+    /// The ports forwarded to the machine's `127.0.0.1`.
+    forwarded: Vec<u16>,
     program: Program,
 }
 
@@ -74,7 +88,7 @@ struct Program {
 fn main() -> ExitCode {
     match parse(env::args_os().skip(1).collect()) {
         Some(Invocation::Check) => check(),
-        Some(Invocation::Run(run)) => run_program(run),
+        Some(Invocation::Run(run)) => run_program(&run),
         Some(Invocation::ExecFiltered(program)) => exec_filtered(&program),
         None => {
             eprintln!("{USAGE}");
@@ -101,16 +115,19 @@ fn parse(mut args: Vec<OsString>) -> Option<Invocation> {
     let arguments = args.split_off(3);
     let mut fixed = args.into_iter();
     let socket = PathBuf::from(fixed.next()?);
-    let port = fixed
+    let mut ports = fixed
         .next()?
         .to_str()?
-        .parse::<u16>()
-        .ok()
-        .filter(|port| *port != 0)?;
+        .split(',')
+        .map(|port| port.parse::<u16>().ok().filter(|port| *port != 0))
+        .collect::<Option<Vec<u16>>>()?
+        .into_iter();
+    let port = ports.next()?;
     let name = fixed.next()?;
     Some(Invocation::Run(Run {
         socket,
         port,
+        forwarded: ports.collect(),
         program: Program { name, arguments },
     }))
 }
@@ -127,7 +144,7 @@ fn check() -> ExitCode {
     }
 }
 
-fn run_program(run: Run) -> ExitCode {
+fn run_program(run: &Run) -> ExitCode {
     let own = match env::current_exe() {
         Ok(own) => own,
         Err(error) => {
@@ -142,7 +159,7 @@ fn run_program(run: Run) -> ExitCode {
     // Listening comes first, so the program can use the proxy from its first
     // instruction: a connection made before the bridge accepts it waits in
     // the backlog.
-    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, run.port)) {
+    let listener = match listen(run.port) {
         Ok(listener) => listener,
         Err(error) => {
             eprintln!(
@@ -152,6 +169,17 @@ fn run_program(run: Run) -> ExitCode {
             return ExitCode::from(EXIT_SETUP);
         }
     };
+    let mut listeners = vec![(listener, Destination::Proxy)];
+    for &port in &run.forwarded {
+        match listen(port) {
+            Ok(listener) => listeners.push((listener, Destination::Forwarded(port))),
+            // The program can still start: only what needs the port fails.
+            Err(error) => eprintln!(
+                "concierge-sandbox-init: couldn't listen on 127.0.0.1:{port} to forward it: \
+                 {error}"
+            ),
+        }
+    }
     let spawned = Command::new(own)
         .arg(EXEC_FILTERED)
         .arg(&run.program.name)
@@ -167,8 +195,10 @@ fn run_program(run: Run) -> ExitCode {
             return ExitCode::from(EXIT_SPAWN);
         }
     };
-    let socket = run.socket;
-    thread::spawn(move || bridge::accept_loop(&listener, &socket));
+    for (listener, destination) in listeners {
+        let socket = run.socket.clone();
+        thread::spawn(move || bridge::accept_loop(&listener, &socket, destination));
+    }
     match reap::wait_for(child) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
@@ -176,6 +206,10 @@ fn run_program(run: Run) -> ExitCode {
             ExitCode::from(EXIT_SETUP)
         }
     }
+}
+
+fn listen(port: u16) -> io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
 }
 
 /// The second stage: filters this process, then replaces it with the

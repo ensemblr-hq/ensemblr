@@ -34,7 +34,10 @@ const SETTINGS: &str = "settings.json";
 
 /// Variables every sandboxed process gets: the proxy, for every tool that
 /// reads the usual variables and for Node's own `fetch`, and no
-/// self-updates of a Claude Code that can't write its own install.
+/// self-updates of a Claude Code that can't write its own install. Loopback
+/// stays off the proxy: a server the sandbox starts listens on its own
+/// `127.0.0.1`, and the init forwards the ports [`Reach::ports`] names from
+/// there to this machine's (ADR 0054).
 const ENVIRONMENT: [(&str, &str); 10] = [
     ("HTTP_PROXY", "http://127.0.0.1:3128"),
     ("HTTPS_PROXY", "http://127.0.0.1:3128"),
@@ -201,6 +204,7 @@ impl Sandbox {
         let proxy = Proxy::start(
             session.join(PROXY_SOCKET),
             reach.network().clone(),
+            reach.ports(),
             refusal(reach),
         )
         .await?;
