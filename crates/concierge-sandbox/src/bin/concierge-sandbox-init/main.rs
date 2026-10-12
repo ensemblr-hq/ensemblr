@@ -22,18 +22,27 @@
 //! unfiltered, waits for the program and exits with its code. In the
 //! sandbox it is pid 1 (`bwrap --as-pid-1`), so it also reaps every orphan.
 //!
+//! `--pipe <port>` is the other way it runs, as a stdio MCP server
+//! `claude` starts: it carries its stdio to a Connector's program the
+//! daemon runs outside the sandbox, through a forwarded port (see `pipe`).
+//! It takes neither the bridge's path nor the filter's; it runs under the
+//! filter `claude` passed on.
+//!
 //! ```text
 //! concierge-sandbox-init --check
+//! concierge-sandbox-init --pipe <port>
 //! concierge-sandbox-init <proxy-socket> <port>[,<forwarded-port>...] <program> [arguments...]
 //! ```
 //!
 //! Exit codes: 2 for a bad command line, 125 when the proxy's port can't be
-//! bound or the filter can't be installed, 127 when the program can't be
-//! started, otherwise the program's own code, or 128 plus the signal that
-//! killed it.
+//! bound or the filter can't be installed, or when a pipe has no token or
+//! can't connect, 127 when the program can't be started, otherwise the
+//! program's own code, or 128 plus the signal that killed it. A pipe exits
+//! 0 when its connection ends.
 
 mod bridge;
 mod filter;
+mod pipe;
 mod reap;
 
 use std::env;
@@ -48,6 +57,7 @@ use std::thread;
 use bridge::Destination;
 
 const USAGE: &str = "usage: concierge-sandbox-init --check\n       \
+                     concierge-sandbox-init --pipe <port>\n       \
                      concierge-sandbox-init <proxy-socket> <port>[,<forwarded-port>...] <program> \
                      [arguments...]";
 /// The flag that starts the second stage. Not part of the usage: only the
@@ -70,6 +80,8 @@ enum Invocation {
     Run(Run),
     /// Install the filter and become the program.
     ExecFiltered(Program),
+    /// Carry stdio to a program on this computer through this port.
+    Pipe(u16),
 }
 
 struct Run {
@@ -90,6 +102,7 @@ fn main() -> ExitCode {
         Some(Invocation::Check) => check(),
         Some(Invocation::Run(run)) => run_program(&run),
         Some(Invocation::ExecFiltered(program)) => exec_filtered(&program),
+        Some(Invocation::Pipe(port)) => pipe::run(port, EXIT_SETUP),
         None => {
             eprintln!("{USAGE}");
             ExitCode::from(EXIT_USAGE)
@@ -100,6 +113,11 @@ fn main() -> ExitCode {
 fn parse(mut args: Vec<OsString>) -> Option<Invocation> {
     if matches!(args.as_slice(), [only] if only == "--check") {
         return Some(Invocation::Check);
+    }
+    if let [flag, port] = args.as_slice()
+        && flag == "--pipe"
+    {
+        return parse_port(port).map(Invocation::Pipe);
     }
     if args.first().is_some_and(|first| first == EXEC_FILTERED) {
         let mut rest = args.into_iter().skip(1);
@@ -130,6 +148,11 @@ fn parse(mut args: Vec<OsString>) -> Option<Invocation> {
         forwarded: ports.collect(),
         program: Program { name, arguments },
     }))
+}
+
+/// A port other than 0.
+fn parse_port(port: &OsString) -> Option<u16> {
+    port.to_str()?.parse().ok().filter(|port| *port != 0)
 }
 
 /// Installs the filter in this process and checks that it refuses a Unix

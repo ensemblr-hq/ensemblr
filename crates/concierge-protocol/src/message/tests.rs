@@ -340,10 +340,14 @@ fn storage_requests() -> [Request; 5] {
 fn automation_requests() -> [Request; 11] {
     [
         Request::ListAutomations,
-        Request::CreateAutomation { spec: spec() },
+        Request::CreateAutomation {
+            spec: spec(),
+            connectors: None,
+        },
         Request::UpdateAutomation {
             automation: automation(),
             spec: spec(),
+            connectors: None,
         },
         Request::DeleteAutomation {
             automation: automation(),

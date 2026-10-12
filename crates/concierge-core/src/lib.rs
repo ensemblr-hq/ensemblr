@@ -20,6 +20,8 @@
 //! | Access level and its four levels | [`AccessLevel`] |
 //! | A host Folder access may reach | [`HostPattern`], checked by [`HostPattern::advice`] |
 //! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
+//! | Connector, Allowed, Ask first, Off | [`ConnectorName`], [`ConnectorSetting`], [`ConnectorChoices::effective`] |
+//! | Online service, App on this computer, Program on this computer | [`ConnectorKind`] |
 //! | Approval mode, Ask, Auto | [`ApprovalMode`], [`ApprovalMode::asks_before`] |
 //! | Automation | [`Automation`], identified by [`AutomationId`] |
 //! | Slug | [`Slug`], picked by [`Slug::for_name`] |
@@ -35,6 +37,7 @@
 mod access;
 mod approval;
 mod automation;
+mod connector;
 mod folder;
 mod host;
 mod id;
@@ -55,6 +58,11 @@ pub use automation::{
     Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NotHomeMachine,
     Run, RunCause, RunIds, RunOutcome, Schedule, TaskDefinition, Trigger, TriggerKind,
     WebhookSecret,
+};
+pub use connector::{
+    ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind, ConnectorName,
+    ConnectorOrigin, ConnectorSetting, DEFAULT_CONNECTOR_SETTING, InvalidConnectorName,
+    MAX_CONNECTOR_NAME,
 };
 pub use folder::{Folder, RelativePath, Scratch};
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};

@@ -214,6 +214,99 @@ fn a_zombie_the_program_leaves_does_not_hold_up_the_exit() {
 }
 
 #[test]
+fn a_pipe_without_a_valid_port_is_bad_usage() {
+    for args in [
+        vec!["--pipe"],
+        vec!["--pipe", "0"],
+        vec!["--pipe", "mail"],
+        vec!["--pipe", "70000"],
+    ] {
+        let output = init().args(&args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn a_pipe_without_its_token_exits_125_naming_the_variable() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let output = init()
+        .args(["--pipe", &port.to_string()])
+        .env_remove("CONCIERGE_PIPE_TOKEN")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(125));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("concierge-sandbox-init: "), "{stderr}");
+    assert!(stderr.contains("CONCIERGE_PIPE_TOKEN"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+}
+
+#[test]
+fn a_pipe_that_cant_connect_exits_125_naming_the_port() {
+    let port = free_port();
+
+    let output = init()
+        .args(["--pipe", &port.to_string()])
+        .env("CONCIERGE_PIPE_TOKEN", "abc")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(125));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(&format!("127.0.0.1:{port}")), "{stderr}");
+}
+
+#[test]
+fn a_pipe_sends_its_token_then_carries_stdio_both_ways_and_exits_zero() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, received) = mpsc::channel();
+    thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        // Ends only when the pipe half-closes after its stdin ends.
+        connection.read_to_end(&mut request).unwrap();
+        sent.send(request).unwrap();
+        connection.write_all(b"reply\n").unwrap();
+    });
+
+    let mut child = init()
+        .args(["--pipe", &port.to_string()])
+        .env("CONCIERGE_PIPE_TOKEN", "abc")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"{\"jsonrpc\":\"2.0\"}\n").unwrap();
+    drop(stdin);
+
+    assert_eq!(
+        received.recv_timeout(WAIT).unwrap(),
+        b"abc\n{\"jsonrpc\":\"2.0\"}\n"
+    );
+    let output = wait_with_timeout(child);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, b"reply\n");
+}
+
+/// Waits for `child` and takes its output, killing it after [`WAIT`].
+fn wait_with_timeout(mut child: Child) -> std::process::Output {
+    let deadline = Instant::now() + WAIT;
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("the pipe didn't exit");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[test]
 fn hidden_second_stage_without_a_program_is_bad_usage() {
     let output = init().arg("--exec-filtered").output().unwrap();
     assert_eq!(output.status.code(), Some(2));

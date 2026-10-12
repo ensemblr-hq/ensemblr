@@ -411,18 +411,28 @@ fn notice_row(
             .h(px(1.))
             .bg(cx.theme().border)
     };
-    let link = remedy.map(|NoticeRemedy::NetworkSettings { refused }| {
+    let link = remedy.map(|remedy| {
+        let label = match &remedy {
+            NoticeRemedy::NetworkSettings { .. } => "Open network settings",
+            NoticeRemedy::Connectors { .. } => "Open Connectors",
+        };
         div()
             .debug_selector(move || format!("notice-remedy-{item}"))
             .child(
                 Button::new(("notice-remedy", item))
                     .link()
                     .xsmall()
-                    .label("Open network settings")
+                    .label(label)
                     .on_click(move |_, _, cx| {
-                        let refused = refused.clone();
-                        let _gone =
-                            app.update(cx, |app, cx| app.open_network_settings(refused, cx));
+                        let remedy = remedy.clone();
+                        let _gone = app.update(cx, |app, cx| match remedy {
+                            NoticeRemedy::NetworkSettings { refused } => {
+                                app.open_network_settings(refused, cx);
+                            }
+                            NoticeRemedy::Connectors { connectors } => {
+                                app.open_connectors_settings(connectors, cx);
+                            }
+                        });
                     }),
             )
     });

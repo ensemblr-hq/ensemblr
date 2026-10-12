@@ -23,6 +23,7 @@ use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::ProjectGroup;
 use crate::state::app::AppState;
+use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::parts::brand;
 
 /// What the hover group of a Project row is called, so its actions show
@@ -410,6 +411,16 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
             });
     let instructions = target.app.clone();
     let folder = target.app.clone();
+    let (connectors_app, connectors_name) = (target.app.clone(), target.name.clone());
+    let connectors = PopupMenuItem::new("Connectors…")
+        .icon(CONNECTORS_GLYPH)
+        .on_click(move |_, window, cx| {
+            let (app, name) = (connectors_app.clone(), connectors_name.clone());
+            // After the menu has closed, so the dialog takes the focus.
+            window.defer(cx, move |window, cx| {
+                open_project_connectors(project, name, app, window, cx);
+            });
+        });
     let (app, name) = (target.app.clone(), target.name.clone());
     let delete =
         PopupMenuItem::new("Delete…")
@@ -437,6 +448,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                     instructions.update(cx, |app, cx| app.open_instructions(project, cx));
                 }),
         )
+        .item(connectors)
         .item(
             PopupMenuItem::new("Attach Folder")
                 .icon(IconName::FolderOpen)

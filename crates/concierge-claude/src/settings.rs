@@ -42,10 +42,11 @@ pub struct SpawnSettings {
     /// so a Chrome integration the user turned on by default never reaches
     /// a Task without the Grant.
     pub chrome: bool,
-    /// Inline MCP server configurations, one `--mcp-config` each. They add
-    /// servers to the user's own and never replace them: Computer use
-    /// attaches its server this way while the Task holds the Grant
-    /// (ADR 0022).
+    /// MCP server configurations, one `--mcp-config` each: the JSON itself,
+    /// or the path of a file that holds it, which keeps a token in it off
+    /// the command line. They add servers to the user's own and never
+    /// replace them: Computer use attaches its server this way while the
+    /// Task holds the Grant (ADR 0022).
     pub mcp_configs: Vec<String>,
 }
 

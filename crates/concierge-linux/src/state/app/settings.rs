@@ -44,6 +44,23 @@ impl AppState {
         &self.refused_hosts
     }
 
+    /// Shows Settings' Connectors section, from a Task's notice, with the
+    /// Connectors it named pointed out.
+    pub(crate) fn open_connectors_settings(
+        &mut self,
+        connectors: Vec<String>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.pointed_connectors = connectors;
+        self.show_settings_section(SettingsSection::Connectors, cx);
+    }
+
+    /// The Connectors the Connectors section points out, from the notice
+    /// the user last followed to it.
+    pub(crate) fn pointed_connectors(&self) -> &[String] {
+        &self.pointed_connectors
+    }
+
     /// Stops offering the refused hosts.
     pub(crate) fn dismiss_refused_hosts(&mut self, cx: &mut Context<'_, Self>) {
         if !self.refused_hosts.is_empty() {
@@ -58,6 +75,8 @@ impl AppState {
         if !self.settings_open() {
             return;
         }
+        // A notice points them out for this visit only.
+        self.pointed_connectors = Vec::new();
         let back = self.before_settings.take().filter(|before| match before {
             Selection::Task(task) => self.tasks.get(*task).is_some(),
             Selection::Automation(automation) => self.automations.get(*automation).is_some(),
@@ -276,6 +295,40 @@ mod tests {
         app.read_with(cx, |app, _| assert_eq!(app.refused_hosts().len(), 1));
         app.update(cx, AppState::dismiss_refused_hosts);
         app.read_with(cx, |app, _| assert_eq!(app.refused_hosts().len(), 0));
+    }
+
+    #[gpui::test]
+    fn a_notices_link_opens_connectors_pointing_out_the_ones_it_named(cx: &mut TestAppContext) {
+        let (app, _runtime) = on_the_task(cx);
+
+        app.update(cx, |app, cx| {
+            app.open_connectors_settings(vec!["plugin:hm:mailspring".to_owned()], cx);
+        });
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.selection(),
+                Some(Selection::Settings(SettingsSection::Connectors))
+            );
+            assert_eq!(app.pointed_connectors(), ["plugin:hm:mailspring"]);
+        });
+
+        // Only for this visit.
+        app.update(cx, |app, cx| {
+            app.close_settings(cx);
+            app.open_settings(cx);
+        });
+        app.read_with(cx, |app, _| assert_eq!(app.pointed_connectors().len(), 0));
+    }
+
+    #[gpui::test]
+    fn the_daemon_saying_the_connectors_changed_moves_the_revision(cx: &mut TestAppContext) {
+        let (app, _runtime) = on_the_task(cx);
+
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::ConnectorsChanged), cx);
+        });
+
+        app.read_with(cx, |app, _| assert_eq!(app.connectors_revision(), 1));
     }
 
     #[gpui::test]

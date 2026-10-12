@@ -126,6 +126,24 @@ const MIGRATIONS: &[&str] = &[
         record TEXT NOT NULL
     ) STRICT;
     ",
+    // 9: Connectors (ADR 0056). What a Project, a Task or an Automation
+    // says about them, NULL for nothing, filled in when the projections
+    // rebuild; and the catalog of every Connector a `claude` on this Machine
+    // reported, which is local and never rebuilt from the log. A server
+    // from one directory's configuration is that directory's, so an entry
+    // is a name and a directory, '' for a server every `claude` loads.
+    r"
+    ALTER TABLE projects ADD COLUMN connectors TEXT;
+    ALTER TABLE tasks ADD COLUMN connectors TEXT;
+    ALTER TABLE automations ADD COLUMN connectors TEXT;
+    CREATE TABLE connectors (
+        name TEXT NOT NULL,
+        directory TEXT NOT NULL,
+        seen INTEGER NOT NULL,
+        record TEXT NOT NULL,
+        PRIMARY KEY (name, directory)
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this build writes.

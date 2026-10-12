@@ -56,6 +56,11 @@ pub struct Config {
     pub computer_use: ComputerUseSetup,
     /// Whether the daemon keeps a `claude` started for the next Chat.
     pub warm_spare: WarmSpareSetup,
+    /// Whether the daemon starts short-lived `claude`s that only report
+    /// their MCP servers, to keep the catalog of Connectors fresh
+    /// (ADR 0056). [`Config::new`] leaves it off, so a daemon nothing asked
+    /// to probe starts a `claude` only when a Task needs it.
+    pub catalog_probe: bool,
     /// Where the daemon's log goes, which its diagnostics report. The
     /// library doesn't set logging up; the binary does and says where.
     pub log: LogSink,
@@ -264,6 +269,7 @@ impl Config {
             triggers: Triggers::default(),
             computer_use: ComputerUseSetup::default(),
             warm_spare: WarmSpareSetup::default(),
+            catalog_probe: false,
             log: LogSink::Stderr,
             terminal_client: None,
             trash: None,
@@ -311,6 +317,16 @@ impl Config {
     pub fn with_warm_spare(self, setup: WarmSpareSetup) -> Self {
         Self {
             warm_spare: setup,
+            ..self
+        }
+    }
+
+    /// This configuration probing Claude Code's MCP servers for the catalog
+    /// of Connectors when `enabled`.
+    #[must_use]
+    pub fn with_catalog_probe(self, enabled: bool) -> Self {
+        Self {
+            catalog_probe: enabled,
             ..self
         }
     }
@@ -374,6 +390,7 @@ impl fmt::Debug for Config {
             .field("triggers", &self.triggers)
             .field("computer_use", &self.computer_use)
             .field("warm_spare", &self.warm_spare)
+            .field("catalog_probe", &self.catalog_probe)
             .field("log", &self.log)
             .field("trash", &self.trash)
             .finish_non_exhaustive()

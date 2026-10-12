@@ -151,6 +151,11 @@ pub enum Update {
         /// Claude's next answer.
         context_window: Option<ContextWindowUsage>,
     },
+    /// The Connectors changed: a `claude` reported them, or the defaults,
+    /// a Project, an Automation or a Task now say something else about
+    /// them. A Task list subscription gets this; a client showing
+    /// Connectors asks for them again.
+    ConnectorsChanged,
     /// A Task asks to use Computer use this turn.
     ComputerUseConsent {
         /// The Task.

@@ -22,7 +22,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use chrono::TimeDelta;
-use concierge_core::ApprovalMode;
+use concierge_client::{ConnectorChangeSpec, ConnectorScope};
+use concierge_core::{ApprovalMode, ConnectorSetting};
 use concierge_daemon::WarmSpareSetup;
 use support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
 
@@ -298,6 +299,33 @@ async fn a_spare_started_from_an_older_claude_is_replaced() {
     drop(claude);
 
     eventually(|| harness.started().len() == 2 && !alive(pid)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spare_started_with_other_connectors_than_new_chats_get_is_replaced() {
+    let harness = harness(spare());
+    ready(&harness, 1).await;
+    let pid = harness.started()[0];
+    let client = harness.client().await;
+
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![ConnectorChangeSpec {
+                connector: Some("linear".to_owned()),
+                setting: Some(ConnectorSetting::Off),
+            }],
+        )
+        .await
+        .unwrap();
+
+    eventually(|| harness.started().len() == 2 && !alive(pid)).await;
+    let replacement = harness.invocations().pop().unwrap();
+    assert!(
+        replacement.contains(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#),
+        "{replacement}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

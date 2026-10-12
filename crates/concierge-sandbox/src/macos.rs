@@ -40,7 +40,7 @@ use tokio::time::timeout;
 use crate::network::NetworkPolicy;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{self, SETTINGS, Session};
+use crate::sandbox::{self, MCP_CONFIG, SETTINGS, Session};
 
 /// The program's name. Concierge runs the system's own, in `/usr/bin`.
 pub(crate) const PROGRAM: &str = "sandbox-exec";
@@ -58,9 +58,16 @@ const KEYCHAINS: &str = "Library/Keychains";
 /// replaces it with a copy it wrote beside it, named after it.
 const LOGIN_KEYCHAIN: &str = "login.keychain-db";
 
+/// Where `claude` inside the sandbox finds the init: its own path without
+/// links, which the profile lets the sandbox read and run. Seatbelt has no
+/// mounts, so the path is the same inside as out.
+pub(crate) fn init_inside(init: &Path) -> PathBuf {
+    std::fs::canonicalize(init).unwrap_or_else(|_| init.to_owned())
+}
+
 /// What an earlier sandbox may have left in a session directory. Its
 /// temporary directory goes with the sandbox that made it.
-pub(crate) const LEFTOVERS: [&str; 1] = [SETTINGS];
+pub(crate) const LEFTOVERS: [&str; 2] = [SETTINGS, MCP_CONFIG];
 
 /// How long a probe gets.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -186,13 +193,25 @@ pub(crate) async fn start_proxy(
     _session: &Path,
     refusal: String,
 ) -> Result<Proxy, ProxyError> {
-    Proxy::start_on_loopback(reach.network().clone(), reach.ports(), refusal).await
+    Proxy::start_on_loopback(
+        reach.network().clone(),
+        reach.ports(),
+        reach.connector_hosts(),
+        refusal,
+    )
+    .await
 }
 
 /// The Claude Code settings, where they are: the sandbox reads them in
 /// place.
 pub(crate) fn settings(session: &Path) -> PathBuf {
-    session.join(SETTINGS)
+    inside(session, SETTINGS)
+}
+
+/// The file `name` in the session directory, where the sandbox reads it in
+/// place.
+pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
+    session.join(name)
 }
 
 /// What starts a `claude` under Seatbelt: the profile for `reach`, the
@@ -202,7 +221,7 @@ pub(crate) fn settings(session: &Path) -> PathBuf {
 pub(crate) fn entry(
     reach: &Reach,
     _overlays: bool,
-    _init: &Path,
+    init: &Path,
     session: &Session<'_>,
     _working_directory: &Path,
 ) -> sandbox::Entry {
@@ -215,7 +234,7 @@ pub(crate) fn entry(
     let directory =
         std::fs::canonicalize(session.directory).unwrap_or_else(|_| session.directory.to_owned());
     let temporary = directory.join(TEMPORARY);
-    let profile = profile(reach, &directory, port);
+    let profile = profile(reach, &directory, port, &init_inside(init));
     sandbox::Entry {
         arguments: vec!["-p".into(), profile.into(), "--".into()],
         directories: vec![TEMPORARY],
@@ -228,8 +247,10 @@ pub(crate) fn entry(
 }
 
 /// The Seatbelt profile for a sandbox that reaches `reach`, whose session
-/// directory is `session` and whose proxy listens on `proxy_port`.
-pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16) -> String {
+/// directory is `session` and whose proxy listens on `proxy_port`. `init`,
+/// which a Connector's program on this computer is reached through
+/// (ADR 0056), can be read and so run, wherever it is, and not written.
+pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Path) -> String {
     let mut profile = String::from("(version 1)\n(deny default)\n");
     profile.push_str(BASE);
     network(&mut profile, reach, proxy_port);
@@ -244,8 +265,10 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16) -> String 
         }
     }
     let settings = session.join(SETTINGS);
+    let servers = session.join(MCP_CONFIG);
     let temporary = session.join(TEMPORARY);
     rule(&mut profile, "allow", "file-read*", "literal", &settings);
+    rule(&mut profile, "allow", "file-read*", "literal", &servers);
     rule(
         &mut profile,
         "allow",
@@ -253,8 +276,12 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16) -> String 
         "subpath",
         &temporary,
     );
+    // Read-only wherever it is, so no sandbox can swap the program another
+    // Task's sandbox runs.
+    rule(&mut profile, "allow", "file-read*", "literal", init);
+    rule(&mut profile, "deny", "file-write*", "literal", init);
     let login = keychain(&mut profile, reach.home());
-    reached.extend([settings, temporary, login]);
+    reached.extend([settings, servers, temporary, login, init.to_owned()]);
     decided.extend(reached.iter().cloned());
     // Over the writable directories they're in, so those stay whole.
     for path in reach.protected() {
@@ -523,7 +550,7 @@ mod tests {
         let reach =
             Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
 
-        let profile = profile(&reach, Path::new("/session"), 4000);
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
 
         assert!(profile.starts_with("(version 1)\n(deny default)\n"));
         let home_text = home.display().to_string();
@@ -553,7 +580,7 @@ mod tests {
         };
         let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &config).unwrap();
 
-        let profile = profile(&reach, Path::new("/session"), 4000);
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
         let outbound: Vec<&str> = profile
             .lines()
             .filter(|line| line.contains("network-outbound"))
@@ -577,7 +604,7 @@ mod tests {
         let reach =
             Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
 
-        let profile = profile(&reach, Path::new("/session"), 4000);
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
 
         assert!(profile.contains("com.apple.trustd.agent"));
     }
@@ -593,7 +620,7 @@ mod tests {
         )
         .unwrap();
 
-        let profile = profile(&reach, Path::new("/session"), 4000);
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
 
         let git = home.join("Taxes/.git");
         let config = git.join("config").display().to_string();
@@ -625,7 +652,7 @@ mod tests {
         let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
         let session = home.join("data/sandbox/1");
 
-        let profile = profile(&reach, &session, 4000);
+        let profile = profile(&reach, &session, 4000, Path::new("/init"));
 
         let private = line_of(
             &profile,
@@ -641,6 +668,13 @@ mod tests {
                 session.join("settings.json").display()
             ),
         );
+        let servers = line_of(
+            &profile,
+            &format!(
+                "(allow file-read* (literal \"{}\"))",
+                session.join("mcp.json").display()
+            ),
+        );
         let temporary = line_of(
             &profile,
             &format!(
@@ -648,7 +682,10 @@ mod tests {
                 session.join("tmp").display()
             ),
         );
-        assert!(private < settings && private < temporary, "{profile}");
+        assert!(
+            private < settings && private < servers && private < temporary,
+            "{profile}"
+        );
     }
 
     #[test]
@@ -681,7 +718,7 @@ mod tests {
         fs::create_dir_all(home.join("Library/Keychains")).unwrap();
         let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
 
-        let profile = profile(&reach, Path::new("/session"), 4000);
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
 
         let keychains = home.join("Library/Keychains");
         let hidden = line_of(

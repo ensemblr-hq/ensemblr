@@ -12,7 +12,8 @@
 //!   implementation, over the CLI. A session reads [`Event`]s, answers
 //!   [`PermissionRequest`]s and Claude's [`QuestionRequest`]s, switches
 //!   [`PermissionMode`]s and models, interrupts and stops, and says which
-//!   models and slash commands it offers ([`SessionOptions`]).
+//!   models and slash commands it offers ([`SessionOptions`]), and which
+//!   MCP servers it loaded ([`McpServerStatus`]).
 //! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
 //!   and a [`Wrapper`] such as an OS sandbox can start it;
 //!   nothing in them can narrow the user's own Claude Code setup.
@@ -37,6 +38,7 @@ mod control;
 mod error;
 mod event;
 mod locate;
+mod mcp;
 mod options;
 mod outgoing;
 mod permission;
@@ -48,7 +50,7 @@ mod spare;
 mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
-pub use backend::{Backend, Exit, PendingTitle, Session};
+pub use backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
 pub use cli::{Build, Cli, LoginStatus};
 pub use context_window::{Compaction, context_window};
 pub use error::{CliError, LocateError, SessionError, StartError};
@@ -58,6 +60,7 @@ pub use event::{
     MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
     UserContent, UserMessage, starts_subagent,
 };
+pub use mcp::{McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix};
 pub use options::{ModelOption, SessionOptions, SlashCommand};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
 pub use question::{

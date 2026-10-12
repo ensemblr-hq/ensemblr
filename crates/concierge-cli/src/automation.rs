@@ -12,6 +12,7 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
 };
 
+use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
 use crate::{CliError, Level, attach_task, out, render};
 
@@ -112,10 +113,26 @@ pub(crate) struct Fields {
     /// Switch a Grant on for each Run. Repeat it for more.
     #[arg(long = "grant", value_enum)]
     grants: Vec<GrantName>,
+    /// Let each Run use only this Connector (an MCP server, by its name or
+    /// its title, as `concierge connectors` shows). Repeat it for more; every
+    /// other Connector is Off for the Automation. This replaces everything
+    /// the Automation says about Connectors, whatever `concierge connectors
+    /// set --automation` chose before. Without it, `create` leaves its Runs
+    /// following the defaults and `edit` leaves its Connectors as they are.
+    #[arg(long = "connector", value_name = "NAME")]
+    connectors: Vec<String>,
+    /// Take a `--connector` name this computer hasn't seen, for a Connector
+    /// of another Machine. Without it, such a name is refused as a typo.
+    #[arg(long, requires = "connectors")]
+    unseen: bool,
 }
 
 /// What `edit` can take away.
 #[derive(Debug, Default, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per kind of thing `edit` can take away"
+)]
 pub(crate) struct Removals {
     /// Take the Automation out of its Project.
     #[arg(long, conflicts_with = "project")]
@@ -126,6 +143,11 @@ pub(crate) struct Removals {
     /// Switch every Grant off.
     #[arg(long, conflicts_with = "grants")]
     no_grants: bool,
+    /// Drop the limit on Connectors: this replaces everything the
+    /// Automation says about Connectors with nothing, so its Runs follow the
+    /// defaults (and their Project's say) again.
+    #[arg(long, conflicts_with = "connectors")]
+    all_connectors: bool,
 }
 
 /// When an Automation runs: exactly one of these.
@@ -295,33 +317,86 @@ async fn list(client: &Client) -> Result<(), CliError> {
 
 async fn create(
     client: &Client,
-    fields: Fields,
+    mut fields: Fields,
     trigger: TriggerArguments,
 ) -> Result<(), CliError> {
-    let made = client
-        .create_automation(new_spec(client, fields, trigger).await?)
-        .await?;
+    let connectors = std::mem::take(&mut fields.connectors);
+    // Looked up first, so a name that's wrong leaves no Automation behind.
+    let names = limit_names(client, &connectors, fields.unseen).await?;
+    let spec = new_spec(client, fields, trigger).await?;
+    // The limit is saved with the Automation, in one write, so no Run ever
+    // starts without it.
+    let made = match &names {
+        Some(names) => {
+            client
+                .create_automation_with_connectors(spec, limit_to(names))
+                .await?
+        }
+        None => client.create_automation(spec).await?,
+    };
     out(&automation_table(&[made], render::now_millis()));
+    if let Some(names) = names {
+        limited(&names);
+    }
     Ok(())
 }
 
 async fn edit(
     client: &Client,
     automation: &AutomationRef,
-    fields: Fields,
+    mut fields: Fields,
     trigger: TriggerArguments,
     removals: &Removals,
 ) -> Result<(), CliError> {
     let id = automation.resolve(client).await?;
+    let connectors = std::mem::take(&mut fields.connectors);
+    let names = limit_names(client, &connectors, fields.unseen).await?;
     let current = current_spec(client, id).await?;
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
         None => None,
     };
     let spec = edited_spec(current, fields, project, trigger, removals);
-    let updated = client.update_automation(id, spec).await?;
+    // What it says about Connectors changes in the same write as the rest.
+    let changes = match &names {
+        Some(names) => Some(limit_to(names)),
+        None => removals.all_connectors.then(Vec::new),
+    };
+    let updated = match changes {
+        Some(changes) => {
+            client
+                .update_automation_with_connectors(id, spec, changes)
+                .await?
+        }
+        None => client.update_automation(id, spec).await?,
+    };
     out(&automation_table(&[updated], render::now_millis()));
+    if let Some(names) = names {
+        limited(&names);
+    } else if removals.all_connectors {
+        eprintln!("Its Runs follow the defaults for Connectors.");
+    }
     Ok(())
+}
+
+/// Says which Connectors an Automation's Runs are limited to.
+fn limited(names: &[String]) {
+    eprintln!("Its Runs can use only: {}.", names.join(", "));
+}
+
+/// The Connectors `--connector` limits an Automation to, as their names,
+/// or `None` when none is named. `unseen` takes names this computer hasn't
+/// seen.
+async fn limit_names(
+    client: &Client,
+    connectors: &[String],
+    unseen: bool,
+) -> Result<Option<Vec<String>>, CliError> {
+    if connectors.is_empty() {
+        Ok(None)
+    } else {
+        resolve_names(client, connectors, unseen).await.map(Some)
+    }
 }
 
 /// Turns the Automation on or off, and says what being off means.
@@ -622,350 +697,4 @@ fn until(at: u64, now: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use concierge_client::{
-        AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TaskStatus, TriggerSpec,
-        WebhookInfo,
-    };
-    use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId};
-
-    use super::{
-        AutomationInfo, AutomationRef, Fields, Removals, TriggerArguments, automation_table,
-        edited_spec, run_table, until, webhook_lines,
-    };
-    use crate::{CliError, Level};
-
-    fn info(id: &str, name: &str) -> AutomationInfo {
-        AutomationInfo {
-            id: id.parse().unwrap(),
-            slug: concierge_core::Slug::of(name).to_string(),
-            spec: AutomationSpec {
-                name: name.to_owned(),
-                prompt: "Say hello".to_owned(),
-                project: None,
-                folders: Vec::new(),
-                access: AccessLevel::FullAccess,
-                grants: Vec::new(),
-                approval_mode: ApprovalMode::Auto,
-                trigger: TriggerSpec::Schedule {
-                    cron: "0 9 * * MON".to_owned(),
-                },
-            },
-            home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa".parse().unwrap(),
-            enabled: true,
-            armed: false,
-            problem: None,
-            next_run: Some(2 * 3_600_000),
-            last_run: None,
-            webhook: None,
-        }
-    }
-
-    #[test]
-    fn an_automation_is_named_by_its_name_before_the_start_of_an_id() {
-        let automations = [
-            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts"),
-            info("0290f0e2-6c1e-7b1a-9f00-000000000002", "0190"),
-        ];
-        let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
-
-        assert_eq!(pick("receipts").unwrap(), automations[0].id);
-        assert_eq!(pick("0190").unwrap(), automations[1].id);
-        assert_eq!(pick("0290f0").unwrap(), automations[1].id);
-        assert!(pick("Garden").is_err());
-        assert!(pick("").is_err());
-    }
-
-    #[test]
-    fn an_automation_is_named_by_its_slug_before_another_ones_name() {
-        let mut second = info("0290f0e2-6c1e-7b1a-9f00-000000000002", "Receipts");
-        second.slug = "receipts-2".to_owned();
-        let mut third = info("0390f0e2-6c1e-7b1a-9f00-000000000003", "receipts-2");
-        third.slug = "receipts-2-2".to_owned();
-        let automations = [
-            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "How's it going"),
-            second,
-            third,
-        ];
-        let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
-
-        assert_eq!(pick("hows-it-going").unwrap(), automations[0].id);
-        assert_eq!(pick("receipts-2").unwrap(), automations[1].id);
-        assert_eq!(pick("receipts-2-2").unwrap(), automations[2].id);
-        assert!(pick("hows").is_err());
-    }
-
-    #[test]
-    fn two_automations_with_one_name_are_told_apart_by_their_slugs() {
-        let mut second = info("0290f0e2-6c1e-7b1a-9f00-000000000002", "receipts");
-        second.slug = "receipts-2".to_owned();
-        let automations = [
-            info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts"),
-            second,
-        ];
-        let pick = |typed: &str| typed.parse::<AutomationRef>().unwrap().pick(&automations);
-
-        assert_eq!(pick("receipts").unwrap(), automations[0].id);
-        assert_eq!(pick("receipts-2").unwrap(), automations[1].id);
-        match pick("Receipts") {
-            Err(CliError::Usage(message)) => {
-                assert!(message.contains("receipts, receipts-2"), "{message}");
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn the_table_says_what_starts_each_automation_and_when_it_runs_next() {
-        let table = automation_table(
-            &[info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts")],
-            0,
-        );
-
-        assert_eq!(
-            table,
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  receipts  Receipts  \
-             schedule \"0 9 * * MON\"  not armed  next in 2h  last never\n"
-        );
-        assert!(automation_table(&[], 0).starts_with("No Automations yet."));
-    }
-
-    #[test]
-    fn the_table_says_whether_the_trigger_is_armed_and_what_is_wrong_when_it_is_not() {
-        let mut watching = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
-        watching.armed = true;
-        let mut stuck = info("0190f0e2-6c1e-7b1a-9f00-000000000002", "Backup");
-        stuck.problem = Some("The schedule has no next run.".to_owned());
-
-        let table = automation_table(&[watching, stuck], 0);
-
-        let lines: Vec<&str> = table.lines().collect();
-        assert!(lines[0].contains("  armed  next"), "{table}");
-        assert!(lines[1].contains("  not armed  next"), "{table}");
-        assert_eq!(lines[2], "    ! The schedule has no next run.");
-    }
-
-    #[test]
-    fn the_table_says_off_for_an_automation_turned_off() {
-        let mut off = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
-        off.enabled = false;
-        off.next_run = None;
-
-        let table = automation_table(&[off], 0);
-
-        assert!(table.contains("  off  next -"), "{table}");
-    }
-
-    fn project() -> ProjectId {
-        "0190f0e2-6c1e-7b1a-9f00-000000000101".parse().unwrap()
-    }
-
-    fn edit(fields: Fields, trigger: TriggerArguments, removals: &Removals) -> AutomationSpec {
-        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
-        current.project = Some(project());
-        current.folders = vec!["/home/me/Receipts".into()];
-        current.grants = vec![Grant::BrowserControl];
-        edited_spec(current, fields, None, trigger, removals)
-    }
-
-    #[test]
-    fn an_edit_that_names_nothing_changes_nothing() {
-        let spec = edit(
-            Fields::default(),
-            TriggerArguments::default(),
-            &Removals::default(),
-        );
-
-        let mut expected = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
-        expected.project = Some(project());
-        expected.folders = vec!["/home/me/Receipts".into()];
-        expected.grants = vec![Grant::BrowserControl];
-        assert_eq!(spec, expected);
-    }
-
-    #[test]
-    fn folders_named_on_an_edit_replace_the_automations_folders() {
-        let spec = edit(
-            Fields {
-                folders: vec!["/home/me/Taxes".into()],
-                ..Fields::default()
-            },
-            TriggerArguments::default(),
-            &Removals::default(),
-        );
-
-        assert_eq!(spec.folders, [PathBuf::from("/home/me/Taxes")]);
-    }
-
-    #[test]
-    fn an_edit_can_take_away_the_project_the_folders_and_the_grants() {
-        let spec = edit(
-            Fields::default(),
-            TriggerArguments::default(),
-            &Removals {
-                no_project: true,
-                no_folders: true,
-                no_grants: true,
-            },
-        );
-
-        assert_eq!(spec.project, None);
-        assert_eq!(spec.folders, Vec::<PathBuf>::new());
-        assert_eq!(spec.grants, Vec::<Grant>::new());
-    }
-
-    #[test]
-    fn an_edit_changes_the_access_level_the_approval_mode_and_the_trigger_it_names() {
-        let spec = edit(
-            Fields {
-                name: Some("Digest".to_owned()),
-                access: Some(Level::Home),
-                ask: true,
-                ..Fields::default()
-            },
-            TriggerArguments {
-                login: true,
-                ..TriggerArguments::default()
-            },
-            &Removals::default(),
-        );
-
-        assert_eq!(spec.name, "Digest");
-        assert_eq!(spec.access, AccessLevel::HomeAccess);
-        assert_eq!(spec.approval_mode, ApprovalMode::Ask);
-        assert_eq!(spec.trigger, TriggerSpec::LoginOrWake);
-        assert_eq!(spec.prompt, "Say hello");
-    }
-
-    #[test]
-    fn an_edit_that_names_a_project_moves_the_automation_into_it() {
-        let other: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000102".parse().unwrap();
-        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
-        current.project = Some(project());
-
-        let spec = edited_spec(
-            current,
-            Fields::default(),
-            Some(other),
-            TriggerArguments::default(),
-            &Removals::default(),
-        );
-
-        assert_eq!(spec.project, Some(other));
-    }
-
-    #[test]
-    fn a_webhook_automation_shows_its_url_and_secret() {
-        let mut hook = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Hook");
-        hook.spec.trigger = TriggerSpec::LocalWebhook;
-        hook.webhook = Some(WebhookInfo {
-            url: "http://127.0.0.1:7/hooks/x".to_owned(),
-            secret: "s3cret".to_owned(),
-        });
-
-        assert_eq!(
-            webhook_lines(&hook).unwrap(),
-            "url     http://127.0.0.1:7/hooks/x\nsecret  s3cret\n"
-        );
-    }
-
-    #[test]
-    fn an_automation_without_a_webhook_says_what_starts_it_instead() {
-        let Err(CliError::Usage(message)) =
-            webhook_lines(&info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts"))
-        else {
-            panic!("expected a usage error");
-        };
-
-        assert!(message.contains("has no webhook"), "{message}");
-        assert!(message.contains("a schedule"), "{message}");
-    }
-
-    fn run(task: &str, state: RunState, outcome: Option<RunOutcome>) -> RunInfo {
-        RunInfo {
-            id: "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap(),
-            automation: "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap(),
-            task: task.parse().unwrap(),
-            cause: RunCause::Schedule,
-            started: 0,
-            title: Some("Sort receipts".to_owned()),
-            task_deleted: false,
-            status: TaskStatus::Idle,
-            outcome,
-            state,
-        }
-    }
-
-    #[test]
-    fn the_run_table_shows_the_state_the_daemon_resolved() {
-        let table = run_table(
-            &[
-                run(
-                    "0190f0e2-6c1e-7b1a-9f00-000000000001",
-                    RunState::AwaitingApproval,
-                    None,
-                ),
-                run(
-                    "0190f0e2-6c1e-7b1a-9f00-000000000002",
-                    RunState::Completed,
-                    Some(RunOutcome::Completed),
-                ),
-            ],
-            2 * 3_600_000,
-        );
-
-        let lines: Vec<&str> = table.lines().collect();
-        assert!(
-            lines[0].contains("  Awaiting approval  Sort receipts"),
-            "{table}"
-        );
-        assert!(
-            lines[1].contains("  Completed          Sort receipts"),
-            "{table}"
-        );
-        assert!(run_table(&[], 0).starts_with("No Runs yet."));
-    }
-
-    #[test]
-    fn the_run_table_names_a_run_whose_task_was_deleted() {
-        let deleted = RunInfo {
-            task_deleted: true,
-            title: None,
-            ..run(
-                "0190f0e2-6c1e-7b1a-9f00-000000000001",
-                RunState::Interrupted,
-                None,
-            )
-        };
-
-        let table = run_table(&[deleted], 0);
-
-        assert!(
-            table.contains("  Interrupted        (task deleted)"),
-            "{table}"
-        );
-    }
-
-    #[test]
-    fn a_name_cant_repaint_the_terminal() {
-        let table = automation_table(
-            &[info(
-                "0190f0e2-6c1e-7b1a-9f00-000000000001",
-                "Receipts\u{1b}[2J",
-            )],
-            0,
-        );
-
-        assert!(!table.contains('\u{1b}'), "{table:?}");
-    }
-
-    #[test]
-    fn a_time_ahead_reads_in_the_largest_whole_unit() {
-        assert_eq!(until(10, 20), "now");
-        assert_eq!(until(5 * 60_000, 0), "in 5m");
-        assert_eq!(until(3 * 3_600_000, 0), "in 3h");
-        assert_eq!(until(2 * 86_400_000, 0), "in 2d");
-    }
-}
+mod tests;

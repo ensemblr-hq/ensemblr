@@ -307,6 +307,16 @@ impl MainWindow {
             Selection::Automation(id) => Some(id),
             Selection::NewAutomation | Selection::Task(_) | Selection::Settings(_) => None,
         };
+        // A new Automation just saved stays in its editor, which now follows
+        // it: its Connectors may still have changes on their way.
+        if let Some((Selection::NewAutomation, view)) = &self.automation
+            && id.is_some()
+            && view.read(cx).model().read(cx).id() == id
+        {
+            self.automation = Some((selection, view.clone()));
+            cx.notify();
+            return;
+        }
         let app = self.app.clone();
         let model = cx.new(|cx| AutomationModel::new(app.clone(), id, cx));
         // A window opened over a closed one's edits starts clean.

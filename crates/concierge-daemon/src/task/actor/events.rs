@@ -3,45 +3,17 @@
 use std::mem;
 
 use concierge_claude::{
-    AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, McpServer,
-    PartialMessage, PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent,
-    TurnResult, UserMessage,
+    AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
+    PermissionDecision, PermissionRequest, QuestionRequest, Session, StreamEvent, TurnResult,
+    UserMessage,
 };
-use concierge_core::AccessLevel;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
-use concierge_sandbox::Prepared;
 use concierge_store::TaskActivity;
 
 use super::{Actor, Asking, Slot, Waiting, describe};
-use crate::task::{approval, record, sandbox};
+use crate::task::{approval, record};
 
 impl Actor {
-    /// Tells the user, once for each `claude`, about the MCP servers that
-    /// didn't start inside the sandbox, and how to give one an exception.
-    async fn report_failed_servers(&mut self, servers: &[McpServer]) {
-        let level = self.task.access().level();
-        if level == AccessLevel::FullAccess {
-            return;
-        }
-        let failed: Vec<String> = servers
-            .iter()
-            .filter(|server| server.status == "failed")
-            .filter(|server| !self.failed_servers.contains(&server.name))
-            .map(|server| server.name.clone())
-            .collect();
-        if failed.is_empty() {
-            return;
-        }
-        self.failed_servers.extend(failed.iter().cloned());
-        let refused = self
-            .sandbox
-            .as_ref()
-            .map(Prepared::refused_hosts)
-            .unwrap_or_default();
-        let (text, remedy) = sandbox::servers_failed(&self.shared, &failed, level, refused);
-        self.notice_with(text, remedy).await;
-    }
-
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {
         let task = self.task.id();
         match event {
@@ -49,7 +21,7 @@ impl Actor {
                 self.turn.started = true;
                 self.subagents.turn_started();
                 self.settle_status();
-                self.report_failed_servers(&init.mcp_servers).await;
+                self.on_init(init.mcp_servers).await;
             }
             ClaudeEvent::Partial(partial) => self.on_partial(partial),
             ClaudeEvent::Assistant(message) => self.on_assistant(&message).await,
@@ -249,9 +221,29 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: PermissionRequest) {
+        // A Connector new to this `claude` that is Off for the Task loaded
+        // all the same; its calls are refused whatever the Approval mode
+        // (ADR 0056).
+        if let Some(name) = self.connectors.turned_off(&request.tool_name) {
+            let message = format!(
+                "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
+                name.title()
+            );
+            if let Slot::Running(session) = &mut self.session
+                && let Err(error) = session
+                    .answer_permission(&request.id, PermissionDecision::deny(message))
+                    .await
+            {
+                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
+            }
+            return;
+        }
         let kind = approval::kind_of(&request.tool_name, &request.input);
         let action = approval::action(kind, self.task.access().level());
-        if !self.task.approval_mode().asks_before(action) {
+        // A Connector set to Ask first asks whatever the Approval mode
+        // (ADR 0056).
+        let ask_first = self.connectors.asks_first(&request.tool_name);
+        if !ask_first && !self.task.approval_mode().asks_before(action) {
             if let Slot::Running(session) = &mut self.session
                 && let Err(error) = session
                     .answer_permission(&request.id, PermissionDecision::allow())
@@ -268,6 +260,7 @@ impl Actor {
             kind,
             prompt: prompt.clone(),
             agent: request.agent_id,
+            ask_first,
         });
         self.broadcast(&Update::PermissionRequested {
             prompt: prompt.clone(),

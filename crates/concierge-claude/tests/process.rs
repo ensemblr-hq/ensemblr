@@ -13,8 +13,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_claude::{
-    Backend, Cli, CliBackend, CliSession, CliVersion, Event, LoginStatus, PermissionDecision,
-    PermissionMode, Reply, Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
+    Backend, Cli, CliBackend, CliSession, CliVersion, Event, LoginStatus, McpServerConfig,
+    McpServerState, PermissionDecision, PermissionMode, Reply, Session, SessionError, SessionStart,
+    SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -540,6 +541,50 @@ async fn a_claude_without_titles_turns_the_request_down() {
     assert!(
         matches!(title, Err(SessionError::Refused(ref message)) if message.contains("generate_session_title")),
         "{title:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_mcp_servers_arrive_with_how_each_is_reached() {
+    let status = json!({"mcpServers": [
+        {"name": "plugin:hm:mailspring", "status": "connected", "scope": "dynamic",
+         "source": "plugin", "config": {"type": "http", "url": "http://127.0.0.1:2587/mcp"},
+         "tools": [{"name": "list_threads"}]}
+    ]})
+    .to_string();
+    let fake = Fake::with_environment(HANDSHAKE, &[("FAKE_CLAUDE_MCP_STATUS", status.as_str())]);
+    let mut session = fake.start().await;
+
+    let servers = timeout(PATIENCE, session.request_mcp_status().unwrap())
+        .await
+        .expect("an answer in time")
+        .unwrap();
+    session.stop().await.unwrap();
+
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].name, "plugin:hm:mailspring");
+    assert_eq!(servers[0].state, McpServerState::Connected);
+    assert_eq!(
+        servers[0].config,
+        McpServerConfig::Http {
+            url: "http://127.0.0.1:2587/mcp".to_owned()
+        }
+    );
+    assert_eq!(servers[0].tools[0].name, "list_threads");
+    assert_eq!(fake.stdin()[1]["request"], json!({"subtype": "mcp_status"}));
+}
+
+#[tokio::test]
+async fn a_claude_without_mcp_status_turns_the_request_down() {
+    let fake = Fake::new(HANDSHAKE);
+    let mut session = fake.start().await;
+
+    let servers = session.request_mcp_status().unwrap().await;
+    session.stop().await.unwrap();
+
+    assert!(
+        matches!(servers, Err(SessionError::Refused(ref message)) if message.contains("mcp_status")),
+        "{servers:?}"
     );
 }
 

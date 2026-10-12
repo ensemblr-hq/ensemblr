@@ -77,6 +77,13 @@ pub enum NoticeRemedy {
         #[serde(default)]
         refused: Vec<String>,
     },
+    /// Settings' Connectors section (ADR 0056).
+    Connectors {
+        /// The Connectors the notice is about, for the section to point
+        /// out.
+        #[serde(default)]
+        connectors: Vec<String>,
+    },
 }
 
 #[cfg(test)]

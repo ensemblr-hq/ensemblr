@@ -3,11 +3,12 @@
 //! [`Actor::run`] takes commands and what `claude` says, one at a time. The
 //! methods live by what they handle: `commands` answers clients, `folders`
 //! changes the Folders, `filing` titles, pins and moves the Task, `session`
-//! starts and stops `claude`, `events` reads what it says, `subagents`
-//! follows the Subagents Claude starts, and `state` records it and tells
-//! subscribers.
+//! starts and stops `claude`, `events` reads what it says, `connectors`
+//! asks it about its MCP servers, `subagents` follows the Subagents Claude
+//! starts, and `state` records it and tells subscribers.
 
 mod commands;
+mod connectors;
 mod context_window;
 mod events;
 mod filing;
@@ -30,7 +31,6 @@ use concierge_claude::{
 };
 use concierge_core::{ActionKind, RunId, Task, ThinkingLevel};
 use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus};
-use concierge_sandbox::Prepared;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
@@ -39,9 +39,12 @@ use super::outputs::Outputs;
 use super::{Command, Gone, TaskHandle};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
+use crate::connectors::Launched;
 use crate::describe::describe;
 use crate::options;
 use crate::registry::Shared;
+use crate::task::Sandboxed;
+use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
 use filing::{Titling, next_title};
 use subagents::Subagents;
@@ -81,6 +84,8 @@ pub(crate) struct Warm {
     pub(crate) model: Option<String>,
     /// The thinking level it was started with, `None` for the default.
     pub(crate) effort: Option<ThinkingLevel>,
+    /// What it was started with for its Connectors.
+    pub(crate) connectors: Launched,
     /// How long the Task keeps the `claude` without a message. A Chat
     /// opened and abandoned would otherwise hold a process until the
     /// daemon stops.
@@ -101,16 +106,18 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         .map(|warm| options::from_session(warm.session.options()));
     // A warm spare runs on what it was started with, which is what a new
     // Chat starts with (ADR 0040), not what its handshake would fit now.
-    let (session, working_directory, unused_until, launched_model, effort) = match initial.warm {
-        Some(warm) => (
-            Slot::Running(Box::new(warm.session)),
-            Some(warm.working_directory),
-            Some(Instant::now() + warm.unused_after),
-            warm.model,
-            warm.effort,
-        ),
-        None => (Slot::Stopped, None, None, None, None),
-    };
+    let (session, working_directory, unused_until, launched_model, effort, connectors) =
+        match initial.warm {
+            Some(warm) => (
+                Slot::Running(Box::new(warm.session)),
+                Some(warm.working_directory),
+                Some(Instant::now() + warm.unused_after),
+                warm.model,
+                warm.effort,
+                warm.connectors,
+            ),
+            None => (Slot::Stopped, None, None, None, None, Launched::default()),
+        };
     let offered = shared.offered.watch();
     let actor = Actor {
         deleted: Arc::clone(&gone.deleted),
@@ -136,6 +143,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         sandbox: None,
         computer_use: None,
         failed_servers: Vec::new(),
+        connectors,
+        mcp_status: McpStatus::default(),
         stale: Stale::default(),
         launched_model,
         effort,
@@ -193,9 +202,11 @@ struct Started {
     /// Boxed, as [`Slot::Running`] keeps it.
     session: Box<CliSession>,
     working_directory: PathBuf,
-    sandbox: Option<Prepared>,
+    sandbox: Option<Sandboxed>,
     computer_use: Option<Registration>,
     notices: Vec<String>,
+    /// What it was started with for its Connectors.
+    connectors: Launched,
     /// The model it was started with, `None` for the default.
     model: Option<String>,
     /// The thinking level it was started with, `None` for the default.
@@ -273,6 +284,9 @@ struct Waiting {
     /// The Subagent that asks, by Claude Code's id for it, or `None` when
     /// Claude asks. Its request outlives Claude's turn.
     agent: Option<String>,
+    /// Whether it calls a Connector set to Ask first, which asks whatever
+    /// the Approval mode.
+    ask_first: bool,
 }
 
 /// Questions waiting for a client.
@@ -312,13 +326,18 @@ struct Actor {
     unused_until: Option<Instant>,
     /// The sandbox the running `claude` is in, and the proxy it reaches
     /// the network through. Dropped once that `claude` has stopped.
-    sandbox: Option<Prepared>,
+    sandbox: Option<Sandboxed>,
     /// The token of the running `claude`'s Computer use server. Dropped
     /// once that `claude` has stopped, which ends its session.
     computer_use: Option<Registration>,
     /// The MCP servers the running `claude` reported failed, each told to
     /// the user once.
     failed_servers: Vec<String>,
+    /// What the running `claude` was started with for its Connectors.
+    connectors: Launched,
+    /// Where the running `claude` stands with the report of its MCP
+    /// servers.
+    mcp_status: McpStatus,
     /// Why the running or starting `claude` is out of date, so it starts
     /// again before the next message.
     stale: Stale,
@@ -367,6 +386,9 @@ impl Actor {
                 () = alarm(self.subagents.stop_by) => self.subagents_overdue().await,
                 () = alarm(self.subagents.reports_by) => self.reports_overdue().await,
                 title = next_title(&mut self.titling) => self.titled(title).await,
+                status = next_mcp_status(&mut self.mcp_status) => {
+                    self.mcp_status_answered(status).await;
+                }
                 Ok(()) = self.offered.changed() => self.offered_changed(),
                 signal = next_signal(&mut self.session) => match signal {
                     Signal::Started(started) => self.started(started).await,
@@ -422,6 +444,7 @@ impl Actor {
             | Command::SetThinkingLevel { .. }
             | Command::SetAccessLevel { .. }
             | Command::SetGrant { .. }
+            | Command::SetConnectors { .. }
             | Command::AttachFolder { .. }
             | Command::DetachFolder { .. }) => self.change_setting(setting).await,
             Command::File { change, reply } => {
@@ -476,6 +499,13 @@ impl Actor {
                 reply,
             } => {
                 let _gone = reply.send(self.set_grant(grant, enabled).await);
+            }
+            Command::SetConnectors {
+                replace,
+                changes,
+                reply,
+            } => {
+                let _gone = reply.send(self.set_connectors(replace, &changes).await);
             }
             Command::AttachFolder { folder, reply } => {
                 let _gone = reply.send(self.attach_folder(folder).await);

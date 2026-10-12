@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
 use crate::claude::SignInMethod;
+use crate::connector::{ConnectorChangeSpec, ConnectorScope};
 use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
 use crate::network::ServerHosts;
@@ -159,6 +160,11 @@ pub enum Request {
     CreateAutomation {
         /// What the user chose.
         spec: AutomationSpec,
+        /// What the Automation says about Connectors from the start, as
+        /// changes to nothing, saved in the same write as the Automation so
+        /// that no Run starts without them (ADR 0056). `None` says nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connectors: Option<Vec<ConnectorChangeSpec>>,
     },
     /// Replaces what the user edits in an Automation. A webhook keeps its
     /// secret unless the Trigger changed kind. Answered with
@@ -169,6 +175,11 @@ pub enum Request {
         automation: AutomationId,
         /// What it becomes.
         spec: AutomationSpec,
+        /// Everything the Automation says about Connectors from now on, as
+        /// changes to nothing, saved in the same write as the rest
+        /// (ADR 0056). `None` leaves what it says as it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connectors: Option<Vec<ConnectorChangeSpec>>,
     },
     /// Turns an Automation on or off. A turned-off Automation's Trigger
     /// starts no Runs; "Run now" still does. Turning one back on doesn't
@@ -538,6 +549,34 @@ pub enum Request {
         /// its hosts.
         #[serde(default)]
         servers: Vec<ServerHosts>,
+    },
+    /// Every Connector this Machine knows, each with its default and what a
+    /// Task in `scope` gets, and what `scope` itself says (ADR 0056). A
+    /// Project, Automation or Task the daemon doesn't know fails with
+    /// `UnknownProject`, `UnknownAutomation` or `UnknownTask`. Answered with [`Response::Connectors`](crate::Response::Connectors).
+    Connectors {
+        /// Whose say to read.
+        scope: ConnectorScope,
+    },
+    /// Changes what `scope` says about Connectors (ADR 0056). With
+    /// `replace`, everything it said before goes first, so `changes` is all
+    /// it says afterwards. A change for a Task stops its `claude`, winding
+    /// down a turn in progress, and the next message starts it again with
+    /// the new Connectors, as a Grant change does; a change to the
+    /// defaults, a Project or an Automation applies from the next time a
+    /// Task's `claude` starts. A name that can't be a Connector's fails
+    /// with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest),
+    /// and a Project, Automation or Task the daemon doesn't know with
+    /// `UnknownProject`, `UnknownAutomation` or `UnknownTask`.
+    /// Answered with [`Response::Done`](crate::Response::Done).
+    SetConnectors {
+        /// Whose say to change.
+        scope: ConnectorScope,
+        /// Whether to forget what it said before.
+        #[serde(default)]
+        replace: bool,
+        /// The changes, made in order.
+        changes: Vec<ConnectorChangeSpec>,
     },
     /// Everything Concierge and its Tasks keep on disk, deleted Tasks
     /// included, measured now (ADR 0051). Answered with

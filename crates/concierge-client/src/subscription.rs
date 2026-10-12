@@ -141,6 +141,10 @@ pub enum TaskListEvent {
     Changed(TaskInfo),
     /// A Task was deleted.
     Deleted(TaskId),
+    /// The Connectors changed: a `claude` reported them, or what the
+    /// defaults, a Project, an Automation or a Task say about them did.
+    /// Ask for them again with [`Client::connectors`](crate::Client::connectors).
+    ConnectorsChanged,
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`TaskListSubscription::next`] subscribes
     /// again.
@@ -193,6 +197,7 @@ impl TaskListSubscription {
                 match update {
                     Update::TaskChanged { task } => return Ok(TaskListEvent::Changed(task)),
                     Update::TaskDeleted { task } => return Ok(TaskListEvent::Deleted(task)),
+                    Update::ConnectorsChanged => return Ok(TaskListEvent::ConnectorsChanged),
                     _ => {}
                 }
             }

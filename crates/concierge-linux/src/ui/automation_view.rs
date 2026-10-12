@@ -3,6 +3,7 @@
 //! and sections Settings uses, and each field says what is wrong with it
 //! once the user has left it or tried to save.
 
+mod connectors;
 mod history;
 mod reach;
 mod standing;
@@ -28,6 +29,7 @@ use crate::model::automations::{AutomationDraft, relative};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::automation::{AutomationModel, Pending};
+use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::parts::{muted, now_ms};
 use crate::ui::settings::parts::{alert, note_with_code};
 use crate::ui::task_view::HEADER_HEIGHT;
@@ -47,6 +49,8 @@ pub(crate) struct AutomationView {
     name: Entity<InputState>,
     prompt: Entity<TextareaState>,
     schedule: Entity<InputState>,
+    /// The Connectors each Run gets.
+    connectors: Entity<ConnectorList>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -98,12 +102,15 @@ impl AutomationView {
                 cx,
             ),
         ];
+        let listed = model.read(cx).connectors().clone();
+        let connectors = cx.new(|cx| ConnectorList::new(listed, Place::Automation, cx));
         Self {
             model,
             app,
             name,
             prompt,
             schedule,
+            connectors,
             _subscriptions: subscriptions,
         }
     }
@@ -383,6 +390,7 @@ impl Render for AutomationView {
             .child(self.where_section(&draft, editable, cx))
             .child(self.access_section(&draft, editable, cx))
             .child(self.grants_section(&draft, editable, cx))
+            .child(self.connectors_section(self.model.read(cx).id().is_some(), cx))
             .child(self.history(cx))
             // Deleting is set apart at the end, below everything it loses.
             .children(self.delete_row(cx).map(|row| {

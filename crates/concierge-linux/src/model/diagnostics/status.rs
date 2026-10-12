@@ -198,7 +198,7 @@ pub(crate) fn display(name: &str) -> Status {
 }
 
 /// `text` with a capital first letter and a full stop.
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let text = capitalised(text.trim());
     if text.is_empty() || text.ends_with(['.', '!', '?', ')']) {
         text

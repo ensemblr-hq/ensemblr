@@ -22,6 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::connectors;
 use crate::diagnostics;
 use crate::files;
 use crate::folder;
@@ -532,22 +533,10 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
                 .create(access, approval_mode, project, folders, grants)
                 .await?,
         },
-        Request::History {
-            task,
-            before,
-            limit,
-        } => Response::History {
-            page: registry.history(task, before, limit).await?,
-        },
-        Request::Outputs { task } => Response::Outputs {
-            outputs: registry.outputs(task).await?,
-        },
-        Request::FindFiles { task, query, limit } => Response::Files {
-            files: files::find(&registry, task, &query, limit).await?,
-        },
-        Request::Search { query, limit } => Response::SearchResults {
-            hits: registry.search(query, limit).await?,
-        },
+        contents @ (Request::History { .. }
+        | Request::Outputs { .. }
+        | Request::FindFiles { .. }
+        | Request::Search { .. }) => return answer_contents(&registry, contents).await,
         claude @ (Request::CheckClaude | Request::SignInClaude { .. } | Request::CancelSignIn) => {
             return answer_claude(&registry, claude).await;
         }
@@ -562,10 +551,58 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         storage @ (Request::Storage | Request::TaskStorage { .. } | Request::TrashFiles { .. }) => {
             return answer_storage(&registry, storage).await;
         }
+        connectors @ (Request::Connectors { .. } | Request::SetConnectors { .. }) => {
+            return answer_connectors(&registry, connectors).await;
+        }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
         automation => return answer_automation(&registry, automation).await,
+    })
+}
+
+/// Answers a request for what Tasks hold: a Task's history, its outputs,
+/// the files it could attach, and a search of every Task.
+async fn answer_contents(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::History {
+            task,
+            before,
+            limit,
+        } => Response::History {
+            page: registry.history(task, before, limit).await?,
+        },
+        Request::Outputs { task } => Response::Outputs {
+            outputs: registry.outputs(task).await?,
+        },
+        Request::FindFiles { task, query, limit } => Response::Files {
+            files: files::find(registry, task, &query, limit).await?,
+        },
+        Request::Search { query, limit } => Response::SearchResults {
+            hits: registry.search(query, limit).await?,
+        },
+        // `answer` sends only these requests here.
+        other => return answer_automation(registry, other).await,
+    })
+}
+
+/// Answers a request about Connectors: what each scope gets, and changing
+/// it (ADR 0056).
+async fn answer_connectors(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::SetConnectors {
+            scope,
+            replace,
+            changes,
+        } => {
+            connectors::set(registry, scope, replace, changes).await?;
+            Response::Done
+        }
+        Request::Connectors { scope } => Response::Connectors {
+            report: Box::new(connectors::report(&registry.shared, scope).await?),
+        },
+        // `answer` sends only Connectors' requests here.
+        other => return answer_automation(registry, other).await,
     })
 }
 
@@ -690,11 +727,19 @@ async fn answer_automation(registry: &Registry, request: Request) -> Result<Resp
         Request::ListAutomations => Response::Automations {
             automations: registry.automations().await?,
         },
-        Request::CreateAutomation { spec } => Response::Automation {
-            automation: Box::new(registry.create_automation(spec).await?),
+        Request::CreateAutomation { spec, connectors } => Response::Automation {
+            automation: Box::new(registry.create_automation(spec, connectors).await?),
         },
-        Request::UpdateAutomation { automation, spec } => Response::Automation {
-            automation: Box::new(registry.update_automation(automation, spec).await?),
+        Request::UpdateAutomation {
+            automation,
+            spec,
+            connectors,
+        } => Response::Automation {
+            automation: Box::new(
+                registry
+                    .update_automation(automation, spec, connectors)
+                    .await?,
+            ),
         },
         Request::SetAutomationEnabled {
             automation,

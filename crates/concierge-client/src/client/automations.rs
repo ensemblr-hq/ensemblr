@@ -1,7 +1,9 @@
 //! Automations and their Runs.
 
 use concierge_core::{AutomationId, TaskId};
-use concierge_protocol::{AutomationInfo, AutomationSpec, Request, Response, RunInfo};
+use concierge_protocol::{
+    AutomationInfo, AutomationSpec, ConnectorChangeSpec, Request, Response, RunInfo,
+};
 
 use super::Client;
 use crate::error::ClientError;
@@ -33,7 +35,33 @@ impl Client {
         &self,
         spec: AutomationSpec,
     ) -> Result<AutomationInfo, ClientError> {
-        self.automation(Request::CreateAutomation { spec }).await
+        self.automation(Request::CreateAutomation {
+            spec,
+            connectors: None,
+        })
+        .await
+    }
+
+    /// Makes an Automation from `spec` that says `connectors` about
+    /// Connectors from the start, in one write, so no Run starts without
+    /// them: `ConnectorChangeSpec`s made in order to choices that say
+    /// nothing (ADR 0056).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::create_automation`], and a name that can't be a
+    /// Connector's fails with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    pub async fn create_automation_with_connectors(
+        &self,
+        spec: AutomationSpec,
+        connectors: Vec<ConnectorChangeSpec>,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::CreateAutomation {
+            spec,
+            connectors: Some(connectors),
+        })
+        .await
     }
 
     /// Replaces what the user edits in `automation`. A webhook keeps its
@@ -48,8 +76,34 @@ impl Client {
         automation: AutomationId,
         spec: AutomationSpec,
     ) -> Result<AutomationInfo, ClientError> {
-        self.automation(Request::UpdateAutomation { automation, spec })
-            .await
+        self.automation(Request::UpdateAutomation {
+            automation,
+            spec,
+            connectors: None,
+        })
+        .await
+    }
+
+    /// Replaces what the user edits in `automation`, and everything it says
+    /// about Connectors with `connectors`, in one write (ADR 0056).
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::update_automation`], and a name that can't be a
+    /// Connector's fails with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    pub async fn update_automation_with_connectors(
+        &self,
+        automation: AutomationId,
+        spec: AutomationSpec,
+        connectors: Vec<ConnectorChangeSpec>,
+    ) -> Result<AutomationInfo, ClientError> {
+        self.automation(Request::UpdateAutomation {
+            automation,
+            spec,
+            connectors: Some(connectors),
+        })
+        .await
     }
 
     /// Turns `automation` on or off. A turned-off Automation's Trigger

@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use concierge_claude::{PermissionDecision, Reply, Session, SessionError};
-use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, Grant, Grants, Task};
+use concierge_core::{
+    AccessLevel, AccessLevelChange, ApprovalMode, ConnectorChange, Grant, Grants, Task,
+};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TaskStatus, TurnOutcome, Update,
@@ -16,7 +18,9 @@ use tokio::time::{Instant, timeout};
 use super::filing::Titling;
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
+use crate::connectors;
 use crate::grants;
+use crate::registry::internal;
 use crate::task::{approval, attachments as task_attachments, record};
 
 /// What Claude is told when a client refuses a tool without saying why.
@@ -387,6 +391,36 @@ impl Actor {
         Ok(())
     }
 
+    /// Changes what the Task says about Connectors. Like a Grant change it
+    /// stops a running `claude`, which gets its MCP servers when it starts,
+    /// and the next message starts it again with the new Connectors.
+    pub(super) async fn set_connectors(
+        &mut self,
+        replace: bool,
+        changes: &[ConnectorChange],
+    ) -> Result<(), Failure> {
+        let task = self.task.id();
+        let current = self
+            .shared
+            .store
+            .read(move |reader| reader.task_connectors(task))
+            .await
+            .map_err(|error| internal(&error))?
+            .unwrap_or_default();
+        let choices = connectors::changed(current.clone(), replace, changes);
+        if choices == current {
+            return Ok(());
+        }
+        if !matches!(self.session, Slot::Stopped) {
+            self.stop_session().await;
+        }
+        self.record(vec![TaskEvent::ConnectorsChanged { task, choices }.into()])
+            .await?;
+        self.changed();
+        self.shared.publish_connectors();
+        Ok(())
+    }
+
     /// Records the Access level and Grants of `task` as they now are.
     async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
         self.record(vec![
@@ -424,7 +458,9 @@ impl Actor {
         let allowed: Vec<String> = self
             .prompts
             .iter()
-            .filter(|waiting| !mode.asks_before(approval::action(waiting.kind, level)))
+            .filter(|waiting| {
+                !waiting.ask_first && !mode.asks_before(approval::action(waiting.kind, level))
+            })
             .map(|waiting| waiting.prompt.request.clone())
             .collect();
         for request in allowed {

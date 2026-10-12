@@ -29,9 +29,15 @@ async fn start(dir: &TempDir, policy: NetworkPolicy) -> Proxy {
 }
 
 async fn start_forwarding(dir: &TempDir, policy: NetworkPolicy, forwarded: &[u16]) -> Proxy {
-    Proxy::start(dir.path().join("proxy.sock"), policy, forwarded, REFUSAL)
-        .await
-        .unwrap()
+    Proxy::start(
+        dir.path().join("proxy.sock"),
+        policy,
+        forwarded,
+        &[],
+        REFUSAL,
+    )
+    .await
+    .unwrap()
 }
 
 async fn local_listener() -> (TcpListener, u16) {
@@ -509,7 +515,7 @@ async fn existing_file_at_the_socket_path_is_an_error_and_is_kept() {
     let path: PathBuf = dir.path().join("proxy.sock");
     std::fs::write(&path, b"not mine to delete").unwrap();
 
-    let error = Proxy::start(&path, NetworkPolicy::Open, &[], REFUSAL)
+    let error = Proxy::start(&path, NetworkPolicy::Open, &[], &[], REFUSAL)
         .await
         .unwrap_err();
 
@@ -613,7 +619,7 @@ async fn name_that_does_not_resolve_gets_a_502() {
 
 #[tokio::test]
 async fn a_proxy_on_loopback_tunnels_like_one_on_a_socket() {
-    let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], REFUSAL)
+    let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], &[], REFUSAL)
         .await
         .unwrap();
     let Endpoint::Loopback(address) = proxy.endpoint().clone() else {
@@ -641,7 +647,7 @@ async fn a_proxy_on_loopback_tunnels_like_one_on_a_socket() {
 
 #[tokio::test]
 async fn a_proxy_on_loopback_refuses_what_its_policy_does() {
-    let proxy = Proxy::start_on_loopback(allow(&["example.com"]), &[], REFUSAL)
+    let proxy = Proxy::start_on_loopback(allow(&["example.com"]), &[], &[], REFUSAL)
         .await
         .unwrap();
     let Endpoint::Loopback(address) = proxy.endpoint().clone() else {
@@ -661,7 +667,7 @@ async fn a_proxy_on_loopback_refuses_what_its_policy_does() {
 
 #[tokio::test]
 async fn a_stopped_proxy_on_loopback_takes_no_more_connections() {
-    let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], REFUSAL)
+    let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], &[], REFUSAL)
         .await
         .unwrap();
     let Endpoint::Loopback(address) = proxy.endpoint().clone() else {

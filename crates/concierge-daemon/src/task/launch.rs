@@ -1,40 +1,48 @@
 //! What a Task's `claude` starts with: where it runs, which Folders it gets,
-//! what it's told about Concierge, the Task and its Scratch and, below Full
-//! access, the sandbox it runs in (ADR 0004, ADR 0006, ADR 0014, ADR 0036).
+//! what it's told about Concierge, the Task and its Scratch, which
+//! Connectors it gets and, below Full access, the sandbox it runs in
+//! (ADR 0004, ADR 0006, ADR 0014, ADR 0036, ADR 0056).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use concierge_claude::{PermissionMode, SpawnSettings};
-use concierge_core::{AccessLevel, Grant, Project, Task, WorkingDirectory};
+use concierge_computer_use::SERVER_NAME;
+use concierge_core::{AccessLevel, ConnectorName, Grant, Project, Task, WorkingDirectory};
 use concierge_protocol::ModelOption;
-use concierge_sandbox::Prepared;
+use concierge_sandbox::HostedPrograms;
 use concierge_store::Reader;
+use serde_json::Value;
 
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
+use crate::connectors::{self, Launched, Plan};
 use crate::registry::Shared;
 use crate::remembered::model::fit_level;
 use crate::task::prompt::{self, RunOrigin, Surroundings};
-use crate::task::sandbox;
+use crate::task::sandbox::{self, Sandboxed};
 
 /// What a Task's `claude` starts with.
 #[derive(Debug)]
 pub(crate) struct Launch {
     pub(crate) settings: SpawnSettings,
-    /// The sandbox it runs in below Full access. It has to live as long as
-    /// the `claude` in it.
-    pub(crate) sandbox: Option<Prepared>,
+    /// The sandbox it runs in below Full access, with the Programs on this
+    /// computer the daemon runs for it. It has to live as long as the
+    /// `claude` in it.
+    pub(crate) sandbox: Option<Sandboxed>,
     /// The token of its Computer use server, while the Task holds the
     /// Grant. It has to live as long as the `claude` it was given to.
     pub(crate) computer_use: Option<Registration>,
     /// What the Task's history should say once `claude` has started.
     pub(crate) notices: Vec<String>,
+    /// What it starts with for its Connectors.
+    pub(crate) connectors: Launched,
 }
 
 /// Reads what the Task needs from the store, makes its Scratch and its
 /// Project's directory if they aren't there, prepares its sandbox below
 /// Full access, and returns what its `claude` starts with. The error is a
 /// message for the user.
-pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, String> {
+pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
     let run = run_origin(shared, task).await;
     let scratch = shared
@@ -58,26 +66,92 @@ pub(crate) async fn launch(shared: &Shared, task: &Task) -> Result<Launch, Strin
     let settings = settings(task, project.as_ref(), &places, surroundings)?;
     let mut settings = fitted(settings, task, &shared.offered.models());
     check_folders(&settings).await?;
+    let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     let level = task.access().level();
     if level == AccessLevel::FullAccess {
-        return unsandboxed(shared, task, settings);
+        return unsandboxed(shared, task, settings, &plan);
     }
+    // A Scratch holds nothing of the user's configuration: what loads
+    // there is what loads in the home directory.
+    let probed = if settings.working_directory == scratch {
+        shared.layout.home().to_owned()
+    } else {
+        settings.working_directory.clone()
+    };
     let mut reachable = reachable(shared, task, &settings, scratch, project_directory);
     reachable.earlier = other_projects(shared, task).await?;
+    let Hosting {
+        plan,
+        programs,
+        names: hosted,
+        servers,
+    } = host_programs(shared, plan, &settings).await;
     let prepared = sandbox::enter(
         shared,
         level,
         task.access().grants(),
         reachable,
+        &plan,
+        servers.as_ref(),
         &mut settings,
     )
     .await?;
+    let mut connectors = Launched::new(&plan, settings.working_directory.clone(), hosted);
+    // The catalog learns their own definitions afresh in the background
+    // once this `claude` has started them: it reports Concierge's.
+    if !connectors.reporter.overridden.is_empty() {
+        connectors.probe = Some(probed);
+    }
     Ok(Launch {
         settings,
-        sandbox: Some(prepared),
+        sandbox: Some(Sandboxed { prepared, programs }),
         computer_use: None,
         notices: Vec::new(),
+        connectors,
     })
+}
+
+/// The Programs on this computer the daemon runs on the host for one
+/// `claude` below Full access.
+struct Hosting {
+    /// The plan, with their port forwarded.
+    plan: Plan,
+    /// The running programs, which live as long as that `claude`.
+    programs: Option<HostedPrograms>,
+    /// Their Connectors' names.
+    names: Vec<ConnectorName>,
+    /// The MCP servers that take their place in that `claude`, for its
+    /// `--mcp-config`. It holds their tokens, so it goes in a private file
+    /// in the sandbox's session directory, never on the command line.
+    servers: Option<Value>,
+}
+
+/// Runs the Programs on this computer `plan` gives the `claude` that
+/// `settings` describe on the host, and forwards their port. A daemon that
+/// can't run them, or has no sandbox, leaves them to start inside the
+/// sandbox.
+async fn host_programs(shared: &Shared, mut plan: Plan, settings: &SpawnSettings) -> Hosting {
+    let none = |plan| Hosting {
+        plan,
+        programs: None,
+        names: Vec::new(),
+        servers: None,
+    };
+    let Ok(sandbox) = &shared.sandboxing.sandbox else {
+        return none(plan);
+    };
+    let Some((programs, names)) =
+        connectors::host(shared, &plan, &settings.working_directory).await
+    else {
+        return none(plan);
+    };
+    plan.ports.push(programs.port());
+    Hosting {
+        plan,
+        servers: Some(programs.mcp_config(sandbox)),
+        programs: Some(programs),
+        names,
+    }
 }
 
 /// `task`'s Project, or `None` when it is in none. The error is a message
@@ -115,26 +189,46 @@ async fn check_folders(settings: &SpawnSettings) -> Result<(), String> {
     Ok(())
 }
 
-/// What `task` at Full access starts with: `settings`, no sandbox, and its
-/// Computer use server while it holds the Grant. Computer use needs Full
-/// access, so only an unsandboxed `claude` gets the server (ADR 0022).
+/// What `task` at Full access starts with: `settings` with what `plan`
+/// leaves out or asks first about, no sandbox, and its Computer use server
+/// while it holds the Grant. Computer use needs Full access, so only an
+/// unsandboxed `claude` gets the server (ADR 0022).
 fn unsandboxed(
     shared: &Shared,
     task: &Task,
-    mut settings: SpawnSettings,
+    settings: SpawnSettings,
+    plan: &Plan,
 ) -> Result<Launch, String> {
+    let mut settings = with_connectors(settings, plan);
     let (computer_use, notices) =
         match computer_use::attach(&shared.computer_use, task, &mut settings)? {
             Attachment::None => (None, Vec::new()),
             Attachment::Attached(registration) => (Some(registration), Vec::new()),
             Attachment::Missing(notice) => (None, vec![notice]),
         };
+    let overridden = computer_use
+        .as_ref()
+        .and_then(|_| ConnectorName::new(SERVER_NAME).ok())
+        .into_iter()
+        .collect();
+    let connectors = Launched::new(plan, settings.working_directory.clone(), overridden);
     Ok(Launch {
         settings,
         sandbox: None,
         computer_use,
         notices,
+        connectors,
     })
+}
+
+/// `settings` at Full access with what `plan` leaves out or asks first
+/// about, as Claude Code settings given inline: nothing else is layered
+/// over the user's own there.
+fn with_connectors(settings: SpawnSettings, plan: &Plan) -> SpawnSettings {
+    SpawnSettings {
+        settings: plan.settings().map(|settings| settings.to_string()),
+        ..settings
+    }
 }
 
 /// The Run `task` is and its Automation, or `None` when no Automation
@@ -338,15 +432,17 @@ pub(crate) fn is_plain_chat(task: &Task) -> bool {
         && task.access().grants().is_empty()
 }
 
-/// What a plain Chat's `claude` starts with when its Scratch is `scratch`
-/// and the terminal client runs as `terminal_client`, as [`launch`] would
-/// build it, or `None` when `task` isn't a plain Chat. It has no Run: only
-/// `Registry::create` takes a spare (ADR 0023).
+/// What a plain Chat's `claude` starts with when its Scratch is `scratch`,
+/// the terminal client runs as `terminal_client` and its Connectors are as
+/// `connectors` plans them, as [`launch`] would build it, or `None` when
+/// `task` isn't a plain Chat. It has no Run: only `Registry::create` takes
+/// a spare (ADR 0023).
 pub(crate) fn plain_chat_settings(
     task: &Task,
     home: &Path,
     scratch: &Path,
     terminal_client: Option<&Path>,
+    connectors: &Plan,
 ) -> Option<SpawnSettings> {
     if !is_plain_chat(task) {
         return None;
@@ -360,7 +456,9 @@ pub(crate) fn plain_chat_settings(
         terminal_client,
         run: None,
     };
-    settings(task, None, &places, surroundings).ok()
+    settings(task, None, &places, surroundings)
+        .ok()
+        .map(|settings| with_connectors(settings, connectors))
 }
 
 #[cfg(test)]
@@ -373,7 +471,10 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{Places, Surroundings, fitted, is_plain_chat, plain_chat_settings, settings};
+    use super::{
+        Places, Plan, Surroundings, fitted, is_plain_chat, plain_chat_settings, settings,
+        with_connectors,
+    };
 
     fn places() -> Places<'static> {
         Places {
@@ -452,7 +553,13 @@ mod tests {
             run: None,
         };
 
-        let planned = plain_chat_settings(&task, Path::new("/home/ada"), places().scratch, client);
+        let planned = plain_chat_settings(
+            &task,
+            Path::new("/home/ada"),
+            places().scratch,
+            client,
+            &Plan::default(),
+        );
 
         assert_eq!(planned, settings(&task, None, &places(), surroundings).ok());
         let prompt = planned.and_then(|planned| planned.append_system_prompt);
@@ -467,7 +574,8 @@ mod tests {
                 &task_at(AccessLevel::Sandboxed),
                 places().home,
                 places().scratch,
-                client
+                client,
+                &Plan::default()
             ),
             None
         );
@@ -533,15 +641,44 @@ mod tests {
     }
 
     #[test]
+    fn at_full_access_what_connectors_leave_out_is_given_inline() {
+        let task = task_at(AccessLevel::FullAccess);
+        let plan = Plan {
+            denied: vec![concierge_core::ConnectorName::new("linear").unwrap()],
+            ..Plan::default()
+        };
+        let bare = settings(&task, None, &places(), Surroundings::default()).unwrap();
+
+        let built = with_connectors(bare.clone(), &plan);
+
+        assert_eq!(
+            built.settings.as_deref(),
+            Some(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#)
+        );
+        assert_eq!(with_connectors(bare, &Plan::default()).settings, None);
+        assert_eq!(
+            plain_chat_settings(&task, places().home, places().scratch, None, &plan)
+                .and_then(|planned| planned.settings),
+            built.settings
+        );
+    }
+
+    #[test]
     fn a_plain_chat_starts_with_its_approval_mode_in_its_prompt() {
         let asking = task_at(AccessLevel::FullAccess);
         let auto = asking.clone().with_approval_mode(ApprovalMode::Auto);
 
         // So a warm spare fits only Chats in the mode it was started for.
         let prompt = |task: &Task| {
-            plain_chat_settings(task, places().home, places().scratch, None)
-                .and_then(|settings| settings.append_system_prompt)
-                .unwrap_or_default()
+            plain_chat_settings(
+                task,
+                places().home,
+                places().scratch,
+                None,
+                &Plan::default(),
+            )
+            .and_then(|settings| settings.append_system_prompt)
+            .unwrap_or_default()
         };
         assert!(prompt(&asking).contains("- Approval mode: Ask."));
         assert!(prompt(&auto).contains("- Approval mode: Auto."));

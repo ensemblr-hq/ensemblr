@@ -408,3 +408,113 @@ pub(crate) mod optional_thinking_levels {
         )
     }
 }
+
+/// A [`ConnectorSetting`](concierge_core::ConnectorSetting) by its word:
+/// `allowed`, `ask` or `off`.
+pub(crate) mod connector_setting {
+    use concierge_core::ConnectorSetting;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Wire {
+        Allowed,
+        Ask,
+        Off,
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        setting: &ConnectorSetting,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match setting {
+            ConnectorSetting::Allowed => Wire::Allowed,
+            ConnectorSetting::AskFirst => Wire::Ask,
+            ConnectorSetting::Off => Wire::Off,
+        }
+        .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<ConnectorSetting, D::Error> {
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Allowed => ConnectorSetting::Allowed,
+            Wire::Ask => ConnectorSetting::AskFirst,
+            Wire::Off => ConnectorSetting::Off,
+        })
+    }
+}
+
+/// An optional [`ConnectorSetting`](concierge_core::ConnectorSetting) by
+/// its word, or `null`.
+pub(crate) mod optional_connector_setting {
+    use concierge_core::ConnectorSetting;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Wire(#[serde(with = "super::connector_setting")] ConnectorSetting);
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        setting: &Option<ConnectorSetting>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        setting.map(Wire).serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ConnectorSetting>, D::Error> {
+        Ok(Option::<Wire>::deserialize(deserializer)?.map(|Wire(setting)| setting))
+    }
+}
+
+/// A [`ConnectorKind`](concierge_core::ConnectorKind) in snake case:
+/// `online_service`, `app_on_this_computer` or `program_on_this_computer`.
+pub(crate) mod connector_kind {
+    use concierge_core::ConnectorKind;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Wire {
+        OnlineService,
+        AppOnThisComputer,
+        ProgramOnThisComputer,
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        kind: &ConnectorKind,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match kind {
+            ConnectorKind::OnlineService => Wire::OnlineService,
+            ConnectorKind::AppOnThisComputer => Wire::AppOnThisComputer,
+            ConnectorKind::ProgramOnThisComputer => Wire::ProgramOnThisComputer,
+        }
+        .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<ConnectorKind, D::Error> {
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::OnlineService => ConnectorKind::OnlineService,
+            Wire::AppOnThisComputer => ConnectorKind::AppOnThisComputer,
+            Wire::ProgramOnThisComputer => ConnectorKind::ProgramOnThisComputer,
+        })
+    }
+}

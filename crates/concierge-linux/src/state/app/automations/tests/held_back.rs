@@ -64,7 +64,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
     assert_eq!(
         why(resolved(
             &app,
-            |app, cx| app.save_automation(None, receipts().spec, cx),
+            |app, cx| app.save_automation(None, receipts().spec, None, cx),
             cx
         )),
         Some(HELD_BACK.to_owned())
@@ -72,7 +72,7 @@ fn while_a_session_runs_an_automation_is_not_saved_run_turned_on_renamed_or_move
     assert_eq!(
         why(resolved(
             &app,
-            |app, cx| app.save_automation(Some(automation_id()), receipts().spec, cx),
+            |app, cx| app.save_automation(Some(automation_id()), receipts().spec, None, cx),
             cx
         )),
         Some(HELD_BACK.to_owned())

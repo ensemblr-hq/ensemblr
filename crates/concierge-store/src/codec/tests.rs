@@ -53,6 +53,35 @@ fn a_notice_survives_a_round_trip_through_json() {
 }
 
 #[test]
+fn a_notice_with_a_remedy_from_a_newer_concierge_keeps_its_text_without_one() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let event = Event::Activity(TaskActivity::Notice {
+        task,
+        text: "MCP server ledger did not start".to_owned(),
+        remedy: Some(NoticeRemedy::Connectors {
+            connectors: vec!["ledger".to_owned()],
+        }),
+    });
+    let json = to_json(&StoredEvent::from_event(&event)).unwrap();
+    assert!(json.contains(r#""to":"connectors""#), "{json}");
+    let newer = json.replace(r#""to":"connectors""#, r#""to":"somewhere_new""#);
+
+    let read = from_json::<StoredEvent>(&newer)
+        .unwrap()
+        .to_event()
+        .unwrap();
+
+    assert_eq!(
+        read,
+        Some(Event::Activity(TaskActivity::Notice {
+            task,
+            text: "MCP server ledger did not start".to_owned(),
+            remedy: None,
+        }))
+    );
+}
+
+#[test]
 fn a_commands_output_survives_a_round_trip_through_json() {
     for command in [Some("mcp".to_owned()), None] {
         let event = Event::Activity(TaskActivity::CommandOutput {

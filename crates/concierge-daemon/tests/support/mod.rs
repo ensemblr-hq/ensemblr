@@ -109,6 +109,10 @@ impl Clock for ManualClock {
 
 /// How the fake `claude` behaves.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one way the fake differs from the default, set by name"
+)]
 pub(crate) struct Fake<'a> {
     /// What it plays every time it starts.
     pub(crate) scenario: &'a str,
@@ -131,6 +135,16 @@ pub(crate) struct Fake<'a> {
     /// quotes. Without one it turns the request down, like a `claude` that
     /// can't make titles.
     pub(crate) title: Option<&'a str>,
+    /// Its answer to `mcp_status`, a JSON object on one line without
+    /// single quotes. Without one it turns the request down, like a
+    /// `claude` that can't report its MCP servers.
+    pub(crate) mcp_status: Option<&'a str>,
+    /// The daemon probes Claude Code's MCP servers for the catalog of
+    /// Connectors: once it starts, and after a launch with hosted Programs.
+    pub(crate) probe: bool,
+    /// It starts signed out: `auth status` says so until
+    /// [`Harness::sign_in`].
+    pub(crate) logged_out: bool,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -172,6 +186,7 @@ pub(crate) struct Harness {
     tick: Duration,
     computer_use: Option<ComputerUseSetup>,
     warm_spare: Option<WarmSpareSetup>,
+    probe: bool,
     daemon: Option<Daemon>,
 }
 
@@ -207,6 +222,22 @@ impl Harness {
                 "FAKE_CLAUDE_TITLE='{title}'; export FAKE_CLAUDE_TITLE"
             )
             .unwrap();
+        }
+        if let Some(status) = fake.mcp_status {
+            writeln!(
+                wrapper,
+                "FAKE_CLAUDE_MCP_STATUS='{status}'; export FAKE_CLAUDE_MCP_STATUS"
+            )
+            .unwrap();
+        }
+        writeln!(
+            wrapper,
+            "if [ -e '{}' ]; then FAKE_CLAUDE_LOGGED_IN=0; export FAKE_CLAUDE_LOGGED_IN; fi",
+            path("logged-out")
+        )
+        .unwrap();
+        if fake.logged_out {
+            fs::write(path("logged-out"), "").unwrap();
         }
         if fake.no_sessions {
             wrapper.push_str(
@@ -250,6 +281,7 @@ impl Harness {
             tick: fake.tick.unwrap_or(TICK),
             computer_use: fake.computer_use.clone(),
             warm_spare: fake.warm_spare,
+            probe: fake.probe,
             daemon: None,
         };
         harness.restart();
@@ -273,7 +305,8 @@ impl Harness {
             webhook: self.webhook,
             tick: self.tick,
         })
-        .with_terminal_client(TERMINAL_CLIENT);
+        .with_terminal_client(TERMINAL_CLIENT)
+        .with_catalog_probe(self.probe);
         let config = if self.webhook {
             config.with_webhook_port(0)
         } else {
@@ -417,6 +450,11 @@ impl Harness {
     /// The daemon's data directory, as the daemon resolves it.
     pub(crate) fn data(&self) -> PathBuf {
         fs::canonicalize(self.directory.path()).unwrap()
+    }
+
+    /// Signs the fake `claude` in, when it started signed out.
+    pub(crate) fn sign_in(&self) {
+        fs::remove_file(self.directory.path().join("logged-out")).unwrap();
     }
 
     /// The user's home directory, as `claude` sees it.

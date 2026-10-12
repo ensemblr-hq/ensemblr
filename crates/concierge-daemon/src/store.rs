@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use concierge_core::MachineId;
-use concierge_store::{Event, Reader, Recorded, Store, StoreError};
+use concierge_store::{CatalogEntry, CatalogKey, Event, Reader, Recorded, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automation;
@@ -24,6 +24,12 @@ enum Message {
         events: Vec<Event>,
         meta: Vec<(String, String)>,
         answer: oneshot::Sender<Appended>,
+    },
+    /// Write `save` down in the catalog of Connectors and forget `remove`.
+    Catalog {
+        save: Vec<CatalogEntry>,
+        remove: Vec<CatalogKey>,
+        answer: oneshot::Sender<Result<(), StoreError>>,
     },
     /// Read the value of a meta key.
     Meta {
@@ -110,6 +116,27 @@ impl StoreHandle {
         Ok(appended.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
+    /// Writes each of `save` down in the catalog of Connectors and forgets
+    /// each of `remove`, all or none, in order with the appends before it.
+    pub(crate) async fn update_catalog(
+        &self,
+        save: Vec<CatalogEntry>,
+        remove: Vec<CatalogKey>,
+    ) -> Result<(), StoreFailure> {
+        if save.is_empty() && remove.is_empty() {
+            return Ok(());
+        }
+        let (answer, updated) = oneshot::channel();
+        self.appends
+            .send(Message::Catalog {
+                save,
+                remove,
+                answer,
+            })
+            .map_err(|_| StoreFailure::Stopped)?;
+        Ok(updated.await.map_err(|_| StoreFailure::Stopped)??)
+    }
+
     /// The value last set for the meta key `key`, in order with the
     /// appends before it.
     pub(crate) async fn meta(&self, key: &str) -> Result<Option<String>, StoreFailure> {
@@ -166,6 +193,18 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>) {
                 }
                 // The caller may have gone; the events are written either way.
                 let _gone = answer.send(appended);
+            }
+            Message::Catalog {
+                save,
+                remove,
+                answer,
+            } => {
+                let updated = store.update_catalog(&save, &remove);
+                if let Err(error) = &updated {
+                    tracing::error!(%error, "couldn't write the catalog of Connectors");
+                }
+                // The caller may have gone.
+                let _gone = answer.send(updated);
             }
             Message::Meta { key, answer } => {
                 // The caller may have gone.

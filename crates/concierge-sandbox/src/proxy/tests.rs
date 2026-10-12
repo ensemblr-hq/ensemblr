@@ -130,6 +130,7 @@ async fn a_connection_beyond_the_cap_gets_a_503() {
     let config = Config {
         policy: NetworkPolicy::Open,
         forwarded: Vec::new(),
+        connectors: Vec::new(),
         refusal: String::new(),
         refused: Refused::default(),
     };
@@ -155,7 +156,10 @@ async fn a_connection_beyond_the_cap_gets_a_503() {
 fn a_forwarded_port_on_127_0_0_1_passes_any_policy() {
     let empty = NetworkPolicy::Allowlist(Vec::new());
     for policy in [&empty, &NetworkPolicy::Open] {
-        assert_eq!(judge(policy, &[2587], "127.0.0.1", 2587), Verdict::Allowed);
+        assert_eq!(
+            judge(policy, &[2587], &[], "127.0.0.1", 2587),
+            Verdict::Allowed
+        );
     }
 }
 
@@ -165,21 +169,27 @@ fn other_loopback_ports_and_names_stay_refused_below_home_access() {
     let empty = NetworkPolicy::Allowlist(Vec::new());
 
     assert_eq!(
-        judge(&empty, &[2587], "127.0.0.1", 2588),
+        judge(&empty, &[2587], &[], "127.0.0.1", 2588),
         Verdict::HostRefused
     );
     assert_eq!(
-        judge(&empty, &[2587], "localhost", 2587),
+        judge(&empty, &[2587], &[], "localhost", 2587),
         Verdict::HostRefused
     );
-    assert_eq!(judge(&empty, &[2587], "::1", 2587), Verdict::HostRefused);
-    assert_eq!(judge(&empty, &[], "127.0.0.1", 2587), Verdict::HostRefused);
     assert_eq!(
-        judge(&localhost, &[2587], "localhost", 2587),
+        judge(&empty, &[2587], &[], "::1", 2587),
+        Verdict::HostRefused
+    );
+    assert_eq!(
+        judge(&empty, &[], &[], "127.0.0.1", 2587),
+        Verdict::HostRefused
+    );
+    assert_eq!(
+        judge(&localhost, &[2587], &[], "localhost", 2587),
         Verdict::PortRefused
     );
     assert_eq!(
-        judge(&localhost, &[2587], "localhost", 443),
+        judge(&localhost, &[2587], &[], "localhost", 443),
         Verdict::Allowed
     );
 }
@@ -189,16 +199,59 @@ fn a_forwarded_port_on_another_host_is_judged_by_the_policy() {
     let policy = NetworkPolicy::Allowlist(vec!["example.com".parse().unwrap()]);
 
     assert_eq!(
-        judge(&policy, &[2587], "example.com", 2587),
+        judge(&policy, &[2587], &[], "example.com", 2587),
         Verdict::PortRefused
     );
     assert_eq!(
-        judge(&policy, &[2587], "10.0.0.1", 2587),
+        judge(&policy, &[2587], &[], "10.0.0.1", 2587),
         Verdict::HostRefused
     );
     assert_eq!(
-        judge(&NetworkPolicy::Open, &[], "127.0.0.1", 2588),
+        judge(&NetworkPolicy::Open, &[], &[], "127.0.0.1", 2588),
         Verdict::Allowed
+    );
+}
+
+#[test]
+fn a_connectors_host_passes_on_its_own_port_whatever_the_allowlist_says() {
+    let empty = NetworkPolicy::Allowlist(Vec::new());
+    let connectors = [("mcp.example.com".parse().unwrap(), 8443)];
+
+    assert_eq!(
+        judge(&empty, &[], &connectors, "mcp.example.com", 8443),
+        Verdict::Allowed
+    );
+    assert_eq!(
+        judge(&empty, &[], &connectors, "MCP.example.com.", 8443),
+        Verdict::Allowed
+    );
+}
+
+#[test]
+fn a_connectors_hosts_other_ports_and_other_hosts_stay_with_the_policy() {
+    let empty = NetworkPolicy::Allowlist(Vec::new());
+    let listed = NetworkPolicy::Allowlist(vec!["mcp.example.com".parse().unwrap()]);
+    let connectors = [("mcp.example.com".parse().unwrap(), 8443)];
+
+    assert_eq!(
+        judge(&empty, &[], &connectors, "mcp.example.com", 443),
+        Verdict::HostRefused
+    );
+    assert_eq!(
+        judge(&listed, &[], &connectors, "mcp.example.com", 22),
+        Verdict::PortRefused
+    );
+    assert_eq!(
+        judge(&listed, &[], &connectors, "mcp.example.com", 443),
+        Verdict::Allowed
+    );
+    assert_eq!(
+        judge(&empty, &[], &connectors, "other.example.com", 8443),
+        Verdict::HostRefused
+    );
+    assert_eq!(
+        judge(&empty, &[], &connectors, "127.0.0.1", 8443),
+        Verdict::HostRefused
     );
 }
 

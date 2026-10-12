@@ -9,6 +9,7 @@
 
 mod about;
 pub(crate) mod choices;
+mod connectors;
 mod defaults;
 mod diagnostics;
 pub(crate) mod hotkeys;

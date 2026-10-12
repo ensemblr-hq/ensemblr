@@ -35,6 +35,8 @@ pub(crate) enum SettingsSection {
     Hotkeys,
     /// What new Tasks start with.
     Defaults,
+    /// Every MCP server Claude Code loads, and what Tasks may do with each.
+    Connectors,
     /// The hosts a sandbox may reach below Home access.
     Network,
     /// What Concierge and its Tasks keep on disk, deleted Tasks included.
@@ -47,9 +49,10 @@ pub(crate) enum SettingsSection {
 
 impl SettingsSection {
     /// Every section, in the list's order.
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Hotkeys,
         Self::Defaults,
+        Self::Connectors,
         Self::Network,
         Self::Storage,
         Self::Diagnostics,
@@ -61,6 +64,7 @@ impl SettingsSection {
         match self {
             Self::Hotkeys => "Hotkeys",
             Self::Defaults => "Defaults for new Tasks",
+            Self::Connectors => "Connectors",
             Self::Network => "Network",
             Self::Storage => "Storage",
             Self::Diagnostics => "Diagnostics",
@@ -73,6 +77,7 @@ impl SettingsSection {
         match self {
             Self::Hotkeys => "settings-hotkeys",
             Self::Defaults => "settings-defaults",
+            Self::Connectors => "settings-connectors",
             Self::Network => "settings-network",
             Self::Storage => "settings-storage",
             Self::Diagnostics => "settings-diagnostics",

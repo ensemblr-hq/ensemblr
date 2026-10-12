@@ -9,7 +9,8 @@
 //! (ADR 0055). It speaks only what `HTTPS_PROXY` and `HTTP_PROXY` clients
 //! send: `CONNECT host:port` tunnels and absolute-form `http://` requests.
 //! The bridge asks for a tunnel to `127.0.0.1` itself for each port the
-//! sandbox forwards, and those pass whatever the policy says (ADR 0054).
+//! sandbox forwards, and those pass whatever the policy says (ADR 0054). A
+//! Connector's host passes on its own port the same way (ADR 0056).
 
 use std::future::Future;
 use std::io;
@@ -25,7 +26,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
-use crate::network::{ALLOWLIST_PORTS, NetworkPolicy};
+use crate::network::{ALLOWLIST_PORTS, HostPattern, NetworkPolicy};
 
 /// The largest request head the proxy reads.
 const MAX_HEAD: usize = 64 * 1024;
@@ -107,6 +108,8 @@ struct Config {
     policy: NetworkPolicy,
     /// The ports on [`FORWARDED_HOST`] that pass whatever `policy` says.
     forwarded: Vec<u16>,
+    /// The hosts that pass on one port each whatever `policy` says.
+    connectors: Vec<(HostPattern, u16)>,
     refusal: String,
     refused: Refused,
 }
@@ -138,8 +141,9 @@ impl Proxy {
     /// Requests for hosts `policy` doesn't allow get a 403 whose body ends
     /// with `refusal`; requests for a port it doesn't allow get a 403 that
     /// names the port. A port in `forwarded` on `127.0.0.1` passes whatever
-    /// `policy` says. A connection beyond the proxy's cap gets a 503. A file
-    /// already at `socket` is an error and is left alone.
+    /// `policy` says, and so does a host in `connectors` on its port. A
+    /// connection beyond the proxy's cap gets a 503. A file already at
+    /// `socket` is an error and is left alone.
     ///
     /// # Errors
     ///
@@ -153,9 +157,10 @@ impl Proxy {
         socket: impl Into<PathBuf>,
         policy: NetworkPolicy,
         forwarded: &[u16],
+        connectors: &[(HostPattern, u16)],
         refusal: impl Into<String>,
     ) -> Result<Self, ProxyError> {
-        let config = Config::new(policy, forwarded, refusal.into());
+        let config = Config::new(policy, forwarded, connectors, refusal.into());
         Self::serve_at_most(socket.into(), config, MAX_CONNECTIONS)
     }
 
@@ -170,13 +175,14 @@ impl Proxy {
     pub async fn start_on_loopback(
         policy: NetworkPolicy,
         forwarded: &[u16],
+        connectors: &[(HostPattern, u16)],
         refusal: impl Into<String>,
     ) -> Result<Self, ProxyError> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .map_err(ProxyError::Listen)?;
         let address = listener.local_addr().map_err(ProxyError::Listen)?;
-        let config = Config::new(policy, forwarded, refusal.into());
+        let config = Config::new(policy, forwarded, connectors, refusal.into());
         let refused = config.refused.clone();
         let acceptor = tokio::spawn(accept_loop(listener, Arc::new(config), MAX_CONNECTIONS));
         Ok(Self {
@@ -234,10 +240,16 @@ impl Proxy {
 }
 
 impl Config {
-    fn new(policy: NetworkPolicy, forwarded: &[u16], refusal: String) -> Self {
+    fn new(
+        policy: NetworkPolicy,
+        forwarded: &[u16],
+        connectors: &[(HostPattern, u16)],
+        refusal: String,
+    ) -> Self {
         Self {
             policy,
             forwarded: forwarded.to_vec(),
+            connectors: connectors.to_vec(),
             refusal,
             refused: Refused::default(),
         }
@@ -383,9 +395,20 @@ enum Verdict {
 /// Judges a request for `port` on `host` by `policy`. A port in `forwarded`
 /// on [`FORWARDED_HOST`] passes whatever the policy says, since the user
 /// forwarded it for an MCP server; by another name, such as `localhost`, the
-/// same port is judged like any other.
-fn judge(policy: &NetworkPolicy, forwarded: &[u16], host: &str, port: u16) -> Verdict {
-    if host == FORWARDED_HOST && forwarded.contains(&port) {
+/// same port is judged like any other. A host in `connectors` passes on its
+/// own port, which the user allowed a Connector; its other ports go to the
+/// policy.
+fn judge(
+    policy: &NetworkPolicy,
+    forwarded: &[u16],
+    connectors: &[(HostPattern, u16)],
+    host: &str,
+    port: u16,
+) -> Verdict {
+    let connector = connectors
+        .iter()
+        .any(|(pattern, allowed)| *allowed == port && pattern.matches(host));
+    if (host == FORWARDED_HOST && forwarded.contains(&port)) || connector {
         Verdict::Allowed
     } else if !policy.allows(host) {
         Verdict::HostRefused
@@ -442,7 +465,13 @@ async fn relay(
     rest: &[u8],
 ) -> io::Result<()> {
     let (host, port) = target.destination();
-    let verdict = judge(&config.policy, &config.forwarded, host, port);
+    let verdict = judge(
+        &config.policy,
+        &config.forwarded,
+        &config.connectors,
+        host,
+        port,
+    );
     tracing::debug!(host, port, ?verdict, "proxy request");
     match verdict {
         Verdict::Allowed => {}

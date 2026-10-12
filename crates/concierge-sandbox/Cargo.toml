@@ -9,10 +9,15 @@ publish.workspace = true
 
 [dependencies]
 concierge-core.workspace = true
+# Tokens for the Connectors' programs the daemon runs on the host.
+getrandom.workspace = true
+# Kills a Connector's program with everything it started.
+rustix.workspace = true
 serde.workspace = true
 # `preserve_order`: Settings rewrites sandbox.json with its keys in the
 # order the user wrote them (ADR 0048).
 serde_json = { workspace = true, features = ["preserve_order"] }
+subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true
@@ -21,7 +26,6 @@ tracing.workspace = true
 # the bridge from being traced by the program it runs.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
-rustix.workspace = true
 seccompiler.workspace = true
 
 # The datagram socket pair test makes one with flags `std` doesn't take.

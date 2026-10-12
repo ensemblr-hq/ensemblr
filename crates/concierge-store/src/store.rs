@@ -6,6 +6,7 @@ use concierge_core::MachineId;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
+use crate::catalog::{self, CatalogEntry, CatalogKey};
 use crate::codec::{StoredEvent, to_json};
 use crate::error::StoreError;
 use crate::event::{Event, EventId, Recorded};
@@ -203,6 +204,26 @@ impl Store {
         self.last = last;
         self.next_sequence = sequence;
         Ok(recorded)
+    }
+
+    /// Writes each of `save` down in the catalog of Connectors, replacing
+    /// the entry with the same key, and forgets each entry `remove` names,
+    /// in one
+    /// transaction. The catalog is this Machine's alone: nothing here goes
+    /// in the log.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails, and nothing changes.
+    pub fn update_catalog(
+        &mut self,
+        save: &[CatalogEntry],
+        remove: &[CatalogKey],
+    ) -> Result<(), StoreError> {
+        let transaction = self.connection.transaction()?;
+        catalog::update(&transaction, save, remove)?;
+        transaction.commit()?;
+        Ok(())
     }
 
     /// The value [`Store::append_with_meta`] last set for `key`, or `None`

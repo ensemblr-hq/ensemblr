@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use super::{BROWSER_CONTROL_HOSTS, Reach, Root, RootKind, Show};
 use crate::config::{Config, ServerException};
 use crate::lists::ATTACHMENTS;
-use crate::network::NetworkPolicy;
+use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, claude_projects_entry};
 
 struct Fixture {
@@ -407,4 +407,59 @@ fn a_listing_never_shows_secrets_even_at_full_access() {
     let folder_access = Reach::for_listing(AccessLevel::FolderAccess, &places, &Config::default());
     assert!(folder_access.shows(&home.folder.join("report.pdf")));
     assert!(!folder_access.shows(&home.home.join("Documents/notes.md")));
+}
+
+#[test]
+fn connectors_hosts_reach_their_port_only_where_the_network_is_an_allowlist() {
+    let home = Fixture::new(&[]);
+    let linear: HostPattern = "mcp.linear.app".parse().unwrap();
+    let hosts = || {
+        vec![
+            (linear.clone(), 443),
+            (linear.clone(), 8443),
+            (linear.clone(), 443),
+        ]
+    };
+
+    for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
+        let reach = home.reach(level, None).with_connectors(hosts(), Vec::new());
+        assert_eq!(
+            reach.connector_hosts(),
+            [(linear.clone(), 443), (linear.clone(), 8443)],
+            "{level}"
+        );
+        assert!(!reach.network().allows("mcp.linear.app"), "{level}");
+    }
+    let open = home
+        .reach(AccessLevel::HomeAccess, None)
+        .with_connectors(hosts(), Vec::new());
+    assert_eq!(open.connector_hosts(), []);
+    assert_eq!(open.network(), &NetworkPolicy::Open);
+}
+
+#[test]
+fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
+    let home = Fixture::new(&[]);
+    let config = Config {
+        allow: Vec::new(),
+        servers: vec![ServerException {
+            name: "mail".to_owned(),
+            read: Vec::new(),
+            write: Vec::new(),
+            hosts: Vec::new(),
+            ports: vec![2587],
+        }],
+    };
+    let places = home.places(None, vec![home.folder.clone()]);
+
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        let reach = Reach::new(level, &places, &config)
+            .unwrap()
+            .with_connectors(Vec::new(), vec![41_000, 2587, 0, 3128, 8080, 41_000]);
+        assert_eq!(reach.ports(), [2587, 8080, 41_000], "{level}");
+    }
 }

@@ -21,7 +21,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, Folder, Grant, Model, Name, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, ApprovalMode, ConnectorChange, Folder, Grant, Model, Name, ProjectId, TaskId,
+    ThinkingLevel,
 };
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
@@ -32,7 +33,7 @@ use crate::connection::{ConnectionId, Subscriber};
 use crate::registry::unknown_task;
 
 pub(crate) use actor::{Initial, Warm, spawn};
-pub(crate) use sandbox::Sandboxing;
+pub(crate) use sandbox::{Sandboxed, Sandboxing};
 
 /// Where a command's answer goes.
 type Reply<T> = oneshot::Sender<Result<T, Failure>>;
@@ -78,6 +79,13 @@ enum Command {
     SetGrant {
         grant: Grant,
         enabled: bool,
+        reply: Reply<()>,
+    },
+    /// Changes what the Task says about Connectors, after forgetting
+    /// what it said with `replace`.
+    SetConnectors {
+        replace: bool,
+        changes: Vec<ConnectorChange>,
         reply: Reply<()>,
     },
     /// Titles, pins, places or moves the Task.
@@ -235,6 +243,21 @@ impl TaskHandle {
         self.enqueue(|reply| Command::SetGrant {
             grant,
             enabled,
+            reply,
+        })
+    }
+
+    /// Changes what the Task says about Connectors (ADR 0056). Like a Grant
+    /// change, the Task's `claude` stops and starts again with them with
+    /// the next message.
+    pub(crate) fn set_connectors(
+        &self,
+        replace: bool,
+        changes: Vec<ConnectorChange>,
+    ) -> Pending<()> {
+        self.enqueue(|reply| Command::SetConnectors {
+            replace,
+            changes,
             reply,
         })
     }

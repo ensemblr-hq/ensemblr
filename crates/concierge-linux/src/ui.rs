@@ -8,6 +8,7 @@ pub(crate) mod automation_view;
 mod background_blur;
 mod composer;
 pub(crate) mod computer_use;
+pub(crate) mod connectors;
 mod folders;
 pub(crate) mod main_window;
 mod outputs;

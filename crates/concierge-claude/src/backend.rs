@@ -11,6 +11,7 @@ use concierge_core::{ClaudeSessionId, ThinkingLevel};
 
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
+use crate::mcp::McpServerStatus;
 use crate::options::SessionOptions;
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
@@ -114,6 +115,16 @@ pub trait Session: Send + Sized {
     /// [`SessionError::Exited`] when the process has already gone.
     fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError>;
 
+    /// Asks Claude Code which MCP servers the session loaded, how each is
+    /// reached, whether it connected and which tools it offers. Returns at
+    /// once with the wait for the answer, which doesn't hold the session,
+    /// like [`Session::request_title`].
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Exited`] when the process has already gone.
+    fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError>;
+
     /// Answers an [`Event::PermissionRequest`].
     fn answer_permission(
         &mut self,
@@ -138,6 +149,10 @@ pub trait Session: Send + Sized {
 /// The title Claude Code is making for a session: the title, or `None`
 /// when it made none, as for a slash command.
 pub type PendingTitle = Pin<Box<dyn Future<Output = Result<Option<String>, SessionError>> + Send>>;
+
+/// The MCP servers Claude Code is reporting for a session, in its order.
+pub type PendingMcpStatus =
+    Pin<Box<dyn Future<Output = Result<Vec<McpServerStatus>, SessionError>> + Send>>;
 
 /// How a session's process ended.
 #[derive(Debug, Clone, PartialEq, Eq)]

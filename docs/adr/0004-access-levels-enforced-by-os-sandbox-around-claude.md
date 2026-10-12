@@ -9,3 +9,5 @@ A Chat at Sandboxed or Folder access runs in its own Scratch. A Chat at Home or 
 The MCP servers and hooks that `claude` starts run inside the same sandbox and follow the Task's Access level, exactly like Claude does. They still need to work, so every sandbox profile can always read tooling and config locations (`~/.claude`, `~/.config`, `/nix/store`, `/opt/homebrew` and similar) and write to caches and to Claude Code's own state. The user's personal data stays out of reach below Home access: documents, desktop, downloads, `~/.ssh` and the keychains. An MCP server that won't run within that gets an explicit per-server exception. We don't run MCP servers unsandboxed, because a filesystem MCP server would then be a way around the Access level.
 
 Raising a Task's Access level partway through means restarting its `claude` process inside a wider sandbox and resuming the same Claude Code session. A running sandbox can't be widened in place.
+
+ADR 0056 changes how MCP servers are handled: each is a Connector the user allows, sets to ask first or turns off, and an allowed Program on this computer runs outside the sandbox.

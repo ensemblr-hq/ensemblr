@@ -345,7 +345,7 @@ mod tests {
             approval_mode: ApprovalMode::Auto,
             trigger,
         };
-        registry.create_automation(spec).await.unwrap().id
+        registry.create_automation(spec, None).await.unwrap().id
     }
 
     fn started(start: RunStart) -> RunInfo {

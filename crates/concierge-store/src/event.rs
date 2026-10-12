@@ -5,8 +5,8 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, ApprovalMode, Automation, AutomationId, Folder, MachineId, Model, Name, Output,
-    Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
+    Access, ApprovalMode, Automation, AutomationId, ConnectorChoices, Folder, MachineId, Model,
+    Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
 };
 
 use crate::hlc::Hlc;
@@ -87,6 +87,13 @@ pub enum ProjectEvent {
     Deleted {
         /// The Project.
         project: ProjectId,
+    },
+    /// What the Project says about Connectors changed (ADR 0056).
+    ConnectorsChanged {
+        /// The Project.
+        project: ProjectId,
+        /// What it says from now on.
+        choices: ConnectorChoices,
     },
 }
 
@@ -177,6 +184,14 @@ pub enum TaskEvent {
         /// Its thinking level from now on, or `None` for Claude Code's
         /// default.
         level: Option<ThinkingLevel>,
+    },
+    /// What the Task says about Connectors changed (ADR 0056). It runs
+    /// with them from its next `claude` on.
+    ConnectorsChanged {
+        /// The Task.
+        task: TaskId,
+        /// What it says from now on.
+        choices: ConnectorChoices,
     },
     /// The user archived the Task.
     Archived {
@@ -296,6 +311,12 @@ pub enum NoticeRemedy {
         /// The hosts the Task's sandbox refused by the time of the notice.
         refused: Vec<String>,
     },
+    /// Settings' Connectors section, where every MCP server Claude Code
+    /// loads is listed (ADR 0056).
+    Connectors {
+        /// The Connectors the notice is about.
+        connectors: Vec<String>,
+    },
 }
 
 /// One of Claude's Questions as history keeps it.
@@ -340,6 +361,14 @@ pub enum AutomationEvent {
         /// rank first, and every one of them above the Automations never
         /// placed.
         rank: i64,
+    },
+    /// What the Automation says about Connectors changed (ADR 0056). Its
+    /// Runs follow it from their next `claude` on.
+    ConnectorsChanged {
+        /// The Automation.
+        automation: AutomationId,
+        /// What it says from now on.
+        choices: ConnectorChoices,
     },
     /// The Automation started a Run. The Run's Task arrives in its own
     /// [`TaskEvent::Created`].
@@ -425,6 +454,7 @@ impl TaskEvent {
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
             | Self::ThinkingLevelChanged { task, .. }
+            | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task }
             | Self::Deleted { task } => *task,

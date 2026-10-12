@@ -120,6 +120,34 @@ _Avoid_: Web automation, Browser use
 The Grant that lets Claude see the screen and drive the mouse and keyboard. It needs Full access, the user's consent each time a Task starts using it, and an overlay that stays visible the whole time.
 _Avoid_: Desktop control, Screen control, Remote desktop
 
+**Connector**:
+An MCP server Claude Code would load in a Task: one claude.ai provides, one a plugin ships, one from the user's own settings or a Project's `.mcp.json`, or Concierge's own for Computer use. Each has one setting, Allowed, Ask first or Off. There is a default for all Tasks, and a Project, an Automation or a single Task can override it. An allowed Connector works at every Access level.
+_Avoid_: MCP server (in the UI), Integration, Plugin, Extension, Tool
+
+**Allowed**:
+The Connector setting where Claude uses the Connector and the Task's Approval mode applies to it like any other tool.
+_Avoid_: On, Enabled
+
+**Ask first**:
+The Connector setting where every call of the Connector's tools asks the user, even in Auto.
+_Avoid_: Confirm, Ask (that's an Approval mode)
+
+**Off**:
+The Connector setting where Claude doesn't get the Connector: it doesn't start, and its tools are gone.
+_Avoid_: Disabled, Blocked, Denied
+
+**Online service**:
+A Connector on another host, reached over the network, including every one claude.ai provides.
+_Avoid_: Remote server, Cloud connector
+
+**App on this computer**:
+A Connector an app runs on the user's machine, reached at an address on its loopback, such as Mailspring's.
+_Avoid_: Local server, Localhost server
+
+**Program on this computer**:
+A Connector Claude Code starts as a program. Concierge runs it outside the Task's sandbox with the user's permissions, so while it is allowed, a Task at any Access level can use it to reach the user's files.
+_Avoid_: Local server, stdio server, Command
+
 **Approval mode**:
 Whether a Task asks the user before acting inside its Access level. It's either Ask or Auto. Permanent deletes and anything outside the Access level always ask, whatever the mode.
 _Avoid_: Permission mode, Autopilot

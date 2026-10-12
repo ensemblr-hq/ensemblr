@@ -13,7 +13,7 @@ use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Slot, Stale, Started, Starting, Turn, describe};
+use super::{Actor, McpStatus, Slot, Stale, Started, Starting, Turn, describe};
 use crate::task::launch::{self, Launch};
 use crate::task::record;
 
@@ -55,6 +55,7 @@ impl Actor {
                     sandbox,
                     computer_use,
                     notices,
+                    connectors,
                 }) => start_claude(&backend, &settings, start, fallback)
                     .await
                     .map(|session| Started {
@@ -63,6 +64,7 @@ impl Actor {
                         sandbox,
                         computer_use,
                         notices,
+                        connectors,
                         model: settings.model,
                         effort: settings.effort,
                     }),
@@ -96,6 +98,7 @@ impl Actor {
                 sandbox,
                 computer_use,
                 notices,
+                connectors,
                 model,
                 effort,
             }) => {
@@ -145,6 +148,8 @@ impl Actor {
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
                 self.failed_servers.clear();
+                self.connectors = connectors;
+                self.mcp_status = McpStatus::default();
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
                 }

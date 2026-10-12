@@ -149,8 +149,13 @@ These come from the ADRs and are easy to break by accident:
   JSONL transcripts (ADR 0007).
 - `concierge-core` stays pure: no I/O, no async runtime, no platform `cfg`.
 - Below Full access, `claude` starts only inside the Task's sandbox, and the
-  MCP servers and hooks it starts share it. Never add a path that runs
-  anything unsandboxed below Full access (ADR 0004, 0016-0018).
+  MCP servers and hooks it starts share it. The one exception is a Program
+  on this computer the user set to Allowed as a Connector: the daemon runs
+  it on the host through `HostedPrograms` (ADR 0056). Never add another path
+  that runs anything unsandboxed below Full access (ADR 0004, 0016-0018).
+- Which MCP servers a Task gets is decided once, by its Connectors
+  (`concierge-daemon`'s `connectors` module, ADR 0056). Off and Ask first
+  come from them; don't add a second list of servers to allow or deny.
 - What a level reaches is described once, in `concierge-sandbox`'s `Reach`.
   Both the OS sandbox and Claude Code's deny rules come from it; don't build
   either from a list of its own.

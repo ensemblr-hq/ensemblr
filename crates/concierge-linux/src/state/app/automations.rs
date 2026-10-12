@@ -5,7 +5,9 @@
 use std::future::Future;
 use std::time::Duration;
 
-use concierge_client::{AutomationInfo, AutomationSpec, Client, ClientError, RunInfo};
+use concierge_client::{
+    AutomationInfo, AutomationSpec, Client, ClientError, ConnectorChangeSpec, RunInfo,
+};
 use concierge_core::{AutomationId, ProjectId, TaskId};
 use gpui::{Context, Task};
 
@@ -133,12 +135,15 @@ impl AppState {
         cx.notify();
     }
 
-    /// Makes an Automation from `spec`, or replaces `target`'s settings.
-    /// Resolves to the saved Automation, or to what the daemon said.
+    /// Makes an Automation from `spec`, saying `connectors` about
+    /// Connectors from the start when there are some, or replaces
+    /// `target`'s settings. Resolves to the saved Automation, or to what the
+    /// daemon said.
     pub(crate) fn save_automation(
         &mut self,
         target: Option<AutomationId>,
         spec: AutomationSpec,
+        connectors: Option<Vec<ConnectorChangeSpec>>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<AutomationInfo, String>> {
         if let Some(refused) = self.refused_new_work() {
@@ -147,9 +152,14 @@ impl AppState {
         self.automation_call(
             "Couldn't save the Automation",
             move |client| async move {
-                match target {
-                    Some(id) => client.update_automation(id, spec).await,
-                    None => client.create_automation(spec).await,
+                match (target, connectors) {
+                    (Some(id), _) => client.update_automation(id, spec).await,
+                    (None, Some(connectors)) => {
+                        client
+                            .create_automation_with_connectors(spec, connectors)
+                            .await
+                    }
+                    (None, None) => client.create_automation(spec).await,
                 }
             },
             |this, saved, cx| this.automation_changed(saved.clone(), cx),
