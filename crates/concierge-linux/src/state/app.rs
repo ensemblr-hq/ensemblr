@@ -314,6 +314,8 @@ impl AppState {
                     self.open(None, cx);
                 }
             }
+            // Connectors aren't shown yet.
+            ListFeed::Event(TaskListEvent::ConnectorsChanged) => {}
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
             }

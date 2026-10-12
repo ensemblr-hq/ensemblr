@@ -8,6 +8,7 @@ use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeCheck;
 use crate::composer::{FileMatch, ModelOption};
 use crate::computer_use::ComputerUseState;
+use crate::connector::ConnectorsReport;
 use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
 use crate::grant::GrantStatus;
@@ -86,6 +87,11 @@ pub enum Response {
         /// What `sandbox.json` says about them. Boxed: it is among the
         /// largest answers.
         settings: Box<NetworkSettings>,
+    },
+    /// The Connectors, and what one scope says about them.
+    Connectors {
+        /// What the daemon knows. Boxed: it is among the largest answers.
+        report: Box<ConnectorsReport>,
     },
     /// Everything Concierge keeps on disk.
     Storage {

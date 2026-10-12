@@ -362,6 +362,11 @@ fn activity_kind(activity: &TaskActivity) -> Option<EntryKind> {
                         refused: refused.clone(),
                     }
                 }
+                NoticeRemedy::Connectors { connectors } => {
+                    concierge_protocol::NoticeRemedy::Connectors {
+                        connectors: connectors.clone(),
+                    }
+                }
             }),
         },
         TaskActivity::CommandOutput { command, text, .. } => EntryKind::CommandOutput {

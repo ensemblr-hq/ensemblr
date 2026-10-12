@@ -26,6 +26,7 @@ mod automation;
 mod claude;
 mod composer;
 mod computer_use;
+mod connector;
 mod defaults;
 mod diagnostics;
 mod failure;
@@ -53,6 +54,10 @@ pub use claude::{
 };
 pub use composer::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
+pub use connector::{
+    ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorTool,
+    ConnectorsReport, NamedConnectorSetting,
+};
 pub use defaults::NewTaskDefaults;
 pub use diagnostics::{Diagnostics, LogSink, StorageKind, StorageUsage, Support};
 pub use grant::{GrantAvailability, GrantStatus};

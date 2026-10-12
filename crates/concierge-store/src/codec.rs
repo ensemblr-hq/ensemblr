@@ -278,6 +278,10 @@ pub(crate) enum StoredNoticeRemedy {
         #[serde(default)]
         refused: Vec<String>,
     },
+    Connectors {
+        #[serde(default)]
+        connectors: Vec<String>,
+    },
 }
 
 impl StoredNoticeRemedy {
@@ -286,6 +290,9 @@ impl StoredNoticeRemedy {
             NoticeRemedy::NetworkSettings { refused } => Self::NetworkSettings {
                 refused: refused.clone(),
             },
+            NoticeRemedy::Connectors { connectors } => Self::Connectors {
+                connectors: connectors.clone(),
+            },
         }
     }
 
@@ -293,6 +300,9 @@ impl StoredNoticeRemedy {
         match self {
             Self::NetworkSettings { refused } => NoticeRemedy::NetworkSettings {
                 refused: refused.clone(),
+            },
+            Self::Connectors { connectors } => NoticeRemedy::Connectors {
+                connectors: connectors.clone(),
             },
         }
     }

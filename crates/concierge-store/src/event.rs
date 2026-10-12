@@ -296,6 +296,12 @@ pub enum NoticeRemedy {
         /// The hosts the Task's sandbox refused by the time of the notice.
         refused: Vec<String>,
     },
+    /// Settings' Connectors section, where every MCP server Claude Code
+    /// loads is listed (ADR 0055).
+    Connectors {
+        /// The Connectors the notice is about.
+        connectors: Vec<String>,
+    },
 }
 
 /// One of Claude's Questions as history keeps it.

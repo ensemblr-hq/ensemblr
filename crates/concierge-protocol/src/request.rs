@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
 use crate::claude::SignInMethod;
+use crate::connector::{ConnectorChangeSpec, ConnectorScope};
 use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
 use crate::network::ServerHosts;
@@ -538,6 +539,34 @@ pub enum Request {
         /// its hosts.
         #[serde(default)]
         servers: Vec<ServerHosts>,
+    },
+    /// Every Connector this Machine knows, each with its default and what a
+    /// Task in `scope` gets, and what `scope` itself says (ADR 0055). A
+    /// Project, Automation or Task the daemon doesn't know fails with
+    /// `UnknownProject`, `UnknownAutomation` or `UnknownTask`. Answered with [`Response::Connectors`](crate::Response::Connectors).
+    Connectors {
+        /// Whose say to read.
+        scope: ConnectorScope,
+    },
+    /// Changes what `scope` says about Connectors (ADR 0055). With
+    /// `replace`, everything it said before goes first, so `changes` is all
+    /// it says afterwards. A change for a Task stops its `claude`, winding
+    /// down a turn in progress, and the next message starts it again with
+    /// the new Connectors, as a Grant change does; a change to the
+    /// defaults, a Project or an Automation applies from the next time a
+    /// Task's `claude` starts. A name that can't be a Connector's fails
+    /// with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest),
+    /// and a Project, Automation or Task the daemon doesn't know with
+    /// `UnknownProject`, `UnknownAutomation` or `UnknownTask`.
+    /// Answered with [`Response::Done`](crate::Response::Done).
+    SetConnectors {
+        /// Whose say to change.
+        scope: ConnectorScope,
+        /// Whether to forget what it said before.
+        #[serde(default)]
+        replace: bool,
+        /// The changes, made in order.
+        changes: Vec<ConnectorChangeSpec>,
     },
     /// Everything Concierge and its Tasks keep on disk, deleted Tasks
     /// included, measured now (ADR 0051). Answered with

@@ -411,7 +411,12 @@ fn notice_row(
             .h(px(1.))
             .bg(cx.theme().border)
     };
-    let link = remedy.map(|NoticeRemedy::NetworkSettings { refused }| {
+    // Settings has no Connectors section yet.
+    let link = remedy.and_then(|remedy| match remedy {
+        NoticeRemedy::NetworkSettings { refused } => Some(refused),
+        NoticeRemedy::Connectors { .. } => None,
+    });
+    let link = link.map(|refused| {
         div()
             .debug_selector(move || format!("notice-remedy-{item}"))
             .child(

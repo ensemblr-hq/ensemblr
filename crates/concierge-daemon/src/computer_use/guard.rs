@@ -29,6 +29,11 @@ const NO_NEW_DEFAULTS: &str = "Computer use is running, so what new Tasks start 
 /// make it in the Settings screen.
 const NO_NEW_HOSTS: &str = "Computer use is running, so the hosts Tasks may reach can't change \
     until it stops. Stop Computer use first.";
+/// Why a change to what Connectors Tasks get is refused while a session
+/// runs: allowing one widens every Task it reaches, and Claude's pointer
+/// could make the change in the Settings screen (ADR 0055).
+const NO_NEW_CONNECTORS: &str = "Computer use is running, so the Connectors Tasks get can't \
+    change until it stops. Stop Computer use first.";
 /// Why moving files to the trash is refused while a session runs: it
 /// can't be undone from Concierge, and Claude's pointer could ask for it
 /// in the Storage section or a Task's delete confirmation (ADR 0051).
@@ -82,6 +87,9 @@ impl Broker {
             }
             Request::SetNetworkSettings { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_HOSTS))
+            }
+            Request::SetConnectors { .. } => {
+                Err(Failure::new(FailureKind::InvalidRequest, NO_NEW_CONNECTORS))
             }
             Request::TrashFiles { .. } => Err(Failure::new(FailureKind::InvalidRequest, NO_TRASH)),
             Request::DeleteTask { trash, .. } if !trash.is_empty() => {
@@ -143,6 +151,7 @@ impl Broker {
             | Request::NewTaskDefaults
             | Request::Diagnostics
             | Request::NetworkSettings
+            | Request::Connectors { .. }
             | Request::Storage
             | Request::TaskStorage { .. }
             | Request::RestartStatus

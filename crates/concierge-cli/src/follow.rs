@@ -219,7 +219,8 @@ impl<'a> Follow<'a> {
             | Update::ContextWindowChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
-            | Update::ComputerUseOverlay { .. } => {}
+            | Update::ComputerUseOverlay { .. }
+            | Update::ConnectorsChanged => {}
         }
         None
     }

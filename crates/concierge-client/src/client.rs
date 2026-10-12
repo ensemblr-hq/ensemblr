@@ -12,6 +12,7 @@ use crate::error::ClientError;
 
 mod access;
 mod automations;
+mod connectors;
 mod daemon;
 mod filing;
 mod history;

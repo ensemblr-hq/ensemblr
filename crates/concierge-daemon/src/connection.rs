@@ -562,6 +562,12 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         storage @ (Request::Storage | Request::TaskStorage { .. } | Request::TrashFiles { .. }) => {
             return answer_storage(&registry, storage).await;
         }
+        Request::Connectors { .. } | Request::SetConnectors { .. } => {
+            return Err(Failure::new(
+                FailureKind::Unsupported,
+                "This daemon doesn't know Connectors yet.",
+            ));
+        }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
         | Request::RestartStatus) => answer_restart(&registry, &restart),
