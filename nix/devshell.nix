@@ -14,6 +14,7 @@
   rust-doctor,
   cargo-nextest,
   cargo-deny,
+  cargo-llvm-cov,
   gh,
   just,
   nixfmt,
@@ -40,6 +41,8 @@ let
     rust-doctor
     cargo-nextest
     cargo-deny
+    # `just coverage`, with the toolchain's llvm-tools (phase 12).
+    cargo-llvm-cov
     # `just signoff` posts its result to GitHub with it (ADR 0019).
     gh
     just

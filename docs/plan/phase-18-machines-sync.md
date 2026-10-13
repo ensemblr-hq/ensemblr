@@ -2,7 +2,7 @@
 
 - Linear: [THE-250](https://linear.app/theswisscheese/issue/THE-250)
 - Milestone: M6 Machines sync
-- Depends on: [phase 12](phase-12-linux-release-gate.md)
+- Depends on: [phase 12](phase-12-release-gate.md)
 - ADRs: 0003, 0009 (superseded), 0011, 0024, 0065
 - Crates: new `concierge-server` and `concierge-sync`, `concierge-daemon`,
   `concierge-app`, `concierge-cli`

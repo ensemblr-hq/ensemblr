@@ -153,6 +153,28 @@ test:
     cargo nextest run --workspace --locked --no-tests=pass
     cargo test --workspace --locked --doc
 
+coverage_crates := "concierge-core concierge-claude concierge-store concierge-sandbox"
+
+# The release gate (phase 12) holds these crates to 80% of their lines. Runs
+# their own tests once, instrumented, in target/llvm-cov-target, then reports
+# each crate apart from the rest; `check` and CI never run it. Arguments go
+# to every report, e.g. `just coverage --show-missing-lines`.
+# Report the line coverage of the release gate's crates; under 80% fails.
+coverage *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo llvm-cov clean --workspace
+    cargo llvm-cov nextest --no-report --locked --no-tests=pass \
+        $(printf -- '-p %s ' {{ coverage_crates }})
+    status=0
+    for crate in {{ coverage_crates }}; do
+        others=$(ls crates | grep -vx "$crate" | paste -sd '|' -)
+        echo "coverage: $crate"
+        cargo llvm-cov report --ignore-filename-regex "crates/($others)/" \
+            --fail-under-lines 80 {{ args }} || status=1
+    done
+    exit "$status"
+
 # Uses the real API on your account, so `check` and CI never run it.
 # Smoke-test concierge-claude against the installed, logged-in claude.
 test-live-claude:

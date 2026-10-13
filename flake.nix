@@ -126,7 +126,13 @@
 
       devShells = forAllSystems (pkgs: {
         default = pkgs.callPackage ./nix/devshell.nix {
-          rustToolchain = toolchainFor pkgs;
+          # The file's toolchain plus llvm-tools, which `just coverage` needs
+          # and the packages don't, so they keep the toolchain they have.
+          rustToolchain = (toolchainFor pkgs).override {
+            extensions = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain.components ++ [
+              "llvm-tools"
+            ];
+          };
           inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) rust-doctor;
         };
       });
