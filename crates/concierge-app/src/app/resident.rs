@@ -24,16 +24,26 @@ pub(super) fn quit(cx: &mut App) {
     }
 }
 
-/// Closes the Quick panel, the Share picker and the Main window. The Main
-/// window asks first while the editor holds unsaved edits, as its close
-/// button does, and comes forward so the user sees the question. Computer
+/// Closes the Quick panel, the Share picker and the Main window. Computer
 /// use's prompts and overlay stay: they belong to a Task at work.
 fn close_windows(cx: &mut App) {
     close_quick_panel(cx);
+    close_share_picker(cx);
+    close_main_window(cx);
+}
+
+/// Closes the Share picker, if it is open.
+pub(super) fn close_share_picker(cx: &mut App) {
     if let Some((picker, _)) = cx.global_mut::<Concierge>().share_picker.take() {
         // A window already gone needs no closing.
         let _gone = picker.update(cx, |_, window, _| window.remove_window());
     }
+}
+
+/// Closes the Main window, if it is open. It asks first while the editor
+/// holds unsaved edits, as its close button does, and comes forward so the
+/// user sees the question.
+pub(super) fn close_main_window(cx: &mut App) {
     let concierge = cx.global::<Concierge>();
     let (Some(main), app) = (concierge.main_window, concierge.app.clone()) else {
         return;

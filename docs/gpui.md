@@ -401,6 +401,17 @@ gets `Icon::empty()` too when it isn't checked: an item with an icon shows
 the icon instead of its check. The menu already binds the right arrow to
 open the selected row's submenu and the left arrow to go back.
 
+The macOS menu bar (`cx.set_menus`) hands a picked item's action to
+`App::dispatch_action`, which dispatches it inside the active window. GPUI
+holds that window while a global `cx.on_action` listener runs, and
+`window.update` on it fails with the same "window not found" a closed window
+gives. A listener that brings the Main window forward from there opens a
+second one. `crates/concierge-app/src/app/menu_bar.rs` runs every item
+through `cx.defer`. AppKit enables an item when the window in front or a
+global listener handles its action, so with global listeners every item is
+always enabled. The key an item shows is read from the keymap when the
+menus are set; set them again after the keymap changes.
+
 ## Clicks and drags
 
 A click on a `Button` inside a row that has its own `on_click` runs both
