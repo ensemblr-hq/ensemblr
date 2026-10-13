@@ -1,7 +1,7 @@
 //! Opens the files a Task shows, and its directories, in the system's own
-//! apps, and shows a file selected in its folder: through the XDG portals
-//! and the file manager on Linux, through `NSWorkspace` and Finder on
-//! macOS.
+//! apps, and shows a file selected in its folder: through `xdg-open`, the
+//! XDG portals and the file manager on Linux, through `NSWorkspace` and
+//! Finder on macOS.
 //!
 //! Claude made most of these files, so Open never hands the system one it
 //! may run: on both platforms it looks at the file first, and
