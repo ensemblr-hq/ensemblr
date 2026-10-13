@@ -80,7 +80,8 @@ impl AppState {
         let back = self.before_settings.take().filter(|before| match before {
             Selection::Task(task) => self.tasks.get(*task).is_some(),
             Selection::Automation(automation) => self.automations.get(*automation).is_some(),
-            Selection::NewAutomation => true,
+            Selection::Project(project) => self.projects.contains(*project),
+            Selection::NewAutomation(_) => true,
             Selection::Settings(_) => false,
         });
         self.open(back, cx);
@@ -217,7 +218,7 @@ mod tests {
         });
         app.read_with(cx, |app, _| {
             assert!(app.is_asking_to_discard());
-            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+            assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
         });
 
         app.update(cx, AppState::discard_edits);

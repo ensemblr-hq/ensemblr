@@ -66,7 +66,10 @@ pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 pub use network::{NetworkSettings, NoticeRemedy, ServerException, ServerHosts};
-pub use project::{OutputInfo, ProjectInfo, TaskDirectories};
+pub use project::{
+    InstructionsPreview, MemoryFile, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput,
+    TaskDirectories,
+};
 pub use question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution, RECOMMENDED, plain_label,

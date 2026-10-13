@@ -11,7 +11,10 @@ use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, 
 use crate::account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
 use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
-use crate::project::{OutputInfo, ProjectInfo, TaskDirectories};
+use crate::project::{
+    InstructionsPreview, MemoryFile, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput,
+    TaskDirectories,
+};
 use crate::question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution,
@@ -197,6 +200,37 @@ fn project_and_output_responses_survive_the_wire() {
 }
 
 #[test]
+fn a_projects_outputs_memory_and_instructions_survive_the_wire() {
+    let outputs = round_trip(&Response::ProjectOutputs {
+        outputs: vec![ProjectOutput {
+            task: task(),
+            path: "/home/ada/Taxes/summary.pdf".into(),
+            change: OutputChange::Changed,
+            modified: Some(1_760_000_000_000),
+        }],
+    });
+    assert_eq!(outputs["outputs"][0]["change"], json!("changed"));
+    assert_eq!(outputs["outputs"][0]["task"], json!(task().to_string()));
+    let memory = round_trip(&Response::Memory {
+        memory: ProjectMemory {
+            directory: "/home/ada/.claude/projects/p/memory".into(),
+            files: vec![MemoryFile {
+                path: "/home/ada/.claude/projects/p/memory/MEMORY.md".into(),
+                description: None,
+                modified: None,
+            }],
+        },
+    });
+    assert_eq!(memory["memory"]["files"][0]["description"], Value::Null);
+    round_trip(&Response::InstructionsPreview {
+        preview: InstructionsPreview {
+            text: "Answer in German.".to_owned(),
+            truncated: false,
+        },
+    });
+}
+
+#[test]
 fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
     assert_eq!(
         round_trip(&Request::TaskDirectories { task: task() }),
@@ -271,6 +305,10 @@ fn a_request_names_its_type_and_writes_domain_values_as_words() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one line per request, so a new request can't be forgotten"
+)]
 fn every_request_survives_the_wire() {
     let requests = [
         Request::ListTasks { archived: true },
@@ -309,6 +347,9 @@ fn every_request_survives_the_wire() {
             path: "/home/ada/Receipts".into(),
         },
         Request::OpenInstructions { project: project() },
+        Request::PreviewInstructions { project: project() },
+        Request::ProjectMemory { project: project() },
+        Request::ProjectOutputs { project: project() },
         Request::SendMessage {
             task: task(),
             text: "hello".to_owned(),

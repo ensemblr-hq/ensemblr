@@ -1,0 +1,185 @@
+//! The last three tabs: the Instructions, previewed with Edit in editor;
+//! the files in the Project's Memory; and its Connectors, inline rather
+//! than in the sidebar menu's dialog.
+
+use concierge_client::{InstructionsPreview, MemoryFile};
+use gpui::assets::IconName as Lucide;
+use gpui::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    div, px, rems,
+};
+use gpui_component::button::Button;
+use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+
+use super::{ProjectView, clickable, failed, loading};
+use crate::model::connectors::PROJECT_LINE;
+use crate::model::projects::screen::memory_name;
+use crate::state::project::Read;
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
+use crate::ui::markdown;
+use crate::ui::parts::{file_icon, muted};
+use crate::ui::settings::parts::{group, note, section};
+
+impl ProjectView {
+    pub(super) fn instructions_section(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let preview = match self.model.read(cx).instructions() {
+            Read::Loading => loading(),
+            Read::Failed(_) => failed(
+                "retry-project-instructions",
+                "the Instructions",
+                &self.model,
+                cx,
+            ),
+            Read::Loaded(preview) if preview.text.trim().is_empty() => muted(
+                "No Instructions yet. Write down how Claude should work in this Project: who \
+                 it's for, what to keep in mind, what to avoid.",
+                cx,
+            )
+            .into_any_element(),
+            Read::Loaded(preview) => preview_box(preview, cx),
+        };
+        let body = v_flex()
+            .gap_3()
+            .child(preview)
+            .child(h_flex().child(self.edit_button(cx)));
+        section(
+            "Instructions",
+            Some(
+                "Claude follows these in every Task of this Project. They're the CLAUDE.md in \
+                 the Project's folder.",
+            ),
+            body,
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// Edit in editor: opens the Instructions in the user's editor, making
+    /// the file the first time. The preview follows when the window comes
+    /// back to the front.
+    fn edit_button(&self, cx: &Context<'_, Self>) -> Button {
+        let project = self.project(cx);
+        let open = self.app.clone();
+        Button::new("edit-project-instructions")
+            .small()
+            .outline()
+            .icon(Lucide::Pencil)
+            .label("Edit in editor")
+            .disabled(self.app.read(cx).client().is_none())
+            .on_click(move |_, _, cx| {
+                open.update(cx, |app, cx| app.open_instructions(project, cx));
+            })
+    }
+
+    pub(super) fn memory_section(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let body = match self.model.read(cx).memory() {
+            Read::Loading => loading(),
+            Read::Failed(_) => failed("retry-project-memory", "the Memory", &self.model, cx),
+            Read::Loaded(memory) if memory.files.is_empty() => muted(
+                "Nothing yet. Claude saves what it learns here as it works in this Project's \
+                 Tasks.",
+                cx,
+            )
+            .into_any_element(),
+            Read::Loaded(memory) => group(
+                memory
+                    .files
+                    .iter()
+                    .enumerate()
+                    .map(|(index, file)| self.memory_row(index, file, cx))
+                    .collect(),
+                cx,
+            )
+            .into_any_element(),
+        };
+        section(
+            "Memory",
+            Some("What Claude has learned and keeps across this Project's Tasks."),
+            body,
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// One file of the Memory: its name and what it is about. A click
+    /// opens it, and a right click opens the menu files have everywhere.
+    fn memory_row(&self, index: usize, file: &MemoryFile, cx: &Context<'_, Self>) -> AnyElement {
+        let theme = cx.theme();
+        let row = h_flex()
+            .id(("project-memory", index))
+            .gap_3()
+            .px_3()
+            .py_2p5()
+            .child(
+                file_icon(&file.path)
+                    .small()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(div().text_sm().truncate().child(memory_name(&file.path)))
+                    .children(
+                        file.description
+                            .clone()
+                            .map(|description| note(description, cx)),
+                    ),
+            );
+        file_element(
+            clickable(row, cx),
+            FileTarget::file(&file.path),
+            MenuHost::Own,
+            &self.app,
+        )
+    }
+
+    pub(super) fn connectors_section(&self, cx: &Context<'_, Self>) -> AnyElement {
+        section(
+            "Connectors",
+            Some(PROJECT_LINE),
+            self.connectors.clone(),
+            cx,
+        )
+        .into_any_element()
+    }
+}
+
+/// The start of the Instructions in a framed box, as tall as they are: the
+/// tab's column scrolls. A note under it says when the file goes on.
+fn preview_box(preview: &InstructionsPreview, cx: &Context<'_, ProjectView>) -> AnyElement {
+    v_flex()
+        .gap_1p5()
+        .child(
+            div()
+                .id("project-instructions-preview")
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().border)
+                .px_4()
+                .py_3()
+                .text_sm()
+                .child(
+                    TextView::markdown("project-instructions-text", preview.text.clone())
+                        // Headings stay small: the screen's own header is
+                        // the biggest text on it.
+                        .style(
+                            TextViewStyle::default()
+                                .paragraph_gap(rems(0.5))
+                                .heading_font_size(|level, base| match level {
+                                    1 | 2 => base + px(1.),
+                                    _ => base,
+                                }),
+                        )
+                        .markdown_extensions(markdown::pane_tables()),
+                ),
+        )
+        .children(
+            preview
+                .truncated
+                .then(|| note("Showing the start. Edit in editor shows all of it.", cx)),
+        )
+        .into_any_element()
+}

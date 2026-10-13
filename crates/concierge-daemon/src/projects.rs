@@ -8,16 +8,21 @@
 //! the daemon makes the file when a client wants to open it and never
 //! writes to it.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Name, Project, ProjectId, TaskId};
+use concierge_core::{Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
-use concierge_protocol::{Failure, FailureKind, ProjectInfo, TaskDirectories};
+use concierge_protocol::{
+    Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectMemory, TaskDirectories,
+};
+use concierge_sandbox::claude_projects_entry;
 use concierge_store::Reader;
 use uuid::Uuid;
 
 use crate::folder;
+use crate::memory;
 use crate::registry::{Registry, internal, unknown_task};
 use crate::task::record::folder_paths;
 
@@ -159,6 +164,44 @@ impl Registry {
             })
     }
 
+    /// The start of `project`'s Instructions, as the user would read it.
+    /// The file isn't made: a Project that has none has an empty preview.
+    pub(crate) async fn preview_instructions(
+        &self,
+        project: ProjectId,
+    ) -> Result<InstructionsPreview, Failure> {
+        let project = self.project(project).await?;
+        let file = self
+            .shared
+            .layout
+            .project_directory(&project)
+            .join(Instructions::FILE_NAME);
+        tokio::task::spawn_blocking(move || read_preview(&file))
+            .await
+            .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
+            .map_err(|error| {
+                Failure::new(
+                    FailureKind::Internal,
+                    format!("Couldn't read the Project's Instructions file: {error}"),
+                )
+            })
+    }
+
+    /// `project`'s Memory: what Claude Code has saved for its directory.
+    pub(crate) async fn project_memory(
+        &self,
+        project: ProjectId,
+    ) -> Result<ProjectMemory, Failure> {
+        let project = self.project(project).await?;
+        let entry = claude_projects_entry(
+            self.shared.layout.home(),
+            &self.shared.layout.project_directory(&project),
+        );
+        tokio::task::spawn_blocking(move || memory::read(&entry.join(memory::DIRECTORY_NAME)))
+            .await
+            .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))
+    }
+
     /// Makes `task`'s Scratch, and its Project's directory when it is in a
     /// Project, if they aren't there, and returns where they are, for the
     /// user to open in the file manager.
@@ -297,6 +340,45 @@ fn project_name(name: String) -> Result<Name, Failure> {
         .map_err(|_| Failure::new(FailureKind::InvalidRequest, "A Project needs a name."))
 }
 
+/// How much of the Instructions file a preview carries.
+const PREVIEW_LIMIT: usize = 16 * 1024;
+
+/// The start of the file at `path`: at most [`PREVIEW_LIMIT`] bytes, cut
+/// back to a character boundary, with a file that isn't there as empty.
+fn read_preview(path: &Path) -> io::Result<InstructionsPreview> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(InstructionsPreview {
+                text: String::new(),
+                truncated: false,
+            });
+        }
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    // One byte past the limit says whether the file goes on.
+    file.take(PREVIEW_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > PREVIEW_LIMIT;
+    bytes.truncate(PREVIEW_LIMIT);
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => {
+            // The cut may have split a character: drop that stub, but keep
+            // replacing bytes that were never UTF-8.
+            let utf8 = error.utf8_error();
+            let bytes = error.into_bytes();
+            if truncated && utf8.error_len().is_none() {
+                String::from_utf8_lossy(&bytes[..utf8.valid_up_to()]).into_owned()
+            } else {
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
+        }
+    };
+    Ok(InstructionsPreview { text, truncated })
+}
+
 pub(crate) fn unknown_project(project: ProjectId) -> Failure {
     Failure::new(
         FailureKind::UnknownProject,
@@ -310,4 +392,63 @@ fn unmade(what: &str, error: &io::Error) -> Failure {
         FailureKind::Internal,
         format!("Couldn't make {what}: {error}"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preview_of(bytes: &[u8]) -> InstructionsPreview {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("CLAUDE.md");
+        std::fs::write(&file, bytes).unwrap();
+        read_preview(&file).unwrap()
+    }
+
+    #[test]
+    fn a_preview_of_a_missing_file_is_empty() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let preview = read_preview(&directory.path().join("CLAUDE.md")).unwrap();
+
+        assert_eq!(preview.text, "");
+        assert!(!preview.truncated);
+        assert!(!directory.path().join("CLAUDE.md").exists());
+    }
+
+    #[test]
+    fn a_short_file_is_previewed_whole() {
+        let preview = preview_of("Answer in German.\n".as_bytes());
+
+        assert_eq!(preview.text, "Answer in German.\n");
+        assert!(!preview.truncated);
+    }
+
+    #[test]
+    fn a_file_of_exactly_the_limit_is_not_truncated() {
+        let preview = preview_of("a".repeat(PREVIEW_LIMIT).as_bytes());
+
+        assert_eq!(preview.text.len(), PREVIEW_LIMIT);
+        assert!(!preview.truncated);
+    }
+
+    #[test]
+    fn a_long_file_is_cut_on_a_character_boundary() {
+        // Two-byte characters put the limit in the middle of one.
+        let text = format!("a{}", "é".repeat(PREVIEW_LIMIT));
+
+        let preview = preview_of(text.as_bytes());
+
+        assert!(preview.truncated);
+        assert!(preview.text.len() < PREVIEW_LIMIT);
+        assert!(preview.text.starts_with("aé"));
+        assert!(!preview.text.contains('\u{fffd}'));
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_are_replaced() {
+        let preview = preview_of(b"a\xffb");
+
+        assert_eq!(preview.text, "a\u{fffd}b");
+    }
 }

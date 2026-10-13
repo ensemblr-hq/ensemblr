@@ -2,12 +2,23 @@
 //! pinned Tasks first, then each Project's, then the rest. Also where a
 //! row dropped on another one goes.
 
+pub(crate) mod screen;
+
 use std::cmp::Reverse;
 
 use concierge_client::{ProjectInfo, TaskInfo};
 use concierge_core::{ProjectId, TaskId};
 
 use crate::model::tasks::TaskList;
+
+/// What the question before deleting a Project says goes with it.
+pub(crate) const DELETION_NOTE: &str =
+    "Its Tasks stay, among the Tasks outside any Project. Its Instructions go.";
+
+/// The question before deleting the Project called `name`.
+pub(crate) fn deletion_question(name: &str) -> String {
+    format!("Delete the Project “{name}”?")
+}
 
 /// Every Project the daemon reported, in the order it listed them: those
 /// the user placed, then the rest by name.

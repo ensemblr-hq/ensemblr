@@ -90,6 +90,7 @@ mod files;
 mod folder;
 mod grants;
 mod layout;
+mod memory;
 mod network;
 mod notify;
 mod options;

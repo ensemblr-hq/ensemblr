@@ -1,0 +1,176 @@
+//! The Automations tab: the Automations that run in the Project, each with
+//! how it stands, its last Run and the switch that turns it on and off,
+//! and New Automation, which starts one with the Project already set. A
+//! click opens the Automation screen.
+
+use concierge_client::AutomationInfo;
+use gpui::{
+    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::button::Button;
+use gpui_component::switch::Switch;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
+
+use super::{ProjectView, clickable};
+use crate::model::automations::{TriggerKind, relative, summary};
+use crate::model::grants::HELD_BACK;
+use crate::model::projects::screen::project_automations;
+use crate::ui::parts::{muted, now_ms, trigger_icon};
+use crate::ui::settings::parts::section;
+
+/// How tall an Automation's row is: two lines.
+const ROW_HEIGHT: f32 = 48.;
+
+impl ProjectView {
+    pub(super) fn automations_section(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let app = self.app.read(cx);
+        let project = self.project(cx);
+        let now = now_ms();
+        let shown = project_automations(app.automations(), project);
+        let list = if shown.is_empty() {
+            muted("No Automations run in this Project yet.", cx).into_any_element()
+        } else {
+            v_flex()
+                .gap_0p5()
+                .children(
+                    shown
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, info)| self.automation_row(index, info, now, cx)),
+                )
+                .into_any_element()
+        };
+        let body = v_flex()
+            .gap_3()
+            .child(list)
+            .child(h_flex().child(self.new_automation_button(cx)));
+        section(
+            "Automations",
+            Some("Automations that run in this Project. Each Run is a Task in it."),
+            body,
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// One Automation: what starts it, its name and how it stands, its
+    /// last Run, and its switch.
+    fn automation_row(
+        &self,
+        index: usize,
+        info: &AutomationInfo,
+        now: u64,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let id = info.id;
+        let line = summary(info, None, now);
+        let line_color = if line.problem {
+            theme.warning
+        } else {
+            theme.muted_foreground
+        };
+        let last = info.last_run.map_or_else(
+            || "No Runs yet".to_owned(),
+            |last| format!("Last Run {}", relative(last, now)),
+        );
+        let open = self.app.clone();
+        let row = h_flex()
+            .id(("project-automation", index))
+            .h(px(ROW_HEIGHT))
+            .gap_3()
+            .px_2()
+            .rounded_md()
+            .child(
+                Icon::new(trigger_icon(TriggerKind::of(&info.spec.trigger)))
+                    .small()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(info.spec.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(line_color)
+                            .child(line.text),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(last),
+            )
+            .child(self.enabled_switch(index, info, cx))
+            .on_click(move |_, _, cx| {
+                open.update(cx, |app, cx| app.select_automation(id, cx));
+            });
+        clickable(row, cx).into_any_element()
+    }
+
+    /// The switch that turns an Automation on and off at once. A click on
+    /// it is the switch's, not the row's.
+    fn enabled_switch(
+        &self,
+        index: usize,
+        info: &AutomationInfo,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let connected = app.client().is_some();
+        let held_back = app.new_work_held_back();
+        let (id, enabled) = (info.id, info.enabled);
+        let switch = self.app.clone();
+        div()
+            .id(("project-automation-switch", index))
+            .flex_none()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                Switch::new(("project-automation-enabled", index))
+                    .small()
+                    .checked(enabled)
+                    .tooltip(match (enabled, held_back) {
+                        (true, _) => "Turn off to stop the Trigger starting Runs",
+                        (false, true) => HELD_BACK,
+                        (false, false) => "Turn on to let the Trigger start Runs again",
+                    })
+                    // Turning one off stays possible.
+                    .disabled(!connected || (held_back && !enabled))
+                    .on_click(move |enabled, _, cx| {
+                        let enabled = *enabled;
+                        switch.update(cx, |app, cx| app.switch_automation(id, enabled, cx));
+                    }),
+            )
+    }
+
+    /// New Automation: opens the editor for one that runs in this Project.
+    fn new_automation_button(&self, cx: &Context<'_, Self>) -> Button {
+        let project = self.project(cx);
+        let start = self.app.clone();
+        Button::new("project-new-automation")
+            .small()
+            .outline()
+            .icon(IconName::Plus)
+            .label("New Automation")
+            .tooltip("Starts an Automation that runs in this Project")
+            .disabled(self.app.read(cx).client().is_none())
+            .on_click(move |_, _, cx| {
+                start.update(cx, |app, cx| app.start_new_automation_in(Some(project), cx));
+            })
+    }
+}

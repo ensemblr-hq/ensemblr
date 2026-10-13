@@ -660,7 +660,7 @@ fn a_save_the_daemon_refuses_keeps_the_user_who_chose_it_to_leave(cx: &mut TestA
     app.read_with(cx, |app, _| {
         assert!(!app.is_saving_to_switch());
         assert!(!app.is_asking_to_discard());
-        assert_eq!(app.selection(), Some(Selection::NewAutomation));
+        assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
     });
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.id(), None);
@@ -746,7 +746,7 @@ fn a_save_that_cant_go_keeps_the_user_who_chose_it_to_leave(cx: &mut TestAppCont
 
     app.read_with(cx, |app, _| {
         assert!(!app.is_asking_to_discard());
-        assert_eq!(app.selection(), Some(Selection::NewAutomation));
+        assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
     });
     editor.read_with(cx, |editor, _| {
         assert_eq!(editor.mark(AutomationTab::Prompt), Some(Mark::Invalid));

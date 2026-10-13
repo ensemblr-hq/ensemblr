@@ -36,6 +36,7 @@ use crate::model::automations::AutomationList;
 use crate::model::draft::Drafts;
 use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
+use crate::model::projects::screen::ProjectTab;
 use crate::model::selection::{Selection, SettingsSection, Switch};
 use crate::model::service::ServiceStart;
 use crate::model::skew::Restart;
@@ -145,6 +146,8 @@ pub(crate) struct AppState {
     before_settings: Option<Selection>,
     /// The Settings section the user last looked at.
     settings_section: SettingsSection,
+    /// The tab each Project's screen last showed, for this run.
+    project_tabs: HashMap<ProjectId, ProjectTab>,
     /// The hosts a Task's proxy refused, from the notice the user last
     /// followed to Settings' Network section, for it to offer to add.
     refused_hosts: Vec<String>,
@@ -252,6 +255,7 @@ impl AppState {
             selection: None,
             before_settings: None,
             settings_section: SettingsSection::default(),
+            project_tabs: HashMap::new(),
             refused_hosts: Vec::new(),
             pointed_connectors: Vec::new(),
             connectors_revision: 0,
@@ -642,7 +646,12 @@ impl AppState {
     pub(crate) const fn selected(&self) -> Option<TaskId> {
         match self.selection {
             Some(Selection::Task(task)) => Some(task),
-            Some(Selection::Automation(_) | Selection::NewAutomation | Selection::Settings(_))
+            Some(
+                Selection::Project(_)
+                | Selection::Automation(_)
+                | Selection::NewAutomation(_)
+                | Selection::Settings(_),
+            )
             | None => None,
         }
     }

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{OutputChange, ProjectId};
+use concierge_core::{OutputChange, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -43,4 +43,59 @@ pub struct OutputInfo {
     /// manager fills, rather than an Output the user is shown.
     #[serde(default)]
     pub work_file: bool,
+}
+
+/// An Output of one of a Project's Tasks: one line of the Project's file
+/// list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProjectOutput {
+    /// The Task that made or changed it.
+    #[serde(with = "wire::id")]
+    pub task: TaskId,
+    /// Where the file is.
+    pub path: PathBuf,
+    /// Whether the Task made the file or changed one that was there.
+    #[serde(with = "wire::output_change")]
+    pub change: OutputChange,
+    /// When the file last changed on disk, in milliseconds since the Unix
+    /// epoch, or `None` when the daemon couldn't tell.
+    #[serde(default)]
+    pub modified: Option<u64>,
+}
+
+/// The start of a Project's Instructions, for a client to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionsPreview {
+    /// The text, empty when the file is empty or isn't there yet. A file
+    /// that isn't UTF-8 has its odd bytes replaced.
+    pub text: String,
+    /// Whether the file goes on past `text`.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// A Project's Memory: the files Claude Code keeps for the Project's
+/// directory, which every Task in it shares (ADR 0006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectMemory {
+    /// The directory Claude Code keeps them in. It doesn't exist until
+    /// Claude first saves something there.
+    pub directory: PathBuf,
+    /// Its files: the index, `MEMORY.md`, first, then the rest by name.
+    pub files: Vec<MemoryFile>,
+}
+
+/// One file of a Project's Memory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryFile {
+    /// Where it is.
+    pub path: PathBuf,
+    /// What it is about, from the `description:` line Claude Code writes at
+    /// its top, when it has one.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// When it last changed, in milliseconds since the Unix epoch, or
+    /// `None` when the daemon couldn't tell.
+    #[serde(default)]
+    pub modified: Option<u64>,
 }

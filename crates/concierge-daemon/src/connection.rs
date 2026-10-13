@@ -802,6 +802,21 @@ async fn answer_project(registry: &Registry, request: Request) -> Result<Respons
                 path: registry.open_instructions(project).await?,
             });
         }
+        Request::PreviewInstructions { project } => {
+            return Ok(Response::InstructionsPreview {
+                preview: registry.preview_instructions(project).await?,
+            });
+        }
+        Request::ProjectMemory { project } => {
+            return Ok(Response::Memory {
+                memory: registry.project_memory(project).await?,
+            });
+        }
+        Request::ProjectOutputs { project } => {
+            return Ok(Response::ProjectOutputs {
+                outputs: registry.project_outputs(project).await?,
+            });
+        }
         Request::DeleteProject { project } => {
             registry.delete_project(project).await?;
             return Ok(Response::Done);

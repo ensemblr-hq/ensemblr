@@ -1,0 +1,371 @@
+//! The Project screen: what a Project holds, in one place. A header holds
+//! its name, edited in place, New Task and a menu with Rename and Delete;
+//! seven tabs below it list its Tasks, the Outputs they made, its Folders
+//! with Attach and Detach, its Automations, its Instructions, its Memory
+//! and its Connectors. It is built like the Automation screen, from the
+//! sections, groups and rows Settings uses (ADR 0072).
+
+mod automations;
+mod folders;
+mod header;
+mod instructions;
+mod outputs;
+mod tasks;
+
+use concierge_client::ProjectInfo;
+use concierge_core::{Name, ProjectId};
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, actions, div, px,
+};
+use gpui_component::button::Button;
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::spinner::Spinner;
+use gpui_component::tab::{Tab, TabBar};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+
+use crate::model::projects::screen::ProjectTab;
+use crate::state::app::AppState;
+use crate::state::project::ProjectModel;
+use crate::ui::automation_view::{FORM_WIDTH, INSET};
+use crate::ui::connectors::{ConnectorList, Place};
+use crate::ui::parts::muted;
+
+actions!(
+    project,
+    [
+        /// Shows the Tasks tab.
+        ShowTasksTab,
+        /// Shows the Outputs tab.
+        ShowOutputsTab,
+        /// Shows the Folders tab.
+        ShowFoldersTab,
+        /// Shows the Automations tab.
+        ShowAutomationsTab,
+        /// Shows the Instructions tab.
+        ShowInstructionsTab,
+        /// Shows the Memory tab.
+        ShowMemoryTab,
+        /// Shows the Connectors tab.
+        ShowConnectorsTab
+    ]
+);
+
+/// The key context the screen's own keys work in.
+const KEY_CONTEXT: &str = "Project";
+
+/// Binds the screen's keys: Ctrl+1 to Ctrl+7 show the tabs while the
+/// keyboard is anywhere in the screen; ⌘ takes Ctrl's place on macOS, as
+/// on the Automation screen.
+pub(crate) fn bind_keys(cx: &mut App) {
+    let context = Some(KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("secondary-1", ShowTasksTab, context),
+        KeyBinding::new("secondary-2", ShowOutputsTab, context),
+        KeyBinding::new("secondary-3", ShowFoldersTab, context),
+        KeyBinding::new("secondary-4", ShowAutomationsTab, context),
+        KeyBinding::new("secondary-5", ShowInstructionsTab, context),
+        KeyBinding::new("secondary-6", ShowMemoryTab, context),
+        KeyBinding::new("secondary-7", ShowConnectorsTab, context),
+    ]);
+}
+
+/// The open Project.
+pub(crate) struct ProjectView {
+    model: Entity<ProjectModel>,
+    app: Entity<AppState>,
+    /// The screen's own, so its keys work while no field has the keyboard.
+    focus: FocusHandle,
+    tab: ProjectTab,
+    /// The name, edited in place.
+    name: Entity<InputState>,
+    /// The Connectors every Task in the Project gets.
+    connectors: Entity<ConnectorList>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl ProjectView {
+    pub(crate) fn new(
+        app: Entity<AppState>,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let model = cx.new(|cx| ProjectModel::new(app.clone(), project, cx));
+        let tab = app.read(cx).project_tab(project);
+        let shown_name = app
+            .read(cx)
+            .projects()
+            .get(project)
+            .map(|info| info.name.clone())
+            .unwrap_or_default();
+        let name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Name this Project")
+                .default_value(shown_name)
+        });
+        let listed = model.read(cx).connectors().clone();
+        let connectors = cx.new(|cx| ConnectorList::new(listed, Place::Project, cx));
+        let subscriptions = vec![
+            // A rename from the sidebar or another client shows here, unless
+            // the user is typing a name of their own.
+            cx.observe_in(&app, window, |this, _, window, cx| {
+                this.show_name(window, cx);
+                cx.notify();
+            }),
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| {
+                match event {
+                    // Clicking away keeps the name, as Enter does.
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                        this.finish_renaming(window, cx);
+                    }
+                    InputEvent::Change | InputEvent::Focus => {}
+                }
+            }),
+        ];
+        Self {
+            model,
+            app,
+            focus: cx.focus_handle(),
+            tab,
+            name,
+            connectors,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The Project the screen shows.
+    pub(crate) fn project(&self, cx: &App) -> ProjectId {
+        self.model.read(cx).project()
+    }
+
+    /// What the app knows of the Project, until it is deleted.
+    fn info<'a>(&self, cx: &'a App) -> Option<&'a ProjectInfo> {
+        self.app.read(cx).projects().get(self.project(cx))
+    }
+
+    /// What the screen reads from the daemon.
+    #[cfg(test)]
+    pub(crate) const fn model(&self) -> &Entity<ProjectModel> {
+        &self.model
+    }
+
+    /// The tab that shows.
+    #[cfg(test)]
+    pub(crate) const fn tab(&self) -> ProjectTab {
+        self.tab
+    }
+
+    /// Reads the Outputs, the Instructions and the Memory again, as when
+    /// the Main window comes back to the front.
+    pub(crate) fn refresh(&mut self, cx: &mut Context<'_, Self>) {
+        self.model.update(cx, ProjectModel::refresh);
+    }
+
+    /// Gives the screen the keyboard, so its keys work at once.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// Shows `tab` and keeps it as the tab the Project opens on in this
+    /// run. The Outputs are read again as their tab shows: a Task may have
+    /// made one since.
+    pub(crate) fn show_tab(&mut self, tab: ProjectTab, cx: &mut Context<'_, Self>) {
+        if self.tab == tab {
+            return;
+        }
+        self.tab = tab;
+        let project = self.project(cx);
+        self.app
+            .update(cx, |app, _| app.show_project_tab(project, tab));
+        if tab == ProjectTab::Outputs {
+            self.model.update(cx, ProjectModel::read_outputs);
+        }
+        cx.notify();
+    }
+
+    /// Puts the Project's name in the box, unless the box has the keyboard.
+    fn show_name(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(known) = self.info(cx).map(|info| info.name.clone()) else {
+            return;
+        };
+        let typing = self.name.read(cx).focus_handle(cx).is_focused(window);
+        if !typing && self.name.read(cx).value() != known.as_str() {
+            self.name
+                .update(cx, |input, cx| input.set_value(known, window, cx));
+        }
+    }
+
+    /// Sends the name the box holds. A blank or unchanged one sends
+    /// nothing, and the box shows the Project's name again.
+    fn finish_renaming(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(was) = self.info(cx).map(|info| info.name.clone()) else {
+            return;
+        };
+        let typed = self.name.read(cx).value().trim().to_owned();
+        let project = self.project(cx);
+        match Name::new(typed.clone()) {
+            Ok(name) if typed != was => {
+                self.app
+                    .update(cx, |app, cx| app.rename_project(project, name, cx));
+            }
+            _ => self
+                .name
+                .update(cx, |input, cx| input.set_value(was, window, cx)),
+        }
+    }
+
+    /// Puts the cursor in the name with all of it selected, as the menu's
+    /// Rename does.
+    pub(crate) fn start_renaming(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.name.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+    }
+
+    fn tab_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        TabBar::new("project-tabs")
+            .underline()
+            .small()
+            .px(px(INSET))
+            .selected_index(self.tab.index())
+            .children(ProjectTab::ALL.map(|tab| Tab::new().label(tab.label())))
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                if let Some(tab) = ProjectTab::at(*index) {
+                    this.show_tab(tab, cx);
+                }
+            }))
+    }
+
+    /// A tab's sections in a column as wide as Settings' panes, scrolling
+    /// on its own.
+    fn column(id: &'static str, sections: Vec<AnyElement>) -> AnyElement {
+        h_flex()
+            .id(id)
+            .size_full()
+            .justify_center()
+            .items_start()
+            .overflow_y_scrollbar()
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(px(FORM_WIDTH))
+                    .gap_8()
+                    .px_6()
+                    .py_5()
+                    .children(sections),
+            )
+            .into_any_element()
+    }
+
+    /// What the tab that shows holds.
+    fn tab_content(&self, cx: &Context<'_, Self>) -> AnyElement {
+        match self.tab {
+            ProjectTab::Tasks => Self::column("project-tasks", vec![self.tasks_section(cx)]),
+            ProjectTab::Outputs => Self::column("project-outputs", vec![self.outputs_section(cx)]),
+            ProjectTab::Folders => Self::column("project-folders", vec![self.folders_section(cx)]),
+            ProjectTab::Automations => {
+                Self::column("project-automations", vec![self.automations_section(cx)])
+            }
+            ProjectTab::Instructions => {
+                Self::column("project-instructions", vec![self.instructions_section(cx)])
+            }
+            ProjectTab::Memory => Self::column("project-memory", vec![self.memory_section(cx)]),
+            ProjectTab::Connectors => {
+                Self::column("project-connectors", vec![self.connectors_section(cx)])
+            }
+        }
+    }
+}
+
+impl Render for ProjectView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .id("project")
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &ShowTasksTab, _, cx| {
+                this.show_tab(ProjectTab::Tasks, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowOutputsTab, _, cx| {
+                this.show_tab(ProjectTab::Outputs, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowFoldersTab, _, cx| {
+                this.show_tab(ProjectTab::Folders, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowAutomationsTab, _, cx| {
+                this.show_tab(ProjectTab::Automations, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowInstructionsTab, _, cx| {
+                this.show_tab(ProjectTab::Instructions, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowMemoryTab, _, cx| {
+                this.show_tab(ProjectTab::Memory, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowConnectorsTab, _, cx| {
+                this.show_tab(ProjectTab::Connectors, cx);
+            }))
+            .size_full()
+            .text_color(cx.theme().foreground)
+            .child(self.header(window, cx))
+            .child(self.tab_bar(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.tab_content(cx)),
+            )
+    }
+}
+
+/// What a list shows while its first read is on its way.
+fn loading() -> AnyElement {
+    h_flex()
+        .justify_center()
+        .p_4()
+        .child(Spinner::new().small())
+        .into_any_element()
+}
+
+/// What a list shows when the daemon couldn't give it, `what` naming it,
+/// with the way to try again.
+fn failed(
+    id: &'static str,
+    what: &'static str,
+    model: &Entity<ProjectModel>,
+    cx: &App,
+) -> AnyElement {
+    let model = model.clone();
+    h_flex()
+        .gap_3()
+        .child(muted(
+            SharedString::from(format!("Couldn't read {what}.")),
+            cx,
+        ))
+        .child(
+            Button::new(id)
+                .small()
+                .outline()
+                .label("Try again")
+                .on_click(move |_, _, cx| model.update(cx, ProjectModel::refresh)),
+        )
+        .into_any_element()
+}
+
+/// A row of a list on the screen: the pointer, the hover and the click
+/// that open what it shows, as the Run history's rows have.
+fn clickable<E>(row: E, cx: &App) -> E
+where
+    E: gpui::StatefulInteractiveElement + gpui::Styled,
+{
+    let hover = cx.theme().accent.opacity(0.5);
+    row.cursor_pointer().hover(move |style| style.bg(hover))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,7 @@
 //! The sidebar's Projects: each Project with its Tasks under it, its
 //! actions and right-click menu, the box a Project is named or renamed in,
-//! and dragging a Project to order them or folding one away.
+//! and dragging a Project to order them or folding one away. Clicking a
+//! Project opens its screen (`ui::project_view`).
 
 use concierge_client::ProjectInfo;
 use concierge_core::{Name, ProjectId, TaskId};
@@ -21,7 +22,8 @@ use super::confirm::confirm_delete;
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
 use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::grants::HELD_BACK;
-use crate::model::projects::ProjectGroup;
+use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
+use crate::model::selection::Selection;
 use crate::state::app::AppState;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::parts::brand;
@@ -249,10 +251,12 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// A Project's row. Clicking it folds its Tasks away or brings them
-    /// back; right-click, or the button that shows on hover and while it
-    /// holds the open Task, opens its menu. Dragging it orders the
-    /// Projects. While it's being renamed, the box takes its place.
+    /// A Project's row. Clicking it opens the Project's screen, and
+    /// clicking its folder, a chevron under the pointer, folds its Tasks
+    /// away or brings them back; right-click, or the button that shows on
+    /// hover and while it holds the open Task, opens its menu. Dragging it
+    /// orders the Projects. While it's being renamed, the box takes its
+    /// place.
     ///
     /// The row and what hangs off it are identified by the Project, not by
     /// its place in the list, so hover and menu state stay with the Project
@@ -276,7 +280,7 @@ impl MainWindow {
         }
         let row_id = ElementId::from(SharedString::from(format!("project-{id}")));
         let app = self.app.read(cx);
-        let (blocked, held_back) = (app.start_blocked(), app.new_work_held_back());
+        let open = app.selection() == Some(Selection::Project(id));
         let tooltip = project_tooltip(project);
         let name = SharedString::from(project.name.clone());
         let target = ProjectTarget {
@@ -295,7 +299,7 @@ impl MainWindow {
             .id(row_id.clone())
             .group(ROW_GROUP)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.app.update(cx, |app, cx| app.toggle_project(id, cx));
+                this.app.update(cx, |app, cx| app.select_project(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .drag_over::<DraggedTask>(|style, _, _, cx| {
@@ -317,9 +321,15 @@ impl MainWindow {
             .cursor_pointer()
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().sidebar_foreground)
-            .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.4)))
-            .child(disclosure(collapsed, cx))
+            .when(open, |row| {
+                row.bg(cx.theme().sidebar_accent)
+                    .text_color(cx.theme().sidebar_accent_foreground)
+            })
+            .when(!open, |row| {
+                row.text_color(cx.theme().sidebar_foreground)
+                    .hover(|style| style.bg(cx.theme().sidebar_accent.opacity(0.4)))
+            })
+            .child(Self::fold_button(&row_id, id, collapsed, cx))
             .child(
                 div()
                     .id((row_id.clone(), "name"))
@@ -329,43 +339,90 @@ impl MainWindow {
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .child(name),
             )
-            .child(
-                h_flex()
-                    .id((row_id.clone(), "actions"))
-                    .gap_0p5()
-                    .when(!holds_selected, |actions| {
-                        actions.invisible().group_hover(ROW_GROUP, Styled::visible)
-                    })
-                    // A press or a click on an action is the action's, not
-                    // the row's: it neither folds the row nor drags it.
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        Button::new((row_id.clone(), "new-task"))
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Plus)
-                            .tooltip(if held_back {
-                                HELD_BACK
-                            } else {
-                                "New Task in this Project"
-                            })
-                            .disabled(blocked)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.app.update(cx, |app, cx| app.new_project_task(id, cx));
-                            })),
-                    )
-                    .child(
-                        Button::new((row_id, "menu"))
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Ellipsis)
-                            .tooltip("Project actions")
-                            .dropdown_menu(move |menu, _, cx| project_menu(menu, &menu_target, cx)),
-                    ),
-            )
+            .child(Self::row_actions(
+                &row_id,
+                !holds_selected && !open,
+                menu_target,
+                cx,
+            ))
             .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
             .into_any_element()
+    }
+
+    /// New Task and the menu's button at the end of a Project's row,
+    /// `hidden` until the pointer is over the row. A press or a click on
+    /// one is the action's, not the row's: it neither opens the Project nor
+    /// drags it.
+    fn row_actions(
+        row_id: &ElementId,
+        hidden: bool,
+        target: ProjectTarget,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let app = target.app.read(cx);
+        let (blocked, held_back) = (app.start_blocked(), app.new_work_held_back());
+        let id = target.project;
+        h_flex()
+            .id((row_id.clone(), "actions"))
+            .gap_0p5()
+            .when(hidden, |actions| {
+                actions.invisible().group_hover(ROW_GROUP, Styled::visible)
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new((row_id.clone(), "new-task"))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Plus)
+                    .tooltip(if held_back {
+                        HELD_BACK
+                    } else {
+                        "New Task in this Project"
+                    })
+                    .disabled(blocked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.app.update(cx, |app, cx| app.new_project_task(id, cx));
+                    })),
+            )
+            .child(
+                Button::new((row_id.clone(), "menu"))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Ellipsis)
+                    .tooltip("Project actions")
+                    .dropdown_menu(move |menu, _, cx| project_menu(menu, &target, cx)),
+            )
+    }
+
+    /// The folder at the start of `project`'s row, a chevron under the
+    /// pointer: a click on it folds the Project's Tasks away or brings them
+    /// back. A press or a click on it is its own: it neither opens the
+    /// Project nor drags it.
+    fn fold_button(
+        row_id: &ElementId,
+        project: ProjectId,
+        collapsed: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        div()
+            .id((row_id.clone(), "fold"))
+            .flex_none()
+            .tooltip(move |window, cx| {
+                Tooltip::new(if collapsed {
+                    "Show its Tasks"
+                } else {
+                    "Fold its Tasks away"
+                })
+                .build(window, cx)
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.app
+                    .update(cx, |app, cx| app.toggle_project(project, cx));
+            }))
+            .child(disclosure(collapsed, cx))
     }
 }
 
@@ -408,11 +465,18 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
 }
 
 /// A Project's menu, from right-clicking its row or its actions button:
-/// rename it, open its Instructions, attach a Folder, and delete it.
+/// open its screen, rename it, open its Instructions or its Connectors,
+/// attach a Folder, and delete it.
 fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu {
     let project = target.project;
     let held_back = target.app.read(cx).new_work_held_back();
     let view = target.view.clone();
+    let screen = target.app.clone();
+    let open = PopupMenuItem::new("Open Project")
+        .icon(IconName::FolderOpen)
+        .on_click(move |_, _, cx| {
+            screen.update(cx, |app, cx| app.select_project(project, cx));
+        });
     let rename =
         PopupMenuItem::new("Rename")
             .icon(Lucide::Pencil)
@@ -448,17 +512,17 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
                 // After the menu has closed, so the question takes the focus.
                 window.defer(cx, move |window, cx| {
                     confirm_delete(
-                        format!("Delete the Project “{name}”?").into(),
-                        "Its Tasks stay, among the Tasks outside any Project. Its Instructions \
-                     go."
-                        .into(),
+                        deletion_question(&name).into(),
+                        DELETION_NOTE.into(),
                         move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
                         window,
                         cx,
                     );
                 });
             });
-    menu.item(rename)
+    menu.item(open)
+        .separator()
+        .item(rename)
         .item(
             PopupMenuItem::new("Instructions")
                 .icon(IconName::BookOpen)
@@ -469,7 +533,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, cx: &App) -> PopupMenu 
         .item(connectors)
         .item(
             PopupMenuItem::new("Attach Folder")
-                .icon(IconName::FolderOpen)
+                .icon(Lucide::FolderPlus)
                 .disabled(held_back)
                 .on_click(move |_, _, cx| {
                     folder.update(cx, |app, cx| app.attach_project_folder(project, cx));
@@ -595,6 +659,54 @@ mod tests {
             app.read_with(cx, |app, _| app.error().map(str::to_owned)),
             Some("Concierge isn't connected to its daemon.".to_owned())
         );
+    }
+
+    #[gpui::test]
+    fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let id: ProjectId = PROJECT.parse().unwrap();
+        let taxes = ProjectInfo {
+            id,
+            name: "Taxes".to_owned(),
+            folders: Vec::new(),
+        };
+        app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
+        let (main, cx) = window(&app, cx);
+
+        app.update(cx, |app, cx| app.select_project(id, cx));
+        cx.run_until_parked();
+        let shown = main.read_with(cx, |main, cx| {
+            main.project_view().map(|view| view.read(cx).project(cx))
+        });
+        assert_eq!(shown, Some(id));
+
+        // Deleted by another client: the next list doesn't have it.
+        app.update(cx, |app, cx| app.projects_loaded(Vec::new(), cx));
+        cx.run_until_parked();
+        assert!(main.read_with(cx, |main, _| main.project_view().is_none()));
+        assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
+    }
+
+    #[gpui::test]
+    fn a_new_automation_started_from_a_project_runs_in_it_and_isnt_an_edit(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let id: ProjectId = PROJECT.parse().unwrap();
+        let (main, cx) = window(&app, cx);
+
+        app.update(cx, |app, cx| app.start_new_automation_in(Some(id), cx));
+        cx.run_until_parked();
+
+        let model = main.read_with(cx, |main, cx| {
+            main.automation_view().unwrap().read(cx).model().clone()
+        });
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.draft().project, Some(id));
+            assert!(!model.has_unsaved_changes());
+        });
     }
 
     #[gpui::test]
