@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{Folder, ProjectId};
+use concierge_event::TaskEvent;
 use concierge_protocol::{Failure, FailureKind};
-use concierge_store::TaskEvent;
 
 use super::{Actor, Slot};
 use crate::folder;

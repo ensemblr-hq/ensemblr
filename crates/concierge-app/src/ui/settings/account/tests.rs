@@ -1,0 +1,118 @@
+use concierge_client::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use tokio::runtime::Runtime;
+
+use super::AccountPane;
+use crate::model::account::Action;
+use crate::runtime::{self, Io};
+use crate::state::account::AccountModel;
+use crate::state::app::AppState;
+
+/// Lays the window out again, as a frame would.
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+}
+
+/// The pane in a window of its own, over a model that has `status`.
+fn pane(
+    status: AccountStatus,
+    cx: &mut TestAppContext,
+) -> (
+    Entity<AccountModel>,
+    Entity<AccountPane>,
+    &mut VisualTestContext,
+    Runtime,
+) {
+    cx.update(gpui_component::init);
+    let runtime = runtime::start().unwrap();
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let model = cx.new(|cx| AccountModel::new(app, cx));
+    model.update(cx, |model, cx| model.loaded(status, cx));
+    let mut pane = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| AccountPane::new(model.clone(), window, cx));
+        pane = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    draw(cx);
+    (model, pane.unwrap(), cx, runtime)
+}
+
+fn machine(n: u8, this: bool) -> AccountMachine {
+    AccountMachine {
+        id: format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")
+            .parse()
+            .unwrap(),
+        name: format!("machine-{n}"),
+        this,
+        signed_in: 0,
+        last_seen: 0,
+    }
+}
+
+#[gpui::test]
+fn every_step_draws(cx: &mut TestAppContext) {
+    let statuses = [
+        AccountStatus::SignedOut {
+            notice: Some("Signed out by another Machine.".to_owned()),
+        },
+        AccountStatus::CodeSent(PendingSignIn {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            new_account: true,
+            expires_at: 0,
+        }),
+        AccountStatus::SignedIn(SignedInAccount {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            machines: vec![machine(1, true), machine(2, false)],
+            problem: Some("The server didn't answer.".to_owned()),
+        }),
+    ];
+    for status in statuses {
+        let (_model, _pane, window, _runtime) = pane(status, cx);
+        draw(window);
+    }
+}
+
+#[gpui::test]
+fn the_fields_show_what_the_model_holds(cx: &mut TestAppContext) {
+    let (model, pane, window, _runtime) = pane(AccountStatus::SignedOut { notice: None }, cx);
+
+    model.update(window, |model, cx| {
+        model.set_server("https://sync.example.com".to_owned(), cx);
+        model.set_email("ada@example.com".to_owned(), cx);
+    });
+    draw(window);
+
+    pane.read_with(window, |pane, cx| {
+        assert_eq!(pane.server.read(cx).value(), "https://sync.example.com");
+        assert_eq!(pane.email.read(cx).value(), "ada@example.com");
+    });
+}
+
+#[gpui::test]
+fn typing_in_a_field_reaches_the_model_and_enter_asks_for_the_code(cx: &mut TestAppContext) {
+    let (model, pane, window, _runtime) = pane(AccountStatus::SignedOut { notice: None }, cx);
+
+    window.update(|window, cx| {
+        let email = pane.read(cx).email.read(cx).focus_handle(cx);
+        window.focus(&email, cx);
+    });
+    draw(window);
+    window.simulate_input("ada@example.com");
+
+    model.read_with(window, |model, _| {
+        assert_eq!(model.email(), "ada@example.com");
+        assert_eq!(model.failure(), None);
+    });
+    // Enter asks for the code; with no daemon to ask, it says so.
+    window.simulate_keystrokes("enter");
+    model.read_with(window, |model, _| {
+        let failed = model.failure().unwrap();
+        assert_eq!(failed.action, Action::SendCode);
+    });
+}

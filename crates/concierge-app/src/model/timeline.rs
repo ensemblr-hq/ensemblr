@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 use concierge_client::{
     AnsweredQuestion, Author, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt,
-    QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
+    QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
 };
 use concierge_core::OutputChange;
 
@@ -485,8 +485,17 @@ impl Timeline {
                         self.notice("Stopped.".to_owned(), at);
                     }
                     TurnOutcome::Failed { message } => {
-                        let notice = Some(self.items.len());
-                        self.notice(format!("The turn failed: {message}"), at);
+                        // The daemon records the notice just before; one
+                        // from a daemon that didn't is said here.
+                        let text = turn_failed_notice(&message);
+                        let recorded = matches!(
+                            self.items.last(),
+                            Some(Item::Notice { text: said, .. }) if *said == text
+                        );
+                        let notice = Some(self.items.len() - usize::from(recorded));
+                        if !recorded {
+                            self.notice(text, at);
+                        }
                         self.ends.insert(
                             turn,
                             TurnEnd::Failed {

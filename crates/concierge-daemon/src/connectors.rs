@@ -24,13 +24,12 @@ use concierge_core::{
     AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Task,
     WorkingDirectory,
 };
+use concierge_event::{AutomationEvent, Event, ProjectEvent};
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Failure, FailureKind,
     NamedConnectorSetting,
 };
-use concierge_store::{
-    AutomationEvent, CatalogEntry, Event, ProjectEvent, Reader, StoreError, defaults_meta,
-};
+use concierge_store::{CatalogEntry, Reader, StoreError, defaults_meta};
 
 pub(crate) use fold::Reporter;
 pub(crate) use hosting::host;

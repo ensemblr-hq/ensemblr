@@ -24,6 +24,8 @@ tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process"
 
 [dev-dependencies]
 concierge-claude.workspace = true
+# A Sync server on loopback for `concierge account`'s tests.
+concierge-server.workspace = true
 concierge-daemon.workspace = true
 concierge-sandbox.workspace = true
 tempfile.workspace = true

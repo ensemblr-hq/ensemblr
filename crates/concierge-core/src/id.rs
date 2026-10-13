@@ -1,7 +1,8 @@
 //! Ids for the things the daemon keeps track of.
 //!
-//! Each is a UUID that the daemon generates. This crate only holds and
-//! compares them, so it never needs randomness or a clock.
+//! Each is a UUID that the daemon generates, or for an Account the Sync
+//! server. This crate only holds and compares them, so it never needs
+//! randomness or a clock.
 
 use std::error::Error;
 use std::fmt;
@@ -72,6 +73,11 @@ id! {
 id! {
     /// Identifies a Machine.
     MachineId
+}
+
+id! {
+    /// Identifies an Account on a Sync server, which generates it.
+    AccountId
 }
 
 id! {

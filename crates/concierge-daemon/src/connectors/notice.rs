@@ -1,7 +1,7 @@
 //! What a Task is told when Connectors didn't start below Full access.
 
 use concierge_core::AccessLevel;
-use concierge_store::NoticeRemedy;
+use concierge_event::NoticeRemedy;
 
 /// The most characters of Claude Code's reason a notice quotes.
 const REASON: usize = 200;
@@ -71,7 +71,7 @@ fn describe(failed: &Failed) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_core::AccessLevel;
-    use concierge_store::NoticeRemedy;
+    use concierge_event::NoticeRemedy;
 
     use super::{Failed, servers_failed};
 

@@ -3,14 +3,19 @@
 - Linear: [THE-250](https://linear.app/theswisscheese/issue/THE-250)
 - Milestone: M6 Machines sync
 - Depends on: [phase 12](phase-12-release-gate.md)
-- ADRs: 0003, 0009 (superseded), 0011, 0024, 0065
-- Crates: new `concierge-server` and `concierge-sync`, `concierge-daemon`,
-  `concierge-app`, `concierge-cli`
+- ADRs: 0003, 0009 (superseded), 0011, 0024, 0065, 0068, 0070
+- Crates: new `concierge-server`, `concierge-sync` and `concierge-event`,
+  `concierge-store`, `concierge-daemon`, `concierge-app`, `concierge-cli`
 
 Changed on 2026-10-13: Machines no longer pair and sync peer to peer. They
 sign in to an Account on a Sync server the user runs (ADR 0065). This phase
 builds the server and Accounts; [phase 19](phase-19-sync-through-the-server.md)
 syncs through it.
+
+Built on 2026-10-13 as ADR 0070 records. Signing up and signing in are one
+flow: a code goes to any allowed address, and the first sign-in makes the
+Account. The event types moved to a crate of their own, `concierge-event`. The
+image is built on GitHub after all, the exception ADR 0068 left to this phase.
 
 ## Goal
 
@@ -42,13 +47,13 @@ syncs yet.
 - Settings in the app: a section to enter the server's address and an email
   address, type the code, list the signed-in Machines and sign one out.
 - Move the event types out of `crates/concierge-store/src/event.rs` into a
-  crate the server can use without the daemon's store. The server reads
+  crate the server can use without the daemon's store: `concierge-event`. The server reads
   events to decide which Collaborators get them and to render Published
   copies.
 - Packaging: a Docker image the release workflow builds from a
   `server-v<version>` tag, apart from the app's `v<version>` tags (ADR 0024),
   and a package and NixOS module in the flake.
-- Add both new crates to the layout in `AGENTS.md`.
+- Add the new crates to the layout in `AGENTS.md`.
 
 ## Done when
 

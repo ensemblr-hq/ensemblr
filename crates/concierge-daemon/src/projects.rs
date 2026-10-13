@@ -12,8 +12,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{Name, Project, ProjectId, TaskId};
+use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{Failure, FailureKind, ProjectInfo, TaskDirectories};
-use concierge_store::{Event, ProjectEvent, Reader};
+use concierge_store::Reader;
 use uuid::Uuid;
 
 use crate::folder;

@@ -17,10 +17,8 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ConnectorChange, ConnectorChoices,
     ConnectorName, ConnectorSetting, Name, TaskDefinition, Trigger,
 };
-use concierge_store::{
-    AutomationEvent, CatalogEntry, CatalogStatus, CatalogTransport, Event, ProjectEvent, Store,
-    TaskEvent,
-};
+use concierge_event::{AutomationEvent, Event, ProjectEvent, TaskEvent};
+use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport, Store};
 use uuid::Uuid;
 
 fn connector(name: &str) -> ConnectorName {

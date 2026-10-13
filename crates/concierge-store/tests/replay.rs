@@ -23,10 +23,10 @@ use concierge_core::{
     Model, Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, Task,
     TaskDefinition, ThinkingLevel, Trigger, TriggerKind, WebhookSecret,
 };
-use concierge_store::{
-    Author, AutomationEvent, DeletedTask, Event, ProjectEvent, Reader, Recorded, RunSummary,
-    SearchHit, Store, TaskActivity, TaskEvent, TaskSummary,
+use concierge_event::{
+    Author, AutomationEvent, Event, ProjectEvent, Recorded, TaskActivity, TaskEvent,
 };
+use concierge_store::{DeletedTask, Reader, RunSummary, SearchHit, Store, TaskSummary};
 use uuid::Uuid;
 
 const CASES: u64 = 200;

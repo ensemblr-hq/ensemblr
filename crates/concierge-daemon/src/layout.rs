@@ -7,6 +7,7 @@
 //!
 //! ```text
 //! concierge.db             the history (ADR 0007)
+//! account.json             the Account this Machine is signed in to, and its token (ADR 0065)
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
 //! scratch/<task-id>/       a Task's Scratch, with its work folder `.work/` (ADR 0057)
 //! models/                  the speech models the Linux UI's dictation downloads (ADR 0027)
@@ -25,6 +26,9 @@ use tokio::fs::{DirBuilder, OpenOptions};
 
 /// The history database's file name.
 const DATABASE: &str = "concierge.db";
+
+/// The signed-in Account's file name.
+const ACCOUNT: &str = "account.json";
 
 /// The directory that holds every Project's directory.
 const PROJECTS: &str = "projects";
@@ -156,9 +160,14 @@ impl Layout {
         self.data.join(DATABASE)
     }
 
+    /// The Account this Machine is signed in to, with its token.
+    pub(crate) fn account(&self) -> PathBuf {
+        self.data.join(ACCOUNT)
+    }
+
     /// Whether the daemon or the `claude` it runs writes `path` itself, so
     /// a watched Folder must not count it as the user's change: the history
-    /// database and its journals, a Project's directory, a Task's Scratch,
+    /// database and its journals, the signed-in Account, a Project's directory, a Task's Scratch,
     /// Claude Code's own directory and state file, `$CLAUDE_CONFIG_DIR`, and
     /// Concierge's config and runtime directories, which on macOS are the
     /// files and sandbox sessions in the data directory. A Run that writes
@@ -176,6 +185,7 @@ impl Layout {
             .iter()
             .any(|directory| path.starts_with(directory))
             || file_starts_with(&self.data, DATABASE)
+            || file_starts_with(&self.data, ACCOUNT)
             || file_starts_with(&self.home, CLAUDE_STATE)
             || (cfg!(target_os = "macos") && path.parent() == Some(self.data.as_path()))
     }

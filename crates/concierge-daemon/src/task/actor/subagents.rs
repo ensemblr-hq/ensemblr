@@ -15,8 +15,8 @@ use concierge_claude::{
     AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Session,
     UserMessage, starts_subagent,
 };
+use concierge_event::TaskActivity;
 use concierge_protocol::Update;
-use concierge_store::TaskActivity;
 use tokio::time::{Instant, timeout_at};
 
 use super::session::WIND_DOWN;

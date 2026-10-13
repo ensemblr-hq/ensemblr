@@ -19,10 +19,10 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, MachineId, Output,
     OutputChange, Project, Run, RunCause, RunId, TaskDefinition, Trigger, TriggerKind,
 };
-use concierge_store::{
-    AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, SnippetPart, Store,
-    StoreError, TaskActivity, TaskEvent,
+use concierge_event::{
+    AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, TaskActivity, TaskEvent,
 };
+use concierge_store::{SnippetPart, Store, StoreError};
 use uuid::Uuid;
 
 fn message(n: u128, text: &str) -> Event {

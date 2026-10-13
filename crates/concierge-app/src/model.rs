@@ -2,6 +2,7 @@
 //! `state` hold these and the views render them.
 
 pub(crate) mod about;
+pub(crate) mod account;
 pub(crate) mod attachments;
 pub(crate) mod automations;
 pub(crate) mod composer;

@@ -10,14 +10,16 @@ use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
     AccessLevel, ApprovalMode, ClaudeSessionId, Grant, ProjectId, RunId, Task, TaskId,
 };
+use concierge_event::{Event, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{
     EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage, OutputInfo, RequestId,
     SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
 };
-use concierge_store::{Event, MAX_PAGE, Reader, Recorded, StoreError, TaskEvent};
+use concierge_store::{MAX_PAGE, Reader, StoreError};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+use crate::account::Account;
 use crate::admission::{Admissions, Admitted};
 use crate::automation::{Clock, TriggerBoard};
 use crate::claude_setup::ClaudeSetup;
@@ -98,6 +100,8 @@ pub(crate) struct Shared {
     /// The catalog probes: whether they run, and when each directory was
     /// last probed (ADR 0056).
     pub(crate) probes: CatalogProbes,
+    /// This Machine's Account on a Sync server (ADR 0065).
+    pub(crate) account: Account,
 }
 
 impl Shared {
@@ -111,6 +115,7 @@ impl Shared {
         clock: Arc<dyn Clock>,
     ) -> Self {
         let offered = Offered::cached(store.clone());
+        let account = Account::load(layout.account(), store.machine());
         Self {
             store,
             backend,
@@ -135,6 +140,7 @@ impl Shared {
             storage: tokio::sync::Mutex::default(),
             connectors: tokio::sync::Mutex::default(),
             probes: CatalogProbes::default(),
+            account,
         }
     }
 
@@ -476,6 +482,7 @@ impl Registry {
             created: at,
             last_activity: at,
             last_entry: record::shown_id(created),
+            last_at: recorded.last().map_or(created.at, |newest| newest.at),
             resume: false,
             run: beginning.run,
             warm,
@@ -662,6 +669,7 @@ impl Registry {
     /// Marks the daemon as stopping, before its connections close.
     pub(crate) fn begin_stop(&self) {
         self.shared.admissions.close();
+        self.shared.account.stop();
     }
 
     /// Stops every Task's `claude`, all at once, and ends their actors.
@@ -689,7 +697,11 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
     let Some(summary) = reader.task(task)? else {
         return Ok(None);
     };
-    let (last_entry, resume) = history_facts(reader, task)?;
+    let HistoryFacts {
+        last_entry,
+        last_at,
+        resume,
+    } = history_facts(reader, task)?;
     Ok(Some(Initial {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
@@ -699,6 +711,7 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
         last_activity: summary.last_activity.wall_millis(),
         task: summary.task,
         last_entry,
+        last_at,
         resume,
         run: None,
         warm: None,
@@ -722,25 +735,41 @@ pub(crate) fn roots_of(
     Ok(Some(Roots::of(layout, &summary.task, project.as_ref())))
 }
 
-/// The newest entry in `task`'s history, and whether Claude ever worked on
-/// it, which means its Claude Code session exists to resume.
-fn history_facts(reader: &Reader, task: TaskId) -> Result<(Option<EntryId>, bool), StoreError> {
-    let mut last_entry = None;
+/// What a Task's actor starts with from its history.
+struct HistoryFacts {
+    /// The newest entry in it.
+    last_entry: Option<EntryId>,
+    /// The reading of the history's clock at its newest event.
+    last_at: Hlc,
+    /// Whether Claude ever worked on the Task, which means its Claude Code
+    /// session exists to resume.
+    resume: bool,
+}
+
+/// What `task`'s actor starts with from its history.
+fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreError> {
+    let mut facts = HistoryFacts {
+        last_entry: None,
+        last_at: Hlc::ZERO,
+        resume: false,
+    };
     let mut before = None;
     loop {
         let page = reader.history(task, before, MAX_PAGE)?;
         for recorded in &page.entries {
-            if last_entry.is_none() {
-                last_entry = record::shown_id(recorded);
+            facts.last_at = facts.last_at.max(recorded.at);
+            if facts.last_entry.is_none() {
+                facts.last_entry = record::shown_id(recorded);
             }
             if matches!(recorded.event, Event::Activity(_)) {
                 // The newest entry comes no later than the newest activity.
-                return Ok((last_entry, true));
+                facts.resume = true;
+                return Ok(facts);
             }
         }
         match page.older {
             Some(older) => before = Some(older),
-            None => return Ok((last_entry, false)),
+            None => return Ok(facts),
         }
     }
 }
@@ -807,7 +836,13 @@ pub(crate) fn explain(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::io;
 
-    use super::{EXPLANATION_LENGTH, explain};
+    use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+    use concierge_event::{Event, TaskActivity, TaskEvent};
+    use concierge_store::{MAX_PAGE, Store};
+    use uuid::Uuid;
+
+    use super::{EXPLANATION_LENGTH, explain, load};
+    use crate::task::cut_off::{mark_key, recover_turns};
 
     #[derive(Debug, thiserror::Error)]
     #[error("couldn't run /usr/bin/claude")]
@@ -828,5 +863,54 @@ mod tests {
         let error = io::Error::other("x".repeat(EXPLANATION_LENGTH * 2));
 
         assert_eq!(explain(&error).chars().count(), EXPLANATION_LENGTH + 1);
+    }
+
+    #[test]
+    fn work_marked_before_a_loaded_task_records_anything_leaves_earlier_calls_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
+        let task = Task::new(
+            TaskId::from_uuid(Uuid::from_u128(1)),
+            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            Access::new(AccessLevel::FullAccess),
+            ApprovalMode::Auto,
+        );
+        let id = task.id();
+        let called = |call: &str| {
+            Event::from(TaskActivity::ToolCalled {
+                task: id,
+                call: call.to_owned(),
+                tool: "Bash".to_owned(),
+                input: "{}".to_owned(),
+                subagent: None,
+            })
+        };
+        store.append(TaskEvent::Created(task).into()).unwrap();
+        // A call an earlier turn left open, as a stopped Subagent's is.
+        store.append(called("earlier")).unwrap();
+        let initial = load(&store.reader().unwrap(), id).unwrap().unwrap();
+        // The actor marks the Task at work before it records anything, as
+        // it does for a turn that doesn't begin with a message of its own.
+        let since = initial.last_at.to_packed().to_string();
+        store
+            .append_with_meta([], &[(mark_key(id).as_str(), since.as_str())])
+            .unwrap();
+        store.append(called("now")).unwrap();
+
+        recover_turns(&mut store).unwrap();
+
+        let failed: Vec<String> = store
+            .reader()
+            .unwrap()
+            .history(id, None, MAX_PAGE)
+            .unwrap()
+            .entries
+            .into_iter()
+            .filter_map(|recorded| match recorded.event {
+                Event::Activity(TaskActivity::ToolFinished { call, .. }) => Some(call),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(failed, ["now"]);
     }
 }

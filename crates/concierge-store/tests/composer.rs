@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use common::{store, task, task_id};
 use concierge_core::{Model, ThinkingLevel};
-use concierge_store::{Author, Event, TaskActivity, TaskEvent};
+use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 
 fn opus() -> Model {
     Model::new("opus").unwrap()

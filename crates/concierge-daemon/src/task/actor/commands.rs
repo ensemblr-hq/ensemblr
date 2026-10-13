@@ -8,11 +8,11 @@ use concierge_claude::{PermissionDecision, Reply, Session, SessionError};
 use concierge_core::{
     AccessLevel, AccessLevelChange, ApprovalMode, ConnectorChange, Grant, Grants, Task,
 };
+use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TaskStatus, TurnOutcome, Update,
 };
-use concierge_store::{Author, Event, TaskActivity, TaskEvent};
 use tokio::time::{Instant, timeout};
 
 use super::filing::Titling;

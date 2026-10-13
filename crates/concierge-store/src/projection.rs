@@ -12,13 +12,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
-use crate::codec::{
+use concierge_event::Hlc;
+use concierge_event::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
     StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
     StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent, attach, detach, from_json, to_json,
 };
+
 use crate::error::StoreError;
-use crate::hlc::Hlc;
 use crate::query::{MATCH_END, MATCH_START};
 
 /// Which way of folding events built the projections. Bump it whenever
@@ -79,7 +80,7 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
 
 /// Reads a packed HLC from the database.
 pub(crate) fn hlc(packed: i64) -> Result<Hlc, StoreError> {
-    Hlc::from_sql(packed).ok_or_else(|| StoreError::Corrupt {
+    Hlc::from_packed(packed).ok_or_else(|| StoreError::Corrupt {
         reason: format!("negative clock reading {packed}"),
     })
 }
@@ -224,7 +225,7 @@ fn apply_activity(
         } => {
             // The user writing in a Task brings it to the top of its list.
             if *author == StoredAuthor::User {
-                set_place(transaction, *task, at.to_sql())?;
+                set_place(transaction, *task, at.to_packed())?;
             }
             (task, Some(Cow::Borrowed(text.as_str())))
         }
@@ -345,7 +346,7 @@ fn delete_task(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(),
     transaction.execute(
         "INSERT OR REPLACE INTO deleted_tasks (id, title, created, last_activity, deleted, record)
          SELECT id, title, created, last_activity, ?2, record FROM tasks WHERE id = ?1",
-        params![task, at.to_sql()],
+        params![task, at.to_packed()],
     )?;
     transaction.execute(
         "DELETE FROM search WHERE rowid IN (SELECT position FROM events WHERE task = ?1)",
@@ -375,7 +376,7 @@ fn create_task(
         "INSERT OR REPLACE INTO tasks
          (id, title, archived, created, last_activity, record, pinned, place)
          VALUES (?1, NULL, 0, ?2, ?2, ?3, NULL, ?2)",
-        params![key(task.id), at.to_sql(), json(task)?],
+        params![key(task.id), at.to_packed(), json(task)?],
     )?;
     Ok(())
 }
@@ -405,7 +406,7 @@ fn start_run(
         params![
             key(run.id),
             key(run.automation),
-            at.to_sql(),
+            at.to_packed(),
             json(run)?,
             key(machine),
             key(run.task)
@@ -422,7 +423,7 @@ fn end_run(
     run: Uuid,
     outcome: StoredRunOutcome,
 ) -> Result<(), StoreError> {
-    let Some(outcome) = outcome.as_sql() else {
+    let Some(outcome) = outcome.spelled() else {
         return Ok(());
     };
     transaction.execute(
@@ -514,7 +515,7 @@ fn rewrite_task(
 fn touch(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(), StoreError> {
     transaction.execute(
         "UPDATE tasks SET last_activity = max(last_activity, ?2) WHERE id = ?1",
-        params![key(task), at.to_sql()],
+        params![key(task), at.to_packed()],
     )?;
     Ok(())
 }
@@ -560,12 +561,12 @@ fn record_output(
         )
         .optional()?;
     let change = match earlier {
-        Some(earlier) => StoredOutputChange::from_sql(&earlier)?.then(change),
+        Some(earlier) => StoredOutputChange::from_spelled(&earlier)?.then(change),
         None => change,
     };
     transaction.execute(
         "INSERT OR REPLACE INTO outputs (task, path, change) VALUES (?1, ?2, ?3)",
-        params![key(task), path, change.as_sql()],
+        params![key(task), path, change.spelled()],
     )?;
     Ok(())
 }

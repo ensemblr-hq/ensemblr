@@ -1,0 +1,103 @@
+# Publishes the Sync server's Docker image when a `server-v<version>` tag is
+# pushed, apart from the app's `v<version>` tags (ADR 0065).
+#
+# This workflow compiles on GitHub's runners. ADR 0070 records why: it is the
+# exception to ADR 0019 ("CI compiles nothing") and to ADR 0068 (releases are
+# built on the developer's machines). The image has to be pushed to a registry
+# from a fresh container, and a developer's machine would need a registry token
+# for it. ci.yml still compiles nothing.
+#
+# linux/amd64 only. An arm64 image would build under QEMU, where a Rust build
+# takes far too long; do it later on a native arm64 runner.
+#
+# Actions are pinned to commit SHAs, as in ci.yml; the comment after each
+# names its tag.
+
+name: Sync server release
+
+on:
+  push:
+    tags: ["server-v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: server-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and push the image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Every tag, to tell whether this one is the newest.
+          fetch-tags: true
+          fetch-depth: 0
+
+      # The tag names the version, and the crate's own version must agree: the
+      # image's tags and `GET /v1/server` would otherwise disagree.
+      - name: Check the tag against the crate's version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(packaging/server/version.sh)
+          if [ -z "$version" ]; then
+            echo "::error::no version found in crates/concierge-server/Cargo.toml"
+            exit 1
+          fi
+          if [ "$TAG" != "server-v$version" ]; then
+            echo "::error::tag $TAG doesn't match crates/concierge-server/Cargo.toml, which says $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          # `latest` follows the highest final version, not the latest push: a
+          # patch tagged on an old branch must not take it over. `sort -V`
+          # puts server-v1.0.0-rc1 after server-v1.0.0, so a tag with a
+          # pre-release suffix (a `-` after the version) is left out, and
+          # never gets `latest` itself.
+          case "$version" in
+            *-*)
+              echo "latest=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::$TAG is a pre-release, so it gets no :latest tag"
+              ;;
+            *)
+              highest=$(git tag --list 'server-v*' | grep -Ev '^server-v[^-]*-' | sort -V | tail -1)
+              if [ "$highest" = "$TAG" ]; then
+                echo "latest=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "latest=false" >> "$GITHUB_OUTPUT"
+                echo "::notice::$highest is newer than $TAG, so $TAG gets no :latest tag"
+              fi
+              ;;
+          esac
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/server/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/concierge-server:${{ steps.version.outputs.version }}
+            ${{ steps.version.outputs.latest == 'true' && format('ghcr.io/{0}/concierge-server:latest', github.repository_owner) || '' }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

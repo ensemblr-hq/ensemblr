@@ -2,11 +2,11 @@
 
 use concierge_claude::{QuestionRequest, Reply};
 use concierge_core::TaskId;
+use concierge_event::{AnsweredQuestion as StoredQuestion, TaskActivity};
 use concierge_protocol::{
     AnsweredQuestion, EntryKind, Question, QuestionOption, QuestionPrompt, QuestionReply,
     plain_label,
 };
-use concierge_store::{AnsweredQuestion as StoredQuestion, TaskActivity};
 
 use super::capped;
 

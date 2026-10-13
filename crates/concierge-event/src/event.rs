@@ -437,7 +437,7 @@ impl Event {
             | Self::Activity(TaskActivity::Message {
                 author: Author::User,
                 ..
-            }) => Some(at.to_sql()),
+            }) => Some(at.to_packed()),
             Self::Task(TaskEvent::Placed { place, .. }) => Some(*place),
             _ => None,
         }

@@ -18,7 +18,7 @@ use crate::event::AutomationEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum StoredAutomationEvent {
+pub enum StoredAutomationEvent {
     Saved {
         automation: StoredAutomation,
     },
@@ -46,8 +46,8 @@ pub(crate) enum StoredAutomationEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredAutomation {
-    pub(crate) id: Uuid,
+pub struct StoredAutomation {
+    pub id: Uuid,
     name: String,
     /// Absent in an Automation saved before it had one, which goes by the
     /// slug its name makes.
@@ -70,7 +70,7 @@ const fn turned_on() -> bool {
 }
 
 impl StoredAutomation {
-    pub(crate) fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         &self.name
     }
 }
@@ -107,7 +107,7 @@ impl fmt::Debug for StoredSecret {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StoredRunOutcome {
+pub enum StoredRunOutcome {
     Completed,
     Failed,
     Interrupted,
@@ -128,10 +128,10 @@ enum StoredTriggerKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredRun {
-    pub(crate) id: Uuid,
-    pub(crate) automation: Uuid,
-    pub(crate) task: Uuid,
+pub struct StoredRun {
+    pub id: Uuid,
+    pub automation: Uuid,
+    pub task: Uuid,
     cause: StoredRunCause,
 }
 
@@ -220,7 +220,7 @@ impl StoredAutomation {
         }
     }
 
-    pub(crate) fn to_automation(&self) -> Result<Automation, Corrupt> {
+    pub fn to_automation(&self) -> Result<Automation, Corrupt> {
         let definition = TaskDefinition::new(
             self.prompt.clone(),
             self.access.to_access()?,
@@ -315,7 +315,7 @@ impl StoredRunOutcome {
 
     /// The outcome this stands for, or `None` for one this version doesn't
     /// know.
-    pub(crate) fn to_outcome(self) -> Option<RunOutcome> {
+    pub fn to_outcome(self) -> Option<RunOutcome> {
         match self {
             Self::Completed => Some(RunOutcome::Completed),
             Self::Failed => Some(RunOutcome::Failed),
@@ -326,7 +326,7 @@ impl StoredRunOutcome {
 
     /// How the runs table spells it, or `None` for an outcome this version
     /// doesn't know.
-    pub(crate) fn as_sql(self) -> Option<&'static str> {
+    pub fn spelled(self) -> Option<&'static str> {
         match self {
             Self::Completed => Some("completed"),
             Self::Failed => Some("failed"),
@@ -335,7 +335,7 @@ impl StoredRunOutcome {
         }
     }
 
-    pub(crate) fn from_sql(spelled: &str) -> Result<RunOutcome, Corrupt> {
+    pub fn from_spelled(spelled: &str) -> Result<RunOutcome, Corrupt> {
         match spelled {
             "completed" => Ok(RunOutcome::Completed),
             "failed" => Ok(RunOutcome::Failed),
@@ -360,7 +360,7 @@ impl StoredRun {
         }
     }
 
-    pub(crate) fn to_run(self) -> Run {
+    pub fn to_run(self) -> Run {
         Run::new(
             RunId::from_uuid(self.id),
             AutomationId::from_uuid(self.automation),

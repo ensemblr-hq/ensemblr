@@ -7,7 +7,8 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Project, ProjectId, Task,
     TaskId,
 };
-use concierge_store::{Clock, Store};
+use concierge_event::Clock;
+use concierge_store::Store;
 use tempfile::TempDir;
 use uuid::Uuid;
 

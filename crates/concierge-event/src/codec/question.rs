@@ -5,13 +5,13 @@ use serde::{Deserialize, Serialize};
 use crate::event::AnsweredQuestion;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredAnsweredQuestion {
-    pub(crate) header: String,
-    pub(crate) question: String,
+pub struct StoredAnsweredQuestion {
+    pub header: String,
+    pub question: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) answer: Option<String>,
+    pub answer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) notes: Option<String>,
+    pub notes: Option<String>,
 }
 
 impl StoredAnsweredQuestion {
@@ -35,7 +35,7 @@ impl StoredAnsweredQuestion {
 
     /// The lines search finds `questions` by: each question, its answer
     /// and its note.
-    pub(crate) fn searchable(questions: &[Self]) -> String {
+    pub fn searchable(questions: &[Self]) -> String {
         questions
             .iter()
             .flat_map(|question| {

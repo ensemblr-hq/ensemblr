@@ -22,6 +22,7 @@
 //!   [`Request::SubscribeComputerUse`] opens one too, for a UI that hosts
 //!   Computer use's consent prompt and overlay.
 
+mod account;
 mod automation;
 mod claude;
 mod composer;
@@ -45,6 +46,7 @@ mod storage;
 mod task;
 mod wire;
 
+pub use account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
 pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TriggerSpec,
     WebhookInfo,
@@ -80,4 +82,5 @@ pub use storage::{
 pub use task::{
     Author, ContextWindowUsage, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage,
     PermissionAnswer, PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+    turn_failed_notice,
 };

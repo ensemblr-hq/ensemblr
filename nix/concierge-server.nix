@@ -1,0 +1,60 @@
+# The Sync server (ADR 0065): `concierge-server` alone, built from this
+# checkout. It is not part of the `concierge` package; the app's packages
+# stay free of it, and `nixosModules.concierge-server` runs it.
+#
+# SQLite is bundled and TLS is rustls over ring, so it needs no library beyond
+# the C compiler the build already has.
+{
+  lib,
+  rustPlatform,
+}:
+
+rustPlatform.buildRustPackage {
+  pname = "concierge-server";
+  # The server has a version of its own, apart from the app's; the
+  # `server-v<version>` tag names it.
+  version = (lib.importTOML ../crates/concierge-server/Cargo.toml).package.version;
+
+  # What nix/concierge.nix reads, less the desktop entries. The workspace
+  # needs every crate's manifest to resolve, so the whole of `crates` stays,
+  # and a change to the app's crates rebuilds the server too.
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../.cargo
+      ../crates
+    ];
+  };
+
+  # No git dependencies (deny.toml allows none), so no output hashes.
+  cargoLock.lockFile = ../Cargo.lock;
+
+  cargoBuildFlags = [
+    "-p"
+    "concierge-server"
+  ];
+
+  # `just check` runs the tests, as it does for the app (nix/concierge.nix).
+  doCheck = false;
+
+  strictDeps = true;
+
+  doInstallCheck = true;
+
+  installCheckPhase = ''
+    runHook preInstallCheck
+
+    $out/bin/concierge-server --version
+
+    runHook postInstallCheck
+  '';
+
+  meta = {
+    description = "Concierge's Sync server: Accounts and, from phase 19, Machines' history";
+    homepage = "https://github.com/psoldunov/concierge";
+    platforms = lib.platforms.linux;
+    mainProgram = "concierge-server";
+  };
+}

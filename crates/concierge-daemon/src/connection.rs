@@ -22,6 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::account;
 use crate::connectors;
 use crate::diagnostics;
 use crate::files;
@@ -554,6 +555,9 @@ async fn answer(registry: Arc<Registry>, request: Request) -> Result<Response, F
         }
         connectors @ (Request::Connectors { .. } | Request::SetConnectors { .. }) => {
             return answer_connectors(&registry, connectors).await;
+        }
+        request if account::is_account(&request) => {
+            return account::answer(&registry.shared.account, request).await;
         }
         restart @ (Request::RestartWhenIdle { .. }
         | Request::CancelRestart
