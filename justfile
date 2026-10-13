@@ -171,6 +171,14 @@ test-live-dictation:
 test-live-clipboard:
     CONCIERGE_LIVE_CLIPBOARD=1 cargo nextest run -p concierge-app --locked --no-capture the_desktops_clipboard_lists_the_copied_files
 
+# Takes screenshots, moves the pointer, and arms the kill switch and presses
+# its keys, so `check` and CI never run it. The terminal needs Screen & System
+# Audio Recording and Accessibility; macOS asks the first time. Press
+# Control-Option-Shift-Escape while it waits to see the kill switch fire.
+[macos]
+test-live-computer-use:
+    CONCIERGE_LIVE_COMPUTER_USE=1 cargo nextest run -p concierge-computer-use --locked --test live --no-capture
+
 # --- Daemon and CLI ---------------------------------------------------------
 
 # Talk to the running daemon: `just concierge chat "hello"`.

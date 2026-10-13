@@ -116,7 +116,7 @@ crates/
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
   concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
-  concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022)
+  concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
   concierge-dictation/    the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)

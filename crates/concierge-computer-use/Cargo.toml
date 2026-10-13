@@ -35,6 +35,45 @@ png.workspace = true
 tracing.workspace = true
 zbus.workspace = true
 
+# ScreenCaptureKit, CGEvent, the kill switch's event tap and the two
+# permissions (ADR 0069).
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-application-services = { workspace = true, features = ["AXUIElement", "HIServices"] }
+objc2-core-foundation = { workspace = true, features = [
+  "CFCGTypes",
+  "CFDate",
+  "CFDictionary",
+  "CFMachPort",
+  "CFNumber",
+  "CFRunLoop",
+  "CFString",
+] }
+objc2-core-graphics = { workspace = true, features = [
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGContext",
+  "CGDirectDisplay",
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGImage",
+  "CGRemoteOperation",
+  "CGWindow",
+] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSError", "NSString"] }
+objc2-screen-capture-kit = { workspace = true, features = [
+  "SCScreenshotManager",
+  "SCShareableContent",
+  "SCStream",
+  "block2",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+] }
+png.workspace = true
+tracing.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["time"] }
