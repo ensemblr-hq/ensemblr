@@ -17,9 +17,17 @@ pub enum SyncError {
         /// What went wrong, as the network or the proxy said it.
         reason: String,
     },
-    /// Something answered that isn't a Concierge Sync server.
-    #[error("that isn't a Concierge Sync server")]
-    NotSyncServer,
+    /// Something answered that isn't a Concierge Sync server: a failure
+    /// without an [`ErrorBody`], or a success that isn't the JSON the
+    /// server sends.
+    #[error("{}", NotSyncServerAnswer(*status, server.as_deref()))]
+    NotSyncServer {
+        /// The HTTP status it answered with.
+        status: u16,
+        /// Its `Server` header, when it sent one: a proxy or tunnel in front
+        /// of the Sync server names itself there.
+        server: Option<String>,
+    },
     /// The server is a Sync server speaking another version of the API.
     #[error("{}", Unsupported(*api))]
     UnsupportedApi {
@@ -51,9 +59,10 @@ impl SyncError {
     /// `401`: a gateway in front of the server that wants a sign-in of its
     /// own says that, and the Machine is still signed in behind it. Only an
     /// [`ErrorBody`] of [`ErrorKind::SignedOut`] signs it out. Anything
-    /// else that isn't an [`ErrorBody`] isn't from a Sync server.
+    /// else that isn't an [`ErrorBody`] isn't from a Sync server, and keeps
+    /// the `status` and the `Server` header, `server`, for the message.
     #[must_use]
-    pub fn from_answer(status: u16, body: &[u8]) -> Self {
+    pub fn from_answer(status: u16, server: Option<&str>, body: &[u8]) -> Self {
         if let Ok(body) = serde_json::from_slice::<ErrorBody>(body) {
             return Self::Refused(body);
         }
@@ -66,8 +75,34 @@ impl SyncError {
             502..=504 => Self::Unreachable {
                 reason: format!("it answered HTTP {status}"),
             },
-            _ => Self::NotSyncServer,
+            _ => Self::not_sync_server(status, server),
         }
+    }
+
+    /// The error for an answer with `status` that isn't from a Sync server,
+    /// from its `Server` header, `server`, when it sent a readable one.
+    #[must_use]
+    pub fn not_sync_server(status: u16, server: Option<&str>) -> Self {
+        Self::NotSyncServer {
+            status,
+            server: server
+                .map(str::trim)
+                .filter(|server| !server.is_empty())
+                .map(str::to_owned),
+        }
+    }
+}
+
+/// What a [`SyncError::NotSyncServer`] says about the answer.
+struct NotSyncServerAnswer<'a>(u16, Option<&'a str>);
+
+impl fmt::Display for NotSyncServerAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "it answered HTTP {}", self.0)?;
+        if let Some(server) = self.1 {
+            write!(f, " (server: {server})")?;
+        }
+        write!(f, ", which isn't an answer from a Concierge Sync server")
     }
 }
 
@@ -102,6 +137,7 @@ mod tests {
     fn a_refusal_carries_the_servers_body() {
         let error = SyncError::from_answer(
             429,
+            None,
             br#"{"kind":"rate_limited","message":"Too many codes.","retry_after_seconds":120}"#,
         );
         let SyncError::Refused(body) = &error else {
@@ -117,7 +153,7 @@ mod tests {
 
     #[test]
     fn a_proxy_saying_the_server_is_down_is_unreachable() {
-        let error = SyncError::from_answer(502, b"<html>Bad Gateway</html>");
+        let error = SyncError::from_answer(502, None, b"<html>Bad Gateway</html>");
         assert_eq!(
             error,
             SyncError::Unreachable {
@@ -129,21 +165,63 @@ mod tests {
     #[test]
     fn an_answer_that_isnt_from_a_sync_server_says_so() {
         assert_eq!(
-            SyncError::from_answer(404, b"<html>Not Found</html>"),
-            SyncError::NotSyncServer
+            SyncError::from_answer(404, None, b"<html>Not Found</html>"),
+            SyncError::NotSyncServer {
+                status: 404,
+                server: None
+            }
         );
-        assert_eq!(SyncError::from_answer(200, b""), SyncError::NotSyncServer);
+    }
+
+    #[test]
+    fn a_404_keeps_its_status_and_the_server_header() {
+        let error = SyncError::from_answer(404, Some("cloudflare"), b"");
+        assert_eq!(
+            error,
+            SyncError::NotSyncServer {
+                status: 404,
+                server: Some("cloudflare".to_owned())
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            "it answered HTTP 404 (server: cloudflare), which isn't an answer from a \
+             Concierge Sync server"
+        );
+    }
+
+    #[test]
+    fn a_404_without_a_server_header_names_only_the_status() {
+        let error = SyncError::from_answer(404, None, b"");
+        assert_eq!(
+            error.to_string(),
+            "it answered HTTP 404, which isn't an answer from a Concierge Sync server"
+        );
+    }
+
+    #[test]
+    fn a_blank_server_header_counts_as_none() {
+        assert_eq!(
+            SyncError::from_answer(404, Some("  "), b""),
+            SyncError::NotSyncServer {
+                status: 404,
+                server: None
+            }
+        );
     }
 
     #[test]
     fn only_the_servers_own_401_means_signed_out() {
-        let bare = SyncError::from_answer(401, b"<html>Sign in</html>");
+        let bare = SyncError::from_answer(401, None, b"<html>Sign in</html>");
         assert!(!bare.is_signed_out());
         assert!(matches!(bare, SyncError::Unreachable { .. }), "{bare:?}");
-        let signed_out =
-            SyncError::from_answer(401, br#"{"kind":"signed_out","message":"Signed out."}"#);
+        let signed_out = SyncError::from_answer(
+            401,
+            None,
+            br#"{"kind":"signed_out","message":"Signed out."}"#,
+        );
         assert!(signed_out.is_signed_out());
-        assert!(!SyncError::from_answer(403, b"").is_signed_out());
+        assert!(!SyncError::from_answer(403, None, b"").is_signed_out());
     }
 
     #[test]

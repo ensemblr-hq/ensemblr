@@ -37,8 +37,28 @@ pub(super) fn explain(error: &SyncError, server: &ServerAddress) -> String {
         SyncError::Unreachable { reason } => {
             sentence(&format!("Couldn't reach {server}: {reason}"))
         }
-        SyncError::NotSyncServer => format!("{server} isn't a Concierge Sync server."),
+        SyncError::NotSyncServer { status, server: by } => {
+            not_sync_server(server, *status, by.as_deref())
+        }
         SyncError::UnsupportedApi { .. } => sentence(&error.to_string()),
+    }
+}
+
+/// What an answer that isn't from a Sync server says, and what to check.
+fn not_sync_server(server: &ServerAddress, status: u16, by: Option<&str>) -> String {
+    let by = by.map_or_else(String::new, |by| format!(" (server: {by})"));
+    if (200..300).contains(&status) {
+        format!(
+            "{server} answered HTTP {status}{by}, but not with what a Concierge Sync server \
+             sends. Check that the address is the Sync server's and that the proxy or tunnel in \
+             front of it passes its answers through."
+        )
+    } else {
+        format!(
+            "{server} answered HTTP {status}{by}, which isn't an answer from a Concierge Sync \
+             server. Check that the proxy or tunnel in front of it sends this hostname to the \
+             Sync server."
+        )
     }
 }
 
