@@ -23,6 +23,7 @@ use super::{MainWindow, ROW_HEIGHT, placeholder, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::ProjectGroup;
 use crate::state::app::AppState;
+use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::parts::brand;
 
@@ -275,8 +276,6 @@ impl MainWindow {
                 .into_any_element();
         }
         let row_id = ElementId::from(SharedString::from(format!("project-{id}")));
-        let app = self.app.read(cx);
-        let (blocked, held_back) = (app.start_blocked(), app.new_work_held_back());
         let tooltip = project_tooltip(project);
         let name = SharedString::from(project.name.clone());
         let target = ProjectTarget {
@@ -329,8 +328,31 @@ impl MainWindow {
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .child(name),
             )
-            .child(
-                h_flex()
+            .children(conflict_badge(
+                (row_id.clone(), "badge"),
+                project,
+                &self.app,
+                cx,
+            ))
+            .child(self.project_actions(id, &row_id, holds_selected, menu_target, cx))
+            .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
+            .into_any_element()
+    }
+
+    /// The buttons at the end of a Project's row: a new Task in it, and its
+    /// menu. They show while the pointer is over the row and while it holds
+    /// the open Task.
+    fn project_actions(
+        &self,
+        id: ProjectId,
+        row_id: &ElementId,
+        holds_selected: bool,
+        menu_target: ProjectTarget,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let app = self.app.read(cx);
+        let (blocked, held_back) = (app.start_blocked(), app.new_work_held_back());
+        h_flex()
                     .id((row_id.clone(), "actions"))
                     .gap_0p5()
                     .when(!holds_selected, |actions| {
@@ -356,16 +378,13 @@ impl MainWindow {
                             })),
                     )
                     .child(
-                        Button::new((row_id, "menu"))
+                        Button::new((row_id.clone(), "menu"))
                             .ghost()
                             .xsmall()
                             .icon(IconName::Ellipsis)
                             .tooltip("Project actions")
                             .dropdown_menu(move |menu, _, cx| project_menu(menu, &menu_target, cx)),
-                    ),
-            )
-            .context_menu(move |menu, _, cx| project_menu(menu, &target, cx))
-            .into_any_element()
+                    )
     }
 }
 
@@ -610,6 +629,8 @@ mod tests {
                     id,
                     name: "Taxes".to_owned(),
                     folders: Vec::new(),
+                    conflicts: Vec::new(),
+                    places: Vec::new(),
                 }],
                 cx,
             );

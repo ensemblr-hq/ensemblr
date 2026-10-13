@@ -238,7 +238,11 @@ impl Registry {
             .map(|recorded| recorded.at)
             .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Run wasn't saved."))?;
         if let Err(failure) = handle
-            .send(automation.definition().prompt().to_owned(), Vec::new())
+            .send(
+                automation.definition().prompt().to_owned(),
+                Vec::new(),
+                true,
+            )
             .reply()
             .await
         {
@@ -294,6 +298,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::automation::RunNow;
     use crate::layout::Layout;
     use crate::notify::SilentNotifier;
     use crate::registry::Shared;
@@ -366,6 +371,7 @@ mod tests {
             place: 0,
             project: None,
             folders: Vec::new(),
+            places: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
@@ -433,7 +439,9 @@ mod tests {
         );
         work_on(registry, &first, TaskStatus::Working);
 
-        let now = registry.run_automation_now(id).await.unwrap();
+        let RunNow::Started(now) = registry.run_automation_now(id).await.unwrap() else {
+            panic!("this Machine is the Home machine, so the Run starts here");
+        };
         work_on(registry, &now, TaskStatus::Working);
         let typed = registry.trigger_automation(id).await.unwrap();
 

@@ -18,11 +18,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use concierge_client::{AccountStatus, Client, ClientError, FailureKind, SignedInAccount};
-use concierge_core::{EmailAddress, MachineId};
-use concierge_server::{AccountsConfig, Config, Mailer, RecordingMailer, RunningServer};
+use concierge_client::{AccountStatus, ClientError, FailureKind, SignedInAccount};
+use concierge_core::MachineId;
+use concierge_server::AccountsConfig;
+use support::server::{Server, open};
 use support::{Harness, PATIENCE};
-use tempfile::TempDir;
 use tokio::time::{Instant, sleep};
 
 const ADA: &str = "ada@example.com";
@@ -30,65 +30,6 @@ const ADA: &str = "ada@example.com";
 /// What signing a Machine out from elsewhere leaves.
 const SIGNED_OUT_ELSEWHERE: &str = "This Machine was signed out by another of the Account's \
     Machines or by the Sync server's operator.";
-
-/// A Sync server on loopback, with its database in a directory of its own.
-struct Server {
-    running: RunningServer,
-    mailer: Arc<RecordingMailer>,
-    _directory: TempDir,
-}
-
-impl Server {
-    async fn start(accounts: AccountsConfig) -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let config = Config {
-            listen: "127.0.0.1:0".parse().unwrap(),
-            database: directory.path().join("server.db"),
-            accounts,
-            push_interval: Duration::from_millis(200),
-            ..Config::default()
-        };
-        let mailer = Arc::new(RecordingMailer::new());
-        let running = concierge_server::start(config, Arc::clone(&mailer) as Arc<dyn Mailer>)
-            .await
-            .unwrap();
-        Self {
-            running,
-            mailer,
-            _directory: directory,
-        }
-    }
-
-    fn address(&self) -> String {
-        format!("http://{}", self.running.local_addr())
-    }
-
-    /// The last code mailed to `email`.
-    fn code(&self, email: &str) -> String {
-        self.mailer
-            .last_code(&EmailAddress::parse(email).unwrap())
-            .unwrap()
-            .as_str()
-            .to_owned()
-    }
-
-    /// Signs the daemon behind `client` in as `email`.
-    async fn sign_in(&self, client: &Client, email: &str) -> SignedInAccount {
-        let sent = client
-            .send_account_code(self.address(), email.to_owned())
-            .await
-            .unwrap();
-        assert!(matches!(sent, AccountStatus::CodeSent(_)), "{sent:?}");
-        match client.sign_in_account(self.code(email)).await.unwrap() {
-            AccountStatus::SignedIn(account) => account,
-            other => panic!("not signed in: {other:?}"),
-        }
-    }
-}
-
-fn open() -> AccountsConfig {
-    AccountsConfig::default()
-}
 
 /// The message of a refusal from the daemon of `kind`.
 fn refused(error: ClientError, kind: FailureKind) -> String {
@@ -391,11 +332,11 @@ async fn one_machine_signs_the_other_out_and_it_hears_so() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_stopped_leaves_the_machine_signed_in_with_a_problem() {
-    let server = Server::start(open()).await;
+    let mut server = Server::start(open()).await;
     let harness = Harness::start("");
     let client = harness.client().await;
     let account = server.sign_in(&client, ADA).await;
-    server.running.shutdown().await.unwrap();
+    server.stop().await;
 
     let AccountStatus::SignedIn(status) = client.account().await.unwrap() else {
         panic!("signed out");

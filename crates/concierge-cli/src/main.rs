@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use concierge_client::{Client, ClientError, FailureKind, TaskState, TaskStatus};
+use concierge_client::{Client, ClientError, FailureKind, SendOutcome, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
 use crate::account::AccountCommand;
@@ -676,7 +676,9 @@ async fn chat(
     };
     let subscription = client.subscribe_task(task).await?;
     refuse_busy(subscription.state())?;
-    client.send_message(task, message, Vec::new()).await?;
+    if client.send_message(task, message, Vec::new()).await? == SendOutcome::Held {
+        eprintln!("(another Machine runs a turn in this Task; the message waits for it)");
+    }
     Follow::new(client, subscription).run(Until::TurnEnds).await
 }
 

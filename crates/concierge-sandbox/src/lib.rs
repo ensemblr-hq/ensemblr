@@ -48,7 +48,7 @@ pub use config::{Config, ConfigError, ServerException};
 pub use lists::ATTACHMENTS;
 pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
 pub use places::{Places, claude_projects_entry};
-pub use programs::{HostedProgram, HostedPrograms};
+pub use programs::{HostedProgram, HostedPrograms, OnStarted};
 pub use proxy::{Endpoint, Proxy, ProxyError};
 pub use reach::{
     BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, FOLDER_ACCESS_HOSTS, Reach, Root,

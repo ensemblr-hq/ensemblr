@@ -13,12 +13,13 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
-use concierge_protocol::{Failure, FailureKind, ProjectInfo, TaskDirectories};
+use concierge_protocol::{Failure, FailureKind, FolderTarget, ProjectInfo, TaskDirectories};
 use concierge_store::Reader;
 use uuid::Uuid;
 
 use crate::folder;
 use crate::registry::{Registry, internal, unknown_task};
+use crate::sync::files;
 use crate::task::record::folder_paths;
 
 impl Registry {
@@ -31,7 +32,11 @@ impl Registry {
             .read(Reader::projects)
             .await
             .map_err(|error| internal(&error))?;
-        Ok(projects.iter().map(info).collect())
+        let mut infos = Vec::with_capacity(projects.len());
+        for project in &projects {
+            infos.push(self.info(project).await);
+        }
+        Ok(infos)
     }
 
     /// The Project `project`.
@@ -71,7 +76,7 @@ impl Registry {
             })?;
         self.save(ProjectEvent::Created(project.clone())).await?;
         tracing::info!(project = %project.id(), "created a project");
-        Ok(info(&project))
+        Ok(self.info(&project).await)
     }
 
     /// Renames `project`. Its directory stays where it is; its Tasks'
@@ -85,7 +90,7 @@ impl Registry {
         let _changing = self.projects.lock().await;
         let current = self.project(project).await?;
         if current.name() == &name {
-            return Ok(info(&current));
+            return Ok(self.info(&current).await);
         }
         self.save(ProjectEvent::Renamed {
             project,
@@ -93,7 +98,7 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
-        Ok(info(&current.renamed(name)))
+        Ok(self.info(&current.renamed(name)).await)
     }
 
     /// Attaches the Folder at `path` to `project`.
@@ -106,7 +111,7 @@ impl Registry {
         let _changing = self.projects.lock().await;
         let current = self.project(project).await?;
         if current.folders().contains(&folder) {
-            return Ok(info(&current));
+            return Ok(self.info(&current).await);
         }
         self.save(ProjectEvent::FolderAttached {
             project,
@@ -114,7 +119,7 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
-        Ok(info(&current.with_folder(folder)))
+        Ok(self.info(&current.with_folder(folder)).await)
     }
 
     /// Detaches the Folder at `path` from `project`.
@@ -140,7 +145,7 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
-        Ok(info(&current.without_folder(&folder)))
+        Ok(self.info(&current.without_folder(&folder)).await)
     }
 
     /// Makes `project`'s Instructions file if it isn't there, and returns
@@ -211,6 +216,9 @@ impl Registry {
         }
         // A Task that went in meanwhile leaves it too; nothing goes in now.
         self.empty_project(project).await?;
+        // A pass over its files finishes first, and none that starts after
+        // reads it as still there, so none makes the directory again.
+        let _files = self.shared.files.lock_project(project).await;
         let directory = self.shared.layout.project_directory(&current);
         match tokio::fs::remove_dir_all(&directory).await {
             Ok(()) => {}
@@ -219,6 +227,7 @@ impl Registry {
                 tracing::warn!(project = %project, directory = %directory.display(), %error, "couldn't remove a deleted Project's directory");
             }
         }
+        files::forget_project(&self.shared, &current).await;
         tracing::info!(project = %project, "deleted a project");
         Ok(())
     }
@@ -273,6 +282,73 @@ impl Registry {
         Ok(())
     }
 
+    /// A Project as clients see it: where this Machine has its Folders, and
+    /// the Conflict copies in its Instructions and Memory, by absolute path
+    /// (ADR 0075, 0076).
+    pub(crate) async fn info(&self, project: &Project) -> ProjectInfo {
+        let places = match files::project_places(&self.shared, project.id()).await {
+            Ok(places) => places,
+            Err(error) => {
+                tracing::warn!(project = %project.id(), %error, "couldn't read where the Project's Folders are");
+                Vec::new()
+            }
+        };
+        ProjectInfo {
+            id: project.id(),
+            name: project.name().to_string(),
+            folders: folder_paths(project.folders()),
+            places,
+            conflicts: files::conflicts(&self.shared, project).await,
+        }
+    }
+
+    /// Says where this Machine has the Folder attached as `folder`, a
+    /// Folder of a Project or one a Task attached itself, or with `None`
+    /// for `path` that it has it nowhere (ADR 0076). The Project's or the
+    /// Task's clients are told.
+    pub(crate) async fn map_folder(
+        &self,
+        target: FolderTarget,
+        folder: &Path,
+        path: Option<&Path>,
+    ) -> Result<(), Failure> {
+        let here = match path {
+            Some(path) => Some(folder::resolve(path).await?),
+            None => None,
+        };
+        let candidates = folder::candidates(folder).await;
+        match target {
+            FolderTarget::Project { id } => {
+                let _changing = self.projects.lock().await;
+                let current = self.project(id).await?;
+                let attached = folder::find(current.folders(), &candidates)
+                    .cloned()
+                    .ok_or_else(|| {
+                        Failure::new(
+                            FailureKind::InvalidRequest,
+                            format!("{} isn't one of the Project's Folders.", folder.display()),
+                        )
+                    })?;
+                self.save(ProjectEvent::FolderMapped {
+                    project: id,
+                    folder: attached,
+                    path: here,
+                })
+                .await?;
+                self.project_changed(id).await;
+                self.shared.publish_projects();
+                Ok(())
+            }
+            FolderTarget::Task { id } => {
+                self.task(id)
+                    .await?
+                    .map_folder(candidates, here)
+                    .reply()
+                    .await
+            }
+        }
+    }
+
     async fn save(&self, event: ProjectEvent) -> Result<(), Failure> {
         self.shared
             .store
@@ -280,15 +356,6 @@ impl Registry {
             .await
             .map_err(|error| internal(&error))?;
         Ok(())
-    }
-}
-
-/// A Project as clients see it.
-fn info(project: &Project) -> ProjectInfo {
-    ProjectInfo {
-        id: project.id(),
-        name: project.name().to_string(),
-        folders: folder_paths(project.folders()),
     }
 }
 

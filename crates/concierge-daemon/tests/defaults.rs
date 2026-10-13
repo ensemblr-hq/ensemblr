@@ -443,7 +443,12 @@ async fn an_automations_run_keeps_its_own_settings_whatever_the_defaults() {
         .await
         .unwrap();
 
-    let run = client.run_automation_now(automation.id).await.unwrap();
+    let run = client
+        .run_automation_now(automation.id)
+        .await
+        .unwrap()
+        .started()
+        .unwrap();
 
     let tasks = client.list_tasks(false).await.unwrap();
     let task = tasks.iter().find(|task| task.id == run.task).unwrap();

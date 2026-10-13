@@ -69,6 +69,12 @@ impl Registry {
         Ok(Automation::new(id, name, definition, trigger, home).with_enabled(enabled))
     }
 
+    /// The name of `automation`'s Home machine, when it isn't this one.
+    fn home_name(&self, automation: &Automation) -> Option<String> {
+        let home = automation.home_machine();
+        (home != self.shared.store.machine()).then(|| crate::sync::machine_name(&self.shared, home))
+    }
+
     /// `automation` as a client sees it. `last_run` is when its latest Run
     /// started. One turned off isn't armed and has no next run.
     pub(super) fn automation_info(
@@ -93,6 +99,7 @@ impl Registry {
             slug: automation.slug().to_string(),
             spec: spec_of(automation),
             home_machine: automation.home_machine(),
+            home: self.home_name(automation),
             enabled: automation.enabled(),
             armed: state.armed,
             problem: state.problem,

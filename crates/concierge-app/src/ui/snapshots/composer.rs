@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use concierge_client::{
     Author, ClaudeOptions, CommandOption, ContextWindowUsage, Entry, EntryKind, FileMatch,
-    ModelOption, Place, TaskState,
+    FolderPlace, HeldMessage, ModelOption, Place, TaskInfo, TaskState, TaskStatus,
 };
 use concierge_core::ThinkingLevel;
 use gpui::{
@@ -22,8 +22,9 @@ use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeStyled as _, h_fle
 
 use super::{entry, headless_app, history, projects, task_id, tasks};
 use crate::state::composer::ComposerState;
-use crate::state::dictation::{self, Phase, Progress};
+use crate::state::dictation::{self, DictationModel, Phase, Progress};
 use crate::state::task::TaskFeed;
+use crate::ui::composer::Composer;
 use crate::ui::composer::context_window_meter::panel;
 use crate::ui::composer::model_menu::{Running, level_menu, model_menu};
 use crate::ui::main_window::MainWindow;
@@ -49,6 +50,12 @@ enum Scene {
     ContextWindowFull,
     /// The meter's panel, with room left and mostly full, side by side.
     ContextWindowPanel,
+    /// Another Machine runs a turn in the Task: its mark in the header and
+    /// under the history, and a message held for it.
+    Elsewhere,
+    /// The Task has a Folder this Machine hasn't mapped: the strip above the
+    /// Composer.
+    Unmapped,
 }
 
 /// The context window in the [`Scene::ContextWindow`] scenes.
@@ -160,71 +167,66 @@ fn history_with_attachments() -> Vec<Entry> {
     entries
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scene per arm, each a few lines of setup"
-)]
-fn render(scene: Scene, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
-    let models = tempfile::tempdir().unwrap();
-    let dictation = cx.update(|cx| dictation::install(models.path(), cx));
-    cx.update(|cx| {
-        app.update(cx, |app, cx| {
-            app.projects_loaded(projects(), cx);
-            app.select(Some(task_id(1)), cx);
-        });
-    });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    let composer = cx.update(|cx| {
-        main.read(cx)
-            .task_view()
-            .unwrap()
-            .read(cx)
-            .composer()
-            .clone()
-    });
+/// The Task the scene's composer belongs to.
+fn scene_task(scene: Scene) -> TaskInfo {
     let on_model = matches!(scene, Scene::Model | Scene::ModelMenu);
     let mut info = tasks().remove(0);
+    match scene {
+        Scene::Elsewhere => {
+            info.status = TaskStatus::Elsewhere {
+                machine: "desktop".to_owned(),
+            };
+        }
+        Scene::Unmapped => {
+            info.folders = vec!["/home/ada/Receipts".into()];
+            info.places = vec![FolderPlace {
+                folder: "/home/ada/Receipts".into(),
+                here: None,
+                attached_on: Some("desktop".to_owned()),
+            }];
+        }
+        _ => {}
+    }
     if on_model {
         info.model = Some(MODEL.to_owned());
         info.thinking_level = Some(LEVEL);
     }
-    cx.update(|cx| {
-        let task = composer.read(cx).state().read(cx).task().clone();
-        task.update(cx, |task, cx| {
-            task.receive(
-                TaskFeed::Attached {
-                    history: history_with_attachments(),
-                    state: Box::new(TaskState {
-                        task: info,
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                        questions: Vec::new(),
-                        options: options(),
-                        context_window: scene.context_window(),
-                        subagents: Vec::new(),
-                    }),
-                },
-                cx,
-            );
-        });
-    });
+    info
+}
+
+/// The state the scene's Task is attached with.
+fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
+    TaskState {
+        task: info,
+        last_entry: None,
+        partial: None,
+        prompts: Vec::new(),
+        questions: Vec::new(),
+        options: options(),
+        context_window: scene.context_window(),
+        subagents: Vec::new(),
+        held: if matches!(scene, Scene::Elsewhere) {
+            vec![HeldMessage {
+                text: "Also add the March receipts.".to_owned(),
+                attachments: Vec::new(),
+            }]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+/// Types, attaches or starts what the scene shows in the composer.
+fn stage(
+    scene: Scene,
+    cx: &mut gpui::HeadlessAppContext,
+    window: AnyWindowHandle,
+    composer: &Entity<Composer>,
+    dictation: &Entity<DictationModel>,
+) {
     match scene {
         Scene::Commands => {
-            cx.update_window(window.into(), |_, window, cx| {
+            cx.update_window(window, |_, window, cx| {
                 composer.update(cx, |composer, cx| composer.type_text("/co", window, cx));
             })
             .unwrap();
@@ -241,7 +243,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                     );
                 });
             });
-            cx.update_window(window.into(), |_, window, cx| {
+            cx.update_window(window, |_, window, cx| {
                 composer.update(cx, |composer, cx| {
                     composer.type_text("Compare these with @inv", window, cx);
                 });
@@ -282,8 +284,57 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         | Scene::ModelMenu
         | Scene::ContextWindow
         | Scene::ContextWindowFull
-        | Scene::ContextWindowPanel => {}
+        | Scene::ContextWindowPanel
+        | Scene::Elsewhere
+        | Scene::Unmapped => {}
     }
+}
+
+fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+    let (mut cx, app, _runtime) = headless_app();
+    let models = tempfile::tempdir().unwrap();
+    let dictation = cx.update(|cx| dictation::install(models.path(), cx));
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.projects_loaded(projects(), cx);
+            app.select(Some(task_id(1)), cx);
+        });
+    });
+    let mut main = None;
+    let window = cx
+        .open_window(size(px(1280.), px(820.)), |window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let main = main.unwrap();
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    let composer = cx.update(|cx| {
+        main.read(cx)
+            .task_view()
+            .unwrap()
+            .read(cx)
+            .composer()
+            .clone()
+    });
+    let info = scene_task(scene);
+    cx.update(|cx| {
+        let task = composer.read(cx).state().read(cx).task().clone();
+        task.update(cx, |task, cx| {
+            task.receive(
+                TaskFeed::Attached {
+                    history: history_with_attachments(),
+                    state: Box::new(scene_state(scene, info)),
+                },
+                cx,
+            );
+        });
+    });
+    stage(scene, &mut cx, window.into(), &composer, &dictation);
     let shot: AnyWindowHandle = match scene {
         Scene::ModelMenu => {
             let state = cx.update(|cx| composer.read(cx).state().clone());
@@ -395,6 +446,8 @@ fn render_the_composer() {
         (Scene::ContextWindow, "composer-context-window"),
         (Scene::ContextWindowFull, "composer-context-window-full"),
         (Scene::ContextWindowPanel, "composer-context-window-panel"),
+        (Scene::Elsewhere, "task-elsewhere"),
+        (Scene::Unmapped, "composer-unmapped-folder"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));

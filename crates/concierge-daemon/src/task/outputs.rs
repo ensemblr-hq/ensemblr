@@ -25,15 +25,20 @@
 
 use std::collections::HashMap;
 use std::fs::{self, Metadata};
+use std::io;
 use std::ops::ControlFlow;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
-use concierge_core::{Output, OutputChange, Project, Task, is_work_file, is_work_folder};
+use concierge_core::{Output, OutputChange, is_work_folder};
 use serde_json::Value;
 
 use super::attachments;
-use crate::layout::Layout;
+use crate::sync::files::is_leftover;
+
+mod roots;
+
+pub(crate) use roots::Roots;
 
 /// The most files outside work folders a scan of the Scratch reads. A
 /// Scratch holding more is left out, because a partial scan can't tell a
@@ -44,47 +49,6 @@ const MAX_FILES: usize = 10_000;
 /// going into work folders and reports none of their files, but still
 /// reports the Outputs.
 const MAX_WORK_FILES: usize = 1_000;
-
-/// The places a Task's files are judged from, to tell its Work files from
-/// its Outputs: its Scratch, its Folders and its Project's, and its
-/// Project's directory. Folders are resolved when they are attached and
-/// the Scratch and the Project's directory under the resolved data
-/// directory, so none of them goes through a link.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Roots(Vec<PathBuf>);
-
-impl Roots {
-    /// The roots of `task`, which is in `project`.
-    pub(crate) fn of(layout: &Layout, task: &Task, project: Option<&Project>) -> Self {
-        let mut roots = vec![layout.scratch(task.id())];
-        roots.extend(
-            task.own_folders()
-                .iter()
-                .map(|folder| folder.path().to_owned()),
-        );
-        if let Some(project) = project {
-            roots.push(layout.project_directory(project));
-            roots.extend(
-                project
-                    .folders()
-                    .iter()
-                    .map(|folder| folder.path().to_owned()),
-            );
-        }
-        Self(roots)
-    }
-
-    /// The roots at `paths`, for a test that has no Task to take them from.
-    #[cfg(test)]
-    pub(crate) const fn of_paths(paths: Vec<PathBuf>) -> Self {
-        Self(paths)
-    }
-
-    /// Whether the file at `path` is a Work file rather than an Output.
-    pub(crate) fn is_work_file(&self, path: &Path) -> bool {
-        is_work_file(path, &self.0)
-    }
-}
 
 /// What the daemon knows of a Task's Outputs while it runs.
 #[derive(Debug)]
@@ -223,6 +187,12 @@ struct Snapshot {
     /// Whether every one of those was read too. A scan stops going into
     /// work folders at [`MAX_WORK_FILES`].
     work_complete: bool,
+    /// Directories that couldn't be listed, and files whose entry couldn't
+    /// be read: nothing is known of what is in them. A directory that went
+    /// away meanwhile isn't one.
+    unreadable: Vec<PathBuf>,
+    /// The temporary files a sync pass left behind, which are no Output.
+    leftovers: Vec<PathBuf>,
 }
 
 /// What tells a changed file from an untouched one.
@@ -296,27 +266,94 @@ fn is_left_out(path: &Path) -> bool {
 
 /// Every regular file under `root`, leaving out what [`is_left_out`] names
 /// at its top, with the files in work folders apart. Symbolic links aren't
-/// followed, and a directory that can't be read counts as empty. A `root`
-/// that doesn't exist yet is an empty Scratch.
+/// followed, and a directory that can't be read has no files in the scan,
+/// which notes it. A `root` that doesn't exist yet is an empty Scratch.
 fn scan(root: &Path) -> Snapshot {
+    scan_leaving_out(root, is_left_out)
+}
+
+/// A file of a Scratch that a sync reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScannedFile {
+    /// Where it is: absolute.
+    pub(crate) path: PathBuf,
+    /// Its length in bytes.
+    pub(crate) size: u64,
+    /// When it was last modified, when the system says.
+    pub(crate) modified: Option<SystemTime>,
+}
+
+/// The files of a Scratch a sync reads, and whether that is all of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SyncScan {
+    /// Every regular file, Work files and Attachments included.
+    pub(crate) files: Vec<ScannedFile>,
+    /// Whether the scan read every file. One that stopped at the caps can't
+    /// say a file is gone (ADR 0074).
+    pub(crate) complete: bool,
+    /// Directories that couldn't be listed and files whose entry couldn't be
+    /// read. A file under one of them can't be said to be gone, however
+    /// complete the scan was otherwise.
+    pub(crate) unreadable: Vec<PathBuf>,
+    /// The temporary files a sync pass left behind.
+    pub(crate) leftovers: Vec<PathBuf>,
+}
+
+/// Lists the files of the Scratch at `root` the way a sync needs them: all
+/// of them, the Attachments and the work folder too, leaving out only what
+/// the daemon put there for `claude` (ADR 0074). Blocks.
+pub(crate) fn scan_for_sync(root: &Path) -> SyncScan {
+    let snapshot = scan_leaving_out(root, is_daemons);
+    let complete = snapshot.complete && snapshot.work_complete;
+    let mut files: Vec<ScannedFile> = snapshot
+        .files
+        .into_iter()
+        .chain(snapshot.work)
+        .map(|(path, stamp)| ScannedFile {
+            path,
+            size: stamp.length,
+            modified: stamp.modified,
+        })
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    SyncScan {
+        files,
+        complete,
+        unreadable: snapshot.unreadable,
+        leftovers: snapshot.leftovers,
+    }
+}
+
+/// Whether `path`, at the top of a Scratch, is Claude Code's configuration
+/// the daemon put there.
+fn is_daemons(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == ".claude" || name == ".mcp.json")
+}
+
+/// [`scan`], leaving out what `left_out` says is the daemon's at the top of
+/// `root`.
+fn scan_leaving_out(root: &Path, left_out: fn(&Path) -> bool) -> Snapshot {
     let mut snapshot = Snapshot {
         files: HashMap::new(),
         complete: true,
         work: HashMap::new(),
         work_complete: true,
+        unreadable: Vec::new(),
+        leftovers: Vec::new(),
     };
     // Each directory with whether it is in a work folder.
     let mut directories = vec![(root.to_owned(), false)];
     while let Some((directory, in_work)) = directories.pop() {
-        let Ok(entries) = fs::read_dir(&directory) else {
+        let Some(entries) = snapshot.list(&directory) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let Ok(metadata) = entry.metadata() else {
+        for entry in entries {
+            let Some(metadata) = snapshot.stat(&directory, &entry) else {
                 continue;
             };
             let path = entry.path();
-            if !is_scanned(root, &directory, &path) {
+            if !is_scanned(root, &directory, &path, left_out) {
                 continue;
             }
             if metadata.is_dir() {
@@ -324,23 +361,69 @@ fn scan(root: &Path) -> Snapshot {
                 if !work || snapshot.work_complete {
                     directories.push((path, work));
                 }
-            } else if metadata.is_file() && snapshot.add(root, path, &metadata, in_work).is_break()
-            {
-                return snapshot;
+            } else if metadata.is_file() {
+                if is_leftover(&entry.file_name().to_string_lossy()) {
+                    snapshot.leftovers.push(path);
+                } else if snapshot.add(root, path, &metadata, in_work).is_break() {
+                    return snapshot;
+                }
             }
         }
     }
     snapshot
 }
 
+impl Snapshot {
+    /// The entries of `directory`. A directory that isn't there is empty,
+    /// since it went away or a Scratch isn't made yet; one that can't be
+    /// read is noted, and so is an entry of it that can't be.
+    fn list(&mut self, directory: &Path) -> Option<Vec<fs::DirEntry>> {
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                self.unreadable_unless_gone(directory, &error);
+                return None;
+            }
+        };
+        let mut listed = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(entry) => listed.push(entry),
+                Err(error) => self.unreadable_unless_gone(directory, &error),
+            }
+        }
+        Some(listed)
+    }
+
+    /// What the system says of `entry`, which is in `directory`. A file that
+    /// went away meanwhile has nothing to say; one it can't be asked about is
+    /// noted.
+    fn stat(&mut self, directory: &Path, entry: &fs::DirEntry) -> Option<Metadata> {
+        match entry.metadata() {
+            Ok(metadata) => Some(metadata),
+            Err(error) => {
+                self.unreadable_unless_gone(&directory.join(entry.file_name()), &error);
+                None
+            }
+        }
+    }
+
+    fn unreadable_unless_gone(&mut self, path: &Path, error: &io::Error) {
+        if error.kind() != io::ErrorKind::NotFound {
+            tracing::debug!(path = %path.display(), %error, "couldn't read a Scratch's directory");
+            self.unreadable.push(path.to_owned());
+        }
+    }
+}
+
 /// Whether a scan of `root` reads `path`, which it found in `directory`.
-fn is_scanned(root: &Path, directory: &Path, path: &Path) -> bool {
+fn is_scanned(root: &Path, directory: &Path, path: &Path, left_out: fn(&Path) -> bool) -> bool {
     // A name that isn't UTF-8 can't be stored or sent to a client.
     if path.to_str().is_none() {
         tracing::debug!(path = %path.display(), "left a file out of the Scratch scan");
         return false;
     }
-    !(directory == root && is_left_out(path))
+    !(directory == root && left_out(path))
 }
 
 impl Snapshot {
@@ -378,15 +461,10 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Output, OutputChange,
-        Project, ProjectId, Task, TaskId,
-    };
+    use concierge_core::{Output, OutputChange};
     use serde_json::json;
-    use uuid::Uuid;
 
-    use super::{MAX_WORK_FILES, Outputs, Roots, file_tool_path, scan};
-    use crate::layout::Layout;
+    use super::{MAX_WORK_FILES, Outputs, file_tool_path, scan, scan_for_sync};
 
     fn output(path: &Path, change: OutputChange) -> Output {
         Output::new(path, change).unwrap()
@@ -561,62 +639,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_tasks_roots_are_its_scratch_its_folders_and_its_projects() {
-        let project = Project::new(
-            ProjectId::from_uuid(Uuid::from_u128(2)),
-            Name::new("Taxes").unwrap(),
-        )
-        .with_folder(Folder::new("/home/ada/Receipts").unwrap());
-        let task = Task::new(
-            TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
-            Access::new(AccessLevel::FolderAccess),
-            ApprovalMode::Ask,
-        )
-        .in_project(project.id())
-        .with_folder(Folder::new("/home/ada/Notes").unwrap());
-        let layout = Layout::new("/data".into(), "/home/ada".into());
-
-        let roots = Roots::of(&layout, &task, Some(&project));
-
-        let scratch = layout.scratch(task.id());
-        let directory = layout.project_directory(&project);
-        for place in [
-            scratch.as_path(),
-            Path::new("/home/ada/Notes"),
-            Path::new("/home/ada/Receipts"),
-            directory.as_path(),
-        ] {
-            assert!(
-                roots.is_work_file(&place.join(".cache/index")),
-                "{}",
-                place.display()
-            );
-            assert!(
-                !roots.is_work_file(&place.join("report.md")),
-                "{}",
-                place.display()
-            );
-        }
-        // Without its Project, the Project's Folder judges nothing.
-        let alone = Roots::of(&layout, &task, None);
-        assert!(!alone.is_work_file(Path::new("/home/ada/Receipts/.cache/index")));
-    }
-
-    #[test]
-    fn roots_judge_work_files_from_the_scratch_and_the_folders() {
-        let roots = Roots(vec![
-            PathBuf::from("/data/scratch/1"),
-            PathBuf::from("/home/ada/.notes"),
-        ]);
-
-        assert!(roots.is_work_file(Path::new("/data/scratch/1/.work/a.png")));
-        assert!(roots.is_work_file(Path::new("/home/ada/.notes/.cache/b")));
-        assert!(!roots.is_work_file(Path::new("/home/ada/.notes/today.md")));
-        assert!(!roots.is_work_file(Path::new("/home/ada/.config/c.toml")));
-    }
-
     #[tokio::test]
     async fn a_scratch_that_appears_during_the_turn_counts_as_empty_before() {
         let (_directory, root, _) = places();
@@ -692,5 +714,55 @@ mod tests {
         let files: Vec<PathBuf> = scan(directory.path()).files.into_keys().collect();
 
         assert_eq!(files, [directory.path().join("cafe.txt")]);
+    }
+
+    #[test]
+    fn the_temporary_files_of_a_sync_pass_are_no_output_and_are_listed_for_a_sweep() {
+        let directory = tempfile::tempdir().unwrap();
+        let hash = "b".repeat(64);
+        fs::write(directory.path().join("report.md"), "# Report").unwrap();
+        fs::write(directory.path().join(".concierge-sync.1.part"), "half").unwrap();
+        fs::write(directory.path().join(format!(".{hash}.2.part")), "half").unwrap();
+
+        let files: Vec<PathBuf> = scan(directory.path()).files.into_keys().collect();
+        let sync = scan_for_sync(directory.path());
+
+        assert_eq!(files, [directory.path().join("report.md")]);
+        assert_eq!(sync.files.len(), 1);
+        assert_eq!(sync.leftovers.len(), 2);
+        assert!(sync.complete && sync.unreadable.is_empty());
+    }
+
+    #[test]
+    fn a_directory_that_cant_be_listed_is_noted_and_a_missing_one_is_just_empty() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let closed = directory.path().join("closed");
+        fs::create_dir(&closed).unwrap();
+        fs::write(closed.join("inside.md"), "x").unwrap();
+        fs::write(directory.path().join("open.md"), "x").unwrap();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+        let can_list = fs::read_dir(&closed).is_ok();
+
+        let sync = scan_for_sync(directory.path());
+        let missing = scan_for_sync(&directory.path().join("nothing-here"));
+
+        // Let the temporary directory be removed.
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            missing,
+            super::SyncScan {
+                complete: true,
+                ..super::SyncScan::default()
+            }
+        );
+        if can_list {
+            // Running as a user that nothing is closed to.
+            return;
+        }
+        assert_eq!(sync.unreadable, [closed]);
+        let names: Vec<_> = sync.files.iter().map(|file| file.path.clone()).collect();
+        assert_eq!(names, [directory.path().join("open.md")]);
     }
 }

@@ -32,6 +32,7 @@ pub(super) fn view(state: &State, this: MachineId) -> AccountStatus {
                 })
                 .collect(),
             problem: session.problem.clone(),
+            sync: session.sync.clone(),
         }),
     }
 }

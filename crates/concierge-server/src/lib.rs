@@ -8,9 +8,14 @@
 //! code for a long-lived token, making the Account on its first sign-in.
 //! Each Machine keeps one WebSocket open for what the server pushes.
 //!
-//! This phase holds Accounts and their Machines. The config's
-//! `[published]` and `[limits]` are read and checked, but nothing uses them
-//! until syncing and Published copies arrive (phases 19 and 20).
+//! Besides Accounts and their Machines, the server holds what syncing needs
+//! (phase 19). The replicated log: each Machine pushes its own events in
+//! order and pulls the others' (ADR 0073). Blobs, files by their hash, in
+//! a `blobs` directory beside the database, held to the config's `[limits]`
+//! (ADR 0074). The lease on each Task's turn, which a sweep ends when its
+//! Machine stops answering (ADR 0077). And the requests to run an Automation
+//! on its Home machine (ADR 0078). The config's `[published]` is read and
+//! checked, but nothing uses it until Published copies arrive (phase 20).
 //!
 //! [`start`] runs the server in the calling process, which is how the
 //! binary runs it and how tests start one: with a [`Config`] built in code,
@@ -20,6 +25,7 @@
 
 mod admin;
 mod api;
+mod blobs;
 mod clock;
 mod config;
 mod hub;
@@ -28,6 +34,7 @@ mod rate;
 mod secret;
 mod server;
 mod store;
+mod uploads;
 
 pub use admin::Admin;
 pub use clock::{Clock, ManualClock, SystemClock};

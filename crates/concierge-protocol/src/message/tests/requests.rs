@@ -1,0 +1,396 @@
+//! Requests on the wire, and the Account's requests and statuses.
+
+use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame};
+use super::{MACHINE, TASK, automation, project, round_trip, spec, task};
+use crate::account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
+use crate::automation::{RunCause, RunInfo, RunState};
+use crate::claude::SignInMethod;
+use crate::request::Request;
+use crate::response::Response;
+use crate::task::{PermissionAnswer, TaskStatus};
+use concierge_core::{AccessLevel, ApprovalMode};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+#[test]
+fn a_request_names_its_type_and_writes_domain_values_as_words() {
+    let frame = ClientFrame {
+        id: RequestId(3),
+        request: Request::SetApprovalMode {
+            task: task(),
+            approval_mode: ApprovalMode::Auto,
+        },
+    };
+
+    assert_eq!(
+        round_trip(&frame),
+        json!({
+            "id": 3,
+            "request": {"type": "set_approval_mode", "task": TASK, "approval_mode": "auto"},
+        })
+    );
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one case for each request, which is the point of the test"
+)]
+fn every_request_survives_the_wire() {
+    let requests = [
+        Request::ListTasks { archived: true },
+        Request::CreateTask {
+            access: Some(AccessLevel::Sandboxed),
+            approval_mode: Some(ApprovalMode::Ask),
+            project: Some(project()),
+            folders: vec!["/home/ada/Taxes".into()],
+            grants: None,
+        },
+        Request::AttachFolder {
+            task: task(),
+            path: "/home/ada/Taxes".into(),
+        },
+        Request::DetachFolder {
+            task: task(),
+            path: "/home/ada/Taxes".into(),
+        },
+        Request::Outputs { task: task() },
+        Request::TaskDirectories { task: task() },
+        Request::ListProjects,
+        Request::CreateProject {
+            name: "Taxes".to_owned(),
+            folders: vec!["/home/ada/Taxes".into()],
+        },
+        Request::RenameProject {
+            project: project(),
+            name: "Taxes 2026".to_owned(),
+        },
+        Request::AttachProjectFolder {
+            project: project(),
+            path: "/home/ada/Receipts".into(),
+        },
+        Request::DetachProjectFolder {
+            project: project(),
+            path: "/home/ada/Receipts".into(),
+        },
+        Request::OpenInstructions { project: project() },
+        Request::SendMessage {
+            task: task(),
+            text: "hello".to_owned(),
+            attachments: vec!["/home/ada/a.pdf".into()],
+            without_unmapped: false,
+        },
+        Request::SetModel {
+            task: task(),
+            model: Some("opus".to_owned()),
+        },
+        Request::SetModel {
+            task: task(),
+            model: None,
+        },
+        Request::FindFiles {
+            task: task(),
+            query: "rec".to_owned(),
+            limit: 20,
+        },
+        Request::Interrupt { task: task() },
+        Request::AnswerPermission {
+            task: task(),
+            request: "r1".to_owned(),
+            answer: PermissionAnswer::Deny { message: None },
+        },
+        Request::SetAccessLevel {
+            task: task(),
+            access: AccessLevel::HomeAccess,
+        },
+        Request::Archive { task: task() },
+        Request::Unarchive { task: task() },
+        Request::PlaceTask {
+            task: task(),
+            next_to: task(),
+            below: true,
+        },
+        Request::PlaceProject {
+            project: project(),
+            before: None,
+        },
+        Request::DeleteProject { project: project() },
+        Request::History {
+            task: task(),
+            before: None,
+            limit: 50,
+        },
+        Request::SubscribeTask { task: task() },
+        Request::SubscribeTaskList,
+        Request::Search {
+            query: "invoice".to_owned(),
+            limit: 20,
+        },
+        Request::CheckClaude,
+        Request::Unsubscribe {
+            subscription: RequestId(1),
+        },
+    ];
+    let more = automation_requests().into_iter().chain(storage_requests());
+    for request in requests.into_iter().chain(more) {
+        round_trip(&ClientFrame {
+            id: RequestId(1),
+            request,
+        });
+    }
+}
+
+/// The Account requests, for
+/// [`account_requests_survive_the_wire_and_write_a_machine_as_its_id`].
+fn account_requests() -> [Request; 6] {
+    [
+        Request::Account,
+        Request::SendAccountCode {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+        },
+        Request::SignInAccount {
+            code: "012345".to_owned(),
+        },
+        Request::SignOutAccount { force: false },
+        Request::SignOutAccount { force: true },
+        Request::SignOutMachine {
+            machine: MACHINE.parse().unwrap(),
+        },
+    ]
+}
+
+/// Deleting a Task and the Storage requests, for
+/// [`every_request_survives_the_wire`].
+fn storage_requests() -> [Request; 5] {
+    [
+        Request::DeleteTask {
+            task: task(),
+            trash: Vec::new(),
+        },
+        Request::DeleteTask {
+            task: task(),
+            trash: vec![PathBuf::from("/home/ada/notes.md")],
+        },
+        Request::Storage,
+        Request::TaskStorage { task: task() },
+        Request::TrashFiles {
+            paths: vec![PathBuf::from("/data/scratch/t")],
+        },
+    ]
+}
+
+/// The Automation requests, for [`every_request_survives_the_wire`].
+fn automation_requests() -> [Request; 11] {
+    [
+        Request::ListAutomations,
+        Request::CreateAutomation {
+            spec: spec(),
+            connectors: None,
+        },
+        Request::UpdateAutomation {
+            automation: automation(),
+            spec: spec(),
+            connectors: None,
+        },
+        Request::DeleteAutomation {
+            automation: automation(),
+        },
+        Request::SetAutomationEnabled {
+            automation: automation(),
+            enabled: false,
+        },
+        Request::PlaceAutomation {
+            automation: automation(),
+            before: Some(automation()),
+        },
+        Request::RotateWebhookSecret {
+            automation: automation(),
+        },
+        Request::AutomationRuns {
+            automation: automation(),
+            limit: 20,
+        },
+        Request::RunOfTask { task: task() },
+        Request::RunAutomationNow {
+            automation: automation(),
+        },
+        Request::TriggerAutomation {
+            automation: automation(),
+        },
+    ]
+}
+
+#[test]
+fn the_run_of_a_task_is_asked_for_by_task_and_answered_with_a_run_or_none() {
+    assert_eq!(
+        round_trip(&Request::RunOfTask { task: task() }),
+        json!({"type": "run_of_task", "task": TASK})
+    );
+    assert_eq!(
+        round_trip(&Response::RunOfTask { run: None }),
+        json!({"type": "run_of_task", "run": null})
+    );
+    let run = RunInfo {
+        id: "0190f0e2-6c1e-7b1a-9f00-0000000000c1".parse().unwrap(),
+        automation: automation(),
+        task: task(),
+        cause: RunCause::RunNow,
+        started: 5,
+        title: None,
+        task_deleted: true,
+        status: TaskStatus::Idle,
+        outcome: None,
+        state: RunState::Interrupted,
+    };
+
+    let json = round_trip(&Response::RunOfTask { run: Some(run) });
+
+    assert_eq!(json["run"]["task_deleted"], json!(true));
+    assert_eq!(json["run"]["state"], json!("interrupted"));
+}
+
+#[test]
+fn listing_tasks_leaves_the_archive_out_unless_asked() {
+    let request: Request = serde_json::from_value(json!({"type": "list_tasks"})).unwrap();
+
+    assert_eq!(request, Request::ListTasks { archived: false });
+}
+
+#[test]
+fn a_response_carries_its_request_id_and_an_ok_or_an_err() {
+    let ok = ServerFrame::Response {
+        id: RequestId(4),
+        outcome: Outcome::Ok(Response::Done),
+    };
+    let err = ServerFrame::Response {
+        id: RequestId(5),
+        outcome: Outcome::Err(Failure::new(FailureKind::UnknownTask, "no such task")),
+    };
+
+    assert_eq!(
+        round_trip(&ok),
+        json!({"frame": "response", "id": 4, "outcome": {"ok": {"type": "done"}}})
+    );
+    assert_eq!(
+        round_trip(&err),
+        json!({
+            "frame": "response",
+            "id": 5,
+            "outcome": {"err": {"kind": "unknown_task", "message": "no such task"}},
+        })
+    );
+}
+
+#[test]
+fn account_requests_survive_the_wire_and_write_a_machine_as_its_id() {
+    for request in account_requests() {
+        round_trip(&ClientFrame {
+            id: RequestId(1),
+            request,
+        });
+    }
+    let [_, send, _, _, _, sign_out_machine] = account_requests();
+    assert_eq!(
+        serde_json::to_value(&send).unwrap(),
+        json!({
+            "type": "send_account_code",
+            "server": "https://sync.example.com",
+            "email": "ada@example.com",
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(&sign_out_machine).unwrap(),
+        json!({"type": "sign_out_machine", "machine": MACHINE})
+    );
+}
+
+#[test]
+fn every_account_status_survives_the_wire() {
+    let statuses = [
+        AccountStatus::SignedOut { notice: None },
+        AccountStatus::SignedOut {
+            notice: Some("This Machine was signed out.".to_owned()),
+        },
+        AccountStatus::CodeSent(PendingSignIn {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            new_account: true,
+            expires_at: 1_760_000_600_000,
+        }),
+        AccountStatus::SignedIn(SignedInAccount {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            machines: vec![AccountMachine {
+                id: MACHINE.parse().unwrap(),
+                name: "workstation".to_owned(),
+                this: true,
+                signed_in: 1_760_000_000_000,
+                last_seen: 1_760_000_500_000,
+            }],
+            problem: Some("Couldn't reach https://sync.example.com.".to_owned()),
+            sync: None,
+        }),
+    ];
+    let states: Vec<Value> = statuses
+        .into_iter()
+        .map(|status| {
+            let json = round_trip(&ServerFrame::Response {
+                id: RequestId(4),
+                outcome: Outcome::Ok(Response::Account {
+                    status: Box::new(status),
+                }),
+            });
+            json["outcome"]["ok"]["status"]["state"].clone()
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            json!("signed_out"),
+            json!("signed_out"),
+            json!("code_sent"),
+            json!("signed_in")
+        ]
+    );
+}
+
+#[test]
+fn an_account_status_from_an_older_daemon_reads_without_its_optional_parts() {
+    let signed_out: AccountStatus = serde_json::from_value(json!({"state": "signed_out"})).unwrap();
+    assert_eq!(signed_out, AccountStatus::SignedOut { notice: None });
+    let signed_in: AccountStatus = serde_json::from_value(json!({
+        "state": "signed_in",
+        "server": "https://sync.example.com",
+        "email": "ada@example.com",
+    }))
+    .unwrap();
+    let AccountStatus::SignedIn(account) = signed_in else {
+        panic!("{signed_in:?}");
+    };
+    assert_eq!(account.machines, []);
+    assert_eq!(account.problem, None);
+}
+
+#[test]
+fn signing_in_names_what_to_sign_in_to() {
+    let frame = ClientFrame {
+        id: RequestId(3),
+        request: Request::SignInClaude {
+            method: SignInMethod::Console,
+        },
+    };
+
+    assert_eq!(
+        serde_json::to_value(&frame).unwrap()["request"],
+        json!({"type": "sign_in_claude", "method": "console"})
+    );
+}
+
+#[test]
+fn a_task_id_that_isnt_a_uuid_is_refused() {
+    let result: Result<Request, _> =
+        serde_json::from_value(json!({"type": "interrupt", "task": "not-a-uuid"}));
+
+    assert!(result.is_err());
+}

@@ -5,9 +5,14 @@
 //! changes the Folders, `filing` titles, pins and moves the Task, `session`
 //! starts and stops `claude`, `events` reads what it says, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
-//! starts, `state` records it and tells subscribers, and `cut_off` keeps
-//! what a crash would cut off.
+//! starts, `state` records it and tells subscribers, `cut_off` keeps
+//! what a crash would cut off, and `remote` follows what the Account's other
+//! Machines do in the Task: their events and their turns. `sending` takes
+//! the user's messages in, `begin` prepares the turn one starts, `held` keeps
+//! the ones that wait for another Machine's turn, and `lease` keeps this
+//! Machine's lease on the turn (ADR 0077).
 
+mod begin;
 mod commands;
 mod connectors;
 mod context_window;
@@ -15,7 +20,11 @@ mod cut_off;
 mod events;
 mod filing;
 mod folders;
+mod held;
+mod lease;
 mod model;
+mod remote;
+mod sending;
 mod session;
 mod state;
 mod subagents;
@@ -40,18 +49,24 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
 use super::outputs::Outputs;
-use super::{Command, Gone, TaskHandle};
+use super::{Command, Gone, TaskHandle, stopped};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
 use crate::describe::describe;
 use crate::options;
-use crate::registry::Shared;
+use crate::registry::{Shared, unknown_task};
+use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
+use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
 use cut_off::OpenCall;
 use filing::{Titling, next_title};
+use held::Held;
+use lease::{Parking, Uploads};
+use remote::Reload;
+use sending::Outgoing;
 use subagents::Subagents;
 
 /// Where a Task stands when its actor starts.
@@ -127,7 +142,25 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
             None => (Slot::Stopped, None, None, None, None, Launched::default()),
         };
     let offered = shared.offered.watch();
+    // Another Machine may run a turn in the Task already.
+    let status = shared
+        .sync
+        .remote_turn(initial.task.id())
+        .map_or(TaskStatus::Idle, |machine| TaskStatus::Elsewhere {
+            machine,
+        });
     let actor = Actor {
+        me: commands.downgrade(),
+        lease: None,
+        parking: Arc::default(),
+        next_epoch: 0,
+        claiming: None,
+        preparing: None,
+        held_remote: Vec::new(),
+        held_retry: None,
+        reload_due: None,
+        finishing: Vec::new(),
+        uploads: Arc::default(),
         deleted: Arc::clone(&gone.deleted),
         offered,
         context_window: ContextWindowMeter::default(),
@@ -144,7 +177,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         last_entry: initial.last_entry,
         resume: initial.resume,
         run: initial.run,
-        status: TaskStatus::Idle,
+        status,
         session,
         working_directory,
         unused_until,
@@ -354,6 +387,35 @@ struct Asking {
 
 #[derive(Debug)]
 struct Actor {
+    /// How the actor sends itself a command, from a task of its own. Weak,
+    /// so an actor nothing else talks to still ends.
+    me: mpsc::WeakUnboundedSender<Command>,
+    /// This Machine's lease on the Task's turn, while the Task works here.
+    lease: Option<Lease>,
+    /// Where the lease of a turn that ended waits for its files to go up,
+    /// and for a turn that starts to take it back.
+    parking: Arc<Parking>,
+    /// The number the next lease the Task claims gets, so a renewal of one
+    /// it let go of can't be taken for the one it holds.
+    next_epoch: u64,
+    /// The number of the lease being claimed for a turn that started without
+    /// one.
+    claiming: Option<u64>,
+    /// The turn a message starts, while it is being prepared.
+    preparing: Option<Preparing>,
+    /// The messages written while another Machine ran a turn, oldest first.
+    held_remote: Vec<Held>,
+    /// When the held messages ask the server again whether the turn they
+    /// wait for is over.
+    held_retry: Option<Instant>,
+    /// Other Machines changed the Task, and the actor reads it again once
+    /// no turn runs here.
+    reload_due: Option<Reload>,
+    /// What happens after a turn ended: its files go up, and once the Task
+    /// is idle its lease is released.
+    finishing: Vec<JoinHandle<()>>,
+    /// The uploads of the turns that ended, which the lease waits for.
+    uploads: Arc<Uploads>,
     shared: Arc<Shared>,
     /// Shared with every [`TaskHandle`]: set once the Task is deleted, so
     /// what reaches the actor too late fails as for an unknown Task.
@@ -447,6 +509,8 @@ impl Actor {
                     }
                     None => break,
                 },
+                () = alarm(self.held_retry) => self.retry_held().await,
+                prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
                 () = alarm(self.unused_until) => self.release_unused().await,
                 () = alarm(self.turn.stop_by) => self.stop_overdue().await,
                 () = alarm(self.subagents.stop_by) => self.subagents_overdue().await,
@@ -463,8 +527,13 @@ impl Actor {
                 },
             }
             self.mark_work().await;
+            self.reload_if_due().await;
+            self.release_if_idle();
         }
+        self.cancel_preparing(stopped()).await;
         self.stop_session().await;
+        self.drop_held().await;
+        self.release_if_idle();
         self.mark_work().await;
     }
 
@@ -486,9 +555,13 @@ impl Actor {
             Command::Send {
                 text,
                 attachments,
+                without_unmapped,
                 reply,
             } => {
-                let _gone = reply.send(self.send(text, attachments).await);
+                // Answered when the message is, which may be after the
+                // turn it starts is prepared.
+                self.send(Outgoing::new(text, attachments, without_unmapped, reply))
+                    .await;
             }
             Command::Interrupt { reply } => {
                 let _gone = reply.send(self.interrupt().await);
@@ -528,6 +601,17 @@ impl Actor {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
             }
             Command::ProjectChanged { project } => self.project_changed(project),
+            Command::MapFolder {
+                candidates,
+                path,
+                reply,
+            } => {
+                let _gone = reply.send(self.map_folder(&candidates, path).await);
+            }
+            Command::Remote { recorded, rebuilt } => return self.remote(recorded, rebuilt).await,
+            Command::TurnsChanged => self.turns_changed().await,
+            Command::LeaseLost { holder, epoch } => self.lease_lost(holder, epoch).await,
+            Command::Leased { epoch, claim } => self.leased(epoch, claim),
             Command::Subscribe { subscriber, reply } => {
                 self.subscribers.push(subscriber);
                 let _gone = reply.send(Ok(self.state()));
@@ -592,7 +676,10 @@ impl Actor {
     async fn end(&mut self, command: Command) -> ControlFlow<()> {
         match command {
             Command::Stop { reply } => {
+                self.cancel_preparing(stopped()).await;
                 self.stop_session().await;
+                self.drop_held().await;
+                self.finish_turn_work().await;
                 // Before the answer: the daemon may stop the store next.
                 self.mark_work().await;
                 // The caller may have given up waiting.
@@ -601,6 +688,15 @@ impl Actor {
             }
             Command::Delete { reply } => {
                 let deleted = self.delete().await;
+                if deleted.is_ok() {
+                    // The Task is gone: what it would upload has nowhere to
+                    // go, and its messages nobody to read of them.
+                    let task = self.task.id();
+                    self.cancel_preparing(unknown_task(task)).await;
+                    self.discard_held().await;
+                    self.abort_finishing();
+                    self.release_lease().await;
+                }
                 let flow = if deleted.is_ok() {
                     ControlFlow::Break(())
                 } else {

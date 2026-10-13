@@ -1,0 +1,386 @@
+//! Whose turn it is in each Task: the leases (ADR 0077).
+
+use concierge_core::{AccountId, MachineId, TaskId};
+use concierge_sync::wire::{MachineRef, TurnInfo};
+use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
+
+use super::{Store, StoreError, parse_id};
+
+/// A lease on a Task's turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Lease {
+    pub(crate) task: TaskId,
+    pub(crate) machine: MachineId,
+    pub(crate) machine_name: String,
+    /// Names this grant and no other.
+    pub(crate) number: u64,
+    pub(crate) since: i64,
+    pub(crate) expires: i64,
+    /// Whether it ended without its Machine releasing it.
+    pub(crate) ended: bool,
+}
+
+impl Lease {
+    pub(crate) fn info(&self) -> TurnInfo {
+        TurnInfo {
+            task: self.task,
+            machine: self.machine,
+            machine_name: self.machine_name.clone(),
+            since: self.since,
+        }
+    }
+
+    fn reference(&self) -> MachineRef {
+        MachineRef {
+            id: self.machine,
+            name: self.machine_name.clone(),
+        }
+    }
+
+    /// Whether the Machine still holds the turn at `now`.
+    fn is_live(&self, transaction: &Transaction<'_>, now: i64) -> Result<bool, StoreError> {
+        Ok(!self.ended && self.expires > now && is_signed_in(transaction, self.machine)?)
+    }
+}
+
+/// What claiming a turn came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Claimed {
+    /// The asking Machine holds the turn.
+    Granted {
+        /// The lease as it stands.
+        lease: Lease,
+        /// Whether the turn was free or taken over, as opposed to already
+        /// the asking Machine's.
+        started: bool,
+        /// The Machine whose lease had run out, if the turn was taken
+        /// over from another one.
+        cut_off: Option<MachineRef>,
+        /// Whether the other Machines haven't heard yet that `cut_off` lost
+        /// the turn, because no sweep had marked its lease ended.
+        announce_cut_off: bool,
+    },
+    /// Another Machine holds the turn.
+    Taken(Lease),
+}
+
+/// What renewing a turn came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Renewed {
+    /// The Machine still holds the turn, under this lease.
+    Held(Lease),
+    /// It doesn't.
+    Lost {
+        /// Whether the other Machines haven't heard yet that it lost the
+        /// turn: its lease had run out, but no sweep had marked it ended.
+        announce: bool,
+    },
+}
+
+/// A lease that ended without its Machine releasing it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ended {
+    pub(crate) account: AccountId,
+    pub(crate) task: TaskId,
+    pub(crate) machine: MachineId,
+}
+
+impl Store {
+    /// Gives `machine` the turn in `task` unless another Machine holds it
+    /// with a lease that is live, and holds it until `expires`. Claiming a
+    /// turn the Machine holds already renews it.
+    pub(crate) fn claim_turn(
+        &self,
+        account: AccountId,
+        task: TaskId,
+        machine: MachineId,
+        now: i64,
+        expires: i64,
+    ) -> Result<Claimed, StoreError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let claimed = match lease(&transaction, account, task)? {
+            Some(held) if held.is_live(&transaction, now)? => {
+                if held.machine == machine {
+                    let renewed = Lease { expires, ..held };
+                    put(&transaction, account, &renewed)?;
+                    Claimed::Granted {
+                        lease: renewed,
+                        started: false,
+                        cut_off: None,
+                        announce_cut_off: false,
+                    }
+                } else {
+                    Claimed::Taken(held)
+                }
+            }
+            previous => {
+                let granted = new_lease(&transaction, task, machine, now, expires)?;
+                put(&transaction, account, &granted)?;
+                let taken_from = previous.filter(|old| old.machine != machine);
+                Claimed::Granted {
+                    lease: granted,
+                    started: true,
+                    announce_cut_off: taken_from.as_ref().is_some_and(|old| !old.ended),
+                    cut_off: taken_from.as_ref().map(Lease::reference),
+                }
+            }
+        };
+        transaction.commit()?;
+        Ok(claimed)
+    }
+
+    /// Holds `machine`'s turn in `task` until `expires` if it still holds
+    /// it under the lease `number`: the row is its own, from that grant, and
+    /// hasn't ended or run out. A lease that has run out is marked ended.
+    pub(crate) fn renew_turn(
+        &self,
+        account: AccountId,
+        task: TaskId,
+        machine: MachineId,
+        number: u64,
+        (now, expires): (i64, i64),
+    ) -> Result<Renewed, StoreError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let renewed = match lease(&transaction, account, task)? {
+            Some(held) if held.machine == machine && held.number == number && !held.ended => {
+                if held.is_live(&transaction, now)? {
+                    let renewed = Lease { expires, ..held };
+                    put(&transaction, account, &renewed)?;
+                    Renewed::Held(renewed)
+                } else {
+                    let ended = Lease {
+                        ended: true,
+                        ..held
+                    };
+                    put(&transaction, account, &ended)?;
+                    Renewed::Lost { announce: true }
+                }
+            }
+            _ => Renewed::Lost { announce: false },
+        };
+        transaction.commit()?;
+        Ok(renewed)
+    }
+
+    /// Removes `machine`'s lease on `task`. Says whether there was one that
+    /// hadn't ended already, which the other Machines haven't heard the end
+    /// of yet.
+    pub(crate) fn release_turn(
+        &self,
+        account: AccountId,
+        task: TaskId,
+        machine: MachineId,
+    ) -> Result<bool, StoreError> {
+        let ended: Option<bool> = self
+            .lock()
+            .query_row(
+                "DELETE FROM turns WHERE account = ?1 AND task = ?2 AND machine = ?3
+                 RETURNING ended",
+                [account.to_string(), task.to_string(), machine.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(ended == Some(false))
+    }
+
+    /// The leases `account` has running at `now`, the earliest started
+    /// first.
+    pub(crate) fn live_turns(
+        &self,
+        account: AccountId,
+        now: i64,
+    ) -> Result<Vec<Lease>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "SELECT task, machine, machine_name, lease, since, expires, ended FROM turns
+             WHERE account = ?1 AND ended = 0 AND expires > ?2
+               AND machine IN (SELECT id FROM machines)
+             ORDER BY since, task",
+        )?;
+        let rows = statement
+            .query_map(params![account.to_string(), now], read_lease)?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter().map(Lease::try_from).collect()
+    }
+
+    /// Removes every lease `machine` holds, which is what signing it out
+    /// does, and says which of them the other Machines haven't heard the end
+    /// of yet.
+    pub(crate) fn end_turns_of(&self, machine: MachineId) -> Result<Vec<Ended>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection
+            .prepare("DELETE FROM turns WHERE machine = ?1 RETURNING account, task, ended")?;
+        let rows = statement
+            .query_map([machine.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .filter(|(_, _, ended)| !ended)
+            .map(|(account, task, _)| {
+                Ok(Ended {
+                    account: parse_id(&account)?,
+                    task: parse_id(&task)?,
+                    machine,
+                })
+            })
+            .collect()
+    }
+
+    /// Marks ended the leases that ran out by `now` and the ones whose
+    /// Machine is no longer signed in, for the server to tell the Account's
+    /// other Machines once. They stay until the next claim replaces them.
+    pub(crate) fn expire_turns(&self, now: i64) -> Result<Vec<Ended>, StoreError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "UPDATE turns SET ended = 1
+             WHERE ended = 0
+               AND (expires <= ?1 OR machine NOT IN (SELECT id FROM machines))
+             RETURNING account, task, machine",
+        )?;
+        let rows = statement
+            .query_map([now], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(account, task, machine)| {
+                Ok(Ended {
+                    account: parse_id(&account)?,
+                    task: parse_id(&task)?,
+                    machine: parse_id(&machine)?,
+                })
+            })
+            .collect()
+    }
+}
+
+type LeaseRow = (String, String, String, i64, i64, i64, bool);
+
+fn read_lease(row: &rusqlite::Row<'_>) -> rusqlite::Result<LeaseRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+    ))
+}
+
+impl TryFrom<LeaseRow> for Lease {
+    type Error = StoreError;
+
+    fn try_from(
+        (task, machine, machine_name, number, since, expires, ended): LeaseRow,
+    ) -> Result<Self, StoreError> {
+        Ok(Self {
+            task: parse_id(&task)?,
+            machine: parse_id(&machine)?,
+            machine_name,
+            number: u64::try_from(number).unwrap_or(0),
+            since,
+            expires,
+            ended,
+        })
+    }
+}
+
+fn lease(
+    transaction: &Transaction<'_>,
+    account: AccountId,
+    task: TaskId,
+) -> Result<Option<Lease>, StoreError> {
+    transaction
+        .query_row(
+            "SELECT task, machine, machine_name, lease, since, expires, ended FROM turns
+             WHERE account = ?1 AND task = ?2",
+            [account.to_string(), task.to_string()],
+            read_lease,
+        )
+        .optional()?
+        .map(Lease::try_from)
+        .transpose()
+}
+
+/// A lease for `machine` on `task`, with a number no other has had.
+fn new_lease(
+    transaction: &Transaction<'_>,
+    task: TaskId,
+    machine: MachineId,
+    now: i64,
+    expires: i64,
+) -> Result<Lease, StoreError> {
+    let number: i64 = transaction.query_row(
+        "INSERT INTO lease_counter (id, value) VALUES (1, 1)
+         ON CONFLICT (id) DO UPDATE SET value = value + 1
+         RETURNING value",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(Lease {
+        task,
+        machine,
+        machine_name: machine_name(transaction, machine)?,
+        number: u64::try_from(number).unwrap_or(0),
+        since: now,
+        expires,
+        ended: false,
+    })
+}
+
+fn put(transaction: &Transaction<'_>, account: AccountId, lease: &Lease) -> Result<(), StoreError> {
+    transaction.execute(
+        "INSERT INTO turns (account, task, machine, machine_name, lease, since, expires, ended)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (account, task) DO UPDATE
+         SET machine = excluded.machine, machine_name = excluded.machine_name,
+             lease = excluded.lease, since = excluded.since, expires = excluded.expires,
+             ended = excluded.ended",
+        params![
+            account.to_string(),
+            lease.task.to_string(),
+            lease.machine.to_string(),
+            lease.machine_name,
+            i64::try_from(lease.number).unwrap_or(i64::MAX),
+            lease.since,
+            lease.expires,
+            lease.ended
+        ],
+    )?;
+    Ok(())
+}
+
+fn is_signed_in(transaction: &Transaction<'_>, machine: MachineId) -> Result<bool, StoreError> {
+    Ok(transaction.query_row(
+        "SELECT EXISTS (SELECT 1 FROM machines WHERE id = ?1)",
+        [machine.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
+/// The name `machine` signed in with, or nothing if it isn't signed in.
+pub(super) fn machine_name(
+    connection: &rusqlite::Connection,
+    machine: MachineId,
+) -> Result<String, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT name FROM machines WHERE id = ?1",
+            [machine.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_default())
+}

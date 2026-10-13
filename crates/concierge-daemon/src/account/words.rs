@@ -23,7 +23,7 @@ pub(super) fn sync_failure(error: &SyncError, server: &ServerAddress) -> Failure
 }
 
 /// `error` in words a person can act on.
-pub(super) fn explain(error: &SyncError, server: &ServerAddress) -> String {
+pub(crate) fn explain(error: &SyncError, server: &ServerAddress) -> String {
     match error {
         SyncError::Refused(body) => match (body.kind, body.retry_after_seconds) {
             (ErrorKind::RateLimited, Some(seconds)) if !body.message.contains("Try again") => {
@@ -36,6 +36,10 @@ pub(super) fn explain(error: &SyncError, server: &ServerAddress) -> String {
         },
         SyncError::Unreachable { reason } => {
             sentence(&format!("Couldn't reach {server}: {reason}"))
+        }
+        // The server did nothing wrong: say what happened here.
+        SyncError::Local { reason } => {
+            sentence(&format!("Couldn't use a file on this computer: {reason}"))
         }
         SyncError::NotSyncServer => format!("{server} isn't a Concierge Sync server."),
         SyncError::UnsupportedApi { .. } => sentence(&error.to_string()),

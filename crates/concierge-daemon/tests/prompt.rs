@@ -156,7 +156,12 @@ async fn a_run_is_told_its_automation_and_what_started_it() {
         .await
         .unwrap();
 
-    let run = client.run_automation_now(automation.id).await.unwrap();
+    let run = client
+        .run_automation_now(automation.id)
+        .await
+        .unwrap()
+        .started()
+        .unwrap();
     let (_, mut subscription) = client.attach(run.task).await.unwrap();
     if subscription.state().task.status == TaskStatus::Working {
         updates_until(&mut subscription, turn_finished).await;

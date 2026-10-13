@@ -482,6 +482,25 @@ impl ComposerState {
         }
     }
 
+    /// Sends `text` with the Attachments although the Task has Folders this
+    /// Machine hasn't mapped, which Claude then doesn't reach (ADR 0076).
+    /// With nothing in the box, the message the daemon refused for them goes
+    /// again instead.
+    pub(crate) fn send_without_unmapped(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        let attachments = self.attachments.files().to_vec();
+        if text.trim().is_empty() && attachments.is_empty() {
+            self.task
+                .update(cx, TaskModel::resend_refused_without_unmapped);
+            return;
+        }
+        let sending = attachments.clone();
+        if self.task.update(cx, |task, cx| {
+            task.send_with(text, attachments, Refused::StaysInHistory, true, cx)
+        }) {
+            self.attachments.on_its_way(sending);
+        }
+    }
+
     /// The message went to the history: its text and Attachments leave the
     /// composer and its draft, and Attachments added since stay for the
     /// next message. The view clears the field.

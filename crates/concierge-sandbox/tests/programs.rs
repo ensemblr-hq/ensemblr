@@ -6,9 +6,11 @@
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_sandbox::{HostedProgram, HostedPrograms, Sandbox};
+use concierge_sandbox::{HostedProgram, HostedPrograms, OnStarted, Sandbox};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -318,4 +320,57 @@ async fn the_inits_pipe_reaches_a_hosted_program_end_to_end() {
     drop(stdin);
     let status = timeout(WAIT, pipe.wait()).await.unwrap().unwrap();
     assert_eq!(status.code(), Some(0));
+}
+
+/// What a callback was told, and how many of the values it returned are
+/// still held.
+#[derive(Debug, Default)]
+struct Notebook {
+    groups: Mutex<Vec<u32>>,
+    held: Arc<AtomicUsize>,
+}
+
+struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Notebook {
+    fn callback(self: &Arc<Self>) -> OnStarted {
+        let notebook = Arc::clone(self);
+        Arc::new(move |group| {
+            notebook.groups.lock().unwrap().push(group);
+            notebook.held.fetch_add(1, Ordering::SeqCst);
+            Box::new(Held(Arc::clone(&notebook.held)))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_programs_group_is_reported_while_it_runs_and_let_go_once_reaped() {
+    let directory = TempDir::new().unwrap();
+    let ledger = Arc::new(Notebook::default());
+    let hosted = HostedPrograms::start_recorded(
+        vec![program("mail", "echo $$; cat")],
+        Vec::new(),
+        directory.path().to_owned(),
+        ledger.callback(),
+    )
+    .await
+    .unwrap();
+
+    let mut connection = connect(&hosted, &token(&hosted, "mail")).await;
+    let leader: u32 = line(&mut connection).await.trim().parse().unwrap();
+
+    assert_eq!(*ledger.groups.lock().unwrap(), [leader]);
+    assert_eq!(ledger.held.load(Ordering::SeqCst), 1);
+    drop(connection);
+    let deadline = Instant::now() + WAIT;
+    while ledger.held.load(Ordering::SeqCst) != 0 {
+        assert!(Instant::now() < deadline, "the program stayed held");
+        sleep(Duration::from_millis(20)).await;
+    }
 }

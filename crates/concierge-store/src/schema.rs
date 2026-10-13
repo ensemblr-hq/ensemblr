@@ -144,6 +144,100 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (name, directory)
     ) STRICT;
     ",
+    // 10: Machines replicate the log (ADR 0073 to 0078). All of it but
+    // `file_hashes` is filled in when the projections rebuild.
+    //
+    // `event_scopes` says which Project, Automation or Run an event is
+    // about, in the order the log sorts them in, so a late event rebuilds
+    // that one thing and not the whole log. A Task's events are found by
+    // `events_of_task`. `kind` is 0 for a Project, 1 for an Automation and
+    // 2 for a Run.
+    //
+    // `folders` and `folder_places` hold the Folders a Project (`owner_kind`
+    // 0) or a Task (1) attached, with the Machine each was attached on, and
+    // where each Machine has it. `ordinal` keeps the order they were
+    // attached in. `scratch_files`, `session_parts` and `project_files` hold
+    // what the files events say. `state` is `stored`, `too_large` or
+    // `removed`, and `hash` and `size` are NULL where the state has none.
+    //
+    // `outputs.machine` is the Machine that recorded the file last, so
+    // another Machine can tell where an Output is (ADR 0076).
+    //
+    // `file_hashes` is this Machine's own: what it last read of each file
+    // under a Scratch or a Project's directory, so a file whose size and
+    // modification time haven't changed isn't read again (ADR 0074). It
+    // never replicates and never rebuilds.
+    r"
+    ALTER TABLE outputs ADD COLUMN machine BLOB;
+
+    CREATE TABLE event_scopes (
+        kind INTEGER NOT NULL,
+        scope BLOB NOT NULL,
+        hlc INTEGER NOT NULL,
+        machine BLOB NOT NULL,
+        sequence INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (kind, scope, hlc, machine, sequence)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE folders (
+        owner_kind INTEGER NOT NULL,
+        owner BLOB NOT NULL,
+        folder TEXT NOT NULL,
+        attached_on BLOB NOT NULL,
+        ordinal INTEGER NOT NULL,
+        PRIMARY KEY (owner_kind, owner, folder)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE folder_places (
+        owner_kind INTEGER NOT NULL,
+        owner BLOB NOT NULL,
+        folder TEXT NOT NULL,
+        machine BLOB NOT NULL,
+        path TEXT NOT NULL,
+        PRIMARY KEY (owner_kind, owner, folder, machine)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE scratch_files (
+        task BLOB NOT NULL,
+        path TEXT NOT NULL,
+        state TEXT NOT NULL,
+        hash BLOB,
+        size INTEGER,
+        machine BLOB NOT NULL,
+        hlc INTEGER NOT NULL,
+        PRIMARY KEY (task, path)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE session_parts (
+        task BLOB NOT NULL,
+        part INTEGER NOT NULL,
+        session BLOB NOT NULL,
+        hash BLOB NOT NULL,
+        size INTEGER NOT NULL,
+        PRIMARY KEY (task, part)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE project_files (
+        project BLOB NOT NULL,
+        root TEXT NOT NULL,
+        path TEXT NOT NULL,
+        state TEXT NOT NULL,
+        hash BLOB,
+        size INTEGER,
+        base BLOB,
+        machine BLOB NOT NULL,
+        hlc INTEGER NOT NULL,
+        PRIMARY KEY (project, root, path)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE file_hashes (
+        path TEXT PRIMARY KEY,
+        size INTEGER NOT NULL,
+        mtime_nanos INTEGER NOT NULL,
+        hash BLOB NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    ",
 ];
 
 /// The schema version this build writes.

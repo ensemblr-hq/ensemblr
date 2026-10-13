@@ -40,6 +40,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         created: 0,
         last_activity,
         place: i64::try_from(last_activity).unwrap_or(i64::MAX),
+        places: Vec::new(),
     }
 }
 
@@ -50,6 +51,8 @@ fn project(n: u8, name: &str) -> ProjectInfo {
             .unwrap(),
         name: name.to_owned(),
         folders: Vec::new(),
+        conflicts: Vec::new(),
+        places: Vec::new(),
     }
 }
 

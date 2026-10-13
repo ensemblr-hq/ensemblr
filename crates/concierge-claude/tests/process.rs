@@ -10,12 +10,14 @@ use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_claude::{
-    Backend, Cli, CliBackend, CliSession, CliVersion, Event, LoginStatus, McpServerConfig,
-    McpServerState, PermissionDecision, PermissionMode, Reply, Session, SessionError, SessionStart,
-    SpawnSettings, StartError, Wrapper,
+    Backend, Cli, CliBackend, CliSession, CliVersion, Event, GroupLedger, LoginStatus,
+    McpServerConfig, McpServerState, PermissionDecision, PermissionMode, Registration, Reply,
+    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -139,6 +141,82 @@ async fn a_session_starts_with_the_handshake_and_the_full_command_line() {
             "{flag} missing from {arguments:?}"
         );
     }
+}
+
+/// A ledger that remembers the groups it was told of and how many of their
+/// registrations are still held.
+#[derive(Debug, Default)]
+struct Notebook {
+    groups: Mutex<Vec<u32>>,
+    held: Arc<AtomicUsize>,
+}
+
+struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl GroupLedger for Notebook {
+    fn started(&self, group: u32) -> Registration {
+        self.groups.lock().unwrap().push(group);
+        self.held.fetch_add(1, Ordering::SeqCst);
+        Registration::new(Held(Arc::clone(&self.held)))
+    }
+}
+
+#[tokio::test]
+async fn a_started_claude_is_on_the_ledger_until_it_is_reaped() {
+    let fake = Fake::new(HANDSHAKE);
+    let ledger = Arc::new(Notebook::default());
+
+    let session = fake
+        .backend()
+        .with_ledger(ledger.clone())
+        .start(&fake.settings(), SessionStart::new_session())
+        .await
+        .unwrap();
+
+    assert_eq!(ledger.groups.lock().unwrap().len(), 1);
+    assert!(ledger.groups.lock().unwrap()[0] > 1);
+    assert_eq!(ledger.held.load(Ordering::SeqCst), 1);
+    session.stop().await.unwrap();
+    assert_eq!(ledger.held.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_dropped_session_leaves_the_ledger() {
+    let fake = Fake::new(HANDSHAKE);
+    let ledger = Arc::new(Notebook::default());
+
+    let session = fake
+        .backend()
+        .with_ledger(ledger.clone())
+        .start(&fake.settings(), SessionStart::new_session())
+        .await
+        .unwrap();
+    drop(session);
+
+    assert_eq!(ledger.held.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_claude_that_cant_start_is_not_left_on_the_ledger() {
+    let ledger = Arc::new(Notebook::default());
+    let backend =
+        CliBackend::new(Cli::at(PathBuf::from("/nonexistent/claude"))).with_ledger(ledger.clone());
+
+    let started = backend
+        .start(
+            &SpawnSettings::new(std::env::temp_dir()),
+            SessionStart::new_session(),
+        )
+        .await;
+
+    assert!(started.is_err());
+    assert_eq!(ledger.held.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

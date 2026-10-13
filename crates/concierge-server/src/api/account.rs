@@ -43,6 +43,7 @@ pub(super) async fn sign_out_machine(
         return Err(not_found());
     }
     state.0.hub.sign_out(machine);
+    super::turns::end_turns_of(&state, machine).await;
     tracing::info!(
         %machine,
         by = %signed_in.owner.machine,

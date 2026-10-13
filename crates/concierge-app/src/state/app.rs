@@ -154,6 +154,10 @@ pub(crate) struct AppState {
     /// How many times the daemon said the Connectors changed, so whatever
     /// shows them asks again.
     connectors_revision: u64,
+    /// What the user asked the system's apps to do, which tests read in
+    /// place of the apps doing it.
+    #[cfg(test)]
+    desktop_asked: Vec<crate::desktop::Action>,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -255,6 +259,8 @@ impl AppState {
             refused_hosts: Vec::new(),
             pointed_connectors: Vec::new(),
             connectors_revision: 0,
+            #[cfg(test)]
+            desktop_asked: Vec::new(),
             unsaved_edits: false,
             pending_switch: None,
             saving_to_switch: false,
@@ -352,6 +358,10 @@ impl AppState {
             ListFeed::Event(TaskListEvent::ConnectorsChanged) => {
                 self.connectors_revision += 1;
             }
+            // Another Machine changed them: read them again, as after a
+            // change made here.
+            ListFeed::Event(TaskListEvent::ProjectsChanged) => self.load_projects(cx),
+            ListFeed::Event(TaskListEvent::AutomationsChanged) => self.load_automations(cx),
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
             }
@@ -781,5 +791,7 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
     Ok((client, subscription))
 }
 
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;

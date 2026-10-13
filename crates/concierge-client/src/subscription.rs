@@ -47,6 +47,11 @@ impl Drop for Live {
 
 /// What a [`TaskSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "events are read one at a time, so boxing the state would only add an allocation \
+              to every resubscription"
+)]
 pub enum TaskEvent {
     /// Something changed in the Task.
     Update(Update),
@@ -136,6 +141,11 @@ impl TaskSubscription {
 
 /// What a [`TaskListSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "events are read one at a time, so boxing the Task would only add an allocation \
+              to every change"
+)]
 pub enum TaskListEvent {
     /// A Task was created or changed.
     Changed(TaskInfo),
@@ -145,6 +155,12 @@ pub enum TaskListEvent {
     /// defaults, a Project, an Automation or a Task say about them did.
     /// Ask for them again with [`Client::connectors`](crate::Client::connectors).
     ConnectorsChanged,
+    /// The Projects changed, here or on another Machine. Ask for them again with
+    /// [`Client::list_projects`](crate::Client::list_projects).
+    ProjectsChanged,
+    /// The Automations changed, here or on another Machine. Ask for them again with
+    /// [`Client::list_automations`](crate::Client::list_automations).
+    AutomationsChanged,
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`TaskListSubscription::next`] subscribes
     /// again.
@@ -198,6 +214,8 @@ impl TaskListSubscription {
                     Update::TaskChanged { task } => return Ok(TaskListEvent::Changed(task)),
                     Update::TaskDeleted { task } => return Ok(TaskListEvent::Deleted(task)),
                     Update::ConnectorsChanged => return Ok(TaskListEvent::ConnectorsChanged),
+                    Update::ProjectsChanged => return Ok(TaskListEvent::ProjectsChanged),
+                    Update::AutomationsChanged => return Ok(TaskListEvent::AutomationsChanged),
                     _ => {}
                 }
             }

@@ -16,10 +16,10 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
-const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+pub(super) const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
-fn info(status: TaskStatus) -> TaskInfo {
+pub(super) fn info(status: TaskStatus) -> TaskInfo {
     TaskInfo {
         id: TASK.parse::<TaskId>().unwrap(),
         title: Some("Notes".to_owned()),
@@ -36,10 +36,11 @@ fn info(status: TaskStatus) -> TaskInfo {
         created: 0,
         last_activity: 0,
         place: 0,
+        places: Vec::new(),
     }
 }
 
-fn message(sequence: u64, author: Author, text: &str) -> Entry {
+pub(super) fn message(sequence: u64, author: Author, text: &str) -> Entry {
     Entry {
         id: EntryId {
             machine: MACHINE.parse::<MachineId>().unwrap(),
@@ -70,7 +71,7 @@ fn prompt(request: &str) -> PermissionPrompt {
 
 /// A Task model with no daemon behind it, already attached to a Task
 /// whose history holds one message from the user.
-fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
+pub(super) fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
     let app = cx.new(|_| AppState::new(io));
@@ -89,6 +90,7 @@ fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
                     options: concierge_client::ClaudeOptions::default(),
                     context_window: None,
                     subagents: Vec::new(),
+                    held: Vec::new(),
                 }),
             },
             cx,
@@ -224,6 +226,7 @@ fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut 
                     options: concierge_client::ClaudeOptions::default(),
                     context_window: None,
                     subagents: Vec::new(),
+                    held: Vec::new(),
                 }),
             },
             cx,
@@ -419,7 +422,10 @@ fn a_detach_that_didnt_reach_the_daemon_can_be_asked_again(cx: &mut TestAppConte
 
 /// A Task model whose app reached `fake`, attached to a Task at Home
 /// access with no Grants.
-fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) {
+pub(super) fn connected(
+    fake: &FakeDaemon,
+    cx: &mut TestAppContext,
+) -> (Entity<TaskModel>, Runtime) {
     let runtime = runtime::start().unwrap();
     let client = fake.client(&runtime, cx);
     let io = Io::new(runtime.handle().clone());
@@ -451,6 +457,7 @@ fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<TaskModel>, 
                     options: concierge_client::ClaudeOptions::default(),
                     context_window: None,
                     subagents: Vec::new(),
+                    held: Vec::new(),
                 }),
             },
             cx,

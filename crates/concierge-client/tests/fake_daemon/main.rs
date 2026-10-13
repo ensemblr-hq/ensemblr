@@ -1,0 +1,163 @@
+//! `Client` against a fake daemon on a temporary socket that speaks the
+//! protocol frame by frame, so each test decides exactly what arrives when.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+mod automations;
+mod connection;
+mod folders;
+mod queries;
+mod restart;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use concierge_client::{
+    ClaudeOptions, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, Update,
+};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+use concierge_protocol::frame::{read_message, write_message};
+use concierge_protocol::handshake::{Hello, HelloReply};
+use concierge_protocol::{ClientFrame, Failure, Outcome, RequestId, Response, ServerFrame};
+use tempfile::TempDir;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::time::timeout;
+
+/// Long enough for a slow machine, short enough that a hang fails the test.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How many updates the client holds for a subscription that isn't read.
+const UPDATE_BUFFER: usize = 1024;
+
+const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
+
+/// A socket nothing has connected to yet.
+struct FakeDaemon {
+    _directory: TempDir,
+    socket: PathBuf,
+    listener: UnixListener,
+}
+
+impl FakeDaemon {
+    fn bind() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("daemon.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        Self {
+            _directory: directory,
+            socket,
+            listener,
+        }
+    }
+
+    /// The next client, after its handshake.
+    async fn accept(&self) -> Peer {
+        let (mut stream, _) = self.listener.accept().await.unwrap();
+        let _hello: Hello = read_message(&mut stream).await.unwrap().unwrap();
+        let welcome = HelloReply::Welcome {
+            protocol: concierge_client::PROTOCOL_VERSION,
+            daemon: "fake".to_owned(),
+        };
+        write_message(&mut stream, &welcome).await.unwrap();
+        Peer { stream }
+    }
+}
+
+/// One connected client, seen from the daemon's side.
+struct Peer {
+    stream: UnixStream,
+}
+
+impl Peer {
+    async fn request(&mut self) -> ClientFrame {
+        read_message(&mut self.stream).await.unwrap().unwrap()
+    }
+
+    async fn respond(&mut self, id: RequestId, response: Response) {
+        let frame = ServerFrame::Response {
+            id,
+            outcome: Outcome::Ok(response),
+        };
+        write_message(&mut self.stream, &frame).await.unwrap();
+    }
+
+    async fn refuse(&mut self, id: RequestId, failure: Failure) {
+        let frame = ServerFrame::Response {
+            id,
+            outcome: Outcome::Err(failure),
+        };
+        write_message(&mut self.stream, &frame).await.unwrap();
+    }
+
+    async fn update(&mut self, subscription: RequestId, update: Update) {
+        let frame = ServerFrame::Update {
+            subscription,
+            update,
+        };
+        write_message(&mut self.stream, &frame).await.unwrap();
+    }
+}
+
+fn task_id() -> TaskId {
+    TASK.parse().unwrap()
+}
+
+fn task_info(title: &str) -> TaskInfo {
+    TaskInfo {
+        id: task_id(),
+        title: Some(title.to_owned()),
+        archived: false,
+        pinned: None,
+        place: 0,
+        project: None,
+        folders: Vec::new(),
+        places: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Ask,
+        model: None,
+        thinking_level: None,
+        status: TaskStatus::Idle,
+        created: 0,
+        last_activity: 0,
+    }
+}
+
+fn task_state(title: &str) -> TaskState {
+    TaskState {
+        task: task_info(title),
+        last_entry: None,
+        partial: None,
+        prompts: Vec::new(),
+        questions: Vec::new(),
+        options: ClaudeOptions::default(),
+        context_window: None,
+        subagents: Vec::new(),
+        held: Vec::new(),
+    }
+}
+
+fn entry(sequence: u64) -> Entry {
+    let machine: MachineId = MACHINE.parse().unwrap();
+    Entry {
+        id: EntryId { machine, sequence },
+        at: sequence,
+        kind: EntryKind::Renamed {
+            title: format!("entry {sequence}"),
+        },
+        subagent: None,
+    }
+}
+
+fn text(delta: &str) -> Update {
+    Update::Text {
+        delta: delta.to_owned(),
+    }
+}
+
+async fn within<T>(future: impl Future<Output = T>) -> T {
+    timeout(PATIENCE, future).await.unwrap()
+}

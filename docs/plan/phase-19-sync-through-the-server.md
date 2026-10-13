@@ -3,9 +3,27 @@
 - Linear: [THE-284](https://linear.app/theswisscheese/issue/THE-284)
 - Milestone: M6 Machines sync
 - Depends on: [phase 18](phase-18-machines-sync.md)
-- ADRs: 0006, 0007, 0011, 0014, 0065, 0066
+- ADRs: 0006, 0007, 0011, 0014, 0065, 0066, 0073–0079
 - Crates: `concierge-daemon`, `concierge-store`, `concierge-sync`,
   `concierge-server`, `concierge-core`, `concierge-app`
+
+Built on 2026-10-13 as ADRs 0073 to 0079 record:
+
+- Events replicate in rounds through `/v1/events`, and a late event rebuilds
+  only the Task, Project, Automation or Run it touches (ADR 0073).
+- Scratch files and Claude Code transcripts travel as blobs that a new
+  `files` group of events names. A transcript goes up as the parts appended
+  to it (ADR 0074).
+- Instructions and Memory merge three ways, with `diffy`, and a conflict
+  keeps the older version as a Conflict copy (ADR 0075).
+- Each Machine maps a Folder to its own path with a `FolderMapped` event
+  (ADR 0076).
+- The server leases a Task's turn to one Machine, with a lease number per
+  grant, and a message written elsewhere waits in memory (ADR 0077).
+- An Automation's Home machine was already part of the Automation; "Run now"
+  elsewhere goes through `/v1/runs` (ADR 0078).
+- Removing a Task from the server for good is decided in ADR 0079 and built
+  in [phase 20](phase-20-published-copies.md).
 
 ## Goal
 

@@ -188,6 +188,7 @@ mod tests {
                 created: 0,
                 last_activity: 0,
                 place: 0,
+                places: Vec::new(),
             },
             partial: partial.map(str::to_owned),
             prompts,
@@ -196,6 +197,7 @@ mod tests {
             options: concierge_client::ClaudeOptions::default(),
             context_window: None,
             subagents: Vec::new(),
+            held: Vec::new(),
         }
     }
 

@@ -32,7 +32,6 @@
 //! | Home machine | [`Automation::home_machine`], [`Automation::runs_on`] |
 //! | Machine | [`Machine`], identified by [`MachineId`] |
 //! | Account | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`] |
-//! | Pairing | [`Pairing`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
 //! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
 //! | Share | [`Share`], and the `concierge://share` link [`Share::from_link`] reads |
@@ -75,7 +74,7 @@ pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{
     AccountId, AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId,
 };
-pub use machine::{Machine, Pairing, PairingWithItself};
+pub use machine::Machine;
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};
 pub use opening::Opening;

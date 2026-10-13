@@ -6,12 +6,14 @@ use std::path::Path;
 
 use concierge_core::{EmailAddress, MachineId};
 
+use crate::blobs::BlobFiles;
 use crate::store::{AccountSummary, MachineSummary, RemovedAccount, Store, StoreError};
 
-/// The database, opened for the CLI.
+/// The database, opened for the CLI, and the blobs beside it.
 #[derive(Debug)]
 pub struct Admin {
     store: Store,
+    blobs: BlobFiles,
 }
 
 impl Admin {
@@ -24,7 +26,10 @@ impl Admin {
     /// [`StoreError`] when it can't be opened or holds a schema version
     /// other than the one this build writes.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        Store::open_existing(path).map(|store| Self { store })
+        Store::open_existing(path).map(|store| Self {
+            store,
+            blobs: BlobFiles::beside(path),
+        })
     }
 
     /// Every Account, in the order of their addresses.
@@ -36,17 +41,37 @@ impl Admin {
         self.store.accounts()
     }
 
-    /// Removes the Account at `email` with its Machines and Published
-    /// copies, or says there is none. A running server signs its Machines'
-    /// push sockets out at their next check.
+    /// Removes the Account at `email` with its Machines, events, blobs, turns,
+    /// run requests and Published copies, or says there is none. A running
+    /// server signs its Machines' push sockets out at their next check.
     ///
     /// # Errors
     ///
-    /// [`StoreError`] when the database can't be written.
+    /// [`StoreError`] when the database can't be written or the Account's
+    /// blobs can't be removed from disk.
     pub fn remove_account(
         &self,
         email: &EmailAddress,
     ) -> Result<Option<RemovedAccount>, StoreError> {
+        let Some(id) = self
+            .store
+            .accounts()?
+            .into_iter()
+            .find(|summary| &summary.account.email == email)
+            .map(|summary| summary.account.id)
+        else {
+            return Ok(None);
+        };
+        // The files go first. An Account whose files are gone and whose
+        // rows are still there is harmless, since a blob without its file
+        // counts as missing, and removing it again finishes the job; the
+        // other way round would strand the directory with nothing naming it.
+        self.blobs
+            .remove_account(id)
+            .map_err(|source| StoreError::Blobs {
+                path: self.blobs.root().join(id.to_string()),
+                source,
+            })?;
         self.store.remove_account(email)
     }
 
@@ -62,7 +87,9 @@ impl Admin {
         self.store.machines(email)
     }
 
-    /// Signs `machine` out. Says whether it was signed in.
+    /// Signs `machine` out. Its events stay, and the run requests it was
+    /// Home machine for go. A running server ends its turns at its next
+    /// sweep. Says whether it was signed in.
     ///
     /// # Errors
     ///

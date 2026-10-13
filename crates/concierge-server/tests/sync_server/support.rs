@@ -7,13 +7,16 @@
 )]
 
 use std::fs;
-use std::path::PathBuf;
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_core::{EmailAddress, MachineId};
 use concierge_server::{Config, ManualClock, RecordingMailer, RunningServer, start_with_clock};
+use concierge_sync::client::{ServerAddress, SyncClient};
+use concierge_sync::wire::MachineToken;
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -64,6 +67,11 @@ impl Answer {
     }
 }
 
+/// Fails unless `items` is empty, and shows what is there when it isn't.
+pub(crate) fn assert_none<T: std::fmt::Debug>(items: &[T]) {
+    assert!(items.is_empty(), "expected nothing, found {items:?}");
+}
+
 /// The Machine id `n`.
 pub(crate) fn machine(n: u128) -> MachineId {
     MachineId::from_uuid(Uuid::from_u128(n))
@@ -87,6 +95,9 @@ impl TestServer {
             database: dir.path().join("concierge.db"),
             address: Some("https://sync.example.com".to_owned()),
             push_interval: PUSH_INTERVAL,
+            // Tests that move the clock end leases with `sweep_turns`, so
+            // nothing races them.
+            turn_sweep: None,
             ..Config::default()
         };
         change(&mut config);
@@ -226,6 +237,57 @@ impl TestServer {
             .iter()
             .map(|machine| machine["id"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    /// Where the server listens.
+    pub(crate) fn address(&self) -> std::net::SocketAddr {
+        self.server.as_ref().unwrap().local_addr()
+    }
+
+    /// A client of this server, as the daemon makes one.
+    pub(crate) fn client(&self) -> SyncClient {
+        let address = self.server.as_ref().unwrap().local_addr();
+        SyncClient::new(ServerAddress::parse(&format!("http://{address}")).unwrap())
+    }
+
+    /// Signs `machine` in to `email`'s Account, answering its token as the
+    /// client takes it.
+    pub(crate) fn machine_token(&self, email: &str, machine: MachineId) -> MachineToken {
+        MachineToken::new(self.sign_in(email, machine))
+    }
+
+    /// Runs `future`, which may use the client, on the server's runtime.
+    pub(crate) fn run<T>(&self, future: impl Future<Output = T>) -> T {
+        self.runtime.block_on(future)
+    }
+
+    /// Ends the turn leases that have run out by the test clock.
+    pub(crate) fn sweep_turns(&self) {
+        self.runtime
+            .block_on(self.server.as_ref().unwrap().sweep_turns());
+    }
+
+    /// A directory for the files the test uploads and downloads.
+    pub(crate) fn files(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Where the server keeps its blobs.
+    pub(crate) fn blobs_dir(&self) -> PathBuf {
+        self.dir.path().join("blobs")
+    }
+
+    /// PUTs `bytes` to `path` as a body of unknown length, which the
+    /// server can only hold to its limit as it reads.
+    pub(crate) fn put_streamed(&self, path: &str, token: &str, mut bytes: &[u8]) -> Answer {
+        answer(
+            self.agent
+                .put(self.url(path))
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Content-Type", "application/octet-stream")
+                .send(ureq::SendBody::from_reader(&mut bytes))
+                .unwrap(),
+        )
     }
 
     /// Opens a push socket with `token` and keeps reading it in the

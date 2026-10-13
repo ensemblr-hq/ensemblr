@@ -99,6 +99,7 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
             created: 0,
             last_activity: 0,
             place: 0,
+            places: Vec::new(),
         },
         last_entry: None,
         partial: None,
@@ -107,6 +108,7 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
         options: concierge_client::ClaudeOptions::default(),
         context_window: None,
         subagents: subagents.iter().map(|&call| call.to_owned()).collect(),
+        held: Vec::new(),
     }
 }
 

@@ -112,6 +112,7 @@ impl Inner {
             saved,
             machines: Vec::new(),
             problem: None,
+            sync: None,
         });
         self.start_push(asking.client.clone(), asking.token.clone());
         Ok(asking)

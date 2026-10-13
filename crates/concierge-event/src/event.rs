@@ -5,10 +5,12 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, ApprovalMode, Automation, AutomationId, ConnectorChoices, Folder, MachineId, Model,
-    Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
+    Access, ApprovalMode, Automation, AutomationId, ClaudeSessionId, ConnectorChoices, Folder,
+    MachineId, Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId,
+    ThinkingLevel,
 };
 
+use crate::blob::{BlobHash, BlobRef};
 use crate::hlc::Hlc;
 
 /// Identifies one event across every Machine: the Machine that wrote it and
@@ -45,6 +47,8 @@ pub enum Event {
     Activity(TaskActivity),
     /// An Automation changed or started a Run.
     Automation(AutomationEvent),
+    /// A Machine stored files on the Sync server for the others to fetch.
+    Files(FilesEvent),
 }
 
 /// A change to a Project.
@@ -94,6 +98,18 @@ pub enum ProjectEvent {
         project: ProjectId,
         /// What it says from now on.
         choices: ConnectorChoices,
+    },
+    /// The Machine that wrote this event says where one of the Project's
+    /// Folders is on it, or that it no longer says (ADR 0065).
+    FolderMapped {
+        /// The Project.
+        project: ProjectId,
+        /// The Folder as it was attached: a path on the Machine that
+        /// attached it.
+        folder: Folder,
+        /// Where the Folder is on the Machine that wrote this event, or
+        /// `None` to forget the mapping.
+        path: Option<Folder>,
     },
 }
 
@@ -155,6 +171,19 @@ pub enum TaskEvent {
         task: TaskId,
         /// The Folder.
         folder: Folder,
+    },
+    /// The Machine that wrote this event says where one of the Folders the
+    /// Task attached itself is on it, or that it no longer says. Not
+    /// activity.
+    FolderMapped {
+        /// The Task.
+        task: TaskId,
+        /// The Folder as it was attached: a path on the Machine that
+        /// attached it.
+        folder: Folder,
+        /// Where the Folder is on the Machine that wrote this event, or
+        /// `None` to forget the mapping.
+        path: Option<Folder>,
     },
     /// The Task's Access level or Grants changed.
     AccessChanged {
@@ -390,6 +419,88 @@ pub enum AutomationEvent {
     },
 }
 
+/// What a Machine stored on the Sync server for the others to fetch (ADR
+/// 0065). The files themselves are blobs, named by their hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilesEvent {
+    /// The files in a Task's Scratch as they stood when a turn ended.
+    ScratchStored {
+        /// The Task.
+        task: TaskId,
+        /// The files that are new or changed, or that were removed, since
+        /// the last time the Task's Scratch was stored.
+        files: Vec<ScratchFile>,
+    },
+    /// One part of a Task's Claude Code transcript.
+    SessionStored {
+        /// The Task.
+        task: TaskId,
+        /// The Claude Code session the transcript belongs to.
+        session: ClaudeSessionId,
+        /// Where the part sits in the transcript. Part 0 starts the
+        /// transcript over; part n+1 is appended after part n.
+        part: u32,
+        /// The part's bytes.
+        blob: BlobRef,
+    },
+    /// A file of a Project's Instructions or Memory.
+    ProjectFileStored {
+        /// The Project.
+        project: ProjectId,
+        /// The file.
+        file: ProjectFile,
+        /// What the file holds now.
+        content: FileContent,
+        /// The version this one was made from, which a 3-way merge of two
+        /// edits starts from. `None` for a file made new.
+        base: Option<BlobHash>,
+    },
+}
+
+/// A file in a Task's Scratch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScratchFile {
+    /// Where it is, relative to the Scratch.
+    pub path: PathBuf,
+    /// What it holds.
+    pub content: FileContent,
+}
+
+/// A file of a Project's Instructions or Memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectFile {
+    /// What the path is relative to.
+    pub root: ProjectFileRoot,
+    /// Where the file is, relative to its root.
+    pub path: PathBuf,
+}
+
+/// What a [`ProjectFile`]'s path is relative to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProjectFileRoot {
+    /// The Project's directory, which holds `CLAUDE.md` and
+    /// `CLAUDE.conflict-<machine>.md`.
+    Directory,
+    /// Claude Code's Memory directory for the Project.
+    Memory,
+}
+
+/// What a stored file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileContent {
+    /// The file's bytes are a blob on the Sync server.
+    Stored(BlobRef),
+    /// The file is over the server's limit and stays on the Machine that
+    /// recorded this, which the others show as the place it is.
+    TooLarge {
+        /// Its length in bytes.
+        size: u64,
+    },
+    /// The file was removed.
+    Removed,
+}
+
 impl Event {
     /// The Task this event belongs to, if it belongs to one. These events
     /// make up the Task's history.
@@ -399,7 +510,10 @@ impl Event {
             Self::Task(event) => Some(event.task()),
             Self::Activity(activity) => Some(activity.task()),
             Self::Automation(AutomationEvent::RunStarted(run)) => Some(run.task()),
-            Self::Project(_) | Self::Automation(_) => None,
+            Self::Files(
+                FilesEvent::ScratchStored { task, .. } | FilesEvent::SessionStored { task, .. },
+            ) => Some(*task),
+            Self::Project(_) | Self::Automation(_) | Self::Files(_) => None,
         }
     }
 
@@ -419,11 +533,12 @@ impl Event {
                     | TaskEvent::Unpinned { .. }
                     | TaskEvent::Placed { .. }
                     | TaskEvent::Moved { .. }
+                    | TaskEvent::FolderMapped { .. }
                     | TaskEvent::Archived { .. }
                     | TaskEvent::Unarchived { .. }
                     | TaskEvent::Deleted { .. }
             ),
-            Self::Project(_) | Self::Automation(_) => false,
+            Self::Project(_) | Self::Automation(_) | Self::Files(_) => false,
         }
     }
 
@@ -457,6 +572,7 @@ impl TaskEvent {
             | Self::Moved { task, .. }
             | Self::FolderAttached { task, .. }
             | Self::FolderDetached { task, .. }
+            | Self::FolderMapped { task, .. }
             | Self::AccessChanged { task, .. }
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
@@ -509,6 +625,12 @@ impl From<AutomationEvent> for Event {
     }
 }
 
+impl From<FilesEvent> for Event {
+    fn from(event: FilesEvent) -> Self {
+        Self::Files(event)
+    }
+}
+
 /// An event as the log holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recorded {
@@ -518,4 +640,18 @@ pub struct Recorded {
     pub at: Hlc,
     /// What happened.
     pub event: Event,
+}
+
+/// An event as it travels between Machines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replicated {
+    /// The event's id.
+    pub id: EventId,
+    /// When it was written, on the clock that orders the log.
+    pub at: Hlc,
+    /// The Task it belongs to, if it belongs to one (see [`Event::task`]).
+    pub task: Option<TaskId>,
+    /// The event's JSON exactly as the log holds it, never encoded again, so
+    /// every Machine keeps the same bytes.
+    pub payload: String,
 }

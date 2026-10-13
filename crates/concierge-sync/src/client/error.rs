@@ -17,6 +17,13 @@ pub enum SyncError {
         /// What went wrong, as the network or the proxy said it.
         reason: String,
     },
+    /// A file on this computer couldn't be read or written. Nothing is wrong
+    /// with the connection, and the server isn't to blame for a full disk.
+    #[error("couldn't use a file on this computer: {reason}")]
+    Local {
+        /// What went wrong, with the file's path when there is one.
+        reason: String,
+    },
     /// Something answered that isn't a Concierge Sync server.
     #[error("that isn't a Concierge Sync server")]
     NotSyncServer,

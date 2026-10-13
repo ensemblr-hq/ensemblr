@@ -95,6 +95,17 @@ fn an_unreachable_server_is_named_with_the_reason() {
 }
 
 #[test]
+fn a_file_that_cant_be_used_blames_this_computer_not_the_server() {
+    let error = SyncError::Local {
+        reason: "couldn't write /tmp/a: No space left on device".to_owned(),
+    };
+    assert_eq!(
+        explain(&error, &server()),
+        "Couldn't use a file on this computer: couldn't write /tmp/a: No space left on device."
+    );
+}
+
+#[test]
 fn the_list_marks_this_machine() {
     let this: MachineId = THIS.parse().unwrap();
     let machine = |id: &str, name: &str| MachineInfo {
@@ -114,6 +125,7 @@ fn the_list_marks_this_machine() {
         },
         machines: vec![machine(OTHER, "laptop"), machine(THIS, "workstation")],
         problem: None,
+        sync: None,
     });
     let AccountStatus::SignedIn(account) = view(&state, this) else {
         panic!("not signed in");

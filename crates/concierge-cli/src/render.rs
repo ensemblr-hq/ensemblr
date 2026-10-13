@@ -102,7 +102,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
     }
     let mut table = String::new();
     for task in tasks {
-        let mut status = status_word(&task.status).to_owned();
+        let mut status = status_word(&task.status);
         if task.archived {
             status.push_str(", archived");
         }
@@ -152,13 +152,14 @@ pub(crate) fn grant_table(statuses: &[GrantStatus]) -> String {
     table
 }
 
-fn status_word(status: &TaskStatus) -> &'static str {
+fn status_word(status: &TaskStatus) -> String {
     match status {
-        TaskStatus::Idle => "idle",
-        TaskStatus::Working => "working",
-        TaskStatus::AwaitingApproval => "needs approval",
-        TaskStatus::AwaitingAnswer => "needs an answer",
-        TaskStatus::Failed { .. } => "failed",
+        TaskStatus::Idle => "idle".to_owned(),
+        TaskStatus::Working => "working".to_owned(),
+        TaskStatus::AwaitingApproval => "needs approval".to_owned(),
+        TaskStatus::AwaitingAnswer => "needs an answer".to_owned(),
+        TaskStatus::Elsewhere { machine } => format!("at work on {}", visible(machine)),
+        TaskStatus::Failed { .. } => "failed".to_owned(),
     }
 }
 
@@ -439,6 +440,7 @@ mod tests {
             pinned: None,
             project: None,
             folders: Vec::new(),
+            places: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Auto,
@@ -456,6 +458,15 @@ mod tests {
             table,
             "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  Full access    auto    3m ago  Tidy the invoices\n"
         );
+    }
+
+    #[test]
+    fn a_task_at_work_on_another_machine_names_it() {
+        let status = TaskStatus::Elsewhere {
+            machine: "desktop".to_owned(),
+        };
+
+        assert_eq!(status_word(&status), "at work on desktop");
     }
 
     #[test]

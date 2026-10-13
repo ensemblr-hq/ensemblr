@@ -18,6 +18,8 @@ concierge-event.workspace = true
 concierge-store.workspace = true
 # The Sync server's API and the client for it (ADR 0065).
 concierge-sync = { workspace = true, features = ["client"] }
+# Merges Instructions and Memory three ways (ADR 0075).
+diffy.workspace = true
 getrandom.workspace = true
 httparse.workspace = true
 ignore.workspace = true

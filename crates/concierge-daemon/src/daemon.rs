@@ -22,6 +22,7 @@ use crate::connection::{self, ConnectionId};
 use crate::connectors;
 use crate::diagnostics::Process;
 use crate::layout::Layout;
+use crate::leftovers;
 use crate::registry::{Registry, Shared};
 use crate::socket::{self, SocketError};
 use crate::store::StoreHandle;
@@ -70,6 +71,8 @@ pub struct Daemon {
     acceptor: JoinHandle<()>,
     /// The trigger engine, which starts Runs when Triggers fire.
     triggers: JoinHandle<()>,
+    /// The sync engine, which replicates the log through the Sync server.
+    sync: JoinHandle<()>,
     webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
 }
@@ -106,7 +109,13 @@ impl Daemon {
             .socket
             .parent()
             .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned);
+        // Both only after `listen`: until the socket is ours, another daemon
+        // may be running, and these are its. And both before any Task can
+        // run, so no second `claude` starts on a session an old one still
+        // writes.
+        leftovers::sweep(&socket_directory);
         sweep_sandbox_sessions(&socket_directory);
+        let ledger = Arc::new(leftovers::Ledger::new(&socket_directory));
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
         let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
         let broker = Arc::new(Broker::new(
@@ -126,7 +135,9 @@ impl Daemon {
         let webhook_address = webhook.address();
         let shared = Shared::new(
             store,
-            config.cli.map(CliBackend::new),
+            config
+                .cli
+                .map(|cli| CliBackend::new(cli).with_ledger(ledger)),
             layout,
             config.notifier,
             sandboxing,
@@ -138,10 +149,13 @@ impl Daemon {
         .with_terminal_client(config.terminal_client)
         .with_claude_search(config.claude_search)
         .with_catalog_probes(config.catalog_probe)
+        .with_turn_renewal(config.turn_renewal)
+        .with_held_retry(config.held_retry)
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
         registry.shared.account.resume();
+        let sync = crate::sync::spawn_engine(Arc::clone(&registry));
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),
@@ -164,6 +178,7 @@ impl Daemon {
             shutdown,
             acceptor,
             triggers,
+            sync,
             webhook: webhook_address,
             store: store_thread,
         })
@@ -210,6 +225,11 @@ impl Daemon {
         // Before the Tasks stop, so no Run starts after them.
         if let Err(error) = self.triggers.await {
             tracing::warn!(%error, "the trigger engine failed");
+        }
+        // A round or a job in flight holds the registry, which has to be
+        // dropped before the store's thread can end.
+        if let Err(error) = self.sync.await {
+            tracing::warn!(%error, "the sync engine failed");
         }
         self.registry.stop().await;
         // A `claude auth login` would outlive the daemon, waiting for a

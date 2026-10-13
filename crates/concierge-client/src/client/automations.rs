@@ -8,6 +8,32 @@ use concierge_protocol::{
 use super::Client;
 use crate::error::ClientError;
 
+/// What "run now" did (ADR 0078).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunNow {
+    /// The Run started on this Machine, which is the Automation's Home
+    /// machine.
+    Started(RunInfo),
+    /// This Machine isn't the Home machine: the request went to it through
+    /// the Sync server, and it starts the Run when it hears it. The Run
+    /// shows among the Automation's Runs once it has.
+    Requested {
+        /// The name of the Home machine.
+        home: String,
+    },
+}
+
+impl RunNow {
+    /// The Run, when it started on this Machine.
+    #[must_use]
+    pub fn started(self) -> Option<RunInfo> {
+        match self {
+            Self::Started(run) => Some(run),
+            Self::Requested { .. } => None,
+        }
+    }
+}
+
 impl Client {
     /// Every Automation: the ones the user placed in that order, then the
     /// rest by name.
@@ -201,7 +227,9 @@ impl Client {
     }
 
     /// "Run now": starts a Run of `automation`, whatever its Trigger is.
-    /// The Run's Task has the prompt when this returns.
+    /// On its Home machine the Run's Task has the prompt when this returns;
+    /// from another Machine the request goes to the Home machine through the
+    /// Sync server, and this says so with [`RunNow::Requested`].
     ///
     /// # Errors
     ///
@@ -210,8 +238,15 @@ impl Client {
     pub async fn run_automation_now(
         &self,
         automation: AutomationId,
-    ) -> Result<RunInfo, ClientError> {
-        self.run(Request::RunAutomationNow { automation }).await
+    ) -> Result<RunNow, ClientError> {
+        match self
+            .request(Request::RunAutomationNow { automation })
+            .await?
+        {
+            Response::Run { run } => Ok(RunNow::Started(run)),
+            Response::RunRequested { home } => Ok(RunNow::Requested { home }),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// The terminal-command Trigger: starts a Run of `automation` if its

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use concierge_core::{ProjectId, TaskId};
-use concierge_protocol::{ProjectInfo, Request, Response, TaskDirectories};
+use concierge_protocol::{FolderTarget, ProjectInfo, Request, Response, TaskDirectories};
 
 use super::Client;
 use crate::error::ClientError;
@@ -42,6 +42,29 @@ impl Client {
         self.done(Request::DetachFolder {
             task,
             path: path.into(),
+        })
+        .await
+    }
+
+    /// Says where one of `target`'s Folders, as it was attached, is on this
+    /// Machine: the directory `path`, or nowhere with `None`, which forgets
+    /// the mapping (ADR 0076).
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because `path` isn't a directory or `folder` isn't one of
+    /// `target`'s.
+    pub async fn map_folder(
+        &self,
+        target: FolderTarget,
+        folder: impl Into<PathBuf>,
+        path: Option<PathBuf>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::MapFolder {
+            target,
+            folder: folder.into(),
+            path,
         })
         .await
     }

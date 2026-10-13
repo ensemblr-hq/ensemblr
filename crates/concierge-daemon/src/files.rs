@@ -128,6 +128,7 @@ impl Reached {
             .ok_or_else(|| unknown_task(task))?;
         let task = summary.task;
         let places = launch::reachable_places(shared, &task, project.as_ref())
+            .await
             .map_err(|message| Failure::new(FailureKind::InvalidRequest, message))?;
         let config = match &shared.sandboxing.settings {
             Some(path) => Config::load(path, &places.home)

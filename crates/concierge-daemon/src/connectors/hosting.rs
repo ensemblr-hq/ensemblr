@@ -8,11 +8,14 @@
 
 use std::ffi::OsString;
 use std::path::Path;
+use std::sync::Arc;
 
+use concierge_claude::GroupLedger as _;
 use concierge_core::ConnectorName;
-use concierge_sandbox::{HostedProgram, HostedPrograms};
+use concierge_sandbox::{HostedProgram, HostedPrograms, OnStarted};
 
 use super::Plan;
+use crate::leftovers::Ledger;
 use crate::registry::Shared;
 
 /// The Programs on this computer `plan` gives a Task's `claude` in
@@ -45,7 +48,16 @@ pub(crate) async fn host(
     let environment = login_path(shared)
         .map(|path| vec![(OsString::from("PATH"), path)])
         .unwrap_or_default();
-    match HostedPrograms::start(programs, environment, working_directory.to_owned()).await {
+    let ledger = Ledger::new(&shared.sandboxing.socket_directory);
+    let on_started: OnStarted = Arc::new(move |group| Box::new(ledger.started(group)));
+    let started = HostedPrograms::start_recorded(
+        programs,
+        environment,
+        working_directory.to_owned(),
+        on_started,
+    )
+    .await;
+    match started {
         Ok(hosted) => Some((hosted, names)),
         Err(error) => {
             tracing::warn!(%error, "couldn't run the Task's Programs on this computer on the host; they start in its sandbox");

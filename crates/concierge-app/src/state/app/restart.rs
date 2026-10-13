@@ -253,6 +253,7 @@ mod tests {
             created: 0,
             last_activity: u64::from(n),
             place: i64::from(n),
+            places: Vec::new(),
         }
     }
 

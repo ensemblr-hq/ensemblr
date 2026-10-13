@@ -61,6 +61,13 @@ pub struct Config {
     /// (ADR 0056). [`Config::new`] leaves it off, so a daemon nothing asked
     /// to probe starts a `claude` only when a Task needs it.
     pub catalog_probe: bool,
+    /// How often a turn renews its lease on the Sync server (ADR 0077).
+    /// `None` is the 30 seconds the server expects; tests that wait for a
+    /// renewal to find the lease lost use a shorter wait.
+    pub turn_renewal: Option<Duration>,
+    /// How often a message held for another Machine's turn asks the server
+    /// again whether that turn is over. `None` is 30 seconds.
+    pub held_retry: Option<Duration>,
     /// Where the daemon's log goes, which its diagnostics report. The
     /// library doesn't set logging up; the binary does and says where.
     pub log: LogSink,
@@ -270,6 +277,8 @@ impl Config {
             computer_use: ComputerUseSetup::default(),
             warm_spare: WarmSpareSetup::default(),
             catalog_probe: false,
+            turn_renewal: None,
+            held_retry: None,
             log: LogSink::Stderr,
             terminal_client: None,
             trash: None,
@@ -327,6 +336,27 @@ impl Config {
     pub fn with_catalog_probe(self, enabled: bool) -> Self {
         Self {
             catalog_probe: enabled,
+            ..self
+        }
+    }
+
+    /// This configuration renewing the lease on a turn every `every`, not
+    /// every 30 seconds. The server lets a lease go after 90 seconds, so
+    /// `every` must stay well under that.
+    #[must_use]
+    pub fn with_turn_renewal(self, every: Duration) -> Self {
+        Self {
+            turn_renewal: Some(every),
+            ..self
+        }
+    }
+
+    /// This configuration having a message held for another Machine's turn
+    /// ask the server again every `every`, not every 30 seconds.
+    #[must_use]
+    pub fn with_held_retry(self, every: Duration) -> Self {
+        Self {
+            held_retry: Some(every),
             ..self
         }
     }
@@ -391,6 +421,8 @@ impl fmt::Debug for Config {
             .field("computer_use", &self.computer_use)
             .field("warm_spare", &self.warm_spare)
             .field("catalog_probe", &self.catalog_probe)
+            .field("turn_renewal", &self.turn_renewal)
+            .field("held_retry", &self.held_retry)
             .field("log", &self.log)
             .field("trash", &self.trash)
             .finish_non_exhaustive()

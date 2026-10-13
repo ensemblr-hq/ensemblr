@@ -6,10 +6,12 @@
 
 mod confirm;
 
+use std::time::Duration;
+
 use concierge_client::{AccountStatus, PendingSignIn, SignedInAccount};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -20,9 +22,27 @@ use crate::model::account::{
     Action, CODE_PLACEHOLDER, CODE_ROW_LINE, EMAIL_PLACEHOLDER, EMAIL_ROW_LINE, Failed,
     MACHINES_LINE, MachineRow, NO_MACHINES, SERVER_PLACEHOLDER, SERVER_ROW_LINE, SIGN_IN_LINE,
     SIGN_OUT_LINE, SIGNED_OUT_LINE, code_sent_line, machine_rows, new_account_line, signed_in_line,
+    sync_lines,
 };
 use crate::state::account::AccountModel;
 use crate::ui::parts::now_ms;
+
+/// How syncing goes: when it last worked and how much waits to be sent,
+/// quietly, and why it is stuck, as a warning. Nothing for what the daemon
+/// hasn't said.
+fn sync_status(account: &SignedInAccount, cx: &gpui::App) -> AnyElement {
+    let lines = sync_lines(account, now_ms());
+    v_flex()
+        .gap_1()
+        .children(lines.synced.map(|line| note(line, cx)))
+        .children(lines.unsent.map(|line| note(line, cx)))
+        .children(
+            lines
+                .problem
+                .map(|problem| alert(IconName::TriangleAlert, cx.theme().warning, problem, cx)),
+        )
+        .into_any_element()
+}
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
@@ -45,7 +65,13 @@ pub(crate) struct AccountPane {
     email: Entity<InputState>,
     code: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
+    /// Draws the pane again every minute, so "Last synced 5 min ago" moves
+    /// on while the pane stays open.
+    _clock: Task<()>,
 }
+
+/// How often "Last synced" is worded again.
+const CLOCK: Duration = Duration::from_secs(60);
 
 impl AccountPane {
     pub(crate) fn new(
@@ -92,6 +118,14 @@ impl AccountPane {
             email,
             code,
             _subscriptions: subscriptions,
+            _clock: cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(CLOCK).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }),
         }
     }
 
@@ -343,6 +377,7 @@ impl AccountPane {
             .gap_8()
             .text_color(cx.theme().foreground)
             .child(note_with_code(&signed_in_line(account), cx))
+            .child(sync_status(account, cx))
             .children(account.problem.as_ref().map(|problem| {
                 alert(
                     IconName::TriangleAlert,

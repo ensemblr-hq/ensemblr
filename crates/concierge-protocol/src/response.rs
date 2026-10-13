@@ -25,6 +25,10 @@ use crate::task::{HistoryPage, TaskInfo, TaskState};
 pub enum Response {
     /// The request did what it asked.
     Done,
+    /// The message wasn't sent yet: another Machine runs a turn in the
+    /// Task, so it waits here and goes out once that turn ends (ADR 0077).
+    /// It is in the Task's held messages until then.
+    Held,
     /// Tasks, the most recently active first.
     Tasks {
         /// The Tasks.
@@ -166,6 +170,14 @@ pub enum Response {
     Run {
         /// The Run.
         run: RunInfo,
+    },
+    /// "Run now" from a Machine that isn't the Automation's Home machine
+    /// (ADR 0078): the daemon sent the request through the Sync server, and
+    /// the Home machine starts the Run when it hears it. There is no Run to
+    /// show yet; it arrives with the Automation's Runs.
+    RunRequested {
+        /// The name of the Home machine.
+        home: String,
     },
     /// Files a Task reaches, the best matches first.
     Files {

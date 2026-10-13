@@ -276,6 +276,7 @@ mod tests {
                 machine(OLD_LAPTOP, "laptop", false),
             ],
             problem: None,
+            sync: None,
         })
     }
 

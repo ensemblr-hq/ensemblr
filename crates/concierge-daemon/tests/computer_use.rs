@@ -976,7 +976,10 @@ async fn while_a_session_runs_no_work_starts_or_changes_outside_its_task() {
     let _shim = start_session(&rig, &mut host, shim).await;
 
     let refused = [
-        rig.client.send_message(other.id, "go", Vec::new()).await,
+        rig.client
+            .send_message(other.id, "go", Vec::new())
+            .await
+            .map(drop),
         rig.client.create_task(ApprovalMode::Ask).await.map(drop),
         rig.client.run_automation_now(digest.id).await.map(drop),
         rig.client.trigger_automation(digest.id).await.map(drop),

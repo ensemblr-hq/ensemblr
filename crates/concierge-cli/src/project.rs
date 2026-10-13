@@ -9,7 +9,7 @@ use std::process::{Command, ExitStatus};
 use std::str::FromStr;
 
 use clap::Subcommand;
-use concierge_client::{Client, OutputInfo, ProjectInfo};
+use concierge_client::{Client, FolderPlace, FolderTarget, OutputInfo, ProjectInfo, TaskInfo};
 use concierge_core::{OutputChange, ProjectId};
 
 use crate::task_ref::TaskRef;
@@ -83,6 +83,28 @@ pub(crate) enum FolderCommand {
         #[arg(value_parser = absolute)]
         folder: PathBuf,
     },
+    /// Say where a Folder is on this Machine, for a Folder that was attached
+    /// on another Machine.
+    Map {
+        /// A Project, by its name, or a Project's or a Task's id or the
+        /// start of it, whose Folder it is.
+        target: String,
+        /// The Folder as it was attached, on the Machine that attached it.
+        #[arg(value_parser = absolute)]
+        folder: PathBuf,
+        /// The directory it is in on this Machine.
+        #[arg(value_parser = absolute)]
+        path: PathBuf,
+    },
+    /// Forget where a Folder is on this Machine.
+    Forget {
+        /// A Project, by its name, or a Project's or a Task's id or the
+        /// start of it, whose Folder it is.
+        target: String,
+        /// The Folder as it was attached.
+        #[arg(value_parser = absolute)]
+        folder: PathBuf,
+    },
 }
 
 /// Carries out a Project command.
@@ -141,8 +163,102 @@ pub(crate) async fn folder(client: &Client, command: FolderCommand) -> Result<()
                 .detach_folder(task.resolve(client).await?, folder)
                 .await?;
         }
+        FolderCommand::Map {
+            target,
+            folder,
+            path,
+        } => {
+            let target = folder_target(client, &target).await?;
+            client.map_folder(target, folder, Some(path)).await?;
+        }
+        FolderCommand::Forget { target, folder } => {
+            let target = folder_target(client, &target).await?;
+            client.map_folder(target, folder, None).await?;
+        }
     }
     Ok(())
+}
+
+/// The Project or Task `target` names, asking the daemon for both.
+async fn folder_target(client: &Client, target: &str) -> Result<FolderTarget, CliError> {
+    let projects = client.list_projects().await?;
+    let tasks = client.list_tasks(true).await?;
+    pick_target(target, &projects, &tasks)
+}
+
+/// What `target` names: a Project called that, ignoring case, else the one
+/// Task whose id starts with it, else the one Project whose id does. An id
+/// prefix that starts both a Task's and a Project's id names neither.
+fn pick_target(
+    target: &str,
+    projects: &[ProjectInfo],
+    tasks: &[TaskInfo],
+) -> Result<FolderTarget, CliError> {
+    let target = target.trim();
+    let prefix = target.to_ascii_lowercase();
+    let named: Vec<&ProjectInfo> = projects
+        .iter()
+        .filter(|project| project.name.eq_ignore_ascii_case(target))
+        .collect();
+    let by_task: Vec<&TaskInfo> = tasks
+        .iter()
+        .filter(|task| task.id.to_string().starts_with(&prefix))
+        .collect();
+    let by_project: Vec<&ProjectInfo> = projects
+        .iter()
+        .filter(|project| project.id.to_string().starts_with(&prefix))
+        .collect();
+    let none = || {
+        CliError::Usage(format!(
+            "no Project is called {target}, and no Task's or Project's id starts with it; \
+             `concierge projects` and `concierge tasks` list them"
+        ))
+    };
+    if target.is_empty() {
+        return Err(none());
+    }
+    match (named.as_slice(), by_task.as_slice(), by_project.as_slice()) {
+        ([project], _, _) | ([], [], [project]) => Ok(FolderTarget::Project { id: project.id }),
+        ([_, ..], _, _) => Err(CliError::Usage(format!(
+            "{} Projects are called {target}; use an id",
+            named.len()
+        ))),
+        ([], [_, ..], [_, ..]) => Err(CliError::Usage(format!(
+            "{target} starts the id of both {} and {}; type more of it",
+            listed(by_task.iter().map(|task| format!("Task {}", task.id))),
+            listed(by_project.iter().map(|project| format!(
+                "Project {} ({})",
+                project.id,
+                render::visible(&project.name)
+            ))),
+        ))),
+        ([], [task], _) => Ok(FolderTarget::Task { id: task.id }),
+        ([], [_, _, ..], _) => Err(CliError::Usage(format!(
+            "{} Tasks' ids start with {target}; type more of it",
+            by_task.len()
+        ))),
+        ([], [], [_, _, ..]) => Err(CliError::Usage(format!(
+            "{} Projects' ids start with {target}; type more of it",
+            by_project.len()
+        ))),
+        ([], [], []) => Err(none()),
+    }
+}
+
+/// `names` joined for a sentence, the first few of them.
+fn listed(names: impl Iterator<Item = String>) -> String {
+    const SHOWN: usize = 3;
+    let all: Vec<String> = names.collect();
+    let mut shown = all
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if all.len() > SHOWN {
+        let _infallible = write!(shown, " and {} more", all.len() - SHOWN);
+    }
+    shown
 }
 
 /// `path` made absolute from the current directory, which the daemon
@@ -259,7 +375,8 @@ impl ProjectRef {
 }
 
 /// Projects as a table: id and name, then each Folder on a line of its
-/// own.
+/// own, saying where it is on this Machine when that isn't where it was
+/// attached, and a line for each Conflict copy.
 pub(crate) fn project_table(projects: &[ProjectInfo]) -> String {
     if projects.is_empty() {
         return "No Projects yet. Make one with `concierge project create \"…\"`.\n".to_owned();
@@ -269,14 +386,45 @@ pub(crate) fn project_table(projects: &[ProjectInfo]) -> String {
         // Writing to a String can't fail.
         let _infallible = writeln!(table, "{}  {}", project.id, render::visible(&project.name));
         for folder in &project.folders {
+            let place = project.places.iter().find(|place| place.folder == *folder);
             let _infallible = writeln!(
                 table,
-                "    {}",
-                render::visible(&folder.display().to_string())
+                "    {}{}",
+                render::visible(&folder.display().to_string()),
+                folder_note(place)
+            );
+        }
+        for copy in &project.conflicts {
+            let name = copy.file_name().unwrap_or(copy.as_os_str());
+            let _infallible = writeln!(
+                table,
+                "    Conflict copy: {}",
+                render::visible(&name.to_string_lossy())
             );
         }
     }
     table
+}
+
+/// What a Folder's line adds: where it is on this Machine when that
+/// differs, or that it isn't here (ADR 0076).
+fn folder_note(place: Option<&FolderPlace>) -> String {
+    match place {
+        Some(FolderPlace {
+            here: Some(here),
+            folder,
+            ..
+        }) if here != folder => format!("  -> {}", render::visible(&here.display().to_string())),
+        Some(FolderPlace {
+            here: None,
+            attached_on,
+            ..
+        }) => match attached_on {
+            Some(machine) => format!("  (not on this Machine; attached on {machine})"),
+            None => "  (not on this Machine)".to_owned(),
+        },
+        _ => String::new(),
+    }
 }
 
 /// A Task's Outputs, one file per line, and how many Work files it has
@@ -322,16 +470,18 @@ pub(crate) fn output_line(path: &Path, change: OutputChange) -> String {
 mod tests {
     use std::path::Path;
 
-    use concierge_client::{OutputInfo, ProjectInfo};
+    use concierge_client::{FolderPlace, FolderTarget, OutputInfo, ProjectInfo};
     use concierge_core::OutputChange;
 
-    use super::{ProjectRef, output_list, project_table};
+    use super::{ProjectRef, output_list, pick_target, project_table};
 
     fn project(id: &str, name: &str) -> ProjectInfo {
         ProjectInfo {
             id: id.parse().unwrap(),
             name: name.to_owned(),
             folders: Vec::new(),
+            places: Vec::new(),
+            conflicts: Vec::new(),
         }
     }
 
@@ -366,6 +516,122 @@ mod tests {
         );
     }
 
+    fn task(id: &str) -> concierge_client::TaskInfo {
+        concierge_client::TaskInfo {
+            id: id.parse().unwrap(),
+            title: None,
+            archived: false,
+            pinned: None,
+            project: None,
+            folders: Vec::new(),
+            places: Vec::new(),
+            access: concierge_core::AccessLevel::FullAccess,
+            grants: Vec::new(),
+            approval_mode: concierge_core::ApprovalMode::Ask,
+            model: None,
+            thinking_level: None,
+            status: concierge_client::TaskStatus::Idle,
+            created: 0,
+            last_activity: 0,
+            place: 0,
+        }
+    }
+
+    #[test]
+    fn a_folders_owner_is_a_project_by_name_or_a_task_or_project_by_the_start_of_its_id() {
+        let projects = [project("0290f0e2-6c1e-7b1a-9f00-000000000002", "Taxes")];
+        let tasks = [task("0190f0e2-6c1e-7b1a-9f00-000000000001")];
+        let pick = |target: &str| pick_target(target, &projects, &tasks);
+
+        assert_eq!(
+            pick("taxes").unwrap(),
+            FolderTarget::Project { id: projects[0].id }
+        );
+        assert_eq!(
+            pick("0190f0").unwrap(),
+            FolderTarget::Task { id: tasks[0].id }
+        );
+        assert_eq!(
+            pick("0290f0").unwrap(),
+            FolderTarget::Project { id: projects[0].id }
+        );
+        assert!(pick("Garden").is_err());
+        assert!(pick("").is_err());
+    }
+
+    #[test]
+    fn a_folders_owner_that_matches_twice_is_refused() {
+        let tasks = [
+            task("0190f0e2-6c1e-7b1a-9f00-000000000001"),
+            task("0190f0e2-6c1e-7b1a-9f00-000000000002"),
+        ];
+
+        assert!(pick_target("0190", &[], &tasks).is_err());
+        assert!(pick_target("0190f0e2-6c1e-7b1a-9f00-000000000002", &[], &tasks).is_ok());
+    }
+
+    #[test]
+    fn an_id_prefix_that_starts_a_task_and_a_project_is_refused_naming_both() {
+        let projects = [project("0190f0e2-6c1e-7b1a-9f00-000000000002", "Taxes")];
+        let tasks = [task("0190f0e2-6c1e-7b1a-9f00-000000000001")];
+
+        let Err(CliError::Usage(said)) = pick_target("0190", &projects, &tasks) else {
+            panic!("a prefix of a Task's and a Project's id must be refused");
+        };
+
+        assert!(
+            said.contains("Task 0190f0e2-6c1e-7b1a-9f00-000000000001"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Project 0190f0e2-6c1e-7b1a-9f00-000000000002 (Taxes)"),
+            "{said}"
+        );
+        // More of the id says which one.
+        assert_eq!(
+            pick_target("0190f0e2-6c1e-7b1a-9f00-000000000001", &projects, &tasks).unwrap(),
+            FolderTarget::Task { id: tasks[0].id }
+        );
+        // A Project's name still wins over any id prefix.
+        assert_eq!(
+            pick_target("taxes", &projects, &tasks).unwrap(),
+            FolderTarget::Project { id: projects[0].id }
+        );
+    }
+
+    #[test]
+    fn the_project_table_says_where_folders_are_here_and_lists_conflict_copies() {
+        let mut taxes = project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes");
+        taxes.folders = vec![
+            "/home/ada/Taxes".into(),
+            "/home/ada/Receipts".into(),
+            "/home/ada/Inbox".into(),
+        ];
+        taxes.places = vec![
+            FolderPlace {
+                folder: "/home/ada/Taxes".into(),
+                here: Some("/Users/ada/Taxes".into()),
+                attached_on: Some("desktop".to_owned()),
+            },
+            FolderPlace {
+                folder: "/home/ada/Receipts".into(),
+                here: None,
+                attached_on: Some("desktop".to_owned()),
+            },
+            FolderPlace {
+                folder: "/home/ada/Inbox".into(),
+                here: Some("/home/ada/Inbox".into()),
+                attached_on: None,
+            },
+        ];
+        taxes.conflicts = vec!["/home/ada/Taxes/CLAUDE.conflict-laptop.md".into()];
+
+        assert_eq!(
+            project_table(&[taxes]),
+            "0190f0e2-6c1e-7b1a-9f00-000000000001  Taxes\n    /home/ada/Taxes  -> /Users/ada/Taxes\n    /home/ada/Receipts  (not on this Machine; attached on desktop)\n    /home/ada/Inbox\n    Conflict copy: CLAUDE.conflict-laptop.md\n"
+        );
+    }
+
     #[test]
     fn the_project_table_lists_each_folder_under_its_project() {
         let mut taxes = project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes");
@@ -385,11 +651,13 @@ mod tests {
                 path: Path::new("/home/ada/notes.md").to_owned(),
                 change: OutputChange::Changed,
                 work_file: false,
+                elsewhere: None,
             },
             OutputInfo {
                 path: Path::new("/scratch/report.md").to_owned(),
                 change: OutputChange::Created,
                 work_file: false,
+                elsewhere: None,
             },
         ];
 
@@ -407,16 +675,19 @@ mod tests {
                 path: Path::new("/scratch/report.md").to_owned(),
                 change: OutputChange::Created,
                 work_file: false,
+                elsewhere: None,
             },
             OutputInfo {
                 path: Path::new("/scratch/.work/page-1.yml").to_owned(),
                 change: OutputChange::Created,
                 work_file: true,
+                elsewhere: None,
             },
             OutputInfo {
                 path: Path::new("/scratch/.work/page-2.yml").to_owned(),
                 change: OutputChange::Changed,
                 work_file: true,
+                elsewhere: None,
             },
         ];
 

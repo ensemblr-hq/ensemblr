@@ -68,6 +68,7 @@ pub(super) async fn for_task(registry: &Registry, task: TaskId) -> Result<Kept, 
         .map_err(|error| internal(&error))?
         .ok_or_else(|| unknown_task(task))?;
     let places = launch::reachable_places(shared, &task, project.as_ref())
+        .await
         .map_err(|message| Failure::new(FailureKind::InvalidRequest, message))?;
     let config = match &shared.sandboxing.settings {
         Some(path) => Config::load(path, &places.home)

@@ -48,6 +48,7 @@ fn receipts(name: &str, prompt: &str) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        home: None,
     }
 }
 

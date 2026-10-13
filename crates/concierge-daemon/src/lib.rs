@@ -90,6 +90,7 @@ mod files;
 mod folder;
 mod grants;
 mod layout;
+mod leftovers;
 mod network;
 mod notify;
 mod options;
@@ -104,6 +105,7 @@ mod socket;
 mod spare;
 mod storage;
 mod store;
+mod sync;
 mod task;
 
 pub use automation::{Clock, PowerEvent, SystemClock};

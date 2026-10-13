@@ -3,6 +3,7 @@
 //! panel, can be hidden; the layout is kept between runs.
 
 mod automations;
+mod chrome;
 pub(crate) mod confirm;
 mod keys;
 mod projects;
@@ -19,14 +20,13 @@ pub(crate) use title_bar::TRAFFIC_LIGHTS;
 
 use std::time::Duration;
 
-use concierge_client::{SearchHit, TaskStatus};
+use concierge_client::SearchHit;
 use concierge_core::TaskId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, Window, actions, div,
-    hsla, px,
+    InteractiveElement, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
+    Styled, StyledText, Subscription, Task, Window, actions, div, hsla, px,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -40,12 +40,10 @@ use crate::model::grants::HELD_BACK;
 use crate::model::projects::sidebar;
 use crate::model::search::snippet;
 use crate::model::selection::Selection;
-use crate::model::shortcuts::Command;
-use crate::model::status::{Connection, Notice, Remedy, Severity};
+use crate::model::status::{Connection, Notice, Severity};
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::state::automation::AutomationModel;
-use crate::state::shortcuts;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, heading, muted, no_text_selection};
@@ -53,6 +51,7 @@ use crate::ui::settings::SettingsView;
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
 use automations::AutomationRenaming;
+use chrome::{callout, notice_banner, sidebar_footer, status_mark};
 use projects::{Naming, ProjectRenaming, new_menu};
 use task_rows::Renaming;
 
@@ -701,168 +700,4 @@ fn placeholder(icon: impl Into<Icon>, text: &'static str, cx: &App) -> AnyElemen
         .child(Icon::new(icon).small())
         .child(text)
         .into_any_element()
-}
-
-/// A notice in the chrome over the panel, tinted with `color`.
-pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -> E {
-    no_text_selection(element)
-        .gap_3()
-        .mx(px(PANEL_INSET))
-        .mb(px(PANEL_INSET))
-        .px_3()
-        .py_2()
-        .rounded(px(PANEL_RADIUS))
-        .bg(color.opacity(0.1))
-        .border_1()
-        .border_color(color.opacity(0.28))
-}
-
-/// What the sidebar shows next to a Task that needs attention.
-fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
-    let dot = |color| {
-        div()
-            .size(px(7.))
-            .rounded_full()
-            .bg(color)
-            .into_any_element()
-    };
-    match status {
-        TaskStatus::Idle => None,
-        TaskStatus::Working => Some(Spinner::new().xsmall().into_any_element()),
-        TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer => Some(dot(brand())),
-        TaskStatus::Failed { .. } => Some(dot(cx.theme().danger)),
-    }
-}
-
-/// The warning or error the foot of the sidebar shows while the daemon isn't
-/// there. Being connected needs no line, and connecting has its banner.
-fn connection_problem(connection: &Connection, cx: &App) -> Option<(Hsla, &'static str)> {
-    match connection {
-        Connection::Ready | Connection::Connecting => None,
-        Connection::Reconnecting => Some((cx.theme().warning, "Reconnecting…")),
-        Connection::Unreachable { .. } => Some((cx.theme().danger, "The daemon isn't running")),
-        Connection::Unanswered { .. } => Some((cx.theme().warning, "The daemon isn't answering")),
-        Connection::Incompatible { .. } | Connection::Failed { .. } => {
-            Some((cx.theme().danger, "Can't talk to the daemon"))
-        }
-    }
-}
-
-/// The foot of the sidebar: the button that opens Settings, lit while
-/// Settings is open, and a connection problem beside it when there is one.
-fn sidebar_footer(
-    connection: &Connection,
-    settings_open: bool,
-    cx: &Context<'_, MainWindow>,
-) -> impl IntoElement {
-    let problem = connection_problem(connection, cx);
-    h_flex()
-        .h(px(FOOTER_HEIGHT))
-        .flex_none()
-        .gap_2()
-        .px_2p5()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(
-            Button::new("open-settings")
-                .small()
-                .ghost()
-                .icon(IconName::Settings)
-                .when(settings_open, |button| button.bg(cx.theme().sidebar_accent))
-                .tooltip(format!(
-                    "Settings ({})",
-                    shortcuts::keys(Command::OpenSettings, cx)
-                ))
-                .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
-        )
-        .when_some(problem, |footer, (color, text)| {
-            footer
-                .child(div().size(px(6.)).flex_none().rounded_full().bg(color))
-                .child(div().flex_1().min_w_0().truncate().child(text))
-        })
-}
-
-fn notice_banner(
-    index: usize,
-    notice: Notice,
-    dismissable: bool,
-    cx: &Context<'_, MainWindow>,
-) -> impl IntoElement {
-    let (color, icon) = match notice.severity {
-        Severity::Info => (cx.theme().muted_foreground, IconName::Info),
-        Severity::Warning => (cx.theme().warning, IconName::TriangleAlert),
-        Severity::Error => (cx.theme().danger, IconName::CircleAlert),
-    };
-    callout(h_flex().id(("notice", index)), color)
-        .child(Icon::new(icon).text_color(color))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(notice.title),
-                )
-                .children(notice.detail.map(|detail| {
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(detail)
-                })),
-        )
-        .children(
-            [notice.remedy, notice.also]
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .map(|(button, remedy)| remedy_button(index, button, remedy, cx)),
-        )
-        .when(dismissable, |banner| {
-            banner.child(
-                Button::new(SharedString::from(format!("dismiss-{index}")))
-                    .small()
-                    .ghost()
-                    .icon(IconName::Close)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.app.update(cx, AppState::dismiss_error);
-                    })),
-            )
-        })
-}
-
-/// The button for one of a notice's remedies. `button` tells a notice's two
-/// apart.
-fn remedy_button(
-    index: usize,
-    button: usize,
-    remedy: Remedy,
-    cx: &Context<'_, MainWindow>,
-) -> impl IntoElement {
-    let label = match remedy {
-        Remedy::Reconnect => "Try again",
-        Remedy::CheckClaude => "Check again",
-        Remedy::HideHotkeyNotice => "Got it",
-        Remedy::RestartWhenIdle => "Restart when idle",
-        Remedy::RestartNow => "Restart now",
-        Remedy::CancelRestart => "Cancel",
-        Remedy::RestartService => "Restart daemon",
-    };
-    Button::new(SharedString::from(format!("remedy-{index}-{button}")))
-        .small()
-        .outline()
-        .label(label)
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.app.update(cx, |app, cx| match remedy {
-                Remedy::Reconnect => app.connect(cx),
-                Remedy::CheckClaude => app.check_claude(cx),
-                Remedy::HideHotkeyNotice => app.hide_hotkey_notice(cx),
-                Remedy::RestartWhenIdle => app.restart_daemon(false, cx),
-                Remedy::RestartNow => app.restart_daemon(true, cx),
-                Remedy::CancelRestart => app.cancel_restart(cx),
-                Remedy::RestartService => app.restart_service(cx),
-            });
-        }))
 }

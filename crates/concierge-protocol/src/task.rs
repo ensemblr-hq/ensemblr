@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::composer::ClaudeOptions;
 use crate::network::NoticeRemedy;
+use crate::project::FolderPlace;
 use crate::question::{AnsweredQuestion, QuestionPrompt};
 use crate::wire;
 
@@ -39,6 +40,10 @@ pub struct TaskInfo {
     pub project: Option<ProjectId>,
     /// The Folders attached to the Task itself, without its Project's.
     pub folders: Vec<PathBuf>,
+    /// Where each of those Folders is on this Machine (ADR 0065), in the
+    /// same order.
+    #[serde(default)]
+    pub places: Vec<FolderPlace>,
     /// Its Access level.
     #[serde(with = "wire::access_level")]
     pub access: AccessLevel,
@@ -76,6 +81,12 @@ pub enum TaskStatus {
     AwaitingApproval,
     /// Claude is waiting for the user to answer its Questions.
     AwaitingAnswer,
+    /// Another of the Account's Machines runs a turn in this Task. Messages
+    /// written here wait until it ends.
+    Elsewhere {
+        /// The name of the Machine that runs it.
+        machine: String,
+    },
     /// Claude stopped unexpectedly or couldn't start. The next message
     /// starts it again.
     Failed {
@@ -93,6 +104,13 @@ impl TaskStatus {
             self,
             Self::Working | Self::AwaitingApproval | Self::AwaitingAnswer
         )
+    }
+
+    /// Whether another Machine runs a turn in the Task. This one isn't
+    /// busy, but it can't start a turn until the other ends.
+    #[must_use]
+    pub const fn is_elsewhere(&self) -> bool {
+        matches!(self, Self::Elsewhere { .. })
     }
 
     /// Whether Claude waits for the user: an approval or an answer.
@@ -137,6 +155,24 @@ pub struct TaskState {
     /// updates replace it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subagents: Vec<String>,
+    /// The messages written here that wait for another Machine's turn in
+    /// the Task to end, oldest first. Later
+    /// [`Update::HeldChanged`](crate::Update::HeldChanged) updates replace
+    /// it.
+    #[serde(default)]
+    pub held: Vec<HeldMessage>,
+}
+
+/// A message written here that waits for another Machine's turn in its
+/// Task to end (ADR 0077). The daemon hasn't recorded it yet: it goes out,
+/// and into the history, once the turn ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldMessage {
+    /// What it says.
+    pub text: String,
+    /// The files attached to it, as copied into the Task's Scratch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<PathBuf>,
 }
 
 /// How full a Task's context window is: how many tokens the conversation

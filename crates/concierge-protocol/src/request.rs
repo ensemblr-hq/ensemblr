@@ -13,6 +13,7 @@ use crate::connector::{ConnectorChangeSpec, ConnectorScope};
 use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
 use crate::network::ServerHosts;
+use crate::project::FolderTarget;
 use crate::question::QuestionAnswer;
 use crate::task::{HistoryCursor, PermissionAnswer};
 use crate::wire;
@@ -273,6 +274,26 @@ pub enum Request {
         /// the request and sends nothing.
         #[serde(default)]
         attachments: Vec<PathBuf>,
+        /// Sends the message although the Task has Folders this Machine
+        /// hasn't mapped, which Claude then doesn't reach. When `false`
+        /// and there are any, the request fails with
+        /// [`FailureKind::UnmappedFolders`](crate::FailureKind::UnmappedFolders)
+        /// and sends nothing.
+        #[serde(default)]
+        without_unmapped: bool,
+    },
+    /// Says where one of a Project's Folders, or of a Task's own, is on
+    /// this Machine, or forgets where with `None` (ADR 0065). Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    MapFolder {
+        /// What the Folder belongs to.
+        target: FolderTarget,
+        /// The Folder as it was attached.
+        folder: PathBuf,
+        /// Where it is on this Machine, as an absolute path to a
+        /// directory, or `None` to forget the mapping.
+        #[serde(default)]
+        path: Option<PathBuf>,
     },
     /// Picks the model a Task runs on from its next turn, or Claude Code's
     /// default with `None`. Answered with [`Response::Done`](crate::Response::Done).

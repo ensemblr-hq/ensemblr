@@ -18,6 +18,7 @@ use crate::computer_use::launch::{self as computer_use, Attachment, Registration
 use crate::connectors::{self, Launched, Plan};
 use crate::registry::Shared;
 use crate::remembered::model::fit_level;
+use crate::sync::files::FolderMap;
 use crate::task::prompt::{self, RunOrigin, Surroundings};
 use crate::task::sandbox::{self, Sandboxed};
 
@@ -44,6 +45,7 @@ pub(crate) struct Launch {
 /// message for the user.
 pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
+    let folders = read_folders(shared, task).await?;
     let run = run_origin(shared, task).await;
     let scratch = shared
         .layout
@@ -63,7 +65,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
     };
-    let settings = settings(task, project.as_ref(), &places, surroundings)?;
+    let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mut settings = fitted(settings, task, &shared.offered.models());
     check_folders(&settings).await?;
     let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
@@ -169,6 +171,18 @@ async fn read_project(shared: &Shared, task: &Task) -> Result<Option<Project>, S
             format!("This Task belongs to Project {id}, which this Machine doesn't know.")
         })?;
     Ok(Some(project))
+}
+
+/// Where this Machine has the Folders `task` reaches, its Project's and its
+/// own (ADR 0076). The error is a message for the user.
+async fn read_folders(shared: &Shared, task: &Task) -> Result<FolderMap, String> {
+    let machine = shared.store.machine();
+    let task = task.clone();
+    shared
+        .store
+        .read(move |reader| FolderMap::of_task(reader, machine, &task))
+        .await
+        .map_err(|error| format!("Couldn't read where the Task's Folders are: {error}"))
 }
 
 /// Fails when a Folder `settings` attach isn't there. The error is a
@@ -305,11 +319,12 @@ async fn other_projects(shared: &Shared, task: &Task) -> Result<Vec<PathBuf>, St
 /// What `task`, in `project` if it is in one, reaches, as [`launch`]
 /// would give its sandbox, without making anything on disk. The error is
 /// a message for the user.
-pub(crate) fn reachable_places(
+pub(crate) async fn reachable_places(
     shared: &Shared,
     task: &Task,
     project: Option<&Project>,
 ) -> Result<concierge_sandbox::Places, String> {
+    let folders = read_folders(shared, task).await?;
     let scratch = shared.layout.scratch(task.id());
     let project_directory = project.map(|project| shared.layout.project_directory(project));
     let places = Places {
@@ -318,7 +333,7 @@ pub(crate) fn reachable_places(
         project: project_directory.as_deref(),
     };
     // What `claude` is told changes nothing it reaches.
-    let settings = settings(task, project, &places, Surroundings::default())?;
+    let settings = settings(task, project, &places, Surroundings::default(), &folders)?;
     Ok(reachable(
         shared,
         task,
@@ -360,7 +375,9 @@ struct Places<'a> {
 ///
 /// - It runs where [`Task::working_directory`] says.
 /// - Every Folder it reaches, its Project's and its own, comes in with
-///   `--add-dir`, and so does its Scratch when it runs somewhere else.
+///   `--add-dir` at the path this Machine has it (`mapped`; ADR 0076), and
+///   so does its Scratch when it runs somewhere else. A Folder this Machine
+///   hasn't mapped is left out.
 /// - An appended system prompt says it runs in Concierge, what the Task is
 ///   and may do, and names the Scratch, so the files Claude makes land
 ///   where the daemon looks for Outputs. `surroundings` adds the terminal
@@ -370,6 +387,7 @@ fn settings(
     project: Option<&Project>,
     places: &Places<'_>,
     surroundings: Surroundings<'_>,
+    mapped: &FolderMap,
 ) -> Result<SpawnSettings, String> {
     let working_directory = match task.working_directory() {
         WorkingDirectory::Home => places.home,
@@ -384,7 +402,7 @@ fn settings(
     let mut additional_directories: Vec<PathBuf> = folders
         .iter()
         .filter(|_| reached)
-        .map(|folder| folder.path().to_owned())
+        .filter_map(|folder| mapped.here(folder).map(Path::to_owned))
         .collect();
     if working_directory != places.scratch {
         additional_directories.push(places.scratch.to_owned());
@@ -456,329 +474,11 @@ pub(crate) fn plain_chat_settings(
         terminal_client,
         run: None,
     };
-    settings(task, None, &places, surroundings)
+    // A plain Chat has no Folders to map.
+    settings(task, None, &places, surroundings, &FolderMap::default())
         .ok()
         .map(|settings| with_connectors(settings, connectors))
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::{Path, PathBuf};
-
-    use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Name, Project,
-        ProjectId, Task, TaskId,
-    };
-    use uuid::Uuid;
-
-    use super::{
-        Places, Plan, Surroundings, fitted, is_plain_chat, plain_chat_settings, settings,
-        with_connectors,
-    };
-
-    fn places() -> Places<'static> {
-        Places {
-            home: Path::new("/home/ada"),
-            scratch: Path::new("/data/scratch/t"),
-            project: None,
-        }
-    }
-
-    fn task_at(level: AccessLevel) -> Task {
-        Task::new(
-            TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
-            Access::new(level),
-            ApprovalMode::Ask,
-        )
-    }
-
-    fn project() -> Project {
-        Project::new(
-            ProjectId::from_uuid(Uuid::from_u128(3)),
-            Name::new("Taxes").unwrap(),
-        )
-        .with_folder(Folder::new("/home/ada/Taxes").unwrap())
-    }
-
-    fn paths(directories: &[&str]) -> Vec<PathBuf> {
-        directories.iter().map(PathBuf::from).collect()
-    }
-
-    #[test]
-    fn a_chat_runs_where_its_level_says_and_gets_its_scratch_as_a_directory_elsewhere() {
-        let cases = [
-            (AccessLevel::Sandboxed, "/data/scratch/t", &[][..]),
-            (AccessLevel::FolderAccess, "/data/scratch/t", &[]),
-            (AccessLevel::HomeAccess, "/home/ada", &["/data/scratch/t"]),
-            (AccessLevel::FullAccess, "/home/ada", &["/data/scratch/t"]),
-        ];
-        for (level, working_directory, additional) in cases {
-            let built =
-                settings(&task_at(level), None, &places(), Surroundings::default()).unwrap();
-
-            assert_eq!(
-                built.working_directory,
-                Path::new(working_directory),
-                "{level}"
-            );
-            assert_eq!(built.additional_directories, paths(additional), "{level}");
-            let prompt = built.append_system_prompt.unwrap_or_default();
-            assert!(prompt.contains("/data/scratch/t"), "{level}: {prompt}");
-        }
-    }
-
-    #[test]
-    fn only_a_chat_at_full_access_without_grants_is_plain() {
-        let plain = task_at(AccessLevel::FullAccess);
-        let cowork = plain
-            .clone()
-            .with_folder(Folder::new("/home/ada/Bank").unwrap());
-        let in_project = plain.clone().in_project(project().id());
-        let browsing = plain.with_grant(Grant::BrowserControl).unwrap();
-
-        assert!(is_plain_chat(&task_at(AccessLevel::FullAccess)));
-        assert!(!is_plain_chat(&task_at(AccessLevel::HomeAccess)));
-        assert!(!is_plain_chat(&cowork));
-        assert!(!is_plain_chat(&in_project));
-        assert!(!is_plain_chat(&browsing));
-    }
-
-    #[test]
-    fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
-        let task = task_at(AccessLevel::FullAccess);
-        let client = Some(Path::new("concierge"));
-        let surroundings = Surroundings {
-            terminal_client: client,
-            run: None,
-        };
-
-        let planned = plain_chat_settings(
-            &task,
-            Path::new("/home/ada"),
-            places().scratch,
-            client,
-            &Plan::default(),
-        );
-
-        assert_eq!(planned, settings(&task, None, &places(), surroundings).ok());
-        let prompt = planned.and_then(|planned| planned.append_system_prompt);
-        assert!(
-            prompt
-                .as_deref()
-                .is_some_and(|prompt| prompt.contains("`concierge automation create`")),
-            "{prompt:?}"
-        );
-        assert_eq!(
-            plain_chat_settings(
-                &task_at(AccessLevel::Sandboxed),
-                places().home,
-                places().scratch,
-                client,
-                &Plan::default()
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn a_task_starts_on_its_model_and_thinking_level_and_stays_a_plain_chat() {
-        let task = task_at(AccessLevel::FullAccess)
-            .with_model(Some(concierge_core::Model::new("opus").unwrap()))
-            .with_thinking_level(Some(concierge_core::ThinkingLevel::Max));
-        let bare = task_at(AccessLevel::FullAccess);
-
-        let built = settings(&task, None, &places(), Surroundings::default()).unwrap();
-        let default = settings(&bare, None, &places(), Surroundings::default()).unwrap();
-
-        assert_eq!(built.model.as_deref(), Some("opus"));
-        assert_eq!(built.effort, Some(concierge_core::ThinkingLevel::Max));
-        assert_eq!((default.model, default.effort), (None, None));
-        assert!(is_plain_chat(&task));
-    }
-
-    #[test]
-    fn the_thinking_level_a_claude_gets_is_fitted_to_the_model_the_task_runs_on() {
-        use concierge_core::{Model, ThinkingLevel};
-        use concierge_protocol::ModelOption;
-
-        let listed = |value: &str, levels: &[ThinkingLevel]| ModelOption {
-            value: value.to_owned(),
-            display_name: String::new(),
-            description: String::new(),
-            thinking_levels: Some(levels.to_vec()),
-        };
-        let shown = [
-            listed("opus", &[ThinkingLevel::Low, ThinkingLevel::High]),
-            listed("haiku", &[]),
-        ];
-        let at = |model: &str| {
-            task_at(AccessLevel::FullAccess)
-                .with_model(Some(Model::new(model).unwrap()))
-                .with_thinking_level(Some(ThinkingLevel::Max))
-        };
-        let plain = |task: &Task| settings(task, None, &places(), Surroundings::default()).unwrap();
-        let opus = at("opus");
-        let haiku = at("haiku");
-        let older = at("claude-opus-4-6");
-
-        assert_eq!(
-            fitted(plain(&opus), &opus, &shown).effort,
-            Some(ThinkingLevel::High)
-        );
-        assert_eq!(fitted(plain(&haiku), &haiku, &shown).effort, None);
-        // A model the list doesn't show keeps the level as chosen.
-        assert_eq!(
-            fitted(plain(&older), &older, &shown).effort,
-            Some(ThinkingLevel::Max)
-        );
-        assert_eq!(
-            fitted(plain(&opus), &opus, &[]).effort,
-            Some(ThinkingLevel::Max)
-        );
-        // The Task itself still holds the user's choice.
-        assert_eq!(opus.thinking_level(), Some(ThinkingLevel::Max));
-    }
-
-    #[test]
-    fn at_full_access_what_connectors_leave_out_is_given_inline() {
-        let task = task_at(AccessLevel::FullAccess);
-        let plan = Plan {
-            denied: vec![concierge_core::ConnectorName::new("linear").unwrap()],
-            ..Plan::default()
-        };
-        let bare = settings(&task, None, &places(), Surroundings::default()).unwrap();
-
-        let built = with_connectors(bare.clone(), &plan);
-
-        assert_eq!(
-            built.settings.as_deref(),
-            Some(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#)
-        );
-        assert_eq!(with_connectors(bare, &Plan::default()).settings, None);
-        assert_eq!(
-            plain_chat_settings(&task, places().home, places().scratch, None, &plan)
-                .and_then(|planned| planned.settings),
-            built.settings
-        );
-    }
-
-    #[test]
-    fn a_plain_chat_starts_with_its_approval_mode_in_its_prompt() {
-        let asking = task_at(AccessLevel::FullAccess);
-        let auto = asking.clone().with_approval_mode(ApprovalMode::Auto);
-
-        // So a warm spare fits only Chats in the mode it was started for.
-        let prompt = |task: &Task| {
-            plain_chat_settings(
-                task,
-                places().home,
-                places().scratch,
-                None,
-                &Plan::default(),
-            )
-            .and_then(|settings| settings.append_system_prompt)
-            .unwrap_or_default()
-        };
-        assert!(prompt(&asking).contains("- Approval mode: Ask."));
-        assert!(prompt(&auto).contains("- Approval mode: Auto."));
-    }
-
-    #[test]
-    fn two_plain_chats_differ_only_in_their_scratch() {
-        let other = Places {
-            scratch: Path::new("/data/scratch/u"),
-            ..places()
-        };
-        let task = task_at(AccessLevel::FullAccess);
-
-        let first = settings(&task, None, &places(), Surroundings::default()).unwrap();
-        let second = settings(&task, None, &other, Surroundings::default()).unwrap();
-
-        assert_ne!(first, second);
-        assert_eq!(
-            first
-                .append_system_prompt
-                .map(|p| p.replace("/data/scratch/t", "/data/scratch/u")),
-            second.append_system_prompt
-        );
-        assert_eq!(first.working_directory, second.working_directory);
-    }
-
-    #[test]
-    fn a_cowork_task_gets_its_folders_and_never_runs_in_one() {
-        let task =
-            task_at(AccessLevel::FolderAccess).with_folder(Folder::new("/home/ada/Bank").unwrap());
-
-        let built = settings(&task, None, &places(), Surroundings::default()).unwrap();
-
-        assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
-        assert_eq!(built.additional_directories, paths(&["/home/ada/Bank"]));
-    }
-
-    #[test]
-    fn a_sandboxed_task_keeps_its_folders_but_gets_no_directory_for_them() {
-        let task =
-            task_at(AccessLevel::Sandboxed).with_folder(Folder::new("/home/ada/Bank").unwrap());
-
-        let built = settings(&task, None, &places(), Surroundings::default()).unwrap();
-
-        assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
-        assert_eq!(built.additional_directories, Vec::<PathBuf>::new());
-    }
-
-    #[test]
-    fn a_task_in_a_project_runs_in_its_directory_with_every_folder_and_its_scratch() {
-        let project = project();
-        let task = task_at(AccessLevel::FullAccess)
-            .in_project(project.id())
-            .with_folder(Folder::new("/home/ada/Bank").unwrap());
-        let places = Places {
-            project: Some(Path::new("/data/projects/p")),
-            ..places()
-        };
-
-        let built = settings(&task, Some(&project), &places, Surroundings::default()).unwrap();
-
-        assert_eq!(built.working_directory, Path::new("/data/projects/p"));
-        assert_eq!(
-            built.additional_directories,
-            paths(&["/home/ada/Taxes", "/home/ada/Bank", "/data/scratch/t"])
-        );
-    }
-
-    #[test]
-    fn chrome_starts_with_the_task_only_while_it_holds_browser_control() {
-        let plain = task_at(AccessLevel::FolderAccess);
-        let granted = plain.with_grant(Grant::BrowserControl).unwrap();
-
-        assert!(
-            !settings(&plain, None, &places(), Surroundings::default())
-                .unwrap()
-                .chrome
-        );
-        assert!(
-            settings(&granted, None, &places(), Surroundings::default())
-                .unwrap()
-                .chrome
-        );
-        let revoked = granted.without_grant(Grant::BrowserControl);
-        assert!(
-            !settings(&revoked, None, &places(), Surroundings::default())
-                .unwrap()
-                .chrome
-        );
-    }
-
-    #[test]
-    fn a_task_given_someone_elses_project_doesnt_start() {
-        let task =
-            task_at(AccessLevel::FullAccess).in_project(ProjectId::from_uuid(Uuid::from_u128(9)));
-        let places = Places {
-            project: Some(Path::new("/data/projects/p")),
-            ..places()
-        };
-
-        assert!(settings(&task, Some(&project()), &places, Surroundings::default()).is_err());
-    }
-}
+mod tests;

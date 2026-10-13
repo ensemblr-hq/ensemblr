@@ -46,7 +46,7 @@ mod storage;
 mod task;
 mod wire;
 
-pub use account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
+pub use account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount, SyncStatus};
 pub use automation::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunOutcome, RunState, TriggerSpec,
     WebhookInfo,
@@ -66,7 +66,7 @@ pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use message::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
 pub use network::{NetworkSettings, NoticeRemedy, ServerException, ServerHosts};
-pub use project::{OutputInfo, ProjectInfo, TaskDirectories};
+pub use project::{FolderPlace, FolderTarget, OutputInfo, ProjectInfo, TaskDirectories};
 pub use question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution, RECOMMENDED, plain_label,
@@ -80,7 +80,7 @@ pub use storage::{
     TrashRefusal,
 };
 pub use task::{
-    Author, ContextWindowUsage, Entry, EntryId, EntryKind, HistoryCursor, HistoryPage,
+    Author, ContextWindowUsage, Entry, EntryId, EntryKind, HeldMessage, HistoryCursor, HistoryPage,
     PermissionAnswer, PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
     turn_failed_notice,
 };

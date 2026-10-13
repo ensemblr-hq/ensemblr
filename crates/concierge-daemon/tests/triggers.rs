@@ -496,7 +496,12 @@ async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
         .await
         .unwrap();
 
-    let by_hand = client.run_automation_now(automation.id).await.unwrap();
+    let by_hand = client
+        .run_automation_now(automation.id)
+        .await
+        .unwrap()
+        .started()
+        .unwrap();
     // The Run writes its results into the Folder it watches.
     fs::write(inbox.join("summary.md"), "# Receipts").unwrap();
     sleep(QUIET).await;

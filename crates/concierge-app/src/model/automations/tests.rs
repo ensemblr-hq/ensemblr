@@ -38,6 +38,7 @@ fn info(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        home: None,
     }
 }
 
@@ -571,5 +572,6 @@ fn task_info(n: u8) -> TaskInfo {
         created: 0,
         last_activity: 0,
         place: 0,
+        places: Vec::new(),
     }
 }

@@ -84,7 +84,9 @@ impl Broker {
             | Request::SetAutomationEnabled { enabled: true, .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_OTHER_WORK))
             }
-            Request::AttachFolder { .. } | Request::AttachProjectFolder { .. } => {
+            Request::AttachFolder { .. }
+            | Request::AttachProjectFolder { .. }
+            | Request::MapFolder { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING))
             }
             Request::SetNewTaskDefaults { .. } => {

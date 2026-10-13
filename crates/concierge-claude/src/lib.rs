@@ -17,6 +17,9 @@
 //! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
 //!   and a [`Wrapper`] such as an OS sandbox can start it;
 //!   nothing in them can narrow the user's own Claude Code setup.
+//! - A [`GroupLedger`] hears of every `claude` process group a
+//!   [`CliBackend`] starts, so a daemon that dies can't leave one behind
+//!   for good.
 //! - [`WarmSpare`] keeps one process started ahead of time for the next
 //!   Chat.
 //! - [`context_window`], [`AssistantMessage::context_window_used`],
@@ -37,6 +40,7 @@ mod context_window;
 mod control;
 mod error;
 mod event;
+mod ledger;
 mod locate;
 mod mcp;
 mod options;
@@ -60,6 +64,7 @@ pub use event::{
     MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
     UserContent, UserMessage, starts_subagent,
 };
+pub use ledger::{GroupLedger, Registration};
 pub use mcp::{McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix};
 pub use options::{ModelOption, SessionOptions, SlashCommand};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};

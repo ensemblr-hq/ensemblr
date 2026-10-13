@@ -1,23 +1,32 @@
 //! The HTTP API under `/v1/`, as `concierge_sync::wire` describes it.
 
 mod account;
+mod blobs;
+mod events;
 mod extract;
 mod push;
+mod runs;
 mod sign_in;
+mod turns;
+
+pub(crate) use turns::{sweep as sweep_turns, sweep_until_stopped};
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderValue, Method, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
+use concierge_core::{AccountId, MachineId};
 use concierge_sync::wire::{
-    ACCOUNT_PATH, API_VERSION, CODES_PATH, ErrorBody, ErrorKind, MACHINES_PATH, PUSH_PATH,
-    SERVER_PATH, SIGN_IN_PATH, ServerInfo,
+    ACCOUNT_PATH, API_VERSION, BLOBS_PATH, CODES_PATH, EVENTS_PATH, ErrorBody, ErrorKind,
+    MACHINES_PATH, MAX_EVENTS_BODY, MISSING_BLOBS_PATH, PULL_PATH, PUSH_PATH, Push, RUNS_PATH,
+    SERVER_PATH, SIGN_IN_PATH, ServerInfo, TURNS_PATH,
 };
 
+use crate::blobs::BlobFiles;
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::hub::Hub;
@@ -25,9 +34,15 @@ use crate::mail::Mailer;
 use crate::rate::RateLimits;
 use crate::secret::CodeKey;
 use crate::store::{Store, StoreError};
+use crate::uploads::Uploads;
 
-/// The largest request body the server reads.
+/// The largest request body the server reads, for the requests that don't
+/// say otherwise.
 const MAX_BODY: usize = 64 * 1024;
+
+/// The largest body of a question about which blobs are missing: a few
+/// thousand hashes.
+const MAX_MISSING_BODY: usize = 1024 * 1024;
 
 /// What every handler shares.
 #[derive(Debug, Clone)]
@@ -41,6 +56,8 @@ pub(crate) struct Shared {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) limits: RateLimits,
     pub(crate) hub: Arc<Hub>,
+    pub(crate) blobs: BlobFiles,
+    pub(crate) uploads: Uploads,
     pub(crate) code_key: CodeKey,
 }
 
@@ -49,8 +66,23 @@ impl AppState {
         Self(Arc::new(shared))
     }
 
-    fn now(&self) -> i64 {
+    pub(crate) fn now(&self) -> i64 {
         self.0.clock.now()
+    }
+
+    /// Pushes `message` to the sockets of the Account's Machines other than
+    /// `except`. A database that fails to say who they are is logged: the
+    /// others pull or ask again at their next round, and the request that
+    /// asked for the push has already done its work.
+    async fn notify_others(&self, account: AccountId, except: MachineId, message: Push) {
+        let others = self
+            .store(move |store| store.other_machines(account, except))
+            .await;
+        if let Ok(machines) = others {
+            self.0.hub.push(&machines, &message);
+        } else {
+            tracing::warn!(%account, "couldn't tell the Account's other Machines");
+        }
     }
 
     /// Runs `work` on the database off the async threads.
@@ -69,7 +101,7 @@ impl AppState {
 
 /// The API's routes.
 pub(crate) fn router(state: AppState) -> Router {
-    Router::new()
+    let small = Router::new()
         .route(SERVER_PATH, get(server_info))
         .route(CODES_PATH, post(sign_in::request_code))
         .route(SIGN_IN_PATH, post(sign_in::sign_in))
@@ -79,17 +111,45 @@ pub(crate) fn router(state: AppState) -> Router {
             delete(account::sign_out_machine),
         )
         .route(PUSH_PATH, get(push::push))
+        .route(TURNS_PATH, get(turns::turns))
+        .route(
+            &format!("{TURNS_PATH}/{{task}}"),
+            post(turns::claim).put(turns::renew).delete(turns::release),
+        )
+        .route(RUNS_PATH, get(runs::run_requests).post(runs::request_run))
+        .route(&format!("{RUNS_PATH}/{{id}}"), delete(runs::acknowledge))
+        .layer(DefaultBodyLimit::max(MAX_BODY));
+    // A batch of events is far bigger than anything else a Machine posts.
+    let events = Router::new()
+        .route(EVENTS_PATH, post(events::store_events))
+        .route(PULL_PATH, post(events::pull_events))
+        .layer(DefaultBodyLimit::max(MAX_EVENTS_BODY));
+    let missing = Router::new()
+        .route(MISSING_BLOBS_PATH, post(blobs::missing_blobs))
+        .layer(DefaultBodyLimit::max(MAX_MISSING_BODY));
+    // A blob streams to disk, and the handler holds it to the server's
+    // limit on a file, so it needs no limit from the router.
+    let blobs = Router::new()
+        .route(
+            &format!("{BLOBS_PATH}/{{hash}}"),
+            get(blobs::get_blob).put(blobs::put_blob),
+        )
+        .layer(DefaultBodyLimit::disable());
+    small
+        .merge(events)
+        .merge(missing)
+        .merge(blobs)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
-        .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(state)
 }
 
 /// `GET /v1/server`.
-async fn server_info() -> Json<ServerInfo> {
+async fn server_info(State(state): State<AppState>) -> Json<ServerInfo> {
     Json(ServerInfo {
         api: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        max_file: Some(state.0.config.limits.file.as_u64()),
     })
 }
 

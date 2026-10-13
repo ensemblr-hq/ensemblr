@@ -70,6 +70,7 @@ fn every_step_draws(cx: &mut TestAppContext) {
             email: "ada@example.com".to_owned(),
             machines: vec![machine(1, true), machine(2, false)],
             problem: Some("The server didn't answer.".to_owned()),
+            sync: None,
         }),
     ];
     for status in statuses {

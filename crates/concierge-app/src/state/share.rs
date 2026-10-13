@@ -268,6 +268,7 @@ mod tests {
             created: 0,
             last_activity,
             place: 0,
+            places: Vec::new(),
         }
     }
 
@@ -294,6 +295,8 @@ mod tests {
                         .unwrap(),
                     name: "Taxes".to_owned(),
                     folders: Vec::new(),
+                    conflicts: Vec::new(),
+                    places: Vec::new(),
                 }],
                 cx,
             );

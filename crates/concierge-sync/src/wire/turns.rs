@@ -1,0 +1,91 @@
+//! Whose turn it is to work in a Task (ADR 0066).
+
+use std::time::Duration;
+
+use concierge_core::{MachineId, TaskId};
+use serde::{Deserialize, Serialize};
+
+/// The turns running now: `GET` answers [`Turns`]. `POST`, `PUT` and
+/// `DELETE` on `/v1/turns/{task}` claim, renew and release one. `PUT` takes
+/// a [`TurnRenewal`].
+pub const TURNS_PATH: &str = "/v1/turns";
+
+/// How long a claim or a renewal holds a turn. A Machine that doesn't renew
+/// it in that time loses the turn.
+pub const TURN_LEASE: Duration = Duration::from_secs(90);
+
+/// How often the Machine that runs a turn renews it.
+pub const TURN_RENEW_EVERY: Duration = Duration::from_secs(30);
+
+/// The path of the turn in `task`.
+#[must_use]
+pub fn turn_path(task: TaskId) -> String {
+    format!("{TURNS_PATH}/{task}")
+}
+
+/// The turns the Account has running.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Turns {
+    /// One per Task that has a turn running.
+    pub turns: Vec<TurnInfo>,
+}
+
+/// A turn some Machine runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnInfo {
+    /// The Task.
+    #[serde(with = "super::id")]
+    pub task: TaskId,
+    /// The Machine that runs the turn.
+    #[serde(with = "super::id")]
+    pub machine: MachineId,
+    /// Its name, as it gave it when it signed in.
+    pub machine_name: String,
+    /// When the turn started, in milliseconds since the Unix epoch.
+    pub since: i64,
+}
+
+/// A Machine, by id and name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineRef {
+    /// The Machine.
+    #[serde(with = "super::id")]
+    pub id: MachineId,
+    /// Its name.
+    pub name: String,
+}
+
+/// What a Machine sends to renew its turn: the lease it was granted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnRenewal {
+    /// The [`TurnClaim::Granted::lease`] the Machine holds.
+    pub lease: u64,
+}
+
+/// The answer to claiming or renewing a turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum TurnClaim {
+    /// The asking Machine holds the turn for `lease_seconds` more.
+    Granted {
+        /// Names this grant, and no other: the server numbers every lease
+        /// it grants once. A renewal must send it back, so a Machine that
+        /// lost the turn can't take it up again by renewing.
+        lease: u64,
+        /// How long the lease lasts, in seconds, from this answer.
+        lease_seconds: u32,
+        /// The Machine whose lease ran out and whose turn this one took
+        /// over, if there was one. A renewal never has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cut_off: Option<MachineRef>,
+    },
+    /// Another Machine holds the turn. Only a claim gets this.
+    Taken {
+        /// The turn it runs.
+        holder: TurnInfo,
+    },
+    /// The renewal came too late or too stale: the lease ended, and the
+    /// asking Machine no longer holds the turn. It should stop the turn.
+    /// Only a renewal gets this.
+    Lost,
+}

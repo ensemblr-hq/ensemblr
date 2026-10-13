@@ -18,6 +18,7 @@ use concierge_store::{Cursor, HistoryPage as StorePage, TaskSummary};
 use serde_json::Value;
 
 use super::outputs::Roots;
+use crate::sync::files::Located;
 
 pub(crate) mod questions;
 
@@ -365,11 +366,19 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
             failed: *failed,
             refused: *refused,
         },
-        TaskActivity::OutputRecorded { output, .. } => EntryKind::Output {
-            path: output.path().to_owned(),
-            change: output.change(),
-            work_file: roots.is_work_file(output.path()),
-        },
+        TaskActivity::OutputRecorded { output, .. } => {
+            // Recorded on any Machine, at that Machine's path; shown at
+            // where this one has it, when it does (ADR 0076).
+            let path = match roots.locate(output.path()) {
+                Located::Here(path) => path,
+                Located::Elsewhere => output.path().to_owned(),
+            };
+            EntryKind::Output {
+                work_file: roots.is_work_file(&path),
+                path,
+                change: output.change(),
+            }
+        }
         TaskActivity::Notice { text, remedy, .. } => EntryKind::Notice {
             text: text.clone(),
             remedy: remedy.as_ref().map(|remedy| match remedy {
@@ -453,6 +462,7 @@ pub(crate) fn task_info(summary: &TaskSummary, status: TaskStatus) -> TaskInfo {
         place: summary.place,
         project: summary.task.project(),
         folders: folder_paths(summary.task.own_folders()),
+        places: Vec::new(),
         access: summary.task.access().level(),
         grants: grant_list(summary.task.access().grants()),
         approval_mode: summary.task.approval_mode(),

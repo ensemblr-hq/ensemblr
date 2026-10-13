@@ -342,6 +342,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         options: ClaudeOptions::default(),
                         context_window: None,
                         subagents: running.iter().map(|&call| call.to_owned()).collect(),
+                        held: Vec::new(),
                     }),
                 },
                 cx,

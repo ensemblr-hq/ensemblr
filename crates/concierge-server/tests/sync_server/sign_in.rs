@@ -224,7 +224,11 @@ fn a_malformed_request_is_invalid_and_says_why() {
     assert_eq!(blank_name.kind(), "invalid_request");
 
     let too_big = server.post_text("/v1/codes", &" ".repeat(65 * 1024));
-    assert_eq!(too_big.kind(), "invalid_request", "{too_big:?}");
+    assert_eq!(
+        (too_big.status, too_big.kind()),
+        (413, "too_large"),
+        "{too_big:?}"
+    );
 }
 
 #[test]

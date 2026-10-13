@@ -6,7 +6,7 @@ mod prompt_file;
 
 pub(crate) use prompt_file::directory as prompts_directory;
 
-use concierge_client::ConnectorScope;
+use concierge_client::{ConnectorScope, RunNow};
 use concierge_core::{AutomationId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
@@ -31,6 +31,15 @@ pub(crate) enum Pending {
 /// What a request that finished says next to the form.
 const SAVED: &str = "Saved.";
 const STARTED: &str = "Started a Run. It shows under Runs.";
+
+/// What the editor says once "Run now" was answered: a Run started here, or
+/// the request sent to the Home machine (ADR 0078).
+fn run_now_note(run: &RunNow) -> String {
+    match run {
+        RunNow::Started(_) => STARTED.to_owned(),
+        RunNow::Requested { home } => format!("Asked {home} to run it."),
+    }
+}
 const ROTATED: &str = "Made a new secret. The old one no longer works.";
 
 /// One Automation being edited, or a new one being written.
@@ -358,7 +367,7 @@ impl AutomationModel {
         self.ask_daemon(
             Pending::Starting,
             AppState::run_automation_now,
-            |this, _run, _| this.note = Some(STARTED.to_owned()),
+            |this, run, _| this.note = Some(run_now_note(&run)),
             cx,
         );
     }

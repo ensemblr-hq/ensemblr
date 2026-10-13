@@ -16,14 +16,16 @@
 
 mod ends;
 mod files;
+mod pending;
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::PathBuf;
 
 use concierge_client::{
-    AnsweredQuestion, Author, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt,
-    QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
+    AnsweredQuestion, Author, Entry, EntryId, EntryKind, HeldMessage, NoticeRemedy,
+    PermissionPrompt, QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
+    turn_failed_notice,
 };
 use concierge_core::OutputChange;
 
@@ -203,6 +205,9 @@ pub(crate) struct PendingMessage {
     posted: u64,
     /// Why the daemon didn't take it, once it didn't.
     pub(crate) failed: Option<String>,
+    /// Whether that was because the Task has Folders this Machine hasn't
+    /// mapped (ADR 0076): it can go without them.
+    pub(crate) unmapped: bool,
 }
 
 impl PendingMessage {
@@ -262,6 +267,11 @@ pub(crate) struct Timeline {
     pending: Vec<PendingMessage>,
     /// The id the next pending message gets.
     next_pending: u64,
+    /// The messages written here that wait for another Machine's turn in
+    /// the Task to end, oldest first (ADR 0077).
+    held: Vec<HeldMessage>,
+    /// The Machine that runs a turn in the Task, while it is not this one.
+    elsewhere: Option<String>,
 }
 
 impl Timeline {
@@ -287,6 +297,8 @@ impl Timeline {
             timeline.add(entry);
         }
         timeline.partial.clone_from(&state.partial);
+        timeline.held.clone_from(&state.held);
+        timeline.elsewhere = elsewhere_of(&state.task.status);
         timeline.prompts.clone_from(&state.prompts);
         timeline.questions.clone_from(&state.questions);
         timeline.running.clone_from(&state.subagents);
@@ -298,6 +310,13 @@ impl Timeline {
         // A Task that is Failed doesn't say its last turn failed: the daemon
         // also fails one whose `claude` ended between turns.
         *self = timeline;
+    }
+
+    /// Whether the history shows a file the Task created or changed.
+    pub(crate) fn has_outputs(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, Item::Output { .. }))
     }
 
     /// How many of the user's messages Claude has finished answering: the
@@ -361,89 +380,6 @@ impl Timeline {
         !self.prompts.is_empty() || !self.questions.is_empty()
     }
 
-    /// The user's messages the history doesn't have yet, oldest first.
-    pub(crate) fn pending(&self) -> &[PendingMessage] {
-        &self.pending
-    }
-
-    /// The pending message `id`, while it is pending.
-    pub(crate) fn pending_message(&self, id: u64) -> Option<&PendingMessage> {
-        self.pending.iter().find(|pending| pending.id == id)
-    }
-
-    /// Whether one of the user's messages is on its way to the daemon.
-    pub(crate) fn is_posting(&self) -> bool {
-        self.pending.iter().any(PendingMessage::is_on_its_way)
-    }
-
-    /// Whether Claude has a message of the user's to get to: one on its way,
-    /// or one in the history it hasn't finished answering. From Send until
-    /// the daemon says the Task works, this is what says so.
-    pub(crate) fn awaits_claude(&self) -> bool {
-        self.is_posting() || self.asked > self.answered
-    }
-
-    /// Shows the user's message `text`, with `attachments`, at the end of
-    /// the history, on its way since `at`. Returns its id.
-    pub(crate) fn post(&mut self, text: &str, attachments: Vec<PathBuf>, at: u64) -> u64 {
-        let id = self.next_pending;
-        self.next_pending += 1;
-        self.pending.push(PendingMessage {
-            id,
-            text: text.trim().to_owned(),
-            attachments,
-            posted: at,
-            failed: None,
-        });
-        self.order_pending();
-        id
-    }
-
-    /// The daemon refused the pending message `id` for `reason`. It stays,
-    /// saying why.
-    pub(crate) fn refuse(&mut self, id: u64, reason: String) {
-        if let Some(pending) = self.pending.iter_mut().find(|pending| pending.id == id) {
-            pending.failed = Some(reason);
-        }
-        self.order_pending();
-    }
-
-    /// Puts the refused message `id` on its way again and returns it; `None`
-    /// when no refused message has that id. Its copy may be one written for
-    /// an earlier try, whose answer the connection lost.
-    pub(crate) fn resend(&mut self, id: u64) -> Option<&PendingMessage> {
-        let pending = self
-            .pending
-            .iter_mut()
-            .find(|pending| pending.id == id && !pending.is_on_its_way())?;
-        pending.failed = None;
-        self.order_pending();
-        self.pending_message(id)
-    }
-
-    /// Puts the message on its way ahead of the refused ones, since its copy
-    /// lands before them, and these in the order they were first sent.
-    fn order_pending(&mut self) {
-        self.pending
-            .sort_by_key(|pending| (!pending.is_on_its_way(), pending.id));
-    }
-
-    /// Takes the pending message `id` out of the history and returns it.
-    pub(crate) fn withdraw(&mut self, id: u64) -> Option<PendingMessage> {
-        let index = self.pending.iter().position(|pending| pending.id == id)?;
-        Some(self.pending.remove(index))
-    }
-
-    /// Takes every message the daemon refused out of the history, oldest
-    /// first.
-    pub(crate) fn withdraw_refused(&mut self) -> Vec<PendingMessage> {
-        let (refused, kept) = mem::take(&mut self.pending)
-            .into_iter()
-            .partition(|pending| !pending.is_on_its_way());
-        self.pending = kept;
-        refused
-    }
-
     /// Applies one update from the Task's subscription.
     pub(crate) fn apply(&mut self, update: Update) {
         match update {
@@ -467,56 +403,65 @@ impl Timeline {
             }
             Update::SubagentsChanged { running } => self.running = running,
             Update::Status { status } => {
+                self.elsewhere = elsewhere_of(&status);
                 if !is_on_a_turn(&status) {
                     self.answered = self.asked;
                 }
             }
-            Update::TurnFinished { outcome } => {
-                self.partial = None;
-                let turn = self.turn_of(self.answered);
-                self.answered = (self.answered + 1).min(self.asked);
-                // A turn's end comes untimed; it takes the time of the item
-                // before it.
-                let at = self.last_stamp();
-                match outcome {
-                    TurnOutcome::Completed => {}
-                    TurnOutcome::Interrupted => {
-                        self.ends.insert(turn, TurnEnd::Interrupted);
-                        self.notice("Stopped.".to_owned(), at);
-                    }
-                    TurnOutcome::Failed { message } => {
-                        // The daemon records the notice just before; one
-                        // from a daemon that didn't is said here.
-                        let text = turn_failed_notice(&message);
-                        let recorded = matches!(
-                            self.items.last(),
-                            Some(Item::Notice { text: said, .. }) if *said == text
-                        );
-                        let notice = Some(self.items.len() - usize::from(recorded));
-                        if !recorded {
-                            self.notice(text, at);
-                        }
-                        self.ends.insert(
-                            turn,
-                            TurnEnd::Failed {
-                                reason: message,
-                                notice,
-                            },
-                        );
-                    }
-                }
-            }
+            Update::TaskChanged { task } => self.elsewhere = elsewhere_of(&task.status),
+            Update::HeldChanged { held } => self.held = held,
+            Update::TurnFinished { outcome } => self.finish_turn(outcome),
             // The Task view reads these from the Task itself, and the app
             // closes a deleted Task when the Task list says it's gone;
             // Computer use reaches only an overlay host's subscription.
-            Update::TaskChanged { .. }
-            | Update::TaskDeleted { .. }
+            Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
             | Update::ContextWindowChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }
-            | Update::ConnectorsChanged => {}
+            | Update::ConnectorsChanged
+            // The Task list refreshes what another Machine changed.
+            | Update::ProjectsChanged
+            | Update::AutomationsChanged => {}
+        }
+    }
+
+    /// A turn ended: the answer Claude was writing is done, and the turn's
+    /// end shows when it wasn't the usual one.
+    fn finish_turn(&mut self, outcome: TurnOutcome) {
+        self.partial = None;
+        let turn = self.turn_of(self.answered);
+        self.answered = (self.answered + 1).min(self.asked);
+        // A turn's end comes untimed; it takes the time of the item
+        // before it.
+        let at = self.last_stamp();
+        match outcome {
+            TurnOutcome::Completed => {}
+            TurnOutcome::Interrupted => {
+                self.ends.insert(turn, TurnEnd::Interrupted);
+                self.notice("Stopped.".to_owned(), at);
+            }
+            TurnOutcome::Failed { message } => {
+                // The daemon records the notice just before; one
+                // from a daemon that didn't is said here.
+                let text = turn_failed_notice(&message);
+                let recorded = matches!(
+                    self.items.last(),
+                    Some(Item::Notice { text: said, .. }) if *said == text
+                );
+                let notice = Some(self.items.len() - usize::from(recorded));
+                if !recorded {
+                    self.notice(text, at);
+                }
+                self.ends.insert(
+                    turn,
+                    TurnEnd::Failed {
+                        reason: message,
+                        notice,
+                    },
+                );
+            }
         }
     }
 
@@ -775,6 +720,15 @@ fn notice_text(kind: EntryKind) -> Option<String> {
         | EntryKind::Questions { .. } => return None,
     };
     Some(text)
+}
+
+/// The Machine that runs a turn in a Task with `status`, when it isn't this
+/// one.
+fn elsewhere_of(status: &TaskStatus) -> Option<String> {
+    match status {
+        TaskStatus::Elsewhere { machine } => Some(machine.clone()),
+        _ => None,
+    }
 }
 
 /// Whether a Task with `status` is on a turn: working on it, or waiting for

@@ -15,6 +15,7 @@
 //! This crate does no I/O and knows nothing of SQLite, so the server can
 //! read events without the daemon's store.
 
+mod blob;
 #[expect(
     clippy::must_use_candidate,
     clippy::missing_errors_doc,
@@ -26,9 +27,11 @@ pub mod codec;
 mod event;
 mod hlc;
 
+pub use blob::{BlobHash, BlobHasher, BlobRef, InvalidBlobHash};
 pub use codec::{Corrupt, decode_event, encode_event};
 pub use event::{
-    AnsweredQuestion, Author, AutomationEvent, Event, EventId, NoticeRemedy, ProjectEvent,
-    Recorded, TaskActivity, TaskEvent,
+    AnsweredQuestion, Author, AutomationEvent, Event, EventId, FileContent, FilesEvent,
+    NoticeRemedy, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded, Replicated, ScratchFile,
+    TaskActivity, TaskEvent,
 };
 pub use hlc::{Clock, Hlc, SystemClock};
