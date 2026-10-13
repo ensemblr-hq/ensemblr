@@ -422,6 +422,7 @@ fn on_command(received: Received, cx: &mut App) {
             let app = cx.global::<Concierge>().app.clone();
             app.update(cx, AppState::new_chat);
         }
+        UiCommand::OpenSettings => show_settings(None, cx),
         UiCommand::OpenQuickPanel => {
             if !activate_quick_panel(cx) {
                 open_quick_panel(source, at, cx);
