@@ -311,17 +311,22 @@ impl DiagnosticsPane {
 
     /// Where the daemon's log and the app's go.
     fn logs_section(log: Option<&LogSink>, cx: &App) -> impl IntoElement {
-        let daemon: AnyElement = match log.map(|log| (log, journal_command(log))) {
-            Some((_, Some(command))) => h_flex()
+        let copyable = |text: String, id: &'static str, tooltip: &'static str| {
+            h_flex()
                 .gap_1()
-                .child(code(command.clone(), cx))
-                .child(
-                    Clipboard::new("copy-journal-command")
-                        .xsmall()
-                        .value(command)
-                        .tooltip("Copy the command"),
-                )
-                .into_any_element(),
+                .child(code(text.clone(), cx))
+                .child(Clipboard::new(id).xsmall().value(text).tooltip(tooltip))
+                .into_any_element()
+        };
+        let daemon: AnyElement = match log.map(|log| (log, journal_command(log))) {
+            Some((_, Some(command))) => {
+                copyable(command, "copy-journal-command", "Copy the command")
+            }
+            Some((LogSink::File { path }, None)) => copyable(
+                path.display().to_string(),
+                "copy-daemon-log-path",
+                "Copy the path",
+            ),
             Some((LogSink::Stderr | LogSink::Journal { .. }, None)) => {
                 SharedString::from("Standard error of whoever started it.").into_any_element()
             }

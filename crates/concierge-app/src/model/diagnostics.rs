@@ -36,9 +36,11 @@ pub(crate) const APP_LOG_COMMAND: &str = "journalctl --user";
 pub(crate) const APP_LOG: &str = "Standard error, which macOS doesn't keep. To read it, quit Concierge and start it from a \
      terminal:";
 
-/// The command that starts the app with its log in the terminal.
+/// The command that starts the app, installed in Applications, with its
+/// log in the terminal.
 #[cfg(target_os = "macos")]
-pub(crate) const APP_LOG_COMMAND: &str = "CONCIERGE_LOG=debug concierge-app";
+pub(crate) const APP_LOG_COMMAND: &str =
+    "CONCIERGE_LOG=debug /Applications/Concierge.app/Contents/MacOS/concierge-app";
 
 /// The protocol a layer shell is offered under.
 #[cfg(target_os = "linux")]
@@ -180,7 +182,7 @@ pub(crate) fn path_entries(path: &str) -> Vec<&str> {
 pub(crate) fn journal_command(log: &LogSink) -> Option<String> {
     match log {
         LogSink::Journal { identifier } => Some(format!("journalctl --user -t {identifier}")),
-        LogSink::Stderr => None,
+        LogSink::File { .. } | LogSink::Stderr => None,
     }
 }
 

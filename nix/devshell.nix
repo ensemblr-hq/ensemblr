@@ -17,6 +17,8 @@
   gh,
   just,
   nixfmt,
+  # macOS
+  resvg,
   # Linux
   bubblewrap,
   cmake,
@@ -82,7 +84,8 @@ let
   };
 
   darwin = mkShellNoCC {
-    packages = tools;
+    # `just bundle` draws the app's icon with resvg (ADR 0067).
+    packages = tools ++ [ resvg ];
     # The Rust toolchain goes on PATH here rather than in `packages`: as a
     # package, rust-overlay propagates Nix's clang wrapper, libiconv and
     # NIX_LDFLAGS, and Rust binaries would then link dylibs from /nix/store

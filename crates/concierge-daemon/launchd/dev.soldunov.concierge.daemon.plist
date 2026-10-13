@@ -2,12 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The daemon's launchd agent on macOS, the counterpart of
-  systemd/concierge-daemon.service. @daemon@ is the daemon's binary and @log@
-  the file its output goes to; launchd expands neither `~` nor variables.
+  systemd/concierge-daemon.service. @daemon@ is the daemon's binary.
 
-  `just daemon-start` puts this checkout's debug build and
-  ~/Library/Logs/Concierge/daemon.log there, adds debug logging and loads it
-  from ~/Library/LaunchAgents. The signed app ships its own (phase 16).
+  `just daemon-start` puts this checkout's debug build there, adds debug
+  logging and loads it from ~/Library/LaunchAgents. The Mac app carries a
+  copy that packaging/macos/bundle.sh makes from this one: it names the
+  daemon inside the app with BundleProgram instead, and the app registers it
+  with SMAppService (ADR 0067).
 -->
 <plist version="1.0">
 <dict>
@@ -35,9 +36,12 @@
   <integer>30</integer>
   <key>ProcessType</key>
   <string>Interactive</string>
-  <key>StandardOutPath</key>
-  <string>@log@</string>
-  <key>StandardErrorPath</key>
-  <string>@log@</string>
+  <!-- launchd expands neither `~` nor variables in StandardErrorPath, so
+       the daemon opens its log itself. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CONCIERGE_LOG_FILE</key>
+    <string>~/Library/Logs/Concierge/daemon.log</string>
+  </dict>
 </dict>
 </plist>

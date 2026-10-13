@@ -32,15 +32,16 @@
 //! stops them at once if told to, then exits with status 75 so the service
 //! manager starts the upgraded binary (ADR 0025).
 //!
-//! It logs to the journal when systemd started it, and to stderr otherwise,
-//! which the development launchd agent sends to
-//! `~/Library/Logs/Concierge/daemon.log`.
+//! It logs to the file `CONCIERGE_LOG_FILE` names, an absolute path or one
+//! under `~/`, which is how both launchd agents send it to
+//! `~/Library/Logs/Concierge/daemon.log`. Without one it logs to the journal
+//! when systemd started it, and to stderr otherwise.
 //! `CONCIERGE_LOG` picks what gets logged, in `tracing`'s target syntax:
 //! `info` (the default), `debug`, or `info,concierge_daemon=debug`.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs::DirBuilder;
+use std::fs::{DirBuilder, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,9 @@ use tracing_subscriber::{Layer, fmt};
 
 /// The syslog identifier of the daemon's journal entries.
 const JOURNAL_IDENTIFIER: &str = "concierge-daemon";
+
+/// The variable that names the file the daemon logs to.
+const LOG_FILE: &str = "CONCIERGE_LOG_FILE";
 
 /// The program that runs first inside every sandbox.
 const SANDBOX_INIT: &str = "concierge-sandbox-init";
@@ -389,6 +393,29 @@ fn init_logging() -> LogSink {
         .ok()
         .and_then(|targets| targets.parse::<Targets>().ok())
         .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
+    // The Mac app's launchd agent names the file, since launchd expands
+    // neither `~` nor variables in a plist's own log paths.
+    let file = env::var_os(LOG_FILE).and_then(|value| {
+        let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
+        if path.is_none() {
+            eprintln!("{LOG_FILE} isn't an absolute path or one under ~/, logging to stderr");
+        }
+        path
+    });
+    if let Some(path) = file {
+        match append_output_to(&path) {
+            Ok(()) => {
+                tracing_subscriber::registry()
+                    .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
+                    .init();
+                return LogSink::File { path };
+            }
+            Err(error) => eprintln!(
+                "couldn't open {}, logging to stderr: {error}",
+                path.display()
+            ),
+        }
+    }
     // systemd sets JOURNAL_STREAM for a unit whose output goes to the
     // journal; write structured entries there instead of plain lines.
     if env::var_os("JOURNAL_STREAM").is_some() {
@@ -414,6 +441,30 @@ fn init_logging() -> LogSink {
     LogSink::Stderr
 }
 
+/// The file `CONCIERGE_LOG_FILE` names: an absolute path, or one that starts
+/// with `~/`, under `home`.
+fn log_file_path(value: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
+    let path = Path::new(value);
+    let path = match path.strip_prefix("~") {
+        Ok(rest) if !rest.as_os_str().is_empty() => home?.join(rest),
+        Ok(_) => return None,
+        Err(_) => path.to_path_buf(),
+    };
+    path.is_absolute().then_some(path)
+}
+
+/// Appends standard output and standard error, panics included, to `path`,
+/// creating it and its folder when they're missing.
+fn append_output_to(path: &Path) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        DirBuilder::new().recursive(true).create(folder)?;
+    }
+    let file = OpenOptions::new().create(true).append(true).open(path)?;
+    rustix::stdio::dup2_stdout(&file)?;
+    rustix::stdio::dup2_stderr(&file)?;
+    Ok(())
+}
+
 fn describe(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
@@ -429,10 +480,64 @@ fn describe(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::ffi::OsString;
     use std::fs;
+    use std::io::Write as _;
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
 
-    use super::{client_command, config_directory, data_directory, parse_port, parse_switch};
+    use super::{
+        append_output_to, client_command, config_directory, data_directory, log_file_path,
+        parse_port, parse_switch,
+    };
+
+    #[test]
+    fn the_log_file_is_absolute_or_under_the_home_folder() {
+        let home = Some(Path::new("/Users/me"));
+        let path = |value: &str| log_file_path(value.as_ref(), home);
+
+        assert_eq!(
+            path("~/Library/Logs/Concierge/daemon.log"),
+            Some(PathBuf::from("/Users/me/Library/Logs/Concierge/daemon.log"))
+        );
+        assert_eq!(
+            path("/var/log/concierge.log"),
+            Some(PathBuf::from("/var/log/concierge.log"))
+        );
+        for refused in ["", "~", "~/", "daemon.log", "~other/daemon.log"] {
+            assert_eq!(path(refused), None, "{refused:?}");
+        }
+        assert_eq!(log_file_path("~/daemon.log".as_ref(), None), None);
+    }
+
+    #[test]
+    fn the_log_files_folder_is_made_when_it_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("Logs/Concierge/daemon.log");
+
+        // Only in a child, since it takes the process's standard error.
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::the_log_file_child_writes_through_its_redirected_stderr",
+            ])
+            .env("CONCIERGE_TEST_LOG_FILE", &log)
+            .status()
+            .unwrap();
+
+        assert!(status.success());
+        let written = fs::read_to_string(&log).unwrap();
+        assert!(written.contains("to the log file"), "{written:?}");
+    }
+
+    /// Run by the test above, in a process of its own.
+    #[test]
+    fn the_log_file_child_writes_through_its_redirected_stderr() {
+        let Some(log) = std::env::var_os("CONCIERGE_TEST_LOG_FILE") else {
+            return;
+        };
+        append_output_to(Path::new(&log)).unwrap();
+        // Straight to the descriptor: the test harness captures `eprintln!`.
+        std::io::stderr().write_all(b"to the log file\n").unwrap();
+    }
 
     #[test]
     fn the_terminal_client_goes_by_its_name_only_when_the_path_finds_the_same_file() {

@@ -31,7 +31,21 @@ ci: nix-fmt-check flake-check rust-fmt-check deny
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work. The escape tests must run a real sandbox, not skip.
 # Run `just check` on HEAD and post it to GitHub as `just check (<platform>)`.
-signoff:
+signoff: require-pushed
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha=$(git rev-parse HEAD)
+    export CONCIERGE_REQUIRE_SANDBOX=1
+    just check
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
+        -f state=success -f context="just check ({{ platform }})" \
+        -f description="Passed on $(uname -n)"
+    echo "signoff: marked $sha as passing just check ({{ platform }})"
+
+# A signoff names a commit, so the tree has to be that commit, and GitHub has
+# to have it to show the status.
+[private]
+require-pushed:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -n "$(git status --porcelain)" ]; then
@@ -43,12 +57,6 @@ signoff:
         echo "signoff: push $sha first; GitHub can only mark a commit it has" >&2
         exit 1
     fi
-    export CONCIERGE_REQUIRE_SANDBOX=1
-    just check
-    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
-        -f state=success -f context="just check ({{ platform }})" \
-        -f description="Passed on $(uname -n)"
-    echo "signoff: marked $sha as passing just check ({{ platform }})"
 
 # Format Nix and Rust.
 fmt:
@@ -91,6 +99,28 @@ appimage-docker:
         --env OWNER="$(id -u):$(id -g)" ubuntu:24.04 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
             packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
+
+# Signs ad hoc unless APPLE_SIGNING_IDENTITY names a Developer ID
+# certificate (ADR 0067).
+# Build target/macos/Concierge.app from release binaries and sign it.
+[macos]
+bundle:
+    packaging/macos/bundle.sh
+    packaging/macos/sign.sh
+
+# Packs the app as it is: `just bundle` first, and for a release notarize it
+# too. Signed when APPLE_SIGNING_IDENTITY is set.
+# Pack target/macos/Concierge.app into a DMG.
+[macos]
+dmg:
+    packaging/macos/dmg.sh
+
+# Needs an App Store Connect API key in APPLE_API_KEY_PATH, APPLE_API_KEY_ID
+# and APPLE_API_ISSUER, or a keychain profile in CONCIERGE_NOTARY_PROFILE.
+# Notarize the app or the DMG and staple the ticket to it.
+[macos]
+notarize file:
+    packaging/macos/notarize.sh "{{ file }}"
 
 # Needs a GPU, so `check` and CI never run it.
 # Render the Main window's states (Automation list, editor and Run history,
@@ -181,11 +211,10 @@ daemon_log := home_directory() / "Library/Logs/Concierge/daemon.log"
 [macos]
 daemon-start:
     cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
-    mkdir -p "$(dirname "{{ launch_agent }}")" "$(dirname "{{ daemon_log }}")"
+    mkdir -p "$(dirname "{{ launch_agent }}")"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
-        -e "s|@log@|{{ daemon_log }}|" \
         crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
-    plutil -insert EnvironmentVariables -json '{"CONCIERGE_LOG":"info,concierge_daemon=debug"}' "{{ launch_agent }}"
+    plutil -insert EnvironmentVariables.CONCIERGE_LOG -string "info,concierge_daemon=debug" "{{ launch_agent }}"
     plutil -lint -s "{{ launch_agent }}"
     if launchctl print "gui/$(id -u)/{{ launchd_label }}" >/dev/null 2>&1; then \
         launchctl bootout "gui/$(id -u)/{{ launchd_label }}"; \
@@ -208,9 +237,39 @@ daemon-logs:
 
 # --- Remote Mac (from Linux) ------------------------------------------------
 
-# CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode.
+# CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode. A
+# CONCIERGE_REQUIRE_SANDBOX set here goes with it.
 # Copy this checkout to a Mac and run `just check` there.
 [linux]
 mac-check:
     rsync -a --delete --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+
+# `just signoff` for the Mac, from here: the Mac checks the copy of a clean,
+# pushed HEAD that `just mac-check` sends it, and this machine posts the
+# status. The escape tests must run a real Seatbelt sandbox, not skip.
+# Run `just check` on the Mac and post it to GitHub as `just check (macOS)`.
+[linux]
+mac-signoff: require-pushed
+    CONCIERGE_REQUIRE_SANDBOX=1 just mac-check
+    gh api --method POST "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" --silent \
+        -f state=success -f context="just check (macOS)" \
+        -f description="Passed on {{ mac_host }} over SSH"
+    @echo "mac-signoff: marked $(git rev-parse HEAD) as passing just check (macOS)"
+
+# --- Releases (ADR 0068) ----------------------------------------------------
+
+# Needs the Apple secrets, which Ensemblr's `release` run script takes from
+# Infisical, the Mac at CONCIERGE_MAC_HOST, and Docker. Only a pushed commit
+# with both `just check` statuses and an untagged version is published.
+# Build the AppImage and the notarized DMG and publish them as v<version>.
+[linux]
+release:
+    packaging/release.sh
+
+# Builds nothing: the secrets, the Mac's signing and notarization, and the
+# commit's signoffs.
+# Check that this commit could be released.
+[linux]
+release-check:
+    packaging/release.sh --check

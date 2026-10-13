@@ -210,6 +210,7 @@ fn path_text(path: &Path) -> String {
 fn log_text(log: &LogSink) -> String {
     match log {
         LogSink::Journal { identifier } => format!("journalctl --user -t {identifier}"),
+        LogSink::File { path } => path_text(path),
         LogSink::Stderr => "standard error".to_owned(),
     }
 }
@@ -393,6 +394,19 @@ mod tests {
         diagnostics.log = LogSink::Stderr;
         let sections = daemon_sections(&diagnostics, STARTED);
         assert_eq!(row(&sections, "Daemon", "Log"), "standard error");
+    }
+
+    #[test]
+    fn a_daemon_that_logs_to_a_file_names_it() {
+        let mut diagnostics = diagnostics();
+        diagnostics.log = LogSink::File {
+            path: "/Users/u/Library/Logs/Concierge/daemon.log".into(),
+        };
+        let sections = daemon_sections(&diagnostics, STARTED);
+        assert_eq!(
+            row(&sections, "Daemon", "Log"),
+            "/Users/u/Library/Logs/Concierge/daemon.log"
+        );
     }
 
     #[test]
