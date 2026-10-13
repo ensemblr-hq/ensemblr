@@ -19,6 +19,7 @@ use crate::model::diagnostics::{
     APP_LOG, APP_LOG_COMMAND, HOTKEY_ROW, data_directory, journal_command, path_entries,
     restart_text,
 };
+use crate::model::service::RESTARTS_THROUGH;
 use crate::model::skew::Restart;
 use crate::model::status::Connection;
 use crate::state::app::AppState;
@@ -164,7 +165,7 @@ impl DiagnosticsPane {
                     "Waits for working Tasks to finish, as `concierge daemon restart` does.",
                     cx,
                 ),
-                None => note("Restarts the daemon's systemd user unit.", cx),
+                None => note(RESTARTS_THROUGH, cx),
             })
             .into_any_element()
     }

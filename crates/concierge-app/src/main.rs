@@ -8,7 +8,7 @@
 //!
 //! The same views run on both platforms. What differs lives in modules with
 //! a `linux` and a `macos` half behind one API: `clipboard`, `control`,
-//! `desktop`, `hotkey`, `tray`, and in `state::motion`. macOS shows the
+//! `desktop`, `hotkey`, `service`, `tray`, and in `state::motion`. macOS shows the
 //! system's traffic lights in the Main window's title bar and sets UI text
 //! in the system font; Linux draws its own window frame and controls.
 //!
@@ -32,6 +32,9 @@
 //! - `mark`: the geometry of the mark the tray icon and the views draw.
 //! - `menus` (macOS): the menu bar's menus: the app menu, File, Edit,
 //!   View, Window and Help.
+//! - `service`: the service manager that runs the daemon, its systemd user
+//!   unit or launchd agent, which the app asks to start a daemon that
+//!   doesn't answer and to restart one too old to be asked.
 //! - `shortcuts`: the in-app shortcuts and the composers' send key, kept
 //!   between runs, like the layout, in a `saved_file`.
 //! - `test_bus` (Linux tests only): a private session bus for the D-Bus
@@ -56,6 +59,7 @@ mod menus;
 mod model;
 mod runtime;
 mod saved_file;
+mod service;
 mod shortcuts;
 mod state;
 #[cfg(all(target_os = "linux", test))]

@@ -15,6 +15,7 @@ mod restart;
 mod selection;
 mod settings;
 mod setup;
+mod supervise;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -36,12 +37,14 @@ use crate::model::draft::Drafts;
 use crate::model::grants::{GrantStatuses, HELD_BACK};
 use crate::model::projects::ProjectList;
 use crate::model::selection::{Selection, SettingsSection, Switch};
+use crate::model::service::ServiceStart;
 use crate::model::skew::Restart;
 use crate::model::status::{
     Connection, Hotkey, Notice, Tray, can_return, claude_failure_notice, hotkey_notice, notices,
 };
 use crate::model::tasks::TaskList;
 use crate::runtime::Io;
+use crate::service::Supervisor;
 use crate::state::folder_chooser::choose_folder;
 use crate::state::task::{Refused, TaskModel};
 
@@ -113,6 +116,12 @@ pub(crate) struct AppState {
     daemon_version: Option<String>,
     /// A restart of the daemon the user asked for.
     restart: Restart,
+    /// Starts and restarts the daemon, once the app supervises it.
+    supervisor: Option<Supervisor>,
+    /// Where the app stands in starting a daemon that doesn't answer.
+    service_start: ServiceStart,
+    /// Starts the daemon until it answers.
+    starting_daemon: Option<Task<()>>,
     tray: Tray,
     hotkey: Hotkey,
     /// Where requests for the global hotkey go, once it is set up.
@@ -226,6 +235,9 @@ impl AppState {
             signing_in: false,
             daemon_version: None,
             restart: Restart::None,
+            supervisor: None,
+            service_start: ServiceStart::Idle,
+            starting_daemon: None,
             tray: Tray::Starting,
             hotkey: Hotkey::Starting,
             hotkey_requests: None,
@@ -280,6 +292,7 @@ impl AppState {
         if self.connection != Connection::Ready {
             self.connection = Connection::Connecting;
         }
+        self.tend_daemon(cx);
         let mut feed = self.io.forward(follow_task_list);
         self.following = Some(cx.spawn(async move |this, cx| {
             while let Some(message) = feed.recv().await {
@@ -366,6 +379,7 @@ impl AppState {
                 self.connection = Connection::failed(&error);
             }
         }
+        self.tend_daemon(cx);
         cx.notify();
     }
 
@@ -682,6 +696,7 @@ impl AppState {
     pub(crate) fn notices(&self) -> Vec<Notice> {
         let mut shown = notices(
             &self.connection,
+            self.supervisor.as_ref().map(|_| &self.service_start),
             self.claude.as_ref(),
             &self.tray,
             self.can_return(),

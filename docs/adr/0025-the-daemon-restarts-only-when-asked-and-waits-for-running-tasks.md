@@ -35,3 +35,5 @@ A new Concierge binary doesn't replace a running daemon. The daemon holds Tasks,
 - A systemd unit stopped by `systemctl --user stop` isn't restarted by this. Only a daemon that runs under a supervisor comes back; started by hand, it exits and stays gone.
 
 Update (ADR 0063): The macOS app is the GPUI app, so it shows the same notice through the same calls. `concierge-ffi` no longer exists.
+
+Update (ADR 0064): The restart for a daemon too old to be asked goes through the app's `service` module: `systemctl --user restart` on Linux, `launchctl kickstart -k` on macOS. The same notice button now also shows when a daemon answers badly. The app starts a daemon that isn't running without being asked, which stops no Task, so a unit stopped with `systemctl --user stop` comes back while the app runs.
