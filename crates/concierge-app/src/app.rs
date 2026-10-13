@@ -6,12 +6,13 @@
 //! on macOS, a click on its Dock icon. There is one per session (ADR 0020,
 //! 0063): a second `concierge-app` hands what it was launched for to the
 //! running one, over D-Bus on Linux and a Unix socket on macOS, and exits.
-//! Started with `--hidden`, as it is at login, it opens no window until
-//! asked. Closing the last window leaves the app running as long as
-//! something can bring a window back: the tray icon, the global hotkey or a
-//! second launch, which reaches the running one. Only when nothing can does
-//! closing it quit. The tray or menu-bar icon's Quit ends the app, and so
-//! does the Quit button Settings shows where there is no icon. On Linux,
+//! Started with `--hidden`, as it is at login on Linux, or as a login item
+//! on macOS (ADR 0067), it opens no window until asked. Closing the last
+//! window leaves the app running as long as something can bring a window
+//! back: the tray icon, the global hotkey or a second launch, which reaches
+//! the running one. Only when nothing can does closing it quit. The tray or
+//! menu-bar icon's Quit ends the app, and so does the Quit button Settings
+//! shows where there is no icon. On Linux,
 //! Quit's shortcut, Ctrl+Q until the user picks another, ends it too. On
 //! macOS, ⌘Q closes the windows and the app stays in the menu bar, with a
 //! Dock icon only while the Main window is open (ADR 0063).
@@ -186,14 +187,13 @@ pub(crate) fn run() -> ExitCode {
     let application = gpui::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
-    // A start that opens no Main window, as `--hidden` or `--quick-panel`,
-    // lives in the menu bar, so the Dock icon mustn't show while it launches.
+    // Every start launches into the menu bar without a Dock icon, and the
+    // Main window turns it on when it opens. So a start that opens no window
+    // never shows one: `--hidden`, `--quick-panel`, and a login item, which
+    // macOS starts with no arguments, so the app learns what it is only once
+    // it runs (ADR 0067).
     #[cfg(target_os = "macos")]
-    let application = if startup.main_window {
-        application
-    } else {
-        application.with_windowing(gpui::WindowingRequest::Headless)
-    };
+    let application = application.with_windowing(gpui::WindowingRequest::Headless);
     // A click on the Dock icon, or opening the app again from Finder, while
     // it runs. Only macOS asks.
     application.on_reopen(show_main_window);
@@ -206,6 +206,18 @@ pub(crate) fn run() -> ExitCode {
 }
 
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
+    // macOS says so only while the app handles the launch, which is now.
+    #[cfg(target_os = "macos")]
+    let at_login = crate::login_item::launched_at_login();
+    #[cfg(not(target_os = "macos"))]
+    let at_login = false;
+    if at_login {
+        tracing::info!("started as a login item; no window opens");
+    }
+    // The daemon's agent and the app itself start at login once the app
+    // from the bundle registered them.
+    #[cfg(target_os = "macos")]
+    crate::login_item::start();
     theme::init(cx);
     Theme::sync_system_appearance(None, cx);
     // The menu bar's own keys go first, so a shortcut the user put on one of
@@ -296,7 +308,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
 
     cx.on_window_closed(window_closed).detach();
 
-    if startup.main_window {
+    if startup.main_window && !at_login {
         show_main_window(cx);
     }
     if let Some(received) = startup.quick_panel {

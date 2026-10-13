@@ -57,6 +57,9 @@ matter:
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. The release workflow runs it. |
 | `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container, as the release does. |
+| `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `CONCIERGE_SIGN_IDENTITY` names a Developer ID certificate (ADR 0067). |
+| `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
+| `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
 | `just fmt` | Formats Nix and Rust. |
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
@@ -85,11 +88,13 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `just check`, and in `just ci` too if it compiles nothing; never give CI its
 own list of steps.
 
-Releases are the one exception (ADR 0024). Pushing a `v<version>` tag runs
-`.github/workflows/release.yml`, which builds the AppImage with
-`just appimage` on Ubuntu 24.04 and publishes it to GitHub Releases with
-`SHA256SUMS`. Run `just signoff` on the commit before tagging it. Nothing
-else compiles on GitHub.
+Releases are the one exception (ADR 0024, 0067). Pushing a `v<version>` tag
+runs `.github/workflows/release.yml`, which builds the AppImage with
+`just appimage` on Ubuntu 24.04 and the DMG with `just bundle` and `just dmg`
+on macOS, signs and notarizes the DMG with the Developer ID in the
+repository's secrets, and publishes both to GitHub Releases with
+`SHA256SUMS`. Run `just signoff` on the commit on Linux and on a Mac before
+tagging it. Nothing else compiles on GitHub.
 
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
@@ -117,6 +122,7 @@ crates/
 nix/                       dev shell, rust-doctor, the Concierge package and its home-manager module
 packaging/linux/           desktop entries, icon and file manager menus the Linux packages install
 packaging/appimage/        the AppImage's AppRun and build scripts (ADR 0024)
+packaging/macos/           the Mac app's Info.plist and its bundle, sign, DMG and notarize scripts (ADR 0067)
 integrations/              KDE's Share menu plugin and the browser extension (ADR 0039)
 docs/adr/                  architecture decision records
 docs/plan/                 implementation phases, mirrored in Linear
@@ -187,7 +193,8 @@ These come from the ADRs and are easy to break by accident:
   tests in `crates/<crate>/tests/`. Name tests after the behaviour they check.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
-  Sandbox (ADR 0010). Local builds sign ad hoc. The minimum is macOS 15. The
+  Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign
+  ad hoc. The minimum is macOS 15. The
   bundle ID is `dev.soldunov.concierge`, the app id the Linux app uses too
   (ADR 0037).
 

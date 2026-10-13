@@ -121,6 +121,16 @@ block2 = "0.6.2"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+# SMAppService, through which the signed Mac app registers the daemon's
+# launchd agent and itself as a login item (ADR 0067). Only the classes it
+# uses; the defaults add Security.framework's bindings.
+objc2-service-management = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "SMAppService",
+  "SMErrors",
+  "objc2",
+  "objc2-foundation",
+] }
 # The menu-bar icon on macOS, an NSStatusItem with a template image. No
 # default features: they are Linux's libappindicator.
 tray-icon = { version = "0.26.1", default-features = false }

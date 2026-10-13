@@ -1,0 +1,44 @@
+# Installing Concierge on macOS
+
+Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`. It needs macOS 15 or later, on Apple silicon.
+
+## Installing
+
+1. Download `Concierge-<version>-arm64.dmg` from the repository's GitHub Releases. `SHA256SUMS` beside it has its checksum.
+2. Open the DMG and drag Concierge onto Applications.
+3. Open Concierge from Applications.
+
+The release is signed with a Developer ID and notarized, so it opens without a Gatekeeper warning.
+
+On its first start the app sets up two things, and macOS shows a notification that Concierge added items that can run in the background:
+
+- The daemon's launchd agent, `dev.soldunov.concierge.daemon`. It starts the daemon right away and again at every login.
+- Concierge itself as a login item. At login it starts in the menu bar without opening a window.
+
+Both show in System Settings › General › Login Items & Extensions: the app under Open at Login, the daemon under Allow in the Background. Turn either off there and Concierge leaves it off. With the daemon turned off, the app says so and tells you where to turn it back on.
+
+To update, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
+
+## Logs
+
+The daemon writes to `~/Library/Logs/Concierge/daemon.log`, which Settings › Diagnostics names too. The app's own log isn't kept. To read it, quit Concierge from the menu-bar icon and start it from a terminal:
+
+```sh
+CONCIERGE_LOG=debug /Applications/Concierge.app/Contents/MacOS/concierge-app
+```
+
+## Removing it
+
+Quit Concierge from the menu-bar icon, stop the daemon, and drag the app from Applications to the Bin:
+
+```sh
+launchctl bootout gui/$(id -u)/dev.soldunov.concierge.daemon
+```
+
+Concierge's data stays in `~/Library/Application Support/Concierge`. Delete that folder to remove your Tasks and Projects too.
+
+## Building it yourself
+
+In the dev shell on a Mac, `just bundle` builds `target/macos/Concierge.app` and signs it ad hoc, and `just dmg` packs it into a DMG. An ad hoc build runs on the Mac that built it, but macOS forgets the permissions it was granted every time you rebuild it. ADR 0067 describes the bundle, signing and notarization.
+
+A development daemon from `just daemon-start` uses the same launchd label as the app's agent. Run `just daemon-stop` before you try a bundled build.

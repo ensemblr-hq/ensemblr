@@ -92,6 +92,28 @@ appimage-docker:
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
             packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
 
+# Signs ad hoc unless CONCIERGE_SIGN_IDENTITY names a Developer ID
+# certificate (ADR 0067).
+# Build target/macos/Concierge.app from release binaries and sign it.
+[macos]
+bundle:
+    packaging/macos/bundle.sh
+    packaging/macos/sign.sh
+
+# Packs the app as it is: `just bundle` first, and for a release notarize it
+# too. Signed when CONCIERGE_SIGN_IDENTITY is set.
+# Pack target/macos/Concierge.app into a DMG.
+[macos]
+dmg:
+    packaging/macos/dmg.sh
+
+# Needs CONCIERGE_NOTARY_PROFILE, or an App Store Connect API key in
+# CONCIERGE_NOTARY_KEY, CONCIERGE_NOTARY_KEY_ID and CONCIERGE_NOTARY_ISSUER.
+# Notarize the app or the DMG and staple the ticket to it.
+[macos]
+notarize file:
+    packaging/macos/notarize.sh "{{ file }}"
+
 # Needs a GPU, so `check` and CI never run it.
 # Render the Main window's states (Automation list, editor and Run history,
 # and Settings included), the Quick panel, the Access level and Grant menus,
@@ -181,11 +203,10 @@ daemon_log := home_directory() / "Library/Logs/Concierge/daemon.log"
 [macos]
 daemon-start:
     cargo build -p concierge-daemon -p concierge-sandbox -p concierge-computer-use -p concierge-cli --bins
-    mkdir -p "$(dirname "{{ launch_agent }}")" "$(dirname "{{ daemon_log }}")"
+    mkdir -p "$(dirname "{{ launch_agent }}")"
     sed -e "s|@daemon@|{{ justfile_directory() }}/target/debug/concierge-daemon|" \
-        -e "s|@log@|{{ daemon_log }}|" \
         crates/concierge-daemon/launchd/{{ launchd_label }}.plist > "{{ launch_agent }}"
-    plutil -insert EnvironmentVariables -json '{"CONCIERGE_LOG":"info,concierge_daemon=debug"}' "{{ launch_agent }}"
+    plutil -insert EnvironmentVariables.CONCIERGE_LOG -string "info,concierge_daemon=debug" "{{ launch_agent }}"
     plutil -lint -s "{{ launch_agent }}"
     if launchctl print "gui/$(id -u)/{{ launchd_label }}" >/dev/null 2>&1; then \
         launchctl bootout "gui/$(id -u)/{{ launchd_label }}"; \

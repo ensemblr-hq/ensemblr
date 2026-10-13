@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Builds target/macos/Concierge.app from this checkout's release binaries
+# (ADR 0067). It leaves the app unsigned; sign.sh signs it, and `just bundle`
+# runs both.
+#
+# Runs on macOS inside the dev shell, which links Rust binaries against the
+# system's libraries only and puts resvg on PATH for the icon. It builds for
+# the Mac it runs on, arm64 on Apple silicon.
+#
+# The bundle:
+#   Contents/Info.plist                    packaging/macos/Info.plist
+#   Contents/MacOS/concierge-app           the app, CFBundleExecutable
+#   Contents/MacOS/concierge-daemon        and the programs the daemon finds
+#   Contents/MacOS/concierge-sandbox-init  next to its own binary
+#   Contents/MacOS/concierge-computer-use-mcp
+#   Contents/MacOS/concierge               the terminal client (ADR 0036)
+#   Contents/Resources/Concierge.icns      from packaging/linux's SVG
+#   Contents/Library/LaunchAgents/dev.soldunov.concierge.daemon.plist
+#                                          the agent SMAppService registers
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+here="$root/packaging/macos"
+out="$root/target/macos"
+app="$out/Concierge.app"
+release="${CARGO_TARGET_DIR:-$root/target}/release"
+version=$("$root/packaging/version.sh")
+label=dev.soldunov.concierge.daemon
+
+# The Cargo packages whose binaries ship, and the binaries.
+packages=(concierge-daemon concierge-sandbox concierge-computer-use concierge-cli concierge-app)
+binaries=(concierge-app concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge)
+
+fail() {
+    echo "bundle: $*" >&2
+    exit 1
+}
+
+check_host() {
+    [ "$(uname -s)" = Darwin ] || fail "the Mac app builds on macOS only"
+    command -v cargo >/dev/null || fail "no cargo; run this inside the dev shell"
+    command -v resvg >/dev/null || fail "no resvg; run this inside the dev shell"
+}
+
+build_binaries() {
+    local arguments=()
+    for package in "${packages[@]}"; do
+        arguments+=(-p "$package")
+    done
+    # The build Settings' About shows (ADR 0040).
+    local commit date
+    commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || true)
+    date=$(git -C "$root" show -s --format=%cs HEAD 2>/dev/null || true)
+    CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
+        cargo build --manifest-path "$root/Cargo.toml" --release --locked "${arguments[@]}"
+}
+
+# The icon at every size macOS asks an .icns for, from the Linux app's SVG,
+# which is already drawn on the macOS icon grid.
+make_icon() {
+    local icns=$1 iconset="$out/Concierge.iconset" size
+    rm -rf "$iconset"
+    mkdir -p "$iconset"
+    for size in 16 32 128 256 512; do
+        resvg --width "$size" --height "$size" \
+            "$root/packaging/linux/dev.soldunov.concierge.svg" "$iconset/icon_${size}x${size}.png"
+        resvg --width $((size * 2)) --height $((size * 2)) \
+            "$root/packaging/linux/dev.soldunov.concierge.svg" "$iconset/icon_${size}x${size}@2x.png"
+    done
+    iconutil --convert icns --output "$icns" "$iconset"
+    rm -rf "$iconset"
+}
+
+# The daemon's agent, from the same plist `just daemon-start` loads, naming
+# the daemon inside the app instead of a path on this machine.
+make_agent() {
+    local plist=$1
+    cp "$root/crates/concierge-daemon/launchd/$label.plist" "$plist"
+    plutil -remove ProgramArguments "$plist"
+    plutil -insert BundleProgram -string Contents/MacOS/concierge-daemon "$plist"
+    plutil -lint -s "$plist"
+}
+
+make_app() {
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Library/LaunchAgents"
+    sed "s|@version@|$version|g" "$here/Info.plist" >"$app/Contents/Info.plist"
+    plutil -lint -s "$app/Contents/Info.plist"
+    printf 'APPL????' >"$app/Contents/PkgInfo"
+    for binary in "${binaries[@]}"; do
+        cp "$release/$binary" "$app/Contents/MacOS/$binary"
+    done
+    make_icon "$app/Contents/Resources/Concierge.icns"
+    make_agent "$app/Contents/Library/LaunchAgents/$label.plist"
+}
+
+# Asks every program for its version, and refuses a binary that loads a
+# library from /nix/store, which no other Mac has.
+check_app() {
+    local binary
+    for binary in "${binaries[@]}"; do
+        if otool -L "$app/Contents/MacOS/$binary" | grep -q /nix/store; then
+            fail "$binary links a library from /nix/store: $(otool -L "$app/Contents/MacOS/$binary" | grep /nix/store)"
+        fi
+    done
+    "$app/Contents/MacOS/concierge-daemon" --version
+    "$app/Contents/MacOS/concierge" --version
+    "$app/Contents/MacOS/concierge-app" --version
+}
+
+main() {
+    check_host
+    build_binaries
+    make_app
+    check_app
+    echo "bundle: built $app ($(du -sh "$app" | cut -f1)), not signed yet"
+}
+
+main "$@"

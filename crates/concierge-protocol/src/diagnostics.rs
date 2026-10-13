@@ -92,6 +92,12 @@ pub enum LogSink {
         /// The identifier, `concierge-daemon`.
         identifier: String,
     },
+    /// This file, which `CONCIERGE_LOG_FILE` named: on macOS,
+    /// `~/Library/Logs/Concierge/daemon.log`.
+    File {
+        /// The file's absolute path.
+        path: PathBuf,
+    },
     /// Its standard error, wherever whoever started it sent that.
     Stderr,
 }
@@ -163,6 +169,21 @@ mod tests {
         assert_eq!(json["diagnostics"]["storage"][0]["kind"], json!("scratch"));
         let back: Response = serde_json::from_value(json).unwrap();
         assert_eq!(back, answer);
+    }
+
+    #[test]
+    fn a_log_file_goes_by_its_path() {
+        let log = LogSink::File {
+            path: PathBuf::from("/Users/u/Library/Logs/Concierge/daemon.log"),
+        };
+
+        let json = serde_json::to_value(&log).unwrap();
+
+        assert_eq!(
+            json,
+            json!({"to": "file", "path": "/Users/u/Library/Logs/Concierge/daemon.log"})
+        );
+        assert_eq!(serde_json::from_value::<LogSink>(json).unwrap(), log);
     }
 
     #[test]

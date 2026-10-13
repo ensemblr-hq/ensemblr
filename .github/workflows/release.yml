@@ -1,15 +1,26 @@
-# Builds the AppImage and publishes it to GitHub Releases when a version tag
-# is pushed. The one workflow that compiles: CI never does (ADR 0019), and a
-# release builds outside Nix, on Ubuntu 24.04 with rustup (ADR 0024).
+# Builds the AppImage and the Mac app's DMG and publishes them to GitHub
+# Releases when a version tag is pushed. The one workflow that compiles: CI
+# never does (ADR 0019). The AppImage builds outside Nix, on Ubuntu 24.04
+# with rustup (ADR 0024); the DMG builds in the dev shell on macOS, and is
+# signed with a Developer ID and notarized (ADR 0067).
 #
 # To release: bump `version` in Cargo.toml, merge, run `just signoff` on that
-# commit, then tag it `v<version>` and push the tag. The workflow refuses a
-# commit without a passing `just check (Linux)` status.
+# commit on Linux and on a Mac, then tag it `v<version>` and push the tag. The
+# workflow refuses a commit without passing `just check (Linux)` and
+# `just check (macOS)` statuses.
 #
-# Three jobs, so the one that can write to the repository runs no build and no
-# third-party action: `signoff` checks the tag, `build` builds with a
-# read-only token and uploads the AppImage as an artifact, and `publish`
-# downloads it and creates the release.
+# Four jobs, so the one that can write to the repository runs no build and no
+# third-party action: `signoff` checks the tag, `build` and `dmg` build with
+# a read-only token and upload their artifact, and `publish` downloads both
+# and creates the release.
+#
+# `dmg` reads these repository secrets, and fails without them:
+# - MACOS_CERTIFICATE: the Developer ID Application certificate with its
+#   private key, as a .p12 file in base64.
+# - MACOS_CERTIFICATE_PASSWORD: the .p12 file's password.
+# - APPLE_NOTARY_KEY: an App Store Connect API key for the notary service,
+#   the contents of its .p8 file.
+# - APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER: that key's id and issuer.
 #
 # Actions are pinned to commit SHAs; the comment after each names its tag.
 
@@ -46,25 +57,30 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version=$(packaging/appimage/version.sh)
+          version=$(packaging/version.sh)
           if [ "$TAG" != "v$version" ]; then
             echo "::error::The tag is $TAG, but Cargo.toml's version is $version."
             exit 1
           fi
 
-      - name: Check the commit passed just check
+      - name: Check the commit passed just check on Linux and macOS
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
-          CONTEXT: just check (Linux)
         run: |
-          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
-            --jq "[.statuses[] | select(.context == \"$CONTEXT\")][0].state // \"missing\"")
-          if [ "$state" != success ]; then
-            echo "::error::$SHA has no passing \"$CONTEXT\" status (it is $state). Run \`just signoff\` on it on Linux, then push the tag again."
-            exit 1
-          fi
-          echo "$SHA passed $CONTEXT."
+          failed=0
+          for platform in Linux macOS; do
+            context="just check ($platform)"
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+              --jq "[.statuses[] | select(.context == \"$context\")][0].state // \"missing\"")
+            if [ "$state" != success ]; then
+              echo "::error::$SHA has no passing \"$context\" status (it is $state). Run \`just signoff\` on it on $platform, then push the tag again."
+              failed=1
+            else
+              echo "$SHA passed $context."
+            fi
+          done
+          exit "$failed"
 
   build:
     name: AppImage (x86_64)
@@ -110,9 +126,119 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  dmg:
+    name: DMG (arm64)
+    needs: signoff
+    runs-on: macos-26
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: nixbuild/nix-quick-install-action@9f63be77f412a248c9d9a65a4c82cf066cdf8f0c # v35
+
+      # The dev shell links the binaries against the system's libraries only,
+      # with the runner's Xcode. No secret is in reach while anything builds:
+      # the app is signed ad hoc here and again with the Developer ID below.
+      - name: Build the app
+        run: nix develop -c just bundle
+
+      # A keychain of the job's own, with a password nobody needs to know,
+      # so the certificate never reaches the runner's login keychain.
+      - name: Import the Developer ID certificate
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$CERTIFICATE" ] || [ -z "$CERTIFICATE_PASSWORD" ]; then
+            echo "::error::Set the MACOS_CERTIFICATE and MACOS_CERTIFICATE_PASSWORD secrets; the top of release.yml says what goes in them."
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -base64 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # codesign finds the certificate's chain through the search list.
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | awk '/"Developer ID Application: / { print $2; exit }')
+          if [ -z "$identity" ]; then
+            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application certificate."
+            exit 1
+          fi
+          echo "CONCIERGE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "CONCIERGE_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Sign the app with the Developer ID
+        run: nix develop -c packaging/macos/sign.sh
+
+      - name: Write the notary key
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          if [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
+            echo "::error::Set the APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER secrets; the top of release.yml says what goes in them."
+            exit 1
+          fi
+          (umask 077 && printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8")
+
+      # The app first, so the copy a user drags out of the DMG carries its
+      # own ticket and opens offline; then the DMG made from it.
+      - name: Notarize the app
+        env:
+          CONCIERGE_NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          CONCIERGE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          CONCIERGE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: nix develop -c just notarize target/macos/Concierge.app
+
+      - name: Build the DMG
+        run: nix develop -c just dmg
+
+      - name: Notarize the DMG
+        env:
+          CONCIERGE_NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          CONCIERGE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          CONCIERGE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: nix develop -c just notarize target/macos/Concierge-*.dmg
+
+      - name: Write the checksums
+        working-directory: target/macos
+        run: |
+          shasum -a 256 Concierge-*.dmg > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg
+          path: |
+            target/macos/Concierge-*.dmg
+            target/macos/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove the keychain and the notary key
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/signing.keychain-db"
+          fi
+          rm -f "$RUNNER_TEMP/notary.p8"
+
   publish:
     name: Publish the release
-    needs: build
+    needs: [build, dmg]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -122,11 +248,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: appimage
-          path: release
+          path: release/appimage
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dmg
+          path: release/dmg
 
       - name: Check the checksums
         working-directory: release
-        run: sha256sum --check SHA256SUMS
+        run: |
+          (cd appimage && sha256sum --check SHA256SUMS)
+          (cd dmg && sha256sum --check SHA256SUMS)
+          cat appimage/SHA256SUMS dmg/SHA256SUMS > SHA256SUMS
 
       - name: Create the release
         env:
@@ -136,4 +270,4 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concierge ${TAG#v}" --generate-notes \
-            Concierge-*.AppImage SHA256SUMS
+            appimage/Concierge-*.AppImage dmg/Concierge-*.dmg SHA256SUMS

@@ -20,7 +20,8 @@ httparse.workspace = true
 ignore.workspace = true
 notify.workspace = true
 percent-encoding.workspace = true
-rustix = { workspace = true, features = ["fs"] }
+# `stdio`: `CONCIERGE_LOG_FILE` points standard output and error at the log.
+rustix = { workspace = true, features = ["fs", "stdio"] }
 serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true

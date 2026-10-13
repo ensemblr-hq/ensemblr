@@ -25,7 +25,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here="$root/packaging/appimage"
 out="$root/target/appimage"
-version=$("$here/version.sh")
+version=$("$root/packaging/version.sh")
 appimage="$out/Concierge-$version-x86_64.AppImage"
 
 linuxdeploy_url=https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage

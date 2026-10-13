@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Concierge.app's Info.plist. bundle.sh puts the workspace's version in for
+  @version@ (ADR 0067).
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Concierge</string>
+  <key>CFBundleExecutable</key>
+  <string>concierge-app</string>
+  <key>CFBundleIconFile</key>
+  <string>Concierge</string>
+  <!-- The app id on both platforms (ADR 0037). -->
+  <key>CFBundleIdentifier</key>
+  <string>dev.soldunov.concierge</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Concierge</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@version@</string>
+  <key>CFBundleVersion</key>
+  <string>@version@</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <!-- MACOSX_DEPLOYMENT_TARGET in .cargo/config.toml. -->
+  <key>LSMinimumSystemVersion</key>
+  <string>15.0</string>
+  <!-- The Dock icon shows only while the Main window is open (ADR 0063).
+       The app starts without one, and turns it on when it opens the
+       window, so a start at login never shows it. -->
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Signs target/macos/Concierge.app with the hardened runtime and no App
+# Sandbox (ADR 0010, 0067): the programs inside first, then the app.
+#
+# CONCIERGE_SIGN_IDENTITY names the certificate, "Developer ID Application:
+# Name (TEAMID)" or its SHA-1 hash, and CONCIERGE_SIGN_KEYCHAIN the keychain
+# it is in when that isn't on the search list. Without an identity the app is
+# signed ad hoc: it runs on this Mac, but macOS forgets the permissions it was
+# granted with every rebuild.
+#
+# Every program keeps the same identifier from build to build. With the same
+# Developer ID that keeps its designated requirement the same, which is what
+# keeps Screen Recording and Accessibility granted across updates.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+app="$root/target/macos/Concierge.app"
+identity=${CONCIERGE_SIGN_IDENTITY:--}
+
+fail() {
+    echo "sign: $*" >&2
+    exit 1
+}
+
+# The identifier a program inside the app is signed under. The app itself
+# takes CFBundleIdentifier, dev.soldunov.concierge.
+identifier() {
+    case $1 in
+    concierge-daemon) echo dev.soldunov.concierge.daemon ;;
+    concierge-sandbox-init) echo dev.soldunov.concierge.sandbox-init ;;
+    concierge-computer-use-mcp) echo dev.soldunov.concierge.computer-use-mcp ;;
+    concierge) echo dev.soldunov.concierge.cli ;;
+    *) fail "no identifier for $1" ;;
+    esac
+}
+
+main() {
+    [ -d "$app" ] || fail "there is no $app; run packaging/macos/bundle.sh first"
+    local options=(--force --options runtime --sign "$identity")
+    if [ "$identity" = - ]; then
+        # An ad hoc signature has no certificate to timestamp.
+        options+=(--timestamp=none)
+    else
+        options+=(--timestamp)
+    fi
+    if [ -n "${CONCIERGE_SIGN_KEYCHAIN:-}" ]; then
+        options+=(--keychain "$CONCIERGE_SIGN_KEYCHAIN")
+    fi
+
+    local program name id
+    for program in "$app"/Contents/MacOS/*; do
+        name=$(basename "$program")
+        [ "$name" = concierge-app ] && continue
+        id=$(identifier "$name")
+        codesign "${options[@]}" --identifier "$id" "$program"
+    done
+    # Signs concierge-app, the main executable, and seals the rest.
+    codesign "${options[@]}" "$app"
+
+    codesign --verify --deep --strict --verbose=2 "$app"
+    codesign --display --verbose=2 "$app" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Runtime Version|Signature)='
+    if [ "$identity" = - ]; then
+        echo "sign: signed $app ad hoc"
+    else
+        echo "sign: signed $app; notarize it next"
+    fi
+}
+
+main "$@"

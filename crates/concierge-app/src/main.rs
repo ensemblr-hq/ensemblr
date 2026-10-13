@@ -24,6 +24,9 @@
 //!   reach it.
 //! - `install` (Linux): the AppImage installing itself: the daemon's unit
 //!   and the login autostart entry.
+//! - `login_item` and `app_service` (macOS): the Mac app registering the
+//!   daemon's launchd agent and itself as a login item with `SMAppService`,
+//!   and knowing a start at login (ADR 0067).
 //! - `latency`: the log the Quick panel's latency budget is measured from.
 //! - `layer_shell` (Linux): whether the compositor offers wlr-layer-shell,
 //!   for Settings' Diagnostics.
@@ -41,6 +44,8 @@
 //!   tests.
 
 mod app;
+#[cfg(any(target_os = "macos", test))]
+mod app_service;
 mod clipboard;
 mod command;
 mod control;
@@ -53,6 +58,8 @@ mod launch;
 #[cfg(target_os = "linux")]
 mod layer_shell;
 mod layout;
+#[cfg(any(target_os = "macos", test))]
+mod login_item;
 mod mark;
 #[cfg(any(target_os = "macos", test))]
 mod menus;
