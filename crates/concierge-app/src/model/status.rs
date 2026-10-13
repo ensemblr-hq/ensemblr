@@ -3,6 +3,7 @@
 
 use concierge_client::{ClaudeCheck, ClaudeStatus, ClientError};
 
+use super::service::{ServiceStart, start_notice};
 use super::setup::setup;
 use super::skew::incompatible_notice;
 
@@ -176,8 +177,8 @@ pub(crate) enum Remedy {
     RestartNow,
     /// Withdraw a restart that waits for Tasks to finish.
     CancelRestart,
-    /// Restart the daemon's systemd user unit, for a daemon too old to be
-    /// asked.
+    /// Restart the daemon through its service manager, for a daemon too
+    /// old to be asked or one that doesn't answer properly.
     RestartService,
 }
 
@@ -221,15 +222,22 @@ impl Notice {
     }
 }
 
-/// The notices the Main window shows, the most pressing first.
+/// The notices the Main window shows, the most pressing first. `start` is
+/// where the app stands in starting a daemon that doesn't answer, or `None`
+/// when it doesn't start the daemon, as in tests.
 pub(crate) fn notices(
     connection: &Connection,
+    start: Option<&ServiceStart>,
     claude: Option<&ClaudeCheck>,
     tray: &Tray,
     can_return: bool,
 ) -> Vec<Notice> {
     let mut notices = Vec::new();
-    notices.extend(connection_notice(connection));
+    notices.extend(
+        start
+            .and_then(|start| start_notice(connection, start))
+            .or_else(|| connection_notice(connection)),
+    );
     // What `claude` says only matters once the daemon answers, and the Setup
     // screen says it while it shows.
     if *connection == Connection::Ready && setup(connection, claude).is_none() {
@@ -313,22 +321,20 @@ fn connection_notice(connection: &Connection) -> Option<Notice> {
         Connection::Unreachable { message } => Notice::new(
             Severity::Error,
             "The Concierge daemon isn't running.",
-            Some(format!(
-                "{}. Start it with \"systemctl --user start concierge-daemon\". Concierge keeps \
-                 trying meanwhile.",
-                capitalised(message)
-            )),
+            Some(format!("{}. Concierge keeps trying.", capitalised(message))),
             Some(Remedy::Reconnect),
         ),
         Connection::Unanswered { message } => Notice::new(
             Severity::Error,
             "The Concierge daemon didn't answer properly.",
             Some(format!(
-                "{}. Concierge keeps trying.",
+                "{}. Concierge keeps trying. Restarting the daemon stops working Tasks; they \
+                 continue with your next message.",
                 capitalised(message).trim_end_matches('.')
             )),
             Some(Remedy::Reconnect),
-        ),
+        )
+        .also(Remedy::RestartService),
         Connection::Incompatible { daemon, reason } => incompatible_notice(*daemon, reason),
         Connection::Failed { message } => Notice::new(
             Severity::Error,
@@ -384,7 +390,7 @@ pub(crate) fn claude_failure_notice(message: &str) -> Notice {
 
 /// `text` with its first letter in upper case, for an error message that
 /// starts a sentence.
-fn capitalised(text: &str) -> String {
+pub(super) fn capitalised(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
@@ -404,6 +410,7 @@ mod tests {
         Connection, Hotkey, Remedy, Severity, Tray, Trigger, can_return, dock_icon, hotkey_notice,
         notices,
     };
+    use crate::model::service::ServiceStart;
 
     fn bound() -> Hotkey {
         Hotkey::Bound {
@@ -436,25 +443,55 @@ mod tests {
         let connection = Connection::failed(&ClientError::Handshake("timed out".to_owned()));
 
         assert!(connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown, true);
+        let shown = notices(&connection, None, None, &Tray::Shown, true);
         assert_eq!(
             shown[0].title,
             "The Concierge daemon didn't answer properly."
         );
+        // Starting a daemon that runs does nothing; restarting it may help.
+        let started = notices(
+            &connection,
+            Some(&ServiceStart::Idle),
+            None,
+            &Tray::Shown,
+            true,
+        );
+        assert_eq!(started, shown);
+        assert_eq!(shown[0].remedy, Some(Remedy::Reconnect));
+        assert_eq!(shown[0].also, Some(Remedy::RestartService));
     }
 
     #[test]
-    fn a_daemon_that_isnt_running_is_retried_and_says_how_to_start_it() {
+    fn a_daemon_that_isnt_running_is_retried_and_says_where_nothing_answers() {
         let connection = Connection::failed(&unreachable());
 
         assert!(connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown, true);
+        let shown = notices(&connection, None, None, &Tray::Shown, true);
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].severity, Severity::Error);
         assert_eq!(shown[0].remedy, Some(Remedy::Reconnect));
-        let detail = shown[0].detail.as_deref().unwrap();
-        assert!(detail.starts_with("Nothing answers at /run/user/1000/concierge/daemon.sock."));
-        assert!(detail.contains("systemctl --user start concierge-daemon"));
+        assert_eq!(
+            shown[0].detail.as_deref(),
+            Some(
+                "Nothing answers at /run/user/1000/concierge/daemon.sock. Concierge keeps trying."
+            )
+        );
+    }
+
+    #[test]
+    fn a_daemon_the_app_starts_says_so_instead() {
+        let connection = Connection::failed(&unreachable());
+
+        let shown = notices(
+            &connection,
+            Some(&ServiceStart::Idle.asking()),
+            None,
+            &Tray::Shown,
+            true,
+        );
+
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].title, "Starting the Concierge daemon…");
     }
 
     #[test]
@@ -465,7 +502,7 @@ mod tests {
         });
 
         assert!(!connection.retries());
-        let shown = notices(&connection, None, &Tray::Shown, true);
+        let shown = notices(&connection, None, None, &Tray::Shown, true);
         assert_eq!(
             shown[0].title,
             "This app is older than the Concierge daemon."
@@ -488,7 +525,13 @@ mod tests {
     #[test]
     fn a_missing_or_signed_out_claude_is_left_to_the_setup_screen() {
         for status in [ClaudeStatus::LoggedOut, ClaudeStatus::Missing] {
-            let shown = notices(&Connection::Ready, Some(&check(status)), &Tray::Shown, true);
+            let shown = notices(
+                &Connection::Ready,
+                None,
+                Some(&check(status)),
+                &Tray::Shown,
+                true,
+            );
             assert_eq!(shown, []);
         }
     }
@@ -499,7 +542,7 @@ mod tests {
             message: "claude auth status timed out".to_owned(),
         });
 
-        let ready = notices(&Connection::Ready, Some(&unknown), &Tray::Shown, true);
+        let ready = notices(&Connection::Ready, None, Some(&unknown), &Tray::Shown, true);
         assert_eq!(ready.len(), 1);
         assert_eq!(
             ready[0].title,
@@ -511,7 +554,13 @@ mod tests {
         );
         assert_eq!(ready[0].remedy, Some(Remedy::CheckClaude));
 
-        let connecting = notices(&Connection::Connecting, Some(&unknown), &Tray::Shown, true);
+        let connecting = notices(
+            &Connection::Connecting,
+            None,
+            Some(&unknown),
+            &Tray::Shown,
+            true,
+        );
         assert!(
             connecting
                 .iter()
@@ -525,7 +574,13 @@ mod tests {
         outdated.version = Some("2.1.250".to_owned());
         outdated.outdated = true;
 
-        let shown = notices(&Connection::Ready, Some(&outdated), &Tray::Shown, true);
+        let shown = notices(
+            &Connection::Ready,
+            None,
+            Some(&outdated),
+            &Tray::Shown,
+            true,
+        );
 
         assert_eq!(shown.len(), 1);
         assert_eq!(
@@ -547,6 +602,7 @@ mod tests {
         assert_eq!(
             notices(
                 &Connection::Ready,
+                None,
                 Some(&check(ClaudeStatus::Ready)),
                 &Tray::Shown,
                 true
@@ -564,6 +620,7 @@ mod tests {
 
         let shown = notices(
             &Connection::Ready,
+            None,
             Some(&check(ClaudeStatus::Ready)),
             &tray,
             false,
@@ -583,6 +640,7 @@ mod tests {
 
         let shown = notices(
             &Connection::Ready,
+            None,
             Some(&check(ClaudeStatus::Ready)),
             &tray,
             true,
@@ -685,6 +743,7 @@ mod tests {
 
         let shown = notices(
             &Connection::Ready,
+            None,
             Some(&check(ClaudeStatus::Ready)),
             &tray,
             true,

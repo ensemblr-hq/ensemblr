@@ -769,8 +769,7 @@ async fn the_daemon_probes_claude_codes_mcp_servers_once_it_starts_without_a_mes
     assert_eq!(invocations.len(), 1, "{invocations:?}");
     assert!(!invocations[0].contains("--append-system-prompt"));
     assert!(!invocations[0].contains("--mcp-config"));
-    let cwd = fs::read_to_string(harness.directory.path().join("cwd")).unwrap();
-    assert_eq!(PathBuf::from(cwd.trim()), harness.home());
+    assert_eq!(harness.probe_directory(), harness.home());
     assert!(
         !harness.stdin().iter().any(|line| line["type"] == "user"),
         "the probe sent a message"
@@ -785,15 +784,6 @@ fn probes(harness: &Harness) -> usize {
         .iter()
         .filter(|line| !line.contains("--append-system-prompt"))
         .count()
-}
-
-/// Where the last `claude` ran.
-fn last_cwd(harness: &Harness) -> PathBuf {
-    PathBuf::from(
-        fs::read_to_string(harness.directory.path().join("cwd"))
-            .unwrap()
-            .trim(),
-    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -840,7 +830,7 @@ async fn a_task_in_its_scratch_with_hosted_programs_probes_the_home_directory() 
     run_task(&client, AccessLevel::Sandboxed, ApprovalMode::Ask).await;
 
     eventually(|| probes(&harness) == 1).await;
-    assert_eq!(last_cwd(&harness), harness.home());
+    assert_eq!(harness.probe_directory(), harness.home());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -871,7 +861,7 @@ async fn the_probe_skipped_while_claude_code_was_signed_out_runs_once_it_is_sign
     let report = learned(&client).await;
     assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));
     assert_eq!(probes(&harness), 1);
-    assert_eq!(last_cwd(&harness), harness.home());
+    assert_eq!(harness.probe_directory(), harness.home());
     // Only the first check that finds it signed in probes.
     client.check_claude().await.unwrap();
     pause().await;
@@ -944,7 +934,10 @@ async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted
     // The probe starts rea, which the defaults turn off, as the Task did:
     // it leaves nothing out. The Task's own `--settings` names its file.
     eventually(|| flag(&harness, "--settings").is_none()).await;
-    assert_eq!(last_cwd(&harness), harness.project_directory(project));
+    assert_eq!(
+        harness.probe_directory(),
+        harness.project_directory(project)
+    );
 }
 
 /// What Claude Code says of the call once its request is refused, and the

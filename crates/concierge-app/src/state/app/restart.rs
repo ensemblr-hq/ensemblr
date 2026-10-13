@@ -1,8 +1,6 @@
 //! What [`AppState`] does about a daemon of another version (ADR 0025): it
 //! reads the daemon's version, and restarts the daemon when the user asks.
 
-use std::process::Command;
-
 use gpui::Context;
 
 use super::AppState;
@@ -11,10 +9,6 @@ use crate::model::status::Notice;
 
 /// This app's version, which the daemon's is compared with.
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// The systemd user unit that runs the daemon, in every way Concierge is
-/// installed.
-const SERVICE: &str = "concierge-daemon.service";
 
 impl AppState {
     /// Asks which version the daemon is. It runs on every connect, since a
@@ -137,15 +131,19 @@ impl AppState {
         }));
     }
 
-    /// Restarts the daemon's systemd user unit, for a daemon too old to be
-    /// asked to restart itself. Running Tasks stop; each continues with its
-    /// next message. A failure shows as a failed request.
+    /// Restarts the daemon through its service manager, for a daemon too
+    /// old to be asked to restart itself or one that doesn't answer
+    /// properly. Running Tasks stop; each continues with its next message.
+    /// A failure shows as a failed request.
     pub(crate) fn restart_service(&mut self, cx: &mut Context<'_, Self>) {
         if self.restarting.is_some() {
             return;
         }
-        let restarted = self.io.run(async {
-            tokio::task::spawn_blocking(restart_unit)
+        let Some(supervisor) = self.supervisor.clone() else {
+            return;
+        };
+        let restarted = self.io.run(async move {
+            tokio::task::spawn_blocking(move || supervisor.restart())
                 .await
                 .map_err(|error| error.to_string())
                 .and_then(|restarted| restarted)
@@ -161,7 +159,7 @@ impl AppState {
                     // retries until it does.
                     Ok(()) => this.connect(cx),
                     Err(message) => {
-                        tracing::warn!(%message, "couldn't restart the daemon's unit");
+                        tracing::warn!(%message, "couldn't restart the daemon's service");
                         this.error =
                             Some(format!("Couldn't restart the Concierge daemon: {message}"));
                     }
@@ -213,24 +211,6 @@ impl AppState {
         self.check_daemon_version(cx);
         self.check_restart_status(cx);
     }
-}
-
-/// `systemctl --user restart` on the daemon's unit.
-fn restart_unit() -> Result<(), String> {
-    let output = Command::new("systemctl")
-        .args(["--user", "restart", SERVICE])
-        .output()
-        .map_err(|error| format!("systemctl didn't run: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&output.stderr);
-    let said = said.trim();
-    Err(if said.is_empty() {
-        format!("systemctl failed: {}", output.status)
-    } else {
-        said.to_owned()
-    })
 }
 
 #[cfg(test)]

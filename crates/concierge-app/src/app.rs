@@ -55,6 +55,7 @@ use crate::layout::LayoutFile;
 use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray};
 use crate::runtime::{self, Io};
+use crate::service::Supervisor;
 use crate::shortcuts::ShortcutsFile;
 use crate::state::app::{AppState, ShareReturned};
 use crate::state::share::Picked;
@@ -231,6 +232,9 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         if let Some(problem) = startup.install_problem {
             app.report(problem, cx);
         }
+        // A daemon that doesn't answer is started through its service
+        // manager (ADR 0064).
+        app.supervise(Supervisor::system(), cx);
         app.connect(cx);
     });
     // Computer use refuses to start while no UI hosts its consent prompts

@@ -4,6 +4,8 @@ Concierge on Linux is a daemon that runs in the background as a systemd user uni
 
 There are two ways to install it: the Nix flake, with or without home-manager, and the AppImage for everyone else.
 
+However it is installed, the app starts the daemon with `systemctl --user start concierge-daemon` when it finds it isn't running, and tries again every 15 seconds until the daemon answers. A daemon you stop while the app runs comes back within seconds, so quit the app first if you want it to stay stopped.
+
 ## Nix flake
 
 The flake builds Concierge from source at the revision you point it at. It has no release channel: following `master` gets you whatever `master` is, and `nix flake update concierge` moves you forward. The first build compiles the whole workspace and takes a while; later builds only rebuild when the source changed.

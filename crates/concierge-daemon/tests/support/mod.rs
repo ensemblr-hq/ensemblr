@@ -248,6 +248,17 @@ impl Harness {
                  done\n",
             );
         }
+        // A probe's working directory goes to a file of its own: a Task's
+        // `claude`, which has Concierge's system prompt, may start beside a
+        // probe and write `cwd` after it. It is written before the probe's
+        // line below, so a test that counts the probe finds it.
+        writeln!(
+            wrapper,
+            "case \"$*\" in *--append-system-prompt*) ;; \
+             *--session-id=*|*--resume=*) pwd -P > '{}' ;; esac",
+            path("probe-cwd")
+        )
+        .unwrap();
         // One line per session, its process id: `exec` keeps it. The
         // probe for the version isn't one. The command line goes on one
         // line too, though the system prompt in it has several. It is
@@ -444,6 +455,14 @@ impl Harness {
     /// The working directory the last `claude` started in.
     pub(crate) fn working_directory(&self) -> PathBuf {
         let cwd = fs::read_to_string(self.directory.path().join("cwd")).unwrap();
+        PathBuf::from(cwd.trim_end())
+    }
+
+    /// The working directory the last catalog probe started in: the last
+    /// `claude` session without Concierge's system prompt, whatever Task
+    /// started after it.
+    pub(crate) fn probe_directory(&self) -> PathBuf {
+        let cwd = fs::read_to_string(self.directory.path().join("probe-cwd")).unwrap();
         PathBuf::from(cwd.trim_end())
     }
 

@@ -26,6 +26,7 @@ pub(crate) mod quick;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod selection;
+pub(crate) mod service;
 pub(crate) mod setup;
 pub(crate) mod share;
 pub(crate) mod shortcuts;
