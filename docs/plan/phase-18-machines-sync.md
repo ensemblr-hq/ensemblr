@@ -1,41 +1,62 @@
-# Phase 18: Machines: Pairing and peer-to-peer sync
+# Phase 18: Sync server and Accounts
 
 - Linear: [THE-250](https://linear.app/theswisscheese/issue/THE-250)
-- Milestone: M5 Machines sync
-- Depends on: [phase 12](phase-12-linux-release-gate.md). The Mac and Linux
-  check also needs [phase 16](phase-16-macos-signing.md).
-- ADRs: 0006, 0007, 0009
-- Crates: `concierge-daemon`, `concierge-store`, `concierge-core`, possibly a
-  new sync crate
+- Milestone: M6 Machines sync
+- Depends on: [phase 12](phase-12-linux-release-gate.md)
+- ADRs: 0003, 0009 (superseded), 0011, 0024, 0065
+- Crates: new `concierge-server` and `concierge-sync`, `concierge-daemon`,
+  `concierge-app`, `concierge-cli`
+
+Changed on 2026-10-13: Machines no longer pair and sync peer to peer. They
+sign in to an Account on a Sync server the user runs (ADR 0065). This phase
+builds the server and Accounts; [phase 19](phase-19-sync-through-the-server.md)
+syncs through it.
 
 ## Goal
 
-A user's Machines pair once, then keep Projects, Instructions, Memory,
-Automations and Task history in sync directly over the LAN or Tailscale. No
-server sits in between.
+A user runs a Sync server, signs up for an Account from the Concierge app,
+and signs a second Machine in to the same Account. Nothing but the Account
+syncs yet.
 
 ## Work
 
-- Pairing: a one-time key exchange that the user confirms on both Machines.
-  Record the transport and encryption choice in a new ADR.
-- Find paired Machines on the LAN (mDNS) and by Tailscale address.
-- Replicate the event log from [phase 3](phase-03-task-history-store.md).
-  Events from different Machines never conflict.
-- Instructions and Memory files: try a 3-way merge first. When the same lines
-  changed on both sides, the newer version wins, the other is saved as
-  `CLAUDE.conflict-<machine>.md`, and the Project shows a badge.
-- Each Project maps its Folders to a local path per Machine.
-- Tasks from another Machine open read-only. "Continue here" copies the Claude
-  Code session over and resumes it locally. Claude Code files sessions and
-  auto-memory under a path derived from the working directory, and the
-  Project directory path differs between Machines, so the copy has to account
-  for that.
-- Automations run only on their Home machine. Another Machine can ask the Home
-  machine to run one now over the peer link.
+- `concierge-server`: one Rust binary storing its data in SQLite. It speaks
+  plain HTTP for a reverse proxy to put TLS in front of, and listens only on
+  loopback unless its config says otherwise.
+- The server's TOML config: allowed email domains, whether sign-ups are open,
+  SMTP, who can open Published copies, and the size limits per file and per
+  Account.
+- The server's CLI, run on its host: list and remove Accounts and Machines,
+  unpublish a Published copy.
+- Sign-up and sign-in with an emailed six-digit code that expires after ten
+  minutes. Rate-limit code requests and sign-ins per address and per IP.
+  Refuse an address outside the allowed domains, and any new Account while
+  sign-ups are closed.
+- A long-lived token per Machine. Refuse a Machine id that is already signed
+  in with another token (ADR 0011).
+- `concierge-sync`: the wire types between the daemon and the server, and the
+  daemon's client for them. HTTPS requests, plus one WebSocket per Machine for
+  what the server pushes.
+- The daemon: sign up, sign in, sign out, list the Account's Machines and sign
+  one out, as requests the UIs and the CLI share.
+- Settings in the app: a section to enter the server's address and an email
+  address, type the code, list the signed-in Machines and sign one out.
+- Move the event types out of `crates/concierge-store/src/event.rs` into a
+  crate the server can use without the daemon's store. The server reads
+  events to decide which Collaborators get them and to render Published
+  copies.
+- Packaging: a Docker image the release workflow builds from a
+  `server-v<version>` tag, apart from the app's `v<version>` tags (ADR 0024),
+  and a package and NixOS module in the flake.
+- Add both new crates to the layout in `AGENTS.md`.
 
 ## Done when
 
-- Two Linux Machines pair, sync a Project with its Memory, resolve a
-  conflicting Instructions edit as described above, and continue a Task on the
-  other Machine.
-- The same checks pass between a Mac and a Linux Machine.
+- A server started from the Docker image, and one started from the NixOS
+  module, each accept a sign-up from the Linux app, with the code delivered
+  over SMTP.
+- An address outside the allowed domains is refused, and so is every sign-up
+  while sign-ups are closed.
+- A second Machine signs in to the same Account, each lists the other, and one
+  signs the other out.
+- The server's CLI removes an Account and its Machines.

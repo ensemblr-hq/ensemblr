@@ -21,3 +21,5 @@ The daemon's history (ADR 0007) is an append-only log of events, and paired Mach
 - A database copied to another computer would make two Machines share one id. Pairing in phase 18 has to refuse a peer with the same Machine id as itself.
 - A Machine whose clock runs far ahead pulls everyone's HLC forward with its events. Phase 18 should refuse events stamped too far ahead of local time instead of adopting them.
 - An event that arrives from another Machine can sort before events already applied here. Phase 18 then has to re-apply the projections from that point, or rebuild them, instead of applying the event on top.
+
+Update (ADR 0065, 0066): there is no Pairing. Machines sync through a Sync server, which refuses a Machine id already signed in with another token (phase 18) and events stamped too far ahead of its clock (phase 19). A Collaborator's Machines get another Account's events only for the Tasks they share, with gaps in the numbering, so the server keeps a cursor per receiving Machine for them.
