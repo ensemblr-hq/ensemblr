@@ -2,11 +2,12 @@
 # Signs target/macos/Concierge.app with the hardened runtime and no App
 # Sandbox (ADR 0010, 0067): the programs inside first, then the app.
 #
-# CONCIERGE_SIGN_IDENTITY names the certificate, "Developer ID Application:
+# APPLE_SIGNING_IDENTITY names the certificate, "Developer ID Application:
 # Name (TEAMID)" or its SHA-1 hash, and CONCIERGE_SIGN_KEYCHAIN the keychain
-# it is in when that isn't on the search list. Without an identity the app is
-# signed ad hoc: it runs on this Mac, but macOS forgets the permissions it was
-# granted with every rebuild.
+# it is in when that isn't on the search list. With APPLE_TEAM_ID set too, a
+# program signed by any other team fails the signing. Without an identity the
+# app is signed ad hoc: it runs on this Mac, but macOS forgets the
+# permissions it was granted with every rebuild.
 #
 # Every program keeps the same identifier from build to build. With the same
 # Developer ID that keeps its designated requirement the same, which is what
@@ -15,7 +16,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 app="$root/target/macos/Concierge.app"
-identity=${CONCIERGE_SIGN_IDENTITY:--}
+identity=${APPLE_SIGNING_IDENTITY:--}
 
 fail() {
     echo "sign: $*" >&2
@@ -32,6 +33,18 @@ identifier() {
     concierge) echo dev.soldunov.concierge.cli ;;
     *) fail "no identifier for $1" ;;
     esac
+}
+
+# Refuses a signature from any team but APPLE_TEAM_ID, when that is set: a
+# Developer ID from another account would sign and notarize just as well.
+check_team() {
+    [ -n "${APPLE_TEAM_ID:-}" ] || return 0
+    local program team
+    for program in "$app" "$app"/Contents/MacOS/*; do
+        team=$(codesign --display --verbose=2 "$program" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+        [ "$team" = "$APPLE_TEAM_ID" ] ||
+            fail "$(basename "$program") is signed by team ${team:-none}, not $APPLE_TEAM_ID"
+    done
 }
 
 main() {
@@ -62,6 +75,7 @@ main() {
     if [ "$identity" = - ]; then
         echo "sign: signed $app ad hoc"
     else
+        check_team
         echo "sign: signed $app; notarize it next"
     fi
 }

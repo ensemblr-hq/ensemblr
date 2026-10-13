@@ -8,8 +8,8 @@
 # DMG carries its own ticket, and then the DMG built from the stapled app.
 #
 # It signs in to Apple's notary service with an App Store Connect API key:
-# CONCIERGE_NOTARY_KEY is the path to its .p8 file, CONCIERGE_NOTARY_KEY_ID
-# its key id and CONCIERGE_NOTARY_ISSUER its issuer id. On a developer's Mac,
+# APPLE_API_KEY_PATH is the path to its .p8 file, APPLE_API_KEY_ID its key id
+# and APPLE_API_ISSUER its issuer id. On a developer's Mac,
 # CONCIERGE_NOTARY_PROFILE can name a keychain profile that
 # `xcrun notarytool store-credentials` saved instead.
 set -euo pipefail
@@ -28,13 +28,14 @@ main() {
     [ -e "$file" ] || fail "there is no $file"
     if [ -n "${CONCIERGE_NOTARY_PROFILE:-}" ]; then
         signin=(--keychain-profile "$CONCIERGE_NOTARY_PROFILE")
-    elif [ -n "${CONCIERGE_NOTARY_KEY:-}" ]; then
-        [ -n "${CONCIERGE_NOTARY_KEY_ID:-}" ] || fail "CONCIERGE_NOTARY_KEY_ID isn't set"
-        [ -n "${CONCIERGE_NOTARY_ISSUER:-}" ] || fail "CONCIERGE_NOTARY_ISSUER isn't set"
-        signin=(--key "$CONCIERGE_NOTARY_KEY" --key-id "$CONCIERGE_NOTARY_KEY_ID"
-            --issuer "$CONCIERGE_NOTARY_ISSUER")
+    elif [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+        [ -f "$APPLE_API_KEY_PATH" ] || fail "APPLE_API_KEY_PATH names $APPLE_API_KEY_PATH, which isn't a file"
+        [ -n "${APPLE_API_KEY_ID:-}" ] || fail "APPLE_API_KEY_ID isn't set"
+        [ -n "${APPLE_API_ISSUER:-}" ] || fail "APPLE_API_ISSUER isn't set"
+        signin=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID"
+            --issuer "$APPLE_API_ISSUER")
     else
-        fail "set CONCIERGE_NOTARY_PROFILE, or CONCIERGE_NOTARY_KEY with its key id and issuer"
+        fail "set APPLE_API_KEY_PATH with APPLE_API_KEY_ID and APPLE_API_ISSUER, or CONCIERGE_NOTARY_PROFILE"
     fi
 
     scratch=$(mktemp -d)

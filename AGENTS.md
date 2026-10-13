@@ -57,7 +57,7 @@ matter:
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. The release workflow runs it. |
 | `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container, as the release does. |
-| `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `CONCIERGE_SIGN_IDENTITY` names a Developer ID certificate (ADR 0067). |
+| `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
 | `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
 | `just fmt` | Formats Nix and Rust. |

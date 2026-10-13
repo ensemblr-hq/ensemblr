@@ -21,7 +21,7 @@ Every program sits in `Contents/MacOS`, because the daemon looks for `concierge-
 
 **The app starts without a Dock icon.** `Info.plist` sets `LSUIElement`, and the app turns the Dock icon on when it opens the Main window, as ADR 0063 already does for `--hidden`. Every start on macOS now launches this way, the unbundled build included, so a start that opens no window never shows the icon.
 
-**Signing uses the hardened runtime, with no App Sandbox and no entitlements.** `sign.sh` signs the four helpers first, each under an identifier of its own: `dev.soldunov.concierge.daemon`, `.sandbox-init`, `.computer-use-mcp` and `.cli`. Then it signs the app, whose identifier is its bundle id. Nothing needs a hardened-runtime exception. The app loads no library from outside the system and compiles no code at run time, and Screen Recording and Accessibility are permissions the user grants, not entitlements. Without `CONCIERGE_SIGN_IDENTITY`, `sign.sh` signs ad hoc. A release signs every program with the same Developer ID and the same identifier each time, so its designated requirement stays the same and the permissions a user granted carry over to the next version (ADR 0010).
+**Signing uses the hardened runtime, with no App Sandbox and no entitlements.** `sign.sh` signs the four helpers first, each under an identifier of its own: `dev.soldunov.concierge.daemon`, `.sandbox-init`, `.computer-use-mcp` and `.cli`. Then it signs the app, whose identifier is its bundle id. Nothing needs a hardened-runtime exception. The app loads no library from outside the system and compiles no code at run time, and Screen Recording and Accessibility are permissions the user grants, not entitlements. Without `APPLE_SIGNING_IDENTITY`, `sign.sh` signs ad hoc. With `APPLE_TEAM_ID` set, it refuses a program signed by any other team. A release signs every program with the same Developer ID and the same identifier each time, so its designated requirement stays the same and the permissions a user granted carry over to the next version (ADR 0010).
 
 **The bundle's agent is the development agent's plist, pointed into the app.** `bundle.sh` copies `crates/concierge-daemon/launchd/dev.soldunov.concierge.daemon.plist`, removes `ProgramArguments` and adds `BundleProgram`, so both agents restart the daemon by the same rules. launchd expands neither `~` nor variables in `StandardErrorPath`, so the plist sets `CONCIERGE_LOG_FILE` to `~/Library/Logs/Concierge/daemon.log` instead. The daemon expands the `~` and sends its standard output and error to that file itself. Settings' Diagnostics names the file, which the daemon reports as a new `LogSink::File`.
 
@@ -37,7 +37,7 @@ Every program sits in `Contents/MacOS`, because the daemon looks for `concierge-
 4. Packs the DMG with `just dmg` and signs it.
 5. Notarizes and staples the DMG.
 
-The app goes to the notary service first so the copy a user drags out of the DMG carries its own ticket. The signing material comes from five repository secrets, which the top of the workflow lists. The `signoff` job now also wants a `just check (macOS)` status, and `publish` attaches the DMG and a single `SHA256SUMS` for both files.
+The app goes to the notary service first so the copy a user drags out of the DMG carries its own ticket. The signing material comes from five repository secrets, and the Team ID from the repository variable `APPLE_TEAM_ID`; the top of the workflow lists them. They have the names and formats Ensemblr's release uses (`APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, the certificate and the key in base64), so the same values serve both, and the scripts read the same local variables (`APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`). The job makes up its keychain's password, so it needs no `KEYCHAIN_PASSWORD`. The `signoff` job now also wants a `just check (macOS)` status, and `publish` attaches the DMG and a single `SHA256SUMS` for both files.
 
 **Updates are a manual download for now.** A new version is a new DMG on GitHub Releases. Sparkle, or anything else that updates the app in place, needs its own decision.
 
@@ -54,7 +54,7 @@ The app goes to the notary service first so the copy a user drags out of the DMG
 
 ## Consequences
 
-- A release needs signoffs on both platforms and the five secrets. Until the secrets are set, `dmg` fails and nothing is published, the AppImage included.
+- A release needs signoffs on both platforms, the five secrets and `APPLE_TEAM_ID`. Until they are set, `dmg` fails and nothing is published, the AppImage included.
 - Nobody has run the release workflow's `dmg` job or `notarize.sh` against Apple's service yet, because there was no certificate or API key to run them with. The first tag is their first real test.
 - Someone at a logged-in Mac still has to confirm that macOS puts `keyAELaunchedAsLogInItem` in the launch event of an `SMAppService.mainApp` login item. If it doesn't, a start at login opens the Main window and everything else still works.
 - `just daemon-start` and the app's agent share a label. Run `just daemon-stop` before trying a bundled build, or the bundled app finds the development daemon loaded and kickstarts that one.

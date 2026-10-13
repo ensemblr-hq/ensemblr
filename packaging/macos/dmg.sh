@@ -4,14 +4,14 @@
 # (ADR 0067), with a link to /Applications to drag it onto.
 #
 # It packs the app as it is, so sign it, and notarize and staple it for a
-# release, first. CONCIERGE_SIGN_IDENTITY and CONCIERGE_SIGN_KEYCHAIN, as
+# release, first. APPLE_SIGNING_IDENTITY and CONCIERGE_SIGN_KEYCHAIN, as
 # sign.sh reads them, sign the DMG too; without them it stays unsigned.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out="$root/target/macos"
 app="$out/Concierge.app"
-identity=${CONCIERGE_SIGN_IDENTITY:--}
+identity=${APPLE_SIGNING_IDENTITY:--}
 # The folder the DMG is made from, removed on exit.
 staging=""
 

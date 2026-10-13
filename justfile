@@ -92,7 +92,7 @@ appimage-docker:
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
             packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
 
-# Signs ad hoc unless CONCIERGE_SIGN_IDENTITY names a Developer ID
+# Signs ad hoc unless APPLE_SIGNING_IDENTITY names a Developer ID
 # certificate (ADR 0067).
 # Build target/macos/Concierge.app from release binaries and sign it.
 [macos]
@@ -101,14 +101,14 @@ bundle:
     packaging/macos/sign.sh
 
 # Packs the app as it is: `just bundle` first, and for a release notarize it
-# too. Signed when CONCIERGE_SIGN_IDENTITY is set.
+# too. Signed when APPLE_SIGNING_IDENTITY is set.
 # Pack target/macos/Concierge.app into a DMG.
 [macos]
 dmg:
     packaging/macos/dmg.sh
 
-# Needs CONCIERGE_NOTARY_PROFILE, or an App Store Connect API key in
-# CONCIERGE_NOTARY_KEY, CONCIERGE_NOTARY_KEY_ID and CONCIERGE_NOTARY_ISSUER.
+# Needs an App Store Connect API key in APPLE_API_KEY_PATH, APPLE_API_KEY_ID
+# and APPLE_API_ISSUER, or a keychain profile in CONCIERGE_NOTARY_PROFILE.
 # Notarize the app or the DMG and staple the ticket to it.
 [macos]
 notarize file:

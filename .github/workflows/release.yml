@@ -15,12 +15,16 @@
 # and creates the release.
 #
 # `dmg` reads these repository secrets, and fails without them:
-# - MACOS_CERTIFICATE: the Developer ID Application certificate with its
-#   private key, as a .p12 file in base64.
-# - MACOS_CERTIFICATE_PASSWORD: the .p12 file's password.
-# - APPLE_NOTARY_KEY: an App Store Connect API key for the notary service,
-#   the contents of its .p8 file.
-# - APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER: that key's id and issuer.
+# - APPLE_CERT_P12: base64 of the Developer ID Application certificate with
+#   its private key, exported as a .p12 file.
+# - APPLE_CERT_PASSWORD: the password the .p12 file was exported with.
+# - APPLE_API_KEY_P8: base64 of an App Store Connect API key's .p8 file, for
+#   the notary service.
+# - APPLE_API_KEY_ID and APPLE_API_ISSUER: that key's id and issuer id.
+# It also reads one repository variable, since it is no secret:
+# APPLE_TEAM_ID, the ten-character Team ID of the Developer ID. The job signs
+# only with that team's certificate and checks that every program it signed
+# carries it.
 #
 # Actions are pinned to commit SHAs; the comment after each names its tag.
 
@@ -150,11 +154,18 @@ jobs:
       # so the certificate never reaches the runner's login keychain.
       - name: Import the Developer ID certificate
         env:
-          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
-          if [ -z "$CERTIFICATE" ] || [ -z "$CERTIFICATE_PASSWORD" ]; then
-            echo "::error::Set the MACOS_CERTIFICATE and MACOS_CERTIFICATE_PASSWORD secrets; the top of release.yml says what goes in them."
+          missing=""
+          for name in APPLE_CERT_P12 APPLE_CERT_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Set$missing in the repository; the top of release.yml says what goes in each."
             exit 1
           fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -162,45 +173,55 @@ jobs:
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          printf '%s' "$APPLE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
           security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
-            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
           rm "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           # codesign finds the certificate's chain through the search list.
           # shellcheck disable=SC2046
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -v -p codesigning "$keychain" \
-            | awk '/"Developer ID Application: / { print $2; exit }')
+            | grep -F '"Developer ID Application: ' | grep -F "($APPLE_TEAM_ID)\"" \
+            | awk '{ print $2; exit }')
           if [ -z "$identity" ]; then
-            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application certificate."
+            echo "::error::APPLE_CERT_P12 holds no Developer ID Application certificate of team $APPLE_TEAM_ID."
             exit 1
           fi
-          echo "CONCIERGE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
-          echo "CONCIERGE_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          {
+            echo "APPLE_SIGNING_IDENTITY=$identity"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+            echo "CONCIERGE_SIGN_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
 
       - name: Sign the app with the Developer ID
         run: nix develop -c packaging/macos/sign.sh
 
       - name: Write the notary key
         env:
-          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
-          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          if [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER" ]; then
-            echo "::error::Set the APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER secrets; the top of release.yml says what goes in them."
+          missing=""
+          for name in APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Set$missing in the repository; the top of release.yml says what goes in each."
             exit 1
           fi
-          (umask 077 && printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8")
+          (umask 077 && printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8")
 
       # The app first, so the copy a user drags out of the DMG carries its
       # own ticket and opens offline; then the DMG made from it.
       - name: Notarize the app
         env:
-          CONCIERGE_NOTARY_KEY: ${{ runner.temp }}/notary.p8
-          CONCIERGE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          CONCIERGE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/notary.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: nix develop -c just notarize target/macos/Concierge.app
 
       - name: Build the DMG
@@ -208,9 +229,9 @@ jobs:
 
       - name: Notarize the DMG
         env:
-          CONCIERGE_NOTARY_KEY: ${{ runner.temp }}/notary.p8
-          CONCIERGE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          CONCIERGE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/notary.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: nix develop -c just notarize target/macos/Concierge-*.dmg
 
       - name: Write the checksums
