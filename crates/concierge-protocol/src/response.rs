@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::account::AccountStatus;
 use crate::automation::{AutomationInfo, RunInfo};
 use crate::claude::ClaudeCheck;
 use crate::composer::{FileMatch, ModelOption};
@@ -87,6 +88,11 @@ pub enum Response {
         /// What `sandbox.json` says about them. Boxed: it is among the
         /// largest answers.
         settings: Box<NetworkSettings>,
+    },
+    /// Where this Machine stands with its Sync server.
+    Account {
+        /// The status.
+        status: Box<AccountStatus>,
     },
     /// The Connectors, and what one scope says about them.
     Connectors {

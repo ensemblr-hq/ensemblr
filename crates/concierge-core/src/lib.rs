@@ -31,12 +31,14 @@
 //! | Run | [`Run`], identified by [`RunId`] |
 //! | Home machine | [`Automation::home_machine`], [`Automation::runs_on`] |
 //! | Machine | [`Machine`], identified by [`MachineId`] |
+//! | Account | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`] |
 //! | Pairing | [`Pairing`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
 //! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
 //! | Share | [`Share`], and the `concierge://share` link [`Share::from_link`] reads |
 
 mod access;
+mod account;
 mod approval;
 mod automation;
 mod connector;
@@ -56,6 +58,7 @@ mod task;
 mod thinking;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
+pub use account::{EmailAddress, InvalidEmailAddress, InvalidSignInCode, SignInCode};
 pub use approval::{Action, ActionKind, ApprovalMode, Reach};
 pub use automation::{
     Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NotHomeMachine,
@@ -69,7 +72,9 @@ pub use connector::{
 };
 pub use folder::{Folder, RelativePath, Scratch};
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
-pub use id::{AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId};
+pub use id::{
+    AccountId, AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId,
+};
 pub use machine::{Machine, Pairing, PairingWithItself};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};

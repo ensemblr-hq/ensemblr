@@ -1,0 +1,40 @@
+[package]
+name = "concierge-sync"
+description = "Wire types between the Concierge daemon and its Sync server, and the daemon's client for them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# The daemon's client: HTTPS requests and the push socket. The server takes
+# the wire types alone.
+client = [
+  "dep:futures-util",
+  "dep:rustls",
+  "dep:serde_json",
+  "dep:thiserror",
+  "dep:tokio",
+  "dep:tokio-tungstenite",
+  "dep:ureq",
+]
+
+[dependencies]
+concierge-core.workspace = true
+serde.workspace = true
+# `sink`: the push socket pings the server.
+futures-util = { workspace = true, optional = true, features = ["sink"] }
+rustls = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["macros", "net", "rt", "time"] }
+tokio-tungstenite = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+
+[lints]
+workspace = true

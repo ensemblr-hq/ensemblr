@@ -5,25 +5,31 @@
 //! can't read; Storage with live and deleted Tasks, after a cleanup, asking
 //! before one, on a fresh install, and when the daemon can't measure;
 //! Connectors with one expanded, with one a Task's notice pointed out, and
-//! from a daemon that doesn't know them yet.
+//! from a daemon that doesn't know them yet; Account signed out after
+//! another Machine signed this one out, with a server that refused the
+//! address, with a code on its way, signed in to two Machines, and when the server
+//! couldn't be told this Machine signs out.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, ClientError, Diagnostics, Failure,
-    FailureKind, GrantAvailability, GrantStatus, LogSink, ModelOption, NetworkSettings,
-    NewTaskDefaults, ServerException, StorageKind, StorageUsage, Support,
+    AccountMachine, AccountStatus, AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus,
+    ClientError, Diagnostics, Failure, FailureKind, GrantAvailability, GrantStatus, LogSink,
+    ModelOption, NetworkSettings, NewTaskDefaults, PendingSignIn, ServerException, SignedInAccount,
+    StorageKind, StorageUsage, Support,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{connectors, headless_app, storage, task_id};
+use crate::model::account::Action;
 use crate::model::defaults::{DefaultsChange, confirmation};
 use crate::model::network::HostList;
 use crate::model::selection::SettingsSection;
 use crate::model::status::{Hotkey, Tray, Trigger};
+use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 use crate::state::connectors::ConnectorsModel;
 use crate::state::shortcuts;
@@ -41,6 +47,21 @@ enum Scene {
     Confirming,
     /// Defaults whose model Claude Code no longer offers.
     ModelGone,
+    /// Account while signed out, after another Machine signed this one out.
+    Account,
+    /// Account when the server refused the address.
+    AccountRefused,
+    /// Account signed in, after the server couldn't be told this Machine
+    /// signs out.
+    AccountSignOutFailed,
+    /// Account while the code is being checked.
+    AccountSigningIn,
+    /// Account before the daemon has said anything.
+    AccountWaiting,
+    /// Account with a code on its way that will make a new Account.
+    AccountCodeSent,
+    /// Account signed in, with two Machines and a server that didn't answer.
+    AccountSignedIn,
     /// Connectors, with a program's tools showing.
     Connectors,
     /// Connectors from a Task's notice about one that didn't start.
@@ -72,6 +93,13 @@ impl Scene {
         match self {
             Self::Hotkeys => SettingsSection::Hotkeys,
             Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
+            Self::Account
+            | Self::AccountRefused
+            | Self::AccountCodeSent
+            | Self::AccountSignedIn
+            | Self::AccountSignOutFailed
+            | Self::AccountSigningIn
+            | Self::AccountWaiting => SettingsSection::Account,
             Self::Connectors | Self::ConnectorsPointed | Self::ConnectorsUnsupported => {
                 SettingsSection::Connectors
             }
@@ -95,6 +123,11 @@ impl Scene {
             Self::Hotkeys => 1180.,
             Self::Diagnostics => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
+            Self::Account | Self::AccountRefused => 560.,
+            Self::AccountCodeSent | Self::AccountSigningIn => 520.,
+            Self::AccountWaiting => 400.,
+            Self::AccountSignedIn => 640.,
+            Self::AccountSignOutFailed => 700.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
@@ -294,6 +327,93 @@ fn diagnostics() -> Diagnostics {
     }
 }
 
+fn machine_id(n: u8) -> MachineId {
+    format!("0190f0e2-6c1e-7b1a-9f00-00000000000{n}")
+        .parse()
+        .unwrap()
+}
+
+/// What the daemon would have said about the Account for `scene`.
+fn account(scene: Scene) -> AccountStatus {
+    let server = "https://sync.example.com".to_owned();
+    let email = "ada@example.com".to_owned();
+    let now = i64::try_from(now_ms()).unwrap_or(i64::MAX);
+    let hour = i64::try_from(HOUR).unwrap_or(i64::MAX);
+    match scene {
+        Scene::AccountCodeSent | Scene::AccountSigningIn => {
+            AccountStatus::CodeSent(PendingSignIn {
+                server,
+                email,
+                new_account: true,
+                expires_at: now + 10 * 60 * 1000,
+            })
+        }
+        Scene::AccountSignedIn | Scene::AccountSignOutFailed => {
+            AccountStatus::SignedIn(SignedInAccount {
+                server,
+                email,
+                machines: vec![
+                    AccountMachine {
+                        id: machine_id(1),
+                        name: "ada-laptop".to_owned(),
+                        this: true,
+                        signed_in: now - 48 * hour,
+                        last_seen: now,
+                    },
+                    AccountMachine {
+                        id: machine_id(2),
+                        name: "ada-desktop".to_owned(),
+                        this: false,
+                        signed_in: now - 72 * hour,
+                        last_seen: now - 3 * hour,
+                    },
+                ],
+                problem: Some(
+                    "sync.example.com didn't answer. The Machines below are from the last time it \
+                 did."
+                        .to_owned(),
+                ),
+            })
+        }
+        _ => AccountStatus::SignedOut {
+            notice: matches!(scene, Scene::Account)
+                .then(|| "ada-desktop signed this Machine out of its Account.".to_owned()),
+        },
+    }
+}
+
+/// Gives the Account model what the daemon would have said for `scene`.
+fn show_account(scene: Scene, model: &Entity<AccountModel>, cx: &mut gpui::App) {
+    if matches!(scene, Scene::AccountWaiting) {
+        return;
+    }
+    model.update(cx, |model, cx| {
+        model.loaded(account(scene), cx);
+        if matches!(scene, Scene::AccountSigningIn) {
+            model.set_code("428913".to_owned(), cx);
+            model.sending(Action::SignIn, cx);
+        }
+        if matches!(scene, Scene::AccountSignOutFailed) {
+            model.failed(
+                Action::SignOutThisMachine,
+                "sync.example.com didn't answer, so it wasn't told this Machine signs out.",
+                Some(FailureKind::SyncServer),
+                cx,
+            );
+        }
+        if matches!(scene, Scene::AccountRefused) {
+            model.set_server("https://sync.example.com".to_owned(), cx);
+            model.set_email("ada@example.org".to_owned(), cx);
+            model.failed(
+                Action::SendCode,
+                "sync.example.com doesn't accept sign-ups from example.org.",
+                None,
+                cx,
+            );
+        }
+    });
+}
+
 /// Gives the Storage model what the daemon would have said for `scene`.
 fn show_storage(scene: Scene, model: &Entity<StorageModel>, cx: &mut gpui::App) {
     let now = now_ms();
@@ -396,6 +516,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 view.diagnostics_model().cloned(),
             )
         };
+        if let Some(model) = settings.read(cx).account_model().cloned() {
+            show_account(scene, &model, cx);
+        }
         if let Some(model) = settings.read(cx).storage_model().cloned() {
             show_storage(scene, &model, cx);
         }
@@ -456,6 +579,19 @@ fn render_settings() {
         (Scene::Defaults, "settings-screen-defaults"),
         (Scene::Confirming, "settings-screen-defaults-confirm"),
         (Scene::ModelGone, "settings-screen-defaults-model-gone"),
+        (Scene::Account, "settings-screen-account"),
+        (Scene::AccountRefused, "settings-screen-account-refused"),
+        (Scene::AccountCodeSent, "settings-screen-account-code-sent"),
+        (Scene::AccountSignedIn, "settings-screen-account-signed-in"),
+        (
+            Scene::AccountSigningIn,
+            "settings-screen-account-signing-in",
+        ),
+        (Scene::AccountWaiting, "settings-screen-account-waiting"),
+        (
+            Scene::AccountSignOutFailed,
+            "settings-screen-account-sign-out-failed",
+        ),
         (Scene::Connectors, "settings-screen-connectors"),
         (
             Scene::ConnectorsPointed,

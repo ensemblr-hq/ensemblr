@@ -4,11 +4,11 @@ use std::mem;
 use std::sync::Arc;
 
 use concierge_core::{RunOutcome, Task};
+use concierge_event::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
-    Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
+    Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
 };
-use concierge_store::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
 
 use super::{Actor, Waiting, describe};
 use crate::connection::ConnectionId;
@@ -39,6 +39,7 @@ impl Actor {
         };
         let mut renamed = false;
         for recorded in &recorded {
+            self.note_recorded(recorded);
             if recorded.event.is_activity() {
                 self.last_activity = recorded.at.wall_millis();
             }
@@ -101,11 +102,15 @@ impl Actor {
         self.record_activities(activities).await;
     }
 
-    /// Tells subscribers a turn ended. The caller settles the status.
+    /// Tells subscribers a turn ended, and the history why when it failed.
+    /// The caller settles the status.
     ///
     /// When the Task is a Run, its first turn ending is the Run's end.
     pub(super) async fn finish_turn(&mut self, outcome: TurnOutcome) {
         self.partial.clear();
+        if let TurnOutcome::Failed { message } = &outcome {
+            self.notice(turn_failed_notice(message)).await;
+        }
         // A Computer use session lasts one turn; the next asks again.
         self.shared.computer_use.turn_ended(self.task.id());
         self.end_run(&outcome).await;

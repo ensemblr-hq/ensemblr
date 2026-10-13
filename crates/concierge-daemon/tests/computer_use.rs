@@ -935,6 +935,25 @@ async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn while_a_session_runs_this_machine_signs_in_to_no_account() {
+    let rig = rig(Options::default()).await;
+    let (_task, shim) = rig.granted().await;
+    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let _shim = start_session(&rig, &mut host, shim).await;
+    let (server, email) = (
+        "https://sync.example.com".to_owned(),
+        "a@example.com".to_owned(),
+    );
+    let sent = rig.client.send_account_code(server, email).await;
+    assert!(refusal(sent.unwrap_err()).contains("can't be signed in to an Account"));
+    let signed_in = rig.client.sign_in_account("123456".to_owned()).await;
+    assert!(refusal(signed_in.unwrap_err()).contains("can't be signed in to an Account"));
+    // Reading where it stands, and signing out, always go through.
+    rig.client.account().await.unwrap();
+    rig.client.sign_out_account().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn while_a_session_runs_no_work_starts_or_changes_outside_its_task() {
     let rig = rig(Options::default()).await;
     let (task, shim) = rig.granted().await;

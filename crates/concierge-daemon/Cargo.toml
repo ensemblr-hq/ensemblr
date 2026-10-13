@@ -14,14 +14,18 @@ concierge-computer-use.workspace = true
 concierge-core.workspace = true
 concierge-protocol.workspace = true
 concierge-sandbox.workspace = true
+concierge-event.workspace = true
 concierge-store.workspace = true
+# The Sync server's API and the client for it (ADR 0065).
+concierge-sync = { workspace = true, features = ["client"] }
 getrandom.workspace = true
 httparse.workspace = true
 ignore.workspace = true
 notify.workspace = true
 percent-encoding.workspace = true
 # `stdio`: `CONCIERGE_LOG_FILE` points standard output and error at the log.
-rustix = { workspace = true, features = ["fs", "stdio"] }
+# `system`: the host name a Machine signs in to its Account with.
+rustix = { workspace = true, features = ["fs", "stdio", "system"] }
 serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true
@@ -58,6 +62,8 @@ libc.workspace = true
 
 [dev-dependencies]
 concierge-client.workspace = true
+# A Sync server on loopback for the Account tests.
+concierge-server.workspace = true
 tempfile.workspace = true
 
 [lints]

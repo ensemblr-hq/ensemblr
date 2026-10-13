@@ -14,7 +14,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Rng, store, task, task_id};
-use concierge_store::{Author, Event, TaskActivity, TaskEvent};
+use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 
 const EVENTS: usize = 100_000;
 const TASKS: u128 = 500;

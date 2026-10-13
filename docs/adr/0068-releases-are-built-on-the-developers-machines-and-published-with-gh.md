@@ -43,3 +43,5 @@ An optional `APPLE_TEAM_ID` makes every signature carry that team. `packaging/re
 - The notary key from Infisical has been tried through the preflight. The `.p12` import hasn't run yet, because there was no `.p12` to run it with.
 - `just release` needs Docker on the Linux machine, as `just appimage-docker` always did.
 - ADR 0065 planned to build the Sync server's Docker image in the release workflow. Phase 18 now has to decide where that image is built.
+
+Update (ADR 0070): the Sync server's image is built by a GitHub workflow from a `server-v<version>` tag after all. It needs no secret beyond the workflow's token and builds in a clean container wherever it runs.

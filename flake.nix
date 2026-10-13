@@ -73,6 +73,9 @@
           {
             inherit concierge;
             default = concierge;
+            # The Sync server (phase 18), apart from the app's package and
+            # its slices.
+            concierge-server = pkgs.callPackage ./nix/concierge-server.nix { inherit rustPlatform; };
             concierge-browser = pkgs.callPackage ./nix/concierge-browser.nix { };
             concierge-daemon = slice "concierge-daemon" {
               mainProgram = "concierge-daemon";
@@ -114,12 +117,27 @@
       homeManagerModules.default = import ./nix/home-manager.nix self;
       homeModules.default = self.homeManagerModules.default;
 
+      # `services.concierge-server`; nix/nixos-module.nix has the options.
+      nixosModules.default = import ./nix/nixos-module.nix self;
+      nixosModules.concierge-server = self.nixosModules.default;
+
       checks = forAllSystems (
         pkgs:
         nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           home-manager-module = pkgs.callPackage ./nix/home-manager-check.nix {
             module = self.homeManagerModules.default;
             package = self.packages.${pkgs.stdenv.hostPlatform.system}.concierge;
+          };
+          # Evaluated by `just flake-check`; builds nothing.
+          nixos-module = pkgs.callPackage ./nix/nixos-module-check.nix {
+            module = self.nixosModules.default;
+            package = self.packages.${pkgs.stdenv.hostPlatform.system}.concierge-server;
+          };
+          # A NixOS VM that runs the module and signs up over SMTP. It builds
+          # the server and boots a VM, so `just check` doesn't run it; build
+          # it with `just server-test`.
+          concierge-server-nixos = pkgs.callPackage ./nix/nixos-test.nix {
+            module = self.nixosModules.default;
           };
         }
       );

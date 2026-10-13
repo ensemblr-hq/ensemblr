@@ -3,8 +3,8 @@
 
 use concierge_claude::Session;
 use concierge_core::ThinkingLevel;
+use concierge_event::TaskEvent;
 use concierge_protocol::Failure;
-use concierge_store::TaskEvent;
 use tokio::time::timeout;
 
 use super::session::WIND_DOWN;

@@ -11,6 +11,7 @@ use crate::connection::Connection;
 use crate::error::ClientError;
 
 mod access;
+mod account;
 mod automations;
 mod connectors;
 mod daemon;

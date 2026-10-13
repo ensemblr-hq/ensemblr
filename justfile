@@ -265,6 +265,47 @@ daemon-stop:
 daemon-logs:
     tail -F "{{ daemon_log }}"
 
+# --- Sync server (ADR 0065) -------------------------------------------------
+
+# Listens on 127.0.0.1:8470 and logs the sign-in codes it would mail instead of
+# sending them: the code is in the server's log, at warn level. Its config and
+# database are in target/server/; the config is written once, so edit it there.
+# Sign-ups are open to every domain.
+# Build and run the Sync server from this checkout.
+server:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="{{ justfile_directory() }}/target/server"
+    mkdir -p "$dir"
+    if [ ! -f "$dir/config.toml" ]; then
+        cat > "$dir/config.toml" <<EOF
+    listen = "127.0.0.1:8470"
+    database = "$dir/concierge.db"
+
+    [accounts]
+    sign_ups = true
+    allowed_domains = []
+
+    [mail]
+    transport = "log"
+    EOF
+    fi
+    exec cargo run -p concierge-server -- serve --config "$dir/config.toml"
+
+# The image the `server-v<version>` release workflow publishes, built the same
+# way. Needs Docker; mount a config to run it (packaging/server/README.md).
+# Build the Sync server's Docker image as concierge-server:dev.
+server-image:
+    docker build -f packaging/server/Dockerfile -t concierge-server:dev .
+
+# Boots a NixOS VM, so it needs KVM, and builds the server first. It signs up
+# over SMTP, signs a second Machine in and runs the admin commands. `check`
+# and CI never run it.
+# Run the NixOS module's VM test.
+[linux]
+server-test:
+    nix build .#checks.{{ arch() }}-linux.concierge-server-nixos -L
+
 # --- Remote Mac (from Linux) ------------------------------------------------
 
 # CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode. A

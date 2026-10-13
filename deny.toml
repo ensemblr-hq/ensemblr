@@ -44,6 +44,8 @@ exceptions = [
   { crate = "whisper-rs", allow = ["Unlicense"] },
   { crate = "whisper-rs-sys", allow = ["Unlicense"] },
   { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  # The Sync server's sign-in emails (ADR 0070): lettre encodes them with it.
+  { crate = "quoted_printable", allow = ["0BSD"] },
 ]
 
 [licenses.private]

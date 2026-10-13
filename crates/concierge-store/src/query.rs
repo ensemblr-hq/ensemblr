@@ -7,13 +7,13 @@ use concierge_core::{
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
 
-use crate::codec::{
+use concierge_event::codec::{
     StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredRunOutcome,
     StoredTask, from_json,
 };
+use concierge_event::{EventId, Hlc, Recorded};
+
 use crate::error::StoreError;
-use crate::event::{EventId, Recorded};
-use crate::hlc::Hlc;
 use crate::projection::{hlc, key};
 
 /// The most entries one page of history or search holds.
@@ -354,7 +354,7 @@ const RUN_SUMMARY: &str = "SELECT record, started, outcome,
 fn run_summary(row: &Row<'_>) -> Result<RunSummary, StoreError> {
     let outcome = row
         .get::<_, Option<String>>(2)?
-        .map(|spelled| StoredRunOutcome::from_sql(&spelled))
+        .map(|spelled| StoredRunOutcome::from_spelled(&spelled))
         .transpose()?;
     Ok(RunSummary {
         run: record::<StoredRun>(row)?.to_run(),
@@ -396,7 +396,7 @@ pub(crate) fn outputs(connection: &Connection, task: TaskId) -> Result<Vec<Outpu
         "SELECT path, change FROM outputs WHERE task = ?1 ORDER BY path",
         params![key(task.uuid())],
         |row| {
-            let change = StoredOutputChange::from_sql(&row.get::<_, String>(1)?)?;
+            let change = StoredOutputChange::from_spelled(&row.get::<_, String>(1)?)?;
             Output::new(row.get::<_, String>(0)?, change.to_change()).map_err(|error| {
                 StoreError::Corrupt {
                     reason: error.to_string(),
@@ -425,7 +425,7 @@ pub(crate) fn history(
         )?;
         statement.query(params![
             task,
-            before.at.to_sql(),
+            before.at.to_packed(),
             key(before.id.machine.uuid()),
             sequence_to_sql(before.id.sequence),
             fetch

@@ -1,0 +1,104 @@
+# concierge-server's config file.
+#
+# The server reads it from the path `--config` names, else from
+# CONCIERGE_SERVER_CONFIG, else from /etc/concierge-server/config.toml.
+# Every key below is optional and shows its default, apart from
+# [mail.smtp], which the default "smtp" transport needs. A key the server
+# doesn't know stops it with an error that names the key.
+
+# The address and port to listen on. The server speaks plain HTTP, so keep
+# it on loopback and put a reverse proxy with TLS in front of it. Listen on
+# another address, such as "0.0.0.0:8470" in a container, only where nothing
+# but the proxy can reach it.
+listen = "127.0.0.1:8470"
+
+# The SQLite database. The server makes the file, and its directory if
+# that's missing.
+database = "/var/lib/concierge-server/concierge.db"
+
+# The address people reach the server at through the reverse proxy. The
+# emails with codes name it so people can tell which server sent them. No
+# default; without it the emails say "a Concierge Sync server".
+address = "https://sync.example.com"
+
+# The reverse proxies trusted to name the client, as IP addresses or CIDR
+# ranges. Rate limits count a request from one of them against the
+# right-most X-Forwarded-For entry that isn't a trusted proxy too. A request
+# from any other peer, or with no such entry, counts against the peer.
+# X-Real-IP is never read. An empty list trusts nobody. List only a proxy
+# that sets X-Forwarded-For: through a plain TCP forwarder, clients could
+# name their own address.
+#
+# The rate limits per client are fixed: per address, 5 codes per 15 minutes
+# and 10 sign-ins per 15 minutes; per IP, 20 codes per hour and 30 sign-ins
+# per 15 minutes, an IPv6 client counting as its /64. What the whole server
+# mails is capped by mail.max_codes_per_hour below.
+#
+# In Docker, with the proxy outside the container, requests arrive from the
+# Docker network rather than loopback: list the proxy's address or the
+# network's range, such as "172.16.0.0/12" for Docker's default networks.
+# Otherwise every client counts as the one proxy, and one busy client
+# rate-limits everyone.
+trusted_proxies = ["127.0.0.0/8", "::1"]
+
+[accounts]
+# Whether an address with no Account can make one. When false, people with
+# an Account can still sign in more Machines.
+sign_ups = true
+
+# The domains an address must be in to get a code. A domain matches exactly
+# and in any case: "example.com" allows ada@example.com but not
+# ada@mail.example.com. An empty list allows every domain.
+allowed_domains = []
+
+[mail]
+# Where codes go: "smtp" mails them, "log" writes them to the server's log
+# at warn level instead. "log" is only for trying the server out: anyone who
+# reads the log can sign in as anyone.
+transport = "smtp"
+
+# The most codes the whole server mails in an hour, whoever asks. It keeps
+# a flood of requests from many IPs from turning the server into a spam
+# source or using up the SMTP account's quota; over it, every code request
+# is rate-limited until the hour's oldest code leaves the window. If an
+# attack holds it full and people can't sign in, raise it. Must be 1 or
+# more.
+max_codes_per_hour = 200
+
+[mail.smtp]
+# The SMTP server's host name.
+host = "smtp.example.com"
+
+# How the connection is encrypted: "tls" from the first byte, "starttls"
+# after connecting in plain text, or "none" for a relay on the same host.
+security = "starttls"
+
+# The port. By default 465 for "tls", 587 for "starttls" and 25 for "none".
+# port = 587
+
+# The user to sign in to the SMTP server as. Leave it out to send without
+# signing in.
+username = "concierge@example.com"
+
+# A file holding the password, read when the server starts. Surrounding
+# whitespace is dropped. The environment variable
+# CONCIERGE_SERVER_SMTP_PASSWORD overrides it, which suits Docker secrets.
+password_file = "/run/secrets/concierge-smtp-password"
+
+# The sender of every email.
+from = "Concierge <concierge@example.com>"
+
+[published]
+# Who can open a Published copy: "anyone" with its address, "accounts" for
+# only people with an Account on this server, or "nobody", which turns
+# publishing off. Published copies arrive in a later release; until then
+# this is checked but nothing reads it.
+open_to = "accounts"
+
+[limits]
+# The largest file the server keeps, and the most it keeps for one
+# Account. Write a number and a unit: B, KB, MB, GB, or KiB, MiB, GiB. A
+# file over the limit stays on its Machine. Syncing arrives in a later
+# release; until then these are checked but nothing enforces them.
+file = "100 MiB"
+account = "10 GiB"

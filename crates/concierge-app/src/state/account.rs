@@ -1,0 +1,420 @@
+//! [`AccountModel`]: where this Machine stands with its Sync server, for
+//! Settings' Account section (ADR 0065, ADR 0070). It reads the status when
+//! the pane opens, when the daemon comes back and after every request, and
+//! runs the user's requests one at a time. The daemon decides what each one
+//! comes to; the model only checks what is typed before it goes out, and
+//! says what the daemon refused.
+
+use std::future::Future;
+
+use concierge_client::{AccountStatus, Client, ClientError};
+use concierge_core::MachineId;
+use gpui::{Context, Entity, Subscription, Task};
+
+use crate::model::account::{
+    Action, Failed, check_code, check_email, check_server, failure_kind, failure_message,
+};
+use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::loading::Loading;
+
+/// What the daemon answers each request with.
+type Reply = Result<AccountStatus, ClientError>;
+
+/// The status, what is typed, and what became of the last request.
+pub(crate) struct AccountModel {
+    app: Entity<AppState>,
+    /// What the daemon said last, once it said.
+    status: Option<AccountStatus>,
+    /// Why the status couldn't be read.
+    load_failed: Option<String>,
+    /// What is typed in the Sync server's field.
+    server: String,
+    /// What is typed in the email field.
+    email: String,
+    /// What is typed in the code field.
+    code: String,
+    /// The request on its way to the daemon, if one is.
+    busy: Option<Action>,
+    /// Why the last request failed.
+    failure: Option<Failed>,
+    /// The connection the status was read on.
+    generation: u64,
+    /// Counts the statuses taken in, so a read asked for before one landed
+    /// doesn't put the older status back.
+    epoch: u64,
+    loading: Option<Task<()>>,
+    /// The tasks of the requests, until they are done.
+    requests: Vec<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl AccountModel {
+    /// Reads the status now, and again whenever the daemon comes back.
+    pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![cx.observe(&app, |this, app, cx| {
+            if app.read(cx).generation() != this.generation {
+                this.load(cx);
+            }
+            cx.notify();
+        })];
+        let mut this = Self {
+            app,
+            status: None,
+            load_failed: None,
+            server: String::new(),
+            email: String::new(),
+            code: String::new(),
+            busy: None,
+            failure: None,
+            generation: 0,
+            epoch: 0,
+            loading: None,
+            requests: Vec::new(),
+            _subscriptions: subscriptions,
+        };
+        this.load(cx);
+        this
+    }
+
+    /// Reads the status from the daemon, which asks the server for the
+    /// Account's Machines when this one is signed in. What the last request
+    /// said went wrong is forgotten.
+    pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
+        self.read(false, cx);
+    }
+
+    /// Reads the status again after a request failed, to see what it left.
+    /// The failure stays.
+    fn read_after_failure(&mut self, cx: &mut Context<'_, Self>) {
+        self.read(true, cx);
+    }
+
+    fn read(&mut self, keep_failure: bool, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        self.generation = app.generation();
+        let Some(client) = app.client().cloned() else {
+            return;
+        };
+        let epoch = self.epoch;
+        let read = app.io().run(async move { client.account().await });
+        self.loading = Some(cx.spawn(async move |this, cx| {
+            let Some(read) = read.await else {
+                return;
+            };
+            let _gone = this.update(cx, |this, cx| {
+                this.loading = None;
+                if this.epoch != epoch {
+                    // A request answered since this read went out.
+                    return;
+                }
+                match read {
+                    Ok(status) => {
+                        this.take(status);
+                        this.load_failed = None;
+                        if !keep_failure {
+                            this.failure = None;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't read the Account's status");
+                        this.load_failed = Some(failure_message(&error));
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Takes in what the daemon said. A code that was typed is gone with
+    /// the step that asked for it, so its field empties then; while the
+    /// code still waits, what was typed stays to correct.
+    fn take(&mut self, status: AccountStatus) {
+        if !matches!(status, AccountStatus::CodeSent(_)) {
+            self.code.clear();
+        }
+        self.status = Some(status);
+        self.epoch += 1;
+    }
+
+    /// The status the pane shows, once the daemon said.
+    pub(crate) const fn status(&self) -> Option<&AccountStatus> {
+        self.status.as_ref()
+    }
+
+    /// The request on its way to the daemon.
+    pub(crate) const fn busy(&self) -> Option<Action> {
+        self.busy
+    }
+
+    /// Why the last request failed.
+    pub(crate) const fn failure(&self) -> Option<&Failed> {
+        self.failure.as_ref()
+    }
+
+    pub(crate) fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub(crate) fn email(&self) -> &str {
+        &self.email
+    }
+
+    pub(crate) fn code(&self) -> &str {
+        &self.code
+    }
+
+    /// Takes in what the user typed in the Sync server's field.
+    pub(crate) fn set_server(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.server != text {
+            self.server = text;
+            self.edited(cx);
+        }
+    }
+
+    /// Takes in what the user typed in the email field.
+    pub(crate) fn set_email(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.email != text {
+            self.email = text;
+            self.edited(cx);
+        }
+    }
+
+    /// Takes in what the user typed in the code field.
+    pub(crate) fn set_code(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.code != text {
+            self.code = text;
+            self.edited(cx);
+        }
+    }
+
+    /// Typing again answers a refusal of what was typed.
+    fn edited(&mut self, cx: &mut Context<'_, Self>) {
+        if self
+            .failure
+            .as_ref()
+            .is_some_and(|failed| matches!(failed.action, Action::SendCode | Action::SignIn))
+        {
+            self.failure = None;
+        }
+        cx.notify();
+    }
+
+    /// Whether "Send code" has what it needs and nothing else is running.
+    pub(crate) fn can_send_code(&self) -> bool {
+        self.busy.is_none() && !self.server.trim().is_empty() && !self.email.trim().is_empty()
+    }
+
+    /// Whether "Sign in" has what it needs and nothing else is running.
+    pub(crate) fn can_sign_in(&self) -> bool {
+        self.busy.is_none() && !self.code.trim().is_empty()
+    }
+
+    /// Has the server mail a code to the address typed, unless the server
+    /// or the address can't be one.
+    pub(crate) fn send_code(&mut self, cx: &mut Context<'_, Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        let server = match check_server(&self.server) {
+            Ok(server) => server,
+            Err(message) => return self.refuse(Action::SendCode, message, cx),
+        };
+        let email = match check_email(&self.email) {
+            Ok(email) => email.as_str().to_owned(),
+            Err(message) => return self.refuse(Action::SendCode, message, cx),
+        };
+        self.begin(
+            Action::SendCode,
+            move |client| async move { client.send_account_code(server, email).await },
+            cx,
+        );
+    }
+
+    /// Signs in with the code typed, unless it isn't six digits. When the
+    /// daemon refuses it, the status is read again: a code that was tried
+    /// too often or ran out is gone, and the pane goes back to the start.
+    pub(crate) fn sign_in(&mut self, cx: &mut Context<'_, Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        let code = match check_code(&self.code) {
+            Ok(code) => code.as_str().to_owned(),
+            Err(message) => return self.refuse(Action::SignIn, message, cx),
+        };
+        self.begin(
+            Action::SignIn,
+            move |client| async move { client.sign_in_account(code).await },
+            cx,
+        );
+    }
+
+    /// Forgets the code that waits, so another server or address can be
+    /// tried. What it was sent to is put back in the fields to correct.
+    pub(crate) fn use_another_address(&mut self, cx: &mut Context<'_, Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        if let Some(AccountStatus::CodeSent(pending)) = &self.status {
+            self.server.clone_from(&pending.server);
+            self.email.clone_from(&pending.email);
+        }
+        self.begin(
+            Action::UseAnotherAddress,
+            |client| async move { client.sign_out_account().await },
+            cx,
+        );
+    }
+
+    /// Signs another of the Account's Machines out.
+    pub(crate) fn sign_out_machine(&mut self, machine: MachineId, cx: &mut Context<'_, Self>) {
+        self.begin(
+            Action::SignOutMachine(machine),
+            move |client| async move { client.sign_out_machine(machine).await },
+            cx,
+        );
+    }
+
+    /// Forgets the Account here when the server couldn't be told this
+    /// Machine signs out. The server keeps listing this Machine.
+    pub(crate) fn forget_account(&mut self, cx: &mut Context<'_, Self>) {
+        self.begin(
+            Action::ForgetAccount,
+            |client| async move { client.forget_account().await },
+            cx,
+        );
+    }
+
+    /// Signs this Machine out of its Account.
+    pub(crate) fn sign_out_this_machine(&mut self, cx: &mut Context<'_, Self>) {
+        self.begin(
+            Action::SignOutThisMachine,
+            |client| async move { client.sign_out_account().await },
+            cx,
+        );
+    }
+
+    /// Says `message` went wrong with `action` without asking the daemon.
+    fn refuse(&mut self, action: Action, message: String, cx: &mut Context<'_, Self>) {
+        // Nothing the daemon said, so a read on its way still counts.
+        self.failure = Some(Failed {
+            action,
+            message,
+            kind: None,
+        });
+        cx.notify();
+    }
+
+    /// Sends the request `send` makes, unless one is on its way already.
+    fn begin<F, Fut>(&mut self, action: Action, send: F, cx: &mut Context<'_, Self>)
+    where
+        F: FnOnce(Client) -> Fut,
+        Fut: Future<Output = Reply> + Send + 'static,
+    {
+        if self.busy.is_some() {
+            return;
+        }
+        let app = self.app.read(cx);
+        let Some(client) = app.client().cloned() else {
+            return self.refuse(action, NOT_CONNECTED.to_owned(), cx);
+        };
+        let reply = app.io().run(send(client));
+        self.busy = Some(action);
+        self.failure = None;
+        self.requests.retain(|task| !task.is_ready());
+        self.requests.push(cx.spawn(async move |this, cx| {
+            let Some(reply) = reply.await else {
+                // The runtime stopped, as it does when the app quits.
+                let _gone = this.update(cx, |this, cx| {
+                    this.busy = None;
+                    cx.notify();
+                });
+                return;
+            };
+            let _gone = this.update(cx, |this, cx| this.finished(action, reply, cx));
+        }));
+        cx.notify();
+    }
+
+    /// Takes in the daemon's answer to the request on its way.
+    fn finished(&mut self, action: Action, reply: Reply, cx: &mut Context<'_, Self>) {
+        self.busy = None;
+        match reply {
+            Ok(status) => {
+                self.failure = None;
+                // A new code is on its way, or the old one is spent.
+                self.code.clear();
+                self.take(status);
+            }
+            Err(error) => {
+                tracing::warn!(%error, ?action, "the Account request failed");
+                self.failure = Some(Failed {
+                    action,
+                    message: failure_message(&error),
+                    kind: failure_kind(&error),
+                });
+                // Counted with the statuses, so a read asked for before the
+                // refusal can't clear it when it lands.
+                self.epoch += 1;
+                if action == Action::SignIn {
+                    self.read_after_failure(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes in a status read elsewhere, as the snapshots do.
+    #[cfg(test)]
+    pub(crate) fn loaded(&mut self, status: AccountStatus, cx: &mut Context<'_, Self>) {
+        self.take(status);
+        cx.notify();
+    }
+
+    /// Why the last request failed, as the snapshots show it.
+    #[cfg(test)]
+    pub(crate) fn failed(
+        &mut self,
+        action: Action,
+        message: &str,
+        kind: Option<concierge_client::FailureKind>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.failure = Some(Failed {
+            action,
+            message: message.to_owned(),
+            kind,
+        });
+        cx.notify();
+    }
+
+    /// Shows `action` as on its way, as the snapshots do.
+    #[cfg(test)]
+    pub(crate) fn sending(&mut self, action: Action, cx: &mut Context<'_, Self>) {
+        self.busy = Some(action);
+        cx.notify();
+    }
+
+    /// Whether a read of the status is on its way.
+    #[cfg(test)]
+    pub(crate) const fn is_reading(&self) -> bool {
+        self.loading.is_some()
+    }
+}
+
+impl Loading for AccountModel {
+    fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
+    fn load_failed(&self) -> Option<&str> {
+        self.load_failed.as_deref()
+    }
+
+    fn load(&mut self, cx: &mut Context<'_, Self>) {
+        Self::load(self, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests;

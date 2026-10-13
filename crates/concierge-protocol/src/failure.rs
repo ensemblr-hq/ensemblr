@@ -52,6 +52,12 @@ pub enum FailureKind {
     SandboxUnavailable,
     /// The daemon can't do that yet.
     Unsupported,
+    /// The Sync server refused the request or couldn't be reached. The
+    /// message says which, in words a person can act on.
+    SyncServer,
+    /// The code isn't the one the server mailed. It still works until it
+    /// expires or is tried too often.
+    WrongCode,
     /// Something went wrong inside the daemon.
     Internal,
 }

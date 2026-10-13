@@ -22,6 +22,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use concierge_claude::{Build, CliBackend, SpawnSettings, WarmSpare};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, ClaudeSessionId, Model, Task, TaskId, ThinkingLevel,
+    WORK_FOLDER,
 };
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -509,7 +510,7 @@ impl Inner {
         }
     }
 
-    /// Removes the empty Scratch directories no Task owns: what a daemon
+    /// Removes the unused Scratch directories no Task owns: what a daemon
     /// that died with a spare running left behind.
     async fn sweep(&self) {
         let root = self.shared.layout.scratches();
@@ -525,7 +526,7 @@ impl Inner {
             else {
                 continue;
             };
-            if !is_empty(&path).await {
+            if !is_unused(&path).await {
                 continue;
             }
             let known = self
@@ -556,6 +557,31 @@ fn aged(wall: TimeDelta, monotonic: Duration, max_age: Duration) -> Option<Reaso
         return Some(Reason::Slept);
     }
     (wall.max(monotonic) >= max_age).then_some(Reason::TooOld)
+}
+
+/// Whether a Scratch holds nothing a Task made: it is empty, or holds only
+/// the empty work folder every Scratch is made with (ADR 0057).
+async fn is_unused(scratch: &std::path::Path) -> bool {
+    let Ok(mut entries) = tokio::fs::read_dir(scratch).await else {
+        return false;
+    };
+    let mut work_folder = None;
+    loop {
+        match entries.next_entry().await {
+            Ok(None) => break,
+            Ok(Some(entry)) if entry.file_name() == WORK_FOLDER && work_folder.is_none() => {
+                work_folder = Some(entry);
+            }
+            Ok(Some(_)) | Err(_) => return false,
+        }
+    }
+    match work_folder {
+        None => true,
+        Some(entry) => {
+            matches!(entry.file_type().await, Ok(kind) if kind.is_dir())
+                && is_empty(&entry.path()).await
+        }
+    }
 }
 
 async fn is_empty(directory: &std::path::Path) -> bool {
@@ -624,6 +650,43 @@ mod tests {
             aged(minutes(-30), four_hours, MAX_AGE),
             Some(Reason::TooOld)
         );
+    }
+
+    #[tokio::test]
+    async fn a_scratch_holding_only_an_empty_work_folder_is_unused() {
+        let scratch = tempfile::tempdir().unwrap();
+        assert!(is_unused(scratch.path()).await);
+
+        std::fs::create_dir(scratch.path().join(WORK_FOLDER)).unwrap();
+        assert!(is_unused(scratch.path()).await);
+    }
+
+    #[tokio::test]
+    async fn a_scratch_with_anything_a_task_made_is_kept() {
+        let with_file = tempfile::tempdir().unwrap();
+        std::fs::create_dir(with_file.path().join(WORK_FOLDER)).unwrap();
+        std::fs::write(with_file.path().join("notes.md"), "kept").unwrap();
+        assert!(!is_unused(with_file.path()).await);
+
+        let with_work = tempfile::tempdir().unwrap();
+        std::fs::create_dir(with_work.path().join(WORK_FOLDER)).unwrap();
+        std::fs::write(with_work.path().join(WORK_FOLDER).join("log.txt"), "").unwrap();
+        assert!(!is_unused(with_work.path()).await);
+
+        let with_other_folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(with_other_folder.path().join(".cache")).unwrap();
+        assert!(!is_unused(with_other_folder.path()).await);
+
+        // A file the Task named like the work folder is the Task's.
+        let with_work_file = tempfile::tempdir().unwrap();
+        std::fs::write(with_work_file.path().join(WORK_FOLDER), "").unwrap();
+        assert!(!is_unused(with_work_file.path()).await);
+    }
+
+    #[tokio::test]
+    async fn a_missing_scratch_is_not_unused() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(!is_unused(&root.path().join("gone")).await);
     }
 
     #[test]

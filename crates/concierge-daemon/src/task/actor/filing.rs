@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use concierge_claude::{PendingTitle, Session, SessionError};
 use concierge_core::{Name, ProjectId};
+use concierge_event::TaskEvent;
 use concierge_protocol::Failure;
-use concierge_store::TaskEvent;
 
 use super::{Actor, Slot, describe};
 use crate::projects::unknown_project;

@@ -5,11 +5,13 @@
 //! changes the Folders, `filing` titles, pins and moves the Task, `session`
 //! starts and stops `claude`, `events` reads what it says, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
-//! starts, and `state` records it and tells subscribers.
+//! starts, `state` records it and tells subscribers, and `cut_off` keeps
+//! what a crash would cut off.
 
 mod commands;
 mod connectors;
 mod context_window;
+mod cut_off;
 mod events;
 mod filing;
 mod folders;
@@ -31,6 +33,7 @@ use concierge_claude::{
     CliSession, Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session,
 };
 use concierge_core::{ActionKind, RunId, Task, ThinkingLevel};
+use concierge_event::Hlc;
 use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -47,6 +50,7 @@ use crate::registry::Shared;
 use crate::task::Sandboxed;
 use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
+use cut_off::OpenCall;
 use filing::{Titling, next_title};
 use subagents::Subagents;
 
@@ -64,6 +68,9 @@ pub(crate) struct Initial {
     pub(crate) last_activity: u64,
     /// The newest entry in its history.
     pub(crate) last_entry: Option<EntryId>,
+    /// The reading of the history's clock at its newest event. Work the
+    /// actor marks before it records anything began after it.
+    pub(crate) last_at: Hlc,
     /// Whether its Claude Code session has had a message, so the next
     /// `claude` resumes it instead of starting it.
     pub(crate) resume: bool,
@@ -158,6 +165,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         refused: HashSet::new(),
         questions: Vec::new(),
         subscribers: Vec::new(),
+        open_calls: Vec::new(),
+        last_at: initial.last_at,
+        marked: false,
     };
     tokio::spawn(actor.run(received));
     TaskHandle { commands, gone }
@@ -414,6 +424,13 @@ struct Actor {
     offered: watch::Receiver<ClaudeOptions>,
     /// How full the Task's context window is, as far as its `claude` said.
     context_window: ContextWindowMeter,
+    /// The tool calls recorded without a result yet, oldest first.
+    open_calls: Vec<OpenCall>,
+    /// The reading of the history's clock at the last event this actor
+    /// recorded.
+    last_at: Hlc,
+    /// Whether the store holds the mark of the Task at work.
+    marked: bool,
 }
 impl Actor {
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
@@ -424,6 +441,7 @@ impl Actor {
                     // fails as `Gone` says.
                     Some(command) => {
                         if self.handle(command).await.is_break() {
+                            self.mark_work().await;
                             return;
                         }
                     }
@@ -444,8 +462,10 @@ impl Actor {
                     Signal::Event(None) => self.exited().await,
                 },
             }
+            self.mark_work().await;
         }
         self.stop_session().await;
+        self.mark_work().await;
     }
 
     /// Takes in an event from the running `claude`, and what it offers now
@@ -573,6 +593,8 @@ impl Actor {
         match command {
             Command::Stop { reply } => {
                 self.stop_session().await;
+                // Before the answer: the daemon may stop the store next.
+                self.mark_work().await;
                 // The caller may have given up waiting.
                 let _gone = reply.send(());
                 ControlFlow::Break(())

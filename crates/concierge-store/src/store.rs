@@ -7,13 +7,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::catalog::{self, CatalogEntry, CatalogKey};
-use crate::codec::{StoredEvent, to_json};
 use crate::error::StoreError;
-use crate::event::{Event, EventId, Recorded};
-use crate::hlc::{Clock, Hlc, SystemClock};
 use crate::projection::{self, hlc, key};
 use crate::reader::Reader;
 use crate::schema;
+use concierge_event::codec::{StoredEvent, to_json};
+use concierge_event::{Clock, Event, EventId, Hlc, Recorded, SystemClock};
 
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
@@ -173,7 +172,7 @@ impl Store {
                 let position = insert.insert(params![
                     key(machine.uuid()),
                     i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?,
-                    at.to_sql(),
+                    at.to_packed(),
                     event.task().map(|task| key(task.uuid())),
                     payload,
                 ])?;
@@ -246,6 +245,27 @@ impl Store {
             .optional()?)
     }
 
+    /// Every `(key, value)` [`Store::append_with_meta`] set whose key starts
+    /// with `prefix`, by key.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn meta_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
+        let mut select = self.connection.prepare_cached(
+            "SELECT key, value FROM meta WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
+        )?;
+        let rows = select.query_map(params![prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut entries = Vec::new();
+        for row in rows {
+            let (key, value): (String, String) = row?;
+            if !RESERVED_META.contains(&key.as_str()) {
+                entries.push((key, value));
+            }
+        }
+        Ok(entries)
+    }
+
     /// Empties every projection and replays the whole log into them. The
     /// result is the same as applying each event as it arrived. An event
     /// this version can't read stays in the log and is skipped.
@@ -295,4 +315,42 @@ fn machine(connection: &Connection) -> Result<MachineId, StoreError> {
         params![machine.to_string()],
     )?;
     Ok(machine)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_with_a_prefix_lists_only_the_keys_that_start_with_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
+        store
+            .append_with_meta(
+                [],
+                &[
+                    ("at-work:b", "2"),
+                    ("at-work:a", "1"),
+                    ("at-home:c", "3"),
+                    ("at-work", "4"),
+                ],
+            )
+            .unwrap();
+
+        assert_eq!(
+            store.meta_with_prefix("at-work:").unwrap(),
+            [
+                ("at-work:a".to_owned(), "1".to_owned()),
+                ("at-work:b".to_owned(), "2".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn meta_with_a_prefix_never_lists_the_stores_own_keys() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(directory.path().join("concierge.db")).unwrap();
+
+        assert_eq!(store.meta_with_prefix("").unwrap(), []);
+    }
 }

@@ -9,6 +9,7 @@
 //! CLI with Ctrl-C only detaches it: the Task keeps going in the daemon,
 //! and `concierge attach` picks it up again.
 
+mod account;
 mod automation;
 mod connectors;
 mod daemon;
@@ -31,6 +32,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, FailureKind, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
+use crate::account::AccountCommand;
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
 use crate::connectors::ConnectorsArgs;
 use crate::daemon::DaemonCommand;
@@ -211,6 +213,13 @@ enum Command {
     /// Concierge keeps things. It leaves out environment values other than
     /// `PATH`, and anything that looks like a token.
     Diagnostics,
+    /// Show this Machine's Account on a Sync server and the Machines signed
+    /// in to it, or sign in and out with `account sign-in`, `account
+    /// sign-out` and `account sign-out-machine`.
+    Account {
+        #[command(subcommand)]
+        command: Option<AccountCommand>,
+    },
     /// Control a Task's Computer use session.
     ComputerUse {
         #[command(subcommand)]
@@ -400,7 +409,8 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         | Command::Network { .. }
         | Command::Connectors(_)
         | Command::Storage { .. }
-        | Command::Diagnostics) => {
+        | Command::Diagnostics
+        | Command::Account { .. }) => {
             settings(&client, command).await?;
             Ok(ExitCode::SUCCESS)
         }
@@ -486,7 +496,8 @@ async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
 }
 
 /// Shows or changes what the app's Settings cover: the defaults, the hosts
-/// sandboxes reach, what Concierge keeps on disk, and the diagnostics.
+/// sandboxes reach, what Concierge keeps on disk, the diagnostics and the
+/// Account.
 async fn settings(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Defaults { command } => defaults::defaults(client, command).await?,
@@ -494,6 +505,7 @@ async fn settings(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Connectors(args) => connectors::connectors(client, args).await?,
         Command::Storage { show, command } => storage::storage(client, show, command).await?,
         Command::Diagnostics => diagnostics::diagnostics(client).await?,
+        Command::Account { command } => account::account(client, command).await?,
         _ => {}
     }
     Ok(())

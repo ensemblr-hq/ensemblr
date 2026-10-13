@@ -9,14 +9,12 @@ use concierge_claude::{
     AssistantMessage, CommandOutput, ContentBlock, PermissionRequest, UserMessage,
 };
 use concierge_core::{Folder, Grant, Grants, Name, TaskId};
+use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
     PermissionPrompt, TaskInfo, TaskStatus,
 };
-use concierge_store::{
-    Cursor, Event, EventId, HistoryPage as StorePage, Hlc, NoticeRemedy, Recorded, TaskActivity,
-    TaskEvent, TaskSummary,
-};
+use concierge_store::{Cursor, HistoryPage as StorePage, TaskSummary};
 use serde_json::Value;
 
 use super::outputs::Roots;
@@ -69,7 +67,7 @@ pub(crate) fn assistant_activities(task: TaskId, message: &AssistantMessage) -> 
             ContentBlock::Text { text, .. } if !text.trim().is_empty() => {
                 Some(TaskActivity::Message {
                     task,
-                    author: concierge_store::Author::Claude,
+                    author: concierge_event::Author::Claude,
                     text: text.clone(),
                     attachments: Vec::new(),
                     mentions: Vec::new(),
@@ -341,8 +339,8 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
             ..
         } => EntryKind::Message {
             author: match author {
-                concierge_store::Author::User => Author::User,
-                concierge_store::Author::Claude => Author::Claude,
+                concierge_event::Author::User => Author::User,
+                concierge_event::Author::Claude => Author::Claude,
             },
             text: capped(text),
             attachments: attachments.clone(),
@@ -499,10 +497,9 @@ mod tests {
 
     use concierge_claude::{AssistantMessage, ContentBlock, Message, UserContent, UserMessage};
     use concierge_core::{MachineId, Output, OutputChange, TaskId};
+    use concierge_event::{Author, Event, EventId, Hlc, Recorded, TaskActivity};
     use concierge_protocol::EntryKind;
-    use concierge_store::{
-        Author, Cursor, Event, EventId, HistoryPage, Hlc, Recorded, TaskActivity,
-    };
+    use concierge_store::{Cursor, HistoryPage};
     use serde_json::{Map, json};
 
     use super::{

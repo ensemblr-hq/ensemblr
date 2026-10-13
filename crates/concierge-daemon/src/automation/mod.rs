@@ -24,10 +24,11 @@ mod watch;
 mod webhook;
 
 use concierge_core::{Automation, AutomationId, ConnectorChoices, Slug, TaskId, Trigger};
+use concierge_event::{AutomationEvent, Event};
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, ConnectorChangeSpec, Failure, FailureKind, RunInfo,
 };
-use concierge_store::{AutomationEvent, Event, MAX_PAGE, Reader, StoreError};
+use concierge_store::{MAX_PAGE, Reader, StoreError};
 use uuid::Uuid;
 
 pub use clock::{Clock, PowerEvent, SystemClock};

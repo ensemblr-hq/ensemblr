@@ -1,7 +1,8 @@
 //! Runs that nothing recorded the end of.
 
 use concierge_core::RunOutcome;
-use concierge_store::{AutomationEvent, Store, StoreError};
+use concierge_event::AutomationEvent;
+use concierge_store::{Store, StoreError};
 
 /// Marks every Run this Machine started and nothing ended as interrupted.
 ///
@@ -36,7 +37,7 @@ mod tests {
         Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Name, RunId,
         RunIds, TaskDefinition, TaskId, Trigger,
     };
-    use concierge_store::{Event, TaskEvent};
+    use concierge_event::{Event, TaskEvent};
     use uuid::Uuid;
 
     use super::*;

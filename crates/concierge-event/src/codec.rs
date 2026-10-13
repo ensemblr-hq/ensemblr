@@ -1,4 +1,4 @@
-//! How events and projected records are written down.
+//! How events and the records projected from them are written down.
 //!
 //! The log is replicated between Machines and outlives any one version of
 //! Concierge, so its format is spelled out here instead of following the
@@ -19,16 +19,16 @@ mod automation;
 mod connector;
 mod question;
 
-pub(crate) use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
-pub(crate) use connector::{StoredCatalogEntry, StoredConnectorChoices};
-pub(crate) use question::StoredAnsweredQuestion;
+pub use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
+pub use connector::StoredConnectorChoices;
+pub use question::StoredAnsweredQuestion;
 
 use crate::event::{Author, Event, NoticeRemedy, ProjectEvent, TaskActivity, TaskEvent};
 
 /// Stored data that doesn't decode into the domain: bad JSON, or a value
 /// the domain refuses.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Corrupt(pub(crate) String);
+pub struct Corrupt(pub String);
 
 impl fmt::Display for Corrupt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -44,7 +44,7 @@ fn corrupt(what: impl fmt::Display) -> Corrupt {
 /// what happened, so `{"group":"task","kind":"renamed",...}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "group", rename_all = "snake_case")]
-pub(crate) enum StoredEvent {
+pub enum StoredEvent {
     Project(StoredProjectEvent),
     Task(StoredTaskEvent),
     Activity(StoredActivity),
@@ -58,7 +58,7 @@ pub(crate) enum StoredEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum StoredProjectEvent {
+pub enum StoredProjectEvent {
     Created {
         project: StoredProject,
     },
@@ -92,7 +92,7 @@ pub(crate) enum StoredProjectEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum StoredTaskEvent {
+pub enum StoredTaskEvent {
     Created {
         task: StoredTask,
     },
@@ -165,7 +165,7 @@ pub(crate) enum StoredTaskEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum StoredActivity {
+pub enum StoredActivity {
     Message {
         task: Uuid,
         author: StoredAuthor,
@@ -234,33 +234,33 @@ pub(crate) enum StoredActivity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredProject {
-    pub(crate) id: Uuid,
-    pub(crate) name: String,
-    pub(crate) folders: Vec<PathBuf>,
+pub struct StoredProject {
+    pub id: Uuid,
+    pub name: String,
+    pub folders: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredTask {
-    pub(crate) id: Uuid,
-    pub(crate) claude_session: Uuid,
-    pub(crate) project: Option<Uuid>,
-    pub(crate) folders: Vec<PathBuf>,
-    pub(crate) access: StoredAccess,
-    pub(crate) approval_mode: StoredApprovalMode,
+pub struct StoredTask {
+    pub id: Uuid,
+    pub claude_session: Uuid,
+    pub project: Option<Uuid>,
+    pub folders: Vec<PathBuf>,
+    pub access: StoredAccess,
+    pub approval_mode: StoredApprovalMode,
     /// Absent from a Task on Claude Code's default, and from every Task
     /// recorded before models could be picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) model: Option<String>,
+    pub model: Option<String>,
     /// Claude Code's word for its thinking level. Absent from a Task at
     /// Claude Code's default, and from every Task recorded before levels
     /// could be set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) thinking_level: Option<String>,
+    pub thinking_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StoredAccess {
+pub struct StoredAccess {
     level: StoredAccessLevel,
     browser_control: bool,
     computer_use: bool,
@@ -277,14 +277,14 @@ enum StoredAccessLevel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StoredApprovalMode {
+pub enum StoredApprovalMode {
     Ask,
     Auto,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StoredAuthor {
+pub enum StoredAuthor {
     User,
     Claude,
 }
@@ -294,7 +294,7 @@ pub(crate) enum StoredAuthor {
 /// keeps its text and goes without one (ADR 0011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "to", rename_all = "snake_case")]
-pub(crate) enum StoredNoticeRemedy {
+pub enum StoredNoticeRemedy {
     NetworkSettings {
         #[serde(default)]
         refused: Vec<String>,
@@ -335,22 +335,45 @@ impl StoredNoticeRemedy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum StoredOutputChange {
+pub enum StoredOutputChange {
     Created,
     Changed,
 }
+/// `event` as the JSON that goes in the log.
+///
+/// # Errors
+///
+/// [`Corrupt`] when the event can't be written down, which a well-formed
+/// event never hits.
+pub fn encode_event(event: &Event) -> Result<String, Corrupt> {
+    to_json(&StoredEvent::from_event(event))
+}
+
+/// The event the log's `json` holds, or `None` when it is of a group or
+/// kind this version doesn't know, written by a newer Concierge on another
+/// Machine. Such an event stays in the log and changes nothing here
+/// (ADR 0011).
+///
+/// # Errors
+///
+/// [`Corrupt`] when `json` is not an event, or holds a value the domain
+/// refuses.
+pub fn decode_event(json: &str) -> Result<Option<Event>, Corrupt> {
+    from_json::<StoredEvent>(json)?.to_event()
+}
+
 /// `value` as JSON.
-pub(crate) fn to_json<T: Serialize>(value: &T) -> Result<String, Corrupt> {
+pub fn to_json<T: Serialize>(value: &T) -> Result<String, Corrupt> {
     serde_json::to_string(value).map_err(corrupt)
 }
 
 /// `json` read back.
-pub(crate) fn from_json<T: for<'de> Deserialize<'de>>(json: &str) -> Result<T, Corrupt> {
+pub fn from_json<T: for<'de> Deserialize<'de>>(json: &str) -> Result<T, Corrupt> {
     serde_json::from_str(json).map_err(corrupt)
 }
 
 impl StoredEvent {
-    pub(crate) fn from_event(event: &Event) -> Self {
+    pub fn from_event(event: &Event) -> Self {
         match event {
             Event::Project(event) => Self::Project(StoredProjectEvent::from_event(event)),
             Event::Task(event) => Self::Task(StoredTaskEvent::from_event(event)),
@@ -361,7 +384,7 @@ impl StoredEvent {
 
     /// The event this stands for, or `None` for a group or kind this version
     /// doesn't know.
-    pub(crate) fn to_event(&self) -> Result<Option<Event>, Corrupt> {
+    pub fn to_event(&self) -> Result<Option<Event>, Corrupt> {
         Ok(match self {
             Self::Project(event) => event.to_event()?.map(Event::Project),
             Self::Task(event) => event.to_event()?.map(Event::Task),
@@ -794,7 +817,7 @@ fn folder_paths<'a>(folders: impl IntoIterator<Item = &'a Folder>) -> Vec<PathBu
 }
 
 /// `paths` with `path` added at the end, unless it is already there.
-pub(crate) fn attach(paths: &[PathBuf], path: PathBuf) -> Vec<PathBuf> {
+pub fn attach(paths: &[PathBuf], path: PathBuf) -> Vec<PathBuf> {
     if paths.contains(&path) {
         paths.to_vec()
     } else {
@@ -803,7 +826,7 @@ pub(crate) fn attach(paths: &[PathBuf], path: PathBuf) -> Vec<PathBuf> {
 }
 
 /// `paths` without `path`.
-pub(crate) fn detach(paths: &[PathBuf], path: &Path) -> Vec<PathBuf> {
+pub fn detach(paths: &[PathBuf], path: &Path) -> Vec<PathBuf> {
     paths
         .iter()
         .filter(|kept| kept.as_path() != path)
@@ -820,7 +843,7 @@ impl StoredProject {
         }
     }
 
-    pub(crate) fn to_project(&self) -> Result<Project, Corrupt> {
+    pub fn to_project(&self) -> Result<Project, Corrupt> {
         let project = Project::new(ProjectId::from_uuid(self.id), to_name(&self.name)?);
         Ok(to_folders(&self.folders)?
             .into_iter()
@@ -842,7 +865,7 @@ impl StoredTask {
         }
     }
 
-    pub(crate) fn to_task(&self) -> Result<Task, Corrupt> {
+    pub fn to_task(&self) -> Result<Task, Corrupt> {
         let task = Task::new(
             TaskId::from_uuid(self.id),
             ClaudeSessionId::from_uuid(self.claude_session),
@@ -918,7 +941,7 @@ impl StoredOutputChange {
         }
     }
 
-    pub(crate) fn to_change(self) -> OutputChange {
+    pub fn to_change(self) -> OutputChange {
         match self {
             Self::Created => OutputChange::Created,
             Self::Changed => OutputChange::Changed,
@@ -926,14 +949,14 @@ impl StoredOutputChange {
     }
 
     /// How the outputs table spells it.
-    pub(crate) fn as_sql(self) -> &'static str {
+    pub fn spelled(self) -> &'static str {
         match self {
             Self::Created => "created",
             Self::Changed => "changed",
         }
     }
 
-    pub(crate) fn from_sql(spelled: &str) -> Result<Self, Corrupt> {
+    pub fn from_spelled(spelled: &str) -> Result<Self, Corrupt> {
         match spelled {
             "created" => Ok(Self::Created),
             "changed" => Ok(Self::Changed),
@@ -943,7 +966,7 @@ impl StoredOutputChange {
 
     /// What the file is to its Task after a further `later` change. A file
     /// the Task created stays created however often it changes afterwards.
-    pub(crate) fn then(self, later: Self) -> Self {
+    pub fn then(self, later: Self) -> Self {
         match self {
             Self::Created => Self::Created,
             Self::Changed => later,

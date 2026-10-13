@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use concierge_client::{
     Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, PermissionAnswer,
     PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
-    TaskSubscription, TurnOutcome, Update,
+    TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
 use concierge_core::ApprovalMode;
 use rustix::termios::QueueSelector;
@@ -66,6 +66,12 @@ pub(crate) struct Follow<'a> {
     awaiting: Awaiting,
     /// The terminal, while the user can answer requests on it.
     terminal: Option<Lines<BufReader<Stdin>>>,
+    /// The notice the last entry printed was, while nothing else followed
+    /// it.
+    last_notice: Option<String>,
+    /// Why the last turn failed, once that is said, until the status moves
+    /// on: the Task's failed status then says nothing new.
+    failure_said: Option<String>,
 }
 
 impl<'a> Follow<'a> {
@@ -88,6 +94,8 @@ impl<'a> Follow<'a> {
             subagents: Vec::new(),
             awaiting: Awaiting::Turn,
             terminal,
+            last_notice: None,
+            failure_said: None,
         }
     }
 
@@ -200,8 +208,10 @@ impl<'a> Follow<'a> {
             Update::Status {
                 status: TaskStatus::Failed { message },
             } => {
-                self.end_line();
-                eprintln!("{}", render::visible(&message));
+                if self.failure_said.as_ref() != Some(&message) {
+                    self.end_line();
+                    eprintln!("{}", render::visible(&message));
+                }
                 if until != Until::Detached {
                     return Some(ExitCode::FAILURE);
                 }
@@ -212,9 +222,9 @@ impl<'a> Follow<'a> {
                 eprintln!("The Task was deleted.");
                 return Some(ExitCode::FAILURE);
             }
+            Update::Status { .. } => self.failure_said = None,
             // Computer use reaches only an overlay host's subscription.
-            Update::Status { .. }
-            | Update::TaskChanged { .. }
+            Update::TaskChanged { .. }
             | Update::OptionsChanged { .. }
             | Update::ContextWindowChanged { .. }
             | Update::ComputerUseConsent { .. }
@@ -253,8 +263,13 @@ impl<'a> Follow<'a> {
                 eprintln!("Interrupted.");
                 ExitCode::FAILURE
             }
+            // The daemon records why in a notice just before; one that
+            // didn't is said here.
             TurnOutcome::Failed { message } => {
-                eprintln!("Claude's turn failed: {}", render::visible(&message));
+                if self.last_notice.as_deref() != Some(turn_failed_notice(&message).as_str()) {
+                    eprintln!("Claude's turn failed: {}", render::visible(&message));
+                }
+                self.failure_said = Some(message);
                 ExitCode::FAILURE
             }
         };
@@ -265,6 +280,7 @@ impl<'a> Follow<'a> {
         if !self.shown.insert(entry.id) {
             return;
         }
+        self.last_notice = None;
         if entry.subagent.is_some() {
             self.show_subagent_step(&entry.kind);
             return;
@@ -362,6 +378,7 @@ impl<'a> Follow<'a> {
             EntryKind::Notice { text, .. } => {
                 self.end_line();
                 eprintln!("({})", render::visible(text));
+                self.last_notice = Some(text.clone());
             }
             // What the user asked for, so it goes where Claude's answers
             // go; the line naming the command is a note like the others.

@@ -9,8 +9,9 @@
 //! [`pins::place`].
 
 use concierge_core::{AutomationId, ProjectId, TaskId};
+use concierge_event::{AutomationEvent, Event, ProjectEvent};
 use concierge_protocol::{Failure, FailureKind};
-use concierge_store::{AutomationEvent, Event, ProjectEvent, Reader, StoreError};
+use concierge_store::{Reader, StoreError};
 
 use crate::pins;
 use crate::registry::{Registry, internal, unknown_task};

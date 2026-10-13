@@ -8,6 +8,7 @@ use concierge_core::{
 use serde_json::{Value, json};
 
 use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, Update};
+use crate::account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
 use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
 use crate::project::{OutputInfo, ProjectInfo, TaskDirectories};
@@ -371,6 +372,26 @@ fn every_request_survives_the_wire() {
             request,
         });
     }
+}
+
+/// The Account requests, for
+/// [`account_requests_survive_the_wire_and_write_a_machine_as_its_id`].
+fn account_requests() -> [Request; 6] {
+    [
+        Request::Account,
+        Request::SendAccountCode {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+        },
+        Request::SignInAccount {
+            code: "012345".to_owned(),
+        },
+        Request::SignOutAccount { force: false },
+        Request::SignOutAccount { force: true },
+        Request::SignOutMachine {
+            machine: MACHINE.parse().unwrap(),
+        },
+    ]
 }
 
 /// Deleting a Task and the Storage requests, for
@@ -830,6 +851,95 @@ fn the_claude_check_names_its_state() {
         json["check"]["sign_in"],
         json!({"state": "waiting", "method": "subscription"})
     );
+}
+
+#[test]
+fn account_requests_survive_the_wire_and_write_a_machine_as_its_id() {
+    for request in account_requests() {
+        round_trip(&ClientFrame {
+            id: RequestId(1),
+            request,
+        });
+    }
+    let [_, send, _, _, _, sign_out_machine] = account_requests();
+    assert_eq!(
+        serde_json::to_value(&send).unwrap(),
+        json!({
+            "type": "send_account_code",
+            "server": "https://sync.example.com",
+            "email": "ada@example.com",
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(&sign_out_machine).unwrap(),
+        json!({"type": "sign_out_machine", "machine": MACHINE})
+    );
+}
+
+#[test]
+fn every_account_status_survives_the_wire() {
+    let statuses = [
+        AccountStatus::SignedOut { notice: None },
+        AccountStatus::SignedOut {
+            notice: Some("This Machine was signed out.".to_owned()),
+        },
+        AccountStatus::CodeSent(PendingSignIn {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            new_account: true,
+            expires_at: 1_760_000_600_000,
+        }),
+        AccountStatus::SignedIn(SignedInAccount {
+            server: "https://sync.example.com".to_owned(),
+            email: "ada@example.com".to_owned(),
+            machines: vec![AccountMachine {
+                id: MACHINE.parse().unwrap(),
+                name: "workstation".to_owned(),
+                this: true,
+                signed_in: 1_760_000_000_000,
+                last_seen: 1_760_000_500_000,
+            }],
+            problem: Some("Couldn't reach https://sync.example.com.".to_owned()),
+        }),
+    ];
+    let states: Vec<Value> = statuses
+        .into_iter()
+        .map(|status| {
+            let json = round_trip(&ServerFrame::Response {
+                id: RequestId(4),
+                outcome: Outcome::Ok(Response::Account {
+                    status: Box::new(status),
+                }),
+            });
+            json["outcome"]["ok"]["status"]["state"].clone()
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            json!("signed_out"),
+            json!("signed_out"),
+            json!("code_sent"),
+            json!("signed_in")
+        ]
+    );
+}
+
+#[test]
+fn an_account_status_from_an_older_daemon_reads_without_its_optional_parts() {
+    let signed_out: AccountStatus = serde_json::from_value(json!({"state": "signed_out"})).unwrap();
+    assert_eq!(signed_out, AccountStatus::SignedOut { notice: None });
+    let signed_in: AccountStatus = serde_json::from_value(json!({
+        "state": "signed_in",
+        "server": "https://sync.example.com",
+        "email": "ada@example.com",
+    }))
+    .unwrap();
+    let AccountStatus::SignedIn(account) = signed_in else {
+        panic!("{signed_in:?}");
+    };
+    assert_eq!(account.machines, []);
+    assert_eq!(account.problem, None);
 }
 
 #[test]

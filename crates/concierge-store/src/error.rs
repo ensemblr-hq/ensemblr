@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::codec::Corrupt;
+use concierge_event::Corrupt;
 
 /// A store operation that failed.
 #[derive(Debug)]

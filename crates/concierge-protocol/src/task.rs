@@ -413,3 +413,11 @@ pub enum TurnOutcome {
         message: String,
     },
 }
+
+/// The notice the daemon records in a Task's history when a turn fails
+/// with `message`, just before it sends [`TurnOutcome::Failed`]. A client
+/// that says the failure itself compares the two to say it once.
+#[must_use]
+pub fn turn_failed_notice(message: &str) -> String {
+    format!("The turn failed: {message}")
+}

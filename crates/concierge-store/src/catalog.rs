@@ -12,8 +12,10 @@ use std::path::{Path, PathBuf};
 use concierge_core::{ConnectorChoices, ConnectorName};
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
-use crate::codec::{StoredCatalogEntry, StoredConnectorChoices, from_json, to_json};
+use concierge_event::codec::{StoredConnectorChoices, from_json, to_json};
+
 use crate::error::StoreError;
+use crate::record::StoredCatalogEntry;
 
 /// The meta key of the defaults every Task starts from.
 pub(crate) const DEFAULTS_KEY: &str = "connector_defaults";

@@ -20,7 +20,8 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, MachineId, Run, RunCause,
     RunId, RunOutcome, TaskDefinition, Trigger, TriggerKind, WebhookSecret,
 };
-use concierge_store::{AutomationEvent, Clock, Event, Store, StoreError, TaskEvent};
+use concierge_event::{AutomationEvent, Clock, Event, TaskEvent};
+use concierge_store::{Store, StoreError};
 use uuid::Uuid;
 
 const SECRET: &str = "k3Yq-9ZpL_x0AbCdEfGhIjKlMnOpQrSt";

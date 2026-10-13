@@ -235,8 +235,10 @@ impl Actor {
         self.refused.clear();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts();
-        // Its Subagents ended with it, without results.
+        // Its Subagents ended with it, and no call it left open will get a
+        // result.
         self.forget_subagents();
+        self.close_open_calls(&message).await;
         if self.resend_unread().await {
             return;
         }
@@ -385,6 +387,8 @@ impl Actor {
         };
         self.withdraw_prompts();
         self.forget_subagents();
+        // The calls it left open read as stopped, as their turn does.
+        self.open_calls.clear();
         self.refused.clear();
         if working {
             self.settle_outputs().await;

@@ -9,8 +9,9 @@ use concierge_core::{
     Automation, AutomationId, ClaudeSessionId, NotHomeMachine, RunCause, RunId, RunIds, RunOutcome,
     TaskId, TriggerKind,
 };
+use concierge_event::AutomationEvent;
 use concierge_protocol::{Failure, FailureKind, RunInfo};
-use concierge_store::{AutomationEvent, RunSummary};
+use concierge_store::RunSummary;
 use uuid::Uuid;
 
 use super::engine::is_newer_checkpoint;
@@ -231,7 +232,7 @@ impl Registry {
             .find(|recorded| {
                 matches!(
                     recorded.event,
-                    concierge_store::Event::Automation(AutomationEvent::RunStarted(_))
+                    concierge_event::Event::Automation(AutomationEvent::RunStarted(_))
                 )
             })
             .map(|recorded| recorded.at)

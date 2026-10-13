@@ -10,10 +10,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use concierge_core::MachineId;
-use concierge_store::{CatalogEntry, CatalogKey, Event, Reader, Recorded, Store, StoreError};
+use concierge_event::{Event, Recorded};
+use concierge_store::{CatalogEntry, CatalogKey, Reader, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::automation;
+use crate::task::cut_off;
 
 type Appended = Result<Vec<Recorded>, StoreError>;
 
@@ -62,11 +64,13 @@ impl StoreHandle {
     /// it. The thread ends when the last handle is dropped.
     ///
     /// Before it starts, the Runs a crashed or stopped daemon left without
-    /// an outcome are marked interrupted: no Task runs yet, so none of
+    /// an outcome are marked interrupted, and the turns a crashed one left
+    /// unfinished are recorded as cut off: no Task runs yet, so none of
     /// them can still be going.
     pub(crate) fn open(path: &Path) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
         let mut store = Store::open(path)?;
         automation::recover_runs(&mut store)?;
+        cut_off::recover_turns(&mut store)?;
         let machine = store.machine();
         let reader = store.reader()?;
         let (appends, received) = mpsc::unbounded_channel();

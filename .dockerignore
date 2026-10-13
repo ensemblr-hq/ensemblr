@@ -1,0 +1,9 @@
+# What a `docker build` of this repository leaves out of its context. Only the
+# Sync server's image uses the repository as a context (packaging/server);
+# the AppImage's container mounts the checkout instead.
+/target
+/result
+/result-*
+.git
+.direnv
+/.context

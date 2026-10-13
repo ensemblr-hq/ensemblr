@@ -7,8 +7,8 @@ use concierge_claude::{
     PermissionDecision, PermissionRequest, QuestionRequest, ResultSubtype, Session, StreamEvent,
     TurnResult, UserMessage,
 };
+use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
-use concierge_store::TaskActivity;
 
 use super::{Actor, Asking, Slot, Waiting, describe};
 use crate::task::{approval, record};

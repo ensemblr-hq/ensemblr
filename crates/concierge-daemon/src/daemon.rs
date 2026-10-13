@@ -141,6 +141,7 @@ impl Daemon {
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
+        registry.shared.account.resume();
         let (shutdown, stopping) = watch::channel(false);
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),

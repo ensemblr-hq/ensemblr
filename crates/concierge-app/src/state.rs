@@ -7,6 +7,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) mod account;
 pub(crate) mod app;
 pub(crate) mod automation;
 pub(crate) mod composer;

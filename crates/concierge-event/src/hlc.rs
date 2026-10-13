@@ -71,15 +71,17 @@ impl Hlc {
         Self(self.0.saturating_add(1))
     }
 
-    /// The packed form SQLite stores.
-    pub(crate) fn to_sql(self) -> i64 {
+    /// The reading as one signed 64-bit integer, which keeps its order:
+    /// how a store or the wire packs it.
+    #[must_use]
+    pub fn to_packed(self) -> i64 {
         // `new` keeps the wall clock below `WALL_MAX`, so the top bit is
         // always clear.
         i64::try_from(self.0).unwrap_or(i64::MAX)
     }
 
     /// A reading from its packed form, or `None` if it is negative.
-    pub(crate) fn from_sql(packed: i64) -> Option<Self> {
+    pub fn from_packed(packed: i64) -> Option<Self> {
         u64::try_from(packed).ok().map(Self)
     }
 }
@@ -180,15 +182,15 @@ mod tests {
     fn a_reading_survives_its_packed_form() {
         let hlc = Hlc::new(1_700_000_000_000, 65_535);
 
-        assert_eq!(Hlc::from_sql(hlc.to_sql()), Some(hlc));
-        assert_eq!(Hlc::from_sql(-1), None);
+        assert_eq!(Hlc::from_packed(hlc.to_packed()), Some(hlc));
+        assert_eq!(Hlc::from_packed(-1), None);
     }
 
     #[test]
     fn a_reading_past_the_year_6400_is_clamped_so_it_still_packs() {
         let hlc = Hlc::new(u64::MAX, 1);
 
-        assert!(hlc.to_sql() > 0);
-        assert_eq!(Hlc::from_sql(hlc.to_sql()), Some(hlc));
+        assert!(hlc.to_packed() > 0);
+        assert_eq!(Hlc::from_packed(hlc.to_packed()), Some(hlc));
     }
 }

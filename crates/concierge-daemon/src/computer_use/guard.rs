@@ -43,6 +43,11 @@ const NO_TRASH: &str = "Computer use is running, so no files can be moved to the
 /// pointer could sign every Task in to another account.
 const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signed in to \
     another account until it stops. Stop Computer use first.";
+/// Why signing in to an Account is refused while a session runs: Claude's
+/// pointer could sign this Machine in to someone else's Sync server, which
+/// would get its Tasks once Machines sync (ADR 0065).
+const NO_ACCOUNT_SIGN_IN: &str = "Computer use is running, so this Machine can't be signed in \
+    to an Account until it stops. Stop Computer use first.";
 /// Why work outside the session's Task is refused while a session runs.
 const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or change outside \
     its Task until it stops: no message to another Task, no new Task, and no Automation run, \
@@ -98,6 +103,10 @@ impl Broker {
             Request::SignInClaude { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_SIGN_IN))
             }
+            Request::SendAccountCode { .. } | Request::SignInAccount { .. } => Err(Failure::new(
+                FailureKind::InvalidRequest,
+                NO_ACCOUNT_SIGN_IN,
+            )),
             // The Task refuses these itself when they widen or answer for
             // another Task.
             Request::SetAccessLevel { .. }
@@ -120,7 +129,9 @@ impl Broker {
             | Request::RotateWebhookSecret { .. }
             | Request::RestartWhenIdle { .. }
             | Request::CancelRestart
-            | Request::CancelSignIn => Ok(()),
+            | Request::CancelSignIn
+            | Request::SignOutAccount { .. }
+            | Request::SignOutMachine { .. } => Ok(()),
             // Filing and naming change no work: a Task that isn't sent a
             // message doesn't start one, whatever its model.
             Request::RenameTask { .. }
@@ -148,6 +159,7 @@ impl Broker {
             | Request::SubscribeTaskList
             | Request::Search { .. }
             | Request::CheckClaude
+            | Request::Account
             | Request::CheckGrants
             | Request::NewTaskDefaults
             | Request::Diagnostics

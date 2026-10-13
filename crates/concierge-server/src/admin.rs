@@ -1,0 +1,82 @@
+//! What the server's CLI does on its host: list and remove Accounts and
+//! Machines, and unpublish Published copies. It opens the database
+//! directly, so it works whether the server runs or not.
+
+use std::path::Path;
+
+use concierge_core::{EmailAddress, MachineId};
+
+use crate::store::{AccountSummary, MachineSummary, RemovedAccount, Store, StoreError};
+
+/// The database, opened for the CLI.
+#[derive(Debug)]
+pub struct Admin {
+    store: Store,
+}
+
+impl Admin {
+    /// Opens the database a server made at `path`. It makes nothing and
+    /// migrates nothing; only `serve` does.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Missing`] when there is no file at `path`, and
+    /// [`StoreError`] when it can't be opened or holds a schema version
+    /// other than the one this build writes.
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        Store::open_existing(path).map(|store| Self { store })
+    }
+
+    /// Every Account, in the order of their addresses.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be read.
+    pub fn accounts(&self) -> Result<Vec<AccountSummary>, StoreError> {
+        self.store.accounts()
+    }
+
+    /// Removes the Account at `email` with its Machines and Published
+    /// copies, or says there is none. A running server signs its Machines'
+    /// push sockets out at their next check.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be written.
+    pub fn remove_account(
+        &self,
+        email: &EmailAddress,
+    ) -> Result<Option<RemovedAccount>, StoreError> {
+        self.store.remove_account(email)
+    }
+
+    /// Every signed-in Machine, or those of the Account at `email`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be read.
+    pub fn machines(
+        &self,
+        email: Option<&EmailAddress>,
+    ) -> Result<Vec<MachineSummary>, StoreError> {
+        self.store.machines(email)
+    }
+
+    /// Signs `machine` out. Says whether it was signed in.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be written.
+    pub fn remove_machine(&self, machine: MachineId) -> Result<bool, StoreError> {
+        self.store.remove_machine(machine)
+    }
+
+    /// Removes the Published copy `id`. Says whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be written.
+    pub fn unpublish(&self, id: &str) -> Result<bool, StoreError> {
+        self.store.unpublish(id)
+    }
+}

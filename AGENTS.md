@@ -77,6 +77,9 @@ matter:
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
+| `just server` | Builds and runs the Sync server from this checkout on `127.0.0.1:8470`, with its config and database in `target/server/`. It logs sign-in codes instead of mailing them. |
+| `just server-image` | Builds the Sync server's Docker image, `concierge-server:dev`, the way the `server-v<version>` workflow does. |
+| `just server-test` | Linux: the NixOS module's VM test. Needs KVM; signs up over SMTP, signs a second Machine in, runs the admin commands. `check` and CI never run it. |
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
@@ -102,6 +105,13 @@ the Infisical project in `.ensemblr/settings.toml`, so run it as Ensemblr's
 commit with both signoffs: run `just signoff` and `just mac-signoff` first,
 and bump `version` in `Cargo.toml` for each release.
 
+The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
+tag runs `.github/workflows/server-release.yml`, which builds
+`packaging/server/Dockerfile` and pushes the image to the GitHub Container
+Registry. The tag has to match `version` in
+`crates/concierge-server/Cargo.toml`, which the server keeps apart from the
+app's.
+
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.
 
@@ -116,10 +126,13 @@ Cargo.toml                 virtual workspace: shared package fields, deps, lints
 crates/
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
+  concierge-event/         the log's events, their HLC and their JSON form (ADR 0011, 0070)
   concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
   concierge-dictation/    the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   concierge-store/         SQLite history + full-text search (ADR 0007)
+  concierge-sync/          daemon <-> Sync server wire types, and the daemon's client (ADR 0065, 0070)
+  concierge-server/        the Sync server: Accounts, Machines, its CLI (ADR 0065, 0070)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)
   concierge-daemon/        the headless daemon, its dev systemd unit and launchd agent (ADR 0003)
@@ -168,7 +181,9 @@ These come from the ADRs and are easy to break by accident:
 
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
   `rust-version`, `authors` and `publish` from the workspace and sets
-  `[lints] workspace = true`.
+  `[lints] workspace = true`. The one exception is `concierge-server`,
+  which sets its own `version` because it releases on `server-v<version>`
+  tags (ADR 0070).
 - New crates go in `crates/concierge-<name>/`. Declare every dependency,
   internal or third-party, once in `[workspace.dependencies]`; crates use
   `name.workspace = true`.

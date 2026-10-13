@@ -66,7 +66,16 @@
 //!   daemon asks a UI for consent once per turn, starts the session only
 //!   once a UI shows the overlay, and ends it with the turn, the kill
 //!   switch, `StopComputerUse`, or the last UI leaving (ADR 0022).
+//!
+//! - A Machine signs in to an Account on a Sync server the user runs
+//!   (ADR 0065) with a code the server mails. The token it gets lives in
+//!   `account.json` in the data directory, readable by the user alone and
+//!   never logged. While signed in, the daemon keeps one WebSocket open to
+//!   the server, opened again with a growing wait when it drops, and hears
+//!   on it when another Machine or the server's operator signs this one
+//!   out.
 
+mod account;
 mod admission;
 mod automation;
 mod claude_setup;

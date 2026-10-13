@@ -16,6 +16,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::about::AboutPane;
+use super::account::AccountPane;
 use super::connectors::ConnectorsPane;
 use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
@@ -23,6 +24,7 @@ use super::hotkeys::HotkeysPane;
 use super::network::NetworkPane;
 use super::storage::StoragePane;
 use crate::model::selection::SettingsSection;
+use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::defaults::DefaultsModel;
@@ -44,6 +46,7 @@ pub(crate) struct SettingsView {
     focus: FocusHandle,
     hotkeys: Option<Entity<HotkeysPane>>,
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
+    account: Option<(Entity<AccountModel>, Entity<AccountPane>)>,
     connectors: Option<(Entity<ConnectorsModel>, Entity<ConnectorsPane>)>,
     network: Option<(Entity<NetworkModel>, Entity<NetworkPane>)>,
     storage: Option<(Entity<StorageModel>, Entity<StoragePane>)>,
@@ -68,6 +71,7 @@ impl SettingsView {
             focus: cx.focus_handle(),
             hotkeys: None,
             defaults: None,
+            account: None,
             connectors: None,
             network: None,
             storage: None,
@@ -93,6 +97,12 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn defaults_model(&self) -> Option<&Entity<DefaultsModel>> {
         self.defaults.as_ref().map(|(model, _)| model)
+    }
+
+    /// The Account model, once its pane was shown.
+    #[cfg(test)]
+    pub(crate) fn account_model(&self) -> Option<&Entity<AccountModel>> {
+        self.account.as_ref().map(|(model, _)| model)
     }
 
     /// The Connectors model, once its pane was shown.
@@ -163,6 +173,24 @@ impl SettingsView {
                     self.defaults = Some((model, pane));
                 }
                 self.defaults.as_ref().map_or_else(
+                    || div().into_any_element(),
+                    |(_, pane)| pane.clone().into_any_element(),
+                )
+            }
+            SettingsSection::Account => {
+                match &self.account {
+                    // Coming back to the section reads the status again.
+                    Some((model, _)) if self.shown != Some(section) => {
+                        model.update(cx, AccountModel::load);
+                    }
+                    Some(_) => {}
+                    None => {
+                        let model = cx.new(|cx| AccountModel::new(app, cx));
+                        let pane = cx.new(|cx| AccountPane::new(model.clone(), window, cx));
+                        self.account = Some((model, pane));
+                    }
+                }
+                self.account.as_ref().map_or_else(
                     || div().into_any_element(),
                     |(_, pane)| pane.clone().into_any_element(),
                 )
