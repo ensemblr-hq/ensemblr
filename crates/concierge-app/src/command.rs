@@ -1,6 +1,6 @@
-//! [`UiCommand`]: what the tray, the global hotkey and a second launch ask
-//! the running UI to do. One consumer in `app` carries them out, whichever
-//! way they came in.
+//! [`UiCommand`]: what the tray, the global hotkey, a second launch and on
+//! macOS the menu bar's Quick panel item ask the running UI to do. One
+//! consumer in `app` carries them out, whichever way they came in.
 
 use std::time::Instant;
 
@@ -59,6 +59,12 @@ pub(crate) enum Source {
     SecondLaunch,
     /// This process's own command line.
     Launch,
+    /// The menu bar's menus on macOS.
+    #[cfg_attr(
+        all(not(target_os = "macos"), not(test)),
+        expect(dead_code, reason = "only macOS has the menu bar's menus")
+    )]
+    MenuBar,
 }
 
 /// How the latency log names [`Source::SecondLaunch`]: the way it came.
@@ -76,6 +82,7 @@ impl Source {
             Self::Hotkey => "hotkey",
             Self::SecondLaunch => SECOND_LAUNCH,
             Self::Launch => "launch",
+            Self::MenuBar => "menu",
         }
     }
 }

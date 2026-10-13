@@ -21,7 +21,7 @@ Platform code is one module per concern: tray icon, global hotkey, single instan
 ## macOS glue
 
 - **Menu-bar icon.** An `NSStatusItem` with a template image, through the `tray-icon` crate, so it follows a light or dark menu bar.
-- **App menu.** A standard menu through `cx.set_menus`: About Concierge, Settings… (⌘,), Hide Concierge (⌘H), Hide Others, Show All and Close All Windows (⌘Q), plus an Edit menu with Undo, Redo, Cut, Copy, Paste and Select All. It has no Quit Concierge; see [Running in the background](#running-in-the-background).
+- **Menu bar.** Standard menus through `cx.set_menus`: the app menu with About Concierge, Settings… (⌘,), Services, Hide Concierge (⌘H), Hide Others, Show All and Close All Windows (⌘Q), then File, Edit, View, Window and Help; see [The menu bar's menus](#the-menu-bars-menus). There is no Quit Concierge; see [Running in the background](#running-in-the-background).
 - **Shortcuts.** In-app shortcuts use GPUI's `secondary` modifier, which is ⌘ on macOS and Ctrl on Linux. ⌘Enter sends where Linux uses Ctrl+Enter.
 - **Global hotkey.** It goes through `RegisterEventHotKey`, by way of the `global-hotkey` crate. That needs no Accessibility permission. The default is ⌃⌥Space, the same as the Linux suggestion.
 - **Quick panel and other overlays.** The Quick panel, the Share picker and the Computer use overlay are GPUI `WindowKind::PopUp` windows, which are non-activating panels at the pop-up level. GPUI already has them join every Space and float over full-screen apps. They open near the top of the screen the pointer is on. A panel that takes the keyboard gets it without taking the app in front away from the user. Two things go through `objc2`, because GPUI has no API for them: finding the screen under the pointer, and keeping a panel's top edge in place when it grows, since AppKit keeps the bottom edge.
@@ -41,6 +41,20 @@ Added on 2026-10-13 ([THE-283](https://linear.app/theswisscheese/issue/THE-283))
 - **The system can still end the app.** The Dock icon's own Quit, logging out and shutting down send `terminate:`, which ends it. Catching that to close the windows instead would catch logout too.
 
 Linux doesn't change: Ctrl+Q ends the app, and closing the last window leaves it in the tray.
+
+## The menu bar's menus
+
+Added on 2026-10-13. The first build had only the app menu and Edit. The menu bar now has the menus a Mac app has, and each item does something the app already does from a button, a shortcut, the menu-bar icon's menu or Settings.
+
+- **File:** New Chat, New Cowork task…, New Project, New Automation and Close Window (⌘W). New Project shows the sidebar if it is hidden, then the box to name the Project. Close Window closes the window the user is in, as its close button would, so the Main window asks first while the editor holds unsaved edits.
+- **Edit:** Undo to Select All, as before, then Search Tasks.
+- **View:** Toggle Sidebar, Toggle Outputs, Previous Task and Next Task.
+- **Window:** Minimize (⌘M), Zoom and Quick panel. AppKit lists the open windows below them, because the menu is named "Window".
+- **Help:** Keyboard Shortcuts and Diagnostics, which open those Settings sections, then Claude Code's setup guide and Concierge's source on GitHub.
+
+An item with an in-app shortcut carries that shortcut's action, so it shows the key the user picked in Settings, and the menus are set again whenever a shortcut changes. ⌘H, ⌥⌘H, ⌘W and ⌘M are bound before the in-app shortcuts, so a shortcut the user puts on one of them wins over the menu item.
+
+GPUI dispatches a menu item's action through the window the user is in and holds that window until the dispatch ends. Code that reaches for the window before then fails as if the window had closed. About Concierge did that, and opened a second Main window. Every item now does its work once the dispatch ends, as Quit's shortcut and the Main window's shortcuts already did.
 
 ## Removed
 
@@ -66,6 +80,8 @@ Linux doesn't change: Ctrl+Q ends the app, and closing the last window leaves it
 - **⌘Q ends the app, as in most Mac apps.** This was the first build. Rejected: it takes the menu-bar icon with it, so the Quick panel and the hotkey stop working until the user starts Concierge again, which isn't how it works on KDE.
 - **Keep the label Quit Concierge on the item that closes the windows**, as some menu-bar apps do. Rejected: the menu would say something the key doesn't do.
 - **A real Quit Concierge in the app menu, with no key.** Rejected. The app menu shows only while a window is open, and the menu-bar icon's Quit is always there. One way to quit is easier to explain.
+- **View items that read Show Sidebar or Hide Sidebar**, as in Apple's apps. Rejected for now. The label would have to follow the window, so the menu bar would be rebuilt on every change to the layout. Toggle says what the item does in either state.
+- **Menu items as actions of the Main window's views**, as Zed has them, so AppKit greys out what the window in front can't do. Rejected. About, Settings… and the Help items must work with no window open, and the in-app shortcuts already act through the app.
 
 ## Consequences
 
@@ -74,3 +90,4 @@ Linux doesn't change: Ctrl+Q ends the app, and closing the last window leaves it
 - The Taste review of the macOS build beside the Linux one, looking at the title bar and the font, is still to run before release. SF Pro's metrics differ from the Linux font, so spacing and line heights need a check then. It needs a person at the Mac: `just ui-snapshots` can't render there, because GPUI's Mac platform must start on the main thread and the test harness runs tests on threads of their own, and `screencapture` over SSH is refused.
 - ADR 0003's client is linked directly by both platforms, so nothing exposes the client to Swift any more.
 - The switch between a Dock icon and none needs the same person at the Mac: tests can't run GPUI's Mac platform, so only the rule that decides it is tested.
+- The menus need that person too. Tests on GPUI's test platform check only that every item has something to do, that a shortcut the user moved onto a menu key keeps it, and that About shows Settings in the Main window already open.

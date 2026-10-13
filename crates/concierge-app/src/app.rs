@@ -20,6 +20,8 @@
 //! running one, and opens the Share picker, or goes straight to a Task's
 //! Composer when the launch named one (ADR 0039).
 
+#[cfg(any(target_os = "macos", test))]
+mod menu_bar;
 mod resident;
 
 use std::env;
@@ -205,9 +207,13 @@ pub(crate) fn run() -> ExitCode {
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
     theme::init(cx);
     Theme::sync_system_appearance(None, cx);
+    // The menu bar's own keys go first, so a shortcut the user put on one of
+    // them keeps it; the menus show the shortcuts, so they come after.
+    #[cfg(target_os = "macos")]
+    crate::menus::bind_keys(cx);
     start_shortcuts(cx);
     #[cfg(target_os = "macos")]
-    start_menus(cx);
+    menu_bar::start(cx);
     let app = cx.new(|_| AppState::new(io.clone()));
     let (hotkey_requests, requests) = mpsc::unbounded_channel::<HotkeyRequest>();
     let single_instance = commands.is_some();
@@ -652,7 +658,6 @@ fn platform_window_options() -> WindowOptions {
 }
 
 /// Binds the in-app shortcuts as the user left them, and acts on each.
-/// Quit works from every window; the rest act on the Main window.
 fn start_shortcuts(cx: &mut App) {
     let file = ShortcutsFile::from_env();
     if file.is_none() {
@@ -660,6 +665,13 @@ fn start_shortcuts(cx: &mut App) {
     }
     shortcuts::start(file, main_window::key_binding, cx);
     automation_view::bind_keys(cx);
+    act_on_shortcuts(cx);
+}
+
+/// What each in-app shortcut does, and on macOS the menu bar's items that
+/// carry the same actions. Quit works from every window; the rest act on
+/// the Main window, each once GPUI's dispatch is over.
+fn act_on_shortcuts(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| resident::quit(cx));
     cx.on_action(|_: &NewChat, cx| in_main_window(cx, |main, _, cx| main.new_chat(cx)));
     cx.on_action(|_: &OpenSettings, cx| {
@@ -702,20 +714,6 @@ fn show_settings(section: Option<SettingsSection>, cx: &mut App) {
 fn main_window_active(cx: &App) -> bool {
     let main = cx.global::<Concierge>().main_window;
     main.is_some() && cx.active_window() == main
-}
-
-/// The menu bar's menus, and what their items do (ADR 0063). Quit and
-/// Settings… are the in-app shortcuts' own actions, so the menu shows the
-/// keys the user gave them.
-#[cfg(target_os = "macos")]
-fn start_menus(cx: &mut App) {
-    use crate::menus::{About, HideApp, HideOthers, ShowAll};
-
-    crate::menus::set(cx);
-    cx.on_action(|_: &About, cx| show_settings(Some(SettingsSection::About), cx));
-    cx.on_action(|_: &HideApp, cx| cx.hide());
-    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
-    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
 }
 
 /// Runs `act` on the Main window while it is the window the user is in, so

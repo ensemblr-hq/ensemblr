@@ -68,6 +68,24 @@ struct ProjectTarget {
 }
 
 impl MainWindow {
+    /// The macOS menu bar's New Project: shows the sidebar if it is hidden,
+    /// then the box to name a new Project. Nothing happens while the daemon
+    /// isn't there, when the sidebar hides its New Project button.
+    #[cfg_attr(
+        all(not(target_os = "macos"), not(test)),
+        expect(dead_code, reason = "only the macOS menu bar asks")
+    )]
+    pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        if app.client().is_none() {
+            return;
+        }
+        if app.layout().sidebar_hidden() {
+            self.app.update(cx, AppState::toggle_sidebar);
+        }
+        self.start_naming(window, cx);
+    }
+
     /// Shows the box to name a new Project, with the cursor in it.
     pub(super) fn start_naming(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name the Project"));

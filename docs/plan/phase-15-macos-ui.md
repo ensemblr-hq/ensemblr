@@ -59,9 +59,11 @@ app.
 
 - The menu-bar icon as an `NSStatusItem` with a template image, through the
   `tray-icon` crate, so it follows a light or dark menu bar.
-- A standard app menu through `cx.set_menus`: About Concierge, Settings…
-  (⌘,), Hide Concierge (⌘H), Hide Others, Show All, Close All Windows (⌘Q),
-  and an Edit menu with Undo, Redo, Cut, Copy, Paste and Select All.
+- A standard menu bar through `cx.set_menus`: the app menu with About
+  Concierge, Settings… (⌘,), Services, Hide Concierge (⌘H), Hide Others,
+  Show All and Close All Windows (⌘Q), then File, Edit, View, Window and
+  Help. Each item does something the app already does from a button, a
+  shortcut or Settings (ADR 0063, "The menu bar's menus").
 - Concierge runs in the background, as on KDE
   ([THE-283](https://linear.app/theswisscheese/issue/THE-283)): ⌘Q closes
   the windows and the red traffic light the Main window, the menu-bar

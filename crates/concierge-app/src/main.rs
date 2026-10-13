@@ -30,7 +30,8 @@
 //! - `layout`: the Main window's layout, kept between runs: the sidebar and
 //!   each Task's Outputs panel, shown or hidden.
 //! - `mark`: the geometry of the mark the tray icon and the views draw.
-//! - `menus` (macOS): the menu bar's app and Edit menus.
+//! - `menus` (macOS): the menu bar's menus: the app menu, File, Edit,
+//!   View, Window and Help.
 //! - `shortcuts`: the in-app shortcuts and the composers' send key, kept
 //!   between runs, like the layout, in a `saved_file`.
 //! - `test_bus` (Linux tests only): a private session bus for the D-Bus
@@ -50,7 +51,7 @@ mod launch;
 mod layer_shell;
 mod layout;
 mod mark;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 mod menus;
 mod model;
 mod runtime;

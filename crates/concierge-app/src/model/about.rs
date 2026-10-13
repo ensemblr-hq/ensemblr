@@ -23,13 +23,13 @@ const COMMIT_LENGTH: usize = 12;
 /// Who made Concierge.
 pub(crate) const CREATOR: &str = "Philipp Soldunov";
 
+/// Concierge's source on GitHub.
+pub(crate) const SOURCE: &str = "https://github.com/psoldunov/concierge";
+
 /// The creator's profile and the source, as (shown, link).
 pub(crate) const LINKS: [(&str, &str); 2] = [
     ("github.com/psoldunov", "https://github.com/psoldunov"),
-    (
-        "psoldunov/concierge",
-        "https://github.com/psoldunov/concierge",
-    ),
+    ("psoldunov/concierge", SOURCE),
 ];
 
 /// Concierge's own license.

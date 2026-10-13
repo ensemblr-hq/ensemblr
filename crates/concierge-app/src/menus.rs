@@ -1,19 +1,24 @@
-//! The menu bar's menus on macOS (ADR 0063): the app menu and the Edit
-//! menu every Mac app has.
+//! The menu bar's menus on macOS (ADR 0063): the app menu, then File, Edit,
+//! View, Window and Help, as every Mac app has them. Each item does
+//! something the app already does elsewhere: a button, a shortcut, the
+//! menu-bar icon's menu or a link in Settings.
 //!
-//! The Edit menu's items carry their OS actions, so AppKit fills in their
-//! keys and the text fields' own actions do the work. Settings… and Close
-//! All Windows are the in-app shortcuts' actions, so the menu shows the keys
-//! the user picked for them.
+//! The Edit menu's editing items carry their OS actions, so AppKit fills in
+//! their keys and the text fields' own actions do the work. The items the
+//! in-app shortcuts also reach carry those shortcuts' actions, so the menu
+//! shows the keys the user picked for them, and is set again when the user
+//! picks others.
 //!
 //! The app menu has no Quit. Quit's shortcut, ⌘Q, closes the windows and
 //! Concierge stays in the menu bar; the menu-bar icon's Quit ends it (ADR
 //! 0063).
 
-use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, actions};
+use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
-use crate::ui::main_window::{OpenSettings, Quit};
+use crate::ui::main_window::{
+    NewChat, NextTask, OpenSettings, PreviousTask, Quit, SearchTasks, ToggleOutputs, ToggleSidebar,
+};
 
 actions!(
     concierge_menu,
@@ -25,22 +30,63 @@ actions!(
         /// Hides every other app's windows.
         HideOthers,
         /// Shows every app's windows again.
-        ShowAll
+        ShowAll,
+        /// Asks for a Folder, then starts a Cowork task in it.
+        NewCoworkTask,
+        /// Shows the sidebar's box to name a new Project.
+        NewProject,
+        /// Opens the editor for a new Automation.
+        NewAutomation,
+        /// Closes the window the user is in, as its close button does.
+        CloseWindow,
+        /// Minimizes the Main window to the Dock.
+        Minimize,
+        /// Zooms the Main window, as a double click on its title bar can.
+        Zoom,
+        /// Opens the Quick panel, or brings it forward.
+        OpenQuickPanel,
+        /// Shows Settings' list of shortcuts.
+        ShowShortcuts,
+        /// Shows Settings' Diagnostics.
+        ShowDiagnostics,
+        /// Opens Claude Code's setup guide in the browser.
+        OpenSetupGuide,
+        /// Opens Concierge's source on GitHub in the browser.
+        OpenSource
     ]
 );
 
-/// Puts Concierge's menus in the menu bar, with the keys every Mac app
-/// hides itself and the others with.
-pub(crate) fn set(cx: &mut App) {
+/// The menu bar's menus, left to right.
+const TITLES: [&str; 6] = ["Concierge", "File", "Edit", "View", "Window", "Help"];
+
+/// Binds the keys every Mac app gives its own menu items. Call it before
+/// the in-app shortcuts are bound: a later binding wins, so a shortcut the
+/// user put on one of these keys keeps it.
+pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-h", HideApp, None),
         KeyBinding::new("cmd-alt-h", HideOthers, None),
+        KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-m", Minimize, None),
     ]);
-    cx.set_menus([
-        Menu::new("Concierge").items([
+}
+
+/// Puts Concierge's menus in the menu bar, each item with the key the
+/// keymap has for it now.
+pub(crate) fn set(cx: &App) {
+    cx.set_menus(menus());
+}
+
+/// The menus, in [`TITLES`]' order.
+fn menus() -> [Menu; 6] {
+    let [app, file, edit, view, window, help] = TITLES;
+    [
+        Menu::new(app).items([
             MenuItem::action("About Concierge", About),
             MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
+            MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
             MenuItem::action("Hide Concierge", HideApp),
             MenuItem::action("Hide Others", HideOthers),
@@ -48,7 +94,15 @@ pub(crate) fn set(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Close All Windows", Quit),
         ]),
-        Menu::new("Edit").items([
+        Menu::new(file).items([
+            MenuItem::action("New Chat", NewChat),
+            MenuItem::action("New Cowork task…", NewCoworkTask),
+            MenuItem::action("New Project", NewProject),
+            MenuItem::action("New Automation", NewAutomation),
+            MenuItem::separator(),
+            MenuItem::action("Close Window", CloseWindow),
+        ]),
+        Menu::new(edit).items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),
             MenuItem::os_action("Redo", Redo, OsAction::Redo),
             MenuItem::separator(),
@@ -56,6 +110,85 @@ pub(crate) fn set(cx: &mut App) {
             MenuItem::os_action("Copy", Copy, OsAction::Copy),
             MenuItem::os_action("Paste", Paste, OsAction::Paste),
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action("Search Tasks", SearchTasks),
         ]),
-    ]);
+        Menu::new(view).items([
+            MenuItem::action("Toggle Sidebar", ToggleSidebar),
+            MenuItem::action("Toggle Outputs", ToggleOutputs),
+            MenuItem::separator(),
+            MenuItem::action("Previous Task", PreviousTask),
+            MenuItem::action("Next Task", NextTask),
+        ]),
+        // AppKit lists the open windows under a menu named "Window".
+        Menu::new(window).items([
+            MenuItem::action("Minimize", Minimize),
+            MenuItem::action("Zoom", Zoom),
+            MenuItem::separator(),
+            MenuItem::action("Quick panel", OpenQuickPanel),
+        ]),
+        Menu::new(help).items([
+            MenuItem::action("Keyboard Shortcuts", ShowShortcuts),
+            MenuItem::action("Diagnostics", ShowDiagnostics),
+            MenuItem::separator(),
+            MenuItem::action("Claude Code Setup Guide", OpenSetupGuide),
+            MenuItem::action("Concierge on GitHub", OpenSource),
+        ]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Menu, MenuItem};
+
+    use super::{TITLES, menus};
+
+    /// The names of `menu`'s items, separators left out.
+    fn labels(menu: &Menu) -> Vec<&str> {
+        menu.items
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { name, .. } => Some(name.as_ref()),
+                MenuItem::Submenu(submenu) => Some(submenu.name.as_ref()),
+                MenuItem::SystemMenu(system) => Some(system.name.as_ref()),
+                MenuItem::Separator => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_menu_bar_has_the_menus_every_mac_app_has() {
+        let names: Vec<String> = menus().iter().map(|menu| menu.name.to_string()).collect();
+        assert_eq!(names, TITLES);
+    }
+
+    #[test]
+    fn the_app_menu_opens_with_about_and_ends_with_closing_the_windows() {
+        let [app, ..] = menus();
+        let labels = labels(&app);
+        assert_eq!(labels.first(), Some(&"About Concierge"));
+        assert_eq!(labels.last(), Some(&"Close All Windows"));
+        assert!(
+            !labels.iter().any(|label| label.starts_with("Quit")),
+            "only the menu-bar icon quits (ADR 0063): {labels:?}"
+        );
+    }
+
+    #[test]
+    fn no_menu_starts_or_ends_with_a_separator_or_doubles_one() {
+        for menu in menus() {
+            let separators: Vec<bool> = menu
+                .items
+                .iter()
+                .map(|item| matches!(item, MenuItem::Separator))
+                .collect();
+            assert_eq!(separators.first(), Some(&false), "{}", menu.name);
+            assert_eq!(separators.last(), Some(&false), "{}", menu.name);
+            assert!(
+                !separators.windows(2).any(|pair| pair == [true, true]),
+                "{}",
+                menu.name
+            );
+        }
+    }
 }
