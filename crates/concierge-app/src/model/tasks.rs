@@ -98,6 +98,7 @@ mod tests {
             created: 0,
             last_activity,
             place: i64::try_from(last_activity).unwrap_or(i64::MAX),
+            places: Vec::new(),
         }
     }
 

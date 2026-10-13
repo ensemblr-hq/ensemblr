@@ -132,7 +132,7 @@ crates/
   concierge-dictation/    the Linux app's dictation: PipeWire capture, whisper.cpp (ADR 0027)
   concierge-store/         SQLite history + full-text search (ADR 0007)
   concierge-sync/          daemon <-> Sync server wire types, and the daemon's client (ADR 0065, 0070)
-  concierge-server/        the Sync server: Accounts, Machines, its CLI (ADR 0065, 0070)
+  concierge-server/        the Sync server: Accounts, Machines, the log, blobs, turn leases, its CLI (ADR 0065, 0070, 0073-0078)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-client/        the client both UIs use (ADR 0003)
   concierge-daemon/        the headless daemon, its dev systemd unit and launchd agent (ADR 0003)

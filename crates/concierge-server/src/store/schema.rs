@@ -9,7 +9,8 @@ use super::StoreError;
 ///
 /// Times are milliseconds since the Unix epoch. Ids are hyphenated UUIDs.
 /// Codes and tokens are kept only as their SHA-256.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE accounts (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,
@@ -42,7 +43,81 @@ const MIGRATIONS: &[&str] = &["
         published INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX published_copies_by_account ON published_copies (account);
-"];
+",
+    // Phase 19: the replicated log, blobs, turn leases and run requests
+    // (ADR 0073, 0074, 0077, 0078).
+    "
+    -- A Machine's events outlive the Machine's sign-in, so `machine` is
+    -- no foreign key. `position` is the order the server took them in,
+    -- which is the order a pull answers in.
+    CREATE TABLE events (
+        position INTEGER PRIMARY KEY,
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        machine TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        hlc INTEGER NOT NULL,
+        task TEXT,
+        payload TEXT NOT NULL,
+        received INTEGER NOT NULL,
+        UNIQUE (account, machine, sequence)
+    ) STRICT;
+    CREATE INDEX events_by_task ON events (account, task) WHERE task IS NOT NULL;
+
+    -- The highest sequence the server holds of each Machine's events, kept
+    -- in step with `events` by the transaction that stores them, so neither
+    -- a push nor a pull has to scan the log to find it.
+    CREATE TABLE event_heads (
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        machine TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        PRIMARY KEY (account, machine)
+    ) STRICT;
+
+    -- The bytes are files on disk; this is what the Account holds of them.
+    CREATE TABLE blobs (
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        created INTEGER NOT NULL,
+        PRIMARY KEY (account, hash)
+    ) STRICT;
+
+    -- `machine` is no foreign key either: a lease whose Machine was signed
+    -- out is ended by the sweep, which tells the others. A lease that ended
+    -- without its Machine releasing it stays, `ended`, until the next claim
+    -- or the Machine's release replaces it: that is how the next Machine to
+    -- claim the turn learns whom it cut off. `lease` numbers each grant.
+    CREATE TABLE turns (
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        task TEXT NOT NULL,
+        machine TEXT NOT NULL,
+        machine_name TEXT NOT NULL,
+        lease INTEGER NOT NULL,
+        since INTEGER NOT NULL,
+        expires INTEGER NOT NULL,
+        ended INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (account, task)
+    ) STRICT;
+
+    -- The last lease number granted. A row of `turns` goes away, so the
+    -- number can't be read from them without reusing one.
+    CREATE TABLE lease_counter (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        value INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE run_requests (
+        id TEXT PRIMARY KEY,
+        account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        automation TEXT NOT NULL,
+        home TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
+        requested_by TEXT NOT NULL,
+        requested_by_name TEXT NOT NULL,
+        requested_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX run_requests_by_home ON run_requests (home, requested_at);
+",
+];
 
 /// The schema version this build writes.
 fn latest_version() -> i64 {
@@ -107,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_database_gets_the_latest_schema() {
+    fn a_new_database_gets_the_latest_schema_and_every_table_of_it() {
         let mut connection = Connection::open_in_memory().unwrap();
         migrate(&mut connection).unwrap();
         migrate(&mut connection).unwrap();
@@ -115,15 +190,41 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, latest_version());
+        for table in [
+            "accounts",
+            "machines",
+            "codes",
+            "published_copies",
+            "events",
+            "event_heads",
+            "blobs",
+            "turns",
+            "lease_counter",
+            "run_requests",
+        ] {
+            let found: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(found, 1, "{table}");
+        }
     }
 
     #[test]
-    fn a_database_from_a_newer_server_is_refused() {
+    fn a_database_from_a_newer_server_is_refused_and_left_as_it_was() {
+        let newer = latest_version() + 1;
         let mut connection = Connection::open_in_memory().unwrap();
         connection
-            .pragma_update(None, "user_version", latest_version() + 1)
+            .pragma_update(None, "user_version", newer)
             .unwrap();
         let error = migrate(&mut connection).unwrap_err();
-        assert!(matches!(error, StoreError::NewerSchema { .. }));
+        assert!(error.to_string().contains(&newer.to_string()), "{error}");
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, newer);
     }
 }

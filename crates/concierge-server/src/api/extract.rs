@@ -5,8 +5,8 @@ use std::net::{IpAddr, SocketAddr};
 
 use axum::Json;
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts, Request};
-use axum::http::HeaderMap;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use concierge_sync::wire::ErrorKind;
 use serde::de::DeserializeOwned;
 
@@ -16,7 +16,8 @@ use crate::secret::{Hash, token_hash};
 use crate::store::TokenOwner;
 
 /// A JSON body, refused as [`ErrorKind::InvalidRequest`] with serde's
-/// message when it isn't the JSON the path takes.
+/// message when it isn't the JSON the path takes, and as
+/// [`ErrorKind::TooLarge`] when it is over the route's limit.
 #[derive(Debug)]
 pub(crate) struct JsonBody<T>(pub(crate) T);
 
@@ -26,6 +27,12 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
         match Json::<T>::from_request(request, state).await {
             Ok(Json(value)) => Ok(Self(value)),
+            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err(ApiError::new(
+                    ErrorKind::TooLarge,
+                    "the request is bigger than this server reads in one go",
+                ))
+            }
             Err(rejection) => Err(ApiError::invalid(rejection.body_text())),
         }
     }

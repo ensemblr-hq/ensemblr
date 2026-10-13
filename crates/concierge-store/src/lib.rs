@@ -15,26 +15,42 @@
 //!
 //! Beside the log, the store keeps this Machine's catalog of Connectors
 //! ([`CatalogEntry`]): what its Claude Code configuration holds, which
-//! never replicates.
+//! never replicates, and the hashes of the files it has read
+//! ([`KnownHash`]), which never replicate either.
+//!
+//! Machines replicate the log through the Sync server (ADR 0073). The
+//! daemon reads this Machine's own events with [`Store::own_events_after`],
+//! says what it holds with [`Store::holds`] and takes in what the others
+//! wrote with [`Store::ingest`], which folds an event that sorts before ones
+//! already applied by rebuilding only what it touches.
 //!
 //! Nothing in the API is SQL or Claude Code's own format, and nothing here
 //! reads Claude Code's transcripts.
 
 mod catalog;
 mod error;
+mod files;
+mod hashes;
+mod places;
 mod projection;
 mod query;
 mod reader;
 mod record;
+mod replication;
 mod schema;
+mod scope;
 mod store;
 
 pub use catalog::{
     CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport, defaults_meta,
 };
 pub use error::{DatabaseError, StoreError};
+pub use files::{ProjectFileEntry, ScratchEntry, SessionParts};
+pub use hashes::KnownHash;
+pub use places::FolderPlace;
 pub use query::{
-    Cursor, DeletedTask, HistoryPage, MAX_PAGE, RunSummary, SearchHit, SnippetPart, TaskSummary,
+    Cursor, DeletedTask, HistoryPage, MAX_PAGE, RecordedOutput, RunSummary, SearchHit, SnippetPart,
+    TaskSummary,
 };
 pub use reader::Reader;
-pub use store::Store;
+pub use store::{Ingested, Store};

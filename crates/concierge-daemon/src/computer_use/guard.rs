@@ -64,7 +64,9 @@ impl Broker {
     /// Every request is named, so a new one can't slip past unclassified.
     #[expect(
         clippy::match_same_arms,
-        reason = "each group of requests goes through for a reason of its own"
+        clippy::too_many_lines,
+        reason = "each group of requests goes through for a reason of its own, and every request \
+                  is named"
     )]
     pub(crate) fn refuse_during_session(&self, request: &Request) -> Result<(), Failure> {
         let Some(running) = self.running() else {
@@ -84,7 +86,9 @@ impl Broker {
             | Request::SetAutomationEnabled { enabled: true, .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_OTHER_WORK))
             }
-            Request::AttachFolder { .. } | Request::AttachProjectFolder { .. } => {
+            Request::AttachFolder { .. }
+            | Request::AttachProjectFolder { .. }
+            | Request::MapFolder { .. } => {
                 Err(Failure::new(FailureKind::InvalidRequest, NO_WIDENING))
             }
             Request::SetNewTaskDefaults { .. } => {

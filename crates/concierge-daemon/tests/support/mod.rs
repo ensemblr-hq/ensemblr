@@ -29,6 +29,8 @@ use tempfile::TempDir;
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 
+pub(crate) mod server;
+
 const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../concierge-claude/tests/support/fake-claude"
@@ -55,6 +57,38 @@ pub(crate) const REPLY: &str = r#"<
 > {"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Hello"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
 > {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
 "#;
+
+/// A file the fake `claude` waits for before its turn goes on, so a test
+/// decides when the turn ends instead of guessing how long it takes.
+pub(crate) struct Gate {
+    directory: TempDir,
+}
+
+impl Gate {
+    pub(crate) fn new() -> Self {
+        Self {
+            directory: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.directory.path().join("open")
+    }
+
+    /// The scenario step that waits until the gate is [open](Gate::open).
+    pub(crate) fn wait(&self) -> String {
+        format!(
+            "run while [ ! -e '{}' ]; do sleep 0.05; done\n",
+            self.path().display()
+        )
+    }
+
+    /// Lets the turns that wait at the gate go on, and every later one
+    /// through.
+    pub(crate) fn open(&self) {
+        fs::write(self.path(), "").unwrap();
+    }
+}
 
 /// A notifier that remembers what it was asked to raise.
 #[derive(Debug, Default)]
@@ -145,6 +179,12 @@ pub(crate) struct Fake<'a> {
     /// It starts signed out: `auth status` says so until
     /// [`Harness::sign_in`].
     pub(crate) logged_out: bool,
+    /// How often a turn renews its lease on the Sync server, when not as
+    /// often as the server expects.
+    pub(crate) turn_renewal: Option<Duration>,
+    /// How often a message held for another Machine's turn asks the server
+    /// again, when not every 30 seconds.
+    pub(crate) held_retry: Option<Duration>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -187,6 +227,8 @@ pub(crate) struct Harness {
     computer_use: Option<ComputerUseSetup>,
     warm_spare: Option<WarmSpareSetup>,
     probe: bool,
+    turn_renewal: Option<Duration>,
+    held_retry: Option<Duration>,
     daemon: Option<Daemon>,
 }
 
@@ -213,6 +255,8 @@ impl Harness {
             ("FAKE_CLAUDE_CWD", path("cwd")),
             // The daemon passes `--replay-user-messages` and counts on it.
             ("FAKE_CLAUDE_REPLAY", "1".to_owned()),
+            // The user's home, where a real `claude` keeps its sessions.
+            ("HOME", path("home")),
         ] {
             writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
         }
@@ -293,6 +337,8 @@ impl Harness {
             computer_use: fake.computer_use.clone(),
             warm_spare: fake.warm_spare,
             probe: fake.probe,
+            turn_renewal: fake.turn_renewal,
+            held_retry: fake.held_retry,
             daemon: None,
         };
         harness.restart();
@@ -318,6 +364,14 @@ impl Harness {
         })
         .with_terminal_client(TERMINAL_CLIENT)
         .with_catalog_probe(self.probe);
+        let config = match self.turn_renewal {
+            Some(every) => config.with_turn_renewal(every),
+            None => config,
+        };
+        let config = match self.held_retry {
+            Some(every) => config.with_held_retry(every),
+            None => config,
+        };
         let config = if self.webhook {
             config.with_webhook_port(0)
         } else {

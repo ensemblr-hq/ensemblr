@@ -3,7 +3,7 @@
 - Linear: [THE-285](https://linear.app/theswisscheese/issue/THE-285)
 - Milestone: M7 Sharing
 - Depends on: [phase 19](phase-19-sync-through-the-server.md)
-- ADRs: 0031, 0053, 0057, 0061, 0065
+- ADRs: 0031, 0053, 0057, 0061, 0065, 0079
 - Crates: `concierge-server`, `concierge-sync`, `concierge-daemon`,
   `concierge-app`
 
@@ -31,6 +31,11 @@ it in a browser and reads the Task as it stood when it was published.
   the server.
 - Publishing again makes a new copy at a new address. The old copy stays until
   the user unpublishes it.
+- Removing a Task from the server for good, as ADR 0079 decides: "Remove from
+  the server" on a deleted Task in Storage. The server replaces the Task's
+  events with tombstones, drops its blobs and Published copies, and refuses
+  its events from then on. Each Machine rewrites its own copies of the events
+  the same way and deletes the Task's files.
 
 ## Done when
 
@@ -39,3 +44,6 @@ it in a browser and reads the Task as it stood when it was published.
 - With the server set to Accounts only, the page asks for a sign-in first.
 - A turn sent after publishing doesn't appear in the copy.
 - A message containing HTML shows as text on the page.
+- A deleted Task removed from the server for good leaves only tombstones on
+  the server and on every Machine that syncs afterwards, and a Machine that was
+  offline can't bring it back.

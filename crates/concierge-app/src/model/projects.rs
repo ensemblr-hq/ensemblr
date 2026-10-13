@@ -257,6 +257,8 @@ mod tests {
             id: project_id(n),
             name: name.to_owned(),
             folders: Vec::new(),
+            conflicts: Vec::new(),
+            places: Vec::new(),
         }
     }
 
@@ -291,6 +293,7 @@ mod tests {
             created: 0,
             last_activity,
             place: i64::try_from(last_activity).unwrap_or(i64::MAX),
+            places: Vec::new(),
         }
     }
 

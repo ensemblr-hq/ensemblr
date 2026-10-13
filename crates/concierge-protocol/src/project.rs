@@ -17,6 +17,51 @@ pub struct ProjectInfo {
     pub name: String,
     /// The Folders every Task in it gets, in the order they were attached.
     pub folders: Vec<PathBuf>,
+    /// Where each of those Folders is on this Machine (ADR 0065), in the
+    /// same order.
+    #[serde(default)]
+    pub places: Vec<FolderPlace>,
+    /// The conflict files in its Instructions or Memory, as absolute paths
+    /// on this Machine, such as `/home/ada/Projects/Taxes/CLAUDE.conflict-laptop.md`.
+    /// A client shows a badge on the Project while there are any, and opens
+    /// each file by its path.
+    #[serde(default)]
+    pub conflicts: Vec<PathBuf>,
+}
+
+/// Where a Folder is on this Machine: Folders are attached on one Machine
+/// and each Machine says where it keeps its own copy.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FolderPlace {
+    /// The Folder as it was attached, a path on the Machine that attached
+    /// it.
+    pub folder: PathBuf,
+    /// Where it is on this Machine, or `None` when it isn't mapped here.
+    #[serde(default)]
+    pub here: Option<PathBuf>,
+    /// The name of the Machine it was attached on, or `None` when that is
+    /// this one.
+    #[serde(default)]
+    pub attached_on: Option<String>,
+}
+
+/// What a [`Request::MapFolder`](crate::Request::MapFolder) maps a Folder
+/// of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FolderTarget {
+    /// A Project's Folder.
+    Project {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        id: ProjectId,
+    },
+    /// A Folder the Task attached itself.
+    Task {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        id: TaskId,
+    },
 }
 
 /// Where a Task's own directories are, for the client to open in the
@@ -43,6 +88,12 @@ pub struct OutputInfo {
     /// manager fills, rather than an Output the user is shown.
     #[serde(default)]
     pub work_file: bool,
+    /// The name of the Machine the file is only on: it is in a Folder not
+    /// mapped here, a Scratch file too large to sync, or somewhere nothing
+    /// syncs. A client shows no preview for it. `None` for a file this
+    /// Machine has.
+    #[serde(default)]
+    pub elsewhere: Option<String>,
 }
 
 /// An Output of one of a Project's Tasks: one line of the Project's file
@@ -61,6 +112,11 @@ pub struct ProjectOutput {
     /// epoch, or `None` when the daemon couldn't tell.
     #[serde(default)]
     pub modified: Option<u64>,
+    /// The name of the Machine the file is only on, when this Machine
+    /// doesn't have it (see [`OutputInfo::elsewhere`]). A client shows no
+    /// preview for it, and it has no `modified`.
+    #[serde(default)]
+    pub elsewhere: Option<String>,
 }
 
 /// The start of a Project's Instructions, for a client to show.

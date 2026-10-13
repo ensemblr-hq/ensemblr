@@ -1,10 +1,19 @@
 //! The server's SQLite database: Accounts, their Machines, the codes
-//! waiting to be typed, and Published copies.
+//! waiting to be typed, their logs, blobs, turn leases and run requests, and
+//! Published copies.
 //!
 //! The running server and the CLI's commands each open the file. WAL and a
 //! busy timeout let the CLI change it while the server runs.
 
+mod blobs;
+mod events;
+mod runs;
 mod schema;
+mod turns;
+
+pub(crate) use blobs::Recorded;
+pub(crate) use events::Stored;
+pub(crate) use turns::{Claimed, Ended, Lease, Renewed};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,6 +75,14 @@ pub enum StoreError {
     Missing {
         /// Where the config says it is.
         path: PathBuf,
+    },
+    /// An Account's blobs couldn't be removed from disk.
+    #[error("couldn't remove the blobs in {}: {source}", path.display())]
+    Blobs {
+        /// The directory.
+        path: PathBuf,
+        /// Why.
+        source: std::io::Error,
     },
     /// A value in it isn't what the server writes.
     #[error("the database holds {0}")]

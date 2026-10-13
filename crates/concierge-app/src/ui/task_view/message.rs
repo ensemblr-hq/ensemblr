@@ -216,23 +216,68 @@ pub(super) fn pending_message(view: &Entity<TaskView>, id: u64, cx: &mut App) ->
         MenuHost::Own,
         cx,
     );
-    let Some(reason) = pending.failed else {
+    let Some(reason) = pending.failed.clone() else {
         return bubble;
     };
     v_flex()
         .items_end()
         .gap_1()
         .child(bubble)
-        .child(not_sent(view, id, &reason, sending, cx))
+        .child(not_sent(view, id, &reason, (sending, pending.unmapped), cx))
         .into_any_element()
+}
+
+/// A message of the user's that waits for the Machine at work to finish
+/// (ADR 0077), drawn like a sent one but faded, with the wait under it. The
+/// daemon runs it here once the turn ends, and the history takes its place.
+pub(super) fn held_message(
+    view: &Entity<TaskView>,
+    row: usize,
+    (text, attachments): (&str, &[PathBuf]),
+    machine: &str,
+    cx: &mut App,
+) -> AnyElement {
+    // Its own key space, away from the items' and the pending messages'.
+    let key = usize::MAX - row;
+    let files = Files {
+        attachments,
+        mentions: &[],
+    };
+    let bubble = users(view, key, text, files, MenuHost::Own, cx);
+    v_flex()
+        .items_end()
+        .gap_1()
+        .debug_selector(|| "held-message".to_owned())
+        .child(div().opacity(0.6).child(bubble))
+        .child(
+            h_flex()
+                .gap_1()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
+                .child(held_label(machine)),
+        )
+        .into_any_element()
+}
+
+/// What a held message says it waits for.
+pub(crate) fn held_label(machine: &str) -> String {
+    format!("Waits for {machine} to finish")
 }
 
 /// The line under a message the daemon refused: why, and the buttons that
 /// send it again, unless another is on its way, or take it back into the
 /// Composer.
-fn not_sent(view: &Entity<TaskView>, id: u64, reason: &str, sending: bool, cx: &App) -> AnyElement {
+fn not_sent(
+    view: &Entity<TaskView>,
+    id: u64,
+    reason: &str,
+    (sending, unmapped): (bool, bool),
+    cx: &App,
+) -> AnyElement {
     let model = view.read(cx).model.clone();
     let resend = model.clone();
+    let without = model.clone();
     h_flex()
         .debug_selector(move || format!("not-sent-{id}"))
         .max_w(px(READING_WIDTH * 0.8))
@@ -260,6 +305,19 @@ fn not_sent(view: &Entity<TaskView>, id: u64, reason: &str, sending: bool, cx: &
                     resend.update(cx, |model, cx| model.resend(id, cx));
                 }),
         )
+        .when(unmapped, |row| {
+            row.child(
+                Button::new(("resend-without-unmapped", id))
+                    .ghost()
+                    .xsmall()
+                    .label("Send without it")
+                    .tooltip("Claude won't reach the Folders this Machine hasn't mapped")
+                    .disabled(sending)
+                    .on_click(move |_, _, cx| {
+                        without.update(cx, |model, cx| model.resend_without_unmapped(id, cx));
+                    }),
+            )
+        })
         .child(
             Button::new(("take-back", id))
                 .ghost()

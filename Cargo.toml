@@ -71,6 +71,10 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 # Parses the cron expression of an Automation's schedule, describes it and finds
 # its next run, in `concierge-core` (ADR 0044).
 croner = "4.0.1"
+# Merges two edits of an Instructions or Memory file three ways, line by line,
+# and says when the same lines changed on both sides (ADR 0075). No features:
+# its only dependency, `hashbrown`, is in the tree already.
+diffy = "0.5.2"
 # Reads the query of a `concierge://share` link (ADR 0039). Already in the
 # tree through `url`; `percent-encoding`, below, decodes the paths of the
 # `file://` URIs other apps share.

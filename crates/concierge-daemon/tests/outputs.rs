@@ -84,6 +84,7 @@ fn output(path: PathBuf, change: OutputChange) -> OutputInfo {
         path,
         change,
         work_file: false,
+        elsewhere: None,
     }
 }
 

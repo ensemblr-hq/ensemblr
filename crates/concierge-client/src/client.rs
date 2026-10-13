@@ -23,6 +23,8 @@ mod projects;
 mod storage;
 
 pub use access::DefaultsWithModels;
+pub use automations::RunNow;
+pub use messages::SendOutcome;
 
 /// How many entries each history request asks for.
 const HISTORY_PAGE: u32 = 500;

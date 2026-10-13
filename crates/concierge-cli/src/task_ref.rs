@@ -75,6 +75,7 @@ mod tests {
             pinned: None,
             project: None,
             folders: Vec::new(),
+            places: Vec::new(),
             access: AccessLevel::FullAccess,
             grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,

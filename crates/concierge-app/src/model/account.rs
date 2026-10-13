@@ -157,6 +157,44 @@ pub(crate) fn signed_in_line(account: &SignedInAccount) -> String {
     format!("Signed in to `{}` as `{}`.", account.server, account.email)
 }
 
+/// What the pane says about how syncing goes (ADR 0073), each line only when
+/// there is something to say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SyncLines {
+    /// When this Machine last pushed and pulled everything.
+    pub(crate) synced: Option<String>,
+    /// How many of its changes the server doesn't have yet.
+    pub(crate) unsent: Option<String>,
+    /// Why syncing is stuck, as a warning.
+    pub(crate) problem: Option<String>,
+}
+
+/// The sync lines of `account`, `now` being milliseconds since the Unix
+/// epoch. Empty while the daemon hasn't said how syncing goes. Syncing's
+/// problem is left out when the Account's own says the same, so one outage
+/// shows once.
+pub(crate) fn sync_lines(account: &SignedInAccount, now: u64) -> SyncLines {
+    let Some(sync) = &account.sync else {
+        return SyncLines::default();
+    };
+    SyncLines {
+        synced: sync
+            .last_synced
+            .and_then(|at| u64::try_from(at).ok())
+            .filter(|at| *at > 0)
+            .map(|at| format!("Last synced {}", relative(at, now))),
+        unsent: match sync.unsent {
+            0 => None,
+            1 => Some("1 change not sent yet".to_owned()),
+            unsent => Some(format!("{unsent} changes not sent yet")),
+        },
+        problem: sync
+            .problem
+            .clone()
+            .filter(|problem| account.problem.as_ref() != Some(problem)),
+    }
+}
+
 /// One Machine in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MachineRow {

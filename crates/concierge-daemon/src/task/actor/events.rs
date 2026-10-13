@@ -21,6 +21,10 @@ impl Actor {
                 self.turn.started = true;
                 self.subagents.turn_started();
                 self.settle_status();
+                // A turn that started without the lease its message claims,
+                // such as one the server couldn't be reached for, takes one
+                // now.
+                self.ensure_lease().await;
                 self.on_init(init.mcp_servers).await;
             }
             ClaudeEvent::Partial(partial) => self.on_partial(partial),

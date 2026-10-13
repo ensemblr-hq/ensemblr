@@ -1,0 +1,205 @@
+//! Where blobs live on disk: a `blobs` directory beside the database, one
+//! directory per Account, and in it a directory for the first two hex
+//! digits of each hash (ADR 0074).
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use concierge_core::AccountId;
+use concierge_event::BlobHash;
+
+/// The name of the directory beside the database.
+const DIRECTORY: &str = "blobs";
+
+/// The blobs directory.
+#[derive(Debug, Clone)]
+pub(crate) struct BlobFiles {
+    root: PathBuf,
+}
+
+impl BlobFiles {
+    /// The blobs of the server whose database is at `database`.
+    pub(crate) fn beside(database: &Path) -> Self {
+        let directory = database
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        Self {
+            root: directory.join(DIRECTORY),
+        }
+    }
+
+    /// Where the blob `hash` of `account` is kept.
+    pub(crate) fn path(&self, account: AccountId, hash: &BlobHash) -> PathBuf {
+        let [first, ..] = hash.as_bytes();
+        self.root
+            .join(account.to_string())
+            .join(format!("{first:02x}"))
+            .join(hash.to_string())
+    }
+
+    /// Removes every blob of `account` from disk. A directory that isn't
+    /// there is nothing to remove.
+    pub(crate) fn remove_account(&self, account: AccountId) -> io::Result<()> {
+        match fs::remove_dir_all(self.root.join(account.to_string())) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Removes the files of uploads that never finished, which a server
+    /// stopped in the middle of one leaves in the Accounts' directories.
+    pub(crate) fn remove_partials(&self) -> io::Result<()> {
+        for account in directories(&self.root)? {
+            for prefix in directories(&account)? {
+                for entry in fs::read_dir(&prefix)? {
+                    let path = entry?.path();
+                    if is_partial(&path) {
+                        fs::remove_file(&path)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The directory itself, for the error that names it.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+/// The directories directly in `parent`, or none when it isn't there.
+fn directories(parent: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(parent) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether `path` is named like the file of an upload in progress.
+fn is_partial(path: &Path) -> bool {
+    let hidden = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('.'));
+    hidden
+        && path
+            .extension()
+            .is_some_and(|extension| extension == "part")
+}
+
+/// A file being written, which is removed again unless it was kept, so a
+/// refused or abandoned upload leaves nothing behind.
+#[derive(Debug)]
+pub(crate) struct Partial {
+    path: PathBuf,
+    kept: bool,
+}
+
+impl Partial {
+    /// A file at `path` that doesn't exist yet.
+    pub(crate) const fn at(path: PathBuf) -> Self {
+        Self { path, kept: false }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Leaves the file alone: it was renamed into place.
+    pub(crate) const fn keep(&mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.kept {
+            // It may not have been made, or may be gone already.
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use concierge_core::AccountId;
+    use concierge_event::BlobHash;
+    use uuid::Uuid;
+
+    use super::{BlobFiles, Partial};
+
+    #[test]
+    fn a_blob_is_filed_under_its_account_and_the_start_of_its_hash() {
+        let files = BlobFiles::beside(Path::new("/srv/concierge/concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let hash = BlobHash::of(b"abc");
+        assert_eq!(
+            files.path(account, &hash),
+            Path::new("/srv/concierge/blobs")
+                .join(account.to_string())
+                .join("ba")
+                .join(hash.to_string())
+        );
+    }
+
+    #[test]
+    fn a_database_in_the_working_directory_keeps_its_blobs_there_too() {
+        let files = BlobFiles::beside(Path::new("concierge.db"));
+        assert_eq!(files.root(), Path::new("./blobs"));
+    }
+
+    #[test]
+    fn leftover_partial_files_are_removed_and_blobs_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = BlobFiles::beside(&dir.path().join("concierge.db"));
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let blob = files.path(account, &BlobHash::of(b"abc"));
+        let prefix = blob.parent().unwrap();
+        std::fs::create_dir_all(prefix).unwrap();
+        std::fs::write(&blob, b"abc").unwrap();
+        let partial = prefix.join(".ba7816bf.0123.part");
+        std::fs::write(&partial, b"ab").unwrap();
+
+        files.remove_partials().unwrap();
+
+        assert!(blob.exists());
+        assert!(!partial.exists());
+    }
+
+    #[test]
+    fn no_blobs_directory_means_no_partial_files() {
+        let dir = tempfile::tempdir().unwrap();
+        BlobFiles::beside(&dir.path().join("concierge.db"))
+            .remove_partials()
+            .unwrap();
+    }
+
+    #[test]
+    fn a_partial_file_goes_unless_it_was_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let dropped = dir.path().join("dropped");
+        let kept = dir.path().join("kept");
+        std::fs::write(&dropped, b"x").unwrap();
+        std::fs::write(&kept, b"x").unwrap();
+        drop(Partial::at(dropped.clone()));
+        let mut partial = Partial::at(kept.clone());
+        partial.keep();
+        drop(partial);
+        assert!(!dropped.exists());
+        assert!(kept.exists());
+    }
+}

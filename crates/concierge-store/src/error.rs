@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
-use concierge_event::Corrupt;
+use concierge_event::{Corrupt, EventId};
 
 /// A store operation that failed.
 #[derive(Debug)]
@@ -35,6 +35,24 @@ pub enum StoreError {
     /// This Machine has written so many events that the next sequence
     /// number doesn't fit in the database.
     SequenceExhausted,
+    /// An event from another Machine has an id the log already holds, with
+    /// other content. Ids are never reused, so the Machine was restored
+    /// from an old backup, or two Machines share an id (ADR 0011, 0073).
+    /// The batch it came in isn't stored.
+    ConflictingEvent {
+        /// The id both events have.
+        id: EventId,
+    },
+    /// An event from another Machine doesn't follow on from the run of that
+    /// Machine's events the log holds, which has no gaps (ADR 0011, 0073).
+    /// The batch it came in isn't stored.
+    EventOutOfSequence {
+        /// The event that doesn't fit.
+        id: EventId,
+        /// The sequence number it had to have: one past the highest held,
+        /// counting the events before it in the batch.
+        expected: u64,
+    },
 }
 
 impl fmt::Display for StoreError {
@@ -49,6 +67,15 @@ impl fmt::Display for StoreError {
             ),
             Self::Unwritable { reason } => write!(f, "the event can't be stored: {reason}"),
             Self::SequenceExhausted => f.write_str("this Machine has run out of event numbers"),
+            Self::ConflictingEvent { id } => {
+                write!(f, "event {id} is already held with different content")
+            }
+            Self::EventOutOfSequence { id, expected } => {
+                write!(
+                    f,
+                    "event {id} doesn't follow the events held: expected #{expected}"
+                )
+            }
         }
     }
 }

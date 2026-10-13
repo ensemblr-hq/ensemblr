@@ -10,9 +10,6 @@ use std::time::UNIX_EPOCH;
 
 use concierge_protocol::{MemoryFile, ProjectMemory};
 
-/// The directory inside a Project's Claude Code entry that holds its Memory.
-pub(crate) const DIRECTORY_NAME: &str = "memory";
-
 /// The index Claude Code keeps beside the Memory's other files.
 const INDEX_NAME: &str = "MEMORY.md";
 

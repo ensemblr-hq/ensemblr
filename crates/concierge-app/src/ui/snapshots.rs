@@ -14,47 +14,33 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, AutomationInfo, AutomationSpec, ClientError, ComputerUseState, ConsentRequest, Entry,
-    EntryId, EntryKind, GrantAvailability, GrantStatus, OverlayInfo, PermissionPrompt, ProjectInfo,
-    RunCause, RunInfo, RunOutcome, RunState, TaskInfo, TaskListEvent, TaskState, TaskStatus,
-    TriggerSpec, Update, WebhookInfo,
+    Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
+    PermissionPrompt, ProjectInfo, RunCause, RunInfo, RunOutcome, RunState, TaskInfo,
+    TaskListEvent, TaskState, TaskStatus, TriggerSpec, Update, WebhookInfo,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, OutputChange, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
 };
-use gpui::{
-    AppContext as _, Context, Entity, HeadlessAppContext, IntoElement, Render, Window, px, size,
-};
-use gpui_component::menu::PopupMenu;
+use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use crate::model::automations::tabs::AutomationTab;
-use crate::model::grants::{
-    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, GrantStatuses, access_items, grant_items,
-    hold_back_grants, hold_back_levels,
-};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
-use crate::state::computer_use::{ComputerUseHost, HostFeed};
-use crate::state::task::{TaskFeed, TaskModel};
-use crate::ui::access::{access_menu, grant_menu, preview};
-use crate::ui::computer_use::{
-    ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
-};
+use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
 use crate::ui::parts::now_ms;
-use crate::ui::quick_panel::{
-    ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
-};
 
 mod automation;
 mod composer;
 mod connectors;
 mod files;
+mod grants;
 mod hotkeys;
 mod narrow;
 mod project;
 mod questions;
+mod quick;
 mod settings;
 mod setup;
 mod share;
@@ -178,6 +164,7 @@ fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
         next_run: None,
         last_run: None,
         webhook: None,
+        home: None,
     }
 }
 
@@ -315,11 +302,15 @@ fn projects() -> Vec<ProjectInfo> {
             id: project_id(1),
             name: "Taxes 2026".to_owned(),
             folders: vec!["/home/me/Documents/Invoices".into()],
+            conflicts: Vec::new(),
+            places: Vec::new(),
         },
         ProjectInfo {
             id: project_id(2),
             name: "Home".to_owned(),
             folders: vec!["/home/me/Documents/Home".into()],
+            conflicts: Vec::new(),
+            places: Vec::new(),
         },
     ]
 }
@@ -341,6 +332,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         created: 0,
         last_activity,
         place: i64::try_from(last_activity).unwrap_or(i64::MAX),
+        places: Vec::new(),
     }
 }
 
@@ -598,6 +590,7 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
                         options: concierge_client::ClaudeOptions::default(),
                         context_window: None,
                         subagents: Vec::new(),
+                        held: Vec::new(),
                     }),
                 },
                 cx,
@@ -610,153 +603,6 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
             );
         });
     });
-}
-
-/// What the Quick panel shows.
-#[derive(Clone, Copy)]
-enum Panel {
-    /// Just opened: the box.
-    Idle,
-    /// A pasted picture and a dropped file waiting for the question.
-    Attaching,
-    /// Claude answering, and asking to write a file.
-    Answering,
-}
-
-fn quick_history() -> Vec<Entry> {
-    vec![
-        entry(
-            1,
-            EntryKind::Message {
-                author: Author::User,
-                text: "What do I owe for March?".to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-            },
-        ),
-        entry(
-            2,
-            EntryKind::ToolCall {
-                call: "c1".to_owned(),
-                tool: "Bash".to_owned(),
-                input: r#"{"command": "ls ~/Documents/Invoices/2026-03"}"#.to_owned(),
-            },
-        ),
-        entry(
-            3,
-            EntryKind::Message {
-                author: Author::Claude,
-                text: "Four invoices came in for March, **€1,419.12** in all. ACME GmbH is the \
-                       big one at €1,240.00."
-                    .to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-            },
-        ),
-    ]
-}
-
-fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
-    let runtime = runtime::start().unwrap();
-    let io = Io::new(runtime.handle().clone());
-    let text_system = gpui::platform::current_platform(true).text_system();
-    let mut cx = HeadlessAppContext::with_platform(
-        text_system,
-        Arc::new(crate::ui::assets::Assets),
-        gpui::platform::current_headless_renderer,
-    );
-    cx.update(crate::ui::theme::init);
-    let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
-    cx.update(|cx| {
-        app.update(cx, |app, cx| {
-            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
-        });
-    });
-    let height = match scene {
-        Panel::Idle => COMPACT_HEIGHT,
-        Panel::Attaching => COMPACT_HEIGHT + ATTACHMENTS_HEIGHT,
-        Panel::Answering => EXPANDED_HEIGHT,
-    };
-    let mut panel = None;
-    let window = cx
-        .open_window(size(px(WIDTH), px(height)), |window, cx| {
-            let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
-            panel = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let panel = panel.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    if matches!(scene, Panel::Attaching) {
-        cx.update(|cx| {
-            let state = panel.read(cx).state().clone();
-            state.update(cx, |state, cx| {
-                state.add_attachments(
-                    vec![
-                        "/home/me/.cache/concierge/pasted/pasted-image-2026-10-10-091233.png"
-                            .into(),
-                        "/home/me/Documents/Invoices/acme-march.pdf".into(),
-                    ],
-                    cx,
-                );
-            });
-        });
-    }
-    if matches!(scene, Panel::Answering) {
-        cx.update(|cx| {
-            let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
-            chat.update(cx, |chat, cx| {
-                chat.receive(
-                    TaskFeed::Attached {
-                        history: quick_history(),
-                        state: Box::new(TaskState {
-                            task: tasks().remove(1),
-                            last_entry: None,
-                            partial: None,
-                            prompts: vec![prompt()],
-                            questions: Vec::new(),
-                            options: concierge_client::ClaudeOptions::default(),
-                            context_window: None,
-                            subagents: Vec::new(),
-                        }),
-                    },
-                    cx,
-                );
-                chat.receive(
-                    TaskFeed::Update(Update::Text {
-                        delta: "Want me to write them up for your accountant?".to_owned(),
-                    }),
-                    cx,
-                );
-            });
-            let state = panel.read(cx).state().clone();
-            state.update(cx, |state, cx| {
-                state.show("What do I owe for March?", chat, cx);
-            });
-        });
-    }
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
-}
-
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_the_quick_panel() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Panel::Idle, "quick-idle"),
-        (Panel::Attaching, "quick-attaching"),
-        (Panel::Answering, "quick-answering"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render_quick_panel(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
 }
 
 #[test]
@@ -805,151 +651,4 @@ fn headless_app() -> (
         });
     });
     (cx, app, runtime)
-}
-
-/// What a Computer use window shows.
-#[derive(Clone, Copy)]
-enum ComputerUse {
-    /// The consent prompt for "Plan the Lisbon trip".
-    Consent,
-    /// The overlay while that Task uses the computer.
-    Overlay,
-}
-
-fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
-    let (mut cx, app, _runtime) = headless_app();
-    let host = cx.update(|cx| cx.new(|cx| ComputerUseHost::new(app.clone(), cx)));
-    cx.update(|cx| {
-        host.update(cx, |host, cx| {
-            host.receive(
-                HostFeed::Registered(ComputerUseState {
-                    consents: vec![ConsentRequest {
-                        task: task_id(2),
-                        request: "c1".to_owned(),
-                    }],
-                    overlays: vec![OverlayInfo {
-                        task: task_id(2),
-                        kill_switch: Some("Ctrl+Alt+Shift+Esc".to_owned()),
-                    }],
-                }),
-                cx,
-            );
-        });
-    });
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    let window: gpui::AnyWindowHandle = match scene {
-        ComputerUse::Consent => cx
-            .open_window(size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT)), |window, cx| {
-                let view =
-                    cx.new(|cx| ConsentPrompt::new(host.clone(), task_id(2), "c1".to_owned(), cx));
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            })
-            .unwrap()
-            .into(),
-        ComputerUse::Overlay => cx
-            .open_window(size(px(OVERLAY_WIDTH), px(OVERLAY_HEIGHT)), |window, cx| {
-                let view = cx.new(|cx| ComputerUseOverlay::new(host.clone(), task_id(2), cx));
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            })
-            .unwrap()
-            .into(),
-    };
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window).unwrap();
-    image.save(path).unwrap();
-}
-
-/// The Access level and Grant menus as they drop down for a Task at Home
-/// access holding Browser control: Computer use is greyed out with why.
-struct Pickers {
-    access: Entity<PopupMenu>,
-    grants: Entity<PopupMenu>,
-}
-
-impl Render for Pickers {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        preview(self.access.clone(), self.grants.clone(), cx)
-    }
-}
-
-/// `during_session`: as they show while Claude uses the computer.
-fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
-    let (mut cx, _app, _runtime) = headless_app();
-    let held = [Grant::BrowserControl];
-    let statuses = GrantStatuses::new(
-        Grant::ALL
-            .into_iter()
-            .map(|grant| GrantStatus {
-                grant,
-                availability: GrantAvailability::Available,
-            })
-            .collect(),
-    );
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    let window = cx
-        .open_window(size(px(780.), px(420.)), |window, cx| {
-            let access = PopupMenu::build(window, cx, |menu, _, _| {
-                access_menu(
-                    menu,
-                    if during_session {
-                        hold_back_levels(access_items(AccessLevel::HomeAccess, &held))
-                    } else {
-                        access_items(AccessLevel::HomeAccess, &held)
-                    },
-                    Some(ACCESS_CHANGE_NOTE),
-                    false,
-                    |_, _| {},
-                )
-            });
-            let grants = PopupMenu::build(window, cx, |menu, _, _| {
-                grant_menu(
-                    menu,
-                    if during_session {
-                        hold_back_grants(grant_items(AccessLevel::HomeAccess, &held, &statuses))
-                    } else {
-                        grant_items(AccessLevel::HomeAccess, &held, &statuses)
-                    },
-                    Some(GRANT_CHANGE_NOTE),
-                    |_| false,
-                    |_, _, _| {},
-                )
-            });
-            let view = cx.new(|_| Pickers { access, grants });
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
-}
-
-#[test]
-#[ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"]
-fn render_grants_and_computer_use() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
-    fs::create_dir_all(&directory).unwrap();
-    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_pickers(
-            mode,
-            false,
-            &directory.join(format!("grant-pickers-{suffix}.png")),
-        );
-        render_pickers(
-            mode,
-            true,
-            &directory.join(format!("grant-pickers-session-{suffix}.png")),
-        );
-        for (scene, name) in [
-            (ComputerUse::Consent, "computer-use-consent"),
-            (ComputerUse::Overlay, "computer-use-overlay"),
-        ] {
-            render_computer_use(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
 }

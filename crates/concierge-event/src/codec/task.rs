@@ -1,0 +1,364 @@
+//! A Task's events, its activity and its authors: how they are written down
+//! and read back.
+
+use super::{
+    Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
+    StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange, StoredTask,
+    StoredTaskEvent, corrupt, to_folder, to_mapped_path, to_model, to_name, to_thinking_level,
+};
+use crate::event::{Author, TaskActivity, TaskEvent};
+use concierge_core::{Output, ProjectId, TaskId};
+use uuid::Uuid;
+
+impl StoredTaskEvent {
+    pub(super) fn from_event(event: &TaskEvent) -> Self {
+        let id = event.task().uuid();
+        match event {
+            TaskEvent::Created(task) => Self::Created {
+                task: StoredTask::from_task(task),
+            },
+            TaskEvent::Renamed { title, .. } => Self::Renamed {
+                task: id,
+                title: title.as_str().to_owned(),
+            },
+            TaskEvent::Pinned { rank, .. } => Self::Pinned {
+                task: id,
+                rank: *rank,
+            },
+            TaskEvent::Unpinned { .. } => Self::Unpinned { task: id },
+            TaskEvent::Placed { place, .. } => Self::Placed {
+                task: id,
+                place: *place,
+            },
+            TaskEvent::Moved { project, .. } => Self::Moved {
+                task: id,
+                project: project.map(ProjectId::uuid),
+            },
+            TaskEvent::FolderAttached { folder, .. } => Self::FolderAttached {
+                task: id,
+                folder: folder.path().to_owned(),
+            },
+            TaskEvent::FolderDetached { folder, .. } => Self::FolderDetached {
+                task: id,
+                folder: folder.path().to_owned(),
+            },
+            TaskEvent::FolderMapped { folder, path, .. } => Self::FolderMapped {
+                task: id,
+                folder: folder.path().to_owned(),
+                path: path.as_ref().map(|path| path.path().to_owned()),
+            },
+            TaskEvent::AccessChanged { access, .. } => Self::AccessChanged {
+                task: id,
+                access: StoredAccess::from_access(*access),
+            },
+            TaskEvent::ApprovalModeChanged { approval_mode, .. } => Self::ApprovalModeChanged {
+                task: id,
+                approval_mode: StoredApprovalMode::from_mode(*approval_mode),
+            },
+            TaskEvent::ModelChanged { model, .. } => Self::ModelChanged {
+                task: id,
+                model: model.as_ref().map(|model| model.as_str().to_owned()),
+            },
+            TaskEvent::ThinkingLevelChanged { level, .. } => Self::ThinkingLevelChanged {
+                task: id,
+                level: level.map(|level| level.word().to_owned()),
+            },
+            TaskEvent::ConnectorsChanged { choices, .. } => Self::ConnectorsChanged {
+                task: id,
+                choices: StoredConnectorChoices::from_choices(choices),
+            },
+            TaskEvent::Archived { .. } => Self::Archived { task: id },
+            TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
+            TaskEvent::Deleted { .. } => Self::Deleted { task: id },
+        }
+    }
+
+    pub(super) fn to_event(&self) -> Result<Option<TaskEvent>, Corrupt> {
+        self.to_filing_event()
+            .or_else(|| self.to_setting_event())
+            .transpose()
+    }
+
+    /// The events about where a Task is filed and whether it is kept.
+    fn to_filing_event(&self) -> Option<Result<TaskEvent, Corrupt>> {
+        let task = |id: &Uuid| TaskId::from_uuid(*id);
+        Some(match self {
+            Self::Created { task } => task.to_task().map(TaskEvent::Created),
+            Self::Renamed { task: id, title } => to_name(title).map(|title| TaskEvent::Renamed {
+                task: task(id),
+                title,
+            }),
+            Self::Pinned { task: id, rank } => Ok(TaskEvent::Pinned {
+                task: task(id),
+                rank: *rank,
+            }),
+            Self::Unpinned { task: id } => Ok(TaskEvent::Unpinned { task: task(id) }),
+            Self::Placed { task: id, place } => Ok(TaskEvent::Placed {
+                task: task(id),
+                place: *place,
+            }),
+            Self::Moved { task: id, project } => Ok(TaskEvent::Moved {
+                task: task(id),
+                project: project.map(ProjectId::from_uuid),
+            }),
+            Self::Archived { task: id } => Ok(TaskEvent::Archived { task: task(id) }),
+            Self::Unarchived { task: id } => Ok(TaskEvent::Unarchived { task: task(id) }),
+            Self::Deleted { task: id } => Ok(TaskEvent::Deleted { task: task(id) }),
+            _ => return None,
+        })
+    }
+
+    /// The events about a Task's Folders, Access, model and Connectors.
+    fn to_setting_event(&self) -> Option<Result<TaskEvent, Corrupt>> {
+        let task = |id: &Uuid| TaskId::from_uuid(*id);
+        Some(match self {
+            Self::FolderAttached { task: id, folder } => {
+                to_folder(folder).map(|folder| TaskEvent::FolderAttached {
+                    task: task(id),
+                    folder,
+                })
+            }
+            Self::FolderDetached { task: id, folder } => {
+                to_folder(folder).map(|folder| TaskEvent::FolderDetached {
+                    task: task(id),
+                    folder,
+                })
+            }
+            Self::FolderMapped {
+                task: id,
+                folder,
+                path,
+            } => to_folder(folder).and_then(|folder| {
+                Ok(TaskEvent::FolderMapped {
+                    task: task(id),
+                    folder,
+                    path: to_mapped_path(path.as_deref())?,
+                })
+            }),
+            Self::AccessChanged { task: id, access } => {
+                access.to_access().map(|access| TaskEvent::AccessChanged {
+                    task: task(id),
+                    access,
+                })
+            }
+            Self::ApprovalModeChanged {
+                task: id,
+                approval_mode,
+            } => Ok(TaskEvent::ApprovalModeChanged {
+                task: task(id),
+                approval_mode: approval_mode.to_mode(),
+            }),
+            Self::ModelChanged { task: id, model } => {
+                to_model(model.as_deref()).map(|model| TaskEvent::ModelChanged {
+                    task: task(id),
+                    model,
+                })
+            }
+            Self::ThinkingLevelChanged { task: id, level } => to_thinking_level(level.as_deref())
+                .map(|level| TaskEvent::ThinkingLevelChanged {
+                    task: task(id),
+                    level,
+                }),
+            Self::ConnectorsChanged { task: id, choices } => Ok(TaskEvent::ConnectorsChanged {
+                task: task(id),
+                choices: choices.to_choices(),
+            }),
+            Self::Created { .. }
+            | Self::Renamed { .. }
+            | Self::Pinned { .. }
+            | Self::Unpinned { .. }
+            | Self::Placed { .. }
+            | Self::Moved { .. }
+            | Self::Archived { .. }
+            | Self::Unarchived { .. }
+            | Self::Deleted { .. }
+            | Self::Unknown => return None,
+        })
+    }
+}
+
+impl StoredActivity {
+    pub(super) fn from_activity(activity: &TaskActivity) -> Self {
+        let task = activity.task().uuid();
+        match activity {
+            TaskActivity::Message {
+                author,
+                text,
+                attachments,
+                mentions,
+                subagent,
+                ..
+            } => Self::Message {
+                task,
+                author: StoredAuthor::from_author(*author),
+                text: text.clone(),
+                attachments: attachments.clone(),
+                mentions: mentions.clone(),
+                subagent: subagent.clone(),
+            },
+            TaskActivity::ToolCalled {
+                call,
+                tool,
+                input,
+                subagent,
+                ..
+            } => Self::ToolCalled {
+                task,
+                call: call.clone(),
+                tool: tool.clone(),
+                input: input.clone(),
+                subagent: subagent.clone(),
+            },
+            TaskActivity::ToolFinished {
+                call,
+                output,
+                failed,
+                refused,
+                subagent,
+                ..
+            } => Self::ToolFinished {
+                task,
+                call: call.clone(),
+                output: output.clone(),
+                failed: *failed,
+                refused: *refused,
+                subagent: subagent.clone(),
+            },
+            TaskActivity::OutputRecorded { output, .. } => Self::OutputRecorded {
+                task,
+                path: output.path().to_owned(),
+                change: StoredOutputChange::from_change(output.change()),
+            },
+            TaskActivity::Notice { text, remedy, .. } => Self::Notice {
+                task,
+                text: text.clone(),
+                remedy: remedy.as_ref().map(StoredNoticeRemedy::from_remedy),
+            },
+            TaskActivity::CommandOutput { command, text, .. } => Self::CommandOutput {
+                task,
+                command: command.clone(),
+                text: text.clone(),
+            },
+            TaskActivity::QuestionsAnswered {
+                call,
+                questions,
+                declined,
+                ..
+            } => Self::QuestionsAnswered {
+                task,
+                call: call.clone(),
+                questions: questions
+                    .iter()
+                    .map(StoredAnsweredQuestion::from_question)
+                    .collect(),
+                declined: *declined,
+            },
+        }
+    }
+
+    pub(super) fn to_activity(&self) -> Result<Option<TaskActivity>, Corrupt> {
+        let task = |id: &Uuid| TaskId::from_uuid(*id);
+        Ok(Some(match self {
+            Self::Message {
+                task: id,
+                author,
+                text,
+                attachments,
+                mentions,
+                subagent,
+            } => TaskActivity::Message {
+                task: task(id),
+                author: author.to_author(),
+                text: text.clone(),
+                attachments: attachments.clone(),
+                mentions: mentions.clone(),
+                subagent: subagent.clone(),
+            },
+            Self::ToolCalled {
+                task: id,
+                call,
+                tool,
+                input,
+                subagent,
+            } => TaskActivity::ToolCalled {
+                task: task(id),
+                call: call.clone(),
+                tool: tool.clone(),
+                input: input.clone(),
+                subagent: subagent.clone(),
+            },
+            Self::ToolFinished {
+                task: id,
+                call,
+                output,
+                failed,
+                refused,
+                subagent,
+            } => TaskActivity::ToolFinished {
+                task: task(id),
+                call: call.clone(),
+                output: output.clone(),
+                failed: *failed,
+                refused: *refused,
+                subagent: subagent.clone(),
+            },
+            Self::OutputRecorded {
+                task: id,
+                path,
+                change,
+            } => TaskActivity::OutputRecorded {
+                task: task(id),
+                output: Output::new(path.clone(), change.to_change()).map_err(corrupt)?,
+            },
+            Self::Notice {
+                task: id,
+                text,
+                remedy,
+            } => TaskActivity::Notice {
+                task: task(id),
+                text: text.clone(),
+                remedy: remedy.as_ref().and_then(StoredNoticeRemedy::to_remedy),
+            },
+            Self::CommandOutput {
+                task: id,
+                command,
+                text,
+            } => TaskActivity::CommandOutput {
+                task: task(id),
+                command: command.clone(),
+                text: text.clone(),
+            },
+            Self::QuestionsAnswered {
+                task: id,
+                call,
+                questions,
+                declined,
+            } => TaskActivity::QuestionsAnswered {
+                task: task(id),
+                call: call.clone(),
+                questions: questions
+                    .iter()
+                    .map(StoredAnsweredQuestion::to_question)
+                    .collect(),
+                declined: *declined,
+            },
+            Self::Unknown => return Ok(None),
+        }))
+    }
+}
+
+impl StoredAuthor {
+    pub(super) fn from_author(author: Author) -> Self {
+        match author {
+            Author::User => Self::User,
+            Author::Claude => Self::Claude,
+        }
+    }
+
+    pub(super) fn to_author(self) -> Author {
+        match self {
+            Self::User => Author::User,
+            Self::Claude => Author::Claude,
+        }
+    }
+}

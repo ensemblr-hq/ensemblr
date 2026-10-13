@@ -4,6 +4,7 @@
 
 mod automations;
 mod desktop;
+mod detached;
 mod drafts;
 mod filing;
 mod grants;
@@ -27,14 +28,14 @@ use concierge_client::{
     ClaudeCheck, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
 };
 use concierge_core::{ProjectId, Share, TaskId};
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
+use gpui::{AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::hotkey::HotkeyRequest;
 use crate::layout::{Layout, LayoutFile};
 use crate::model::automations::AutomationList;
 use crate::model::draft::Drafts;
-use crate::model::grants::{GrantStatuses, HELD_BACK};
+use crate::model::grants::GrantStatuses;
 use crate::model::projects::ProjectList;
 use crate::model::projects::screen::ProjectTab;
 use crate::model::selection::{Selection, SettingsSection, Switch};
@@ -159,6 +160,10 @@ pub(crate) struct AppState {
     /// How many times the daemon said the Connectors changed, so whatever
     /// shows them asks again.
     connectors_revision: u64,
+    /// What the user asked the system's apps to do, which tests read in
+    /// place of the apps doing it.
+    #[cfg(test)]
+    desktop_asked: Vec<crate::desktop::Action>,
     /// The open Automation's editor holds edits that aren't saved.
     unsaved_edits: bool,
     /// What the user asked to open while `unsaved_edits` held, until they say
@@ -262,6 +267,8 @@ impl AppState {
             refused_hosts: Vec::new(),
             pointed_connectors: Vec::new(),
             connectors_revision: 0,
+            #[cfg(test)]
+            desktop_asked: Vec::new(),
             unsaved_edits: false,
             pending_switch: None,
             saving_to_switch: false,
@@ -359,6 +366,10 @@ impl AppState {
             ListFeed::Event(TaskListEvent::ConnectorsChanged) => {
                 self.connectors_revision += 1;
             }
+            // Another Machine changed them: read them again, as after a
+            // change made here.
+            ListFeed::Event(TaskListEvent::ProjectsChanged) => self.load_projects(cx),
+            ListFeed::Event(TaskListEvent::AutomationsChanged) => self.load_automations(cx),
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
             }
@@ -463,84 +474,6 @@ impl AppState {
             |this| this.creating = false,
             cx,
         );
-    }
-
-    /// Creates a Chat without opening it, for the Quick panel, and hands what
-    /// came of it to `deliver`: the Chat's id, or what to tell the user (the
-    /// Main window's error notice stays out of it). `deliver` runs later,
-    /// never in this call, and says whether anybody took the answer. When
-    /// nobody did, because the panel closed while the Chat was being made,
-    /// the Chat gets `question` and its `attachments` anyway, so the sidebar
-    /// doesn't list an empty Chat the user asked something of.
-    pub(crate) fn create_chat_detached(
-        &mut self,
-        question: String,
-        attachments: Vec<PathBuf>,
-        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let started = match self.client.clone() {
-            _ if self.new_work_held_back() => Err(HELD_BACK.to_owned()),
-            _ if self.setup().is_some() => Err(setup::SETTING_UP.to_owned()),
-            None => Err(NOT_CONNECTED.to_owned()),
-            Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
-            Some(client) => {
-                self.creating_detached = true;
-                Ok(self
-                    .io
-                    .run(async move { client.create_task_with_defaults(None, Vec::new()).await }))
-            }
-        };
-        Self::finish_detached_chat(started, question, attachments, deliver, cx);
-    }
-
-    /// Waits for the Chat `started` makes, here, so it finishes whatever
-    /// becomes of the panel that asked: the flag that holds up the next Chat
-    /// is cleared when the Chat is made, not when somebody is there to hear
-    /// of it. `started` is an error when no request went out.
-    fn finish_detached_chat(
-        started: Result<
-            impl Future<Output = Option<Result<TaskInfo, ClientError>>> + 'static,
-            String,
-        >,
-        question: String,
-        attachments: Vec<PathBuf>,
-        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let requested = started.is_ok();
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let created = match started {
-                Ok(created) => match created.await {
-                    Some(Ok(task)) => Ok(task),
-                    Some(Err(error)) => Err(format!("Couldn't start a Chat: {error}")),
-                    None => Err(NOT_CONNECTED.to_owned()),
-                },
-                Err(message) => Err(message),
-            };
-            let settled = this.update(cx, |this, cx| {
-                if requested {
-                    this.creating_detached = false;
-                }
-                cx.notify();
-                created.map(|task| {
-                    let id = task.id;
-                    this.tasks.changed(task);
-                    id
-                })
-            });
-            // The app is quitting.
-            let Ok(settled) = settled else {
-                return;
-            };
-            let id = settled.as_ref().ok().copied();
-            let taken = cx.update(|cx| deliver(settled, cx));
-            if let (false, Some(id), Some(app)) = (taken, id, this.upgrade()) {
-                ask_unwatched(&app, id, question, attachments, cx);
-            }
-        })
-        .detach();
     }
 
     /// Runs `call` with the client on the runtime, then `done` here with
@@ -793,5 +726,7 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
     Ok((client, subscription))
 }
 
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;

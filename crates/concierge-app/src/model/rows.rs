@@ -102,6 +102,20 @@ pub(crate) enum Row {
         /// Whether the daemon refused it.
         failed: bool,
     },
+    /// Another Machine runs a turn in the Task: this one holds what the
+    /// user writes until it ends.
+    Elsewhere {
+        /// The Machine.
+        machine: String,
+    },
+    /// A message of the user's that waits for the Machine at work to finish
+    /// (ADR 0077).
+    Held {
+        /// What it says.
+        text: String,
+        /// The files attached to it, as copied into the Task's Scratch.
+        attachments: Vec<PathBuf>,
+    },
     /// Claude is at work.
     Working,
 }
@@ -275,6 +289,13 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
     if fold.working {
         rows.push(Row::Working);
     }
+    rows.extend(timeline.elsewhere().map(|machine| Row::Elsewhere {
+        machine: machine.to_owned(),
+    }));
+    rows.extend(timeline.held().iter().map(|held| Row::Held {
+        text: held.text.clone(),
+        attachments: held.attachments.clone(),
+    }));
     rows
 }
 

@@ -5,6 +5,7 @@
 //! Claude kept for itself, the same way. The header's button shows or hides
 //! the panel.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
@@ -102,14 +103,19 @@ pub(crate) fn outputs_panel(
                 .p_1p5()
                 .gap_px()
                 .overflow_y_scrollbar()
-                .children(
-                    list.outputs
-                        .iter()
-                        .enumerate()
-                        .map(|(index, path)| file_row(("output", index).into(), path, app, cx)),
-                )
+                .children(list.outputs.iter().enumerate().map(|(index, path)| {
+                    let machine = list.elsewhere.get(path).map(String::as_str);
+                    file_row(("output", index).into(), path, machine, app, cx)
+                }))
                 .when(!list.work_files.is_empty(), |panel| {
-                    panel.child(work_files(&list.work_files, work_open, view, app, cx))
+                    panel.child(work_files(
+                        &list.work_files,
+                        &list.elsewhere,
+                        work_open,
+                        view,
+                        app,
+                        cx,
+                    ))
                 }),
         )
 }
@@ -118,6 +124,7 @@ pub(crate) fn outputs_panel(
 /// when `open` the files under it.
 fn work_files(
     files: &[PathBuf],
+    elsewhere: &HashMap<PathBuf, String>,
     open: bool,
     view: WeakEntity<TaskView>,
     app: &Entity<AppState>,
@@ -159,32 +166,37 @@ fn work_files(
                     .debug_selector(|| "work-files".to_owned())
                     .gap_px()
                     .opacity(WORK_FILE_OPACITY)
-                    .children(
-                        files.iter().enumerate().map(|(index, path)| {
-                            file_row(("work-file", index).into(), path, app, cx)
-                        }),
-                    ),
+                    .children(files.iter().enumerate().map(|(index, path)| {
+                        let machine = elsewhere.get(path).map(String::as_str);
+                        file_row(("work-file", index).into(), path, machine, app, cx)
+                    })),
             )
         })
 }
 
 /// One file of the panel: its icon, its name and its folder, opening it on
 /// a click and its menu on a right click, with its whole path as the
-/// tooltip.
-fn file_row(id: ElementId, path: &Path, app: &Entity<AppState>, cx: &App) -> AnyElement {
-    let full_path = SharedString::from(path.display().to_string());
-    let folder = path
-        .parent()
-        .map(|parent| parent.display().to_string())
-        .unwrap_or_default();
+/// tooltip. A file only `machine` has says "On" it instead of its folder
+/// and opens nothing: there is nothing here to open or show.
+fn file_row(
+    id: ElementId,
+    path: &Path,
+    machine: Option<&str>,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> AnyElement {
+    let (full_path, folder) = file_location(path, machine);
+    let full_path = SharedString::from(full_path);
     let row = h_flex()
         .id(id)
         .gap_2()
         .px_2()
         .py_1()
         .rounded_md()
-        .cursor_pointer()
-        .hover(|style| style.bg(cx.theme().muted))
+        .when(machine.is_none(), |row| {
+            row.cursor_pointer()
+                .hover(|style| style.bg(cx.theme().muted))
+        })
         .tooltip(move |window, cx| Tooltip::new(full_path.clone()).build(window, cx))
         .child(
             file_icon(path)
@@ -203,5 +215,32 @@ fn file_row(id: ElementId, path: &Path, app: &Entity<AppState>, cx: &App) -> Any
                         .child(folder),
                 ),
         );
+    if machine.is_some() {
+        return row
+            .debug_selector(|| "elsewhere-output".to_owned())
+            .opacity(0.6)
+            .into_any_element();
+    }
     file_element(row, FileTarget::of(path), MenuHost::Own, app)
 }
+
+/// What a file of the panel says about where it is: its whole path for the
+/// tooltip, and the line under its name, which is its folder, or "On" the
+/// Machine that has it when it isn't here.
+pub(crate) fn file_location(path: &Path, machine: Option<&str>) -> (String, String) {
+    match machine {
+        Some(machine) => (
+            format!("On {machine}: {}", path.display()),
+            format!("On {machine}"),
+        ),
+        None => (
+            path.display().to_string(),
+            path.parent()
+                .map(|parent| parent.display().to_string())
+                .unwrap_or_default(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -21,7 +21,10 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Instructions, Project, TaskId, WORK_FOLDER};
+use concierge_core::{
+    Instructions, Project, ProjectId, Task, TaskId, WORK_FOLDER, WorkingDirectory,
+};
+use concierge_sandbox::claude_projects_entry;
 use tokio::fs::{DirBuilder, OpenOptions};
 
 /// The history database's file name.
@@ -46,6 +49,10 @@ const CLAUDE_STATE: &str = ".claude.json";
 
 /// The directory Claude Code keeps its settings, Memory and transcripts in.
 const CLAUDE_DIRECTORY: &str = ".claude";
+
+/// What Claude Code calls the folder of a directory's entry that holds its
+/// auto-memory (ADR 0075).
+const MEMORY: &str = "memory";
 
 /// What Concierge calls its own directories under the user's config and
 /// runtime directories.
@@ -199,7 +206,36 @@ impl Layout {
     /// The directory the daemon keeps for `project`. Every Task in the
     /// Project runs `claude` there.
     pub(crate) fn project_directory(&self, project: &Project) -> PathBuf {
-        self.data.join(PROJECTS).join(project.directory_name())
+        self.project_directory_of(project.id())
+    }
+
+    /// The directory the daemon keeps for the Project with this id, whether
+    /// this Machine has made it yet or not.
+    pub(crate) fn project_directory_of(&self, project: ProjectId) -> PathBuf {
+        self.data.join(PROJECTS).join(project.to_string())
+    }
+
+    /// The directory `task`'s `claude` runs in: its Scratch, its Project's
+    /// directory or the home directory, as [`Task::working_directory`]
+    /// says.
+    pub(crate) fn working_directory(&self, task: &Task) -> PathBuf {
+        match task.working_directory() {
+            WorkingDirectory::Home => self.home.clone(),
+            WorkingDirectory::Scratch => self.scratch(task.id()),
+            WorkingDirectory::Project(project) => self.project_directory_of(project),
+        }
+    }
+
+    /// Where Claude Code keeps the transcripts and Memory of sessions that
+    /// run in `directory`.
+    pub(crate) fn claude_entry(&self, directory: &Path) -> PathBuf {
+        claude_projects_entry(&self.home, directory)
+    }
+
+    /// Where Claude Code keeps the Memory of the Project whose directory is
+    /// `project_directory` (ADR 0075).
+    pub(crate) fn memory_directory(&self, project_directory: &Path) -> PathBuf {
+        self.claude_entry(project_directory).join(MEMORY)
     }
 
     /// `task`'s Scratch, whether it exists yet or not.

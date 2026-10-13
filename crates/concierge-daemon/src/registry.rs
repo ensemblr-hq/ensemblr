@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
-    AccessLevel, ApprovalMode, ClaudeSessionId, Grant, ProjectId, RunId, Task, TaskId,
+    AccessLevel, ApprovalMode, ClaudeSessionId, Grant, MachineId, ProjectId, RunId, Task, TaskId,
 };
 use concierge_event::{Event, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{
@@ -38,6 +38,9 @@ use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
 use crate::storage;
 use crate::store::{StoreFailure, StoreHandle};
+use crate::sync::Hub;
+use crate::sync::files::{self, FileSync, FolderMap, Listing};
+use crate::sync::machine_name;
 use crate::task::outputs::Roots;
 use crate::task::{self, Initial, Sandboxing, TaskHandle, Warm, record};
 
@@ -69,7 +72,9 @@ pub(crate) struct Shared {
     pub(crate) terminal_client: Option<PathBuf>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
-    /// The status of every Task with an actor. A Task without one is idle.
+    /// The status of every Task that isn't idle and has been published, but
+    /// those at work on another Machine. A Task not in it is idle, or at work
+    /// elsewhere; see [`Shared::status`].
     statuses: Mutex<HashMap<TaskId, TaskStatus>>,
     /// Whether the daemon still takes new turns and Runs, and those it is
     /// taking in now. Closed once it starts stopping.
@@ -102,6 +107,12 @@ pub(crate) struct Shared {
     pub(crate) probes: CatalogProbes,
     /// This Machine's Account on a Sync server (ADR 0065).
     pub(crate) account: Account,
+    /// What the sync engine shares: the turns other Machines run, how far
+    /// the server holds this Machine's events (ADR 0073, 0077).
+    pub(crate) sync: Hub,
+    /// What the sync of Scratches, transcripts, Instructions and Memory
+    /// keeps while the daemon runs (ADR 0074, 0075).
+    pub(crate) files: FileSync,
 }
 
 impl Shared {
@@ -141,6 +152,8 @@ impl Shared {
             connectors: tokio::sync::Mutex::default(),
             probes: CatalogProbes::default(),
             account,
+            sync: Hub::default(),
+            files: FileSync::default(),
         }
     }
 
@@ -150,6 +163,25 @@ impl Shared {
     pub(crate) fn with_catalog_probes(self, enabled: bool) -> Self {
         Self {
             probes: CatalogProbes::new(enabled),
+            ..self
+        }
+    }
+
+    /// This renewing the lease on a turn every `every`, if that is given.
+    #[must_use]
+    pub(crate) fn with_turn_renewal(self, every: Option<Duration>) -> Self {
+        Self {
+            sync: self.sync.with_renewal(every),
+            ..self
+        }
+    }
+
+    /// This having the messages held for another Machine's turn ask the
+    /// server again every `every`, if that is given.
+    #[must_use]
+    pub(crate) fn with_held_retry(self, every: Option<Duration>) -> Self {
+        Self {
+            sync: self.sync.with_held_retry(every),
             ..self
         }
     }
@@ -208,7 +240,17 @@ impl Shared {
 
     /// Tells the Task list's subscribers that `task` changed.
     pub(crate) fn publish(&self, task: &TaskInfo) {
-        lock(&self.statuses).insert(task.id, task.status.clone());
+        {
+            let mut statuses = lock(&self.statuses);
+            // An idle Task is the default, and a Task at work on another
+            // Machine is read from the turns the sync engine knows of, so
+            // neither stays in the map once it changes.
+            if matches!(task.status, TaskStatus::Idle | TaskStatus::Elsewhere { .. }) {
+                statuses.remove(&task.id);
+            } else {
+                statuses.insert(task.id, task.status.clone());
+            }
+        }
         lock(&self.list)
             .retain(|subscriber| subscriber.send(Update::TaskChanged { task: task.clone() }));
     }
@@ -217,6 +259,18 @@ impl Shared {
     /// scope says about them, changed (ADR 0056).
     pub(crate) fn publish_connectors(&self) {
         lock(&self.list).retain(|subscriber| subscriber.send(Update::ConnectorsChanged));
+    }
+
+    /// Tells the Task list's subscribers that another Machine changed the
+    /// Projects (ADR 0073).
+    pub(crate) fn publish_projects(&self) {
+        lock(&self.list).retain(|subscriber| subscriber.send(Update::ProjectsChanged));
+    }
+
+    /// Tells the Task list's subscribers that another Machine changed the
+    /// Automations or their Runs (ADR 0073).
+    pub(crate) fn publish_automations(&self) {
+        lock(&self.list).retain(|subscriber| subscriber.send(Update::AutomationsChanged));
     }
 
     /// Tells the Task list's subscribers that `task` was deleted.
@@ -246,11 +300,17 @@ impl Shared {
             .count()
     }
 
+    /// What `task` is doing: what its actor says, or else, when another
+    /// Machine runs a turn in it, that (ADR 0077), or else nothing.
     pub(crate) fn status(&self, task: TaskId) -> TaskStatus {
-        lock(&self.statuses)
-            .get(&task)
-            .cloned()
-            .unwrap_or(TaskStatus::Idle)
+        let known = lock(&self.statuses).get(&task).cloned();
+        known.unwrap_or_else(|| {
+            self.sync
+                .remote_turn(task)
+                .map_or(TaskStatus::Idle, |machine| TaskStatus::Elsewhere {
+                    machine,
+                })
+        })
     }
 }
 
@@ -330,11 +390,12 @@ impl Registry {
             .read(Reader::tasks)
             .await
             .map_err(|error| internal(&error))?;
-        Ok(summaries
+        let infos = summaries
             .iter()
             .filter(|summary| archived || !summary.archived)
             .map(|summary| record::task_info(summary, self.shared.status(summary.task.id())))
-            .collect())
+            .collect();
+        Ok(files::with_task_places(&self.shared, infos).await)
     }
 
     /// Starts a new Task at `access`, in `project` if it's given and with
@@ -464,6 +525,7 @@ impl Registry {
             place,
             project: task.project(),
             folders: record::folder_paths(task.own_folders()),
+            places: files::task_places_now(&self.shared, &task),
             access: task.access().level(),
             grants: record::grant_list(task.access().grants()),
             approval_mode: task.approval_mode(),
@@ -529,7 +591,12 @@ impl Registry {
         let handle = self.task(task).await?;
         handle.delete().reply().await?;
         self.tasks.lock().await.remove(&task);
+        // Files half of phase 19: a pass over the Scratch finishes first, and
+        // none that starts after finds the Task, so none makes the Scratch
+        // again once it is in the trash.
+        let _files = self.shared.files.lock_task(task).await;
         storage::trash_deleted_task(self, task, trash).await;
+        files::forget_task(&self.shared, task).await;
         Ok(())
     }
 
@@ -543,23 +610,17 @@ impl Registry {
     /// each marked as an Output or a Work file (ADR 0057).
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
         let layout = self.shared.layout.clone();
-        let (outputs, roots) = self
+        let this = self.shared.store.machine();
+        let listing = self
             .shared
             .store
-            .read(move |reader| {
-                let Some(roots) = roots_of(reader, &layout, task)? else {
-                    return Ok(None);
-                };
-                Ok(Some((reader.outputs(task)?, roots)))
-            })
+            .read(move |reader| Listing::read(reader, &layout, this, task))
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        // A file deleted since leaves the list (ADR 0057).
-        let paths: Vec<PathBuf> = outputs
-            .iter()
-            .map(|output| output.path().to_owned())
-            .collect();
+        // A file deleted since leaves the list (ADR 0057). One on another
+        // Machine only, which can't be looked for here, stays (ADR 0076).
+        let paths = listing.to_look_for();
         let looked = tokio::task::spawn_blocking(move || {
             paths
                 .into_iter()
@@ -571,15 +632,18 @@ impl Registry {
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
-        Ok(outputs
-            .iter()
-            .filter(|output| !gone.contains(output.path()))
-            .map(|output| OutputInfo {
-                work_file: roots.is_work_file(output.path()),
-                path: output.path().to_owned(),
-                change: output.change(),
-            })
-            .collect())
+        Ok(listing.infos(&gone, |machine| machine_name(&self.shared, machine)))
+    }
+
+    /// The actor of `task` if it runs now. Unlike [`Registry::task`], it
+    /// starts none.
+    pub(crate) async fn running(&self, task: TaskId) -> Option<TaskHandle> {
+        self.tasks
+            .lock()
+            .await
+            .get(&task)
+            .filter(|handle| !handle.has_ended())
+            .cloned()
     }
 
     /// Tells every running Task that `project`'s Folders or name changed.
@@ -609,11 +673,12 @@ impl Registry {
         };
         let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
         let layout = self.shared.layout.clone();
+        let this = self.shared.store.machine();
         let (page, roots) = self
             .shared
             .store
             .read(move |reader| {
-                let Some(roots) = roots_of(reader, &layout, task)? else {
+                let Some(roots) = roots_of(reader, &layout, this, task)? else {
                     return Ok(None);
                 };
                 Ok(Some((reader.history(task, before, limit)?, roots)))
@@ -670,6 +735,7 @@ impl Registry {
     pub(crate) fn begin_stop(&self) {
         self.shared.admissions.close();
         self.shared.account.stop();
+        self.shared.sync.stop();
     }
 
     /// Stops every Task's `claude`, all at once, and ends their actors.
@@ -693,7 +759,7 @@ impl Registry {
 
 /// A Task from the store as its actor starts it, or `None` if the store
 /// doesn't know it.
-fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
+pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
     let Some(summary) = reader.task(task)? else {
         return Ok(None);
     };
@@ -723,6 +789,7 @@ fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, StoreError> {
 pub(crate) fn roots_of(
     reader: &Reader,
     layout: &Layout,
+    this: MachineId,
     task: TaskId,
 ) -> Result<Option<Roots>, StoreError> {
     let Some(summary) = reader.task(task)? else {
@@ -732,7 +799,13 @@ pub(crate) fn roots_of(
         Some(project) => reader.project(project)?,
         None => None,
     };
-    Ok(Some(Roots::of(layout, &summary.task, project.as_ref())))
+    let folders = FolderMap::of_task(reader, this, &summary.task)?;
+    Ok(Some(Roots::mapped(
+        layout,
+        &summary.task,
+        project.as_ref(),
+        &folders,
+    )))
 }
 
 /// What a Task's actor starts with from its history.

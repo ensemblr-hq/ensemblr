@@ -60,6 +60,7 @@ fn outputs() -> Vec<ProjectOutput> {
         path: path.into(),
         change,
         modified: Some(now - ago),
+        elsewhere: None,
     };
     vec![
         output(

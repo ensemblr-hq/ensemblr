@@ -20,7 +20,7 @@ use gpui_component::{
 use super::standing::Standing;
 use super::{AutomationView, FIELD_INSET, INSET, field_error, save_keys};
 use crate::model::automations::form::Field;
-use crate::model::automations::header::trigger_line;
+use crate::model::automations::header::{home_note, run_now_tooltip, trigger_line};
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
 use crate::model::grants::HELD_BACK;
 use crate::state::automation::{AutomationModel, Pending};
@@ -96,6 +96,8 @@ impl AutomationView {
             .field_error(Field::Name)
             .map(|error| error.to_string());
         let standing = info.map(|info| Standing::of(info.enabled, info.armed).tag());
+        // Runs happen only on its Home machine (ADR 0078).
+        let home = info.and_then(|info| info.home.as_deref()).map(home_note);
         let unsaved = model.id().is_some() && model.is_dirty();
         let theme = cx.theme();
         h_flex()
@@ -113,6 +115,7 @@ impl AutomationView {
             .child(Icon::new(trigger_icon(draft.trigger)).small())
             .child(div().min_w_0().truncate().child(line))
             .children(last.map(|last| div().flex_none().child(format!("· {last}"))))
+            .children(home.map(|home| div().flex_none().child(format!("· {home}"))))
             .child(div().flex_1())
             .when(unsaved, |row| {
                 row.child(div().flex_none().child(muted("Unsaved changes", cx)))
@@ -154,17 +157,19 @@ impl AutomationView {
         let connected = self.app.read(cx).client().is_some();
         let pending = model.pending();
         let run = self.model.clone();
+        let home = model
+            .id()
+            .and_then(|id| self.app.read(cx).automations().get(id))
+            .and_then(|info| info.home.clone());
         Button::new("run-now")
             .small()
             .outline()
             .icon(IconName::Play)
             .label("Run now")
             .tooltip(if held_back {
-                HELD_BACK
-            } else if model.is_dirty() {
-                "Starts a Run of the saved Automation, without your unsaved changes"
+                HELD_BACK.to_owned()
             } else {
-                "Starts a Run now, without waiting for the Trigger"
+                run_now_tooltip(model.is_dirty(), home.as_deref())
             })
             .loading(pending == Some(Pending::Starting))
             .disabled(model.id().is_none() || !connected || pending.is_some() || held_back)

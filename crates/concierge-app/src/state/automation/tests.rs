@@ -61,6 +61,7 @@ fn receipts() -> AutomationInfo {
         next_run: Some(1),
         last_run: None,
         webhook: None,
+        home: None,
     }
 }
 
@@ -81,6 +82,7 @@ fn run_task() -> TaskInfo {
         created: 0,
         last_activity: 0,
         place: 0,
+        places: Vec::new(),
     }
 }
 

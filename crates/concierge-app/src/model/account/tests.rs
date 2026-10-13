@@ -1,9 +1,11 @@
-use concierge_client::{AccountMachine, ClientError, Failure, FailureKind, PendingSignIn};
+use concierge_client::{
+    AccountMachine, ClientError, Failure, FailureKind, PendingSignIn, SignedInAccount, SyncStatus,
+};
 use concierge_core::MachineId;
 
 use super::{
-    check_code, check_email, check_server, code_sent_line, failure_message, machine_rows,
-    new_account_line, signed_in_line,
+    SyncLines, check_code, check_email, check_server, code_sent_line, failure_message,
+    machine_rows, new_account_line, signed_in_line, sync_lines,
 };
 
 const NOW: u64 = 1_800_000_000_000;
@@ -101,11 +103,12 @@ fn the_code_step_says_where_the_code_went_and_whether_it_makes_an_account() {
 
 #[test]
 fn the_signed_in_line_names_the_server_and_the_address() {
-    let account = concierge_client::SignedInAccount {
+    let account = SignedInAccount {
         server: "https://sync.example.com".to_owned(),
         email: "ada@example.com".to_owned(),
         machines: Vec::new(),
         problem: None,
+        sync: None,
     };
     assert_eq!(
         signed_in_line(&account),
@@ -136,4 +139,78 @@ fn this_machine_is_tagged_and_the_others_say_when_they_were_last_seen() {
     assert!(!rows[1].this);
     assert_eq!(rows[1].seen.as_deref(), Some("Last seen 5 min ago"));
     assert_eq!(rows[2].seen.as_deref(), Some("Not seen yet"));
+}
+
+fn synced(sync: Option<SyncStatus>) -> SignedInAccount {
+    SignedInAccount {
+        server: "https://sync.example.com".to_owned(),
+        email: "ada@example.com".to_owned(),
+        machines: Vec::new(),
+        problem: None,
+        sync,
+    }
+}
+
+#[test]
+fn sync_lines_say_when_it_last_worked_how_much_waits_and_what_is_stuck() {
+    let lines = sync_lines(
+        &synced(Some(SyncStatus {
+            last_synced: Some(i64::try_from(NOW).unwrap() - 5 * MINUTE),
+            problem: Some("The server is out of space.".to_owned()),
+            unsent: 3,
+        })),
+        NOW,
+    );
+
+    assert_eq!(lines.synced.as_deref(), Some("Last synced 5 min ago"));
+    assert_eq!(lines.unsent.as_deref(), Some("3 changes not sent yet"));
+    assert_eq!(
+        lines.problem.as_deref(),
+        Some("The server is out of space.")
+    );
+}
+
+#[test]
+fn sync_lines_hide_what_is_absent_and_say_one_change_in_the_singular() {
+    let one = sync_lines(
+        &synced(Some(SyncStatus {
+            last_synced: None,
+            problem: None,
+            unsent: 1,
+        })),
+        NOW,
+    );
+    let settled = sync_lines(
+        &synced(Some(SyncStatus {
+            last_synced: Some(0),
+            problem: None,
+            unsent: 0,
+        })),
+        NOW,
+    );
+
+    assert_eq!(one.unsent.as_deref(), Some("1 change not sent yet"));
+    assert_eq!(one.synced, None);
+    assert_eq!(settled, SyncLines::default());
+    assert_eq!(sync_lines(&synced(None), NOW), SyncLines::default());
+}
+
+#[test]
+fn syncing_does_not_repeat_the_outage_the_account_already_names() {
+    let status = |problem: &str| SyncStatus {
+        last_synced: None,
+        problem: Some(problem.to_owned()),
+        unsent: 0,
+    };
+    let mut account = synced(Some(status("The server can't be reached.")));
+    account.problem = Some("The server can't be reached.".to_owned());
+
+    assert_eq!(sync_lines(&account, NOW).problem, None);
+
+    // Another problem still shows.
+    account.problem = Some("Your session ended.".to_owned());
+    assert_eq!(
+        sync_lines(&account, NOW).problem.as_deref(),
+        Some("The server can't be reached.")
+    );
 }

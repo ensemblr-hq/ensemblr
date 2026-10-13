@@ -1,14 +1,14 @@
 //! [`TaskModel`]: the Task open in the Main window, following the daemon's
 //! subscription to it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use concierge_client::{
-    ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, FailureKind, PermissionAnswer,
-    TaskEvent, TaskInfo, TaskState, Update,
+    ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, EntryKind, FailureKind,
+    PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update,
 };
 use concierge_core::{AccessLevel, Grant, TaskId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
@@ -19,6 +19,7 @@ use crate::model::grants::HELD_BACK;
 use crate::model::question::QuestionForm;
 use crate::model::timeline::{Timeline, is_on_a_turn};
 use crate::state::app::{AppState, NOT_CONNECTED};
+use refresh::{ProjectPlaces, Refresh};
 
 /// The first pause before asking the daemon again after a transient
 /// failure. It doubles up to [`RETRY_MAX`].
@@ -79,6 +80,19 @@ pub(crate) struct TaskModel {
     options: ClaudeOptions,
     /// How full the Task's context window is, once its `claude` has said.
     context_window: Option<ContextWindowUsage>,
+    /// The Task's files that are only on another Machine, by path, with its
+    /// name (ADR 0076): they have no preview here.
+    elsewhere_files: HashMap<PathBuf, String>,
+    /// Where the read of them stands: one at a time, and one more after it
+    /// when the files changed meanwhile.
+    outputs_read: Refresh,
+    /// Where reading the history again stands, which a changed mapping or a
+    /// file that arrived makes necessary: the daemon says where each Output
+    /// is when it reads it.
+    history_read: Refresh,
+    /// The Folders and their places of the Task's Project, as last seen: a
+    /// change makes the Outputs be read again.
+    project_places: Option<ProjectPlaces>,
     attached: bool,
     /// The daemon has no such Task. It shows the "deleted" screen, not an
     /// error over an empty Task.
@@ -88,6 +102,11 @@ pub(crate) struct TaskModel {
     rebuilds: u64,
     /// A request that failed, until the next one.
     error: Option<String>,
+    /// What the daemon said when it refused a message because the Task has
+    /// Folders this Machine hasn't mapped, until a message goes through or a
+    /// Folder is mapped. The Composer warns about them whatever its places
+    /// say, since the daemon knows better.
+    unmapped_refusal: Option<String>,
     sending: bool,
     /// When the user's last message went out, until Claude's first token of
     /// the turn arrives. For the latency log.
@@ -123,10 +142,18 @@ impl TaskModel {
     /// The Task `id`, not yet followed; [`TaskModel::follow`] starts.
     pub(crate) fn new(id: TaskId, app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let info = app.read(cx).tasks().get(id).cloned();
+        let project_places = info
+            .as_ref()
+            .and_then(|info| info.project)
+            .and_then(|project| app.read(cx).projects().get(project))
+            .map(ProjectPlaces::of);
         let watching = cx.observe(&app, |this, app, cx| {
             if this.stopped && app.read(cx).generation() != this.generation {
                 this.follow(cx);
             }
+            // Mapping a Project's Folder, here or on another Machine, changes
+            // where its Task's files are.
+            this.check_project_places(cx);
         });
         // A refused message outlives the Task view in the Task's draft, so
         // switching Task doesn't lose it (ADR 0043, 0052).
@@ -145,10 +172,15 @@ impl TaskModel {
             timeline: Timeline::default(),
             options: ClaudeOptions::default(),
             context_window: None,
+            elsewhere_files: HashMap::new(),
+            outputs_read: Refresh::Idle,
+            history_read: Refresh::Idle,
+            project_places,
             attached: false,
             deleted: false,
             rebuilds: 0,
             error: None,
+            unmapped_refusal: None,
             sending: false,
             turn_started: None,
             answering: HashSet::new(),
@@ -193,42 +225,8 @@ impl TaskModel {
     /// Takes in what following the Task reported.
     pub(crate) fn receive(&mut self, feed: TaskFeed, cx: &mut Context<'_, Self>) {
         match feed {
-            TaskFeed::Attached { history, state } => {
-                self.timeline.reread(history, &state);
-                self.options = state.options.clone();
-                self.context_window = state.context_window;
-                self.info = Some(state.task);
-                self.attached = true;
-                self.rebuilds += 1;
-                self.error = None;
-            }
-            TaskFeed::Update(update) => {
-                match &update {
-                    Update::TaskChanged { task } => self.info = Some(task.clone()),
-                    Update::Status { status } => {
-                        if let Some(info) = &mut self.info {
-                            info.status = status.clone();
-                        }
-                    }
-                    Update::PermissionResolved { request, .. }
-                    | Update::QuestionResolved { request, .. } => {
-                        self.answering.remove(request);
-                    }
-                    Update::TaskDeleted { .. } => self.deleted = true,
-                    Update::Text { .. } => {
-                        if let Some(sent) = self.turn_started.take() {
-                            latency::first_token(sent);
-                        }
-                    }
-                    Update::TurnFinished { .. } => self.turn_started = None,
-                    Update::OptionsChanged { options } => self.options = options.clone(),
-                    Update::ContextWindowChanged { context_window } => {
-                        self.context_window = *context_window;
-                    }
-                    _ => {}
-                }
-                self.timeline.apply(update);
-            }
+            TaskFeed::Attached { history, state } => self.attach(history, *state, cx),
+            TaskFeed::Update(update) => self.apply_update(update, cx),
             // The Main window says the daemon is gone; the history stays.
             TaskFeed::Disconnected => {}
             TaskFeed::Failed(message) => {
@@ -241,6 +239,81 @@ impl TaskModel {
         }
         self.follow_questions();
         cx.notify();
+    }
+
+    /// Takes in the history and the state the updates start from.
+    fn attach(&mut self, history: Vec<Entry>, state: TaskState, cx: &mut Context<'_, Self>) {
+        self.timeline.reread(history, &state);
+        self.options = state.options.clone();
+        self.context_window = state.context_window;
+        self.info = Some(state.task);
+        self.attached = true;
+        self.rebuilds += 1;
+        self.error = None;
+        self.read_outputs_elsewhere(cx);
+        self.attached_again(cx);
+    }
+
+    /// Takes in one update to the Task.
+    fn apply_update(&mut self, update: Update, cx: &mut Context<'_, Self>) {
+        let was_elsewhere = self
+            .info
+            .as_ref()
+            .is_some_and(|info| info.status.is_elsewhere());
+        self.note_update(&update, cx);
+        self.timeline.apply(update);
+        // A turn that ran on another Machine ended: its files came down with
+        // it, and the history names them by their paths here.
+        if was_elsewhere && !self.is_elsewhere() {
+            self.refresh_files(true, cx);
+        }
+    }
+
+    /// Keeps what `update` says about the Task beside its timeline.
+    fn note_update(&mut self, update: &Update, cx: &mut Context<'_, Self>) {
+        match update {
+            // A file the Task just wrote may be one only another Machine
+            // has.
+            Update::Entry { entry } if matches!(entry.kind, EntryKind::Output { .. }) => {
+                self.read_outputs_elsewhere(cx);
+            }
+            Update::TaskChanged { task } => {
+                let mapped = self
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.places != task.places);
+                self.info = Some(task.clone());
+                // The daemon translates the history's paths with the places.
+                if mapped {
+                    self.refresh_files(true, cx);
+                }
+            }
+            Update::Status { status } => {
+                if let Some(info) = &mut self.info {
+                    info.status = status.clone();
+                }
+            }
+            Update::PermissionResolved { request, .. }
+            | Update::QuestionResolved { request, .. } => {
+                self.answering.remove(request);
+            }
+            Update::TaskDeleted { .. } => self.deleted = true,
+            Update::Text { .. } => {
+                if let Some(sent) = self.turn_started.take() {
+                    latency::first_token(sent);
+                }
+            }
+            Update::TurnFinished { .. } => {
+                self.turn_started = None;
+                // Its files may have synced down.
+                self.refresh_files(false, cx);
+            }
+            Update::OptionsChanged { options } => self.options = options.clone(),
+            Update::ContextWindowChanged { context_window } => {
+                self.context_window = *context_window;
+            }
+            _ => {}
+        }
     }
 
     /// Stops the turn Claude is working on.
@@ -402,6 +475,19 @@ impl TaskModel {
         &self.timeline
     }
 
+    /// Whether another Machine runs a turn in the Task.
+    fn is_elsewhere(&self) -> bool {
+        self.info
+            .as_ref()
+            .is_some_and(|info| info.status.is_elsewhere())
+    }
+
+    /// The Task's files that are only on another Machine, by path, with the
+    /// Machine's name.
+    pub(crate) const fn elsewhere_files(&self) -> &HashMap<PathBuf, String> {
+        &self.elsewhere_files
+    }
+
     /// The models and slash commands the Task's `claude` offers.
     pub(crate) const fn options(&self) -> &ClaudeOptions {
         &self.options
@@ -553,8 +639,12 @@ where
     }
 }
 
+mod folders;
 mod question;
+mod refresh;
 mod sending;
 mod settings;
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;

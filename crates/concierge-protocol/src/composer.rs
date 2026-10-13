@@ -217,6 +217,7 @@ mod tests {
             task: TASK.parse().unwrap(),
             text: "hi".to_owned(),
             attachments: vec!["/home/me/a.pdf".into()],
+            without_unmapped: false,
         });
 
         assert!(

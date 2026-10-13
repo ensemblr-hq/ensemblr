@@ -9,8 +9,8 @@ use concierge_client::{
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId};
 
 use super::{
-    AutomationInfo, AutomationRef, Fields, Removals, TriggerArguments, automation_table,
-    edited_spec, run_table, until, webhook_lines,
+    AutomationInfo, AutomationRef, Fields, Removals, TriggerArguments, asked_home,
+    automation_table, edited_spec, run_table, until, webhook_lines,
 };
 use crate::{CliError, Level};
 
@@ -31,6 +31,7 @@ fn info(id: &str, name: &str) -> AutomationInfo {
             },
         },
         home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa".parse().unwrap(),
+        home: None,
         enabled: true,
         armed: false,
         problem: None,
@@ -389,4 +390,19 @@ fn connector_repeats_and_all_connectors_conflicts_with_it_on_edit() {
         .is_err()
     );
     assert!(parsed(&["create", "--all-connectors"]).is_err());
+}
+
+#[test]
+fn run_now_from_another_machine_says_which_machine_was_asked() {
+    assert_eq!(asked_home("desktop"), "Asked desktop to run it.");
+}
+
+#[test]
+fn an_automation_whose_home_is_another_machine_says_so_under_its_line() {
+    let mut elsewhere = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
+    elsewhere.home = Some("desktop".to_owned());
+
+    let table = automation_table(&[elsewhere], 0);
+
+    assert!(table.contains("\n    Home: desktop\n"), "{table}");
 }

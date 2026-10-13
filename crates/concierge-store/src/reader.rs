@@ -6,12 +6,19 @@ use std::time::Duration;
 use concierge_core::{
     Automation, AutomationId, ConnectorChoices, MachineId, Output, Project, ProjectId, Run, TaskId,
 };
+use concierge_event::Replicated;
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
 
 use crate::catalog::{self, CatalogEntry};
 use crate::error::StoreError;
+use crate::files::{self, ProjectFileEntry, ScratchEntry, SessionParts};
+use crate::hashes::{self, KnownHash};
+use crate::places::{self, FolderPlace, Owner};
 use crate::projection::key;
-use crate::query::{self, Cursor, DeletedTask, HistoryPage, RunSummary, SearchHit, TaskSummary};
+use crate::query::{
+    self, Cursor, DeletedTask, HistoryPage, RecordedOutput, RunSummary, SearchHit, TaskSummary,
+};
+use crate::replication;
 use crate::store::RESERVED_META;
 
 /// A read-only view of the history database.
@@ -24,16 +31,21 @@ use crate::store::RESERVED_META;
 #[derive(Debug)]
 pub struct Reader {
     connection: Connection,
+    /// The Machine the database belongs to.
+    machine: MachineId,
 }
 
 impl Reader {
-    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
+    pub(crate) fn open(path: &Path, machine: MachineId) -> Result<Self, StoreError> {
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         connection.busy_timeout(Duration::from_secs(5))?;
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            machine,
+        })
     }
 
     /// The value [`Store::append_with_meta`](crate::Store::append_with_meta)
@@ -274,6 +286,123 @@ impl Reader {
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn outputs(&self, task: TaskId) -> Result<Vec<Output>, StoreError> {
         query::outputs(&self.connection, task)
+    }
+
+    /// [`Reader::outputs`], each with the Machine whose activity last made
+    /// or changed the file, which is where it is (ADR 0076).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn outputs_with_machines(&self, task: TaskId) -> Result<Vec<RecordedOutput>, StoreError> {
+        query::outputs_with_machines(&self.connection, task)
+    }
+
+    /// The Folders `project` has attached, in the order they were attached,
+    /// each with where `machine` has it (ADR 0076). Empty for a Project the
+    /// store doesn't know.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn project_folder_places(
+        &self,
+        project: ProjectId,
+        machine: MachineId,
+    ) -> Result<Vec<FolderPlace>, StoreError> {
+        places::of(&self.connection, Owner::Project(project.uuid()), machine)
+    }
+
+    /// The Folders `task` attached itself, in the order they were attached,
+    /// each with where `machine` has it (ADR 0076). The Folders of its
+    /// Project aren't here. Empty for a Task the store doesn't know.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn task_folder_places(
+        &self,
+        task: TaskId,
+        machine: MachineId,
+    ) -> Result<Vec<FolderPlace>, StoreError> {
+        places::of(&self.connection, Owner::Task(task.uuid()), machine)
+    }
+
+    /// The files of `task`'s Scratch the log has said something about, by
+    /// path, removed ones included (ADR 0074).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn scratch_files(&self, task: TaskId) -> Result<Vec<ScratchEntry>, StoreError> {
+        files::scratch_files(&self.connection, task)
+    }
+
+    /// The parts of `task`'s Claude Code transcript, in order, or `None`
+    /// when the log has none (ADR 0074).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn session_parts(&self, task: TaskId) -> Result<Option<SessionParts>, StoreError> {
+        files::session_parts(&self.connection, task)
+    }
+
+    /// The files of `project`'s Instructions and Memory the log has said
+    /// something about, by root and path, removed ones included (ADR 0075).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn project_files(&self, project: ProjectId) -> Result<Vec<ProjectFileEntry>, StoreError> {
+        files::project_files(&self.connection, project)
+    }
+
+    /// The highest sequence number held of each Machine's events; see
+    /// [`Store::holds`](crate::Store::holds).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn holds(&self) -> Result<Vec<(MachineId, u64)>, StoreError> {
+        replication::holds(&self.connection)
+    }
+
+    /// The sequence number of the last event this Machine wrote, 0 before
+    /// the first. What the Sync server holds of them is subtracted from it
+    /// to say how many are still unsent.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn last_own_sequence(&self) -> Result<u64, StoreError> {
+        replication::last_sequence(&self.connection, self.machine)
+    }
+
+    /// This Machine's own events above `after`; see
+    /// [`Store::own_events_after`](crate::Store::own_events_after).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn own_events_after(
+        &self,
+        after: u64,
+        max_events: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Replicated>, StoreError> {
+        replication::own_events_after(&self.connection, self.machine, after, max_events, max_bytes)
+    }
+
+    /// What this Machine remembers of `directory` and of every file under
+    /// it, by path: what it read, and when the file was last changed then
+    /// (ADR 0074).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn known_hashes_under(&self, directory: &Path) -> Result<Vec<KnownHash>, StoreError> {
+        hashes::under(&self.connection, directory)
     }
 
     /// A page of `task`'s history, newest first: up to `limit` events

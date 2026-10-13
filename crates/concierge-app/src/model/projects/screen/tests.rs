@@ -40,6 +40,7 @@ fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
         created: 0,
         last_activity,
         place: i64::try_from(last_activity).unwrap_or(i64::MAX),
+        places: Vec::new(),
     }
 }
 
@@ -88,6 +89,7 @@ fn automation(n: u8, project: Option<u8>) -> AutomationInfo {
         home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
             .parse::<MachineId>()
             .unwrap(),
+        home: None,
         enabled: true,
         armed: true,
         problem: None,
@@ -149,12 +151,14 @@ fn an_output_names_its_task_and_when_it_changed() {
             path: "/home/ada/Taxes/summary.pdf".into(),
             change: OutputChange::Created,
             modified: Some(now - 2 * HOUR_MS),
+            elsewhere: None,
         },
         ProjectOutput {
             task: task_id(9),
             path: "/home/ada/Taxes/old.csv".into(),
             change: OutputChange::Changed,
             modified: None,
+            elsewhere: None,
         },
     ];
 
@@ -166,6 +170,23 @@ fn an_output_names_its_task_and_when_it_changed() {
     assert_eq!(rows[1].task, None);
     assert_eq!(rows[1].task_title, tasks::UNTITLED);
     assert_eq!(rows[1].changed, None);
+}
+
+#[test]
+fn an_output_only_another_machine_has_names_that_machine() {
+    let tasks = list(vec![task(1, Some(1), 10)]);
+    let outputs = [ProjectOutput {
+        task: task_id(1),
+        path: "/Users/bob/Taxes/summary.pdf".into(),
+        change: OutputChange::Created,
+        modified: None,
+        elsewhere: Some("Studio".to_owned()),
+    }];
+
+    let rows = output_rows(&outputs, &tasks, 10 * HOUR_MS);
+
+    assert_eq!(rows[0].elsewhere.as_deref(), Some("Studio"));
+    assert_eq!(rows[0].changed, None);
 }
 
 #[test]

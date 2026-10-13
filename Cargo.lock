@@ -1274,6 +1274,7 @@ dependencies = [
  "concierge-server",
  "concierge-store",
  "concierge-sync",
+ "diffy",
  "futures-util",
  "getrandom 0.4.3",
  "httparse",
@@ -1315,6 +1316,7 @@ dependencies = [
  "concierge-core",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "uuid",
 ]
 
@@ -1356,6 +1358,7 @@ dependencies = [
  "chrono",
  "clap",
  "concierge-core",
+ "concierge-event",
  "concierge-sync",
  "futures-util",
  "getrandom 0.4.3",
@@ -1393,14 +1396,18 @@ name = "concierge-sync"
 version = "0.1.0"
 dependencies = [
  "concierge-core",
+ "concierge-event",
  "futures-util",
+ "getrandom 0.4.3",
  "rustls",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "ureq",
+ "uuid",
 ]
 
 [[package]]
@@ -1887,6 +1894,15 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
  "unicode-xid",
+]
+
+[[package]]
+name = "diffy"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e3dc2f773b6aaa63b1a7684b8589f670a8a0146a510b74d23a401c882364b49"
+dependencies = [
+ "hashbrown 0.17.1",
 ]
 
 [[package]]

@@ -25,6 +25,7 @@ use crate::model::grants::HELD_BACK;
 use crate::model::projects::{DELETION_NOTE, ProjectGroup, deletion_question};
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
+use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{CONNECTORS_GLYPH, open_project_connectors};
 use crate::ui::parts::brand;
 
@@ -339,6 +340,12 @@ impl MainWindow {
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .child(name),
             )
+            .children(conflict_badge(
+                (row_id.clone(), "badge"),
+                project,
+                &self.app,
+                cx,
+            ))
             .child(Self::row_actions(
                 &row_id,
                 !holds_selected && !open,
@@ -671,6 +678,8 @@ mod tests {
             id,
             name: "Taxes".to_owned(),
             folders: Vec::new(),
+            places: Vec::new(),
+            conflicts: Vec::new(),
         };
         app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
         let (main, cx) = window(&app, cx);
@@ -761,6 +770,8 @@ mod tests {
                     id,
                     name: "Taxes".to_owned(),
                     folders: Vec::new(),
+                    conflicts: Vec::new(),
+                    places: Vec::new(),
                 }],
                 cx,
             );

@@ -10,6 +10,7 @@ pub(crate) mod automation_view;
 mod background_blur;
 mod composer;
 pub(crate) mod computer_use;
+pub(crate) mod conflicts;
 pub(crate) mod connectors;
 mod file_menu;
 mod folders;

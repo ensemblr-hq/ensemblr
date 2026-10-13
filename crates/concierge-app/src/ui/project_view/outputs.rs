@@ -2,7 +2,8 @@
 //! recently changed first, each with the Task it came from. A click opens
 //! one and a right click opens the menu the Task's Outputs panel has
 //! (`ui::file_menu`); the Task's title opens the Task. Work files stay
-//! out (ADR 0057).
+//! out (ADR 0057). A file only another Machine has says "On" it and opens
+//! nothing (ADR 0076).
 
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
@@ -15,6 +16,7 @@ use super::{ProjectView, clickable, failed, loading};
 use crate::model::projects::screen::{OutputRow, output_rows};
 use crate::state::project::Read;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
+use crate::ui::outputs::file_location;
 use crate::ui::parts::{file_icon, file_name, muted, now_ms};
 use crate::ui::settings::parts::section;
 
@@ -63,12 +65,8 @@ impl ProjectView {
             output.path.display(),
             output.task.map(|task| task.to_string()).unwrap_or_default()
         )));
-        let full_path = SharedString::from(output.path.display().to_string());
-        let folder = output
-            .path
-            .parent()
-            .map(|parent| parent.display().to_string())
-            .unwrap_or_default();
+        let (full_path, folder) = file_location(&output.path, output.elsewhere.as_deref());
+        let full_path = SharedString::from(full_path);
         let row = h_flex()
             .id(key.clone())
             .gap_3()
@@ -95,6 +93,13 @@ impl ProjectView {
                     ),
             )
             .child(self.output_task(key, output, cx));
+        if output.elsewhere.is_some() {
+            // Nothing here to open or show.
+            return row
+                .debug_selector(|| "elsewhere-output".to_owned())
+                .opacity(0.6)
+                .into_any_element();
+        }
         let target = FileTarget::of(&output.path);
         file_element(clickable(row, cx), target, MenuHost::Own, &self.app)
     }

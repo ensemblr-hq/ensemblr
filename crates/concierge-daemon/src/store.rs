@@ -5,14 +5,14 @@
 //! Reads go through a [`Reader`] on the blocking pool, so a long search
 //! never holds up an append.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use concierge_core::MachineId;
-use concierge_event::{Event, Recorded};
-use concierge_store::{CatalogEntry, CatalogKey, Reader, Store, StoreError};
-use tokio::sync::{mpsc, oneshot};
+use concierge_event::{Event, Recorded, Replicated};
+use concierge_store::{CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, Store, StoreError};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::automation;
 use crate::task::cut_off;
@@ -38,6 +38,21 @@ enum Message {
         key: String,
         answer: oneshot::Sender<Result<Option<String>, StoreError>>,
     },
+    /// Take in events other Machines wrote (ADR 0073).
+    Ingest {
+        events: Vec<Replicated>,
+        answer: oneshot::Sender<Result<Ingested, StoreError>>,
+    },
+    /// Remember what this Machine read of each file in `hashes` (ADR 0074).
+    RememberHashes {
+        hashes: Vec<KnownHash>,
+        answer: oneshot::Sender<Result<(), StoreError>>,
+    },
+    /// Forget the hashes of a directory and everything under it.
+    ForgetHashes {
+        directory: PathBuf,
+        answer: oneshot::Sender<Result<(), StoreError>>,
+    },
 }
 
 /// A handle on the store's thread and its reader. Cheap to clone.
@@ -45,7 +60,13 @@ enum Message {
 pub(crate) struct StoreHandle {
     appends: mpsc::UnboundedSender<Message>,
     reader: Arc<Mutex<Reader>>,
+    /// A reader of its own for [`StoreHandle::read_now`], so a read on the
+    /// calling thread never waits behind a long one on the blocking pool.
+    quick: Arc<Mutex<Reader>>,
     machine: MachineId,
+    /// Woken after every append of events this Machine wrote, for the sync
+    /// engine to send them up (ADR 0073). Meta alone doesn't wake it.
+    written: Arc<Notify>,
 }
 
 /// Why the store can't be reached.
@@ -73,17 +94,24 @@ impl StoreHandle {
         cut_off::recover_turns(&mut store)?;
         let machine = store.machine();
         let reader = store.reader()?;
+        let quick = store.reader()?;
         let (appends, received) = mpsc::unbounded_channel();
+        let written = Arc::new(Notify::new());
         let writer = thread::Builder::new()
             .name("concierge-store".to_owned())
-            .spawn(move || write(store, received))
+            .spawn({
+                let written = Arc::clone(&written);
+                move || write(store, received, &written)
+            })
             .map_err(|error| StoreError::Unwritable {
                 reason: format!("couldn't start the store's thread: {error}"),
             })?;
         let handle = Self {
             appends,
             reader: Arc::new(Mutex::new(reader)),
+            quick: Arc::new(Mutex::new(quick)),
             machine,
+            written,
         };
         Ok((handle, writer))
     }
@@ -91,6 +119,22 @@ impl StoreHandle {
     /// This Machine's id.
     pub(crate) const fn machine(&self) -> MachineId {
         self.machine
+    }
+
+    /// Completes once this Machine has written events since it was last
+    /// asked, or at once if it has. The sync engine waits on it (ADR 0073).
+    pub(crate) async fn written(&self) {
+        self.written.notified().await;
+    }
+
+    /// Takes in `events` that other Machines wrote, in order with the
+    /// appends before it. What they changed is what the answer says.
+    pub(crate) async fn ingest(&self, events: Vec<Replicated>) -> Result<Ingested, StoreFailure> {
+        let (answer, ingested) = oneshot::channel();
+        self.appends
+            .send(Message::Ingest { events, answer })
+            .map_err(|_| StoreFailure::Stopped)?;
+        Ok(ingested.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
     /// Appends `events`, in order, all or none.
@@ -162,6 +206,42 @@ impl StoreHandle {
         Ok(reader.meta(key)?)
     }
 
+    /// Remembers what this Machine read of each file in `hashes`, so a file
+    /// whose size and modification time still match isn't read again
+    /// (ADR 0074). Machine-local: it never replicates.
+    pub(crate) async fn remember_hashes(&self, hashes: Vec<KnownHash>) -> Result<(), StoreFailure> {
+        if hashes.is_empty() {
+            return Ok(());
+        }
+        let (answer, remembered) = oneshot::channel();
+        self.appends
+            .send(Message::RememberHashes { hashes, answer })
+            .map_err(|_| StoreFailure::Stopped)?;
+        Ok(remembered.await.map_err(|_| StoreFailure::Stopped)??)
+    }
+
+    /// Forgets the hashes remembered of `directory` and of everything under
+    /// it, such as a Scratch whose Task was removed.
+    pub(crate) async fn forget_hashes_under(&self, directory: PathBuf) -> Result<(), StoreFailure> {
+        let (answer, forgotten) = oneshot::channel();
+        self.appends
+            .send(Message::ForgetHashes { directory, answer })
+            .map_err(|_| StoreFailure::Stopped)?;
+        Ok(forgotten.await.map_err(|_| StoreFailure::Stopped)??)
+    }
+
+    /// Runs `read` at once on the calling thread, on a reader no async read
+    /// waits for. For what has to be known where nothing can wait, such as
+    /// the actor of a Task publishing a change; keep it to a few small
+    /// queries. [`StoreHandle::read`] is the one to use otherwise.
+    pub(crate) fn read_now<T>(
+        &self,
+        read: impl FnOnce(&Reader) -> Result<T, StoreError>,
+    ) -> Result<T, StoreFailure> {
+        let reader = self.quick.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(read(&reader)?)
+    }
+
     /// Runs `read` on the reader, off the async threads.
     pub(crate) async fn read<T, F>(&self, read: F) -> Result<T, StoreFailure>
     where
@@ -179,7 +259,7 @@ impl StoreHandle {
     }
 }
 
-fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>) {
+fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>, written: &Notify) {
     while let Some(message) = messages.blocking_recv() {
         match message {
             Message::Append {
@@ -191,9 +271,12 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>) {
                     .iter()
                     .map(|(key, value)| (key.as_str(), value.as_str()))
                     .collect();
+                let wrote_events = !events.is_empty();
                 let appended = store.append_with_meta(events, &pairs);
                 if let Err(error) = &appended {
                     tracing::error!(%error, "couldn't write to the history store");
+                } else if wrote_events {
+                    written.notify_one();
                 }
                 // The caller may have gone; the events are written either way.
                 let _gone = answer.send(appended);
@@ -213,6 +296,22 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>) {
             Message::Meta { key, answer } => {
                 // The caller may have gone.
                 let _gone = answer.send(store.meta(&key));
+            }
+            Message::RememberHashes { hashes, answer } => {
+                // The caller may have gone.
+                let _gone = answer.send(store.remember_hashes(&hashes));
+            }
+            Message::ForgetHashes { directory, answer } => {
+                // The caller may have gone.
+                let _gone = answer.send(store.forget_hashes_under(&directory));
+            }
+            Message::Ingest { events, answer } => {
+                let ingested = store.ingest(events);
+                if let Err(error) = &ingested {
+                    tracing::error!(%error, "couldn't take in events from another Machine");
+                }
+                // The caller may have gone; the events are in either way.
+                let _gone = answer.send(ingested);
             }
         }
     }

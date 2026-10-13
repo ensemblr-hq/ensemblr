@@ -12,6 +12,7 @@ publish.workspace = true
 # the wire types alone.
 client = [
   "dep:futures-util",
+  "dep:getrandom",
   "dep:rustls",
   "dep:serde_json",
   "dep:thiserror",
@@ -22,9 +23,13 @@ client = [
 
 [dependencies]
 concierge-core.workspace = true
+concierge-event.workspace = true
 serde.workspace = true
+uuid.workspace = true
 # `sink`: the push socket pings the server.
 futures-util = { workspace = true, optional = true, features = ["sink"] }
+# Names for the temporary files a download writes.
+getrandom = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
@@ -34,6 +39,7 @@ ureq = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
 
 [lints]

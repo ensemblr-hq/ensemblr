@@ -98,6 +98,9 @@ pub struct AutomationInfo {
     /// The one Machine where its Runs happen.
     #[serde(with = "wire::id")]
     pub home_machine: MachineId,
+    /// The name of its Home machine, or `None` when this Machine is it.
+    #[serde(default)]
+    pub home: Option<String>,
     /// Whether it is turned on. A turned-off Automation's Trigger starts no
     /// Runs, so it is never armed; "Run now" still starts one. Turned on and
     /// off with its own request, never by saving the spec, so a Save from
@@ -197,7 +200,9 @@ impl RunState {
             (Some(RunOutcome::Interrupted), _) => Self::Interrupted,
             (None, TaskStatus::AwaitingApproval) => Self::AwaitingApproval,
             (None, TaskStatus::AwaitingAnswer) => Self::AwaitingAnswer,
-            (None, TaskStatus::Working | TaskStatus::Idle) => Self::Running,
+            (None, TaskStatus::Working | TaskStatus::Idle | TaskStatus::Elsewhere { .. }) => {
+                Self::Running
+            }
         }
     }
 }
@@ -345,6 +350,7 @@ mod tests {
             slug: "receipts".to_owned(),
             spec: spec(TriggerSpec::LocalWebhook),
             home_machine: MACHINE.parse().unwrap(),
+            home: None,
             enabled: true,
             armed: true,
             problem: None,
@@ -367,6 +373,30 @@ mod tests {
             json["webhook"]["url"],
             json!(format!("http://127.0.0.1:47831/hooks/{AUTOMATION}"))
         );
+    }
+
+    #[test]
+    fn an_info_names_its_home_machine_and_reads_without_one() {
+        let info = AutomationInfo {
+            id: AUTOMATION.parse().unwrap(),
+            slug: "receipts".to_owned(),
+            spec: spec(TriggerSpec::TerminalCommand),
+            home_machine: MACHINE.parse().unwrap(),
+            home: Some("laptop".to_owned()),
+            enabled: true,
+            armed: false,
+            problem: None,
+            next_run: None,
+            last_run: None,
+            webhook: None,
+        };
+
+        let mut json = round_trip(&info);
+        assert_eq!(json["home"], json!("laptop"));
+        json.as_object_mut().unwrap().remove("home");
+        let before: AutomationInfo = serde_json::from_value(json).unwrap();
+
+        assert_eq!(before.home, None);
     }
 
     #[test]

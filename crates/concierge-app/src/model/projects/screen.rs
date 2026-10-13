@@ -144,6 +144,9 @@ pub(crate) struct OutputRow {
     pub(crate) task_title: String,
     /// When the file last changed, in words, when the daemon could tell.
     pub(crate) changed: Option<String>,
+    /// The Machine the file is only on, when this one doesn't have it: the
+    /// row says so and opens nothing.
+    pub(crate) elsewhere: Option<String>,
 }
 
 /// The rows of the Outputs tab, in the daemon's order, newest first. A
@@ -159,6 +162,7 @@ pub(crate) fn output_rows(outputs: &[ProjectOutput], tasks: &TaskList, now: u64)
                 task: task.map(|task| task.id),
                 task_title: task.map_or(tasks::UNTITLED, tasks::title).to_owned(),
                 changed: output.modified.map(|modified| relative(modified, now)),
+                elsewhere: output.elsewhere.clone(),
             }
         })
         .collect()

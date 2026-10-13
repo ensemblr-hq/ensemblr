@@ -42,6 +42,7 @@ use crate::ui::paste::PasteCatcher;
 pub(crate) mod context_window_meter;
 pub(crate) mod model_menu;
 mod popup;
+mod unmapped;
 mod voice;
 
 /// The muted hint in the button row, after the send key.
@@ -238,6 +239,14 @@ impl Composer {
     fn send(&self, cx: &mut Context<'_, Self>) {
         let text = self.input.read(cx).value().to_string();
         self.state.update(cx, |state, cx| state.send(text, cx));
+    }
+
+    /// Sends the message although the Task has Folders this Machine hasn't
+    /// mapped.
+    fn send_without_unmapped(&self, cx: &mut Context<'_, Self>) {
+        let text = self.input.read(cx).value().to_string();
+        self.state
+            .update(cx, |state, cx| state.send_without_unmapped(text, cx));
     }
 
     /// Puts a pick's text in the field, with the cursor after it.
@@ -518,6 +527,7 @@ impl Render for Composer {
             })
         });
         let paste = self.paste.clone();
+        let warning = unmapped::strip(&self.task, &cx.entity().downgrade(), cx);
         v_flex()
             .relative()
             .w_full()
@@ -528,6 +538,7 @@ impl Render for Composer {
             .capture_action(cx.listener(Self::on_tab))
             .capture_action(cx.listener(Self::on_escape))
             .children(popup)
+            .children(warning)
             .child(self.field_box(cx))
     }
 }

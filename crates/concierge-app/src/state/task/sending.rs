@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use concierge_client::{ClientError, FailureKind, SendOutcome};
 use gpui::Context;
 
 use super::{Refused, Sent, TaskModel};
@@ -31,6 +32,20 @@ impl TaskModel {
         refused: Refused,
         cx: &mut Context<'_, Self>,
     ) -> bool {
+        self.send_with(text, attachments, refused, false, cx)
+    }
+
+    /// [`TaskModel::send`], going although the Task has Folders this Machine
+    /// hasn't mapped when `without_unmapped`: Claude doesn't reach them
+    /// (ADR 0076).
+    pub(crate) fn send_with(
+        &mut self,
+        text: String,
+        attachments: Vec<PathBuf>,
+        refused: Refused,
+        without_unmapped: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         if !can_send(&text, attachments.len(), self.sending)
             || self.refuse_held_back(self.outside_session(cx), cx)
         {
@@ -40,7 +55,7 @@ impl TaskModel {
         if refused == Refused::StaysInHistory {
             cx.emit(Sent);
         }
-        self.deliver(id, text, attachments, refused, cx);
+        self.deliver(id, text, attachments, (refused, without_unmapped), cx);
         true
     }
 
@@ -48,6 +63,28 @@ impl TaskModel {
     /// went out: not while another message is on its way, nor while another
     /// Task is using the computer.
     pub(crate) fn resend(&mut self, id: u64, cx: &mut Context<'_, Self>) -> bool {
+        self.resend_with(id, false, cx)
+    }
+
+    /// Sends the message the daemon refused for the Folders this Machine
+    /// hasn't mapped, `id`, again, without them.
+    pub(crate) fn resend_without_unmapped(&mut self, id: u64, cx: &mut Context<'_, Self>) -> bool {
+        self.resend_with(id, true, cx)
+    }
+
+    /// Sends the oldest message refused for unmapped Folders again, without
+    /// them. Returns whether there was one to send.
+    pub(crate) fn resend_refused_without_unmapped(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let refused = self
+            .timeline
+            .pending()
+            .iter()
+            .find(|pending| pending.unmapped)
+            .map(|pending| pending.id);
+        refused.is_some_and(|id| self.resend_without_unmapped(id, cx))
+    }
+
+    fn resend_with(&mut self, id: u64, without_unmapped: bool, cx: &mut Context<'_, Self>) -> bool {
         if self.sending || self.refuse_held_back(self.outside_session(cx), cx) {
             return false;
         }
@@ -55,7 +92,13 @@ impl TaskModel {
             return false;
         };
         let (text, attachments) = (pending.text.clone(), pending.attachments.clone());
-        self.deliver(id, text, attachments, Refused::StaysInHistory, cx);
+        self.deliver(
+            id,
+            text,
+            attachments,
+            (Refused::StaysInHistory, without_unmapped),
+            cx,
+        );
         cx.notify();
         true
     }
@@ -107,7 +150,7 @@ impl TaskModel {
         id: u64,
         text: String,
         attachments: Vec<PathBuf>,
-        refused: Refused,
+        (refused, without_unmapped): (Refused, bool),
         cx: &mut Context<'_, Self>,
     ) {
         self.sending = true;
@@ -116,18 +159,19 @@ impl TaskModel {
         let (task, app) = (self.id, self.app.clone());
         let returned = (text.clone(), attachments.clone());
         let Some(client) = self.app.read(cx).client().cloned() else {
-            self.delivered(id, Err(NOT_CONNECTED.to_owned()), refused, returned, cx);
+            let outcome = Err(Rejection::plain(NOT_CONNECTED));
+            self.delivered(id, outcome, refused, returned, cx);
             return;
         };
-        let finished = self
-            .app
-            .read(cx)
-            .io()
-            .run(async move { client.send_message(task, text, attachments).await });
+        let finished = self.app.read(cx).io().run(async move {
+            client
+                .send_message_past_unmapped(task, text, attachments, without_unmapped)
+                .await
+        });
         cx.spawn(async move |this, cx| {
             let outcome = match finished.await {
-                Some(Ok(())) => Ok(()),
-                Some(Err(error)) => Err(error.to_string()),
+                Some(Ok(sent)) => Ok(sent),
+                Some(Err(error)) => Err(Rejection::of(&error)),
                 // The runtime is shutting down with the app.
                 None => return,
             };
@@ -147,26 +191,43 @@ impl TaskModel {
     }
 
     /// Takes in the daemon's answer to the pending message `id`, which went
-    /// out as `sent`.
+    /// out as `sent`. A message the daemon holds for another Machine's turn
+    /// leaves the pending ones at once: from then on the daemon's list of
+    /// held messages is what shows (ADR 0077).
     fn delivered(
         &mut self,
         id: u64,
-        outcome: Result<(), String>,
+        outcome: Result<SendOutcome, Rejection>,
         refused: Refused,
         sent: (String, Vec<PathBuf>),
         cx: &mut Context<'_, Self>,
     ) {
         self.sending = false;
         match (outcome, refused) {
-            (Ok(()), Refused::StaysInHistory) => {}
-            (Ok(()), Refused::BackToDraft) => cx.emit(Sent),
-            (Err(reason), Refused::StaysInHistory) => {
-                self.turn_started = None;
-                self.timeline.refuse(id, reason);
+            (Ok(outcome), Refused::StaysInHistory) => {
+                self.unmapped_refusal = None;
+                self.hold_if_held(id, outcome);
             }
-            (Err(reason), Refused::BackToDraft) => {
+            (Ok(outcome), Refused::BackToDraft) => {
+                self.hold_if_held(id, outcome);
+                self.unmapped_refusal = None;
+                cx.emit(Sent);
+            }
+            (Err(rejection), Refused::StaysInHistory) => {
                 self.turn_started = None;
-                self.error = Some(reason);
+                if rejection.unmapped {
+                    self.unmapped_refusal = Some(rejection.reason.clone());
+                    self.timeline.refuse_unmapped(id, rejection.reason);
+                } else {
+                    self.timeline.refuse(id, rejection.reason);
+                }
+            }
+            (Err(rejection), Refused::BackToDraft) => {
+                self.turn_started = None;
+                if rejection.unmapped {
+                    self.unmapped_refusal = Some(rejection.reason.clone());
+                }
+                self.error = Some(rejection.reason);
                 self.timeline.withdraw(id);
                 // Back into the draft, in case its box closed.
                 let (text, files) = sent;
@@ -176,6 +237,45 @@ impl TaskModel {
             }
         }
         cx.notify();
+    }
+}
+
+impl TaskModel {
+    /// Takes the pending message `id` out of the history when the daemon
+    /// `outcome` says it holds it.
+    fn hold_if_held(&mut self, id: u64, outcome: SendOutcome) {
+        if outcome == SendOutcome::Held {
+            self.turn_started = None;
+            self.timeline.withdraw(id);
+        }
+    }
+}
+
+/// Why the daemon refused a message.
+struct Rejection {
+    /// What it said, in words a person can act on.
+    reason: String,
+    /// Whether it refused because the Task has Folders this Machine hasn't
+    /// mapped.
+    unmapped: bool,
+}
+
+impl Rejection {
+    fn plain(reason: &str) -> Self {
+        Self {
+            reason: reason.to_owned(),
+            unmapped: false,
+        }
+    }
+
+    fn of(error: &ClientError) -> Self {
+        Self {
+            reason: error.to_string(),
+            unmapped: matches!(
+                error,
+                ClientError::Daemon(failure) if failure.kind == FailureKind::UnmappedFolders
+            ),
+        }
     }
 }
 

@@ -25,23 +25,23 @@ pub mod report;
 mod size;
 mod subscription;
 
-pub use client::{Client, DefaultsWithModels};
+pub use client::{Client, DefaultsWithModels, RunNow, SendOutcome};
 pub use concierge_protocol::{
     AccountMachine, AccountStatus, AnsweredQuestion, AuthMethod, Author, AutomationInfo,
     AutomationSpec, ClaudeAccount, ClaudeCheck, ClaudeOptions, ClaudeStatus, CommandOption,
     ComputerUseState, ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus,
     ConnectorTool, ConnectorsReport, ConsentRequest, ContextWindowUsage, Diagnostics, Entry,
-    EntryId, EntryKind, Failure, FailureKind, FileMatch, GrantAvailability, GrantStatus,
-    HistoryCursor, HistoryPage, InstructionsPreview, LogSink, MemoryFile, ModelOption,
-    NamedConnectorSetting, NetworkSettings, NewTaskDefaults, NoticeRemedy, OutputInfo, OverlayInfo,
-    PROTOCOL_VERSION, PendingSignIn, PermissionAnswer, PermissionPrompt, Place, ProjectInfo,
-    ProjectMemory, ProjectOutput, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
-    QuestionReply, QuestionResolution, RECOMMENDED, Resolution, RunCause, RunInfo, RunOutcome,
-    RunState, SearchHit, ServerException, ServerHosts, SignInMethod, SignInProgress,
-    SignedInAccount, SnippetPart, SocketPathError, StorageItem, StorageItemKind, StorageKind,
-    StorageReport, StorageTotals, StorageUsage, Support, TaskDirectories, TaskInfo, TaskState,
-    TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec, TurnOutcome, Update,
-    WebhookInfo, default_socket_path, plain_label, turn_failed_notice,
+    EntryId, EntryKind, Failure, FailureKind, FileMatch, FolderPlace, FolderTarget,
+    GrantAvailability, GrantStatus, HeldMessage, HistoryCursor, HistoryPage, InstructionsPreview,
+    LogSink, MemoryFile, ModelOption, NamedConnectorSetting, NetworkSettings, NewTaskDefaults,
+    NoticeRemedy, OutputInfo, OverlayInfo, PROTOCOL_VERSION, PendingSignIn, PermissionAnswer,
+    PermissionPrompt, Place, ProjectInfo, ProjectMemory, ProjectOutput, Question, QuestionAnswer,
+    QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED, Resolution,
+    RunCause, RunInfo, RunOutcome, RunState, SearchHit, ServerException, ServerHosts, SignInMethod,
+    SignInProgress, SignedInAccount, SnippetPart, SocketPathError, StorageItem, StorageItemKind,
+    StorageKind, StorageReport, StorageTotals, StorageUsage, Support, SyncStatus, TaskDirectories,
+    TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec,
+    TurnOutcome, Update, WebhookInfo, default_socket_path, plain_label, turn_failed_notice,
 };
 pub use error::ClientError;
 pub use size::readable_size;

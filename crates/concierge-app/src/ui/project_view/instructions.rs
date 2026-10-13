@@ -2,6 +2,8 @@
 //! the files in the Project's Memory; and its Connectors, inline rather
 //! than in the sidebar menu's dialog.
 
+use std::path::Path;
+
 use concierge_client::{InstructionsPreview, MemoryFile};
 use gpui::assets::IconName as Lucide;
 use gpui::{
@@ -16,10 +18,18 @@ use super::{ProjectView, clickable, failed, loading};
 use crate::model::connectors::PROJECT_LINE;
 use crate::model::projects::screen::memory_name;
 use crate::state::project::Read;
+use crate::ui::conflicts::{self, conflict_badge};
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::markdown;
 use crate::ui::parts::{file_icon, muted};
 use crate::ui::settings::parts::{group, note, section};
+
+/// Whether `copy` is a Conflict copy of the Instructions, which sit
+/// beside `CLAUDE.md`, rather than of a file in the Memory.
+fn is_instructions_copy(copy: &Path) -> bool {
+    copy.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("CLAUDE.conflict-"))
+}
 
 impl ProjectView {
     pub(super) fn instructions_section(&self, cx: &Context<'_, Self>) -> AnyElement {
@@ -41,6 +51,7 @@ impl ProjectView {
         };
         let body = v_flex()
             .gap_3()
+            .children(self.conflicts_row("instructions-conflicts", true, cx))
             .child(preview)
             .child(h_flex().child(self.edit_button(cx)));
         section(
@@ -92,6 +103,10 @@ impl ProjectView {
             )
             .into_any_element(),
         };
+        let body = v_flex()
+            .gap_3()
+            .children(self.conflicts_row("memory-conflicts", false, cx))
+            .child(body);
         section(
             "Memory",
             Some("What Claude has learned and keeps across this Project's Tasks."),
@@ -99,6 +114,28 @@ impl ProjectView {
             cx,
         )
         .into_any_element()
+    }
+
+    /// The badge that lists the Conflict copies of the Instructions, or of
+    /// the Memory when `instructions` is false (ADR 0075), with what a copy
+    /// is beside it. `None` while there are none.
+    fn conflicts_row(
+        &self,
+        id: &'static str,
+        instructions: bool,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let mut info = self.info(cx)?.clone();
+        info.conflicts
+            .retain(|copy| is_instructions_copy(copy) == instructions);
+        let badge = conflict_badge(id, &info, &self.app, cx)?;
+        Some(
+            h_flex()
+                .gap_2()
+                .child(badge)
+                .child(muted(conflicts::MESSAGE, cx))
+                .into_any_element(),
+        )
     }
 
     /// One file of the Memory: its name and what it is about. A click

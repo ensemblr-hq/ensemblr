@@ -35,16 +35,17 @@ pub(super) async fn push(
     };
     let machine = signed_in.owner.machine;
     let token_hash = signed_in.token_hash;
-    // Machines send nothing but pongs before phase 19. When they send
-    // events up this socket, raise MAX_MESSAGE to fit the largest event.
+    // Events, blobs and the rest go up over HTTP (ADR 0073, 0074); a
+    // Machine sends nothing up this socket but pongs.
     upgrade
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
         .on_upgrade(move |socket| run(socket, state, machine, token_hash))
 }
 
-/// The largest message a Machine may send. It sends nothing but pongs, so
-/// anything bigger is a mistake or an attack, and ends the socket.
+/// The largest message a Machine may send. It sends nothing but pongs, even
+/// since events travel (they go up over HTTP), so anything bigger is a
+/// mistake or an attack, and ends the socket.
 const MAX_MESSAGE: usize = 4 * 1024;
 /// How many pings in a row may go unanswered before the socket is closed.
 const MAX_UNANSWERED_PINGS: u32 = 2;
@@ -80,6 +81,11 @@ async fn run(mut socket: WebSocket, state: AppState, machine: MachineId, token_h
         tokio::select! {
             command = commands.recv() => match command {
                 Some(Command::SignedOut) => break End::SignedOut,
+                Some(Command::Push(text)) => {
+                    if socket.send(Message::Text(text.as_ref().into())).await.is_err() {
+                        break End::Gone;
+                    }
+                }
                 None => break End::Gone,
             },
             _ = ticks.tick() => {
@@ -101,7 +107,7 @@ async fn run(mut socket: WebSocket, state: AppState, machine: MachineId, token_h
             message = socket.recv() => match message {
                 None | Some(Err(_) | Ok(Message::Close(_))) => break End::Gone,
                 Some(Ok(Message::Pong(_))) => unanswered = 0,
-                // Machines send nothing else yet.
+                // Machines send nothing else.
                 Some(Ok(_)) => {}
             },
             () = &mut stopped => break End::Stopping,

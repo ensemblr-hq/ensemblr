@@ -3,9 +3,9 @@
 //! Scratch in the file manager, with a menu of every place the Task reaches
 //! beside it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use concierge_client::{ProjectInfo, TaskInfo};
+use concierge_client::{FolderPlace, FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::TaskId;
 use gpui::assets::IconName as Lucide;
 use gpui::{
@@ -18,6 +18,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::model::file_menu::{TaskPlace, task_places};
+use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of, reachable};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
@@ -58,12 +59,14 @@ pub(crate) const OPEN_SCRATCH: &str = "Open Scratch";
 pub(crate) fn places_button(model: &Entity<TaskModel>, info: &TaskInfo, cx: &App) -> AnyElement {
     let task = info.id;
     let app = model.read(cx).app().clone();
-    let project_folders = info
-        .project
-        .and_then(|id| app.read(cx).projects().get(id))
-        .map(|project| project.folders.clone())
+    let project = info.project.and_then(|id| app.read(cx).projects().get(id));
+    // Each Folder opens where it is on this Machine, and one that isn't
+    // here has nowhere to open.
+    let project_folders = project
+        .map(|project| reachable(&project.folders, &project.places))
         .unwrap_or_default();
-    let places = task_places(info.project.is_some(), &project_folders, &info.folders);
+    let own = reachable(&info.folders, &info.places);
+    let places = task_places(info.project.is_some(), &project_folders, &own);
     let opener = app.clone();
     let button = Button::new("open-scratch")
         .small()
@@ -140,32 +143,75 @@ pub(crate) fn place_icon(place: &TaskPlace) -> Icon {
     }
 }
 
+/// Whose Folder a chip stands for.
+#[derive(Clone, Copy)]
+enum Owner {
+    /// The Task's Project, which shares it with every Task in it.
+    Project,
+    /// The Task itself, which can detach it.
+    Task,
+}
+
+impl Owner {
+    const fn ids(self) -> [&'static str; 4] {
+        match self {
+            Self::Project => [
+                "project-folder",
+                "map-project-folder",
+                "forget-project-folder",
+                "detach-project-folder",
+            ],
+            Self::Task => ["folder", "map-folder", "forget-folder", "detach-folder"],
+        }
+    }
+}
+
 /// The strip under the Task header: the Project's Folders, which the Task
-/// gets from it, then the Task's own, which it can detach. `None` when the
-/// Task reaches no Folder.
+/// gets from it, then the Task's own, which it can detach. Each says where
+/// it is on this Machine, or that it isn't here and can be mapped
+/// (ADR 0076). `None` when the Task reaches no Folder.
 pub(crate) fn folder_strip(
     model: &Entity<TaskModel>,
-    own: &[PathBuf],
+    info: &TaskInfo,
     project: Option<&ProjectInfo>,
     cx: &App,
 ) -> Option<AnyElement> {
+    let own = info.folders.as_slice();
     let inherited = project.map_or(&[][..], |project| project.folders.as_slice());
     if own.is_empty() && inherited.is_empty() {
         return None;
     }
     let from_project = project.map(|project| format!("From the Project {}", project.name));
-    let chips = inherited
-        .iter()
-        .enumerate()
-        .map(|(index, folder)| {
-            let note = from_project.clone().unwrap_or_default();
-            chip(("project-folder", index), folder, &note, None, cx)
-        })
-        .chain(
-            own.iter()
-                .enumerate()
-                .map(|(index, folder)| chip(("folder", index), folder, "", Some(model), cx)),
-        );
+    let project_chips = project.into_iter().flat_map(|project| {
+        let note = from_project.clone().unwrap_or_default();
+        let target = FolderTarget::Project { id: project.id };
+        project
+            .folders
+            .iter()
+            .enumerate()
+            .map(move |(index, folder)| Chip {
+                owner: Owner::Project,
+                index,
+                folder,
+                note: note.clone(),
+                place: place_of(&project.places, folder),
+                target,
+                detach: None,
+            })
+    });
+    let own_chips = own.iter().enumerate().map(|(index, folder)| Chip {
+        owner: Owner::Task,
+        index,
+        folder,
+        note: String::new(),
+        place: place_of(&info.places, folder),
+        target: FolderTarget::Task { id: info.id },
+        detach: Some(model),
+    });
+    let chips: Vec<AnyElement> = project_chips
+        .chain(own_chips)
+        .map(|chip| chip.render(model, cx))
+        .collect();
     Some(
         h_flex()
             .id("folders")
@@ -181,59 +227,138 @@ pub(crate) fn folder_strip(
     )
 }
 
-/// One Folder: its name, the full path in the tooltip before `note`, and,
-/// given the Task's model, a button that detaches it, disabled while the
-/// daemon is still at it.
-fn chip(
-    id: (&'static str, usize),
-    folder: &Path,
-    note: &str,
-    detach: Option<&Entity<TaskModel>>,
-    cx: &App,
-) -> AnyElement {
-    let tooltip = SharedString::from(if note.is_empty() {
-        folder.display().to_string()
-    } else {
-        format!("{}\n{note}", folder.display())
-    });
-    let removable = detach.is_some();
-    h_flex()
-        .id(id)
-        .h(px(CHIP_HEIGHT))
-        .gap_1p5()
-        .pl_2()
-        .pr(px(if removable { 2. } else { 10. }))
-        .rounded_full()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .text_xs()
-        .text_color(cx.theme().secondary_foreground)
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .child(
-            Icon::new(if removable {
-                IconName::Folder
+/// One Folder of the strip.
+struct Chip<'a> {
+    owner: Owner,
+    index: usize,
+    folder: &'a Path,
+    /// Said in the tooltip after the path.
+    note: String,
+    /// Where the daemon says it is on this Machine, when it has said.
+    place: Option<&'a FolderPlace>,
+    target: FolderTarget,
+    /// The Task's model, for a Folder the Task can detach.
+    detach: Option<&'a Entity<TaskModel>>,
+}
+
+impl Chip<'_> {
+    /// The tooltip: the path `shown`, how the Folder was attached when that
+    /// differs, the Machine it was attached on, and the `note`.
+    fn tooltip(&self, shown: &Path) -> String {
+        let mut tooltip = shown.display().to_string();
+        if shown != self.folder {
+            tooltip = format!("{tooltip}\nAttached as {}", self.folder.display());
+        }
+        if let Some(machine) = self.place.and_then(|place| place.attached_on.as_deref()) {
+            tooltip = format!("{tooltip}\nAttached on {machine}");
+        }
+        if !self.note.is_empty() {
+            tooltip = format!("{tooltip}\n{}", self.note);
+        }
+        tooltip
+    }
+
+    /// Its name and, when it is mapped, the path here in the tooltip before
+    /// `note`; when it isn't, that it isn't, and a button that maps it. A
+    /// Folder attached elsewhere and mapped here has a button that forgets
+    /// the mapping. A Task's own Folder has the button that detaches it,
+    /// disabled while the daemon is still at it.
+    fn render(&self, model: &Entity<TaskModel>, cx: &App) -> AnyElement {
+        let [pill, map, forget, detach_id] = self.owner.ids();
+        let id = (pill, self.index);
+        let folder = self.folder;
+        let mapping = self.place.map(mapping);
+        // Where it is here, or where it was attached.
+        let shown = match &mapping {
+            Some(Mapping::Here(here)) => *here,
+            _ => folder,
+        };
+        let tooltip = SharedString::from(self.tooltip(shown));
+        let missing = match mapping {
+            Some(Mapping::Missing { attached_on }) => Some(missing_note(attached_on)),
+            _ => None,
+        };
+        let removable = self.detach.is_some();
+        let forgettable = self.place.is_some_and(can_forget);
+        let (target, original) = (self.target, folder.to_path_buf());
+        let mapper = model.clone();
+        let map_from = original.clone();
+        let forgetter = model.clone();
+        h_flex()
+            .id(id)
+            .h(px(CHIP_HEIGHT))
+            .gap_1p5()
+            .pl_2()
+            .pr(px(if removable || missing.is_some() || forgettable {
+                2.
             } else {
-                IconName::FolderClosed
+                10.
+            }))
+            .rounded_full()
+            .border_1()
+            .border_color(if missing.is_some() {
+                cx.theme().warning.opacity(0.5)
+            } else {
+                cx.theme().border
             })
-            .xsmall()
-            .text_color(cx.theme().muted_foreground),
-        )
-        .child(file_name(folder))
-        .children(detach.map(|model| {
-            let pending = model.read(cx).is_detaching(folder);
-            let model = model.clone();
-            let folder = folder.to_path_buf();
-            Button::new("detach")
-                .ghost()
-                .xsmall()
-                .icon(IconName::Close)
-                .tooltip("Detach this Folder")
-                .disabled(pending)
-                .on_click(move |_, _, cx| {
-                    let folder = folder.clone();
-                    model.update(cx, |model, cx| model.detach_folder(folder, cx));
+            .bg(cx.theme().secondary)
+            .text_xs()
+            .text_color(cx.theme().secondary_foreground)
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .child(
+                Icon::new(if missing.is_some() {
+                    IconName::FolderClosed
+                } else if removable {
+                    IconName::Folder
+                } else {
+                    IconName::FolderClosed
                 })
-        }))
-        .into_any_element()
+                .xsmall()
+                .text_color(cx.theme().muted_foreground),
+            )
+            .child(file_name(shown))
+            .children(missing.map(|note| div().text_color(cx.theme().warning).child(note)))
+            .children(
+                self.place
+                    .is_some_and(|place| place.here.is_none())
+                    .then(|| {
+                        Button::new((map, self.index))
+                            .ghost()
+                            .xsmall()
+                            .label("Map…")
+                            .tooltip("Choose where this Folder is on this Machine")
+                            .on_click(move |_, _, cx| {
+                                let folder = map_from.clone();
+                                mapper.update(cx, |model, cx| model.map_folder(target, folder, cx));
+                            })
+                    }),
+            )
+            .children(forgettable.then(|| {
+                Button::new((forget, self.index))
+                    .ghost()
+                    .xsmall()
+                    .label("Forget mapping")
+                    .tooltip("This Machine stops using the path you chose for it")
+                    .on_click(move |_, _, cx| {
+                        let folder = original.clone();
+                        forgetter.update(cx, |model, cx| model.forget_mapping(target, folder, cx));
+                    })
+            }))
+            .children(self.detach.map(|detaching| {
+                let pending = detaching.read(cx).is_detaching(folder);
+                let detaching = detaching.clone();
+                let folder = folder.to_path_buf();
+                Button::new((detach_id, self.index))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Close)
+                    .tooltip("Detach this Folder")
+                    .disabled(pending)
+                    .on_click(move |_, _, cx| {
+                        let folder = folder.clone();
+                        detaching.update(cx, |model, cx| model.detach_folder(folder, cx));
+                    })
+            }))
+            .into_any_element()
+    }
 }

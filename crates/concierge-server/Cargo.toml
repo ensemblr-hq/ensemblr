@@ -1,6 +1,6 @@
 [package]
 name = "concierge-server"
-description = "The Sync server Concierge's Machines sign in to: Accounts, their Machines and, later, their logs"
+description = "The Sync server Concierge's Machines sign in to: Accounts, their Machines, their logs, blobs, turns and run requests"
 # The server releases on its own `server-v<version>` tags, apart from the
 # app's `v<version>` tags (ADR 0065), so it keeps a version of its own.
 version = "0.1.0"
@@ -15,7 +15,9 @@ base64.workspace = true
 chrono.workspace = true
 clap.workspace = true
 concierge-core.workspace = true
+concierge-event.workspace = true
 concierge-sync.workspace = true
+futures-util.workspace = true
 getrandom.workspace = true
 lettre.workspace = true
 rusqlite.workspace = true
@@ -25,6 +27,8 @@ sha2.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = [
+  "fs",
+  "io-util",
   "macros",
   "net",
   "rt-multi-thread",
@@ -38,6 +42,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+concierge-sync = { workspace = true, features = ["client"] }
 futures-util = { workspace = true, features = ["sink"] }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true

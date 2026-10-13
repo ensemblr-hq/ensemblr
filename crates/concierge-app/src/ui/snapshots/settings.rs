@@ -373,6 +373,7 @@ fn account(scene: Scene) -> AccountStatus {
                  did."
                         .to_owned(),
                 ),
+                sync: None,
             })
         }
         _ => AccountStatus::SignedOut {

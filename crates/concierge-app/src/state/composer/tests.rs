@@ -74,6 +74,7 @@ fn info() -> TaskInfo {
         created: 0,
         last_activity: 0,
         place: 0,
+        places: Vec::new(),
     }
 }
 
@@ -94,6 +95,7 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                     options: options(),
                     context_window: None,
                     subagents: Vec::new(),
+                    held: Vec::new(),
                 }),
             },
             cx,
@@ -333,6 +335,7 @@ fn a_message_with_only_attachments_goes_out_and_they_leave_the_composer_with_it(
             "task": TASK,
             "text": "",
             "attachments": [report],
+            "without_unmapped": false,
         })]
     );
 }

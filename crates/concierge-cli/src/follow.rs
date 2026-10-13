@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use concierge_client::{
-    Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, PermissionAnswer,
-    PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
-    TaskSubscription, TurnOutcome, Update, turn_failed_notice,
+    Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, HeldMessage,
+    PermissionAnswer, PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState,
+    TaskStatus, TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
 use concierge_core::ApprovalMode;
 use rustix::termios::QueueSelector;
@@ -119,6 +119,10 @@ impl<'a> Follow<'a> {
         for prompt in &state.questions {
             self.question_arrived(prompt.clone());
         }
+        for note in elsewhere_notes(&state.task.status, &state.held) {
+            self.end_line();
+            eprintln!("{note}");
+        }
     }
 
     /// Follows the Task until `until`. Ctrl-C detaches, leaving the Task
@@ -222,7 +226,13 @@ impl<'a> Follow<'a> {
                 eprintln!("The Task was deleted.");
                 return Some(ExitCode::FAILURE);
             }
-            Update::Status { .. } => self.failure_said = None,
+            Update::Status { status } => {
+                self.failure_said = None;
+                if let TaskStatus::Elsewhere { machine } = &status {
+                    self.end_line();
+                    eprintln!("{}", at_work_note(machine));
+                }
+            }
             // Computer use reaches only an overlay host's subscription.
             Update::TaskChanged { .. }
             | Update::OptionsChanged { .. }
@@ -230,7 +240,11 @@ impl<'a> Follow<'a> {
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }
-            | Update::ConnectorsChanged => {}
+            | Update::ConnectorsChanged
+            // The CLI lists Projects and Automations when asked.
+            | Update::HeldChanged { .. }
+            | Update::ProjectsChanged
+            | Update::AutomationsChanged => {}
         }
         None
     }
@@ -588,6 +602,38 @@ impl Follow<'_> {
     }
 }
 
+/// What following says when another Machine runs a turn in the Task.
+fn at_work_note(machine: &str) -> String {
+    format!("(at work on {})", render::visible(machine))
+}
+
+/// What following says as it starts on a Task another Machine is at work
+/// on: whose turn it is, and each message written here that waits for it.
+fn elsewhere_notes(status: &TaskStatus, held: &[HeldMessage]) -> Vec<String> {
+    let TaskStatus::Elsewhere { machine } = status else {
+        return Vec::new();
+    };
+    std::iter::once(at_work_note(machine))
+        .chain(held.iter().map(|held| {
+            format!(
+                "(waits for {} to finish: {}{})",
+                render::visible(machine),
+                render::visible(held.text.lines().next().unwrap_or_default()),
+                files_note(held.attachments.len()),
+            )
+        }))
+        .collect()
+}
+
+/// What follows a held message's first line when it carries files.
+fn files_note(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => " [1 file]".to_owned(),
+        count => format!(" [{count} files]"),
+    }
+}
+
 /// Prints the tool result `kind` on one line, after `indent`; nothing for
 /// any other entry.
 fn show_tool_result(indent: &str, kind: &EntryKind) {
@@ -642,9 +688,14 @@ fn settled(state: &TaskState, until: Until) -> Option<ExitCode> {
             );
             Some(ExitCode::FAILURE)
         }
-        (TaskStatus::Working | TaskStatus::AwaitingApproval | TaskStatus::AwaitingAnswer, _) => {
-            None
-        }
+        // Another Machine's turn isn't one this CLI waits for.
+        (
+            TaskStatus::Working
+            | TaskStatus::AwaitingApproval
+            | TaskStatus::AwaitingAnswer
+            | TaskStatus::Elsewhere { .. },
+            _,
+        ) => None,
     }
 }
 
@@ -662,5 +713,53 @@ fn discard_typed_ahead() {
     if let Err(error) = rustix::termios::tcflush(io::stdin(), QueueSelector::IFlush) {
         // Not fatal: the explicit y/n answer still guards the prompt.
         eprintln!("(couldn't clear typed-ahead input: {error})");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{HeldMessage, TaskStatus};
+
+    use super::elsewhere_notes;
+
+    fn held(text: &str, files: &[&str]) -> HeldMessage {
+        HeldMessage {
+            text: text.to_owned(),
+            attachments: files.iter().map(Into::into).collect(),
+        }
+    }
+
+    #[test]
+    fn a_task_at_work_elsewhere_says_whose_turn_it_is_and_what_waits_for_it() {
+        let status = TaskStatus::Elsewhere {
+            machine: "desktop".to_owned(),
+        };
+
+        assert_eq!(
+            elsewhere_notes(
+                &status,
+                &[
+                    held("Next", &[]),
+                    held("More\nlines", &["/scratch/a.pdf"]),
+                    held("", &["/scratch/a.pdf", "/scratch/b.pdf"]),
+                ]
+            ),
+            [
+                "(at work on desktop)",
+                "(waits for desktop to finish: Next)",
+                "(waits for desktop to finish: More [1 file])",
+                "(waits for desktop to finish:  [2 files])",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_task_at_work_here_or_idle_has_nothing_to_say_about_another_machine() {
+        let none = Vec::<String>::new();
+        assert_eq!(
+            elsewhere_notes(&TaskStatus::Working, &[held("Next", &[])]),
+            none
+        );
+        assert_eq!(elsewhere_notes(&TaskStatus::Idle, &[]), none);
     }
 }

@@ -56,6 +56,16 @@ pub struct DeletedTask {
     pub deleted: Hlc,
 }
 
+/// An Output with the Machine that recorded it last, which is where the
+/// file is (ADR 0076).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedOutput {
+    /// The Output.
+    pub output: Output,
+    /// The Machine whose Task activity last made or changed the file.
+    pub machine: MachineId,
+}
+
 /// A Run as the Automation's history lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunSummary {
@@ -123,7 +133,7 @@ pub(crate) const MATCH_START: char = '\u{2}';
 pub(crate) const MATCH_END: char = '\u{3}';
 
 /// Every row `sql` selects, read back through `decode`.
-fn collect<T>(
+pub(crate) fn collect<T>(
     connection: &Connection,
     sql: &str,
     parameters: impl Params,
@@ -395,15 +405,37 @@ pub(crate) fn outputs(connection: &Connection, task: TaskId) -> Result<Vec<Outpu
         connection,
         "SELECT path, change FROM outputs WHERE task = ?1 ORDER BY path",
         params![key(task.uuid())],
+        output,
+    )
+}
+
+pub(crate) fn outputs_with_machines(
+    connection: &Connection,
+    task: TaskId,
+) -> Result<Vec<RecordedOutput>, StoreError> {
+    collect(
+        connection,
+        "SELECT path, change, machine FROM outputs WHERE task = ?1 ORDER BY path",
+        params![key(task.uuid())],
         |row| {
-            let change = StoredOutputChange::from_spelled(&row.get::<_, String>(1)?)?;
-            Output::new(row.get::<_, String>(0)?, change.to_change()).map_err(|error| {
-                StoreError::Corrupt {
-                    reason: error.to_string(),
-                }
+            let machine: Option<Vec<u8>> = row.get(2)?;
+            let machine = machine.ok_or_else(|| StoreError::Corrupt {
+                reason: "an Output no Machine recorded".to_owned(),
+            })?;
+            Ok(RecordedOutput {
+                output: output(row)?,
+                machine: MachineId::from_uuid(uuid(&machine)?),
             })
         },
     )
+}
+
+/// The Output in columns 0 (path) and 1 (change) of `row`.
+fn output(row: &Row<'_>) -> Result<Output, StoreError> {
+    let change = StoredOutputChange::from_spelled(&row.get::<_, String>(1)?)?;
+    Output::new(row.get::<_, String>(0)?, change.to_change()).map_err(|error| StoreError::Corrupt {
+        reason: error.to_string(),
+    })
 }
 
 pub(crate) fn history(

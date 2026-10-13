@@ -2,7 +2,9 @@
 //!
 //! [`apply`] folds one event into them. Applying every event in log order
 //! to empty tables gives the same tables as applying each event as it was
-//! appended, which is what lets [`rebuild`] start from nothing.
+//! appended, which is what lets [`rebuild`] start from nothing. The same
+//! holds for the events of one Task, Project, Automation or Run alone, which
+//! is what lets a late event rebuild only its own (ADR 0073, [`scope`]).
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -12,21 +14,36 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
-use concierge_event::Hlc;
 use concierge_event::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
     StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
     StoredRun, StoredRunOutcome, StoredTask, StoredTaskEvent, attach, detach, from_json, to_json,
 };
+use concierge_event::{Event, Hlc};
 
 use crate::error::StoreError;
+use crate::files;
+use crate::places::{self, Owner};
 use crate::query::{MATCH_END, MATCH_START};
+use crate::scope::{self, Entry};
 
 /// Which way of folding events built the projections. Bump it whenever
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 10;
+const FOLD_VERSION: i64 = 12;
+
+/// What the log's `payload` says, if this version can read it: the event as
+/// the projections fold it, and as the domain has it. That is not so for
+/// text that isn't JSON, a group or kind this version doesn't know, or a
+/// value the domain refuses, such as a relative Folder or an empty title.
+/// Such an event stays in the log and changes nothing, on every Machine, so
+/// no reader fails on it (ADR 0011).
+pub(crate) fn readable(payload: &str) -> Option<(StoredEvent, Event)> {
+    let stored = from_json::<StoredEvent>(payload).ok()?;
+    let event = stored.to_event().ok()??;
+    Some((stored, event))
+}
 
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
@@ -58,18 +75,29 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM automations;
          DELETE FROM runs;
          DELETE FROM outputs;
-         DELETE FROM search;",
+         DELETE FROM search;
+         DELETE FROM event_scopes;
+         DELETE FROM folders;
+         DELETE FROM folder_places;
+         DELETE FROM scratch_files;
+         DELETE FROM session_parts;
+         DELETE FROM project_files;",
     )?;
     let mut statement = transaction.prepare(
-        "SELECT position, hlc, payload, machine FROM events ORDER BY hlc, machine, sequence",
+        "SELECT position, hlc, payload, machine, sequence FROM events
+         ORDER BY hlc, machine, sequence",
     )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
-        let position: i64 = row.get(0)?;
-        let at = hlc(row.get(1)?)?;
-        let event = from_json(&row.get::<_, String>(2)?).unwrap_or(StoredEvent::Unknown);
-        let machine = Uuid::from_bytes(row.get(3)?);
-        apply(transaction, position, at, machine, &event)?;
+        let entry = Entry {
+            position: row.get(0)?,
+            at: hlc(row.get(1)?)?,
+            machine: Uuid::from_bytes(row.get(3)?),
+            sequence: row.get(4)?,
+        };
+        if let Some((event, _)) = readable(&row.get::<_, String>(2)?) {
+            fold(transaction, entry, &event)?;
+        }
     }
     transaction.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('projections', ?1)",
@@ -85,6 +113,19 @@ pub(crate) fn hlc(packed: i64) -> Result<Hlc, StoreError> {
     })
 }
 
+/// Folds an event new to the log, at `entry`, on top of everything applied
+/// before it: files it under the thing it is about, then applies it.
+pub(crate) fn fold(
+    transaction: &Transaction<'_>,
+    entry: Entry,
+    event: &StoredEvent,
+) -> Result<(), StoreError> {
+    if let Some(scope) = scope::of(event) {
+        scope::record(transaction, scope, entry)?;
+    }
+    apply(transaction, entry.position, entry.at, entry.machine, event)
+}
+
 /// Folds the event at `position`, stamped `at` and recorded by `machine`,
 /// into the projections.
 pub(crate) fn apply(
@@ -95,20 +136,32 @@ pub(crate) fn apply(
     event: &StoredEvent,
 ) -> Result<(), StoreError> {
     match event {
-        StoredEvent::Project(event) => apply_project(transaction, event),
-        StoredEvent::Task(event) => apply_task(transaction, at, event),
-        StoredEvent::Activity(activity) => apply_activity(transaction, position, at, activity),
+        StoredEvent::Project(event) => apply_project(transaction, machine, event),
+        StoredEvent::Task(event) => apply_task(transaction, at, machine, event),
+        StoredEvent::Activity(activity) => {
+            apply_activity(transaction, position, at, machine, activity)
+        }
         StoredEvent::Automation(event) => apply_automation(transaction, at, machine, event),
+        StoredEvent::Files(_) => files::apply(transaction, at, machine, event),
         StoredEvent::Unknown => Ok(()),
     }
 }
 
 fn apply_project(
     transaction: &Transaction<'_>,
+    machine: Uuid,
     event: &StoredProjectEvent,
 ) -> Result<(), StoreError> {
     match event {
-        StoredProjectEvent::Created { project } => create_project(transaction, project),
+        StoredProjectEvent::Created { project } => {
+            create_project(transaction, project)?;
+            places::created(
+                transaction,
+                Owner::Project(project.id),
+                &project.folders,
+                machine,
+            )
+        }
         StoredProjectEvent::Renamed { project, name } => {
             change_project(transaction, *project, |stored| StoredProject {
                 name: name.clone(),
@@ -119,13 +172,15 @@ fn apply_project(
             change_project(transaction, *project, |stored| StoredProject {
                 folders: attach(&stored.folders, folder.clone()),
                 ..stored
-            })
+            })?;
+            places::attached(transaction, Owner::Project(*project), folder, machine)
         }
         StoredProjectEvent::FolderDetached { project, folder } => {
             change_project(transaction, *project, |stored| StoredProject {
                 folders: detach(&stored.folders, folder),
                 ..stored
-            })
+            })?;
+            places::detached(transaction, Owner::Project(*project), folder)
         }
         StoredProjectEvent::Placed { project, rank } => {
             transaction.execute(
@@ -144,6 +199,17 @@ fn apply_project(
         StoredProjectEvent::ConnectorsChanged { project, choices } => {
             set_connectors(transaction, "projects", *project, choices)
         }
+        StoredProjectEvent::FolderMapped {
+            project,
+            folder,
+            path,
+        } => places::mapped(
+            transaction,
+            Owner::Project(*project),
+            folder,
+            path.as_deref(),
+            machine,
+        ),
         StoredProjectEvent::Unknown => Ok(()),
     }
 }
@@ -151,10 +217,14 @@ fn apply_project(
 fn apply_task(
     transaction: &Transaction<'_>,
     at: Hlc,
+    machine: Uuid,
     event: &StoredTaskEvent,
 ) -> Result<(), StoreError> {
     match event {
-        StoredTaskEvent::Created { task } => create_task(transaction, task, at),
+        StoredTaskEvent::Created { task } => {
+            create_task(transaction, task, at)?;
+            places::created(transaction, Owner::Task(task.id), &task.folders, machine)
+        }
         StoredTaskEvent::Renamed { task, title } => rename_task(transaction, *task, title),
         StoredTaskEvent::Pinned { task, rank } => set_pinned(transaction, *task, Some(*rank)),
         StoredTaskEvent::Unpinned { task } => set_pinned(transaction, *task, None),
@@ -165,17 +235,10 @@ fn apply_task(
                 ..stored
             })
         }
-        StoredTaskEvent::FolderAttached { task, folder } => {
-            change_task(transaction, *task, at, |stored| StoredTask {
-                folders: attach(&stored.folders, folder.clone()),
-                ..stored
-            })
-        }
-        StoredTaskEvent::FolderDetached { task, folder } => {
-            change_task(transaction, *task, at, |stored| StoredTask {
-                folders: detach(&stored.folders, folder),
-                ..stored
-            })
+        StoredTaskEvent::FolderAttached { .. }
+        | StoredTaskEvent::FolderDetached { .. }
+        | StoredTaskEvent::FolderMapped { .. } => {
+            apply_task_folders(transaction, at, machine, event)
         }
         StoredTaskEvent::AccessChanged { task, access } => {
             change_task(transaction, *task, at, |stored| StoredTask {
@@ -213,10 +276,45 @@ fn apply_task(
     }
 }
 
+/// The events that change which Folders a Task has, and where each Machine
+/// has them.
+fn apply_task_folders(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    machine: Uuid,
+    event: &StoredTaskEvent,
+) -> Result<(), StoreError> {
+    match event {
+        StoredTaskEvent::FolderAttached { task, folder } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                folders: attach(&stored.folders, folder.clone()),
+                ..stored
+            })?;
+            places::attached(transaction, Owner::Task(*task), folder, machine)
+        }
+        StoredTaskEvent::FolderDetached { task, folder } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                folders: detach(&stored.folders, folder),
+                ..stored
+            })?;
+            places::detached(transaction, Owner::Task(*task), folder)
+        }
+        StoredTaskEvent::FolderMapped { task, folder, path } => places::mapped(
+            transaction,
+            Owner::Task(*task),
+            folder,
+            path.as_deref(),
+            machine,
+        ),
+        _ => Ok(()),
+    }
+}
+
 fn apply_activity(
     transaction: &Transaction<'_>,
     position: i64,
     at: Hlc,
+    machine: Uuid,
     activity: &StoredActivity,
 ) -> Result<(), StoreError> {
     let (task, searchable) = match activity {
@@ -242,7 +340,7 @@ fn apply_activity(
         | StoredActivity::Notice { task, .. }
         | StoredActivity::CommandOutput { task, .. } => (task, None),
         StoredActivity::OutputRecorded { task, path, change } => {
-            record_output(transaction, *task, path, *change)?;
+            record_output(transaction, *task, path, *change, machine)?;
             (task, None)
         }
         StoredActivity::Unknown => return Ok(()),
@@ -348,10 +446,7 @@ fn delete_task(transaction: &Transaction<'_>, task: Uuid, at: Hlc) -> Result<(),
          SELECT id, title, created, last_activity, ?2, record FROM tasks WHERE id = ?1",
         params![task, at.to_packed()],
     )?;
-    transaction.execute(
-        "DELETE FROM search WHERE rowid IN (SELECT position FROM events WHERE task = ?1)",
-        params![task],
-    )?;
+    scope::forget_search(transaction, task)?;
     transaction.execute("DELETE FROM tasks WHERE id = ?1", params![task])?;
     Ok(())
 }
@@ -544,11 +639,14 @@ fn index(transaction: &Transaction<'_>, position: i64, text: &str) -> Result<(),
     Ok(())
 }
 
+/// Records that `machine` made or changed the file at `path` in `task`. It
+/// is the Machine the file is on, until another says it changed it too.
 fn record_output(
     transaction: &Transaction<'_>,
     task: Uuid,
     path: &Path,
     change: StoredOutputChange,
+    machine: Uuid,
 ) -> Result<(), StoreError> {
     let path = path.to_str().ok_or_else(|| StoreError::Corrupt {
         reason: format!("Output path {} isn't UTF-8", path.display()),
@@ -565,8 +663,8 @@ fn record_output(
         None => change,
     };
     transaction.execute(
-        "INSERT OR REPLACE INTO outputs (task, path, change) VALUES (?1, ?2, ?3)",
-        params![key(task), path, change.spelled()],
+        "INSERT OR REPLACE INTO outputs (task, path, change, machine) VALUES (?1, ?2, ?3, ?4)",
+        params![key(task), path, change.spelled(), key(machine)],
     )?;
     Ok(())
 }

@@ -8,7 +8,8 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-use crate::api::{AppState, Shared, router};
+use crate::api::{AppState, Shared, router, sweep_turns, sweep_until_stopped};
+use crate::blobs::BlobFiles;
 use crate::clock::{Clock, SystemClock};
 use crate::config::{Config, ConfigError};
 use crate::hub::Hub;
@@ -16,6 +17,7 @@ use crate::mail::Mailer;
 use crate::rate::RateLimits;
 use crate::secret::CodeKey;
 use crate::store::{Store, StoreError};
+use crate::uploads::Uploads;
 
 /// Why the server couldn't start.
 #[derive(Debug, thiserror::Error)]
@@ -51,8 +53,10 @@ pub struct ServeError(io::Error);
 pub struct RunningServer {
     address: SocketAddr,
     hub: Arc<Hub>,
+    state: AppState,
     stop: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<io::Result<()>>>,
+    sweeper: Option<JoinHandle<()>>,
 }
 
 /// Starts a server with `config`, mailing codes with `mailer`.
@@ -94,7 +98,18 @@ pub async fn start_with_clock(
     let hub = Arc::new(Hub::default());
     let limits =
         RateLimits::new(usize::try_from(config.mail.max_codes_per_hour).unwrap_or(usize::MAX));
-    let app = router(AppState::new(Shared {
+    let turn_sweep = config.turn_sweep;
+    let blobs = BlobFiles::beside(&config.database);
+    // An upload the last run died in the middle of left its file behind.
+    blobs
+        .remove_partials()
+        .map_err(|source| StoreError::Blobs {
+            path: blobs.root().to_owned(),
+            source,
+        })?;
+    let state = AppState::new(Shared {
+        blobs,
+        uploads: Uploads::default(),
         config,
         store: Arc::new(store),
         mailer,
@@ -102,7 +117,9 @@ pub async fn start_with_clock(
         limits,
         hub: Arc::clone(&hub),
         code_key,
-    }));
+    });
+    let app = router(state.clone());
+    let sweeper = turn_sweep.map(|every| tokio::spawn(sweep_until_stopped(state.clone(), every)));
     let (stop, stopped) = oneshot::channel::<()>();
     let serving = axum::serve(
         listener,
@@ -117,8 +134,10 @@ pub async fn start_with_clock(
     Ok(RunningServer {
         address,
         hub,
+        state,
         stop: Some(stop),
         task: Some(task),
+        sweeper,
     })
 }
 
@@ -130,8 +149,15 @@ impl RunningServer {
         self.address
     }
 
-    /// Closes every push socket, stops taking requests and waits for the
-    /// ones in flight.
+    /// Ends the turn leases that have run out by the server's clock and
+    /// tells the Machines concerned, as the sweep that runs every few
+    /// seconds does. Tests that move the clock call it instead of waiting.
+    pub async fn sweep_turns(&self) {
+        sweep_turns(&self.state).await;
+    }
+
+    /// Closes every push socket, stops taking requests and the sweep of
+    /// turns, and waits for the requests in flight.
     ///
     /// # Errors
     ///
@@ -140,6 +166,9 @@ impl RunningServer {
         self.hub.stop();
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
+        }
+        if let Some(sweeper) = self.sweeper.take() {
+            let _ = sweeper.await;
         }
         match self.task.take() {
             Some(task) => match task.await {

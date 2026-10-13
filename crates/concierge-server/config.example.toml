@@ -98,7 +98,8 @@ open_to = "accounts"
 [limits]
 # The largest file the server keeps, and the most it keeps for one
 # Account. Write a number and a unit: B, KB, MB, GB, or KiB, MiB, GiB. A
-# file over the limit stays on its Machine. Syncing arrives in a later
-# release; until then these are checked but nothing enforces them.
+# file over the limit stays on its Machine, and an Account that would go
+# over its total can't upload more blobs. The blobs are files in a `blobs`
+# directory beside the database.
 file = "100 MiB"
 account = "10 GiB"

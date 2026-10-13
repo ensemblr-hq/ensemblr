@@ -15,6 +15,7 @@ pub(crate) mod dictation;
 pub(crate) mod draft;
 pub(crate) mod file_menu;
 pub(crate) mod files;
+pub(crate) mod folders;
 pub(crate) mod grants;
 #[cfg(target_os = "linux")]
 pub(crate) mod motion;

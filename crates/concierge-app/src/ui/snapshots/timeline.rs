@@ -354,6 +354,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         options: ClaudeOptions::default(),
                         context_window: None,
                         subagents: Vec::new(),
+                        held: Vec::new(),
                     }),
                 },
                 cx,

@@ -1,0 +1,154 @@
+//! `POST /v1/events` and `POST /v1/events/pull`: the replicated log
+//! (ADR 0073).
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::State;
+use concierge_event::Hlc;
+use concierge_sync::wire::{
+    ErrorKind, EventBatch, EventsStored, MAX_CLOCK_AHEAD, MAX_PULL_EVENTS, PullRequest, Pulled,
+    Push, WireEvent,
+};
+
+use super::extract::{Authenticated, JsonBody};
+use super::{ApiError, AppState};
+use crate::clock::millis;
+use crate::store::Stored;
+
+/// About how many bytes of payload one pull answers with. The answer holds
+/// at least one event, however large.
+const PULL_BYTES: usize = 8 * 1024 * 1024;
+
+/// `POST /v1/events`: stores a batch of the asking Machine's own events.
+pub(super) async fn store_events(
+    State(state): State<AppState>,
+    signed_in: Authenticated,
+    JsonBody(batch): JsonBody<EventBatch>,
+) -> Result<Json<EventsStored>, ApiError> {
+    let machine = signed_in.owner.machine;
+    let account = signed_in.owner.account.id;
+    check_events(&batch.events, &signed_in, state.now())?;
+    let events = batch.events;
+    let count = events.len();
+    let now = state.now();
+    let stored = state
+        .store(move |store| store.store_events(account, machine, &events, now))
+        .await?;
+    match stored {
+        Stored::Held { held, added } => {
+            tracing::debug!(%machine, count, added, held, "events stored");
+            if added > 0 {
+                state.notify_others(account, machine, Push::Events).await;
+            }
+            Ok(Json(EventsStored { held }))
+        }
+        Stored::Conflict { sequence } => {
+            tracing::warn!(%machine, sequence, "an event came again with other contents");
+            Err(ApiError::new(
+                ErrorKind::EventConflict,
+                format!(
+                    "the server holds event {sequence} of this Machine with other contents: \
+                     this Machine's log isn't the one it sent before"
+                ),
+            ))
+        }
+        Stored::Gap { expected, got } => Err(ApiError::new(
+            ErrorKind::EventGap,
+            format!(
+                "the server expected event {expected} of this Machine next, but the batch has \
+                 {got}: send from {expected}"
+            ),
+        )),
+    }
+}
+
+/// Refuses events that aren't the asking Machine's, aren't numbered or
+/// stamped as a Machine writes them, or are stamped too far ahead of
+/// `now`.
+fn check_events(events: &[WireEvent], signed_in: &Authenticated, now: i64) -> Result<(), ApiError> {
+    let latest = now.saturating_add(millis(MAX_CLOCK_AHEAD));
+    let mut ahead_by: Option<i64> = None;
+    let mut previous = 0;
+    for event in events {
+        if event.machine != signed_in.owner.machine {
+            return Err(ApiError::invalid(format!(
+                "an event is from Machine {}: a Machine sends only its own events",
+                event.machine
+            )));
+        }
+        if event.sequence == 0 || i64::try_from(event.sequence).is_err() {
+            return Err(ApiError::invalid(format!(
+                "{} isn't an event's sequence number: they start at 1",
+                event.sequence
+            )));
+        }
+        if event.sequence <= previous {
+            let message = if event.sequence == previous {
+                format!("event {} is in the batch twice", event.sequence)
+            } else {
+                format!(
+                    "event {} comes after event {previous}: send a Machine's events in \
+                     sequence order",
+                    event.sequence
+                )
+            };
+            return Err(ApiError::invalid(message));
+        }
+        previous = event.sequence;
+        let Some(at) = Hlc::from_packed(event.hlc) else {
+            return Err(ApiError::invalid(format!(
+                "event {} has a negative clock reading",
+                event.sequence
+            )));
+        };
+        let wall = i64::try_from(at.wall_millis()).unwrap_or(i64::MAX);
+        if wall > latest {
+            ahead_by = ahead_by.max(Some(wall - now));
+        }
+    }
+    match ahead_by {
+        Some(ahead) => Err(ApiError::new(
+            ErrorKind::ClockAhead,
+            format!(
+                "an event is stamped {} seconds ahead of the server's clock, and the server \
+                 takes at most {}: check this Machine's clock",
+                ahead / 1000,
+                MAX_CLOCK_AHEAD.as_secs()
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `POST /v1/events/pull`: the events of the Account's other Machines
+/// that the asking Machine lacks.
+pub(super) async fn pull_events(
+    State(state): State<AppState>,
+    signed_in: Authenticated,
+    JsonBody(request): JsonBody<PullRequest>,
+) -> Result<Json<Pulled>, ApiError> {
+    let machine = signed_in.owner.machine;
+    let account = signed_in.owner.account.id;
+    let mut holds: HashMap<_, u64> = HashMap::new();
+    for held in request.holds {
+        let entry = holds.entry(held.machine).or_default();
+        *entry = (*entry).max(held.sequence);
+    }
+    let pulled = state
+        .store(move |store| {
+            store.pull_events(account, machine, &holds, MAX_PULL_EVENTS, PULL_BYTES)
+        })
+        .await?;
+    tracing::debug!(
+        %machine,
+        events = pulled.events.len(),
+        more = pulled.more,
+        "events pulled"
+    );
+    Ok(Json(Pulled {
+        events: pulled.events,
+        more: pulled.more,
+        yours: pulled.yours,
+    }))
+}

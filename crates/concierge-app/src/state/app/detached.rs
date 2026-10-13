@@ -1,0 +1,93 @@
+//! The Chat the Quick panel asks for: made without opening it in the Main
+//! window, and handed to the panel, or asked the question anyway when the
+//! panel is gone.
+
+use std::future::Future;
+use std::path::PathBuf;
+
+use concierge_client::{ClientError, TaskInfo};
+use concierge_core::TaskId;
+use gpui::{App, Context};
+
+use super::{ALREADY_STARTING, AppState, NOT_CONNECTED, ask_unwatched, setup};
+use crate::model::grants::HELD_BACK;
+
+impl AppState {
+    /// Creates a Chat without opening it, for the Quick panel, and hands what
+    /// came of it to `deliver`: the Chat's id, or what to tell the user (the
+    /// Main window's error notice stays out of it). `deliver` runs later,
+    /// never in this call, and says whether anybody took the answer. When
+    /// nobody did, because the panel closed while the Chat was being made,
+    /// the Chat gets `question` and its `attachments` anyway, so the sidebar
+    /// doesn't list an empty Chat the user asked something of.
+    pub(crate) fn create_chat_detached(
+        &mut self,
+        question: String,
+        attachments: Vec<PathBuf>,
+        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let started = match self.client.clone() {
+            _ if self.new_work_held_back() => Err(HELD_BACK.to_owned()),
+            _ if self.setup().is_some() => Err(setup::SETTING_UP.to_owned()),
+            None => Err(NOT_CONNECTED.to_owned()),
+            Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
+            Some(client) => {
+                self.creating_detached = true;
+                Ok(self
+                    .io
+                    .run(async move { client.create_task_with_defaults(None, Vec::new()).await }))
+            }
+        };
+        Self::finish_detached_chat(started, question, attachments, deliver, cx);
+    }
+
+    /// Waits for the Chat `started` makes, here, so it finishes whatever
+    /// becomes of the panel that asked: the flag that holds up the next Chat
+    /// is cleared when the Chat is made, not when somebody is there to hear
+    /// of it. `started` is an error when no request went out.
+    pub(super) fn finish_detached_chat(
+        started: Result<
+            impl Future<Output = Option<Result<TaskInfo, ClientError>>> + 'static,
+            String,
+        >,
+        question: String,
+        attachments: Vec<PathBuf>,
+        deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let requested = started.is_ok();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let created = match started {
+                Ok(created) => match created.await {
+                    Some(Ok(task)) => Ok(task),
+                    Some(Err(error)) => Err(format!("Couldn't start a Chat: {error}")),
+                    None => Err(NOT_CONNECTED.to_owned()),
+                },
+                Err(message) => Err(message),
+            };
+            let settled = this.update(cx, |this, cx| {
+                if requested {
+                    this.creating_detached = false;
+                }
+                cx.notify();
+                created.map(|task| {
+                    let id = task.id;
+                    this.tasks.changed(task);
+                    id
+                })
+            });
+            // The app is quitting.
+            let Ok(settled) = settled else {
+                return;
+            };
+            let id = settled.as_ref().ok().copied();
+            let taken = cx.update(|cx| deliver(settled, cx));
+            if let (false, Some(id), Some(app)) = (taken, id, this.upgrade()) {
+                ask_unwatched(&app, id, question, attachments, cx);
+            }
+        })
+        .detach();
+    }
+}

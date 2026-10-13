@@ -17,28 +17,47 @@ mod sign_in;
 mod view;
 mod words;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use concierge_core::{EmailAddress, MachineId};
-use concierge_protocol::{AccountStatus, Failure, FailureKind, Request, Response};
+use concierge_protocol::{AccountStatus, Failure, FailureKind, Request, Response, SyncStatus};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
-use concierge_sync::wire::{AccountState, ErrorKind, MachineInfo, MachineToken};
+use concierge_sync::wire::{AccountState, ErrorKind, MachineInfo, MachineToken, Push};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use saved::Saved;
 use view::view;
-use words::{explain, invalid, not_told, sync_failure};
+pub(crate) use words::explain;
+use words::{invalid, not_told, sync_failure};
 
 /// What a Machine signed out from elsewhere is told.
 pub(crate) const SIGNED_OUT_ELSEWHERE: &str = "This Machine was signed out by another of the \
     Account's Machines or by the Sync server's operator.";
 
+/// What the Account tells the sync engine (ADR 0073).
+#[derive(Debug)]
+pub(crate) enum Signal {
+    /// This Machine is signed in and its push task started: sync.
+    SignedIn,
+    /// This Machine signed out, or the server signed it out.
+    SignedOut,
+    /// The push socket is open: the server may have pushed things this
+    /// Machine missed while it wasn't.
+    SocketOpened,
+    /// The server pushed something other than a sign-out.
+    Pushed(Push),
+}
+
 /// This Machine's Account.
 pub(crate) struct Account {
     inner: Arc<Inner>,
+    /// What the engine reads [`Signal`]s from, until it takes it.
+    signals: Mutex<Option<mpsc::UnboundedReceiver<Signal>>>,
 }
 
 /// What the push task and the sign-in in flight share with the requests.
@@ -58,6 +77,11 @@ struct Inner {
     push: Mutex<Option<JoinHandle<()>>>,
     /// Set once the daemon stops: no push task starts after it.
     stopped: AtomicBool,
+    /// Where [`Signal`]s go: the sync engine reads them.
+    signals: mpsc::UnboundedSender<Signal>,
+    /// What the Account's Machines are called, as the server last said, for
+    /// the places that name a Machine without waiting on a request.
+    names: Mutex<HashMap<MachineId, String>>,
 }
 
 /// Where this Machine stands.
@@ -89,6 +113,8 @@ struct Session {
     machines: Vec<MachineInfo>,
     /// Why the server couldn't be asked just now.
     problem: Option<String>,
+    /// How replicating the log goes, as the sync engine last said.
+    sync: Option<SyncStatus>,
 }
 
 /// What a call about the signed-in session needs, taken out of the lock.
@@ -118,6 +144,7 @@ impl Account {
                     saved,
                     machines: Vec::new(),
                     problem: None,
+                    sync: None,
                 }),
                 None => State::SignedOut { notice: None },
             },
@@ -127,6 +154,7 @@ impl Account {
                 State::SignedOut { notice: None }
             }
         };
+        let (signals, received) = mpsc::unbounded_channel();
         Self {
             inner: Arc::new(Inner {
                 file,
@@ -136,8 +164,46 @@ impl Account {
                 next_id: AtomicU64::new(1),
                 push: Mutex::default(),
                 stopped: AtomicBool::new(false),
+                signals,
+                names: Mutex::default(),
             }),
+            signals: Mutex::new(Some(received)),
         }
+    }
+
+    /// What the sync engine reads the Account's [`Signal`]s from. The
+    /// engine takes it once; it is `None` after that.
+    pub(crate) fn take_signals(&self) -> Option<mpsc::UnboundedReceiver<Signal>> {
+        lock(&self.signals).take()
+    }
+
+    /// What a request to the Sync server needs, or `None` when this Machine
+    /// isn't signed in to an Account.
+    pub(crate) async fn session(&self) -> Option<(SyncClient, MachineToken)> {
+        let state = self.inner.state.lock().await;
+        asking(&state).map(|asking| (asking.client, asking.token))
+    }
+
+    /// What the Account's Machines call `machine`, as the server last said;
+    /// `None` for one it never listed.
+    pub(crate) fn machine_name(&self, machine: MachineId) -> Option<String> {
+        lock(&self.inner.names).get(&machine).cloned()
+    }
+
+    /// Records how replicating the log goes, for Settings. Ignored when this
+    /// Machine isn't signed in.
+    pub(crate) async fn set_sync(&self, status: SyncStatus) {
+        if let State::SignedIn(session) = &mut *self.inner.state.lock().await {
+            session.sync = Some(status);
+        }
+    }
+
+    /// The server said `token` isn't signed in: this Machine forgets it, if
+    /// it is still the one held.
+    pub(crate) async fn signed_out(&self, token: &MachineToken) {
+        self.inner
+            .forget_token(token, Some(SIGNED_OUT_ELSEWHERE.to_owned()))
+            .await;
     }
 
     /// Opens the push socket if this Machine is signed in. Call it once
@@ -352,6 +418,13 @@ impl Inner {
         if let Some(previous) = previous {
             previous.abort();
         }
+        self.signal(Signal::SignedIn);
+    }
+
+    /// Tells the sync engine. Nobody listening is fine: a daemon in a test
+    /// may run none.
+    fn signal(&self, signal: Signal) {
+        let _unheard = self.signals.send(signal);
     }
 
     /// Stops the push task, unless it is the one asking.
@@ -370,7 +443,9 @@ impl Inner {
             tracing::error!(%error, file = %self.file.display(), "couldn't remove the signed-in Account");
         }
         *state = State::SignedOut { notice };
+        lock(&self.names).clear();
         self.stop_push();
+        self.signal(Signal::SignedOut);
     }
 
     /// Forgets `token` if it is still the one this Machine holds: a sign-in
@@ -393,6 +468,11 @@ impl Inner {
         }
         match answer {
             Ok(account) => {
+                *lock(&self.names) = account
+                    .machines
+                    .iter()
+                    .map(|machine| (machine.id, machine.name.clone()))
+                    .collect();
                 session.machines = account.machines;
                 session.problem = None;
             }

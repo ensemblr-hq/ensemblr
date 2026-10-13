@@ -41,14 +41,16 @@ fn too_many_sign_ins_for_one_address_are_rate_limited() {
 #[test]
 fn too_many_sign_ins_from_one_ip_are_rate_limited() {
     let server = TestServer::start();
-    for n in 0..30 {
-        let tried = sign_in_from(&server, &format!("person{n}@example.com"), "198.51.100.7");
-        assert_eq!(tried.kind(), "code_expired", "{tried:?}");
-    }
-    let limited = sign_in_from(&server, "another@example.com", "198.51.100.7");
-    assert_eq!(limited.status, 429, "{limited:?}");
-    let elsewhere = sign_in_from(&server, "another@example.com", "203.0.113.5");
-    assert_eq!(elsewhere.kind(), "code_expired", "{elsewhere:?}");
+    let tried: Vec<String> = (0..30)
+        .map(|n| sign_in_from(&server, &format!("person{n}@example.com"), "198.51.100.7"))
+        .map(|answer| answer.kind().to_owned())
+        .collect();
+    assert!(tried.iter().all(|kind| kind == "code_expired"), "{tried:?}");
+    let statuses = [
+        sign_in_from(&server, "another@example.com", "198.51.100.7").status,
+        sign_in_from(&server, "another@example.com", "203.0.113.5").status,
+    ];
+    assert_eq!(statuses, [429, 400], "the same address from another IP");
 }
 
 #[test]

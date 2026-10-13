@@ -8,6 +8,7 @@
 //! the daemon makes the file when a client wants to open it and never
 //! writes to it.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -15,16 +16,17 @@ use std::path::{Path, PathBuf};
 use concierge_core::{Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{
-    Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectMemory, ProjectOutput,
-    TaskDirectories,
+    Failure, FailureKind, FolderTarget, InstructionsPreview, ProjectInfo, ProjectMemory,
+    ProjectOutput, TaskDirectories,
 };
-use concierge_sandbox::claude_projects_entry;
 use concierge_store::Reader;
 use uuid::Uuid;
 
 use crate::folder;
 use crate::memory;
-use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, roots_of, unknown_task};
+use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, unknown_task};
+use crate::sync::files::{self, Listing};
+use crate::sync::machine_name;
 use crate::task::record::folder_paths;
 
 impl Registry {
@@ -37,7 +39,11 @@ impl Registry {
             .read(Reader::projects)
             .await
             .map_err(|error| internal(&error))?;
-        Ok(projects.iter().map(info).collect())
+        let mut infos = Vec::with_capacity(projects.len());
+        for project in &projects {
+            infos.push(self.info(project).await);
+        }
+        Ok(infos)
     }
 
     /// The Project `project`.
@@ -77,7 +83,7 @@ impl Registry {
             })?;
         self.save(ProjectEvent::Created(project.clone())).await?;
         tracing::info!(project = %project.id(), "created a project");
-        Ok(info(&project))
+        Ok(self.info(&project).await)
     }
 
     /// Renames `project`. Its directory stays where it is; its Tasks'
@@ -91,7 +97,7 @@ impl Registry {
         let _changing = self.projects.lock().await;
         let current = self.project(project).await?;
         if current.name() == &name {
-            return Ok(info(&current));
+            return Ok(self.info(&current).await);
         }
         self.save(ProjectEvent::Renamed {
             project,
@@ -99,7 +105,7 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
-        Ok(info(&current.renamed(name)))
+        Ok(self.info(&current.renamed(name)).await)
     }
 
     /// Attaches the Folder at `path` to `project`.
@@ -112,7 +118,7 @@ impl Registry {
         let _changing = self.projects.lock().await;
         let current = self.project(project).await?;
         if current.folders().contains(&folder) {
-            return Ok(info(&current));
+            return Ok(self.info(&current).await);
         }
         self.save(ProjectEvent::FolderAttached {
             project,
@@ -120,7 +126,7 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
-        Ok(info(&current.with_folder(folder)))
+        Ok(self.info(&current.with_folder(folder)).await)
     }
 
     /// Detaches the Folder at `path` from `project`.
@@ -146,7 +152,7 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
-        Ok(info(&current.without_folder(&folder)))
+        Ok(self.info(&current.without_folder(&folder)).await)
     }
 
     /// Makes `project`'s Instructions file if it isn't there, and returns
@@ -196,89 +202,102 @@ impl Registry {
         project: ProjectId,
     ) -> Result<ProjectMemory, Failure> {
         let project = self.project(project).await?;
-        let home = self.shared.layout.home().to_owned();
-        let directory = self.shared.layout.project_directory(&project);
+        let layout = self.shared.layout.clone();
+        let directory = layout.project_directory(&project);
         // Finding the entry canonicalizes the path, which touches the disk.
         blocking("The Project's Memory didn't answer in time.", move || {
-            let entry = claude_projects_entry(&home, &directory);
-            memory::read(&entry.join(memory::DIRECTORY_NAME))
+            memory::read(&layout.memory_directory(&directory))
         })
         .await
     }
 
     /// The Outputs of every Task in `project`, archived ones too, newest
     /// first, each with the Task that made it. Work files stay out
-    /// (ADR 0057), and so does a file deleted since.
+    /// (ADR 0057), and so does a file deleted since. An Output another
+    /// Machine recorded is listed at where this one has it, or with the name
+    /// of the Machine it is on and no date (ADR 0076).
     pub(crate) async fn project_outputs(
         &self,
         project: ProjectId,
     ) -> Result<Vec<ProjectOutput>, Failure> {
         let layout = self.shared.layout.clone();
-        let found = self
+        let this = self.shared.store.machine();
+        let listings = self
             .shared
             .store
             .read(move |reader| {
                 if reader.project(project)?.is_none() {
                     return Ok(None);
                 }
-                let mut found = Vec::new();
+                let mut listings = Vec::new();
                 for summary in reader.tasks()? {
                     let task = summary.task.id();
                     if summary.task.project() != Some(project) {
                         continue;
                     }
-                    let Some(roots) = roots_of(reader, &layout, task)? else {
-                        continue;
-                    };
-                    for output in reader.outputs(task)? {
-                        if !roots.is_work_file(output.path()) {
-                            found.push((task, output.path().to_owned(), output.change()));
-                        }
+                    if let Some(listing) = Listing::read(reader, &layout, this, task)? {
+                        listings.push((task, listing));
                     }
                 }
-                Ok(Some(found))
+                Ok(Some(listings))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_project(project))?;
-        let looked = tokio::task::spawn_blocking({
-            let found = found.clone();
-            move || {
-                found
-                    .iter()
-                    .map(|(_, path, _)| std::fs::symlink_metadata(path).ok())
-                    .map(|metadata| metadata.map(|metadata| memory::modified_millis(&metadata)))
-                    .collect::<Vec<_>>()
-            }
+        let paths: Vec<PathBuf> = listings
+            .iter()
+            .flat_map(|(_, listing)| listing.to_look_for())
+            .collect();
+        let looked = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .map(|path| {
+                    let modified = std::fs::symlink_metadata(&path)
+                        .ok()
+                        .map(|metadata| memory::modified_millis(&metadata));
+                    (path, modified)
+                })
+                .collect::<Vec<_>>()
         });
-        // A stat that doesn't answer in time keeps the file, undated.
+        // A stat that doesn't answer in time keeps the files, undated.
         let checked = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
             .await
             .ok()
             .and_then(Result::ok);
-        let mut outputs: Vec<ProjectOutput> = match checked {
-            Some(checked) => found
-                .into_iter()
-                .zip(checked)
-                .filter_map(|((task, path, change), modified)| {
-                    modified.map(|modified| ProjectOutput {
-                        task,
-                        path,
-                        change,
-                        modified,
-                    })
-                })
-                .collect(),
-            None => found
-                .into_iter()
-                .map(|(task, path, change)| ProjectOutput {
-                    task,
-                    path,
-                    change,
-                    modified: None,
-                })
-                .collect(),
+        let (gone, dates): (HashSet<PathBuf>, HashMap<PathBuf, Option<u64>>) = match checked {
+            Some(checked) => {
+                let gone = checked
+                    .iter()
+                    .filter(|(_, modified)| modified.is_none())
+                    .map(|(path, _)| path.clone())
+                    .collect();
+                let dates = checked
+                    .into_iter()
+                    .filter_map(|(path, modified)| modified.map(|modified| (path, modified)))
+                    .collect();
+                (gone, dates)
+            }
+            None => (HashSet::new(), HashMap::new()),
         };
+        let mut outputs: Vec<ProjectOutput> = listings
+            .iter()
+            .flat_map(|(task, listing)| {
+                listing
+                    .infos(&gone, |machine| machine_name(&self.shared, machine))
+                    .into_iter()
+                    .filter(|info| !info.work_file)
+                    .map(|info| ProjectOutput {
+                        task: *task,
+                        modified: match info.elsewhere {
+                            Some(_) => None,
+                            None => dates.get(&info.path).copied().flatten(),
+                        },
+                        path: info.path,
+                        change: info.change,
+                        elsewhere: info.elsewhere,
+                    })
+            })
+            .collect();
         // Newest first, the undated last, then by path.
         outputs.sort_by(|a, b| {
             b.modified
@@ -342,6 +361,9 @@ impl Registry {
         }
         // A Task that went in meanwhile leaves it too; nothing goes in now.
         self.empty_project(project).await?;
+        // A pass over its files finishes first, and none that starts after
+        // reads it as still there, so none makes the directory again.
+        let _files = self.shared.files.lock_project(project).await;
         let directory = self.shared.layout.project_directory(&current);
         match tokio::fs::remove_dir_all(&directory).await {
             Ok(()) => {}
@@ -350,6 +372,7 @@ impl Registry {
                 tracing::warn!(project = %project, directory = %directory.display(), %error, "couldn't remove a deleted Project's directory");
             }
         }
+        files::forget_project(&self.shared, &current).await;
         tracing::info!(project = %project, "deleted a project");
         Ok(())
     }
@@ -404,6 +427,73 @@ impl Registry {
         Ok(())
     }
 
+    /// A Project as clients see it: where this Machine has its Folders, and
+    /// the Conflict copies in its Instructions and Memory, by absolute path
+    /// (ADR 0075, 0076).
+    pub(crate) async fn info(&self, project: &Project) -> ProjectInfo {
+        let places = match files::project_places(&self.shared, project.id()).await {
+            Ok(places) => places,
+            Err(error) => {
+                tracing::warn!(project = %project.id(), %error, "couldn't read where the Project's Folders are");
+                Vec::new()
+            }
+        };
+        ProjectInfo {
+            id: project.id(),
+            name: project.name().to_string(),
+            folders: folder_paths(project.folders()),
+            places,
+            conflicts: files::conflicts(&self.shared, project).await,
+        }
+    }
+
+    /// Says where this Machine has the Folder attached as `folder`, a
+    /// Folder of a Project or one a Task attached itself, or with `None`
+    /// for `path` that it has it nowhere (ADR 0076). The Project's or the
+    /// Task's clients are told.
+    pub(crate) async fn map_folder(
+        &self,
+        target: FolderTarget,
+        folder: &Path,
+        path: Option<&Path>,
+    ) -> Result<(), Failure> {
+        let here = match path {
+            Some(path) => Some(folder::resolve(path).await?),
+            None => None,
+        };
+        let candidates = folder::candidates(folder).await;
+        match target {
+            FolderTarget::Project { id } => {
+                let _changing = self.projects.lock().await;
+                let current = self.project(id).await?;
+                let attached = folder::find(current.folders(), &candidates)
+                    .cloned()
+                    .ok_or_else(|| {
+                        Failure::new(
+                            FailureKind::InvalidRequest,
+                            format!("{} isn't one of the Project's Folders.", folder.display()),
+                        )
+                    })?;
+                self.save(ProjectEvent::FolderMapped {
+                    project: id,
+                    folder: attached,
+                    path: here,
+                })
+                .await?;
+                self.project_changed(id).await;
+                self.shared.publish_projects();
+                Ok(())
+            }
+            FolderTarget::Task { id } => {
+                self.task(id)
+                    .await?
+                    .map_folder(candidates, here)
+                    .reply()
+                    .await
+            }
+        }
+    }
+
     async fn save(&self, event: ProjectEvent) -> Result<(), Failure> {
         self.shared
             .store
@@ -425,15 +515,6 @@ async fn blocking<T: Send + 'static>(
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
         Err(_) => Err(Failure::new(FailureKind::Internal, late)),
-    }
-}
-
-/// A Project as clients see it.
-fn info(project: &Project) -> ProjectInfo {
-    ProjectInfo {
-        id: project.id(),
-        name: project.name().to_string(),
-        folders: folder_paths(project.folders()),
     }
 }
 

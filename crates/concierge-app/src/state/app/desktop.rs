@@ -60,9 +60,21 @@ impl AppState {
         );
     }
 
+    /// What the user asked the system's apps to do since the app started.
+    #[cfg(test)]
+    pub(crate) fn desktop_asked(&self) -> &[Action] {
+        &self.desktop_asked
+    }
+
     /// Does `action` off the UI thread, once it is prepared, and reports it
     /// when it fails. Nothing happens when the user cancelled preparing it.
     fn perform(&mut self, action: Action, parent: Option<Parent>, cx: &mut Context<'_, Self>) {
+        // Tests read what was asked and leave the system's apps alone.
+        #[cfg(test)]
+        self.desktop_asked.push(action.clone());
+        if cfg!(test) {
+            return;
+        }
         let failure = failure(&action);
         let prepared = desktop::prepare(action, parent, cx);
         let io = self.io.clone();

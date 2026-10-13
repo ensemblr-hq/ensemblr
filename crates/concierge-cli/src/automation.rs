@@ -7,7 +7,9 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use clap::{Args, Subcommand, ValueEnum};
-use concierge_client::{AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, TriggerSpec};
+use concierge_client::{
+    AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunNow, TriggerSpec,
+};
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
 };
@@ -300,7 +302,13 @@ pub(crate) async fn automation(
         AutomationCommand::Runs { automation } => runs(client, &automation).await,
         AutomationCommand::RunNow { automation, follow } => {
             let id = automation.resolve(client).await?;
-            return started(client, client.run_automation_now(id).await?, follow).await;
+            return match client.run_automation_now(id).await? {
+                RunNow::Started(run) => started(client, run, follow).await,
+                RunNow::Requested { home } => {
+                    out(&format!("{}\n", asked_home(&home)));
+                    Ok(ExitCode::SUCCESS)
+                }
+            };
         }
         AutomationCommand::Secret { automation, rotate } => {
             secret(client, &automation, rotate).await
@@ -455,6 +463,12 @@ pub(crate) async fn run_from_terminal(
 
 /// Says which Task the Run is, and follows it if asked to. Without
 /// `follow`, stdout holds just the Task's id.
+/// What "run now" says when the request went to the Home machine, which
+/// starts the Run when it hears it (ADR 0078).
+fn asked_home(home: &str) -> String {
+    format!("Asked {home} to run it.")
+}
+
 async fn started(client: &Client, run: RunInfo, follow: bool) -> Result<ExitCode, CliError> {
     if follow {
         eprintln!("Task {}", run.task);
@@ -609,6 +623,9 @@ pub(crate) fn automation_table(automations: &[AutomationInfo], now: u64) -> Stri
             render::visible(&trigger_summary(&automation.spec.trigger)),
             armed_word(automation),
         );
+        if let Some(home) = &automation.home {
+            let _infallible = writeln!(table, "    Home: {}", render::visible(home));
+        }
         if let Some(problem) = &automation.problem {
             let _infallible = writeln!(table, "    ! {}", render::visible(problem));
         }

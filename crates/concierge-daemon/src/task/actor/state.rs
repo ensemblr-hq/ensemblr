@@ -4,7 +4,7 @@ use std::mem;
 use std::sync::Arc;
 
 use concierge_core::{RunOutcome, Task};
-use concierge_event::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
+use concierge_event::{AutomationEvent, Event, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
     Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
@@ -14,6 +14,7 @@ use super::{Actor, Waiting, describe};
 use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
 use crate::registry::Shared;
+use crate::sync::files;
 use crate::task::outputs::Roots;
 use crate::task::record;
 
@@ -37,9 +38,22 @@ impl Actor {
         } else {
             Roots::default()
         };
+        self.fold_recorded(&recorded, &roots, Origin::Here);
+        Ok(())
+    }
+
+    /// Takes `recorded` into what the actor knows of the Task and tells
+    /// subscribers, as the events came: written here, or written by another
+    /// Machine and taken in by the store. The calls `claude` left open are
+    /// followed only for what was written here: another Machine's calls
+    /// are its own to close.
+    pub(super) fn fold_recorded(&mut self, recorded: &[Recorded], roots: &Roots, origin: Origin) {
         let mut renamed = false;
-        for recorded in &recorded {
-            self.note_recorded(recorded);
+        for recorded in recorded {
+            match origin {
+                Origin::Here => self.note_recorded(recorded),
+                Origin::Elsewhere => self.last_at = self.last_at.max(recorded.at),
+            }
             if recorded.event.is_activity() {
                 self.last_activity = recorded.at.wall_millis();
             }
@@ -50,7 +64,7 @@ impl Actor {
                 self.title = Some(title.to_string());
                 renamed = true;
             }
-            if let Some(entry) = record::entry(recorded, &roots) {
+            if let Some(entry) = record::entry(recorded, roots) {
                 self.last_entry = Some(entry.id);
                 self.broadcast(&Update::Entry { entry });
             }
@@ -60,7 +74,6 @@ impl Actor {
         } else {
             self.shared.publish(&self.info());
         }
-        Ok(())
     }
 
     /// Tells the user something about the Task, in its history and to its
@@ -115,6 +128,7 @@ impl Actor {
         self.shared.computer_use.turn_ended(self.task.id());
         self.end_run(&outcome).await;
         self.broadcast(&Update::TurnFinished { outcome });
+        self.turn_ended();
     }
 
     /// Records how the Run this Task is ended, once: the Task's first turn
@@ -155,6 +169,8 @@ impl Actor {
             TaskStatus::AwaitingAnswer
         } else if self.is_working() {
             TaskStatus::Working
+        } else if let Some(machine) = self.shared.sync.remote_turn(self.task.id()) {
+            TaskStatus::Elsewhere { machine }
         } else {
             TaskStatus::Idle
         };
@@ -327,6 +343,7 @@ impl Actor {
             place: self.place,
             project: self.task.project(),
             folders: record::folder_paths(self.task.own_folders()),
+            places: files::task_places_now(&self.shared, &self.task),
             access: self.task.access().level(),
             grants: record::grant_list(self.task.access().grants()),
             approval_mode: self.task.approval_mode(),
@@ -356,14 +373,24 @@ impl Actor {
             options: self.current_options(),
             context_window: self.context_window.usage(),
             subagents: self.subagents.calls(),
+            held: self.held_messages(),
         }
     }
+}
+
+/// Where events an actor takes in came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Origin {
+    /// This Machine wrote them.
+    Here,
+    /// Another Machine did (ADR 0073).
+    Elsewhere,
 }
 
 /// What tells `task`'s Work files from its Outputs (ADR 0057), with its
 /// Project's Folders as the store has them now. A store that can't be read
 /// leaves the Project's out.
-async fn roots(shared: Arc<Shared>, task: Task) -> Roots {
+pub(super) async fn roots(shared: Arc<Shared>, task: Task) -> Roots {
     let project = match task.project() {
         Some(project) => shared
             .store

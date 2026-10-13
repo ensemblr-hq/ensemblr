@@ -12,9 +12,21 @@
 //! | `POST` [`SIGN_IN_PATH`] | [`SignInRequest`] | [`SignedIn`] |
 //! | `GET` [`ACCOUNT_PATH`] | | [`AccountState`] |
 //! | `DELETE` [`MACHINES_PATH`]`/{machine}` | | `204 No Content` |
+//! | `POST` [`EVENTS_PATH`] | [`EventBatch`] | [`EventsStored`] |
+//! | `POST` [`PULL_PATH`] | [`PullRequest`] | [`Pulled`] |
+//! | `PUT` [`BLOBS_PATH`]`/{hash}` | the bytes | `204 No Content` |
+//! | `GET` [`BLOBS_PATH`]`/{hash}` | | the bytes |
+//! | `POST` [`MISSING_BLOBS_PATH`] | [`BlobList`] | [`BlobList`] of the hashes the Account lacks |
+//! | `GET` [`TURNS_PATH`] | | [`Turns`] |
+//! | `POST` [`TURNS_PATH`]`/{task}` | | [`TurnClaim`] |
+//! | `PUT` [`TURNS_PATH`]`/{task}` | [`TurnRenewal`] | [`TurnClaim`] |
+//! | `DELETE` [`TURNS_PATH`]`/{task}?lease=` | | `204 No Content` |
+//! | `POST` [`RUNS_PATH`] | [`RunRequest`] | [`RunRequested`] |
+//! | `GET` [`RUNS_PATH`] | | [`RunRequests`] |
+//! | `DELETE` [`RUNS_PATH`]`/{id}` | | `204 No Content` |
 //! | `GET` [`PUSH_PATH`], a WebSocket | | [`Push`] messages |
 //!
-//! The last three need `Authorization: Bearer <token>`, with the
+//! Every request after the first three needs `Authorization: Bearer <token>`, with the
 //! [`MachineToken`] the Machine got when it signed in. Deleting a Machine
 //! signs it out of the Account, and deleting the Machine's own id is how it
 //! signs itself out. Every other answer, from any path, is an [`ErrorBody`]
@@ -28,8 +40,27 @@
 use std::fmt;
 use std::time::Duration;
 
-use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
+use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode, TaskId};
 use serde::{Deserialize, Serialize};
+
+mod blobs;
+mod events;
+mod runs;
+mod turns;
+
+pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path};
+pub use events::{
+    EVENTS_PATH, EventBatch, EventsStored, Held, MAX_CLOCK_AHEAD, MAX_EVENTS_BODY, MAX_PULL_EVENTS,
+    NegativeHlc, PULL_PATH, PullRequest, Pulled, WireEvent,
+};
+pub use runs::{
+    RUNS_PATH, RunRequest, RunRequestId, RunRequestInfo, RunRequested, RunRequests,
+    run_request_path,
+};
+pub use turns::{
+    MachineRef, TURN_LEASE, TURN_RENEW_EVERY, TURNS_PATH, TurnClaim, TurnInfo, TurnRelease,
+    TurnRenewal, Turns, turn_path, turn_release_path,
+};
 
 /// The version of the API this crate describes, in every path.
 pub const API_VERSION: u32 = 1;
@@ -70,6 +101,11 @@ pub struct ServerInfo {
     pub api: u32,
     /// The version of `concierge-server` it runs.
     pub version: String,
+    /// The most bytes the server keeps of one file. A bigger file stays on
+    /// its Machine, which can tell without uploading it. Absent from a
+    /// server that doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_file: Option<u64>,
 }
 
 /// Asks the server to mail a code to `email`.
@@ -162,6 +198,31 @@ pub enum Push {
     /// on the server's host. Its token no longer works, and the server
     /// closes the socket after this.
     SignedOut,
+    /// The server holds events the Machine lacks: pull them.
+    Events,
+    /// Another Machine started a turn.
+    TurnStarted {
+        /// The turn.
+        turn: TurnInfo,
+    },
+    /// A turn ended: its Machine released it, or lost it.
+    TurnEnded {
+        /// The Task.
+        #[serde(with = "id")]
+        task: TaskId,
+        /// The Machine that ran the turn.
+        #[serde(with = "id")]
+        machine: MachineId,
+        /// Whether the Machine lost the turn because its lease ran out,
+        /// instead of releasing it.
+        cut_off: bool,
+    },
+    /// Another Machine asks this one, the Home machine of an Automation, to
+    /// start a Run.
+    RunRequested {
+        /// The request, which the Machine acknowledges once it has seen it.
+        request: RunRequestInfo,
+    },
     /// Something a newer server pushes that this crate doesn't know.
     /// Ignore it.
     #[serde(other)]
@@ -214,6 +275,19 @@ pub enum ErrorKind {
     NotFound,
     /// `502`: the server couldn't mail the code.
     MailFailed,
+    /// `400`: an event is stamped later than the server's clock plus
+    /// [`MAX_CLOCK_AHEAD`].
+    ClockAhead,
+    /// `409`: the first event of a Machine in the batch doesn't follow the
+    /// last one the server holds, so events are missing in between.
+    EventGap,
+    /// `409`: the server holds an event with that id and a different
+    /// payload.
+    EventConflict,
+    /// `413`: a blob is over the limit on one file.
+    TooLarge,
+    /// `507`: storing it would take the Account over its limit.
+    AccountFull,
     /// `500`: something went wrong on the server.
     Internal,
     /// A kind a newer server sends that this crate doesn't know.
@@ -226,14 +300,16 @@ impl ErrorKind {
     #[must_use]
     pub const fn status(self) -> u16 {
         match self {
-            Self::InvalidRequest | Self::WrongCode | Self::CodeExpired => 400,
+            Self::InvalidRequest | Self::WrongCode | Self::CodeExpired | Self::ClockAhead => 400,
             Self::SignedOut => 401,
             Self::DomainNotAllowed | Self::SignUpsClosed => 403,
             Self::NotFound => 404,
-            Self::MachineSignedIn => 409,
+            Self::MachineSignedIn | Self::EventGap | Self::EventConflict => 409,
+            Self::TooLarge => 413,
             Self::RateLimited => 429,
             Self::Internal | Self::Unknown => 500,
             Self::MailFailed => 502,
+            Self::AccountFull => 507,
         }
     }
 }
@@ -290,6 +366,38 @@ mod id {
     }
 }
 
+/// An optional id as its hyphenated UUID string, or absent.
+mod opt_id {
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(super) fn serialize<T: Display, S: Serializer>(
+        id: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match id {
+            Some(id) => serializer.collect_str(id),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(super) fn deserialize<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
+    where
+        T: FromStr<Err: Display>,
+        D: Deserializer<'de>,
+    {
+        Option::<String>::deserialize(deserializer)?
+            .map(|id| id.parse().map_err(de::Error::custom))
+            .transpose()
+    }
+}
+
 /// An [`EmailAddress`] as its text, checked when it is read.
 mod email {
     use concierge_core::EmailAddress;
@@ -333,11 +441,61 @@ mod tests {
     use concierge_core::{EmailAddress, MachineId, SignInCode};
     use serde_json::json;
 
+    use concierge_core::{AutomationId, TaskId};
+    use concierge_event::{BlobHash, EventId, Hlc, Replicated};
+
     use super::{
-        CodeRequest, ErrorBody, ErrorKind, MachineToken, Push, SignInRequest, machine_path,
+        BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored, Held, MachineRef,
+        MachineToken, NegativeHlc, PullRequest, Pulled, Push, RunRequest, RunRequestId,
+        RunRequestInfo, RunRequested, RunRequests, ServerInfo, SignInRequest, TurnClaim, TurnInfo,
+        TurnRelease, TurnRenewal, Turns, WireEvent, blob_path, machine_path, run_request_path,
+        turn_path,
     };
 
     const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
+    const TASK: &str = "00000000-0000-0000-0000-000000000001";
+    const AUTOMATION: &str = "00000000-0000-0000-0000-000000000002";
+    const REQUEST: &str = "00000000-0000-0000-0000-000000000003";
+    const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    fn machine() -> MachineId {
+        MACHINE.parse().unwrap()
+    }
+
+    fn task() -> TaskId {
+        TASK.parse().unwrap()
+    }
+
+    fn turn() -> TurnInfo {
+        TurnInfo {
+            task: task(),
+            machine: machine(),
+            machine_name: "workstation".to_owned(),
+            since: 1_700_000_000_000,
+        }
+    }
+
+    fn request() -> RunRequestInfo {
+        RunRequestInfo {
+            id: REQUEST.parse().unwrap(),
+            automation: AUTOMATION.parse().unwrap(),
+            requested_by: MachineRef {
+                id: machine(),
+                name: "laptop".to_owned(),
+            },
+            requested_at: 1_700_000_000_001,
+        }
+    }
+
+    /// `value` as JSON must be `expected`, and read back as `value`.
+    fn pins<T>(value: &T, expected: &serde_json::Value)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_value(value).unwrap();
+        assert_eq!(&json, expected);
+        assert_eq!(&serde_json::from_value::<T>(json).unwrap(), value);
+    }
 
     #[test]
     fn a_sign_in_goes_on_the_wire_as_plain_strings() {
@@ -377,10 +535,19 @@ mod tests {
                 .unwrap();
         assert_eq!(body.kind, ErrorKind::Unknown);
         assert_eq!(body.retry_after_seconds, None);
-        let push: Push = serde_json::from_value(json!({ "type": "events" })).unwrap();
+        let push: Push = serde_json::from_value(json!({ "type": "account_frozen" })).unwrap();
         assert_eq!(push, Push::Unknown);
         let signed_out: Push = serde_json::from_value(json!({ "type": "signed_out" })).unwrap();
         assert_eq!(signed_out, Push::SignedOut);
+        // What this version added reads, and what a still newer one adds
+        // doesn't.
+        let events: Push = serde_json::from_value(json!({ "type": "events" })).unwrap();
+        assert_eq!(events, Push::Events);
+        let clock: ErrorBody =
+            serde_json::from_value(json!({ "kind": "clock_ahead", "message": "Late." })).unwrap();
+        assert_eq!(clock.kind, ErrorKind::ClockAhead);
+        let newer: Push = serde_json::from_value(json!({ "type": "quota_changed" })).unwrap();
+        assert_eq!(newer, Push::Unknown);
     }
 
     #[test]
@@ -398,8 +565,252 @@ mod tests {
     }
 
     #[test]
+    fn the_servers_limit_on_a_file_is_optional() {
+        let with: ServerInfo =
+            serde_json::from_value(json!({ "api": 1, "version": "0.1.0", "max_file": 1024 }))
+                .unwrap();
+        assert_eq!(with.max_file, Some(1024));
+        let without: ServerInfo =
+            serde_json::from_value(json!({ "api": 1, "version": "0.1.0" })).unwrap();
+        assert_eq!(without.max_file, None);
+        let json = serde_json::to_value(&without).unwrap();
+        assert!(json.get("max_file").is_none(), "{json}");
+    }
+
+    #[test]
     fn a_machine_has_its_own_path() {
         let machine: MachineId = MACHINE.parse().unwrap();
         assert_eq!(machine_path(machine), format!("/v1/machines/{MACHINE}"));
+    }
+
+    #[test]
+    fn each_new_kind_has_its_status() {
+        assert_eq!(ErrorKind::ClockAhead.status(), 400);
+        assert_eq!(ErrorKind::EventGap.status(), 409);
+        assert_eq!(ErrorKind::EventConflict.status(), 409);
+        assert_eq!(ErrorKind::TooLarge.status(), 413);
+        assert_eq!(ErrorKind::AccountFull.status(), 507);
+    }
+
+    #[test]
+    fn the_pushes_about_turns_and_runs_go_on_the_wire_as_plain_strings() {
+        pins(
+            &Push::TurnStarted { turn: turn() },
+            &json!({
+                "type": "turn_started",
+                "turn": {
+                    "task": TASK,
+                    "machine": MACHINE,
+                    "machine_name": "workstation",
+                    "since": 1_700_000_000_000_i64,
+                },
+            }),
+        );
+        pins(
+            &Push::TurnEnded {
+                task: task(),
+                machine: machine(),
+                cut_off: true,
+            },
+            &json!({ "type": "turn_ended", "task": TASK, "machine": MACHINE, "cut_off": true }),
+        );
+        pins(
+            &Push::RunRequested { request: request() },
+            &json!({
+                "type": "run_requested",
+                "request": {
+                    "id": REQUEST,
+                    "automation": AUTOMATION,
+                    "requested_by": { "id": MACHINE, "name": "laptop" },
+                    "requested_at": 1_700_000_000_001_i64,
+                },
+            }),
+        );
+    }
+
+    #[test]
+    fn events_go_on_the_wire_with_their_payload_untouched() {
+        let payload = r#"{"group":"task",  "kind":"archived","task":"x"}"#;
+        let replicated = Replicated {
+            id: EventId {
+                machine: machine(),
+                sequence: 7,
+            },
+            at: Hlc::new(1_700_000_000_000, 3),
+            task: Some(task()),
+            payload: payload.to_owned(),
+        };
+        let wire = WireEvent::from(&replicated);
+
+        pins(
+            &EventBatch {
+                events: vec![wire.clone()],
+            },
+            &json!({
+                "events": [{
+                    "machine": MACHINE,
+                    "sequence": 7,
+                    "hlc": replicated.at.to_packed(),
+                    "task": TASK,
+                    "payload": payload,
+                }],
+            }),
+        );
+        assert_eq!(Replicated::try_from(wire).unwrap(), replicated);
+        pins(&EventsStored { held: 7 }, &json!({ "held": 7 }));
+    }
+
+    #[test]
+    fn an_event_without_a_task_reads_with_none() {
+        let wire: WireEvent = serde_json::from_value(
+            json!({ "machine": MACHINE, "sequence": 1, "hlc": 5, "payload": "{}" }),
+        )
+        .unwrap();
+
+        assert_eq!(wire.task, None);
+        let json = serde_json::to_value(&wire).unwrap();
+        assert!(json.get("task").is_none(), "{json}");
+    }
+
+    #[test]
+    fn an_event_with_a_negative_clock_reading_is_refused() {
+        let wire = WireEvent {
+            machine: machine(),
+            sequence: 1,
+            hlc: -1,
+            task: None,
+            payload: "{}".to_owned(),
+        };
+
+        assert_eq!(Replicated::try_from(wire), Err(NegativeHlc(-1)));
+    }
+
+    #[test]
+    fn a_pull_says_what_the_machine_holds_and_the_answer_says_whether_to_ask_again() {
+        pins(
+            &PullRequest {
+                holds: vec![Held {
+                    machine: machine(),
+                    sequence: 12,
+                }],
+            },
+            &json!({ "holds": [{ "machine": MACHINE, "sequence": 12 }] }),
+        );
+        pins(
+            &Pulled {
+                events: Vec::new(),
+                more: true,
+                yours: 9,
+            },
+            &json!({ "events": [], "more": true, "yours": 9 }),
+        );
+    }
+
+    #[test]
+    fn blobs_go_by_their_hex_hash() {
+        let hash: BlobHash = ABC.parse().unwrap();
+
+        assert_eq!(blob_path(&hash), format!("/v1/blobs/{ABC}"));
+        pins(
+            &BlobList { hashes: vec![hash] },
+            &json!({ "hashes": [ABC] }),
+        );
+        assert!(serde_json::from_value::<BlobList>(json!({ "hashes": ["abc"] })).is_err());
+    }
+
+    #[test]
+    fn turns_and_run_requests_have_their_own_paths() {
+        assert_eq!(turn_path(task()), format!("/v1/turns/{TASK}"));
+        let id: RunRequestId = REQUEST.parse().unwrap();
+        assert_eq!(run_request_path(id), format!("/v1/runs/{REQUEST}"));
+        assert_eq!(id.to_string(), REQUEST);
+        assert!("nope".parse::<RunRequestId>().is_err());
+    }
+
+    #[test]
+    fn a_turn_claim_is_granted_or_taken() {
+        pins(
+            &TurnClaim::Granted {
+                lease: 7,
+                lease_seconds: 90,
+                cut_off: None,
+            },
+            &json!({ "result": "granted", "lease": 7, "lease_seconds": 90 }),
+        );
+        pins(&TurnClaim::Lost, &json!({ "result": "lost" }));
+        pins(&TurnRenewal { lease: 7 }, &json!({ "lease": 7 }));
+        pins(&TurnRelease { lease: 7 }, &json!({ "lease": 7 }));
+        pins(
+            &TurnClaim::Granted {
+                lease: 8,
+                lease_seconds: 90,
+                cut_off: Some(MachineRef {
+                    id: machine(),
+                    name: "laptop".to_owned(),
+                }),
+            },
+            &json!({
+                "result": "granted",
+                "lease": 8,
+                "lease_seconds": 90,
+                "cut_off": { "id": MACHINE, "name": "laptop" },
+            }),
+        );
+        pins(
+            &TurnClaim::Taken { holder: turn() },
+            &json!({
+                "result": "taken",
+                "holder": {
+                    "task": TASK,
+                    "machine": MACHINE,
+                    "machine_name": "workstation",
+                    "since": 1_700_000_000_000_i64,
+                },
+            }),
+        );
+        pins(
+            &Turns {
+                turns: vec![turn()],
+            },
+            &json!({
+                "turns": [{
+                    "task": TASK,
+                    "machine": MACHINE,
+                    "machine_name": "workstation",
+                    "since": 1_700_000_000_000_i64,
+                }],
+            }),
+        );
+    }
+
+    #[test]
+    fn run_requests_go_on_the_wire_as_plain_strings() {
+        let automation: AutomationId = AUTOMATION.parse().unwrap();
+        pins(
+            &RunRequest {
+                automation,
+                home: machine(),
+            },
+            &json!({ "automation": AUTOMATION, "home": MACHINE }),
+        );
+        pins(
+            &RunRequested {
+                id: REQUEST.parse().unwrap(),
+            },
+            &json!({ "id": REQUEST }),
+        );
+        pins(
+            &RunRequests {
+                requests: vec![request()],
+            },
+            &json!({
+                "requests": [{
+                    "id": REQUEST,
+                    "automation": AUTOMATION,
+                    "requested_by": { "id": MACHINE, "name": "laptop" },
+                    "requested_at": 1_700_000_000_001_i64,
+                }],
+            }),
+        );
     }
 }

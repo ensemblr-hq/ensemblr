@@ -1,0 +1,580 @@
+//! A Project's Instructions and Memory merging three ways (ADR 0075).
+
+use std::fs::{self, OpenOptions};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use concierge_core::Project;
+use concierge_event::{Event, FileContent, ProjectEvent};
+use concierge_store::Reader;
+
+use super::support::{Machine, Server, project, write};
+use crate::sync::files::project::{Memo, pass_remembering};
+use crate::sync::files::{conflicts, project as pass_module};
+use crate::sync::machine_name;
+
+fn directory(machine: &Machine, project: &Project) -> PathBuf {
+    machine.shared.layout.project_directory(project)
+}
+
+fn memory(machine: &Machine, project: &Project) -> PathBuf {
+    machine
+        .shared
+        .layout
+        .memory_directory(&directory(machine, project))
+}
+
+async fn pass(machine: &Machine, project: &Project) {
+    pass_module::pass(&machine.shared, &machine.server, project)
+        .await
+        .unwrap();
+}
+
+fn text(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+fn set_modified(path: &Path, time: SystemTime) {
+    OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
+/// Two Machines that hold `project`, a Project the first made.
+async fn two_machines(n: u128) -> (Server, Machine, Machine, Project) {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let project = project(n);
+    laptop
+        .append(vec![Event::Project(ProjectEvent::Created(project.clone()))])
+        .await;
+    studio.take_from(&laptop).await;
+    (server, laptop, studio, project)
+}
+
+async fn stored(machine: &Machine, project: &Project) -> Vec<(PathBuf, bool)> {
+    let id = project.id();
+    machine
+        .shared
+        .store
+        .read(move |reader| reader.project_files(id))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.file.path,
+                matches!(entry.content, FileContent::Stored(_)),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn instructions_and_memory_come_down_on_another_machine_and_an_empty_file_isnt_a_conflict() {
+    let (_server, laptop, studio, project) = two_machines(10).await;
+    write(
+        &directory(&laptop, &project).join("CLAUDE.md"),
+        "Be brief.\n",
+    );
+    write(
+        &memory(&laptop, &project).join("MEMORY.md"),
+        "- [a](topics/a.md)\n",
+    );
+    write(&memory(&laptop, &project).join("topics/a.md"), "about a\n");
+    write(
+        &directory(&laptop, &project).join("notes.txt"),
+        "not an Instructions file",
+    );
+    // The Studio made its empty Instructions file before anything came down.
+    write(&directory(&studio, &project).join("CLAUDE.md"), "");
+
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    assert_eq!(
+        text(&directory(&studio, &project).join("CLAUDE.md")).as_deref(),
+        Some("Be brief.\n")
+    );
+    assert_eq!(
+        text(&memory(&studio, &project).join("MEMORY.md")).as_deref(),
+        Some("- [a](topics/a.md)\n")
+    );
+    assert_eq!(
+        text(&memory(&studio, &project).join("topics/a.md")).as_deref(),
+        Some("about a\n")
+    );
+    assert_eq!(text(&directory(&studio, &project).join("notes.txt")), None);
+    assert_eq!(
+        conflicts(&studio.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(stored(&laptop, &project).await.len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_with_nothing_changed_records_nothing() {
+    let (_server, laptop, _studio, project) = two_machines(11).await;
+    write(&directory(&laptop, &project).join("CLAUDE.md"), "rules\n");
+    pass(&laptop, &project).await;
+    let before = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+
+    pass(&laptop, &project).await;
+
+    let after = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn edits_to_different_lines_merge_into_one_file_that_goes_up() {
+    let (_server, laptop, studio, project) = two_machines(12).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    write(&file(&laptop), "1\n2\n3\n4\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    assert_eq!(text(&file(&studio)).as_deref(), Some("1\n2\n3\n4\n"));
+
+    write(&file(&laptop), "ONE\n2\n3\n4\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\n2\n3\nFOUR\n");
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    assert_eq!(text(&file(&studio)).as_deref(), Some("ONE\n2\n3\nFOUR\n"));
+    laptop.take_from(&studio).await;
+    pass(&laptop, &project).await;
+    assert_eq!(text(&file(&laptop)).as_deref(), Some("ONE\n2\n3\nFOUR\n"));
+    assert_eq!(
+        conflicts(&studio.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+        conflicts(&laptop.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_line_edited_on_both_sides_keeps_the_newer_and_the_older_beside_it() {
+    let (_server, laptop, studio, project) = two_machines(13).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    write(&file(&laptop), "1\n2\n3\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    write(&file(&laptop), "1\nlaptop\n3\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\nstudio\n3\n");
+    set_modified(
+        &file(&studio),
+        SystemTime::now() + Duration::from_secs(3600),
+    );
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    // The file here is newer than the log's version: it wins.
+    assert_eq!(text(&file(&studio)).as_deref(), Some("1\nstudio\n3\n"));
+    let copy = directory(&studio, &project).join(format!(
+        "CLAUDE.conflict-{}.md",
+        machine_name(&studio.shared, laptop.id())
+    ));
+    assert_eq!(
+        text(&copy).as_deref(),
+        Some("1\nlaptop\n3\n"),
+        "named for the Machine whose version lost"
+    );
+    assert_eq!(
+        conflicts(&studio.shared, &project).await,
+        vec![copy.clone()]
+    );
+    // Everything reaches the Laptop, the copy too, so its Project shows the badge.
+    laptop.take_from(&studio).await;
+    pass(&laptop, &project).await;
+    assert_eq!(text(&file(&laptop)).as_deref(), Some("1\nstudio\n3\n"));
+    let laptops_copy = directory(&laptop, &project).join(copy.file_name().unwrap());
+    assert_eq!(text(&laptops_copy).as_deref(), Some("1\nlaptop\n3\n"));
+    assert_eq!(
+        conflicts(&laptop.shared, &project).await,
+        vec![laptops_copy.clone()]
+    );
+    // Deleting the copy syncs like any other change, and the badge goes.
+    fs::remove_file(&laptops_copy).unwrap();
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    assert!(!copy.exists());
+    assert_eq!(
+        conflicts(&studio.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn when_the_log_is_the_newer_version_this_machines_is_the_one_kept_beside_the_file() {
+    let (_server, laptop, studio, project) = two_machines(14).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    write(&file(&laptop), "1\n2\n3\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    write(&file(&laptop), "1\nlaptop\n3\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\nstudio\n3\n");
+    set_modified(&file(&studio), UNIX_EPOCH + Duration::from_secs(1000));
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    assert_eq!(text(&file(&studio)).as_deref(), Some("1\nlaptop\n3\n"));
+    let copy = directory(&studio, &project).join(format!(
+        "CLAUDE.conflict-{}.md",
+        machine_name(&studio.shared, studio.id())
+    ));
+    assert_eq!(text(&copy).as_deref(), Some("1\nstudio\n3\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_file_in_conflict_keeps_its_copy_beside_it_in_the_memory_folder() {
+    let (_server, laptop, studio, project) = two_machines(15).await;
+    let file = |machine: &Machine| memory(machine, &project).join("topics/a.md");
+    write(&file(&laptop), "x\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    write(&file(&laptop), "laptop\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "studio\n");
+    set_modified(
+        &file(&studio),
+        SystemTime::now() + Duration::from_secs(3600),
+    );
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    let copy = memory(&studio, &project).join(format!(
+        "topics/a.conflict-{}.md",
+        machine_name(&studio.shared, laptop.id())
+    ));
+    assert_eq!(text(&copy).as_deref(), Some("laptop\n"));
+    assert_eq!(conflicts(&studio.shared, &project).await, vec![copy]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_wins_over_a_removal_on_either_side() {
+    let (_server, laptop, studio, project) = two_machines(16).await;
+    let file = |machine: &Machine, name: &str| directory(machine, &project).join(name);
+    write(&file(&laptop, "CLAUDE.md"), "a\n");
+    write(&file(&laptop, "CLAUDE.conflict-old.md"), "b\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    // The Laptop removes the first and changes the second; the Studio does
+    // the opposite.
+    fs::remove_file(file(&laptop, "CLAUDE.md")).unwrap();
+    write(&file(&laptop, "CLAUDE.conflict-old.md"), "b, changed\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio, "CLAUDE.md"), "a, changed\n");
+    fs::remove_file(file(&studio, "CLAUDE.conflict-old.md")).unwrap();
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    assert_eq!(
+        text(&file(&studio, "CLAUDE.md")).as_deref(),
+        Some("a, changed\n")
+    );
+    assert_eq!(
+        text(&file(&studio, "CLAUDE.conflict-old.md")).as_deref(),
+        Some("b, changed\n")
+    );
+    laptop.take_from(&studio).await;
+    pass(&laptop, &project).await;
+    assert_eq!(
+        text(&file(&laptop, "CLAUDE.md")).as_deref(),
+        Some("a, changed\n")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_removed_on_one_machine_is_removed_on_the_other() {
+    let (_server, laptop, studio, project) = two_machines(17).await;
+    let file = |machine: &Machine| memory(machine, &project).join("old.md");
+    write(&file(&laptop), "old\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    assert!(file(&studio).exists());
+
+    fs::remove_file(file(&laptop)).unwrap();
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    assert!(!file(&studio).exists());
+}
+
+/// Both Machines have `text` agreed on in `CLAUDE.md`.
+async fn agreed(laptop: &Machine, studio: &Machine, project: &Project, text: &str) {
+    write(&directory(laptop, project).join("CLAUDE.md"), text);
+    pass(laptop, project).await;
+    studio.take_from(laptop).await;
+    pass(studio, project).await;
+    assert_eq!(
+        text_of(&directory(studio, project).join("CLAUDE.md")).as_deref(),
+        Some(text)
+    );
+}
+
+fn text_of(path: &Path) -> Option<String> {
+    text(path)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_sent_before_the_other_machine_heard_of_it_is_merged_when_it_arrives_late() {
+    let (_server, laptop, studio, project) = two_machines(18).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n4\n").await;
+
+    // Both edit while the other is out of reach, and the Studio's goes up
+    // after the Laptop's, before the Laptop has heard of it.
+    write(&file(&laptop), "ONE\n2\n3\n4\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\n2\n3\nFOUR\n");
+    pass(&studio, &project).await;
+    laptop.exchange(&studio).await;
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    for machine in [&laptop, &studio] {
+        assert_eq!(text(&file(machine)).as_deref(), Some("ONE\n2\n3\nFOUR\n"));
+        assert_eq!(
+            conflicts(&machine.shared, &project).await,
+            Vec::<PathBuf>::new()
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflicting_edit_sent_late_is_kept_beside_the_file_instead_of_being_overwritten() {
+    let (_server, laptop, studio, project) = two_machines(19).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n").await;
+
+    write(&file(&laptop), "1\nlaptop\n3\n");
+    pass(&laptop, &project).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    write(&file(&studio), "1\nstudio\n3\n");
+    pass(&studio, &project).await;
+    laptop.exchange(&studio).await;
+    pass(&laptop, &project).await;
+
+    // The log's version is the later one; the Laptop's own is kept beside it.
+    assert_eq!(text(&file(&laptop)).as_deref(), Some("1\nstudio\n3\n"));
+    let copy = directory(&laptop, &project).join(format!(
+        "CLAUDE.conflict-{}.md",
+        machine_name(&laptop.shared, laptop.id())
+    ));
+    assert_eq!(text(&copy).as_deref(), Some("1\nlaptop\n3\n"));
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    assert_eq!(text(&file(&studio)).as_deref(), Some("1\nstudio\n3\n"));
+    assert_eq!(conflicts(&studio.shared, &project).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_sent_late_doesnt_take_a_change_the_other_machine_made_before_it_heard() {
+    let (_server, laptop, studio, project) = two_machines(20).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "a\n").await;
+
+    write(&file(&studio), "a, changed\n");
+    pass(&studio, &project).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    fs::remove_file(file(&laptop)).unwrap();
+    pass(&laptop, &project).await;
+    laptop.exchange(&studio).await;
+    pass(&studio, &project).await;
+    laptop.take_from(&studio).await;
+    pass(&laptop, &project).await;
+
+    assert_eq!(text(&file(&studio)).as_deref(), Some("a, changed\n"));
+    assert_eq!(text(&file(&laptop)).as_deref(), Some("a, changed\n"));
+}
+
+async fn sequence(machine: &Machine) -> u64 {
+    machine
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_folder_that_isnt_there_doesnt_remove_its_files_on_every_machine() {
+    let (_server, laptop, studio, project) = two_machines(21).await;
+    write(
+        &memory(&laptop, &project).join("facts.md"),
+        "Ada files in April.\n",
+    );
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    let facts = memory(&studio, &project).join("facts.md");
+    assert!(facts.exists());
+    let before = sequence(&studio).await;
+
+    // The whole folder is gone here, as when a volume isn't mounted.
+    fs::remove_dir_all(memory(&studio, &project)).unwrap();
+    pass(&studio, &project).await;
+
+    assert_eq!(before, sequence(&studio).await, "nothing was said");
+    assert_eq!(
+        stored(&studio, &project).await,
+        vec![(PathBuf::from("facts.md"), true)]
+    );
+    laptop.take_from(&studio).await;
+    pass(&laptop, &project).await;
+    assert!(memory(&laptop, &project).join("facts.md").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_file_or_folder_that_cant_be_read_isnt_removed_on_every_machine() {
+    let (_server, laptop, studio, project) = two_machines(23).await;
+    write(&memory(&laptop, &project).join("secret.md"), "secret\n");
+    write(&memory(&laptop, &project).join("closed/a.md"), "a\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    let (secret, closed) = (
+        memory(&studio, &project).join("secret.md"),
+        memory(&studio, &project).join("closed"),
+    );
+    assert!(secret.exists() && closed.join("a.md").exists());
+    let before = sequence(&studio).await;
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let can_read = fs::read_dir(&closed).is_ok();
+
+    let passed = pass_module::pass(&studio.shared, &studio.server, &project).await;
+
+    // Let the temporary directory be removed.
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    passed.unwrap();
+    if can_read {
+        // Running as a user that nothing is closed to.
+        return;
+    }
+    assert_eq!(before, sequence(&studio).await, "nothing was said");
+    assert_eq!(stored(&studio, &project).await.len(), 2);
+    assert!(
+        stored(&studio, &project)
+            .await
+            .iter()
+            .all(|(_, held)| *held)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_here_after_a_late_one_arrived_keeps_what_both_machines_added() {
+    let (_server, laptop, studio, project) = two_machines(24).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "a\nm1\nm2\nb\n").await;
+
+    // The Laptop sends A; the Studio, which hasn't heard, sends B made from
+    // the same version; and then the Laptop adds a line before it has
+    // merged what arrived. The log's newest version isn't built on the one
+    // the Laptop sent, even though the Laptop's file isn't that one now.
+    write(&file(&laptop), "A\nm1\nm2\nb\n");
+    pass(&laptop, &project).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    write(&file(&studio), "a\nm1\nm2\nB\n");
+    pass(&studio, &project).await;
+    laptop.exchange(&studio).await;
+    write(&file(&laptop), "A\nm1\nc\nm2\nb\n");
+    pass(&laptop, &project).await;
+
+    assert_eq!(text(&file(&laptop)).as_deref(), Some("A\nm1\nc\nm2\nB\n"));
+    assert_eq!(
+        conflicts(&laptop.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    assert_eq!(text(&file(&studio)).as_deref(), Some("A\nm1\nc\nm2\nB\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_cant_be_put_down_is_left_out_and_the_others_come_down() {
+    let (_server, laptop, studio, project) = two_machines(25).await;
+    write(&memory(&laptop, &project).join("a.md"), "from the laptop\n");
+    write(&memory(&laptop, &project).join("b.md"), "b\n");
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    // Where the Studio is to put `a.md`, there is a link to a file outside.
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("mine"), "mine\n").unwrap();
+    fs::create_dir_all(memory(&studio, &project)).unwrap();
+    symlink(
+        outside.path().join("mine"),
+        memory(&studio, &project).join("a.md"),
+    )
+    .unwrap();
+
+    pass(&studio, &project).await;
+
+    assert_eq!(
+        text(&memory(&studio, &project).join("b.md")).as_deref(),
+        Some("b\n")
+    );
+    assert_eq!(
+        fs::read_to_string(outside.path().join("mine")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_that_found_nothing_to_do_isnt_repeated_until_something_changes() {
+    let (_server, laptop, _studio, project) = two_machines(26).await;
+    let file = directory(&laptop, &project).join("CLAUDE.md");
+    write(&file, "rules\n");
+    let mut memo = Memo::default();
+    let mut looked = async |dirty: bool| {
+        pass_remembering(&laptop.shared, &laptop.server, &project, &mut memo, dirty)
+            .await
+            .unwrap()
+    };
+
+    assert!(looked(true).await, "the first pass sends the file");
+    assert!(
+        looked(false).await,
+        "and the next sees that nothing is left"
+    );
+    assert!(!looked(false).await, "then nothing has changed");
+    assert!(looked(true).await, "unless an event named the files");
+    write(&file, "rules, and more\n");
+    assert!(looked(false).await, "or a file changed");
+}

@@ -19,7 +19,7 @@ A Task with a Folder attached, so Claude can read and write the files in it.
 _Avoid_: Project, Workspace
 
 **Folder**:
-A directory on disk that the user has given a Task access to.
+A directory on disk that the user has given a Task access to. It is a path on the Machine that attached it. Another Machine of the Account maps it to a path of its own, or runs without it.
 _Avoid_: Workspace, Project, Directory, Root
 
 **Project**:
@@ -199,6 +199,10 @@ _Avoid_: Hub, Cloud, Backend, Relay
 **Account**:
 One person on a Sync server, known by their email address. Each of their Machines signs in to it.
 _Avoid_: User, Profile, Login, Registration, Pairing
+
+**Conflict copy**:
+The version of a Project's Instructions or Memory that lost when two Machines changed the same lines. It is kept beside the file, as `CLAUDE.conflict-<machine>.md` for the Instructions, until the user deletes it, and the Project shows a badge while one exists.
+_Avoid_: Backup, Merge file, Duplicate
 
 ### Sharing
 

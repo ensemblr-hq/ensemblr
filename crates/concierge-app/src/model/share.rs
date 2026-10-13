@@ -219,6 +219,7 @@ mod tests {
             created: 0,
             last_activity,
             place: 0,
+            places: Vec::new(),
         }
     }
 
@@ -229,11 +230,15 @@ mod tests {
                 id: project_id(1),
                 name: "Taxes".to_owned(),
                 folders: Vec::new(),
+                conflicts: Vec::new(),
+                places: Vec::new(),
             },
             ProjectInfo {
                 id: project_id(2),
                 name: "Garden".to_owned(),
                 folders: Vec::new(),
+                conflicts: Vec::new(),
+                places: Vec::new(),
             },
         ]);
         list

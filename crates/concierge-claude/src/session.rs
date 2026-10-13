@@ -21,6 +21,7 @@ use crate::cli::{Cli, LoginStatus, OptionalFlags};
 use crate::command;
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
+use crate::ledger::{GroupLedger, Registration};
 use crate::mcp;
 use crate::options::{SessionOptions, Tracker};
 use crate::outgoing::{self, Request};
@@ -54,13 +55,22 @@ const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone)]
 pub struct CliBackend {
     cli: Cli,
+    ledger: Option<Arc<dyn GroupLedger>>,
 }
 
 impl CliBackend {
     /// A backend that runs `cli`.
     #[must_use]
     pub const fn new(cli: Cli) -> Self {
-        Self { cli }
+        Self { cli, ledger: None }
+    }
+
+    /// Tells `ledger` about the process group of every `claude` it starts,
+    /// until the process is reaped.
+    #[must_use]
+    pub fn with_ledger(mut self, ledger: Arc<dyn GroupLedger>) -> Self {
+        self.ledger = Some(ledger);
+        self
     }
 
     /// The CLI it runs.
@@ -80,12 +90,13 @@ impl Backend for CliBackend {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> impl Future<Output = Result<CliSession, StartError>> + Send {
-        start_session(&self.cli, settings, start)
+        start_session(&self.cli, self.ledger.clone(), settings, start)
     }
 }
 
 async fn start_session(
     cli: &Cli,
+    ledger: Option<Arc<dyn GroupLedger>>,
     settings: &SpawnSettings,
     start: SessionStart,
 ) -> Result<CliSession, StartError> {
@@ -127,8 +138,12 @@ async fn start_session(
         source,
     };
     let child = command.spawn().map_err(spawn_error)?;
+    // Before anything can go wrong: a daemon that dies from here on leaves
+    // the group on the ledger for the next one.
+    let registration = register(ledger, child.id()).await;
     let mut session = CliSession::attach(child, start.session_id())
         .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
+    session.registration = registration;
 
     let (login, handshake) = tokio::join!(
         cli.login_status(),
@@ -154,6 +169,22 @@ async fn start_session(
     }
 }
 
+/// Tells `ledger` of the group `group` leads, off the async threads: a
+/// ledger writes a file and may ask the system about the process.
+async fn register(
+    ledger: Option<Arc<dyn GroupLedger>>,
+    group: Option<u32>,
+) -> Option<Registration> {
+    let (ledger, group) = ledger.zip(group)?;
+    match tokio::task::spawn_blocking(move || ledger.started(group)).await {
+        Ok(registration) => Some(registration),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't record claude's process group");
+            None
+        }
+    }
+}
+
 /// A running `claude` process and the Claude Code session it holds.
 ///
 /// Dropping it kills the process and everything it started;
@@ -173,6 +204,9 @@ pub struct CliSession {
     requests_sent: u64,
     /// The models and slash commands it offers.
     options: Tracker,
+    /// Its process group's entry on the daemon's ledger, if there is one.
+    /// Dropped when the child is reaped, or with the session.
+    registration: Option<Registration>,
 }
 
 impl CliSession {
@@ -205,6 +239,7 @@ impl CliSession {
             stderr: tail,
             requests_sent: 0,
             options: Tracker::default(),
+            registration: None,
         })
     }
 
@@ -312,11 +347,15 @@ impl CliSession {
     /// Reaps the child after `wait`, or kills its group and reaps it if it
     /// hasn't exited by the end of `grace`.
     async fn reap(&mut self, grace: Duration) -> Result<ExitStatus, SessionError> {
-        if let Ok(status) = time::timeout(grace, self.child.wait()).await {
-            return status.map_err(SessionError::Wait);
-        }
-        self.kill();
-        self.child.wait().await.map_err(SessionError::Wait)
+        let status = if let Ok(status) = time::timeout(grace, self.child.wait()).await {
+            status
+        } else {
+            self.kill();
+            self.child.wait().await
+        };
+        // Gone, or at least reaped: the group is nobody's to clean up.
+        self.registration = None;
+        status.map_err(SessionError::Wait)
     }
 
     /// How the reaped process ended, with the end of its stderr.

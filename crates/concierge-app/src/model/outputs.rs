@@ -3,7 +3,7 @@
 //! files that are. A file found gone leaves the panel and its counts, and
 //! comes back if it turns up again.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::model::timeline::{Item, Timeline};
@@ -16,6 +16,9 @@ pub(crate) struct OutputList {
     pub(crate) outputs: Vec<PathBuf>,
     /// The Work files still there.
     pub(crate) work_files: Vec<PathBuf>,
+    /// The files of both that are only on another Machine, with its name:
+    /// they show where they are, with no preview and nothing to open.
+    pub(crate) elsewhere: HashMap<PathBuf, String>,
 }
 
 impl OutputList {
@@ -31,7 +34,24 @@ impl OutputList {
         Self {
             outputs: there(timeline.outputs()),
             work_files: there(timeline.work_files()),
+            elsewhere: HashMap::new(),
         }
+    }
+
+    /// This list, with the files of `files` among its own marked as only on
+    /// another Machine.
+    pub(crate) fn with_elsewhere(mut self, files: &HashMap<PathBuf, String>) -> Self {
+        self.elsewhere = self
+            .outputs
+            .iter()
+            .chain(&self.work_files)
+            .filter_map(|path| {
+                files
+                    .get(path)
+                    .map(|machine| (path.clone(), machine.clone()))
+            })
+            .collect();
+        self
     }
 
     /// Whether there is nothing to list, so the panel doesn't show.
@@ -41,12 +61,17 @@ impl OutputList {
 }
 
 /// Every file whose presence the Task view keeps checking: its Outputs and
-/// its Work files.
-pub(crate) fn watched(timeline: &Timeline) -> HashSet<PathBuf> {
+/// its Work files, but for those only another Machine has, which are never
+/// here to be found.
+pub(crate) fn watched(
+    timeline: &Timeline,
+    elsewhere: &HashMap<PathBuf, String>,
+) -> HashSet<PathBuf> {
     timeline
         .outputs()
         .into_iter()
         .chain(timeline.work_files())
+        .filter(|path| !elsewhere.contains_key(*path))
         .cloned()
         .collect()
 }
@@ -83,6 +108,7 @@ mod tests {
 
     use super::{OutputList, flipped, touches, watched, work_files_heading};
     use crate::model::timeline::Timeline;
+    use std::collections::HashMap;
 
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -141,7 +167,7 @@ mod tests {
         ]);
 
         assert_eq!(touches(&timeline), 3);
-        assert_eq!(watched(&timeline).len(), 2);
+        assert_eq!(watched(&timeline, &HashMap::new()).len(), 2);
     }
 
     #[test]
@@ -177,8 +203,32 @@ mod tests {
         let timeline = timeline(&[("/s/a.md", false), ("/s/.work/b", true), ("/s/a.md", false)]);
 
         assert_eq!(
-            watched(&timeline),
+            watched(&timeline, &HashMap::new()),
             HashSet::from([PathBuf::from("/s/a.md"), "/s/.work/b".into()])
+        );
+    }
+
+    #[test]
+    fn a_file_only_another_machine_has_is_listed_with_its_machine_and_never_watched() {
+        let timeline = timeline(&[("/s/report.md", false), ("/home/ada/Taxes/a.pdf", false)]);
+        let files = HashMap::from([
+            (PathBuf::from("/home/ada/Taxes/a.pdf"), "desktop".to_owned()),
+            (PathBuf::from("/elsewhere.txt"), "desktop".to_owned()),
+        ]);
+
+        let list = OutputList::of(&timeline, &HashSet::new()).with_elsewhere(&files);
+
+        assert_eq!(
+            list.outputs,
+            paths(&["/s/report.md", "/home/ada/Taxes/a.pdf"])
+        );
+        assert_eq!(
+            list.elsewhere,
+            HashMap::from([(PathBuf::from("/home/ada/Taxes/a.pdf"), "desktop".to_owned())])
+        );
+        assert_eq!(
+            watched(&timeline, &files),
+            HashSet::from([PathBuf::from("/s/report.md")])
         );
     }
 

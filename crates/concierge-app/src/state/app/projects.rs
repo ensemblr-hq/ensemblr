@@ -5,7 +5,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 
-use concierge_client::{Client, ClientError, ProjectInfo, TaskInfo};
+use concierge_client::{Client, ClientError, FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::{Name, ProjectId};
 use gpui::Context;
 
@@ -229,6 +229,66 @@ impl AppState {
             "Couldn't detach the Folder",
             move |client| async move { client.detach_project_folder(project, path).await },
             |this, _detached, cx| this.load_projects(cx),
+            |_| {},
+            cx,
+        );
+    }
+
+    /// Asks for a directory, then says it is where `folder` of `project` is
+    /// on this Machine (ADR 0076). Not while a Computer use session runs: a
+    /// Folder widens what the Project's Tasks reach.
+    pub(crate) fn map_project_folder(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.client.is_none() || self.refuse_new_work(cx) {
+            return;
+        }
+        let chosen = choose_folder(cx);
+        cx.spawn(async move |this, cx| {
+            let chosen = chosen.await;
+            let _gone = this.update(cx, |this, cx| match chosen {
+                // A session may have started while the chooser was open.
+                Ok(Some(_)) if this.refuse_new_work(cx) => {}
+                Ok(Some(path)) => this.send_project_mapping(project, folder, Some(path), cx),
+                Ok(None) => {}
+                Err(error) => this.report(error, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Forgets where `folder` of `project` is on this Machine.
+    pub(crate) fn forget_project_mapping(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.send_project_mapping(project, folder, None, cx);
+    }
+
+    /// Sends the mapping, then reads the Projects again: the daemon's
+    /// answer to them carries the Folders' places.
+    fn send_project_mapping(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        path: Option<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let failure = if path.is_some() {
+            "Couldn't map the Folder"
+        } else {
+            "Couldn't forget where the Folder is"
+        };
+        let target = FolderTarget::Project { id: project };
+        self.request(
+            failure,
+            move |client| async move { client.map_folder(target, folder, path).await },
+            |this, (), cx| this.load_projects(cx),
             |_| {},
             cx,
         );

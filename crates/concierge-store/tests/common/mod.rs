@@ -74,6 +74,29 @@ pub(crate) fn store() -> (TempDir, Store, TestClock) {
     (directory, store, clock)
 }
 
+/// A store in a fresh temporary directory whose clock reads `millis`: one
+/// Machine of several that write to one another.
+pub(crate) fn store_at(millis: u64) -> (TempDir, Store, TestClock) {
+    let directory = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(millis);
+    let store =
+        Store::open_with_clock(directory.path().join("concierge.db"), clock.clone()).unwrap();
+    (directory, store, clock)
+}
+
+/// Hands `to` the events of `from` it doesn't hold yet, as the Sync server
+/// would.
+pub(crate) fn deliver(from: &Store, to: &mut Store) -> concierge_store::Ingested {
+    let held = to
+        .holds()
+        .unwrap()
+        .into_iter()
+        .find_map(|(machine, sequence)| (machine == from.machine()).then_some(sequence))
+        .unwrap_or(0);
+    let events = from.own_events_after(held, usize::MAX, usize::MAX).unwrap();
+    to.ingest(events).unwrap()
+}
+
 pub(crate) fn task_id(n: u128) -> TaskId {
     TaskId::from_uuid(Uuid::from_u128(n))
 }

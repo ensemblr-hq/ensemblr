@@ -8,11 +8,18 @@ use uuid::Uuid;
 
 use crate::catalog::{self, CatalogEntry, CatalogKey};
 use crate::error::StoreError;
+use crate::hashes::{self, KnownHash};
 use crate::projection::{self, hlc, key};
 use crate::reader::Reader;
+use crate::replication;
 use crate::schema;
+use crate::scope::Entry;
 use concierge_event::codec::{StoredEvent, to_json};
-use concierge_event::{Clock, Event, EventId, Hlc, Recorded, SystemClock};
+use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock};
+
+mod ingest;
+
+pub use ingest::Ingested;
 
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
@@ -169,14 +176,23 @@ impl Store {
                 let payload = to_json(&stored).map_err(|error| StoreError::Unwritable {
                     reason: error.to_string(),
                 })?;
+                let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
                 let position = insert.insert(params![
                     key(machine.uuid()),
-                    i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?,
+                    number,
                     at.to_packed(),
                     event.task().map(|task| key(task.uuid())),
                     payload,
                 ])?;
-                projection::apply(&transaction, position, at, machine.uuid(), &stored)?;
+                // A local event sorts after everything in the log, because
+                // the clock has seen all of it, so it never needs a rebuild.
+                let entry = Entry {
+                    position,
+                    at,
+                    machine: machine.uuid(),
+                    sequence: number,
+                };
+                projection::fold(&transaction, entry, &stored)?;
                 recorded.push(Recorded {
                     id: EventId { machine, sequence },
                     at,
@@ -284,6 +300,72 @@ impl Store {
         Ok(())
     }
 
+    /// The highest sequence number held of each Machine's events, this
+    /// Machine's own included, in Machine order. What a Machine holds of
+    /// another's is an unbroken run from 1, so one number says all of it
+    /// (ADR 0011, 0073).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn holds(&self) -> Result<Vec<(MachineId, u64)>, StoreError> {
+        replication::holds(&self.connection)
+    }
+
+    /// The sequence number of the last event this Machine wrote, 0 before
+    /// the first.
+    #[must_use]
+    pub const fn last_own_sequence(&self) -> u64 {
+        self.next_sequence.saturating_sub(1)
+    }
+
+    /// This Machine's own events with a sequence number above `after`, in
+    /// sequence order, for the daemon to send to the Sync server: at most
+    /// `max_events` (none for 0), and as many as fit in `max_bytes` of
+    /// payload. An event bigger than `max_bytes` is still sent when it is the
+    /// first, so a batch never stalls on one. Empty when there are none.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails, and
+    /// [`StoreError::Corrupt`] for a row that doesn't read back.
+    pub fn own_events_after(
+        &self,
+        after: u64,
+        max_events: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Replicated>, StoreError> {
+        replication::own_events_after(&self.connection, self.machine, after, max_events, max_bytes)
+    }
+
+    /// Remembers what this Machine read of each file in `hashes`, replacing
+    /// what it remembered of the same path. The cache is this Machine's
+    /// alone: it never replicates, and
+    /// [`Store::rebuild_projections`] leaves it alone.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails, and nothing changes.
+    pub fn remember_hashes(&mut self, hashes: &[KnownHash]) -> Result<(), StoreError> {
+        let transaction = self.connection.transaction()?;
+        hashes::remember(&transaction, hashes)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Forgets what is remembered of `directory` and of every file under
+    /// it, such as a Scratch whose Task was removed.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails, and nothing changes.
+    pub fn forget_hashes_under(&mut self, directory: &Path) -> Result<(), StoreError> {
+        let transaction = self.connection.transaction()?;
+        hashes::forget_under(&transaction, directory)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// A [`Reader`] on a connection of its own, for reading from another
     /// thread while this store writes.
     ///
@@ -291,7 +373,7 @@ impl Store {
     ///
     /// [`StoreError::Database`] when SQLite can't open the file again.
     pub fn reader(&self) -> Result<Reader, StoreError> {
-        Reader::open(&self.path)
+        Reader::open(&self.path, self.machine)
     }
 }
 

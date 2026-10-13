@@ -109,6 +109,7 @@ fn attached(task: concierge_client::TaskInfo, answer: &str) -> TaskFeed {
             options: ClaudeOptions::default(),
             context_window: None,
             subagents: Vec::new(),
+            held: Vec::new(),
         }),
     }
 }

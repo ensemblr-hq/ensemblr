@@ -1,0 +1,273 @@
+//! What syncing through the Sync server adds to the wire: other Machines'
+//! turns, held messages, Folders' places, and how syncing goes.
+
+use super::updates::failed_task_info;
+use super::{FailureKind, RequestId, ServerFrame, Update};
+use super::{PROJECT, TASK, project, round_trip, task};
+use crate::account::{AccountStatus, SignedInAccount, SyncStatus};
+use crate::project::{FolderPlace, FolderTarget, OutputInfo, ProjectInfo};
+use crate::request::Request;
+use crate::task::{ContextWindowUsage, TaskInfo, TaskStatus};
+use concierge_core::OutputChange;
+use serde_json::{Value, json};
+
+#[test]
+fn a_context_window_change_carries_the_tokens_used_and_the_window() {
+    let update = ServerFrame::Update {
+        subscription: RequestId(2),
+        update: Update::ContextWindowChanged {
+            context_window: Some(ContextWindowUsage {
+                used: 19_848,
+                window: 200_000,
+            }),
+        },
+    };
+
+    assert_eq!(
+        round_trip(&update),
+        json!({
+            "frame": "update",
+            "subscription": 2,
+            "update": {
+                "type": "context_window_changed",
+                "context_window": {"used": 19_848, "window": 200_000},
+            },
+        })
+    );
+}
+
+#[test]
+fn another_machines_turn_is_a_status_that_is_not_busy() {
+    let status = TaskStatus::Elsewhere {
+        machine: "laptop".to_owned(),
+    };
+
+    assert_eq!(
+        round_trip(&status),
+        json!({"state": "elsewhere", "machine": "laptop"})
+    );
+    assert!(status.is_elsewhere());
+    assert!(!status.is_busy());
+    assert!(!status.awaits_user());
+    assert!(!TaskStatus::Working.is_elsewhere());
+}
+
+#[test]
+fn held_messages_and_the_lists_other_machines_changed_are_updates() {
+    let held = Update::HeldChanged {
+        held: vec![
+            crate::HeldMessage {
+                text: "and then?".to_owned(),
+                attachments: Vec::new(),
+            },
+            crate::HeldMessage {
+                text: String::new(),
+                attachments: vec!["/scratch/report.pdf".into()],
+            },
+        ],
+    };
+
+    assert_eq!(
+        round_trip(&held),
+        json!({"type": "held_changed", "held": [
+            {"text": "and then?"},
+            {"text": "", "attachments": ["/scratch/report.pdf"]},
+        ]})
+    );
+    assert_eq!(round_trip(&crate::Response::Held), json!({"type": "held"}));
+    assert_eq!(
+        round_trip(&Update::ProjectsChanged),
+        json!({"type": "projects_changed"})
+    );
+    assert_eq!(
+        round_trip(&Update::AutomationsChanged),
+        json!({"type": "automations_changed"})
+    );
+}
+
+#[test]
+fn a_task_state_from_before_held_messages_reads_as_holding_none() {
+    let json = json!({
+        "task": serde_json::to_value(failed_task_info()).unwrap(),
+        "last_entry": null,
+        "partial": null,
+        "prompts": [],
+    });
+
+    let state: crate::TaskState = serde_json::from_value(json).unwrap();
+
+    assert_eq!(state.held, Vec::<crate::HeldMessage>::new());
+}
+
+#[test]
+fn a_folder_place_says_where_it_is_here_and_where_it_came_from() {
+    let mapped = FolderPlace {
+        folder: "/Users/ada/Taxes".into(),
+        here: Some("/home/ada/Taxes".into()),
+        attached_on: Some("laptop".to_owned()),
+    };
+    let unmapped = FolderPlace {
+        folder: "/home/ada/Bank".into(),
+        here: None,
+        attached_on: None,
+    };
+
+    assert_eq!(
+        round_trip(&mapped),
+        json!({
+            "folder": "/Users/ada/Taxes",
+            "here": "/home/ada/Taxes",
+            "attached_on": "laptop",
+        })
+    );
+    assert_eq!(
+        round_trip(&unmapped),
+        json!({"folder": "/home/ada/Bank", "here": null, "attached_on": null})
+    );
+}
+
+#[test]
+fn projects_tasks_outputs_and_automations_from_before_syncing_read_without_the_new_fields() {
+    let project: ProjectInfo =
+        serde_json::from_value(json!({"id": PROJECT, "name": "Taxes", "folders": []})).unwrap();
+    let output: OutputInfo =
+        serde_json::from_value(json!({"path": "/a.md", "change": "created"})).unwrap();
+    let mut task = serde_json::to_value(failed_task_info()).unwrap();
+    task.as_object_mut().unwrap().remove("places");
+    let task: TaskInfo = serde_json::from_value(task).unwrap();
+
+    assert!(project.places.is_empty() && project.conflicts.is_empty());
+    assert_eq!(output.elsewhere, None);
+    assert_eq!(task.places, Vec::<FolderPlace>::new());
+}
+
+#[test]
+fn a_project_shows_its_places_and_conflicts() {
+    let project = ProjectInfo {
+        id: project(),
+        name: "Taxes".to_owned(),
+        folders: vec!["/Users/ada/Taxes".into()],
+        places: vec![FolderPlace {
+            folder: "/Users/ada/Taxes".into(),
+            here: None,
+            attached_on: Some("laptop".to_owned()),
+        }],
+        conflicts: vec!["CLAUDE.conflict-laptop.md".into()],
+    };
+
+    let json = round_trip(&project);
+
+    assert_eq!(json["conflicts"], json!(["CLAUDE.conflict-laptop.md"]));
+    assert_eq!(json["places"][0]["here"], Value::Null);
+}
+
+#[test]
+fn an_output_only_on_another_machine_says_which() {
+    let output = OutputInfo {
+        path: "/Users/ada/Taxes/summary.md".into(),
+        change: OutputChange::Changed,
+        work_file: false,
+        elsewhere: Some("laptop".to_owned()),
+    };
+
+    assert_eq!(round_trip(&output)["elsewhere"], json!("laptop"));
+}
+
+#[test]
+fn a_signed_in_account_reports_how_syncing_goes() {
+    let status = AccountStatus::SignedIn(SignedInAccount {
+        server: "https://sync.example.com".to_owned(),
+        email: "ada@example.com".to_owned(),
+        machines: Vec::new(),
+        problem: None,
+        sync: Some(SyncStatus {
+            last_synced: Some(1_760_000_000_000),
+            problem: Some("The server is down.".to_owned()),
+            unsent: 3,
+        }),
+    });
+
+    let json = round_trip(&status);
+
+    assert_eq!(
+        json["sync"],
+        json!({
+            "last_synced": 1_760_000_000_000_i64,
+            "problem": "The server is down.",
+            "unsent": 3,
+        })
+    );
+    let before: AccountStatus = serde_json::from_value(json!({
+        "state": "signed_in",
+        "server": "https://sync.example.com",
+        "email": "ada@example.com",
+    }))
+    .unwrap();
+    assert!(matches!(before, AccountStatus::SignedIn(account) if account.sync.is_none()));
+}
+
+#[test]
+fn mapping_a_folder_names_what_it_belongs_to() {
+    let project_request = Request::MapFolder {
+        target: FolderTarget::Project { id: project() },
+        folder: "/Users/ada/Taxes".into(),
+        path: Some("/home/ada/Taxes".into()),
+    };
+    let forget = Request::MapFolder {
+        target: FolderTarget::Task { id: task() },
+        folder: "/Users/ada/Taxes".into(),
+        path: None,
+    };
+
+    assert_eq!(
+        round_trip(&project_request),
+        json!({
+            "type": "map_folder",
+            "target": {"type": "project", "id": PROJECT},
+            "folder": "/Users/ada/Taxes",
+            "path": "/home/ada/Taxes",
+        })
+    );
+    assert_eq!(
+        round_trip(&forget),
+        json!({
+            "type": "map_folder",
+            "target": {"type": "task", "id": TASK},
+            "folder": "/Users/ada/Taxes",
+            "path": null,
+        })
+    );
+    let no_path: Request = serde_json::from_value(json!({
+        "type": "map_folder",
+        "target": {"type": "task", "id": TASK},
+        "folder": "/Users/ada/Taxes",
+    }))
+    .unwrap();
+    assert!(matches!(no_path, Request::MapFolder { path: None, .. }));
+}
+
+#[test]
+fn a_message_is_held_back_by_unmapped_folders_unless_it_says_otherwise() {
+    let default: Request =
+        serde_json::from_value(json!({"type": "send_message", "task": TASK, "text": "hi"}))
+            .unwrap();
+    let without = round_trip(&Request::SendMessage {
+        task: task(),
+        text: "hi".to_owned(),
+        attachments: Vec::new(),
+        without_unmapped: true,
+    });
+
+    assert!(matches!(
+        default,
+        Request::SendMessage {
+            without_unmapped: false,
+            ..
+        }
+    ));
+    assert_eq!(without["without_unmapped"], json!(true));
+    assert_eq!(
+        round_trip(&FailureKind::UnmappedFolders),
+        json!("unmapped_folders")
+    );
+}

@@ -86,7 +86,7 @@ async fn a_stop_while_a_message_copies_drops_the_message_and_its_copies() {
         // A file system that copies by reference can finish first: then
         // the message reached the Task, whole, before the stop. The
         // deterministic proof of the stop is in `connection::order`.
-        Ok(()) => assert_eq!(copies(), 3),
+        Ok(_) => assert_eq!(copies(), 3),
     }
     client
         .send_message(task.id, "after", Vec::new())

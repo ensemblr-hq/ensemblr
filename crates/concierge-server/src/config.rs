@@ -24,6 +24,10 @@ pub const DEFAULT_CONFIG_PATH: &str = "/etc/concierge-server/config.toml";
 pub const DEFAULT_DATABASE: &str = "/var/lib/concierge-server/concierge.db";
 /// How often each push socket is pinged and its token checked again.
 const DEFAULT_PUSH_INTERVAL: Duration = Duration::from_secs(30);
+/// How often the server looks for turn leases that ran out.
+const DEFAULT_TURN_SWEEP: Duration = Duration::from_secs(5);
+/// How long an upload may go without a byte before it is given up on.
+const DEFAULT_UPLOAD_STALL: Duration = Duration::from_secs(60);
 
 /// Everything the config file sets. Every key has a default, so an empty
 /// file is a working config apart from `[mail.smtp]`.
@@ -48,13 +52,23 @@ pub struct Config {
     pub mail: MailConfig,
     /// Who can open Published copies. Nothing reads it before phase 20.
     pub published: PublishedConfig,
-    /// The size limits. Nothing enforces them before phases 19 and 20.
+    /// The size limits on the blobs the server keeps (ADR 0074). Published
+    /// copies will count against them too (phase 20).
     pub limits: LimitsConfig,
     /// How often each push socket is pinged and its token checked again,
     /// which is how a Machine signed out with the CLI hears of it. Not in
     /// the file: 30 seconds, which tests shorten.
     #[serde(skip)]
     pub push_interval: Duration,
+    /// How often the server looks for turn leases that ran out, or `None`
+    /// for never, so a test that moves the clock can end them itself with
+    /// `RunningServer::sweep_turns`. Not in the file: 5 seconds.
+    #[serde(skip)]
+    pub turn_sweep: Option<Duration>,
+    /// How long an upload may go without sending a byte before the server
+    /// gives up on it. Not in the file: a minute, which tests shorten.
+    #[serde(skip)]
+    pub upload_stall: Duration,
 }
 
 impl Default for Config {
@@ -69,6 +83,8 @@ impl Default for Config {
             published: PublishedConfig::default(),
             limits: LimitsConfig::default(),
             push_interval: DEFAULT_PUSH_INTERVAL,
+            turn_sweep: Some(DEFAULT_TURN_SWEEP),
+            upload_stall: DEFAULT_UPLOAD_STALL,
         }
     }
 }

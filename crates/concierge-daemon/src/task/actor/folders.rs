@@ -63,6 +63,36 @@ impl Actor {
         Ok(())
     }
 
+    /// Records where this Machine has the Task's own Folder attached under
+    /// one of `candidates`, or with `None` that it has it nowhere, and
+    /// tells the Task's clients (ADR 0076). A Folder of its Project is
+    /// mapped through the Project.
+    pub(super) async fn map_folder(
+        &mut self,
+        candidates: &[PathBuf],
+        path: Option<Folder>,
+    ) -> Result<(), Failure> {
+        let folder = folder::find(self.task.own_folders(), candidates)
+            .cloned()
+            .ok_or_else(|| {
+                let path = candidates
+                    .first()
+                    .map_or_else(String::new, |path| path.display().to_string());
+                Failure::new(
+                    FailureKind::InvalidRequest,
+                    format!(
+                        "{path} isn't attached to this Task itself. A Folder that comes from its \
+                         Project is mapped on the Project."
+                    ),
+                )
+            })?;
+        let task = self.task.id();
+        self.record(vec![TaskEvent::FolderMapped { task, folder, path }.into()])
+            .await?;
+        self.folders_changed();
+        Ok(())
+    }
+
     /// `project` changed its Folders or its name, which a `claude` in it
     /// starts with.
     pub(super) fn project_changed(&mut self, project: ProjectId) {

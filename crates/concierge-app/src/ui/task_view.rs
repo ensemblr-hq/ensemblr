@@ -20,43 +20,39 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::{ApprovalMode, Grant};
+use concierge_core::ApprovalMode;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
-    Task, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
-use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::grants::{
-    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, grant_items, grants_label,
-    hold_back_grants, hold_back_levels, widens_approval,
-};
+use crate::model::grants::{HELD_BACK, widens_approval};
 use crate::model::outputs::{self, OutputList};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::subagents::running_label;
 use crate::model::tasks;
 use crate::state::connectors::{ConnectorsModel, Target};
-use crate::state::motion;
 use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
 use crate::state::task::TaskModel;
 use crate::state::transcript::Messages;
-use crate::ui::access::{access_menu, grant_menu};
 use crate::ui::composer::Composer;
+use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
 use crate::ui::folders::{attach_button, folder_strip, places_button};
 use crate::ui::outputs::{Outputs, outputs_panel, outputs_toggle};
-use crate::ui::parts::{brand, brand_text, muted, no_text_selection};
+use crate::ui::parts::{brand, muted, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
+mod controls;
 mod deleted;
 mod history;
 mod menu;
@@ -70,6 +66,8 @@ mod transcript;
 #[cfg(test)]
 pub(crate) use self::menu::transcript_items;
 
+pub(crate) use self::controls::elsewhere_label;
+use self::controls::{access_picker, grants_picker, shortened, status_mark};
 use self::permission::permission_card;
 
 /// The longest tool input or output the Task view shows before cutting it.
@@ -245,7 +243,7 @@ impl TaskView {
         }
         let live = model.is_on_a_turn();
         let working = model.is_working();
-        let watched = outputs::watched(model.timeline());
+        let watched = outputs::watched(model.timeline(), model.elsewhere_files());
         let touches = outputs::touches(model.timeline());
         let shown = rows(
             model.timeline(),
@@ -388,7 +386,7 @@ impl TaskView {
         no_text_selection(v_flex())
             .flex_none()
             .child(self.title_row(info, outputs, cx))
-            .children(info.and_then(|info| folder_strip(&self.model, &info.folders, project, cx)))
+            .children(info.and_then(|info| folder_strip(&self.model, info, project, cx)))
     }
 
     /// The Task's title, its status, its buttons and pickers and, once it
@@ -432,7 +430,8 @@ impl TaskView {
                             .child(title),
                     )
                     .children(info.and_then(|info| status_mark(&info.status, cx)))
-                    .children(self.subagents_running(cx)),
+                    .children(self.subagents_running(cx))
+                    .children(self.project_conflicts(info, cx)),
             )
             // No scrollbar: one would lie over the buttons' lower edge and
             // take their clicks (`docs/gpui.md`).
@@ -495,6 +494,20 @@ impl TaskView {
     #[cfg(test)]
     pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
         &self.connectors
+    }
+
+    /// The badge beside the title while the Task's Project holds a Conflict
+    /// copy of its Instructions or Memory.
+    fn project_conflicts(
+        &self,
+        info: Option<&TaskInfo>,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let app = self.model.read(cx).app();
+        let project = info?
+            .project
+            .and_then(|id| app.read(cx).projects().get(id))?;
+        conflict_badge("task-project", project, app, cx)
     }
 
     /// How many Subagents are running, beside the status, while any are.
@@ -617,7 +630,8 @@ impl Render for TaskView {
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
-        let list = OutputList::of(model.timeline(), self.presence.read(cx).gone());
+        let list = OutputList::of(model.timeline(), self.presence.read(cx).gone())
+            .with_elsewhere(model.elsewhere_files());
         let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
         let toggle = (!list.is_empty()).then_some(Outputs {
             count: list.outputs.len(),
@@ -675,122 +689,4 @@ fn centered(content: AnyElement) -> impl IntoElement {
         .justify_center()
         .items_center()
         .child(content)
-}
-
-/// What the header says about the Task next to its title. Idle says
-/// nothing and Working is a small orange spinner, a still dot when the
-/// desktop asks for reduced motion.
-fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
-    let accent = brand();
-    let needs = |text: &'static str| {
-        Tag::custom(accent.opacity(0.14), brand_text(cx), accent.opacity(0.4)).child(text)
-    };
-    let tag = match status {
-        TaskStatus::Idle => return None,
-        TaskStatus::Working => return Some(working_mark(motion::reduced(cx))),
-        TaskStatus::AwaitingApproval => needs("Needs you"),
-        TaskStatus::AwaitingAnswer => needs("Needs your answer"),
-        TaskStatus::Failed { .. } => Tag::danger().outline().child("Failed"),
-    };
-    Some(tag.xsmall().rounded_full().into_any_element())
-}
-
-/// Claude is at work: the brand's orange spinner, or a dot that holds still.
-fn working_mark(reduced_motion: bool) -> AnyElement {
-    let mark = div().id("working-mark").flex_none();
-    if reduced_motion {
-        mark.size(px(WORKING_DOT))
-            .rounded_full()
-            .bg(brand())
-            .debug_selector(|| "working-dot".to_owned())
-            .into_any_element()
-    } else {
-        mark.child(Spinner::new().xsmall().color(brand()))
-            .debug_selector(|| "working-spinner".to_owned())
-            .into_any_element()
-    }
-}
-
-/// The Access level. The menu says what each level allows and which Grants
-/// a lower one switches off; the daemon refuses a level this machine can't
-/// sandbox, and the refusal shows under the history.
-fn access_picker(model: &Entity<TaskModel>, info: &TaskInfo, changing: bool) -> impl IntoElement {
-    let model = model.clone();
-    Button::new("access-level")
-        .small()
-        .ghost()
-        .label(info.access.to_string())
-        .loading(changing)
-        .tooltip("How far this Task can reach on your machine")
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, cx| {
-            let task = model.read(cx);
-            let Some(info) = task.info() else {
-                return menu;
-            };
-            let mut items = access_items(info.access, &info.grants);
-            if task.held_back(cx) {
-                items = hold_back_levels(items);
-            }
-            let busy = task.is_changing_access();
-            let model = model.clone();
-            access_menu(
-                menu,
-                items,
-                Some(ACCESS_CHANGE_NOTE),
-                busy,
-                move |level, cx| {
-                    model.update(cx, |model, cx| model.set_access_level(level, cx));
-                },
-            )
-        })
-}
-
-/// The Grants. One the Access level or this machine doesn't allow is greyed
-/// out with the reason; the daemon still has the last word, and its refusal
-/// shows under the history.
-fn grants_picker(model: &Entity<TaskModel>, info: &TaskInfo) -> impl IntoElement {
-    let model = model.clone();
-    Button::new("grants")
-        .small()
-        .ghost()
-        .label(grants_label(&info.grants))
-        .tooltip("What this Task can reach past its Access level")
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, cx| {
-            let task = model.read(cx);
-            let Some(info) = task.info() else {
-                return menu;
-            };
-            let mut items = grant_items(
-                info.access,
-                &info.grants,
-                task.app().read(cx).grant_statuses(),
-            );
-            if task.held_back(cx) {
-                items = hold_back_grants(items);
-            }
-            let switching: Vec<Grant> = Grant::ALL
-                .into_iter()
-                .filter(|grant| task.is_switching(*grant))
-                .collect();
-            let model = model.clone();
-            grant_menu(
-                menu,
-                items,
-                Some(GRANT_CHANGE_NOTE),
-                move |grant| switching.contains(&grant),
-                move |grant, on, cx| model.update(cx, |model, cx| model.set_grant(grant, on, cx)),
-            )
-        })
-}
-
-/// `text`, cut at [`SHOWN_TOOL_TEXT`] characters with a note saying so.
-fn shortened(text: &str) -> String {
-    let mut chars = text.chars();
-    let shown: String = chars.by_ref().take(SHOWN_TOOL_TEXT).collect();
-    match chars.count() {
-        0 => shown,
-        left => format!("{shown}\n… {left} more characters"),
-    }
 }

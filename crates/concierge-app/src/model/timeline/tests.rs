@@ -1,7 +1,7 @@
 use concierge_client::{
-    AnsweredQuestion, Author, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt,
-    QuestionPrompt, QuestionResolution, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
-    Update,
+    AnsweredQuestion, Author, Entry, EntryId, EntryKind, HeldMessage, NoticeRemedy,
+    PermissionPrompt, QuestionPrompt, QuestionResolution, Resolution, TaskInfo, TaskState,
+    TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 
@@ -52,6 +52,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
             created: 0,
             last_activity: 0,
             place: 0,
+            places: Vec::new(),
         },
         last_entry: None,
         partial: partial.map(str::to_owned),
@@ -60,6 +61,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
         options: concierge_client::ClaudeOptions::default(),
         context_window: None,
         subagents: Vec::new(),
+        held: Vec::new(),
     }
 }
 
@@ -589,3 +591,47 @@ fn a_commands_output_is_its_own_item_not_a_message_from_claude() {
 }
 
 mod pending;
+
+#[test]
+fn the_state_a_subscription_starts_from_says_whose_turn_it_is_and_what_waits() {
+    let mut started = state(None, vec![]);
+    started.task.status = TaskStatus::Elsewhere {
+        machine: "desktop".to_owned(),
+    };
+    started.held = vec![HeldMessage {
+        text: "Waiting".to_owned(),
+        attachments: vec!["/scratch/attachments/a.pdf".into()],
+    }];
+
+    let mut timeline = Timeline::new(Vec::new(), &started);
+
+    assert_eq!(timeline.elsewhere(), Some("desktop"));
+    assert_eq!(timeline.held(), started.held);
+
+    // The task coming back from the other Machine ends both.
+    timeline.apply(Update::TaskChanged {
+        task: TaskInfo {
+            status: TaskStatus::Idle,
+            ..started.task.clone()
+        },
+    });
+    assert_eq!(timeline.elsewhere(), None);
+
+    // Reading the history again starts from what the daemon says.
+    timeline.reread(Vec::new(), &started);
+    assert_eq!(timeline.elsewhere(), Some("desktop"));
+}
+
+#[test]
+fn a_refusal_for_unmapped_folders_is_remembered_until_the_message_goes_again() {
+    let mut timeline = Timeline::default();
+    let id = timeline.post("Hello", Vec::new(), 1);
+
+    timeline.refuse_unmapped(id, "Receipts isn't on this Machine.".to_owned());
+    assert!(timeline.pending_message(id).unwrap().unmapped);
+    assert!(!timeline.is_posting());
+
+    timeline.resend(id).unwrap();
+    assert!(!timeline.pending_message(id).unwrap().unmapped);
+    assert!(timeline.is_posting());
+}

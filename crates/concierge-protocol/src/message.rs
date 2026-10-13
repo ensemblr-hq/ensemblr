@@ -13,7 +13,8 @@ use crate::question::{QuestionPrompt, QuestionResolution};
 use crate::request::Request;
 use crate::response::Response;
 use crate::task::{
-    ContextWindowUsage, Entry, PermissionPrompt, Resolution, TaskInfo, TaskStatus, TurnOutcome,
+    ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, TaskInfo, TaskStatus,
+    TurnOutcome,
 };
 use crate::wire;
 
@@ -156,6 +157,20 @@ pub enum Update {
     /// them. A Task list subscription gets this; a client showing
     /// Connectors asks for them again.
     ConnectorsChanged,
+    /// The messages written here that wait for another Machine's turn
+    /// changed.
+    HeldChanged {
+        /// All of them now, oldest first. A message that leaves the list
+        /// without an entry for it in the history was dropped, and the
+        /// daemon records a notice saying so.
+        held: Vec<HeldMessage>,
+    },
+    /// The Projects changed, here or on another Machine: a client showing
+    /// them asks for them again. A Task list subscription gets this.
+    ProjectsChanged,
+    /// The Automations changed, here or on another Machine: a client showing
+    /// them asks for them again. A Task list subscription gets this.
+    AutomationsChanged,
     /// A Task asks to use Computer use this turn.
     ComputerUseConsent {
         /// The Task.

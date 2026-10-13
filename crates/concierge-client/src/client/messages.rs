@@ -10,11 +10,23 @@ use concierge_protocol::{FileMatch, PermissionAnswer, QuestionAnswer, Request, R
 use super::Client;
 use crate::error::ClientError;
 
+/// What became of a message the daemon took (ADR 0077).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendOutcome {
+    /// It is in the Task's history, and goes to Claude.
+    Sent,
+    /// Another Machine runs a turn in the Task, so the message waits in the
+    /// daemon, in the Task's held messages, until that turn ends. It isn't
+    /// in the history yet.
+    Held,
+}
+
 impl Client {
     /// Sends the user's next message to `task`, with `attachments`: files
     /// by absolute path, which the daemon copies into the Task's Scratch
     /// for Claude to read. Returns once the message is in the Task's
-    /// history; what Claude makes of it arrives through a subscription.
+    /// history, or [`SendOutcome::Held`] when it waits for another Machine's
+    /// turn; what Claude makes of it arrives through a subscription.
     /// The text can be empty when there are attachments.
     ///
     /// # Errors
@@ -28,13 +40,38 @@ impl Client {
         task: TaskId,
         text: impl Into<String>,
         attachments: Vec<PathBuf>,
-    ) -> Result<(), ClientError> {
-        self.done(Request::SendMessage {
+    ) -> Result<SendOutcome, ClientError> {
+        self.send_message_past_unmapped(task, text, attachments, false)
+            .await
+    }
+
+    /// [`Client::send_message`], sent although `task` has Folders this
+    /// Machine hasn't mapped when `without_unmapped` is `true`: Claude then
+    /// doesn't reach them (ADR 0076). When it is `false` the daemon refuses
+    /// such a message with [`FailureKind::UnmappedFolders`](crate::FailureKind::UnmappedFolders)
+    /// and sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::send_message`], and the failure above.
+    pub async fn send_message_past_unmapped(
+        &self,
+        task: TaskId,
+        text: impl Into<String>,
+        attachments: Vec<PathBuf>,
+        without_unmapped: bool,
+    ) -> Result<SendOutcome, ClientError> {
+        let request = Request::SendMessage {
             task,
             text: text.into(),
             attachments,
-        })
-        .await
+            without_unmapped,
+        };
+        match self.request(request).await? {
+            Response::Done => Ok(SendOutcome::Sent),
+            Response::Held => Ok(SendOutcome::Held),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Picks the model `task` runs on from its next turn: a

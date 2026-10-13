@@ -1,0 +1,264 @@
+//! Preparing the turn a message starts (ADR 0077).
+//!
+//! Before a turn starts on a signed-in Machine, it catches up with the
+//! Account: a sync round, the Task read again, its Scratch and transcript
+//! brought down. Then it claims the turn on the Sync server. All of that
+//! waits for the network, so it runs off the actor's loop, and the Task goes
+//! on answering Subscribe, Interrupt and Stop meanwhile. A message written
+//! while it runs goes with it, in order; an Interrupt or a Stop cancels it
+//! and drops the messages with their Attachments.
+//!
+//! The whole of it is bounded: a server that doesn't answer turns the turn
+//! into one that runs without a lease, with a notice if its files couldn't be
+//! brought down (ADR 0077, offline).
+
+use std::future::pending;
+use std::mem;
+use std::sync::Arc;
+use std::time::Duration;
+
+use concierge_core::Task;
+use concierge_protocol::{Failure, FailureKind};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+
+use super::lease::{Parking, acquire};
+use super::remote::{Reload, read_task};
+use super::sending::Outgoing;
+use super::{Actor, Initial};
+use crate::registry::Shared;
+use crate::sync::files;
+use crate::sync::turns::{Claim, Lost};
+use crate::task::Sent;
+
+/// How long a turn waits for a sync round before it goes on without one.
+const CATCH_UP_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long bringing the Task up to date takes before the turn goes on with
+/// the files this Machine has: the round it waits for, the Task read again
+/// and the files brought down. The claim that follows has its own five
+/// seconds, so the whole preparation takes about twenty at the most.
+const FILES_PATIENCE: Duration = Duration::from_secs(15);
+
+/// What the Task says when its files didn't come down in time.
+const FILES_TOO_SLOW: &str = "The Task's files couldn't be brought down from the Sync server in \
+    time, so this turn runs with the files this Machine has.";
+
+/// A turn that is being prepared for the messages that wait for it.
+#[derive(Debug)]
+pub(super) struct Preparing {
+    receiver: oneshot::Receiver<Prepared>,
+    task: JoinHandle<()>,
+    /// The messages that start the turn, oldest first.
+    messages: Vec<Outgoing>,
+}
+
+impl Preparing {
+    /// Adds a message written while the turn is prepared. It goes behind the
+    /// others.
+    pub(super) fn add(&mut self, message: Outgoing) {
+        self.messages.push(message);
+    }
+}
+
+impl Drop for Preparing {
+    /// A preparation nobody waits for any more ends here.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// What preparing a turn came to.
+#[derive(Debug)]
+pub(super) struct Prepared {
+    /// The Task as the store has it after the round, if it was read.
+    fresh: Option<Initial>,
+    /// What the Task's history says before the message.
+    notices: Vec<String>,
+    /// How claiming the turn ended, or why the turn can't start.
+    outcome: Result<Claim, Failure>,
+}
+
+impl Prepared {
+    /// What a preparation whose task ended without an answer comes to.
+    fn abandoned() -> Self {
+        Self {
+            fresh: None,
+            notices: Vec::new(),
+            outcome: Err(Failure::new(
+                FailureKind::Internal,
+                "Preparing the turn was abandoned. Send the message again.",
+            )),
+        }
+    }
+}
+
+/// What the preparation of a turn says next. Cancel safe, so the actor can
+/// wait on it beside its commands.
+pub(super) async fn next_prepared(preparing: &mut Option<Preparing>) -> Prepared {
+    match preparing {
+        Some(preparing) => (&mut preparing.receiver)
+            .await
+            .unwrap_or_else(|_| Prepared::abandoned()),
+        None => pending().await,
+    }
+}
+
+/// Catches `task` up with the Account and claims its turn.
+async fn prepare(
+    shared: &Arc<Shared>,
+    task: Task,
+    run: bool,
+    (parking, epoch, lost): (&Parking, u64, Lost),
+) -> Prepared {
+    let id = task.id();
+    let mut fresh: Option<Initial> = None;
+    let mut notices = Vec::new();
+    let brought_down = timeout(FILES_PATIENCE, async {
+        // A Run's first turn is made here, moments ago: there is nothing to
+        // catch up with.
+        if !run {
+            shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+            fresh = read_task(shared, id).await;
+        }
+        let task = fresh.as_ref().map_or(&task, |fresh| &fresh.task);
+        files::prepare_turn(shared, task).await
+    })
+    .await;
+    match brought_down {
+        Ok(Ok(Some(sentence))) => notices.push(sentence),
+        Ok(Ok(None)) => {}
+        Ok(Err(sentence)) => {
+            return Prepared {
+                fresh,
+                notices,
+                outcome: Err(Failure::new(FailureKind::Internal, sentence)),
+            };
+        }
+        Err(_) => {
+            tracing::warn!(task = %id, "bringing the Task's files down took too long; the turn goes on without them");
+            notices.push(FILES_TOO_SLOW.to_owned());
+        }
+    }
+    let claim = acquire(shared, parking, id, epoch, lost).await;
+    Prepared {
+        fresh,
+        notices,
+        outcome: Ok(claim),
+    }
+}
+
+impl Actor {
+    /// Starts preparing the turn `message` starts, in the background.
+    /// [`Actor::prepared`] takes it from there.
+    pub(super) fn prepare_turn(&mut self, message: Outgoing) {
+        let epoch = self.new_epoch();
+        let lost = self.lost_handler(epoch);
+        let shared = Arc::clone(&self.shared);
+        let parking = Arc::clone(&self.parking);
+        let task = self.task.clone();
+        let run = self.run.is_some();
+        let (sender, receiver) = oneshot::channel();
+        let work = tokio::spawn(async move {
+            let prepared = prepare(&shared, task, run, (&parking, epoch, lost)).await;
+            // If the actor stopped waiting, the lease it holds is dropped
+            // with the answer, and the server lets it go in time.
+            let _gone = sender.send(prepared);
+        });
+        self.preparing = Some(Preparing {
+            receiver,
+            task: work,
+            messages: vec![message],
+        });
+    }
+
+    /// The turn is ready to start: the Task is up to date and the claim
+    /// ended. Another Machine running the turn holds the messages; otherwise
+    /// the first starts the turn, here, and the rest go behind it.
+    pub(super) async fn prepared(&mut self, prepared: Prepared) {
+        let Some(mut preparing) = self.preparing.take() else {
+            // Cancelled meanwhile: a lease it took is let go, not left to run
+            // out.
+            if let Ok(Claim::Granted { lease, .. }) = prepared.outcome {
+                tokio::spawn(async move { lease.release().await });
+            }
+            return;
+        };
+        let messages = mem::take(&mut preparing.messages);
+        drop(preparing);
+        if let Some(fresh) = prepared.fresh {
+            self.take_fresh(fresh, Reload::default()).await;
+        }
+        match prepared.outcome {
+            Err(failure) => self.not_started(messages, failure).await,
+            Ok(Claim::Taken { holder }) => {
+                for message in messages {
+                    self.hold(message, holder.name.clone());
+                }
+            }
+            Ok(claim) => self.started_here(messages, claim, prepared.notices).await,
+        }
+    }
+
+    /// The turn can't start: the first message fails, and the ones written
+    /// behind it each try for a turn of their own.
+    async fn not_started(&mut self, messages: Vec<Outgoing>, failure: Failure) {
+        let mut messages = messages.into_iter();
+        if let Some(first) = messages.next() {
+            self.respond(first, Err(failure)).await;
+        }
+        for message in messages {
+            self.send(message).await;
+        }
+    }
+
+    /// Starts the turn here, under the lease the claim granted if it did.
+    async fn started_here(
+        &mut self,
+        messages: Vec<Outgoing>,
+        claim: Claim,
+        mut notices: Vec<String>,
+    ) {
+        if let Claim::Granted { lease, cut_off } = claim {
+            self.lease = Some(lease);
+            if let Some(machine) = cut_off {
+                notices.push(format!(
+                    "The turn on {machine} was cut off: it stopped answering."
+                ));
+            }
+        }
+        for notice in notices {
+            self.notice(notice).await;
+        }
+        let mut messages = messages.into_iter();
+        if let Some(first) = messages.next() {
+            let result = self.start_message(&first).await.map(|()| Sent::Done);
+            self.respond(first, result).await;
+        }
+        for message in messages {
+            self.send(message).await;
+        }
+    }
+
+    /// Ends the preparation of a turn, if one runs: its messages fail with
+    /// `failure` and their Attachments are removed.
+    pub(super) async fn cancel_preparing(&mut self, failure: Failure) {
+        let Some(mut preparing) = self.preparing.take() else {
+            return;
+        };
+        preparing.task.abort();
+        // A lease the preparation had already taken is let go, not left to
+        // run out.
+        if let Ok(Prepared {
+            outcome: Ok(Claim::Granted { lease, .. }),
+            ..
+        }) = preparing.receiver.try_recv()
+        {
+            tokio::spawn(async move { lease.release().await });
+        }
+        for message in mem::take(&mut preparing.messages) {
+            self.respond(message, Err(failure.clone())).await;
+        }
+    }
+}

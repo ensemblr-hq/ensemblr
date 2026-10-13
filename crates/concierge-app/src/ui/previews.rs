@@ -9,7 +9,8 @@
 //! for them until they're read; the Task view measures a turn's Outputs
 //! again whenever a preview arrives or the user opens or folds a card.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use concierge_core::OutputChange;
@@ -61,7 +62,7 @@ pub(crate) type ToggleLines = Rc<dyn Fn(&Path, &mut App)>;
 pub(crate) fn outputs_block(
     row: usize,
     files: &[OutputFile],
-    previews: &Entity<Previews>,
+    (previews, elsewhere): (&Entity<Previews>, &HashMap<PathBuf, String>),
     toggle_lines: &ToggleLines,
     app: &Entity<AppState>,
     cx: &mut App,
@@ -74,34 +75,41 @@ pub(crate) fn outputs_block(
         .iter()
         .enumerate()
         .map(|(n, file)| {
-            let preview = previews.update(cx, |previews, cx| {
-                previews.get(&file.path, file.revision, cx)
+            // A file only another Machine has has nothing to read here.
+            let machine = elsewhere.get(&file.path).map(String::as_str);
+            let preview = machine.is_none().then(|| {
+                previews.update(cx, |previews, cx| {
+                    previews.get(&file.path, file.revision, cx)
+                })
             });
             let tile = picture_tile(
                 SharedString::from(format!("output-picture-{row}-{n}")),
                 file,
-                preview.as_ref(),
+                (preview.flatten().as_ref(), machine),
                 tile,
                 cx,
             );
-            output_element(tile, file, FileTarget::of(&file.path), app)
+            output_element(tile, file, machine, FileTarget::of(&file.path), app)
         })
         .collect();
     let cards: Vec<AnyElement> = others
         .iter()
         .enumerate()
         .map(|(n, file)| {
-            let preview = previews.update(cx, |previews, cx| {
-                previews.get(&file.path, file.revision, cx)
+            let machine = elsewhere.get(&file.path).map(String::as_str);
+            let preview = machine.is_none().then(|| {
+                previews.update(cx, |previews, cx| {
+                    previews.get(&file.path, file.revision, cx)
+                })
             });
             let card = file_card(
                 SharedString::from(format!("output-file-{row}-{n}")).into(),
                 file,
-                preview.as_ref(),
+                (preview.flatten().as_ref(), machine),
                 toggle_lines,
                 cx,
             );
-            output_element(card, file, FileTarget::file(&file.path), app)
+            output_element(card, file, machine, FileTarget::file(&file.path), app)
         })
         .collect();
     no_text_selection(v_flex().id(("outputs", row)))
@@ -155,11 +163,11 @@ pub(crate) fn attachment_thumbnail(
 fn picture_tile(
     id: SharedString,
     file: &OutputFile,
-    preview: Option<&Preview>,
+    (preview, machine): (Option<&Preview>, Option<&str>),
     (width, height): (f32, f32),
     cx: &App,
 ) -> Stateful<Div> {
-    output_clickable(v_flex().id(id), file, cx)
+    output_clickable(v_flex().id(id), file, machine, cx)
         .w(px(width))
         .flex_none()
         .rounded_lg()
@@ -200,10 +208,10 @@ fn picture_tile(
                     div()
                         .flex_none()
                         .text_color(cx.theme().muted_foreground)
-                        .child(if file.gone {
-                            "Missing"
-                        } else {
-                            verb(file.change)
+                        .child(match machine {
+                            Some(machine) => format!("On {machine}"),
+                            None if file.gone => "Missing".to_owned(),
+                            None => verb(file.change).to_owned(),
                         }),
                 ),
         )
@@ -214,7 +222,7 @@ fn picture_tile(
 fn file_card(
     id: ElementId,
     file: &OutputFile,
-    preview: Option<&Preview>,
+    (preview, machine): (Option<&Preview>, Option<&str>),
     toggle_lines: &ToggleLines,
     cx: &App,
 ) -> Stateful<Div> {
@@ -227,13 +235,13 @@ fn file_card(
     // when it turns out to be missing or not text after all. A file found
     // gone has none to open, whatever its last preview showed.
     let lines: Option<&[String]> = match preview.map(|preview| &preview.content) {
-        _ if file.gone => None,
+        _ if file.gone || machine.is_some() => None,
         Some(Content::Text(lines)) => Some(lines),
         Some(_) => None,
         None => (PreviewKind::of(&file.path) == PreviewKind::Text).then_some(&[]),
     };
     let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
-    output_clickable(v_flex().id(id), file, cx)
+    output_clickable(v_flex().id(id), file, machine, cx)
         .w(px(CARD_WIDTH))
         .flex_none()
         .rounded_lg()
@@ -274,7 +282,10 @@ fn file_card(
                                 .text_xs()
                                 .truncate()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(file_line(&file.path, Some(file.change), found)),
+                                .child(match machine {
+                                    Some(machine) => format!("On {machine}"),
+                                    None => file_line(&file.path, Some(file.change), found),
+                                }),
                         ),
                 )
                 .children(toggle),
@@ -406,12 +417,19 @@ where
 }
 
 /// `element`, looking like it opens `file` as [`clickable`] does, unless it
-/// is gone: then it doesn't react to the pointer.
-fn output_clickable<E>(element: E, file: &OutputFile, cx: &App) -> E
+/// is gone or only on `machine`, another Machine: then it doesn't react to
+/// the pointer, and the tooltip says where it is.
+fn output_clickable<E>(element: E, file: &OutputFile, machine: Option<&str>, cx: &App) -> E
 where
     E: gpui::StatefulInteractiveElement + gpui::Styled,
 {
-    if file.gone {
+    if let Some(machine) = machine {
+        let tooltip = SharedString::from(format!("On {machine}: {}", file.path.display()));
+        element
+            .debug_selector(|| "elsewhere-output".to_owned())
+            .opacity(GONE_OPACITY)
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+    } else if file.gone {
         element.debug_selector(|| "gone-output".to_owned())
     } else {
         clickable(element, &file.path, cx)
@@ -419,14 +437,18 @@ where
 }
 
 /// `element`, one of a turn's Outputs, opening `file` on a click and its
-/// menu on a right click; a gone one keeps only its menu, which says so.
+/// menu on a right click; a gone one keeps only its menu, which says so, and
+/// one on another Machine neither: there is nothing here to open or show.
 fn output_element(
     element: Stateful<Div>,
     file: &OutputFile,
+    machine: Option<&str>,
     target: FileTarget,
     app: &Entity<AppState>,
 ) -> AnyElement {
-    if file.gone {
+    if machine.is_some() {
+        element.into_any_element()
+    } else if file.gone {
         with_menu(element, target, MenuHost::Own, app)
     } else {
         file_element(element, target, MenuHost::Own, app)
@@ -469,7 +491,13 @@ mod tests {
                 open: false,
                 gone: false,
             };
-            picture_tile("tile".into(), &file, Some(&self.preview), self.size, cx)
+            picture_tile(
+                "tile".into(),
+                &file,
+                (Some(&self.preview), None),
+                self.size,
+                cx,
+            )
         }
     }
 

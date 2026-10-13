@@ -54,6 +54,11 @@ const OUTPUT_GRACE: Duration = Duration::from_secs(1);
 /// The longest line of a program's stderr that goes to the log as one.
 const MAX_LOG_LINE: u64 = 4096;
 
+/// What [`HostedPrograms::start_recorded`] calls with a program's process
+/// group, the pid of its leader. The value it returns is dropped once the
+/// program has been reaped.
+pub type OnStarted = Arc<dyn Fn(u32) -> Box<dyn Send + Sync> + Send + Sync>;
+
 /// A program on this computer that a Connector runs: the stdio MCP server
 /// Claude Code would otherwise start inside the sandbox.
 #[derive(Clone, PartialEq, Eq)]
@@ -113,6 +118,8 @@ struct Shared {
     environment: Vec<(OsString, OsString)>,
     working_directory: PathBuf,
     running: Arc<Running>,
+    /// Told of every program's group, if anyone keeps track.
+    on_started: Option<OnStarted>,
 }
 
 /// A program and the token that starts it.
@@ -135,6 +142,32 @@ impl HostedPrograms {
         environment: Vec<(OsString, OsString)>,
         working_directory: PathBuf,
     ) -> io::Result<Self> {
+        Self::start_with(programs, environment, working_directory, None).await
+    }
+
+    /// [`HostedPrograms::start`], calling `on_started` with the process
+    /// group of every program it starts, so a daemon that dies without
+    /// killing them can't leave them running for good. What it returns is
+    /// held until the program is reaped.
+    ///
+    /// # Errors
+    ///
+    /// As [`HostedPrograms::start`].
+    pub async fn start_recorded(
+        programs: Vec<HostedProgram>,
+        environment: Vec<(OsString, OsString)>,
+        working_directory: PathBuf,
+        on_started: OnStarted,
+    ) -> io::Result<Self> {
+        Self::start_with(programs, environment, working_directory, Some(on_started)).await
+    }
+
+    async fn start_with(
+        programs: Vec<HostedProgram>,
+        environment: Vec<(OsString, OsString)>,
+        working_directory: PathBuf,
+        on_started: Option<OnStarted>,
+    ) -> io::Result<Self> {
         let listener = listen().await?;
         let port = listener.local_addr()?.port();
         let programs = programs
@@ -151,6 +184,7 @@ impl HostedPrograms {
             programs,
             environment,
             working_directory,
+            on_started,
         });
         let acceptor = tokio::spawn(accept_loop(listener, Arc::clone(&shared)));
         Ok(Self {
@@ -280,6 +314,8 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePer
         tokio::spawn(log_stderr(name.clone(), stderr));
     }
     let group = group_of(&child);
+    // Held until the program is reaped, below.
+    let _registration = register(shared.on_started.clone(), child.id()).await;
     let instance = group.and_then(|group| shared.running.register(index, group));
     if instance.is_some() {
         splice(&mut reader, &mut writer, &mut child).await;
@@ -347,6 +383,19 @@ fn spawn(
         .process_group(0)
         .kill_on_drop(true)
         .spawn()
+}
+
+/// Calls `on_started` with `pid`, off the async threads: what it does may
+/// write a file. What it returns is held until the caller drops it.
+async fn register(on_started: Option<OnStarted>, pid: Option<u32>) -> Option<Box<dyn Send + Sync>> {
+    let (on_started, pid) = on_started.zip(pid)?;
+    match tokio::task::spawn_blocking(move || on_started(pid)).await {
+        Ok(held) => Some(held),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't record a Connector's process group");
+            None
+        }
+    }
 }
 
 /// The process group `child` leads, while it's unreaped.

@@ -25,6 +25,7 @@ use concierge_core::{
     AccessLevel, ApprovalMode, ConnectorChange, Folder, Grant, Model, Name, ProjectId, TaskId,
     ThinkingLevel,
 };
+use concierge_event::Recorded;
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
 };
@@ -32,12 +33,23 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionId, Subscriber};
 use crate::registry::unknown_task;
+use crate::sync::turns::{Claim, Holder};
 
 pub(crate) use actor::{Initial, Warm, spawn};
 pub(crate) use sandbox::{Sandboxed, Sandboxing};
 
 /// Where a command's answer goes.
 type Reply<T> = oneshot::Sender<Result<T, Failure>>;
+
+/// What became of a message the user sent a Task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sent {
+    /// It is in the Task's history and on its way to Claude.
+    Done,
+    /// Another Machine runs a turn in the Task, so it waits here, unrecorded,
+    /// until that turn ends (ADR 0077).
+    Held,
+}
 
 /// What a Task's actor can be asked to do.
 #[derive(Debug)]
@@ -46,7 +58,10 @@ enum Command {
         text: String,
         /// The Attachments, already copied into the Task's Scratch.
         attachments: Vec<PathBuf>,
-        reply: Reply<()>,
+        /// Sends it although the Task has Folders this Machine hasn't
+        /// mapped (ADR 0076).
+        without_unmapped: bool,
+        reply: Reply<Sent>,
     },
     Interrupt {
         reply: Reply<()>,
@@ -124,6 +139,27 @@ enum Command {
     ProjectChanged {
         project: ProjectId,
     },
+    /// Other Machines wrote `recorded` in this Task (ADR 0073). With
+    /// `rebuilt`, the store folded the Task's rows again, so clients read
+    /// its history again.
+    Remote {
+        recorded: Vec<Recorded>,
+        rebuilt: bool,
+    },
+    /// Which Machine runs a turn in this Task, if any, changed (ADR 0077).
+    TurnsChanged,
+    /// A renewal of the lease numbered `epoch` found the turn taken by the
+    /// Machine `holder`.
+    LeaseLost {
+        holder: Holder,
+        epoch: u64,
+    },
+    /// A claim for a turn that runs without a lease, started in the
+    /// background as the lease numbered `epoch`, ended.
+    Leased {
+        epoch: u64,
+        claim: Claim,
+    },
     Subscribe {
         subscriber: Subscriber,
         reply: Reply<TaskState>,
@@ -135,6 +171,13 @@ enum Command {
     /// Stops the Task's `claude`, if it runs, and ends the actor.
     Stop {
         reply: oneshot::Sender<()>,
+    },
+    /// Says where this Machine has the Task's own Folder attached under one
+    /// of `candidates`, or with `None` that it has it nowhere (ADR 0076).
+    MapFolder {
+        candidates: Vec<PathBuf>,
+        path: Option<Folder>,
+        reply: Reply<()>,
     },
 }
 
@@ -183,11 +226,18 @@ impl Gone {
 
 impl TaskHandle {
     /// Sends the user's next message, with `attachments` already copied
-    /// into the Task's Scratch.
-    pub(crate) fn send(&self, text: String, attachments: Vec<PathBuf>) -> Pending<()> {
+    /// into the Task's Scratch. With `without_unmapped`, it goes although
+    /// the Task has Folders this Machine hasn't mapped.
+    pub(crate) fn send(
+        &self,
+        text: String,
+        attachments: Vec<PathBuf>,
+        without_unmapped: bool,
+    ) -> Pending<Sent> {
         self.enqueue(|reply| Command::Send {
             text,
             attachments,
+            without_unmapped,
             reply,
         })
     }
@@ -330,6 +380,16 @@ impl TaskHandle {
         self.enqueue(|reply| Command::DetachFolder { candidates, reply })
     }
 
+    /// Says where this Machine has the Task's own Folder attached under
+    /// one of `candidates`, or with `None` that it has it nowhere.
+    pub(crate) fn map_folder(&self, candidates: Vec<PathBuf>, path: Option<Folder>) -> Pending<()> {
+        self.enqueue(|reply| Command::MapFolder {
+            candidates,
+            path,
+            reply,
+        })
+    }
+
     /// Records `notice` in the Task's history and interrupts its turn: the
     /// kill switch stopped its Computer use.
     pub(crate) fn computer_use_stopped(&self, notice: String) -> Pending<()> {
@@ -341,6 +401,18 @@ impl TaskHandle {
     pub(crate) fn project_changed(&self, project: ProjectId) {
         // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::ProjectChanged { project });
+    }
+
+    /// Tells the Task that other Machines wrote `recorded` in it.
+    pub(crate) fn remote(&self, recorded: Vec<Recorded>, rebuilt: bool) {
+        // An actor that has ended starts afresh from the store next time.
+        let _ended = self.commands.send(Command::Remote { recorded, rebuilt });
+    }
+
+    /// Tells the Task that the turns other Machines run changed.
+    pub(crate) fn turns_changed(&self) {
+        // An actor that has ended starts afresh next time anyway.
+        let _ended = self.commands.send(Command::TurnsChanged);
     }
 
     /// Adds a subscriber; the answer is the state it starts from.
@@ -407,6 +479,19 @@ impl<T> Pending<T> {
 
 #[cfg(test)]
 impl<T> Pending<T> {
+    /// A command the actor already answered with `answer`.
+    pub(crate) fn answered(answer: Result<T, Failure>) -> Self {
+        let (reply, receiver) = oneshot::channel();
+        let _taken = reply.send(answer);
+        Self {
+            answer: Some(receiver),
+            gone: Gone {
+                task: TaskId::from_uuid(uuid::Uuid::nil()),
+                deleted: Arc::default(),
+            },
+        }
+    }
+
     /// The answer to a command for an actor that had already ended because
     /// the daemon is stopping.
     pub(crate) fn never_taken() -> Self {

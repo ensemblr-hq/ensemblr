@@ -139,7 +139,8 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
         ])
         .unwrap();
     drop(store);
-    // What schema 8 had: no `connectors` columns and no catalog.
+    // What schema 8 had: no `connectors` columns and no catalog, and none
+    // of what schema 10 added.
     let path = directory.path().join("concierge.db");
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -148,6 +149,14 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
              ALTER TABLE tasks DROP COLUMN connectors;
              ALTER TABLE automations DROP COLUMN connectors;
              DROP TABLE connectors;
+             ALTER TABLE outputs DROP COLUMN machine;
+             DROP TABLE event_scopes;
+             DROP TABLE folders;
+             DROP TABLE folder_places;
+             DROP TABLE scratch_files;
+             DROP TABLE session_parts;
+             DROP TABLE project_files;
+             DROP TABLE file_hashes;
              PRAGMA user_version = 8;",
         )
         .unwrap();

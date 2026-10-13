@@ -656,6 +656,7 @@ mod tests {
                 "task": chat_id().to_string(),
                 "text": "Summarise this",
                 "attachments": [report],
+            "without_unmapped": false,
             })]
         );
     }

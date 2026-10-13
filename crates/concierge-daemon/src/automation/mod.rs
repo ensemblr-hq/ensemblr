@@ -41,6 +41,19 @@ use self::spec::{invalid, new_secret};
 use crate::connectors;
 use crate::registry::{Registry, internal};
 
+/// What "Run now" came to.
+#[derive(Debug)]
+pub(crate) enum RunNow {
+    /// The Run started here.
+    Started(RunInfo),
+    /// This Machine isn't the Automation's Home machine, which was asked to
+    /// start the Run.
+    Requested {
+        /// The name of the Home machine.
+        home: String,
+    },
+}
+
 impl Registry {
     /// Every Automation: the ones the user placed by rank, then the rest by
     /// name.
@@ -219,12 +232,19 @@ impl Registry {
         Ok(infos.pop())
     }
 
-    /// Starts a Run of `automation` by hand.
+    /// Starts a Run of `automation` by hand. On a Machine that isn't its Home
+    /// machine, it asks the Home machine through the Sync server instead
+    /// (ADR 0078).
     pub(crate) async fn run_automation_now(
         &self,
         automation: AutomationId,
-    ) -> Result<RunInfo, Failure> {
-        self.run_now(automation).await
+    ) -> Result<RunNow, Failure> {
+        let found = self.automation(automation).await?;
+        if found.home_machine() != self.shared.store.machine() {
+            let home = crate::sync::request_run(&self.shared, &found).await?;
+            return Ok(RunNow::Requested { home });
+        }
+        self.run_now(automation).await.map(RunNow::Started)
     }
 
     /// Starts a Run of `automation` from the terminal command.

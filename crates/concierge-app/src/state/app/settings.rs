@@ -139,6 +139,7 @@ mod tests {
             created: 0,
             last_activity: 0,
             place: 0,
+            places: Vec::new(),
         }
     }
 

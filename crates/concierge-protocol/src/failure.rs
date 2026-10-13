@@ -50,6 +50,10 @@ pub enum FailureKind {
     /// The level needs a sandbox this machine can't make. Full access
     /// still works.
     SandboxUnavailable,
+    /// The message wasn't sent: the Task has Folders this Machine hasn't
+    /// mapped (ADR 0065). The message lists them. Map them, or send again
+    /// without them.
+    UnmappedFolders,
     /// The daemon can't do that yet.
     Unsupported,
     /// The Sync server refused the request or couldn't be reached. The

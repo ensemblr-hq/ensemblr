@@ -55,6 +55,26 @@ pub struct SignedInAccount {
     /// act on, or `None` when it answered.
     #[serde(default)]
     pub problem: Option<String>,
+    /// How this Machine's log stands with the server, or `None` from a
+    /// daemon that doesn't sync yet.
+    #[serde(default)]
+    pub sync: Option<SyncStatus>,
+}
+
+/// How replicating the log through the Sync server is going (ADR 0065).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncStatus {
+    /// When this Machine last pushed and pulled everything, in
+    /// milliseconds since the Unix epoch, or `None` if it never has.
+    #[serde(default)]
+    pub last_synced: Option<i64>,
+    /// Why syncing is stuck, in words a person can act on, or `None` while
+    /// it goes well.
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// How many of this Machine's events the server doesn't hold yet.
+    #[serde(default)]
+    pub unsent: u64,
 }
 
 /// One Machine signed in to the Account.

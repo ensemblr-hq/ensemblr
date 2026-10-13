@@ -29,9 +29,13 @@ use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
 use crate::ui::previews::{ToggleLines, outputs_block};
 use crate::ui::task_view::answered::answered_questions;
 use crate::ui::task_view::menu::message_row;
-use crate::ui::task_view::message::{Files, command_output, message, pending_message};
+use crate::ui::task_view::message::{
+    Files, command_output, held_message, message, pending_message,
+};
 use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
-use crate::ui::task_view::{CHAT_TEXT_SIZE, ROW_GAP, TaskView, readable, shortened};
+use crate::ui::task_view::{
+    CHAT_TEXT_SIZE, ROW_GAP, TaskView, elsewhere_label, readable, shortened,
+};
 
 /// The height of a tool call's row, of a finished turn's work row and of a
 /// Subagent card.
@@ -106,8 +110,16 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
             let toggle_lines: ToggleLines = Rc::new(move |path, cx| {
                 let _gone = weak.update(cx, |view, cx| view.toggle_lines(turn, path, cx));
             });
-            let app = view.read(cx).model.read(cx).app().clone();
-            outputs_block(index, &files, &previews, &toggle_lines, &app, cx)
+            let model = view.read(cx).model.read(cx);
+            let (app, elsewhere) = (model.app().clone(), model.elsewhere_files().clone());
+            outputs_block(
+                index,
+                &files,
+                (&previews, &elsewhere),
+                &toggle_lines,
+                &app,
+                cx,
+            )
         }
         Row::Partial => {
             let model = view.read(cx).model.read(cx);
@@ -117,6 +129,14 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
                 .into_any_element()
         }
         Row::Pending { id, .. } => pending_message(&view, id, cx),
+        Row::Elsewhere { machine } => elsewhere_row(&machine, cx),
+        Row::Held { text, attachments } => held_message(
+            &view,
+            index,
+            (&text, &attachments),
+            &machine_at_work(&view, cx),
+            cx,
+        ),
         Row::Working => working_row(&view, cx),
     };
     let row = h_flex()
@@ -281,6 +301,36 @@ fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
                 .child(format!("· {}", elapsed(now_ms().saturating_sub(began))))
         })))
         .into_any_element()
+}
+
+/// The row under the history while another Machine runs a turn in the
+/// Task: it looks like the working row, quieter, and says whose turn it is.
+fn elsewhere_row(machine: &str, cx: &App) -> AnyElement {
+    no_text_selection(h_flex().id("elsewhere-row"))
+        .debug_selector(|| "elsewhere-row".to_owned())
+        .h(px(TOOL_ROW_HEIGHT))
+        .px_2p5()
+        .gap_2()
+        .text_sm()
+        .child(Spinner::new().small().color(cx.theme().muted_foreground))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().muted_foreground)
+                .child(elsewhere_label(machine)),
+        )
+        .into_any_element()
+}
+
+/// The Machine that runs a turn in the Task, while one does, for the held
+/// messages to wait for; the Machine, when the daemon hasn't said.
+fn machine_at_work(view: &Entity<TaskView>, cx: &App) -> String {
+    view.read(cx)
+        .model
+        .read(cx)
+        .timeline()
+        .elsewhere()
+        .map_or_else(|| "the other Machine".to_owned(), str::to_owned)
 }
 
 /// How visible the working row's words are, `delta` of the way through a

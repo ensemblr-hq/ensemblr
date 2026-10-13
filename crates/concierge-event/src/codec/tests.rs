@@ -7,7 +7,11 @@ use concierge_core::{
 use uuid::Uuid;
 
 use super::{StoredEvent, from_json, to_json};
-use crate::event::{AutomationEvent, Event, NoticeRemedy, TaskActivity, TaskEvent};
+use crate::blob::{BlobHash, BlobRef};
+use crate::event::{
+    AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy, ProjectEvent, ProjectFile,
+    ProjectFileRoot, ScratchFile, TaskActivity, TaskEvent,
+};
 
 fn task() -> Task {
     let access = Access::new(AccessLevel::FullAccess)
@@ -402,4 +406,275 @@ fn a_value_the_domain_refuses_is_corrupt() {
     let back: StoredEvent = from_json(json).unwrap();
 
     assert!(back.to_event().is_err());
+}
+
+const TASK_JSON: &str = "00000000-0000-0000-0000-000000000001";
+const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+fn abc() -> BlobRef {
+    BlobRef {
+        hash: BlobHash::of(b"abc"),
+        size: 3,
+    }
+}
+
+fn pins(event: &Event, json: &str) {
+    assert_eq!(to_json(&StoredEvent::from_event(event)).unwrap(), json);
+    assert_eq!(round_trip(event).as_ref(), Some(event));
+}
+
+#[test]
+fn a_folder_mapping_names_the_folder_and_where_it_is_here() {
+    let folder = Folder::new("/Users/ada/notes").unwrap();
+    let path = Folder::new("/home/ada/notes").unwrap();
+    let project = ProjectId::from_uuid(Uuid::from_u128(1));
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+
+    pins(
+        &Event::Project(ProjectEvent::FolderMapped {
+            project,
+            folder: folder.clone(),
+            path: Some(path.clone()),
+        }),
+        &format!(
+            r#"{{"group":"project","kind":"folder_mapped","project":"{TASK_JSON}","folder":"/Users/ada/notes","path":"/home/ada/notes"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::FolderMapped {
+            task,
+            folder,
+            path: None,
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"folder_mapped","task":"{TASK_JSON}","folder":"/Users/ada/notes","path":null}}"#
+        ),
+    );
+}
+
+#[test]
+fn a_folder_mapping_that_is_not_an_absolute_path_is_corrupt() {
+    let json = format!(
+        r#"{{"group":"task","kind":"folder_mapped","task":"{TASK_JSON}","folder":"/Users/ada/notes","path":"notes"}}"#
+    );
+
+    assert!(from_json::<StoredEvent>(&json).unwrap().to_event().is_err());
+}
+
+#[test]
+fn a_stored_scratch_names_each_file_and_what_became_of_it() {
+    let event = Event::Files(FilesEvent::ScratchStored {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        files: vec![
+            ScratchFile {
+                path: "notes/a.txt".into(),
+                content: FileContent::Stored(abc()),
+            },
+            ScratchFile {
+                path: "big.bin".into(),
+                content: FileContent::TooLarge { size: 99 },
+            },
+            ScratchFile {
+                path: "old.txt".into(),
+                content: FileContent::Removed,
+            },
+        ],
+    });
+
+    pins(
+        &event,
+        &format!(
+            r#"{{"group":"files","kind":"scratch_stored","task":"{TASK_JSON}","files":[{{"path":"notes/a.txt","content":{{"state":"stored","hash":"{ABC}","size":3}}}},{{"path":"big.bin","content":{{"state":"too_large","size":99}}}},{{"path":"old.txt","content":{{"state":"removed"}}}}]}}"#
+        ),
+    );
+}
+
+#[test]
+fn a_stored_session_part_names_its_blob() {
+    let event = Event::Files(FilesEvent::SessionStored {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        session: ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        part: 4,
+        blob: abc(),
+    });
+
+    pins(
+        &event,
+        &format!(
+            r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"00000000-0000-0000-0000-000000000002","part":4,"blob":{{"hash":"{ABC}","size":3}}}}"#
+        ),
+    );
+}
+
+#[test]
+fn a_stored_project_file_names_its_root_and_the_version_it_came_from() {
+    let project = ProjectId::from_uuid(Uuid::from_u128(1));
+    let file = |root, path: &str| ProjectFile {
+        root,
+        path: path.into(),
+    };
+
+    pins(
+        &Event::Files(FilesEvent::ProjectFileStored {
+            project,
+            file: file(ProjectFileRoot::Directory, "CLAUDE.md"),
+            content: FileContent::Stored(abc()),
+            base: Some(BlobHash::of(b"abc")),
+        }),
+        &format!(
+            r#"{{"group":"files","kind":"project_file_stored","project":"{TASK_JSON}","file":{{"root":"directory","path":"CLAUDE.md"}},"content":{{"state":"stored","hash":"{ABC}","size":3}},"base":"{ABC}"}}"#
+        ),
+    );
+    pins(
+        &Event::Files(FilesEvent::ProjectFileStored {
+            project,
+            file: file(ProjectFileRoot::Memory, "MEMORY.md"),
+            content: FileContent::Removed,
+            base: None,
+        }),
+        &format!(
+            r#"{{"group":"files","kind":"project_file_stored","project":"{TASK_JSON}","file":{{"root":"memory","path":"MEMORY.md"}},"content":{{"state":"removed"}}}}"#
+        ),
+    );
+}
+
+#[test]
+fn a_stored_file_cannot_land_outside_its_directory() {
+    for path in ["", "/etc/passwd", "../x", "a/../../x", "a/..", "."] {
+        let scratch = format!(
+            r#"{{"group":"files","kind":"scratch_stored","task":"{TASK_JSON}","files":[{{"path":{path:?},"content":{{"state":"removed"}}}}]}}"#
+        );
+        let project = format!(
+            r#"{{"group":"files","kind":"project_file_stored","project":"{TASK_JSON}","file":{{"root":"memory","path":{path:?}}},"content":{{"state":"removed"}}}}"#
+        );
+
+        for json in [scratch, project] {
+            let stored: StoredEvent = from_json(&json).unwrap();
+            assert!(stored.to_event().is_err(), "{path:?} was accepted");
+        }
+    }
+}
+
+#[test]
+fn a_stored_file_has_one_spelling_of_its_path() {
+    let reads = |path: &str| {
+        let scratch = format!(
+            r#"{{"group":"files","kind":"scratch_stored","task":"{TASK_JSON}","files":[{{"path":{path:?},"content":{{"state":"removed"}}}}]}}"#
+        );
+        let project = format!(
+            r#"{{"group":"files","kind":"project_file_stored","project":"{TASK_JSON}","file":{{"root":"memory","path":{path:?}}},"content":{{"state":"removed"}}}}"#
+        );
+        [scratch, project]
+            .iter()
+            .map(|json| from_json::<StoredEvent>(json).unwrap().to_event().is_ok())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(reads("a/b"), [true, true]);
+    for path in ["a//b", "a/./b", "a/b/", "a/b//", "./a/b"] {
+        assert_eq!(reads(path), [false, false], "{path:?} was accepted");
+    }
+}
+
+#[test]
+fn a_projects_directory_syncs_only_instructions_and_their_conflict_copies() {
+    let reads = |root: &str, path: &str| {
+        let json = format!(
+            r#"{{"group":"files","kind":"project_file_stored","project":"{TASK_JSON}","file":{{"root":"{root}","path":{path:?}}},"content":{{"state":"removed"}}}}"#
+        );
+        from_json::<StoredEvent>(&json).unwrap().to_event().is_ok()
+    };
+
+    for path in [
+        "CLAUDE.md",
+        "CLAUDE.conflict-studio.md",
+        "CLAUDE.conflict-.md",
+    ] {
+        assert!(reads("directory", path), "{path:?} was refused");
+    }
+    for path in [
+        ".mcp.json",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        "claude.md",
+        "notes/CLAUDE.md",
+        "CLAUDE.md.bak",
+        "CLAUDE.conflict-studio.txt",
+        "CLAUDE.conflict-a/b.md",
+        "CLAUDE.conflict-",
+    ] {
+        assert!(!reads("directory", path), "{path:?} was accepted");
+    }
+    // Memory holds any file of the Memory directory.
+    for path in ["MEMORY.md", ".mcp.json", "notes/a.md", "notes/.hidden"] {
+        assert!(reads("memory", path), "{path:?} was refused");
+    }
+}
+
+#[test]
+fn a_stored_file_with_a_bad_hash_is_corrupt() {
+    let json = format!(
+        r#"{{"group":"files","kind":"session_stored","task":"{TASK_JSON}","session":"{TASK_JSON}","part":0,"blob":{{"hash":"abc","size":3}}}}"#
+    );
+
+    assert!(from_json::<StoredEvent>(&json).unwrap().to_event().is_err());
+}
+
+#[test]
+fn files_from_a_newer_version_read_as_unknown() {
+    let unknown = |json: String| from_json::<StoredEvent>(&json).unwrap().to_event().unwrap();
+    let new_kind = format!(r#"{{"group":"files","kind":"stored_elsewhere","task":"{TASK_JSON}"}}"#);
+    let new_state = format!(
+        r#"{{"group":"files","kind":"scratch_stored","task":"{TASK_JSON}","files":[{{"path":"a","content":{{"state":"moved"}}}}]}}"#
+    );
+    let new_root = format!(
+        r#"{{"group":"files","kind":"project_file_stored","project":"{TASK_JSON}","file":{{"root":"cloud","path":"a"}},"content":{{"state":"removed"}}}}"#
+    );
+
+    assert_eq!(unknown(new_kind), None);
+    assert_eq!(unknown(new_state), None);
+    assert_eq!(unknown(new_root), None);
+}
+
+#[test]
+fn a_files_event_belongs_to_its_task_but_is_never_activity() {
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    let scratch = Event::Files(FilesEvent::ScratchStored {
+        task,
+        files: Vec::new(),
+    });
+    let session = Event::Files(FilesEvent::SessionStored {
+        task,
+        session: ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        part: 0,
+        blob: abc(),
+    });
+    let project_file = Event::Files(FilesEvent::ProjectFileStored {
+        project: ProjectId::from_uuid(Uuid::from_u128(1)),
+        file: ProjectFile {
+            root: ProjectFileRoot::Directory,
+            path: "CLAUDE.md".into(),
+        },
+        content: FileContent::Removed,
+        base: None,
+    });
+
+    assert_eq!(scratch.task(), Some(task));
+    assert_eq!(session.task(), Some(task));
+    assert_eq!(project_file.task(), None);
+    for event in [&scratch, &session, &project_file] {
+        assert!(!event.is_activity());
+        assert_eq!(event.place(crate::Hlc::from_packed(1).unwrap()), None);
+    }
+}
+
+#[test]
+fn mapping_a_task_folder_is_not_activity() {
+    let event = Event::Task(TaskEvent::FolderMapped {
+        task: TaskId::from_uuid(Uuid::from_u128(1)),
+        folder: Folder::new("/a").unwrap(),
+        path: None,
+    });
+
+    assert!(!event.is_activity());
 }

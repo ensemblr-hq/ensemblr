@@ -94,6 +94,7 @@ fn info(status: TaskStatus) -> TaskInfo {
         created: 0,
         last_activity: 0,
         place: 0,
+        places: Vec::new(),
     }
 }
 
@@ -195,6 +196,7 @@ fn attach_asking(
                     options: ClaudeOptions::default(),
                     context_window: None,
                     subagents: Vec::new(),
+                    held: Vec::new(),
                 }),
             },
             cx,
@@ -593,3 +595,4 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
 }
 
 mod sending;
+mod sync;

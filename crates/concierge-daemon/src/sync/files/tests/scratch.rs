@@ -1,0 +1,635 @@
+//! A Task's Scratch going up and coming down (ADR 0074).
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
+
+use concierge_event::{Event, FileContent, FilesEvent, ScratchFile};
+use concierge_protocol::TaskStatus;
+use concierge_store::Reader;
+
+use super::support::{Machine, Server, chat};
+use crate::sync::files::{catch_up_scratch, ended, scratch};
+use crate::task::record::task_info;
+
+async fn manifest(machine: &Machine, task: concierge_core::TaskId) -> Vec<(PathBuf, FileContent)> {
+    machine
+        .shared
+        .store
+        .read(move |reader| reader.scratch_files(task))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.path, entry.content))
+        .collect()
+}
+
+fn paths(files: &[(PathBuf, FileContent)]) -> Vec<String> {
+    files
+        .iter()
+        .map(|(path, _)| path.display().to_string())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scratch_goes_up_when_a_turn_ends_and_comes_down_on_the_other_machine() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(1);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "report.md", "# Report\n");
+    laptop.write(task.id(), "data/rows.csv", "a,b\n1,2\n");
+    laptop.write(task.id(), ".work/shot.png", "png");
+    laptop.write(task.id(), "attachments/receipt.pdf", "pdf");
+    laptop.write(task.id(), ".claude/settings.json", "{}");
+
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+
+    let held = manifest(&laptop, task.id()).await;
+    assert_eq!(
+        paths(&held),
+        [
+            ".work/shot.png",
+            "attachments/receipt.pdf",
+            "data/rows.csv",
+            "report.md"
+        ],
+        "the work folder and the Attachments sync; Claude Code's own configuration doesn't"
+    );
+    assert!(
+        held.iter()
+            .all(|(_, content)| matches!(content, FileContent::Stored(_)))
+    );
+
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        studio.read(task.id(), "report.md").as_deref(),
+        Some("# Report\n")
+    );
+    assert_eq!(
+        studio.read(task.id(), "data/rows.csv").as_deref(),
+        Some("a,b\n1,2\n")
+    );
+    assert_eq!(
+        studio.read(task.id(), ".work/shot.png").as_deref(),
+        Some("png")
+    );
+    assert_eq!(
+        studio.read(task.id(), "attachments/receipt.pdf").as_deref(),
+        Some("pdf")
+    );
+    assert_eq!(studio.read(task.id(), ".claude/settings.json"), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_turn_end_sends_only_what_changed_and_what_was_removed() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(2);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "keep.md", "kept");
+    laptop.write(task.id(), "edit.md", "before");
+    laptop.write(task.id(), "gone.md", "bye");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+
+    laptop.write(task.id(), "edit.md", "after, longer");
+    fs::remove_file(laptop.scratch(task.id()).join("gone.md")).unwrap();
+    laptop.write(task.id(), "new.md", "new");
+    let before = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+
+    let after = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    assert_eq!(
+        after - before,
+        1,
+        "one event lists every change of the turn"
+    );
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+    assert_eq!(studio.read(task.id(), "keep.md").as_deref(), Some("kept"));
+    assert_eq!(
+        studio.read(task.id(), "edit.md").as_deref(),
+        Some("after, longer")
+    );
+    assert_eq!(studio.read(task.id(), "new.md").as_deref(), Some("new"));
+    assert_eq!(
+        studio.read(task.id(), "gone.md"),
+        None,
+        "a removed file is removed"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scratch_that_didnt_change_sends_nothing() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(3);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "a.md", "a");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    let before = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+
+    let after = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_changed_here_is_recorded_before_another_machines_version_comes_down_and_wins() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(4);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "plan.md", "v1");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+    assert_eq!(studio.read(task.id(), "plan.md").as_deref(), Some("v1"));
+
+    // The Studio's user edits the file between turns; the Laptop's turn
+    // changes it too and ends first.
+    studio.write(task.id(), "plan.md", "studio edit");
+    laptop.write(task.id(), "plan.md", "laptop turn");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        studio.read(task.id(), "plan.md").as_deref(),
+        Some("studio edit"),
+        "the file changed here wasn't overwritten silently"
+    );
+    let held = manifest(&studio, task.id()).await;
+    let FileContent::Stored(blob) = held[0].1 else {
+        panic!("{held:?}");
+    };
+    assert_eq!(blob.hash, concierge_event::BlobHash::of(b"studio edit"));
+    // The Laptop takes the later version in the log.
+    laptop.take_from(&studio).await;
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        laptop.read(task.id(), "plan.md").as_deref(),
+        Some("studio edit")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_over_the_servers_limit_stays_where_it_is_and_the_log_says_so() {
+    let server = Server::start_limited(Some(16)).await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(5);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "small.md", "small");
+    laptop.write(task.id(), "big.bin", &"x".repeat(64));
+
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+
+    let held = manifest(&laptop, task.id()).await;
+    assert!(
+        matches!(held[0].1, FileContent::TooLarge { size: 64 }),
+        "{held:?}"
+    );
+    assert!(matches!(held[1].1, FileContent::Stored(_)), "{held:?}");
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+    assert_eq!(studio.read(task.id(), "small.md").as_deref(), Some("small"));
+    assert_eq!(
+        studio.read(task.id(), "big.bin"),
+        None,
+        "a file too large isn't fetched"
+    );
+    // And it isn't asked for again.
+    let sequence = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        laptop
+            .shared
+            .store
+            .read(Reader::last_own_sequence)
+            .await
+            .unwrap(),
+        sequence
+    );
+}
+
+/// An event of `machine` that says `files` of `task`'s Scratch.
+fn stored(task: concierge_core::TaskId, files: Vec<(&str, FileContent)>) -> Event {
+    Event::Files(FilesEvent::ScratchStored {
+        task,
+        files: files
+            .into_iter()
+            .map(|(path, content)| ScratchFile {
+                path: PathBuf::from(path),
+                content,
+            })
+            .collect(),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_path_that_climbs_out_of_the_scratch_is_never_written() {
+    let server = Server::start().await;
+    let studio = Machine::start(&server, "Studio").await;
+    let task = chat(6);
+    let blob = studio.blob("hostile").await;
+    let escape = studio
+        .shared
+        .layout
+        .data()
+        .join("scratch")
+        .join("escaped.md");
+
+    // The codec refuses such a path when an event is read, so none reaches
+    // the store from another Machine; the file layer refuses it as well.
+    for path in ["../escaped.md", "/etc/escaped.md", "a/../../escaped.md"] {
+        let refused = scratch::fetch_file(
+            &studio.server,
+            &studio.scratch(task.id()),
+            &PathBuf::from(path),
+            &blob,
+        )
+        .await;
+
+        let error = refused.unwrap_err();
+        assert!(
+            matches!(error, crate::sync::files::error::FilesError::Unsafe(_)),
+            "{path}: {error:?}"
+        );
+        assert!(error.is_about_one_file(), "a pass goes on to the next file");
+    }
+    assert!(!escape.exists());
+    assert!(!PathBuf::from("/etc/escaped.md").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_server_doesnt_hold_is_left_out_and_the_others_come_down() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(12);
+    laptop.make(&task, None).await;
+    let (fine, deep) = (laptop.blob("fine").await, laptop.blob("deep").await);
+    let never_sent = concierge_event::BlobRef {
+        hash: concierge_event::BlobHash::of(b"never sent"),
+        size: 10,
+    };
+    laptop
+        .append(vec![stored(
+            task.id(),
+            vec![
+                ("a-missing.md", FileContent::Stored(never_sent)),
+                ("deep/er/ok.md", FileContent::Stored(deep)),
+                ("fine.md", FileContent::Stored(fine)),
+            ],
+        )])
+        .await;
+    studio.take_from(&laptop).await;
+
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+
+    assert_eq!(studio.read(task.id(), "a-missing.md"), None);
+    assert_eq!(studio.read(task.id(), "fine.md").as_deref(), Some("fine"));
+    assert_eq!(
+        studio.read(task.id(), "deep/er/ok.md").as_deref(),
+        Some("deep")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_in_the_scratch_is_never_sent_and_a_file_is_never_written_through_one() {
+    let server = Server::start().await;
+    let studio = Machine::start(&server, "Studio").await;
+    let task = chat(7);
+    studio.make(&task, None).await;
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+    let scratch_directory = studio.scratch(task.id());
+    studio.write(task.id(), "real.md", "real");
+    symlink(
+        outside.path().join("secret.txt"),
+        scratch_directory.join("link.md"),
+    )
+    .unwrap();
+    symlink(outside.path(), scratch_directory.join("folder")).unwrap();
+
+    scratch::sync(&studio.shared, &studio.server, task.id(), false)
+        .await
+        .unwrap();
+
+    assert_eq!(paths(&manifest(&studio, task.id()).await), ["real.md"]);
+    // The log names a file where a link is, and one under a link.
+    let (replacement, under) = (studio.blob("replacement").await, studio.blob("under").await);
+    studio
+        .append(vec![stored(
+            task.id(),
+            vec![
+                ("link.md", FileContent::Stored(replacement)),
+                ("folder/new.md", FileContent::Stored(under)),
+            ],
+        )])
+        .await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(outside.path().join("secret.txt")).unwrap(),
+        "secret"
+    );
+    assert!(!outside.path().join("new.md").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_under_a_directory_that_cant_be_listed_are_not_sent_as_removed() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(8);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "closed/a.md", "a");
+    laptop.write(task.id(), "open.md", "o");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    let closed = laptop.scratch(task.id()).join("closed");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let can_list = fs::read_dir(&closed).is_ok();
+    let before = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+
+    let sent = scratch::sync(&laptop.shared, &laptop.server, task.id(), false).await;
+
+    // Let the temporary directory be removed.
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    sent.unwrap();
+    if can_list {
+        // Running as a user that nothing is closed to.
+        return;
+    }
+    let after = laptop
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    assert_eq!(before, after, "nothing was sent: not a removal");
+    let held = manifest(&laptop, task.id()).await;
+    assert!(
+        held.iter()
+            .any(|(path, content)| path.ends_with("closed/a.md")
+                && matches!(content, FileContent::Stored(_))),
+        "{held:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_temporary_files_a_pass_leaves_behind_are_never_sent() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(9);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "a.md", "a");
+    laptop.write(task.id(), ".concierge-sync.0123456789abcdef.part", "half");
+    laptop.write(task.id(), &format!(".{}.0123.part", "d".repeat(64)), "half");
+
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+
+    assert_eq!(paths(&manifest(&laptop, task.id()).await), ["a.md"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn of_two_names_that_differ_only_by_case_the_first_in_the_log_lands_where_case_doesnt_matter()
+{
+    let server = Server::start().await;
+    let studio = Machine::start(&server, "Studio").await;
+    let task = chat(10);
+    studio.make(&task, None).await;
+    let (one, two) = (studio.blob("one").await, studio.blob("two").await);
+    studio
+        .append(vec![stored(
+            task.id(),
+            vec![("report.md", FileContent::Stored(one))],
+        )])
+        .await;
+    studio
+        .append(vec![stored(
+            task.id(),
+            vec![("Report.md", FileContent::Stored(two))],
+        )])
+        .await;
+
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+
+    assert_eq!(studio.read(task.id(), "report.md").as_deref(), Some("one"));
+    let ignores_case = studio.scratch(task.id()).join("REPORT.MD").exists();
+    let other = studio.read(task.id(), "Report.md");
+    if ignores_case {
+        assert_eq!(other.as_deref(), Some("one"), "the second wasn't written");
+    } else {
+        assert_eq!(other.as_deref(), Some("two"));
+    }
+    // Neither is taken for removed by the next pass.
+    let before = studio
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    scratch::sync(&studio.shared, &studio.server, task.id(), false)
+        .await
+        .unwrap();
+    let after = studio
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_the_others_waiting() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(12);
+    laptop.make(&task, None).await;
+    studio.take_from(&laptop).await;
+    laptop.write(task.id(), "late.md", "from the laptop");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    let id = task.id();
+    let summary = studio
+        .shared
+        .store
+        .read(move |reader| reader.task(id))
+        .await
+        .unwrap()
+        .unwrap();
+    let guarded = studio.shared.files.task(id);
+    studio
+        .shared
+        .publish(&task_info(&summary, TaskStatus::Working));
+    {
+        let _held = guarded.lock.lock().await;
+        catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
+    }
+
+    // The turn that ended is followed by one that runs: what the Studio made
+    // goes up, and what the Laptop sent stays where it is.
+    studio.write(id, "made.md", "from the studio");
+    ended(&studio.shared, &studio.server, &task).await;
+    assert_eq!(studio.read(id, "late.md"), None);
+    laptop.take_from(&studio).await;
+    scratch::sync(&laptop.shared, &laptop.server, id, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        laptop.read(id, "made.md").as_deref(),
+        Some("from the studio")
+    );
+
+    // The next turn ends with the Task idle: the others come down then.
+    studio
+        .shared
+        .publish(&task_info(&summary, TaskStatus::Idle));
+    ended(&studio.shared, &studio.server, &task).await;
+    assert_eq!(
+        studio.read(id, "late.md").as_deref(),
+        Some("from the laptop")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_turn_runs_here_the_others_files_wait_and_come_down_when_it_ends() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(11);
+    laptop.make(&task, None).await;
+    studio.take_from(&laptop).await;
+    laptop.write(task.id(), "late.md", "from the laptop");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    let id = task.id();
+    let summary = studio
+        .shared
+        .store
+        .read(move |reader| reader.task(id))
+        .await
+        .unwrap()
+        .unwrap();
+    let guarded = studio.shared.files.task(id);
+
+    // A turn runs on the Studio when the event is acted on.
+    studio
+        .shared
+        .publish(&task_info(&summary, TaskStatus::Working));
+    {
+        let _held = guarded.lock.lock().await;
+        catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
+    }
+    assert_eq!(studio.read(id, "late.md"), None);
+
+    // It ends: its files go up, and the others come down.
+    studio
+        .shared
+        .publish(&task_info(&summary, TaskStatus::Idle));
+    ended(&studio.shared, &studio.server, &task).await;
+    assert_eq!(
+        studio.read(id, "late.md").as_deref(),
+        Some("from the laptop")
+    );
+}
