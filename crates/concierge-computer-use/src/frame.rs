@@ -1,9 +1,9 @@
-//! Frames from the screen cast: their pixel formats, the picture Claude
-//! gets from one, and how that picture's pixels map back to the stream the
-//! pointer moves in.
+//! Frames from the screen capture: their pixel formats, the picture Claude
+//! gets from one, and how that picture's pixels map back to the screen
+//! space the pointer moves in. Both backends share it: Linux's frames come
+//! from the screen cast's `PipeWire` stream, macOS's from `ScreenCaptureKit`.
 //!
-//! Nothing here touches `PipeWire` or the portal, so all of it is tested
-//! without a desktop.
+//! Nothing here touches a desktop, so all of it is tested without one.
 
 use std::fmt;
 use std::ops::Range;
@@ -16,9 +16,14 @@ use crate::backend::{BackendError, Screenshot};
 pub(crate) const MAX_EDGE: u32 = 1568;
 
 /// The pixel layouts the capture accepts: 8 bits a channel, named in byte
-/// order, the way SPA names them. Shared memory only; the
-/// capture never asks for DMA-BUF.
+/// order, the way SPA names them. On Linux, shared memory only; the
+/// capture never asks for DMA-BUF. macOS draws every frame as
+/// [`PixelFormat::Rgbx`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(dead_code, reason = "the other layouts come from PipeWire, on Linux")
+)]
 pub(crate) enum PixelFormat {
     Rgbx,
     Bgrx,
@@ -82,10 +87,10 @@ impl fmt::Debug for RawFrame {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum FrameError {
     /// The frame has no pixels.
-    #[error("The screen cast sent an empty frame.")]
+    #[error("The screen capture sent an empty frame.")]
     Empty,
     /// The buffer is shorter than its size and stride say.
-    #[error("The screen cast sent a {width}×{height} frame in only {len} bytes.")]
+    #[error("The screen capture sent a {width}×{height} frame in only {len} bytes.")]
     Short { width: u32, height: u32, len: usize },
     /// The PNG encoder failed.
     #[error("Couldn't encode the screenshot: {0}")]
@@ -229,9 +234,10 @@ pub(crate) fn encode_png(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>,
 }
 
 /// How the pixels of a screenshot map to the stream's logical coordinates,
-/// which the `RemoteDesktop` portal's absolute pointer motion takes. On a
-/// scaled display the stream's frames are larger than its logical size, and
-/// the screenshot may be smaller than either.
+/// which the `RemoteDesktop` portal's absolute pointer motion takes, or on
+/// macOS to the display's points. On a scaled display the stream's frames
+/// are larger than its logical size, and the screenshot may be smaller than
+/// either.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Mapping {
     /// The screenshot's size in pixels.

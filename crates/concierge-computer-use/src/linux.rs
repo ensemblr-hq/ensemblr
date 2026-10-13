@@ -17,7 +17,6 @@
 //! own, registered as [`APP_ID`] so the desktop can name who asks.
 
 mod capture;
-mod frame;
 mod probe;
 mod session;
 mod shortcut;
@@ -27,6 +26,9 @@ use std::time::{Duration, Instant};
 use ashpd::{AppID, register_host_app_with_connection};
 
 use crate::backend::{Backend, BackendError, BackendSession, BoxFuture};
+// The frames both backends share, here as `super::frame` for `capture` and
+// `session`.
+use crate::frame;
 use crate::kill_switch::{Armed, KillSwitch, KillSwitchError};
 
 /// The app id the daemon gives the portal. Its desktop entry,

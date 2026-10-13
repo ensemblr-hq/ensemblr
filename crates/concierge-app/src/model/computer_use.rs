@@ -12,9 +12,14 @@ use concierge_client::{ComputerUseState, ConsentRequest, Update};
 use concierge_core::TaskId;
 
 /// What the overlay and the prompt say stops a session before the daemon
-/// has named the shortcut the desktop bound: the default it asks for, which
-/// the user may have changed in the desktop's shortcut settings.
+/// has named the shortcut the desktop bound: on Linux the default it asks
+/// for, which the user may have changed in the desktop's shortcut settings;
+/// on macOS the keys its event tap watches for, which don't change
+/// (ADR 0069).
+#[cfg(not(target_os = "macos"))]
 pub(crate) const KILL_SWITCH_DEFAULT: &str = "Ctrl+Alt+Shift+Esc unless you changed it";
+#[cfg(target_os = "macos")]
+pub(crate) const KILL_SWITCH_DEFAULT: &str = "Control-Option-Shift-Escape";
 
 /// Something the host asks of the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,10 +369,7 @@ mod tests {
     #[test]
     fn the_kill_switch_the_daemon_names_is_kept_for_the_next_prompt() {
         let mut host = ComputerUse::default();
-        assert_eq!(
-            host.kill_switch(),
-            "Ctrl+Alt+Shift+Esc unless you changed it"
-        );
+        assert_eq!(host.kill_switch(), super::KILL_SWITCH_DEFAULT);
 
         host.apply(Update::ComputerUseOverlay {
             task: task(1),

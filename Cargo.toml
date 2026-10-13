@@ -131,6 +131,15 @@ objc2-service-management = { version = "0.3.2", default-features = false, featur
   "objc2",
   "objc2-foundation",
 ] }
+# Computer use on macOS (ADR 0069): ScreenCaptureKit for screenshots,
+# CoreGraphics for input, the kill switch's event tap and the Screen
+# Recording permission, ApplicationServices for the Accessibility one. GPUI
+# already pulls in the first three. No default features: the crate turns on
+# what it uses.
+objc2-application-services = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std"] }
 # The menu-bar icon on macOS, an NSStatusItem with a template image. No
 # default features: they are Linux's libappindicator.
 tray-icon = { version = "0.26.1", default-features = false }
