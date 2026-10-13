@@ -347,11 +347,14 @@ async fn a_turn_is_claimed_renewed_and_released_with_post_put_and_delete() {
 
     client.claim_turn(&token, task).await.unwrap();
     client.renew_turn(&token, task, 3).await.unwrap();
-    client.release_turn(&token, task).await.unwrap();
+    client.release_turn(&token, task, 3).await.unwrap();
 
     let requests = requests.await.unwrap();
-    for (request, method) in requests.iter().zip(["POST", "PUT", "DELETE"]) {
+    for (request, method) in requests.iter().zip(["POST", "PUT"]) {
         let line = format!("{method} /v1/turns/{task} HTTP/1.1");
         assert!(request.starts_with(&line), "{request}");
     }
+    // A release names its lease.
+    let line = format!("DELETE /v1/turns/{task}?lease=3 HTTP/1.1");
+    assert!(requests[2].starts_with(&line), "{}", requests[2]);
 }

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 /// The turns running now: `GET` answers [`Turns`]. `POST`, `PUT` and
 /// `DELETE` on `/v1/turns/{task}` claim, renew and release one. `PUT` takes
-/// a [`TurnRenewal`].
+/// a [`TurnRenewal`]; `DELETE` names its lease in the query, as
+/// [`turn_release_path`] builds it.
 pub const TURNS_PATH: &str = "/v1/turns";
 
 /// How long a claim or a renewal holds a turn. A Machine that doesn't renew
@@ -21,6 +22,22 @@ pub const TURN_RENEW_EVERY: Duration = Duration::from_secs(30);
 #[must_use]
 pub fn turn_path(task: TaskId) -> String {
     format!("{TURNS_PATH}/{task}")
+}
+
+/// The path that lets go of the turn in `task` under `lease`. The lease goes
+/// in the query, since a `DELETE` has no body every proxy passes on.
+#[must_use]
+pub fn turn_release_path(task: TaskId, lease: u64) -> String {
+    format!("{}?lease={lease}", turn_path(task))
+}
+
+/// What a Machine sends to let its turn go: the lease it was granted. A
+/// release names it so one that comes late, from a lease since replaced,
+/// can't end the turn that replaced it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnRelease {
+    /// The [`TurnClaim::Granted::lease`] the Machine lets go of.
+    pub lease: u64,
 }
 
 /// The turns the Account has running.
@@ -68,9 +85,11 @@ pub struct TurnRenewal {
 pub enum TurnClaim {
     /// The asking Machine holds the turn for `lease_seconds` more.
     Granted {
-        /// Names this grant, and no other: the server numbers every lease
-        /// it grants once. A renewal must send it back, so a Machine that
-        /// lost the turn can't take it up again by renewing.
+        /// Names this grant, and no other: the server numbers every grant
+        /// once, a claim by the Machine that holds the turn already
+        /// included. A renewal or a release must send it back, so a Machine
+        /// that lost the turn can't take it up again by renewing, and a
+        /// lease replaced since can't let the new one go.
         lease: u64,
         /// How long the lease lasts, in seconds, from this answer.
         lease_seconds: u32,

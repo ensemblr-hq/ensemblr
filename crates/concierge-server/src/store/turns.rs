@@ -102,7 +102,14 @@ impl Store {
         let claimed = match lease(&transaction, account, task)? {
             Some(held) if held.is_live(&transaction, now)? => {
                 if held.machine == machine {
-                    let renewed = Lease { expires, ..held };
+                    // A grant of its own: a lease this Machine holds from
+                    // before the claim can no longer renew or release it.
+                    let number = next_number(&transaction)?;
+                    let renewed = Lease {
+                        number,
+                        expires,
+                        ..held
+                    };
                     put(&transaction, account, &renewed)?;
                     Claimed::Granted {
                         lease: renewed,
@@ -164,21 +171,29 @@ impl Store {
         Ok(renewed)
     }
 
-    /// Removes `machine`'s lease on `task`. Says whether there was one that
-    /// hadn't ended already, which the other Machines haven't heard the end
-    /// of yet.
+    /// Removes `machine`'s lease on `task` if it is the grant `number`: a
+    /// release from a lease replaced since leaves the one that replaced it.
+    /// Says whether there was one that hadn't ended already, which the other
+    /// Machines haven't heard the end of yet.
     pub(crate) fn release_turn(
         &self,
         account: AccountId,
         task: TaskId,
         machine: MachineId,
+        number: u64,
     ) -> Result<bool, StoreError> {
         let ended: Option<bool> = self
             .lock()
             .query_row(
-                "DELETE FROM turns WHERE account = ?1 AND task = ?2 AND machine = ?3
+                "DELETE FROM turns
+                 WHERE account = ?1 AND task = ?2 AND machine = ?3 AND lease = ?4
                  RETURNING ended",
-                [account.to_string(), task.to_string(), machine.to_string()],
+                params![
+                    account.to_string(),
+                    task.to_string(),
+                    machine.to_string(),
+                    i64::try_from(number).unwrap_or(i64::MAX)
+                ],
                 |row| row.get(0),
             )
             .optional()?;
@@ -322,6 +337,19 @@ fn new_lease(
     now: i64,
     expires: i64,
 ) -> Result<Lease, StoreError> {
+    Ok(Lease {
+        task,
+        machine,
+        machine_name: machine_name(transaction, machine)?,
+        number: next_number(transaction)?,
+        since: now,
+        expires,
+        ended: false,
+    })
+}
+
+/// The number of the next grant, which no other has.
+fn next_number(transaction: &Transaction<'_>) -> Result<u64, StoreError> {
     let number: i64 = transaction.query_row(
         "INSERT INTO lease_counter (id, value) VALUES (1, 1)
          ON CONFLICT (id) DO UPDATE SET value = value + 1
@@ -329,15 +357,7 @@ fn new_lease(
         [],
         |row| row.get(0),
     )?;
-    Ok(Lease {
-        task,
-        machine,
-        machine_name: machine_name(transaction, machine)?,
-        number: u64::try_from(number).unwrap_or(0),
-        since: now,
-        expires,
-        ended: false,
-    })
+    Ok(u64::try_from(number).unwrap_or(0))
 }
 
 fn put(transaction: &Transaction<'_>, account: AccountId, lease: &Lease) -> Result<(), StoreError> {

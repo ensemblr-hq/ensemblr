@@ -3,7 +3,9 @@
 use concierge_core::TaskId;
 
 use super::{Method, SyncClient, SyncError, encode};
-use crate::wire::{MachineToken, TURNS_PATH, TurnClaim, TurnRenewal, Turns, turn_path};
+use crate::wire::{
+    MachineToken, TURNS_PATH, TurnClaim, TurnRenewal, Turns, turn_path, turn_release_path,
+};
 
 impl SyncClient {
     /// The turns running in the Account now.
@@ -52,15 +54,26 @@ impl SyncClient {
             .await
     }
 
-    /// Lets the turn in `task` go, as it ends. Letting go of a turn this
-    /// Machine doesn't hold changes nothing.
+    /// Lets the turn in `task` go, as it ends, if this Machine holds it
+    /// under `lease`. Letting go of a turn this Machine doesn't hold, or
+    /// holds under another lease, changes nothing.
     ///
     /// # Errors
     ///
     /// A [`SyncError`].
-    pub async fn release_turn(&self, token: &MachineToken, task: TaskId) -> Result<(), SyncError> {
-        self.send(Method::Delete, turn_path(task), Some(token), None)
-            .await
-            .map(drop)
+    pub async fn release_turn(
+        &self,
+        token: &MachineToken,
+        task: TaskId,
+        lease: u64,
+    ) -> Result<(), SyncError> {
+        self.send(
+            Method::Delete,
+            turn_release_path(task, lease),
+            Some(token),
+            None,
+        )
+        .await
+        .map(drop)
     }
 }

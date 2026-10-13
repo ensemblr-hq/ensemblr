@@ -1154,3 +1154,90 @@ async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead()
     // And the other Machine has them.
     until("the Task on B", || async { history(&pair.bc, task).await }).await;
 }
+
+/// Copies the history store in `from` over the one in `to`, files of its
+/// write-ahead log too.
+fn copy_store(from: &Path, to: &Path) {
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("concierge.db")
+        {
+            fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+    for entry in fs::read_dir(to).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("concierge.db") && !from.join(&*name).exists() {
+            fs::remove_file(entry.path()).unwrap();
+        }
+    }
+}
+
+/// What `client`'s sync status says, once it says `ready`.
+async fn sync_status_with(
+    client: &Client,
+    ready: impl Fn(&concierge_client::SyncStatus) -> bool,
+) -> concierge_client::SyncStatus {
+    until("the sync status", || async {
+        let AccountStatus::SignedIn(account) = client.account().await.unwrap() else {
+            panic!("signed out");
+        };
+        account.sync.filter(|sync| ready(sync))
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_writes_until_it_signs_out_and_in()
+ {
+    let mut pair = Pair::start(&quick(), &quick()).await;
+    let backup = pair.a.data().join("backup");
+    fs::create_dir_all(&backup).unwrap();
+    pair.a.stop().await;
+    copy_store(&pair.a.data(), &backup);
+    pair.a.restart();
+    pair.ac = pair.a.client().await;
+
+    // The Machine writes, and the server has it.
+    let first = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    until("the Task on B", || async { history(&pair.bc, first).await }).await;
+
+    // It comes back from the backup, which has none of what it wrote: the
+    // server holds more of its events than it has.
+    pair.a.stop().await;
+    copy_store(&backup, &pair.a.data());
+    pair.a.restart();
+    pair.ac = pair.a.client().await;
+    let stopped = sync_status_with(&pair.ac, |sync| sync.problem.is_some()).await;
+    assert!(
+        stopped.problem.unwrap().contains("stops sending events"),
+        "the Machine says it stopped"
+    );
+
+    // It writes past what the server holds, which a count can't tell from
+    // a Machine that is ahead. Still nothing goes up.
+    let mut written = Vec::new();
+    for _ in 0..12 {
+        written.push(pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id);
+    }
+    let still = sync_status_with(&pair.ac, |sync| sync.problem.is_some() && sync.unsent > 0).await;
+    assert!(still.unsent > 0, "{still:?}");
+    let on_b = pair.bc.list_tasks(false).await.unwrap();
+    assert!(
+        written
+            .iter()
+            .all(|task| on_b.iter().all(|info| info.id != *task)),
+        "the other Machine got events it must not"
+    );
+
+    // Signed out and in, the Machine sends again.
+    pair.ac.sign_out_account().await.unwrap();
+    pair.server.sign_in(&pair.ac, ADA).await;
+    let last = *written.last().unwrap();
+    until("the Tasks on B", || async { history(&pair.bc, last).await }).await;
+}

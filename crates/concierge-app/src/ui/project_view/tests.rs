@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use concierge_client::ProjectInfo;
 use concierge_core::ProjectId;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
@@ -124,6 +124,35 @@ fn the_screen_reads_the_outputs_the_instructions_and_the_memory(cx: &mut TestApp
             json!(project_id().to_string())
         );
     }
+}
+
+#[gpui::test]
+fn an_output_only_another_machine_has_says_where_it_is_and_opens_nothing(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("project_outputs") => json!({"ok": {"type": "project_outputs", "outputs": [{
+            "task": "0190f0e2-6c1e-7b1a-9f00-000000000001",
+            "path": "/Users/bob/Receipts/summary.pdf",
+            "change": "created",
+            "elsewhere": "Studio",
+        }]}}),
+        _ => answer(request),
+    });
+    let (view, app, cx, _runtime) = screen(&fake, cx);
+    let model = view.read_with(cx, |view, _| view.model.clone());
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| matches!(model.outputs(), Read::Loaded(_)))
+    });
+    view.update(cx, |view, cx| view.show_tab(ProjectTab::Outputs, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+
+    let row = cx.debug_bounds("elsewhere-output").unwrap();
+    cx.simulate_click(row.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert_eq!(app.read_with(cx, |app, _| app.desktop_asked().to_vec()), []);
 }
 
 #[gpui::test]

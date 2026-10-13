@@ -162,10 +162,21 @@ async fn ended(shared: &Arc<Shared>, server: &ServerSession, task: &Task) {
     {
         let guarded = shared.files.task(id);
         let _held = guarded.lock.lock().await;
-        let apply_log = guarded.deferred.swap(false, Ordering::AcqRel);
-        if let Err(error) = scratch::sync(shared, server, id, apply_log).await {
-            guarded.deferred.fetch_or(apply_log, Ordering::AcqRel);
+        if let Err(error) = scratch::sync(shared, server, id, false).await {
             tracing::warn!(task = %id, %error, "couldn't send the Task's Scratch to the Sync server");
+        }
+        // What the others sent comes down only when no turn runs here: the
+        // next message may have started one already, straight from the
+        // messages held behind this one. The upload above comes first so that
+        // the status read here is the one the Task settled on, not the ended
+        // turn's. A turn that runs keeps the files deferred, for the end of
+        // the next one or for its preparation.
+        if !shared.status(id).is_busy()
+            && guarded.deferred.swap(false, Ordering::AcqRel)
+            && let Err(error) = scratch::sync(shared, server, id, true).await
+        {
+            guarded.deferred.store(true, Ordering::Release);
+            tracing::warn!(task = %id, %error, "couldn't fetch the Task's Scratch from the Sync server");
         }
         if let Err(error) = transcript::upload(shared, server, task).await {
             tracing::warn!(task = %id, %error, "couldn't send the Task's transcript to the Sync server");

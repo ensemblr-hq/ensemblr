@@ -110,7 +110,7 @@ impl Engine {
                 // The daemon stopping, or the hub gone: either way, end.
                 _ = stopping.changed() => break,
                 ended = finished(&mut self.round) => self.round_ended(ended).await,
-                Some(signal) = self.signals.recv() => self.signal(signal),
+                Some(signal) = self.signals.recv() => self.signal(signal).await,
                 Some(request) = self.requests.recv() => self.request(request),
                 () = shared.store.written() => {
                     self.debounce_at.get_or_insert_with(|| Instant::now() + DEBOUNCE);
@@ -170,15 +170,20 @@ impl Engine {
         }
     }
 
-    fn signal(&mut self, signal: Signal) {
+    async fn signal(&mut self, signal: Signal) {
         match signal {
             Signal::SignedIn => {
+                // Before the first round of the session, which would read it.
+                round::clear_diverged(&self.registry).await;
                 self.signed_in = true;
                 self.wanted = true;
                 self.retry_at = None;
                 self.backoff.reset();
             }
-            Signal::SignedOut => self.signed_out(),
+            Signal::SignedOut => {
+                self.signed_out();
+                round::clear_diverged(&self.registry).await;
+            }
             Signal::SocketOpened => {
                 self.wanted = true;
                 let registry = Arc::clone(&self.registry);

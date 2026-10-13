@@ -39,9 +39,9 @@ fn renew(server: &TestServer, token: &MachineToken, lease: u64) -> TurnClaim {
         .unwrap()
 }
 
-fn release(server: &TestServer, token: &MachineToken) {
+fn release(server: &TestServer, token: &MachineToken, lease: u64) {
     server
-        .run(server.client().release_turn(token, task(1)))
+        .run(server.client().release_turn(token, task(1), lease))
         .unwrap();
 }
 
@@ -145,7 +145,7 @@ fn every_grant_has_a_lease_of_its_own() {
     let ada = server.machine_token(ADA, machine(1));
     let first = granted(&claim(&server, &ada, 1));
     let second = granted(&claim(&server, &ada, 2));
-    release(&server, &ada);
+    release(&server, &ada, first);
 
     let third = granted(&claim(&server, &ada, 1));
 
@@ -176,7 +176,7 @@ fn a_turn_another_machine_holds_is_taken_and_says_by_whom() {
 }
 
 #[test]
-fn the_holder_claiming_again_keeps_its_lease_and_start_time() {
+fn the_holder_claiming_again_keeps_its_start_time_under_a_new_lease() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let lease = granted(&claim(&server, &ada, 1));
@@ -185,7 +185,7 @@ fn the_holder_claiming_again_keeps_its_lease_and_start_time() {
 
     let again = granted(&claim(&server, &ada, 1));
 
-    assert_eq!(again, lease);
+    assert!(again > lease, "a grant of its own: {again} after {lease}");
     let turns = server.run(server.client().turns(&ada)).unwrap().turns;
     assert_eq!(turns[0].since, since);
 }
@@ -216,7 +216,7 @@ fn releasing_frees_the_turn_and_tells_the_other_machines() {
     assert_eq!(scene.started["turn"]["machine"], machine(1).to_string());
     assert_eq!(scene.started["turn"]["machine_name"], name(1));
 
-    release(&server, &scene.ada);
+    release(&server, &scene.ada, scene.lease);
 
     assert_eq!(
         server.next_push(&mut scene.hears),
@@ -231,11 +231,11 @@ fn releasing_a_turn_another_machine_holds_changes_nothing() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let bob = server.machine_token(ADA, machine(2));
-    granted(&claim(&server, &ada, 1));
+    let lease = granted(&claim(&server, &ada, 1));
 
-    release(&server, &bob);
+    release(&server, &bob, lease);
     server
-        .run(server.client().release_turn(&bob, task(2)))
+        .run(server.client().release_turn(&bob, task(2), lease))
         .unwrap();
 
     let turns = server.run(server.client().turns(&bob)).unwrap().turns;
@@ -327,8 +327,7 @@ fn a_machine_that_slept_through_its_lease_cant_renew_it_back_after_another_took_
     run_out(&server);
     server.sweep_turns();
     let bobs = claim(&server, &scene.bob, 1);
-    taken_over_from_ada(&bobs);
-    release(&server, &scene.bob);
+    release(&server, &scene.bob, taken_over_from_ada(&bobs));
 
     assert_eq!(renew(&server, &scene.ada, scene.lease), TurnClaim::Lost);
     assert_eq!(live(&server, &scene.bob), 0);
@@ -356,7 +355,7 @@ fn the_expired_holder_releasing_removes_the_lease_without_a_second_push() {
     server.sweep_turns();
     assert_eq!(server.next_push(&mut scene.hears), Some(ended_by_ada(true)));
 
-    release(&server, &scene.ada);
+    release(&server, &scene.ada, scene.lease);
     // The row is gone, so the next claim cuts nobody off.
     let cy = server.machine_token(ADA, machine(3));
     granted(&claim(&server, &cy, 1));
@@ -430,4 +429,26 @@ fn the_background_sweep_ends_leases_without_being_asked() {
 
     assert_eq!(server.next_push(&mut scene.hears), Some(ended_by_ada(true)));
     assert_none(&server.run(server.client().turns(&scene.bob)).unwrap().turns);
+}
+
+#[test]
+fn a_release_from_a_lease_since_replaced_leaves_the_live_one() {
+    let server = TestServer::start();
+    let mut scene = ada_runs_bob_listens(&server);
+    // Ada claims again while her first lease is still out there, as a turn
+    // that starts before the last one's release lands does.
+    let live_lease = granted(&claim(&server, &scene.ada, 1));
+    assert_ne!(live_lease, scene.lease);
+
+    release(&server, &scene.ada, scene.lease);
+
+    assert_eq!(live(&server, &scene.bob), 1);
+    assert_eq!(granted(&renew(&server, &scene.ada, live_lease)), live_lease);
+    // The lease that is live lets the turn go as it always did.
+    release(&server, &scene.ada, live_lease);
+    assert_eq!(live(&server, &scene.bob), 0);
+    assert_eq!(
+        server.next_push(&mut scene.hears),
+        Some(ended_by_ada(false))
+    );
 }

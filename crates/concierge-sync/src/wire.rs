@@ -20,7 +20,7 @@
 //! | `GET` [`TURNS_PATH`] | | [`Turns`] |
 //! | `POST` [`TURNS_PATH`]`/{task}` | | [`TurnClaim`] |
 //! | `PUT` [`TURNS_PATH`]`/{task}` | [`TurnRenewal`] | [`TurnClaim`] |
-//! | `DELETE` [`TURNS_PATH`]`/{task}` | | `204 No Content` |
+//! | `DELETE` [`TURNS_PATH`]`/{task}?lease=` | | `204 No Content` |
 //! | `POST` [`RUNS_PATH`] | [`RunRequest`] | [`RunRequested`] |
 //! | `GET` [`RUNS_PATH`] | | [`RunRequests`] |
 //! | `DELETE` [`RUNS_PATH`]`/{id}` | | `204 No Content` |
@@ -58,8 +58,8 @@ pub use runs::{
     run_request_path,
 };
 pub use turns::{
-    MachineRef, TURN_LEASE, TURN_RENEW_EVERY, TURNS_PATH, TurnClaim, TurnInfo, TurnRenewal, Turns,
-    turn_path,
+    MachineRef, TURN_LEASE, TURN_RENEW_EVERY, TURNS_PATH, TurnClaim, TurnInfo, TurnRelease,
+    TurnRenewal, Turns, turn_path, turn_release_path,
 };
 
 /// The version of the API this crate describes, in every path.
@@ -448,7 +448,8 @@ mod tests {
         BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored, Held, MachineRef,
         MachineToken, NegativeHlc, PullRequest, Pulled, Push, RunRequest, RunRequestId,
         RunRequestInfo, RunRequested, RunRequests, ServerInfo, SignInRequest, TurnClaim, TurnInfo,
-        TurnRenewal, Turns, WireEvent, blob_path, machine_path, run_request_path, turn_path,
+        TurnRelease, TurnRenewal, Turns, WireEvent, blob_path, machine_path, run_request_path,
+        turn_path,
     };
 
     const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
@@ -738,6 +739,7 @@ mod tests {
         );
         pins(&TurnClaim::Lost, &json!({ "result": "lost" }));
         pins(&TurnRenewal { lease: 7 }, &json!({ "lease": 7 }));
+        pins(&TurnRelease { lease: 7 }, &json!({ "lease": 7 }));
         pins(
             &TurnClaim::Granted {
                 lease: 8,

@@ -50,10 +50,22 @@ fn a_projects_outputs_memory_and_instructions_survive_the_wire() {
             path: "/home/ada/Taxes/summary.pdf".into(),
             change: OutputChange::Changed,
             modified: Some(1_760_000_000_000),
+            elsewhere: None,
         }],
     });
     assert_eq!(outputs["outputs"][0]["change"], json!("changed"));
     assert_eq!(outputs["outputs"][0]["task"], json!(task().to_string()));
+    assert_eq!(outputs["outputs"][0]["elsewhere"], Value::Null);
+    let elsewhere = round_trip(&Response::ProjectOutputs {
+        outputs: vec![ProjectOutput {
+            task: task(),
+            path: "/Users/bob/Taxes/summary.pdf".into(),
+            change: OutputChange::Created,
+            modified: None,
+            elsewhere: Some("Studio".to_owned()),
+        }],
+    });
+    assert_eq!(elsewhere["outputs"][0]["elsewhere"], json!("Studio"));
     let memory = round_trip(&Response::Memory {
         memory: ProjectMemory {
             directory: "/home/ada/.claude/projects/p/memory".into(),

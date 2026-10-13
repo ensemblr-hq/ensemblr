@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use concierge_core::{MachineId, TaskId};
@@ -155,10 +156,11 @@ pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: 
         })) => {
             // The server says nobody else runs a turn in the Task now.
             shared.sync.with_turns(|turns| turns.forget(task));
+            let number = Arc::new(AtomicU64::new(number));
             let renewer = tokio::spawn(renew(
                 session.client.clone(),
                 session.token.clone(),
-                (task, number),
+                (task, Arc::clone(&number)),
                 shared.sync.renew_every(),
                 lost,
             ));
@@ -166,6 +168,7 @@ pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: 
                 lease: Lease {
                     task,
                     epoch,
+                    number,
                     client: session.client,
                     token: session.token,
                     renewer,
@@ -198,16 +201,23 @@ pub(crate) async fn claim(shared: &Arc<Shared>, task: TaskId, epoch: u64, lost: 
 }
 
 /// Renews the lease every `every` until it is aborted or the turn is taken.
+/// `number` is the lease it holds, which it replaces when it claims the turn
+/// again, so the [`Lease`] that shares it always lets go of the current one.
 async fn renew(
     client: SyncClient,
     token: MachineToken,
-    (task, mut number): (TaskId, u64),
+    (task, number): (TaskId, Arc<AtomicU64>),
     every: Duration,
     lost: Lost,
 ) {
     loop {
         sleep(every).await;
-        match timeout(RENEW_PATIENCE, client.renew_turn(&token, task, number)).await {
+        match timeout(
+            RENEW_PATIENCE,
+            client.renew_turn(&token, task, number.load(Ordering::SeqCst)),
+        )
+        .await
+        {
             Ok(Ok(TurnClaim::Granted { .. })) => {}
             // The lease ended, perhaps while this Machine slept. If nobody
             // took the turn meanwhile, it is claimed again and the turn
@@ -216,7 +226,7 @@ async fn renew(
                 match timeout(CLAIM_PATIENCE, client.claim_turn(&token, task)).await {
                     Ok(Ok(TurnClaim::Granted { lease, .. })) => {
                         tracing::info!(%task, "the lease on a turn had ended; claimed it again");
-                        number = lease;
+                        number.store(lease, Ordering::SeqCst);
                     }
                     Ok(Ok(TurnClaim::Taken { holder })) => {
                         lost(Holder::from(&holder));
@@ -256,6 +266,9 @@ pub(crate) struct Lease {
     /// Tells it from the leases the Task's actor held before and will hold
     /// after: a renewal that finds the turn taken names it.
     epoch: u64,
+    /// The server's number for the grant, which a release names: one for a
+    /// lease replaced since lets nothing go.
+    number: Arc<AtomicU64>,
     client: SyncClient,
     token: MachineToken,
     renewer: JoinHandle<()>,
@@ -273,7 +286,8 @@ impl Lease {
         self.renewer.abort();
         match timeout(
             RELEASE_PATIENCE,
-            self.client.release_turn(&self.token, self.task),
+            self.client
+                .release_turn(&self.token, self.task, self.number.load(Ordering::SeqCst)),
         )
         .await
         {
@@ -304,6 +318,7 @@ impl Lease {
         Self {
             task,
             epoch,
+            number: Arc::new(AtomicU64::new(0)),
             client: SyncClient::new(address),
             token: MachineToken::new("token".to_owned()),
             renewer: tokio::spawn(std::future::pending()),
@@ -425,6 +440,8 @@ mod renewal_tests {
     use tokio::time::{sleep, timeout};
     use uuid::Uuid;
 
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use super::{Holder, Lost, renew};
 
     const EVERY: Duration = Duration::from_millis(20);
@@ -510,11 +527,12 @@ mod renewal_tests {
         let lease = claimed(&client, &token, task).await;
         rig.let_leases_run_out().await;
         let (lost, mut heard) = mpsc::unbounded_channel();
+        let number = Arc::new(AtomicU64::new(lease));
 
         let renewing = tokio::spawn(renew(
             client.clone(),
             token.clone(),
-            (task, lease),
+            (task, Arc::clone(&number)),
             EVERY,
             lost_into(lost),
         ));
@@ -522,6 +540,8 @@ mod renewal_tests {
         sleep(EVERY * 15).await;
 
         assert!(heard.try_recv().is_err(), "the turn was stopped");
+        // The lease it lets go of now is the new one.
+        assert_ne!(number.load(Ordering::SeqCst), lease);
         let turns = client.turns(&token).await.unwrap().turns;
         assert!(
             turns
@@ -546,7 +566,7 @@ mod renewal_tests {
         let renewing = tokio::spawn(renew(
             client.clone(),
             token.clone(),
-            (task, lease),
+            (task, Arc::new(AtomicU64::new(lease))),
             EVERY,
             lost_into(lost),
         ));

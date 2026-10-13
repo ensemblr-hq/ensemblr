@@ -8,6 +8,7 @@
 //! the daemon makes the file when a client wants to open it and never
 //! writes to it.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -23,8 +24,9 @@ use uuid::Uuid;
 
 use crate::folder;
 use crate::memory;
-use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, roots_of, unknown_task};
-use crate::sync::files;
+use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, unknown_task};
+use crate::sync::files::{self, Listing};
+use crate::sync::machine_name;
 use crate::task::record::folder_paths;
 
 impl Registry {
@@ -211,78 +213,91 @@ impl Registry {
 
     /// The Outputs of every Task in `project`, archived ones too, newest
     /// first, each with the Task that made it. Work files stay out
-    /// (ADR 0057), and so does a file deleted since.
+    /// (ADR 0057), and so does a file deleted since. An Output another
+    /// Machine recorded is listed at where this one has it, or with the name
+    /// of the Machine it is on and no date (ADR 0076).
     pub(crate) async fn project_outputs(
         &self,
         project: ProjectId,
     ) -> Result<Vec<ProjectOutput>, Failure> {
         let layout = self.shared.layout.clone();
         let this = self.shared.store.machine();
-        let found = self
+        let listings = self
             .shared
             .store
             .read(move |reader| {
                 if reader.project(project)?.is_none() {
                     return Ok(None);
                 }
-                let mut found = Vec::new();
+                let mut listings = Vec::new();
                 for summary in reader.tasks()? {
                     let task = summary.task.id();
                     if summary.task.project() != Some(project) {
                         continue;
                     }
-                    let Some(roots) = roots_of(reader, &layout, this, task)? else {
-                        continue;
-                    };
-                    for output in reader.outputs(task)? {
-                        if !roots.is_work_file(output.path()) {
-                            found.push((task, output.path().to_owned(), output.change()));
-                        }
+                    if let Some(listing) = Listing::read(reader, &layout, this, task)? {
+                        listings.push((task, listing));
                     }
                 }
-                Ok(Some(found))
+                Ok(Some(listings))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_project(project))?;
-        let looked = tokio::task::spawn_blocking({
-            let found = found.clone();
-            move || {
-                found
-                    .iter()
-                    .map(|(_, path, _)| std::fs::symlink_metadata(path).ok())
-                    .map(|metadata| metadata.map(|metadata| memory::modified_millis(&metadata)))
-                    .collect::<Vec<_>>()
-            }
+        let paths: Vec<PathBuf> = listings
+            .iter()
+            .flat_map(|(_, listing)| listing.to_look_for())
+            .collect();
+        let looked = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .map(|path| {
+                    let modified = std::fs::symlink_metadata(&path)
+                        .ok()
+                        .map(|metadata| memory::modified_millis(&metadata));
+                    (path, modified)
+                })
+                .collect::<Vec<_>>()
         });
-        // A stat that doesn't answer in time keeps the file, undated.
+        // A stat that doesn't answer in time keeps the files, undated.
         let checked = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
             .await
             .ok()
             .and_then(Result::ok);
-        let mut outputs: Vec<ProjectOutput> = match checked {
-            Some(checked) => found
-                .into_iter()
-                .zip(checked)
-                .filter_map(|((task, path, change), modified)| {
-                    modified.map(|modified| ProjectOutput {
-                        task,
-                        path,
-                        change,
-                        modified,
-                    })
-                })
-                .collect(),
-            None => found
-                .into_iter()
-                .map(|(task, path, change)| ProjectOutput {
-                    task,
-                    path,
-                    change,
-                    modified: None,
-                })
-                .collect(),
+        let (gone, dates): (HashSet<PathBuf>, HashMap<PathBuf, Option<u64>>) = match checked {
+            Some(checked) => {
+                let gone = checked
+                    .iter()
+                    .filter(|(_, modified)| modified.is_none())
+                    .map(|(path, _)| path.clone())
+                    .collect();
+                let dates = checked
+                    .into_iter()
+                    .filter_map(|(path, modified)| modified.map(|modified| (path, modified)))
+                    .collect();
+                (gone, dates)
+            }
+            None => (HashSet::new(), HashMap::new()),
         };
+        let mut outputs: Vec<ProjectOutput> = listings
+            .iter()
+            .flat_map(|(task, listing)| {
+                listing
+                    .infos(&gone, |machine| machine_name(&self.shared, machine))
+                    .into_iter()
+                    .filter(|info| !info.work_file)
+                    .map(|info| ProjectOutput {
+                        task: *task,
+                        modified: match info.elsewhere {
+                            Some(_) => None,
+                            None => dates.get(&info.path).copied().flatten(),
+                        },
+                        path: info.path,
+                        change: info.change,
+                        elsewhere: info.elsewhere,
+                    })
+            })
+            .collect();
         // Newest first, the undated last, then by path.
         outputs.sort_by(|a, b| {
             b.modified

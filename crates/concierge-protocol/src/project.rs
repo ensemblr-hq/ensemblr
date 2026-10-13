@@ -112,6 +112,11 @@ pub struct ProjectOutput {
     /// epoch, or `None` when the daemon couldn't tell.
     #[serde(default)]
     pub modified: Option<u64>,
+    /// The name of the Machine the file is only on, when this Machine
+    /// doesn't have it (see [`OutputInfo::elsewhere`]). A client shows no
+    /// preview for it, and it has no `modified`.
+    #[serde(default)]
+    pub elsewhere: Option<String>,
 }
 
 /// The start of a Project's Instructions, for a client to show.

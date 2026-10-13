@@ -532,6 +532,63 @@ async fn of_two_names_that_differ_only_by_case_the_first_in_the_log_lands_where_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_the_others_waiting() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(12);
+    laptop.make(&task, None).await;
+    studio.take_from(&laptop).await;
+    laptop.write(task.id(), "late.md", "from the laptop");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    let id = task.id();
+    let summary = studio
+        .shared
+        .store
+        .read(move |reader| reader.task(id))
+        .await
+        .unwrap()
+        .unwrap();
+    let guarded = studio.shared.files.task(id);
+    studio
+        .shared
+        .publish(&task_info(&summary, TaskStatus::Working));
+    {
+        let _held = guarded.lock.lock().await;
+        catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
+    }
+
+    // The turn that ended is followed by one that runs: what the Studio made
+    // goes up, and what the Laptop sent stays where it is.
+    studio.write(id, "made.md", "from the studio");
+    ended(&studio.shared, &studio.server, &task).await;
+    assert_eq!(studio.read(id, "late.md"), None);
+    laptop.take_from(&studio).await;
+    scratch::sync(&laptop.shared, &laptop.server, id, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        laptop.read(id, "made.md").as_deref(),
+        Some("from the studio")
+    );
+
+    // The next turn ends with the Task idle: the others come down then.
+    studio
+        .shared
+        .publish(&task_info(&summary, TaskStatus::Idle));
+    ended(&studio.shared, &studio.server, &task).await;
+    assert_eq!(
+        studio.read(id, "late.md").as_deref(),
+        Some("from the laptop")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn while_a_turn_runs_here_the_others_files_wait_and_come_down_when_it_ends() {
     let server = Server::start().await;
     let (laptop, studio) = (

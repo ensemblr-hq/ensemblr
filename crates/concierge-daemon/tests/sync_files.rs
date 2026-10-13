@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use concierge_client::{Client, FolderTarget, TaskEvent, TaskListEvent, Update};
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 use concierge_sandbox::claude_projects_entry;
 use support::server::{Server, open};
 use support::{HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
@@ -477,4 +477,69 @@ async fn mapping_a_projects_folder_tells_every_client_of_the_projects() {
     }
     let projects = pair.bc.list_projects().await.unwrap();
     assert_eq!(projects[0].places[0].here.as_deref(), Some(mine.as_path()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_outputs_from_another_machine_are_where_this_one_has_them_or_name_the_machine() {
+    let pair = Pair::start().await;
+    let project = pair.ac.create_project("Taxes", Vec::new()).await.unwrap();
+    let task = pair
+        .ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let summary = pair.a.project_directory(project.id).join("notes.md");
+    // The Scratch's files are Outputs by being there; one outside it, in the
+    // Project's directory, is one only when Claude's Write tool names it.
+    let scenario = turn(
+        &pair.a.scratch(task),
+        &[("report.md", "# Report")],
+        "a1",
+        &pair.a.home().join("seen"),
+    );
+    let written = format!(
+        "> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m-w\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"w1\",\"name\":\"Write\",\"input\":{{\"file_path\":\"{path}\",\"content\":\"notes\"}}}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n\
+         run mkdir -p '{dir}' && printf notes > '{path}'\n\
+         > {{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"w1\",\"content\":\"done\",\"is_error\":false}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n",
+        path = summary.display(),
+        dir = summary.parent().unwrap().display()
+    );
+    let scenario = scenario.strip_suffix(RESULT).unwrap();
+    pair.a.play(&format!("{scenario}{written}{RESULT}"));
+    say(&pair.ac, task, "write").await;
+    let report = pair.b.scratch(task).join("report.md");
+    file_with("A's report on B", report.clone(), "# Report").await;
+
+    // B lists the Scratch file at its own Scratch, with a date, and the one
+    // in the Project's directory, which only A has, by the Machine it is on,
+    // with none.
+    let listed = until("A's Outputs on B", || async {
+        let outputs = pair.bc.project_outputs(project.id).await.ok()?;
+        outputs
+            .iter()
+            .any(|output| output.path == report)
+            .then_some(outputs)
+    })
+    .await;
+    let here = listed.iter().find(|output| output.path == report).unwrap();
+    assert_eq!(here.elsewhere, None);
+    assert!(here.modified.is_some(), "{here:?}");
+    let there_path = pair.b.project_directory(project.id).join("notes.md");
+    let there = listed
+        .iter()
+        .find(|output| output.path == there_path)
+        .unwrap();
+    assert!(there.elsewhere.is_some(), "{there:?}");
+    assert_eq!(there.modified, None);
+
+    // A has both, as it recorded them.
+    let on_a = pair.ac.project_outputs(project.id).await.unwrap();
+    assert_eq!(on_a.len(), 2);
+    assert!(on_a.iter().all(|output| output.elsewhere.is_none()));
 }

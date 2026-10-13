@@ -3,10 +3,13 @@
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use concierge_core::{MachineId, TaskId};
-use concierge_sync::wire::{MachineRef, Push, TURN_LEASE, TurnClaim, TurnRenewal, Turns};
+use concierge_sync::wire::{
+    MachineRef, Push, TURN_LEASE, TurnClaim, TurnRelease, TurnRenewal, Turns,
+};
 use tokio::time::MissedTickBehavior;
 
 use super::extract::{Authenticated, JsonBody};
@@ -123,19 +126,24 @@ pub(super) async fn renew(
     }
 }
 
-/// `DELETE /v1/turns/{task}`: lets the turn go. Letting go of a turn the
-/// Machine doesn't hold changes nothing, and letting go of one that ended
-/// already only removes it: the others heard.
+/// `DELETE /v1/turns/{task}?lease=`: lets the turn go, if the Machine holds
+/// it under that lease. Letting go of a turn the Machine doesn't hold, or
+/// holds under another lease, changes nothing, and letting go of one that
+/// ended already only removes it: the others heard.
 pub(super) async fn release(
     State(state): State<AppState>,
     signed_in: Authenticated,
     Path(task): Path<String>,
+    release: Result<Query<TurnRelease>, QueryRejection>,
 ) -> Result<StatusCode, ApiError> {
     let task = task_id(&task)?;
+    let Query(release) = release.map_err(|_| {
+        ApiError::invalid("letting go of a turn names its lease, as ?lease=<number>")
+    })?;
     let account = signed_in.owner.account.id;
     let machine = signed_in.owner.machine;
     let released = state
-        .store(move |store| store.release_turn(account, task, machine))
+        .store(move |store| store.release_turn(account, task, machine, release.lease))
         .await?;
     if released {
         tracing::debug!(%task, %machine, "a turn ended");

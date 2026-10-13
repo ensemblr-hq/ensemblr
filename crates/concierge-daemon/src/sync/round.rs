@@ -30,6 +30,12 @@ const EVENT_CONFLICT: &str = "The Sync server holds other events under the numbe
     Machine's own, which is what a Machine restored from an old backup looks like. This Machine \
     stops sending events. Sign it out and in again as a new Machine to start over.";
 
+/// The meta key that says this Machine found the server holding other events
+/// under its own numbers. It stays set, and this Machine sends nothing, until
+/// the Account forgets the Machine: the check that sets it compares counts,
+/// and a Machine that goes on writing passes them.
+pub(super) const DIVERGED_KEY: &str = "sync-diverged";
+
 /// Why a round stopped short.
 #[derive(Debug)]
 pub(super) enum Trouble {
@@ -88,17 +94,53 @@ async fn pull_then_push(
     // Events the server holds under this Machine's numbers that it doesn't
     // have: it was restored from an old backup, and what it writes next
     // would reuse them.
+    let diverged = registry
+        .shared
+        .store
+        .meta(DIVERGED_KEY)
+        .await
+        .map_err(local_failure)?
+        .is_some();
     let last = registry
         .shared
         .store
         .read(Reader::last_own_sequence)
         .await
         .map_err(local_failure)?;
-    if restored_from_a_backup(yours, last) {
+    if diverged || restored_from_a_backup(yours, last) {
+        if !diverged {
+            mark_diverged(registry).await;
+        }
         return Err(Failed::Problem(EVENT_CONFLICT.to_owned()));
     }
     *held = Some(push(registry, client, token, server, yours).await?);
     Ok(())
+}
+
+/// Remembers that this Machine's events and the server's differ, so no
+/// later round sends any.
+async fn mark_diverged(registry: &Arc<Registry>) {
+    let marked = registry
+        .shared
+        .store
+        .append_with_meta(Vec::new(), vec![(DIVERGED_KEY.to_owned(), "1".to_owned())])
+        .await;
+    if let Err(error) = marked {
+        tracing::error!(%error, "couldn't remember that this Machine's events diverged from the server's");
+    }
+}
+
+/// Forgets that this Machine's events differed from the server's, as the
+/// Account does when the Machine signs out or in.
+pub(super) async fn clear_diverged(registry: &Arc<Registry>) {
+    let cleared = registry
+        .shared
+        .store
+        .append_with_meta(Vec::new(), vec![(DIVERGED_KEY.to_owned(), String::new())])
+        .await;
+    if let Err(error) = cleared {
+        tracing::error!(%error, "couldn't forget that this Machine's events diverged from the server's");
+    }
 }
 
 /// Whether the server holds more of this Machine's own events than it has
