@@ -7,7 +7,7 @@
 
 - Linear: [THE-249](https://linear.app/theswisscheese/issue/THE-249)
 - Milestone: M4 macOS app
-- Depends on: [phase 12](phase-12-linux-release-gate.md). Testing it end to
+- Depends on: [phase 12](phase-12-release-gate.md). Testing it end to
   end also needs [phase 13](phase-13-macos-daemon.md).
 - ADRs: 0002, 0003
 - Code: `concierge-ffi`, `macos/Packages/ConciergeKit`

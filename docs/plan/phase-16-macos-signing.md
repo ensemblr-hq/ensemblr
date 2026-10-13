@@ -55,6 +55,10 @@ Mac. Until then, what has been checked is an ad hoc build (`just bundle` and
 `just dmg` on a Mac, with `codesign --verify --strict` passing) and the
 notary key, which Apple's notary service accepts.
 
+On 2026-10-13 the `.p12` was in Infisical, and `just release-check`'s
+preflight signed with it over SSH (phase 12). What's left is `just release`
+and a person at a Mac.
+
 ## Open questions
 
 - How updates reach Mac users. For now it's a manual download from GitHub

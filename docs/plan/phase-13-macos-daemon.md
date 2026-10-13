@@ -3,7 +3,7 @@
 - Linear: [THE-248](https://linear.app/theswisscheese/issue/THE-248)
 - Milestone: M4 macOS app
 - Depends on: [phase 11](phase-11-linux-packaging.md). The release gate,
-  [phase 12](phase-12-linux-release-gate.md), now runs after the macOS
+  [phase 12](phase-12-release-gate.md), now runs after the macOS
   phases, so this phase can start before it.
 - ADRs: 0003, 0004, 0010, 0055
 - Crates: `concierge-daemon`, `concierge-sandbox` (macOS module),

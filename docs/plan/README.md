@@ -8,10 +8,11 @@ phase's scope changes, update its file and its issue together.
 Linux comes first. macOS runs the same GPUI app as Linux (ADR 0063), so
 there is no separate Swift UI and phase 14, the UniFFI bridge, is canceled.
 The macOS half of the daemon (phase 13) starts once the
-Linux packaging (phase 11) is done; Linear has the release gate, phase 12,
-running after the macOS phases.
-Machines sync (phases 18 and 19) needs only the Linux gate, so it can run
-alongside the macOS track, but it is last in priority. Since 2026-10-13 it
+Linux packaging (phase 11) is done. The release gate, phase 12, runs once for
+both platforms, after the macOS phases. Passing it publishes nothing: the
+first release waits for phases 18 to 21 and a QA pass, and the gate's
+automated checks run again on the commit that gets released.
+Machines sync (phases 18 and 19) comes after the gate. Since 2026-10-13 it
 goes through a Sync server the user runs instead of peer to peer (ADR 0065).
 Phases 20 and 21, Published copies and Collaborators, build on it.
 
@@ -34,7 +35,7 @@ numbered ADR before the code that depends on it.
 | 9 | [Automations, Triggers and Runs](phase-09-automations.md) | [THE-244](https://linear.app/theswisscheese/issue/THE-244) | M2 Linux app | 5, 7 |
 | 10 | [Grants on Linux](phase-10-linux-grants.md) | [THE-246](https://linear.app/theswisscheese/issue/THE-246) | M2 Linux app | 6, 7 |
 | 11 | [Linux packaging](phase-11-linux-packaging.md) | [THE-245](https://linear.app/theswisscheese/issue/THE-245) | M3 Linux release | 4, 7 |
-| 12 | [Linux release gate](phase-12-linux-release-gate.md) | [THE-247](https://linear.app/theswisscheese/issue/THE-247) | M3 Linux release | 6, 8, 9, 10, 11 |
+| 12 | [Release gate for Linux and macOS](phase-12-release-gate.md) | [THE-247](https://linear.app/theswisscheese/issue/THE-247) | M3 Linux release | 6, 8, 9, 10, 11, 13, 15, 16, 17 |
 | 13 | [Daemon on macOS](phase-13-macos-daemon.md) | [THE-248](https://linear.app/theswisscheese/issue/THE-248) | M4 macOS app | 11 |
 | 14 | [UniFFI bridge for Swift](phase-14-uniffi-bridge.md) (canceled, ADR 0063) | [THE-249](https://linear.app/theswisscheese/issue/THE-249) | M4 macOS app | |
 | 15 | [macOS UI: the GPUI app](phase-15-macos-ui.md) | [THE-251](https://linear.app/theswisscheese/issue/THE-251) | M4 macOS app | 13 |
@@ -64,7 +65,7 @@ flowchart LR
   P7 --> P10
   P4 --> P11[11 Packaging]
   P7 --> P11
-  P6 --> P12[12 Linux gate]
+  P6 --> P12[12 Release gate]
   P8 --> P12
   P9 --> P12
   P10 --> P12
@@ -73,6 +74,7 @@ flowchart LR
   P13 --> P15[15 macOS UI]
   P15 --> P16[16 Signing]
   P16 --> P17[17 macOS Grants]
+  P17 --> P12
   P12 --> P18[18 Sync server]
   P18 --> P19[19 Sync]
   P19 --> P20[20 Published copies]
