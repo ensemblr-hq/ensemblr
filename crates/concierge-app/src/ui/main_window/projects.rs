@@ -614,6 +614,7 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use super::MainWindow;
+    use crate::model::selection::Selection;
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
 
@@ -685,6 +686,44 @@ mod tests {
         app.update(cx, |app, cx| app.projects_loaded(Vec::new(), cx));
         cx.run_until_parked();
         assert!(main.read_with(cx, |main, _| main.project_view().is_none()));
+        assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
+    }
+
+    // The row's `on_click` calls `AppState::select_project` and the fold
+    // button's calls `AppState::toggle_project`; these call them as the
+    // handlers do, because gpui's test windows don't lay the sidebar out
+    // where a simulated click could find the row.
+    #[gpui::test]
+    fn a_click_on_a_projects_row_opens_its_screen_and_doesnt_fold_it(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let id: ProjectId = PROJECT.parse().unwrap();
+        let (_main, cx) = window(&app, cx);
+
+        app.update(cx, |app, cx| app.select_project(id, cx));
+
+        assert_eq!(
+            app.read_with(cx, |app, _| app.selection()),
+            Some(Selection::Project(id))
+        );
+        assert!(!app.read_with(cx, |app, _| app.layout().project_collapsed(id)));
+    }
+
+    #[gpui::test]
+    fn the_fold_button_folds_a_project_and_brings_it_back_without_opening_it(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let id: ProjectId = PROJECT.parse().unwrap();
+        let (_main, cx) = window(&app, cx);
+
+        app.update(cx, |app, cx| app.toggle_project(id, cx));
+        assert!(app.read_with(cx, |app, _| app.layout().project_collapsed(id)));
+        assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
+
+        app.update(cx, |app, cx| app.toggle_project(id, cx));
+        assert!(!app.read_with(cx, |app, _| app.layout().project_collapsed(id)));
         assert_eq!(app.read_with(cx, |app, _| app.selection()), None);
     }
 

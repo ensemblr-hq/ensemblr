@@ -28,6 +28,24 @@ pub(crate) enum Read<T> {
     Failed(String),
 }
 
+impl<T> Read<T> {
+    /// Takes in what the daemon answered. A failure doesn't replace what an
+    /// earlier read loaded: that stays on screen.
+    fn take(&mut self, answer: Self) {
+        if !(matches!(answer, Self::Failed(_)) && matches!(self, Self::Loaded(_))) {
+            *self = answer;
+        }
+    }
+
+    /// Goes back to waiting for an answer if the last read failed, so that
+    /// trying again shows a spinner instead of the old failure.
+    fn retry(&mut self) {
+        if matches!(self, Self::Failed(_)) {
+            *self = Self::Loading;
+        }
+    }
+}
+
 /// What the Project screen reads about one Project.
 pub(crate) struct ProjectModel {
     app: Entity<AppState>,
@@ -35,7 +53,7 @@ pub(crate) struct ProjectModel {
     outputs: Read<Vec<ProjectOutput>>,
     instructions: Read<InstructionsPreview>,
     memory: Read<ProjectMemory>,
-    /// What the Project's Tasks get, inline on the Instructions tab.
+    /// What the Project's Tasks get, inline on the Connectors tab.
     connectors: Entity<ConnectorsModel>,
     /// Whether the Tasks tab lists the archived Tasks too.
     show_archived: bool,
@@ -119,9 +137,15 @@ impl ProjectModel {
     }
 
     /// Reads the Outputs, the Instructions and the Memory again. What was
-    /// read before stays on screen until the answer comes.
+    /// read before stays on screen until the answer comes, and stays if the
+    /// read fails; a read that had failed shows as loading again.
     pub(crate) fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         self.generation = self.app.read(cx).generation();
+        if self.app.read(cx).client().is_some() {
+            self.outputs.retry();
+            self.instructions.retry();
+            self.memory.retry();
+        }
         self.read_outputs(cx);
         self.read_instructions(cx);
         self.read_memory(cx);
@@ -132,7 +156,7 @@ impl ProjectModel {
         let project = self.project;
         self.reading_outputs = self.read(
             move |client| async move { client.project_outputs(project).await },
-            |this, read| this.outputs = read,
+            |this, read| this.outputs.take(read),
             cx,
         );
     }
@@ -141,7 +165,7 @@ impl ProjectModel {
         let project = self.project;
         self.reading_instructions = self.read(
             move |client| async move { client.preview_instructions(project).await },
-            |this, read| this.instructions = read,
+            |this, read| this.instructions.take(read),
             cx,
         );
     }
@@ -150,7 +174,7 @@ impl ProjectModel {
         let project = self.project;
         self.reading_memory = self.read(
             move |client| async move { client.project_memory(project).await },
-            |this, read| this.memory = read,
+            |this, read| this.memory.take(read),
             cx,
         );
     }
@@ -203,5 +227,42 @@ impl ProjectModel {
         self.instructions = Read::Loaded(instructions);
         self.memory = Read::Loaded(memory);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Read;
+
+    #[test]
+    fn a_failed_read_leaves_what_an_earlier_one_loaded() {
+        let mut read = Read::Loaded(1);
+
+        read.take(Read::Failed("it didn't answer".to_owned()));
+        assert_eq!(read, Read::Loaded(1));
+
+        read.take(Read::Loaded(2));
+        assert_eq!(read, Read::Loaded(2));
+    }
+
+    #[test]
+    fn a_read_with_nothing_loaded_yet_can_fail() {
+        let mut read: Read<u8> = Read::Loading;
+
+        read.take(Read::Failed("it didn't answer".to_owned()));
+
+        assert_eq!(read, Read::Failed("it didn't answer".to_owned()));
+    }
+
+    #[test]
+    fn trying_again_turns_a_failure_back_into_loading_and_nothing_else() {
+        let mut failed: Read<u8> = Read::Failed("it didn't answer".to_owned());
+        let mut loaded = Read::Loaded(1);
+
+        failed.retry();
+        loaded.retry();
+
+        assert_eq!(failed, Read::Loading);
+        assert_eq!(loaded, Read::Loaded(1));
     }
 }

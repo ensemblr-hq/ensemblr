@@ -1,6 +1,6 @@
 //! A Project's Connectors, in a dialog from its menu in the sidebar, for
 //! a change without leaving the Task open beside it. The Project screen's
-//! Instructions tab lists the same Connectors inline (`ui::project_view`).
+//! Connectors tab lists the same Connectors inline (`ui::project_view`).
 
 use concierge_client::ConnectorScope;
 use concierge_core::ProjectId;

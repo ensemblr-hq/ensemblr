@@ -11,10 +11,6 @@ use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, 
 use crate::account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
 use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
-use crate::project::{
-    InstructionsPreview, MemoryFile, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput,
-    TaskDirectories,
-};
 use crate::question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution,
@@ -26,6 +22,8 @@ use crate::task::{
     Author, ContextWindowUsage, Entry, EntryId, EntryKind, PermissionAnswer, TaskInfo, TaskStatus,
     TurnOutcome,
 };
+
+mod projects;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -169,119 +167,6 @@ fn a_restart_request_waits_unless_it_says_now() {
     assert_eq!(
         round_trip(&Response::Restarting { waiting: 2 }),
         json!({"type": "restarting", "waiting": 2})
-    );
-}
-
-#[test]
-fn project_and_output_responses_survive_the_wire() {
-    let responses = [
-        Response::Projects {
-            projects: vec![ProjectInfo {
-                id: project(),
-                name: "Taxes".to_owned(),
-                folders: vec!["/home/ada/Taxes".into()],
-            }],
-        },
-        Response::Instructions {
-            path: "/home/ada/.local/share/concierge/projects/p/CLAUDE.md".into(),
-        },
-    ];
-    for response in responses {
-        round_trip(&response);
-    }
-    let outputs = round_trip(&Response::Outputs {
-        outputs: vec![OutputInfo {
-            path: "/home/ada/report.md".into(),
-            change: OutputChange::Created,
-            work_file: false,
-        }],
-    });
-    assert_eq!(outputs["outputs"][0]["change"], json!("created"));
-}
-
-#[test]
-fn a_projects_outputs_memory_and_instructions_survive_the_wire() {
-    let outputs = round_trip(&Response::ProjectOutputs {
-        outputs: vec![ProjectOutput {
-            task: task(),
-            path: "/home/ada/Taxes/summary.pdf".into(),
-            change: OutputChange::Changed,
-            modified: Some(1_760_000_000_000),
-        }],
-    });
-    assert_eq!(outputs["outputs"][0]["change"], json!("changed"));
-    assert_eq!(outputs["outputs"][0]["task"], json!(task().to_string()));
-    let memory = round_trip(&Response::Memory {
-        memory: ProjectMemory {
-            directory: "/home/ada/.claude/projects/p/memory".into(),
-            files: vec![MemoryFile {
-                path: "/home/ada/.claude/projects/p/memory/MEMORY.md".into(),
-                description: None,
-                modified: None,
-            }],
-        },
-    });
-    assert_eq!(memory["memory"]["files"][0]["description"], Value::Null);
-    round_trip(&Response::InstructionsPreview {
-        preview: InstructionsPreview {
-            text: "Answer in German.".to_owned(),
-            truncated: false,
-        },
-    });
-}
-
-#[test]
-fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
-    assert_eq!(
-        round_trip(&Request::TaskDirectories { task: task() }),
-        json!({"type": "task_directories", "task": TASK})
-    );
-    let in_project = Response::TaskDirectories {
-        directories: TaskDirectories {
-            scratch: "/data/scratch/t".into(),
-            project: Some("/data/projects/p".into()),
-        },
-    };
-    assert_eq!(
-        round_trip(&in_project)["directories"]["project"],
-        json!("/data/projects/p")
-    );
-    let alone: Response = serde_json::from_value(json!({
-        "type": "task_directories",
-        "directories": {"scratch": "/data/scratch/t"},
-    }))
-    .unwrap();
-    assert_eq!(
-        alone,
-        Response::TaskDirectories {
-            directories: TaskDirectories {
-                scratch: "/data/scratch/t".into(),
-                project: None,
-            },
-        }
-    );
-}
-
-#[test]
-fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
-    let info: OutputInfo =
-        serde_json::from_value(json!({"path": "/home/ada/report.md", "change": "created"}))
-            .unwrap();
-    let kind: EntryKind = serde_json::from_value(
-        json!({"type": "output", "path": "/home/ada/report.md", "change": "changed"}),
-    )
-    .unwrap();
-
-    assert!(!info.work_file);
-    assert!(
-        matches!(
-            kind,
-            EntryKind::Output {
-                work_file: false,
-                ..
-            }
-        ),
-        "{kind:?}"
     );
 }
 

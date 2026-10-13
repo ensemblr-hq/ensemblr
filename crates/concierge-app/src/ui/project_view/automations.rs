@@ -6,7 +6,7 @@
 use concierge_client::AutomationInfo;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
@@ -38,8 +38,7 @@ impl ProjectView {
                 .children(
                     shown
                         .into_iter()
-                        .enumerate()
-                        .map(|(index, info)| self.automation_row(index, info, now, cx)),
+                        .map(|info| self.automation_row(info, now, cx)),
                 )
                 .into_any_element()
         };
@@ -60,7 +59,6 @@ impl ProjectView {
     /// last Run, and its switch.
     fn automation_row(
         &self,
-        index: usize,
         info: &AutomationInfo,
         now: u64,
         cx: &Context<'_, Self>,
@@ -79,7 +77,10 @@ impl ProjectView {
         );
         let open = self.app.clone();
         let row = h_flex()
-            .id(("project-automation", index))
+            .id(SharedString::from(format!(
+                "project-automation-{}",
+                info.id
+            )))
             .h(px(ROW_HEIGHT))
             .gap_3()
             .px_2()
@@ -115,7 +116,7 @@ impl ProjectView {
                     .text_color(theme.muted_foreground)
                     .child(last),
             )
-            .child(self.enabled_switch(index, info, cx))
+            .child(self.enabled_switch(info, cx))
             .on_click(move |_, _, cx| {
                 open.update(cx, |app, cx| app.select_automation(id, cx));
             });
@@ -124,24 +125,25 @@ impl ProjectView {
 
     /// The switch that turns an Automation on and off at once. A click on
     /// it is the switch's, not the row's.
-    fn enabled_switch(
-        &self,
-        index: usize,
-        info: &AutomationInfo,
-        cx: &Context<'_, Self>,
-    ) -> impl IntoElement {
+    fn enabled_switch(&self, info: &AutomationInfo, cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let connected = app.client().is_some();
         let held_back = app.new_work_held_back();
         let (id, enabled) = (info.id, info.enabled);
         let switch = self.app.clone();
         div()
-            .id(("project-automation-switch", index))
+            .id(SharedString::from(format!(
+                "project-automation-switch-{}",
+                info.id
+            )))
             .flex_none()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
-                Switch::new(("project-automation-enabled", index))
+                Switch::new(SharedString::from(format!(
+                    "project-automation-enabled-{}",
+                    info.id
+                )))
                     .small()
                     .checked(enabled)
                     .tooltip(match (enabled, held_back) {

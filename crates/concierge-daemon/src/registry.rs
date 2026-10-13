@@ -12,8 +12,8 @@ use concierge_core::{
 };
 use concierge_event::{Event, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{
-    EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage, OutputInfo,
-    ProjectOutput, RequestId, SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
+    EntryId, Failure, FailureKind, GrantStatus, HistoryCursor, HistoryPage, OutputInfo, RequestId,
+    SearchHit, SnippetPart, TaskInfo, TaskStatus, Update,
 };
 use concierge_store::{MAX_PAGE, Reader, StoreError};
 use tokio::task::JoinSet;
@@ -31,10 +31,8 @@ use crate::diagnostics::Process;
 use crate::folder;
 use crate::grants;
 use crate::layout::Layout;
-use crate::memory::modified_millis;
 use crate::notify::Notifier;
 use crate::options::Offered;
-use crate::projects::unknown_project;
 use crate::remembered;
 use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
@@ -584,90 +582,6 @@ impl Registry {
             .collect())
     }
 
-    /// The Outputs of every Task in `project`, archived ones too, newest
-    /// first, each with the Task that made it. Work files stay out
-    /// (ADR 0057), and so does a file deleted since.
-    pub(crate) async fn project_outputs(
-        &self,
-        project: ProjectId,
-    ) -> Result<Vec<ProjectOutput>, Failure> {
-        let layout = self.shared.layout.clone();
-        let found = self
-            .shared
-            .store
-            .read(move |reader| {
-                if reader.project(project)?.is_none() {
-                    return Ok(None);
-                }
-                let mut found = Vec::new();
-                for summary in reader.tasks()? {
-                    let task = summary.task.id();
-                    if summary.task.project() != Some(project) {
-                        continue;
-                    }
-                    let Some(roots) = roots_of(reader, &layout, task)? else {
-                        continue;
-                    };
-                    for output in reader.outputs(task)? {
-                        if !roots.is_work_file(output.path()) {
-                            found.push((task, output.path().to_owned(), output.change()));
-                        }
-                    }
-                }
-                Ok(Some(found))
-            })
-            .await
-            .map_err(|error| internal(&error))?
-            .ok_or_else(|| unknown_project(project))?;
-        let looked = tokio::task::spawn_blocking({
-            let found = found.clone();
-            move || {
-                found
-                    .iter()
-                    .map(|(_, path, _)| std::fs::symlink_metadata(path).ok())
-                    .map(|metadata| metadata.map(|metadata| modified_millis(&metadata)))
-                    .collect::<Vec<_>>()
-            }
-        });
-        // A stat that doesn't answer in time keeps the file, undated.
-        let checked = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
-            .await
-            .ok()
-            .and_then(Result::ok);
-        let mut outputs: Vec<ProjectOutput> = match checked {
-            Some(checked) => found
-                .into_iter()
-                .zip(checked)
-                .filter_map(|((task, path, change), modified)| {
-                    modified.map(|modified| ProjectOutput {
-                        task,
-                        path,
-                        change,
-                        modified,
-                    })
-                })
-                .collect(),
-            None => found
-                .into_iter()
-                .map(|(task, path, change)| ProjectOutput {
-                    task,
-                    path,
-                    change,
-                    modified: None,
-                })
-                .collect(),
-        };
-        // Newest first, the undated last, then by path.
-        outputs.sort_by(|a, b| {
-            b.modified
-                .is_some()
-                .cmp(&a.modified.is_some())
-                .then(b.modified.cmp(&a.modified))
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        Ok(outputs)
-    }
-
     /// Tells every running Task that `project`'s Folders or name changed.
     /// Those in it start `claude` again before their next message, to pick
     /// the change up.
@@ -898,7 +812,7 @@ const EXPLANATION_LENGTH: usize = 500;
 
 /// How long the Outputs list waits to learn which of its files are gone.
 /// A mount that stopped answering leaves every file in the list.
-const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// `error` and every cause under it, in one line a client can show.
 pub(crate) fn explain(error: &dyn std::error::Error) -> String {

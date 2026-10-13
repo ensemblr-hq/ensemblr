@@ -1,0 +1,81 @@
+//! Answers to the requests about Projects, and to the ones that place a
+//! Task or a Project in its list.
+
+use concierge_protocol::{Failure, Request, Response};
+
+use super::misrouted;
+use crate::registry::Registry;
+
+/// Answers a request about Projects.
+pub(super) async fn answer_project(
+    registry: &Registry,
+    request: Request,
+) -> Result<Response, Failure> {
+    let project = match request {
+        Request::ListProjects => {
+            return Ok(Response::Projects {
+                projects: registry.projects().await?,
+            });
+        }
+        Request::OpenInstructions { project } => {
+            return Ok(Response::Instructions {
+                path: registry.open_instructions(project).await?,
+            });
+        }
+        read @ (Request::ProjectOutputs { .. }
+        | Request::PreviewInstructions { .. }
+        | Request::ProjectMemory { .. }) => return answer_project_read(registry, read).await,
+        Request::DeleteProject { project } => {
+            registry.delete_project(project).await?;
+            return Ok(Response::Done);
+        }
+        Request::CreateProject { name, folders } => registry.create_project(name, folders).await?,
+        Request::RenameProject { project, name } => registry.rename_project(project, name).await?,
+        Request::AttachProjectFolder { project, path } => {
+            registry.attach_project_folder(project, &path).await?
+        }
+        Request::DetachProjectFolder { project, path } => {
+            registry.detach_project_folder(project, &path).await?
+        }
+        order => return answer_order(registry, order).await,
+    };
+    Ok(Response::Project { project })
+}
+
+/// Answers a request that reads what a Project holds: its Outputs, its
+/// Instructions and its Memory.
+async fn answer_project_read(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
+        Request::ProjectOutputs { project } => Response::ProjectOutputs {
+            outputs: registry.project_outputs(project).await?,
+        },
+        Request::PreviewInstructions { project } => Response::InstructionsPreview {
+            preview: registry.preview_instructions(project).await?,
+        },
+        Request::ProjectMemory { project } => Response::Memory {
+            memory: registry.project_memory(project).await?,
+        },
+        other => return Err(misrouted(&other)),
+    })
+}
+
+/// Answers a request that pins or unpins a Task, or places a Task or a
+/// Project in its list (ADR 0028, 0030). These take their turn with each
+/// other, not with the Task's other requests: placing one reads where the
+/// others sit.
+async fn answer_order(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::PinTask { task, before } => registry.pin(task, before).await?,
+        Request::UnpinTask { task } => registry.unpin(task).await?,
+        Request::PlaceTask {
+            task,
+            next_to,
+            below,
+        } => registry.place_task(task, next_to, below).await?,
+        Request::PlaceProject { project, before } => {
+            registry.place_project(project, before).await?;
+        }
+        other => return Err(misrouted(&other)),
+    }
+    Ok(Response::Done)
+}

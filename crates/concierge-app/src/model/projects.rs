@@ -33,6 +33,18 @@ impl ProjectList {
         self.projects = projects;
     }
 
+    /// Replaces the Project the daemon changed, keeping its place. A Project
+    /// the list doesn't hold is left for the next read to bring.
+    pub(crate) fn changed(&mut self, changed: ProjectInfo) {
+        if let Some(known) = self
+            .projects
+            .iter_mut()
+            .find(|project| project.id == changed.id)
+        {
+            *known = changed;
+        }
+    }
+
     /// Every Project, in the daemon's order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &ProjectInfo> {
         self.projects.iter()
@@ -246,6 +258,18 @@ mod tests {
             name: name.to_owned(),
             folders: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_changed_project_replaces_the_one_with_its_id_and_keeps_its_place() {
+        let mut list = ProjectList::default();
+        list.reset(vec![project(1, "Taxes"), project(2, "Travel")]);
+
+        list.changed(project(1, "Taxes 2026"));
+        list.changed(project(9, "Unknown"));
+
+        let names: Vec<_> = list.iter().map(|project| project.name.as_str()).collect();
+        assert_eq!(names, ["Taxes 2026", "Travel"]);
     }
 
     fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {

@@ -135,7 +135,8 @@ fn only_the_projects_own_automations_are_listed() {
 #[test]
 fn the_summary_counts_in_words() {
     assert_eq!(summary(0, 1, 2), "No Folders, 1 Task, 2 Automations");
-    assert_eq!(summary(3, 0, 1), "3 Folders, No Tasks, 1 Automation");
+    assert_eq!(summary(3, 0, 1), "3 Folders, no Tasks, 1 Automation");
+    assert_eq!(summary(0, 0, 0), "No Folders, no Tasks, no Automations");
 }
 
 #[test]

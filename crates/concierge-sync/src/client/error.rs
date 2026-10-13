@@ -80,7 +80,9 @@ impl SyncError {
     }
 
     /// The error for an answer with `status` that isn't from a Sync server,
-    /// from its `Server` header, `server`, when it sent a readable one.
+    /// from its `Server` header, `server`, when it sent a readable one. The
+    /// header is the answerer's to write, so only its first
+    /// [`MAX_SERVER_HEADER`] characters are kept.
     #[must_use]
     pub fn not_sync_server(status: u16, server: Option<&str>) -> Self {
         Self::NotSyncServer {
@@ -88,9 +90,22 @@ impl SyncError {
             server: server
                 .map(str::trim)
                 .filter(|server| !server.is_empty())
-                .map(str::to_owned),
+                .map(shortened),
         }
     }
+}
+
+/// How many characters of a `Server` header an error keeps.
+const MAX_SERVER_HEADER: usize = 100;
+
+/// `header`, cut after [`MAX_SERVER_HEADER`] characters, with `…` where it
+/// was cut.
+fn shortened(header: &str) -> String {
+    let mut kept: String = header.chars().take(MAX_SERVER_HEADER).collect();
+    if header.chars().nth(MAX_SERVER_HEADER).is_some() {
+        kept.push('…');
+    }
+    kept
 }
 
 /// What a [`SyncError::NotSyncServer`] says about the answer.
@@ -206,6 +221,29 @@ mod tests {
             SyncError::NotSyncServer {
                 status: 404,
                 server: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_long_server_header_is_cut_on_a_character_boundary() {
+        let header = "é".repeat(150);
+
+        let error = SyncError::from_answer(404, Some(&header), b"");
+
+        assert_eq!(
+            error,
+            SyncError::NotSyncServer {
+                status: 404,
+                server: Some(format!("{}…", "é".repeat(100))),
+            }
+        );
+        let exact = "a".repeat(100);
+        assert_eq!(
+            SyncError::not_sync_server(404, Some(&exact)),
+            SyncError::NotSyncServer {
+                status: 404,
+                server: Some(exact),
             }
         );
     }

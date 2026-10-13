@@ -6,7 +6,7 @@ use concierge_client::TaskInfo;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::switch::Switch;
 use gpui_component::tag::Tag;
@@ -39,12 +39,7 @@ impl ProjectView {
         } else {
             v_flex()
                 .gap_0p5()
-                .children(
-                    shown
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, task)| self.task_row(index, task, now, cx)),
-                )
+                .children(shown.into_iter().map(|task| self.task_row(task, now, cx)))
                 .into_any_element()
         };
         let body = v_flex()
@@ -77,19 +72,13 @@ impl ProjectView {
 
     /// One Task: what the sidebar marks it with, its title, whether it is
     /// archived, and when anything last happened in it.
-    fn task_row(
-        &self,
-        index: usize,
-        task: &TaskInfo,
-        now: u64,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
+    fn task_row(&self, task: &TaskInfo, now: u64, cx: &Context<'_, Self>) -> AnyElement {
         let id = task.id;
         let app = self.app.clone();
         let theme = cx.theme();
         let muted_color = theme.muted_foreground;
         let row = h_flex()
-            .id(("project-task", index))
+            .id(SharedString::from(format!("project-task-{}", task.id)))
             .h(px(ROW_HEIGHT))
             .gap_3()
             .px_2()

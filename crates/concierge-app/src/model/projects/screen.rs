@@ -111,12 +111,17 @@ pub(crate) fn project_automations(
 /// The line under the Project's name: how many Folders, Tasks and
 /// Automations it has. Archived Tasks don't count.
 pub(crate) fn summary(folders: usize, tasks: usize, automations: usize) -> String {
-    [
+    let counts = [
         counted(folders, "Folder"),
         counted(tasks, "Task"),
         counted(automations, "Automation"),
-    ]
-    .join(", ")
+    ];
+    // "No" starts the line; after a comma it reads "no".
+    let [first, rest @ ..] = counts;
+    std::iter::once(first)
+        .chain(rest.map(|count| count.replacen("No ", "no ", 1)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `count` of `noun`, as words: "No Folders", "1 Folder", "3 Folders".

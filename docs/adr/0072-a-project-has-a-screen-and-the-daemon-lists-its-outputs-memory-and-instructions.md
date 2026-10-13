@@ -26,5 +26,6 @@ Projects had no screen of their own. The sidebar row folded open to show the Pro
 - The sidebar menu's Connectors… dialog stays, for a change made without leaving the open Task. The Connectors tab shows the same Connectors.
 - A Project Folder's chip in the Task view still has no Detach. Detaching it there would take it from every other Task in the Project, so the Folders tab is the one place to do it, behind its question.
 - The Outputs list follows the files on disk: a file something else touched since moves up.
+- The Outputs tab has one row per Task's change, so a file in a Project Folder that several Tasks changed shows once for each, with its Task.
 - The Memory is read from `~/.claude`, as Storage reads Claude Code's files. With `$CLAUDE_CONFIG_DIR` pointing elsewhere, neither finds them.
 - A Project deleted by another client closes its screen when the next Project list arrives.

@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use concierge_core::{Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{
-    Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectMemory, TaskDirectories,
+    Failure, FailureKind, InstructionsPreview, ProjectInfo, ProjectMemory, ProjectOutput,
+    TaskDirectories,
 };
 use concierge_sandbox::claude_projects_entry;
 use concierge_store::Reader;
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 use crate::folder;
 use crate::memory;
-use crate::registry::{Registry, internal, unknown_task};
+use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, roots_of, unknown_task};
 use crate::task::record::folder_paths;
 
 impl Registry {
@@ -176,15 +177,17 @@ impl Registry {
             .layout
             .project_directory(&project)
             .join(Instructions::FILE_NAME);
-        tokio::task::spawn_blocking(move || read_preview(&file))
-            .await
-            .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
-            .map_err(|error| {
-                Failure::new(
-                    FailureKind::Internal,
-                    format!("Couldn't read the Project's Instructions file: {error}"),
-                )
-            })
+        blocking(
+            "The Project's Instructions didn't answer in time.",
+            move || read_preview(&file),
+        )
+        .await?
+        .map_err(|error| {
+            Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't read the Project's Instructions file: {error}"),
+            )
+        })
     }
 
     /// `project`'s Memory: what Claude Code has saved for its directory.
@@ -193,13 +196,98 @@ impl Registry {
         project: ProjectId,
     ) -> Result<ProjectMemory, Failure> {
         let project = self.project(project).await?;
-        let entry = claude_projects_entry(
-            self.shared.layout.home(),
-            &self.shared.layout.project_directory(&project),
-        );
-        tokio::task::spawn_blocking(move || memory::read(&entry.join(memory::DIRECTORY_NAME)))
+        let home = self.shared.layout.home().to_owned();
+        let directory = self.shared.layout.project_directory(&project);
+        // Finding the entry canonicalizes the path, which touches the disk.
+        blocking("The Project's Memory didn't answer in time.", move || {
+            let entry = claude_projects_entry(&home, &directory);
+            memory::read(&entry.join(memory::DIRECTORY_NAME))
+        })
+        .await
+    }
+
+    /// The Outputs of every Task in `project`, archived ones too, newest
+    /// first, each with the Task that made it. Work files stay out
+    /// (ADR 0057), and so does a file deleted since.
+    pub(crate) async fn project_outputs(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<ProjectOutput>, Failure> {
+        let layout = self.shared.layout.clone();
+        let found = self
+            .shared
+            .store
+            .read(move |reader| {
+                if reader.project(project)?.is_none() {
+                    return Ok(None);
+                }
+                let mut found = Vec::new();
+                for summary in reader.tasks()? {
+                    let task = summary.task.id();
+                    if summary.task.project() != Some(project) {
+                        continue;
+                    }
+                    let Some(roots) = roots_of(reader, &layout, task)? else {
+                        continue;
+                    };
+                    for output in reader.outputs(task)? {
+                        if !roots.is_work_file(output.path()) {
+                            found.push((task, output.path().to_owned(), output.change()));
+                        }
+                    }
+                }
+                Ok(Some(found))
+            })
             .await
-            .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_project(project))?;
+        let looked = tokio::task::spawn_blocking({
+            let found = found.clone();
+            move || {
+                found
+                    .iter()
+                    .map(|(_, path, _)| std::fs::symlink_metadata(path).ok())
+                    .map(|metadata| metadata.map(|metadata| memory::modified_millis(&metadata)))
+                    .collect::<Vec<_>>()
+            }
+        });
+        // A stat that doesn't answer in time keeps the file, undated.
+        let checked = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
+            .await
+            .ok()
+            .and_then(Result::ok);
+        let mut outputs: Vec<ProjectOutput> = match checked {
+            Some(checked) => found
+                .into_iter()
+                .zip(checked)
+                .filter_map(|((task, path, change), modified)| {
+                    modified.map(|modified| ProjectOutput {
+                        task,
+                        path,
+                        change,
+                        modified,
+                    })
+                })
+                .collect(),
+            None => found
+                .into_iter()
+                .map(|(task, path, change)| ProjectOutput {
+                    task,
+                    path,
+                    change,
+                    modified: None,
+                })
+                .collect(),
+        };
+        // Newest first, the undated last, then by path.
+        outputs.sort_by(|a, b| {
+            b.modified
+                .is_some()
+                .cmp(&a.modified.is_some())
+                .then(b.modified.cmp(&a.modified))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        Ok(outputs)
     }
 
     /// Makes `task`'s Scratch, and its Project's directory when it is in a
@@ -326,6 +414,20 @@ impl Registry {
     }
 }
 
+/// Runs `work` off the async threads, for as long as the Outputs are
+/// given. When the disk doesn't answer by then, the request fails with
+/// `late` instead of waiting on it.
+async fn blocking<T: Send + 'static>(
+    late: &'static str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Failure> {
+    match tokio::time::timeout(OUTPUTS_PATIENCE, tokio::task::spawn_blocking(work)).await {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
+        Err(_) => Err(Failure::new(FailureKind::Internal, late)),
+    }
+}
+
 /// A Project as clients see it.
 fn info(project: &Project) -> ProjectInfo {
     ProjectInfo {
@@ -362,21 +464,34 @@ fn read_preview(path: &Path) -> io::Result<InstructionsPreview> {
         .read_to_end(&mut bytes)?;
     let truncated = bytes.len() > PREVIEW_LIMIT;
     bytes.truncate(PREVIEW_LIMIT);
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            // The cut may have split a character: drop that stub, but keep
-            // replacing bytes that were never UTF-8.
-            let utf8 = error.utf8_error();
-            let bytes = error.into_bytes();
-            if truncated && utf8.error_len().is_none() {
-                String::from_utf8_lossy(&bytes[..utf8.valid_up_to()]).into_owned()
-            } else {
-                String::from_utf8_lossy(&bytes).into_owned()
-            }
-        }
-    };
+    if truncated {
+        // The cut may have split a character: drop that stub, but keep
+        // replacing bytes that were never UTF-8.
+        bytes.truncate(whole_characters(&bytes));
+    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(InstructionsPreview { text, truncated })
+}
+
+/// How many of `bytes` to keep so that no UTF-8 sequence is left
+/// incomplete at the end: all of them, unless the last character is cut
+/// short.
+fn whole_characters(bytes: &[u8]) -> usize {
+    let end = bytes.len();
+    for start in (end.saturating_sub(3)..end).rev() {
+        let Some(&byte) = bytes.get(start) else {
+            continue;
+        };
+        let needed = match byte {
+            0x80..=0xBF => continue,
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 1,
+        };
+        return if end - start < needed { start } else { end };
+    }
+    end
 }
 
 pub(crate) fn unknown_project(project: ProjectId) -> Failure {
@@ -443,6 +558,20 @@ mod tests {
         assert!(preview.text.len() < PREVIEW_LIMIT);
         assert!(preview.text.starts_with("aé"));
         assert!(!preview.text.contains('\u{fffd}'));
+    }
+
+    #[test]
+    fn a_cut_after_a_byte_that_is_not_utf8_still_drops_the_split_character() {
+        // The stray byte is no UTF-8 at all, and the limit still falls in
+        // the middle of a two-byte character.
+        let mut text = b"a\xffb".to_vec();
+        text.extend("é".repeat(PREVIEW_LIMIT).as_bytes());
+
+        let preview = preview_of(&text);
+
+        assert!(preview.truncated);
+        assert!(preview.text.starts_with("a\u{fffd}bé"));
+        assert_eq!(preview.text.matches('\u{fffd}').count(), 1);
     }
 
     #[test]

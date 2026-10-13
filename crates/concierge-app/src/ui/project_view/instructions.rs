@@ -5,8 +5,8 @@
 use concierge_client::{InstructionsPreview, MemoryFile};
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px, rems,
 };
 use gpui_component::button::Button;
 use gpui_component::text::{TextView, TextViewStyle};
@@ -46,8 +46,8 @@ impl ProjectView {
         section(
             "Instructions",
             Some(
-                "Claude follows these in every Task of this Project. They're the CLAUDE.md in \
-                 the Project's folder.",
+                "Claude follows these in every Task of this Project. They're the Project's \
+                 CLAUDE.md.",
             ),
             body,
             cx,
@@ -86,8 +86,7 @@ impl ProjectView {
                 memory
                     .files
                     .iter()
-                    .enumerate()
-                    .map(|(index, file)| self.memory_row(index, file, cx))
+                    .map(|file| self.memory_row(file, cx))
                     .collect(),
                 cx,
             )
@@ -104,10 +103,13 @@ impl ProjectView {
 
     /// One file of the Memory: its name and what it is about. A click
     /// opens it, and a right click opens the menu files have everywhere.
-    fn memory_row(&self, index: usize, file: &MemoryFile, cx: &Context<'_, Self>) -> AnyElement {
+    fn memory_row(&self, file: &MemoryFile, cx: &Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let row = h_flex()
-            .id(("project-memory", index))
+            .id(SharedString::from(format!(
+                "project-memory-{}",
+                file.path.display()
+            )))
             .gap_3()
             .px_3()
             .py_2p5()

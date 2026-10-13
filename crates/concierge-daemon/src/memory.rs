@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use concierge_protocol::{MemoryFile, ProjectMemory};
@@ -25,7 +25,7 @@ const FRONT_MATTER_LIMIT: u64 = 4 * 1024;
 /// The Memory in `directory`. A directory that isn't there, or can't be
 /// read, holds nothing: Claude Code makes it when it first saves something.
 pub(crate) fn read(directory: &Path) -> ProjectMemory {
-    let mut files: Vec<MemoryFile> = fs::read_dir(directory)
+    let mut found: Vec<(PathBuf, Metadata)> = fs::read_dir(directory)
         .into_iter()
         .flatten()
         .flatten()
@@ -38,27 +38,25 @@ pub(crate) fn read(directory: &Path) -> ProjectMemory {
             // `metadata` follows links, so a link to a directory is skipped
             // with the directories.
             let metadata = entry.path().metadata().ok().filter(Metadata::is_file)?;
-            is_memory.then(|| {
-                let path = entry.path();
-                MemoryFile {
-                    description: description_of(&path),
-                    modified: modified_millis(&metadata),
-                    path,
-                }
-            })
+            is_memory.then(|| (entry.path(), metadata))
         })
         .collect();
-    files.sort_by(|a, b| {
-        let key = |file: &MemoryFile| {
-            let name = file.path.file_name().map(OsStr::to_os_string);
-            (name.as_deref() != Some(INDEX_NAME.as_ref()), name)
-        };
-        key(a).cmp(&key(b))
+    found.sort_by_cached_key(|(path, _)| {
+        let name = path.file_name().map(OsStr::to_os_string);
+        (name.as_deref() != Some(INDEX_NAME.as_ref()), name)
     });
-    files.truncate(MAX_FILES);
+    // Only the files that stay are opened for their descriptions.
+    found.truncate(MAX_FILES);
     ProjectMemory {
         directory: directory.to_owned(),
-        files,
+        files: found
+            .into_iter()
+            .map(|(path, metadata)| MemoryFile {
+                description: description_of(&path),
+                modified: modified_millis(&metadata),
+                path,
+            })
+            .collect(),
     }
 }
 
@@ -83,9 +81,10 @@ fn description_of(path: &Path) -> Option<String> {
 }
 
 /// The trimmed, unquoted value of `description:` in `text`'s front matter:
-/// a `---` line, `key: value` lines, then `---`.
+/// a `---` line, `key: value` lines, then `---`. A value written as a block
+/// (`>`, `|-` and the like) has no text on its own line, so it has none.
 fn description_in(text: &str) -> Option<String> {
-    let mut lines = text.lines();
+    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
     if lines.next()?.trim_end() != "---" {
         return None;
     }
@@ -96,15 +95,31 @@ fn description_in(text: &str) -> Option<String> {
         let Some(value) = line.strip_prefix("description:") else {
             continue;
         };
-        let value = value.trim();
-        let value = ['"', '\'']
-            .into_iter()
-            .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote))
-            .unwrap_or(value)
-            .trim();
-        return (!value.is_empty()).then(|| value.to_owned());
+        let value = unquoted(value.trim());
+        return (!value.is_empty() && !is_block_marker(value)).then(|| value.to_owned());
     }
     None
+}
+
+/// `value` without the quotes around it. A quote with no partner at the
+/// other end is dropped alone.
+fn unquoted(value: &str) -> &str {
+    let quotes = ['"', '\''];
+    quotes
+        .into_iter()
+        .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote))
+        .or_else(|| value.strip_prefix(quotes))
+        .or_else(|| value.strip_suffix(quotes))
+        .unwrap_or(value)
+        .trim()
+}
+
+/// Whether `value` is a YAML block scalar header: `>` or `|`, then an
+/// optional chomping sign and indentation digit.
+fn is_block_marker(value: &str) -> bool {
+    value
+        .strip_prefix(['>', '|'])
+        .is_some_and(|rest| rest.chars().all(|c| matches!(c, '+' | '-' | '0'..='9')))
 }
 
 #[cfg(test)]
@@ -120,6 +135,23 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_order_mark_before_the_front_matter_is_skipped() {
+        let text = "\u{feff}---\ndescription: Keep replies short\n---\n";
+        assert_eq!(description_in(text).as_deref(), Some("Keep replies short"));
+    }
+
+    #[test]
+    fn a_quote_with_no_partner_is_dropped() {
+        let opening = "---\ndescription: \"Keep replies short\n---\n";
+        assert_eq!(
+            description_in(opening).as_deref(),
+            Some("Keep replies short")
+        );
+        let closing = "---\ndescription: Use metric'\n---\n";
+        assert_eq!(description_in(closing).as_deref(), Some("Use metric"));
+    }
+
+    #[test]
     fn a_file_without_a_described_front_matter_has_no_description() {
         for text in [
             "",
@@ -128,6 +160,10 @@ mod tests {
             "---\ndescription:   \n---\n",
             "---\ndescription: \"\"\n---\n",
             "---\ndescription: never closed",
+            "---\ndescription: >\n  folded text\n---\n",
+            "---\ndescription: |-\n  literal text\n---\n",
+            "---\ndescription: >2+\n  text\n---\n",
+            "---\ndescription: \"\n---\n",
         ] {
             let found = description_in(text);
             // An unclosed block still counts for a description it did reach.

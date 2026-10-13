@@ -77,20 +77,34 @@ impl AppState {
         );
     }
 
-    /// Gives `project` the name the user typed.
+    /// Gives `project` the name the user typed. The list takes the new name
+    /// as soon as the daemon answers, without waiting for another read.
     pub(crate) fn rename_project(
         &mut self,
         project: ProjectId,
         name: Name,
         cx: &mut Context<'_, Self>,
     ) {
+        self.renaming_projects.insert(project);
         self.request(
             "Couldn't rename the Project",
             move |client| async move { client.rename_project(project, name.as_str()).await },
-            |this, _renamed, cx| this.load_projects(cx),
-            |_| {},
+            |this, renamed, cx| {
+                this.projects.changed(renamed);
+                this.load_projects(cx);
+            },
+            move |this| {
+                this.renaming_projects.remove(&project);
+            },
             cx,
         );
+    }
+
+    /// Whether a rename of `project` is on its way to the daemon, so a
+    /// screen holding the name the user typed keeps it until it is
+    /// answered.
+    pub(crate) fn is_renaming_project(&self, project: ProjectId) -> bool {
+        self.renaming_projects.contains(&project)
     }
 
     /// Deletes `project`. Its Tasks leave it and show among the Tasks that

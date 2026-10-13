@@ -17,7 +17,7 @@ mod settings;
 mod setup;
 mod supervise;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -148,6 +148,8 @@ pub(crate) struct AppState {
     settings_section: SettingsSection,
     /// The tab each Project's screen last showed, for this run.
     project_tabs: HashMap<ProjectId, ProjectTab>,
+    /// The Projects whose rename the daemon hasn't answered yet.
+    renaming_projects: HashSet<ProjectId>,
     /// The hosts a Task's proxy refused, from the notice the user last
     /// followed to Settings' Network section, for it to offer to add.
     refused_hosts: Vec<String>,
@@ -256,6 +258,7 @@ impl AppState {
             before_settings: None,
             settings_section: SettingsSection::default(),
             project_tabs: HashMap::new(),
+            renaming_projects: HashSet::new(),
             refused_hosts: Vec::new(),
             pointed_connectors: Vec::new(),
             connectors_revision: 0,

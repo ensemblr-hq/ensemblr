@@ -5,8 +5,8 @@
 //! out (ADR 0057).
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -35,11 +35,7 @@ impl ProjectView {
                 let rows = output_rows(outputs, self.app.read(cx).tasks(), now_ms());
                 v_flex()
                     .gap_0p5()
-                    .children(
-                        rows.into_iter()
-                            .enumerate()
-                            .map(|(index, row)| self.output_row(index, &row, cx)),
-                    )
+                    .children(rows.into_iter().map(|row| self.output_row(&row, cx)))
                     .into_any_element()
             }
         };
@@ -57,8 +53,16 @@ impl ProjectView {
 
     /// One Output: its icon, its name and its folder, and on the right the
     /// Task it came from and when it last changed.
-    fn output_row(&self, index: usize, output: &OutputRow, cx: &Context<'_, Self>) -> AnyElement {
+    ///
+    /// The row is keyed by the file and the Task, not by its place in the
+    /// list, so a hover or an open menu stays on it when the list reorders.
+    fn output_row(&self, output: &OutputRow, cx: &Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
+        let key = ElementId::from(SharedString::from(format!(
+            "project-output-{}-{}",
+            output.path.display(),
+            output.task.map(|task| task.to_string()).unwrap_or_default()
+        )));
         let full_path = SharedString::from(output.path.display().to_string());
         let folder = output
             .path
@@ -66,7 +70,7 @@ impl ProjectView {
             .map(|parent| parent.display().to_string())
             .unwrap_or_default();
         let row = h_flex()
-            .id(("project-output", index))
+            .id(key.clone())
             .gap_3()
             .px_2()
             .py_1p5()
@@ -90,17 +94,22 @@ impl ProjectView {
                             .child(folder),
                     ),
             )
-            .child(self.output_task(index, output, cx));
+            .child(self.output_task(key, output, cx));
         let target = FileTarget::of(&output.path);
         file_element(clickable(row, cx), target, MenuHost::Own, &self.app)
     }
 
     /// The Task an Output came from, which a click opens, and when the file
     /// last changed. A Task deleted meanwhile has nothing to open.
-    fn output_task(&self, index: usize, output: &OutputRow, cx: &Context<'_, Self>) -> AnyElement {
+    fn output_task(
+        &self,
+        key: ElementId,
+        output: &OutputRow,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let theme = cx.theme();
         let title = div()
-            .id(("project-output-task", index))
+            .id((key, "task"))
             .max_w_full()
             .truncate()
             .text_xs()

@@ -187,8 +187,14 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// Puts the Project's name in the box, unless the box has the keyboard.
+    /// Puts the Project's name in the box, unless the box has the keyboard
+    /// or a rename the user just made hasn't been answered: the box keeps
+    /// what was typed until the list holds it, or the rename fails.
     fn show_name(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let project = self.project(cx);
+        if self.app.read(cx).is_renaming_project(project) {
+            return;
+        }
         let Some(known) = self.info(cx).map(|info| info.name.clone()) else {
             return;
         };

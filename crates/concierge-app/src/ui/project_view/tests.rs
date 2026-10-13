@@ -1,3 +1,7 @@
+use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
 use concierge_client::ProjectInfo;
 use concierge_core::ProjectId;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -188,4 +192,79 @@ fn detaching_a_folder_asks_the_daemon_with_its_path(cx: &mut TestAppContext) {
     let detached = fake.requests("detach_project_folder");
     assert_eq!(detached[0]["project"], json!(project_id().to_string()));
     assert_eq!(detached[0]["path"], json!("/home/ada/Receipts"));
+}
+
+#[gpui::test]
+fn a_name_the_user_clicked_away_with_stays_in_the_box_until_the_list_holds_it(
+    cx: &mut TestAppContext,
+) {
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let current = std::sync::Arc::new(Mutex::new("Taxes".to_owned()));
+    let known = std::sync::Arc::clone(&current);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("rename_project") => {
+            let _waited = held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(Duration::from_secs(10));
+            let name = request["name"].as_str().unwrap_or_default().to_owned();
+            *known.lock().unwrap_or_else(PoisonError::into_inner) = name;
+            answer(request)
+        }
+        Some("list_projects") => {
+            let name = known.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            json!({"ok": {"type": "projects", "projects": [taxes(&name)]}})
+        }
+        _ => answer(request),
+    });
+    let (view, app, cx, _runtime) = screen(&fake, cx);
+    let name = view.read_with(cx, |view, _| view.name.clone());
+    let shown =
+        |cx: &mut VisualTestContext| name.read_with(cx, |input, _| input.value().to_string());
+
+    // What clicking away does: the box isn't focused, and finishes.
+    name.update_in(cx, |input, window, cx| {
+        input.set_value("Taxes 2026", window, cx);
+    });
+    view.update_in(cx, |view, window, cx| view.finish_renaming(window, cx));
+    cx.run_until_parked();
+
+    assert!(app.read_with(cx, |app, _| app.is_renaming_project(project_id())));
+    assert_eq!(shown(cx), "Taxes 2026");
+
+    release.send(()).unwrap();
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.is_renaming_project(project_id()))
+            && !fake.requests("list_projects").is_empty()
+    });
+    cx.run_until_parked();
+
+    assert_eq!(shown(cx), "Taxes 2026");
+    let listed = app.read_with(cx, |app, _| {
+        app.projects()
+            .get(project_id())
+            .map(|info| info.name.clone())
+    });
+    assert_eq!(listed.as_deref(), Some("Taxes 2026"));
+}
+
+#[gpui::test]
+fn escape_in_the_name_puts_the_projects_name_back_and_renames_nothing(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(answer);
+    let (view, _app, cx, _runtime) = screen(&fake, cx);
+    let name = view.read_with(cx, |view, _| view.name.clone());
+    view.update_in(cx, |view, window, cx| view.start_renaming(window, cx));
+    name.update_in(cx, |input, window, cx| {
+        input.set_value("Something else", window, cx);
+    });
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert_eq!(
+        name.read_with(cx, |input, _| input.value().to_string()),
+        "Taxes"
+    );
+    assert_eq!(fake.requests("rename_project"), Vec::<Value>::new());
 }
