@@ -9,6 +9,7 @@ use concierge_core::{AccessLevel, ProjectId, TaskId};
 use gpui::TestAppContext;
 use serde_json::json;
 
+use super::refresh::Refresh;
 use super::tests::{TASK, attached, connected, info};
 use super::{Refused, TaskFeed, TaskModel};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
@@ -671,10 +672,14 @@ fn mapping_a_folder_here_reads_the_outputs_again(cx: &mut TestAppContext) {
 fn a_burst_of_changes_reads_the_outputs_once_after_the_one_on_its_way(cx: &mut TestAppContext) {
     let fake = outputs_daemon();
     let (model, _runtime) = connected(&fake, cx);
-    wait_until(cx, |_| fake.requests("outputs").len() == 1);
-    cx.run_until_parked();
+    // The read made on attach has gone out and been answered, so the burst
+    // below starts from nothing in flight however slowly the daemon answers.
+    wait_until(cx, |cx| {
+        fake.requests("outputs").len() == 1
+            && model.read_with(cx, |model, _| model.outputs_read == Refresh::Idle)
+    });
 
-    // Many files arriving, and a place changing, all before the first read
+    // Many files arriving, and a place changing, all before the next read
     // could answer.
     model.update(cx, |model, cx| {
         for _ in 0..20 {

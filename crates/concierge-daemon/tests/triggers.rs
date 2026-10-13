@@ -112,6 +112,26 @@ async fn listed(client: &Client, automation: AutomationId) -> AutomationInfo {
         .unwrap()
 }
 
+/// `info` as the engine lists it once it has armed it. A watched Folder's
+/// watch is set up a moment after its Automation is saved, so the answer to
+/// the save can still say it is being set up.
+async fn armed(client: &Client, info: AutomationInfo) -> AutomationInfo {
+    if info.armed {
+        return info;
+    }
+    timeout(PATIENCE, async {
+        loop {
+            let now = listed(client, info.id).await;
+            if now.armed {
+                return now;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the engine never armed {info:?}"))
+}
+
 /// The status a raw `request` to the webhook server gets.
 async fn call(address: SocketAddr, request: &str) -> u16 {
     let mut stream = TcpStream::connect(address).await.unwrap();
@@ -806,7 +826,7 @@ async fn the_list_shows_what_the_engine_knows_about_each_trigger() {
     let next_minute = u64::try_from(start.timestamp_millis()).unwrap() + 30_000;
     assert!(scheduled.armed);
     assert_eq!(scheduled.next_run, Some(next_minute));
-    assert!(watching.armed, "{watching:?}");
+    let watching = armed(&client, watching).await;
     assert_eq!(watching.problem, None);
     assert!(!hooked.armed);
     assert!(
