@@ -560,3 +560,78 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
         .unwrap_err();
     assert!(refused_as(&refused, FailureKind::UnknownProject));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_instructions_preview_is_empty_until_there_are_some_and_makes_no_file() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let file = harness.project_directory(project.id).join("CLAUDE.md");
+
+    let before = client.preview_instructions(project.id).await.unwrap();
+    assert_eq!((before.text.as_str(), before.truncated), ("", false));
+    assert!(!file.exists());
+
+    fs::write(&file, "Answer in German.").unwrap();
+    let after = client.preview_instructions(project.id).await.unwrap();
+    assert_eq!(after.text, "Answer in German.");
+
+    fs::write(&file, "x".repeat(20_000)).unwrap();
+    let long = client.preview_instructions(project.id).await.unwrap();
+    assert!(long.truncated);
+    assert_eq!(long.text.len(), 16 * 1024);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_memory_is_what_claude_code_keeps_for_its_directory() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let memory_directory = concierge_sandbox::claude_projects_entry(
+        &harness.home(),
+        &harness.project_directory(project.id),
+    )
+    .join("memory");
+
+    let empty = client.project_memory(project.id).await.unwrap();
+    assert_eq!(empty.directory, memory_directory);
+    assert_eq!(empty.files.len(), 0);
+
+    fs::create_dir_all(&memory_directory).unwrap();
+    fs::write(
+        memory_directory.join("tone.md"),
+        "---\ndescription: Keep it short\n---\n",
+    )
+    .unwrap();
+    fs::write(memory_directory.join("MEMORY.md"), "- [tone](tone.md)\n").unwrap();
+    let memory = client.project_memory(project.id).await.unwrap();
+
+    let listed: Vec<_> = memory
+        .files
+        .iter()
+        .map(|file| {
+            (
+                file.path.file_name().unwrap().to_str().unwrap(),
+                file.description.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [("MEMORY.md", None), ("tone.md", Some("Keep it short"))]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_instructions_preview_and_memory_of_an_unknown_project_are_refused() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let other = "0190f0e2-6c1e-7b1a-9f00-00000000ffff".parse().unwrap();
+
+    for error in [
+        client.preview_instructions(other).await.unwrap_err(),
+        client.project_memory(other).await.unwrap_err(),
+    ] {
+        assert!(refused_as(&error, FailureKind::UnknownProject), "{error:?}");
+    }
+}

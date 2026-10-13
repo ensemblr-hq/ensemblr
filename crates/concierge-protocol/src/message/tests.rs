@@ -11,7 +11,6 @@ use super::{ClientFrame, Failure, FailureKind, Outcome, RequestId, ServerFrame, 
 use crate::account::{AccountMachine, AccountStatus, PendingSignIn, SignedInAccount};
 use crate::automation::{AutomationSpec, RunCause, RunInfo, RunState, TriggerSpec};
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
-use crate::project::{OutputInfo, ProjectInfo, TaskDirectories};
 use crate::question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution,
@@ -23,6 +22,8 @@ use crate::task::{
     Author, ContextWindowUsage, Entry, EntryId, EntryKind, PermissionAnswer, TaskInfo, TaskStatus,
     TurnOutcome,
 };
+
+mod projects;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -170,88 +171,6 @@ fn a_restart_request_waits_unless_it_says_now() {
 }
 
 #[test]
-fn project_and_output_responses_survive_the_wire() {
-    let responses = [
-        Response::Projects {
-            projects: vec![ProjectInfo {
-                id: project(),
-                name: "Taxes".to_owned(),
-                folders: vec!["/home/ada/Taxes".into()],
-            }],
-        },
-        Response::Instructions {
-            path: "/home/ada/.local/share/concierge/projects/p/CLAUDE.md".into(),
-        },
-    ];
-    for response in responses {
-        round_trip(&response);
-    }
-    let outputs = round_trip(&Response::Outputs {
-        outputs: vec![OutputInfo {
-            path: "/home/ada/report.md".into(),
-            change: OutputChange::Created,
-            work_file: false,
-        }],
-    });
-    assert_eq!(outputs["outputs"][0]["change"], json!("created"));
-}
-
-#[test]
-fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
-    assert_eq!(
-        round_trip(&Request::TaskDirectories { task: task() }),
-        json!({"type": "task_directories", "task": TASK})
-    );
-    let in_project = Response::TaskDirectories {
-        directories: TaskDirectories {
-            scratch: "/data/scratch/t".into(),
-            project: Some("/data/projects/p".into()),
-        },
-    };
-    assert_eq!(
-        round_trip(&in_project)["directories"]["project"],
-        json!("/data/projects/p")
-    );
-    let alone: Response = serde_json::from_value(json!({
-        "type": "task_directories",
-        "directories": {"scratch": "/data/scratch/t"},
-    }))
-    .unwrap();
-    assert_eq!(
-        alone,
-        Response::TaskDirectories {
-            directories: TaskDirectories {
-                scratch: "/data/scratch/t".into(),
-                project: None,
-            },
-        }
-    );
-}
-
-#[test]
-fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
-    let info: OutputInfo =
-        serde_json::from_value(json!({"path": "/home/ada/report.md", "change": "created"}))
-            .unwrap();
-    let kind: EntryKind = serde_json::from_value(
-        json!({"type": "output", "path": "/home/ada/report.md", "change": "changed"}),
-    )
-    .unwrap();
-
-    assert!(!info.work_file);
-    assert!(
-        matches!(
-            kind,
-            EntryKind::Output {
-                work_file: false,
-                ..
-            }
-        ),
-        "{kind:?}"
-    );
-}
-
-#[test]
 fn a_request_names_its_type_and_writes_domain_values_as_words() {
     let frame = ClientFrame {
         id: RequestId(3),
@@ -271,6 +190,10 @@ fn a_request_names_its_type_and_writes_domain_values_as_words() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one line per request, so a new request can't be forgotten"
+)]
 fn every_request_survives_the_wire() {
     let requests = [
         Request::ListTasks { archived: true },
@@ -309,6 +232,9 @@ fn every_request_survives_the_wire() {
             path: "/home/ada/Receipts".into(),
         },
         Request::OpenInstructions { project: project() },
+        Request::PreviewInstructions { project: project() },
+        Request::ProjectMemory { project: project() },
+        Request::ProjectOutputs { project: project() },
         Request::SendMessage {
             task: task(),
             text: "hello".to_owned(),

@@ -56,12 +56,16 @@ impl PushSocket {
             }),
             Err(tungstenite::Error::Http(response)) => {
                 let status = response.status().as_u16();
+                let server = response
+                    .headers()
+                    .get("Server")
+                    .and_then(|value| value.to_str().ok());
                 let body = response.body().as_deref().unwrap_or_default();
                 let readable = serde_json::from_slice::<crate::wire::ErrorBody>(body).is_ok();
                 if status == 401 && !readable {
                     Err(Opened::Unauthorized)
                 } else {
-                    Err(Opened::Failed(SyncError::from_answer(status, body)))
+                    Err(Opened::Failed(SyncError::from_answer(status, server, body)))
                 }
             }
             Err(error) => Err(Opened::Failed(unreachable(&error))),

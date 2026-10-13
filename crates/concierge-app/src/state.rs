@@ -24,6 +24,7 @@ pub(crate) mod motion;
 pub(crate) mod network;
 pub(crate) mod presence;
 pub(crate) mod previews;
+pub(crate) mod project;
 pub(crate) mod quick;
 pub(crate) mod share;
 pub(crate) mod shortcuts;

@@ -417,9 +417,20 @@ menus are set; set them again after the keymap changes.
 A click on a `Button` inside a row that has its own `on_click` runs both
 handlers: the button's first, then the row's. gpui-component's `Button`
 doesn't stop the click, and neither does a `dropdown_menu` trigger. A
-Project row in `crates/concierge-app/src/ui/main_window/projects.rs` folds
-on click, so the box around its buttons takes the click with
-`on_click(|_, _, cx| cx.stop_propagation())`.
+Project row in `crates/concierge-app/src/ui/main_window/projects.rs` opens
+the Project's screen on click, so the box around its buttons takes the click
+with `on_click(|_, _, cx| cx.stop_propagation())`. The folder icon at the
+start of the row folds the Project's Tasks instead (`fold_button`).
+
+An element can stop a press and still handle its own click: `fold_button`
+puts `on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())` and
+its own `on_click` on the same `div`. The press then reaches neither the
+row's open handler nor its drag start, and the click still arrives. That
+works because gpui registers an element's click handling after its own
+mouse-down listeners (`elements/div.rs` in `gpui-pre-0.3.8`, the
+`mouse_down_listeners` loop, then the click's own mouse-down listener), and
+the bubble phase runs listeners in reverse order (`Window::dispatch_mouse_event`
+in `window.rs`). The click records its press first, then the stop runs.
 
 gpui-component's `Switch` is controlled. Its `on_click` reports the value
 the user asked for, and the switch doesn't move until its owner stores

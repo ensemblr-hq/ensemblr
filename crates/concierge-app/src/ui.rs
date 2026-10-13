@@ -20,6 +20,7 @@ pub(crate) mod overlay;
 mod parts;
 mod paste;
 mod previews;
+pub(crate) mod project_view;
 mod question;
 pub(crate) mod quick_panel;
 pub(crate) mod settings;

@@ -171,18 +171,19 @@ impl SyncClient {
         body: Option<Vec<u8>>,
     ) -> Result<T, SyncError> {
         let answer = self.send(method, path.to_owned(), token, body).await?;
-        serde_json::from_slice(&answer).map_err(|_| SyncError::NotSyncServer)
+        serde_json::from_slice(&answer.body)
+            .map_err(|_| SyncError::not_sync_server(answer.status, answer.server.as_deref()))
     }
 
-    /// Sends a request on the blocking pool and returns the body of a
-    /// successful answer.
+    /// Sends a request on the blocking pool and returns a successful
+    /// answer.
     async fn send(
         &self,
         method: Method,
         path: String,
         token: Option<&MachineToken>,
         body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, SyncError> {
+    ) -> Result<Answer, SyncError> {
         let agent = self.agent.clone();
         let url = self.address.url(&path);
         let authorization = token.map(|token| bearer(token.as_str()));
@@ -193,13 +194,25 @@ impl SyncClient {
         .map_err(|_| SyncError::Unreachable {
             reason: "the request stopped".to_owned(),
         })?;
-        let (status, body) = answer.map_err(|error| unreachable(&error))?;
-        if (200..300).contains(&status) {
-            Ok(body)
+        let answer = answer.map_err(|error| unreachable(&error))?;
+        if (200..300).contains(&answer.status) {
+            Ok(answer)
         } else {
-            Err(SyncError::from_answer(status, &body))
+            Err(SyncError::from_answer(
+                answer.status,
+                answer.server.as_deref(),
+                &answer.body,
+            ))
         }
     }
+}
+
+/// A whole answer: its status, its `Server` header when it sent one, and
+/// its body.
+struct Answer {
+    status: u16,
+    server: Option<String>,
+    body: Vec<u8>,
 }
 
 /// Makes one request and reads the whole answer.
@@ -209,7 +222,7 @@ fn call(
     url: &str,
     authorization: Option<&str>,
     body: Option<Vec<u8>>,
-) -> Result<(u16, Vec<u8>), ureq::Error> {
+) -> Result<Answer, ureq::Error> {
     let mut answer = match method {
         Method::Get | Method::Delete => {
             let mut request = if matches!(method, Method::Get) {
@@ -235,8 +248,17 @@ fn call(
         }
     };
     let status = answer.status().as_u16();
+    let server = answer
+        .headers()
+        .get("Server")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let body = answer.body_mut().read_to_vec()?;
-    Ok((status, body))
+    Ok(Answer {
+        status,
+        server,
+        body,
+    })
 }
 
 /// A request body as JSON. Every body in [`wire`](crate::wire) is plain

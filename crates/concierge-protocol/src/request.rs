@@ -159,6 +159,30 @@ pub enum Request {
         #[serde(with = "wire::id")]
         project: ProjectId,
     },
+    /// The start of a Project's Instructions, for a preview. Makes no
+    /// file. Answered with
+    /// [`Response::InstructionsPreview`](crate::Response::InstructionsPreview).
+    PreviewInstructions {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+    },
+    /// The files in a Project's Memory. Answered with
+    /// [`Response::Memory`](crate::Response::Memory).
+    ProjectMemory {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+    },
+    /// The Outputs of every Task in a Project, archived ones included,
+    /// each with its Task, the most recently changed first. Work files and
+    /// files gone since are left out (ADR 0057). Answered with
+    /// [`Response::ProjectOutputs`](crate::Response::ProjectOutputs).
+    ProjectOutputs {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+    },
     /// Every Automation: the ones the user placed in the order they placed
     /// them, then the rest by name. Answered with
     /// [`Response::Automations`](crate::Response::Automations).

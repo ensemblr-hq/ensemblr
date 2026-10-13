@@ -13,6 +13,9 @@ pub(crate) enum UiCommand {
     OpenMain,
     /// Start a Chat in the Main window.
     NewChat,
+    /// Open Settings in the Main window and bring the window forward,
+    /// opening it if it isn't open.
+    OpenSettings,
     /// Open the Quick panel, or bring it forward if it is open.
     OpenQuickPanel,
     /// Open the Quick panel, or close it if it is open. The hotkey does this.

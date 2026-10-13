@@ -53,6 +53,7 @@ mod connectors;
 mod files;
 mod hotkeys;
 mod narrow;
+mod project;
 mod questions;
 mod settings;
 mod setup;

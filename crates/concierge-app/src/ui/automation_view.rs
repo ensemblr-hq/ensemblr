@@ -57,17 +57,17 @@ actions!(
 /// The key context the screen's own keys work in.
 const KEY_CONTEXT: &str = "Automation";
 
-/// How wide the settings get, so lines stay readable. Settings' panes are
-/// as wide.
-const FORM_WIDTH: f32 = 760.;
+/// How wide the settings get, so lines stay readable. Settings' panes,
+/// and the Project screen's tabs, are as wide.
+pub(crate) const FORM_WIDTH: f32 = 760.;
 
 /// Where the name's text, the tabs and the prompt's editor start, from the
-/// screen's left edge.
-const INSET: f32 = 16.;
+/// screen's left edge. The Project screen's start there too.
+pub(crate) const INSET: f32 = 16.;
 
 /// How far a field's text sits inside its box: gpui-component's padding
 /// for a medium field and its border.
-const FIELD_INSET: f32 = 11.;
+pub(crate) const FIELD_INSET: f32 = 11.;
 
 /// Binds the screen's keys: Ctrl+S saves and Ctrl+1 to Ctrl+4 show the
 /// tabs, while the keyboard is anywhere in the screen; ⌘ takes Ctrl's

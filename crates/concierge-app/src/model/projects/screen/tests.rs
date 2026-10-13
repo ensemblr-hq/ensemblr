@@ -1,0 +1,218 @@
+use std::path::Path;
+
+use concierge_client::{
+    AutomationInfo, AutomationSpec, ProjectOutput, TaskInfo, TaskStatus, TriggerSpec,
+};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
+};
+
+use super::*;
+
+const HOUR_MS: u64 = 3_600_000;
+
+fn project_id(n: u8) -> ProjectId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
+        .parse()
+        .unwrap()
+}
+
+fn task_id(n: u8) -> TaskId {
+    format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
+        .parse()
+        .unwrap()
+}
+
+fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
+    TaskInfo {
+        id: task_id(n),
+        title: Some(format!("Task {n}")),
+        archived: false,
+        pinned: None,
+        project: project.map(project_id),
+        folders: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Ask,
+        model: None,
+        thinking_level: None,
+        status: TaskStatus::Idle,
+        created: 0,
+        last_activity,
+        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
+    }
+}
+
+fn archived(task: TaskInfo) -> TaskInfo {
+    TaskInfo {
+        archived: true,
+        ..task
+    }
+}
+
+fn working(task: TaskInfo) -> TaskInfo {
+    TaskInfo {
+        status: TaskStatus::Working,
+        ..task
+    }
+}
+
+fn list(tasks: Vec<TaskInfo>) -> TaskList {
+    let mut list = TaskList::default();
+    list.reset(tasks);
+    list
+}
+
+fn titles(tasks: &[&TaskInfo]) -> Vec<String> {
+    tasks.iter().filter_map(|task| task.title.clone()).collect()
+}
+
+fn automation(n: u8, project: Option<u8>) -> AutomationInfo {
+    AutomationInfo {
+        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
+            .parse::<AutomationId>()
+            .unwrap(),
+        slug: format!("automation-{n}"),
+        spec: AutomationSpec {
+            name: format!("Automation {n}"),
+            prompt: "Sort the new receipts".to_owned(),
+            project: project.map(project_id),
+            folders: Vec::new(),
+            access: AccessLevel::FolderAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger: TriggerSpec::Schedule {
+                cron: "0 9 * * *".to_owned(),
+            },
+        },
+        home_machine: "0190f0e2-6c1e-7b1a-9f00-0000000000aa"
+            .parse::<MachineId>()
+            .unwrap(),
+        enabled: true,
+        armed: true,
+        problem: None,
+        next_run: None,
+        last_run: None,
+        webhook: None,
+    }
+}
+
+#[test]
+fn the_tasks_tab_lists_the_projects_tasks_most_recently_active_first() {
+    let tasks = list(vec![
+        task(1, Some(1), 10),
+        task(2, Some(1), 30),
+        task(3, None, 40),
+        task(4, Some(2), 50),
+        archived(task(5, Some(1), 60)),
+    ]);
+
+    let shown = project_tasks(&tasks, project_id(1), false);
+    assert_eq!(titles(&shown), ["Task 2", "Task 1"]);
+    let with_archived = project_tasks(&tasks, project_id(1), true);
+    assert_eq!(titles(&with_archived), ["Task 5", "Task 2", "Task 1"]);
+    assert_eq!(archived_count(&tasks, project_id(1)), 1);
+    assert_eq!(archived_count(&tasks, project_id(2)), 0);
+}
+
+#[test]
+fn only_the_projects_own_automations_are_listed() {
+    let mut automations = AutomationList::default();
+    automations.reset(vec![
+        automation(1, Some(1)),
+        automation(2, None),
+        automation(3, Some(2)),
+        automation(4, Some(1)),
+    ]);
+
+    let names: Vec<&str> = project_automations(&automations, project_id(1))
+        .iter()
+        .map(|info| info.spec.name.as_str())
+        .collect();
+    assert_eq!(names, ["Automation 1", "Automation 4"]);
+}
+
+#[test]
+fn the_summary_counts_in_words() {
+    assert_eq!(summary(0, 1, 2), "No Folders, 1 Task, 2 Automations");
+    assert_eq!(summary(3, 0, 1), "3 Folders, no Tasks, 1 Automation");
+    assert_eq!(summary(0, 0, 0), "No Folders, no Tasks, no Automations");
+}
+
+#[test]
+fn an_output_names_its_task_and_when_it_changed() {
+    let tasks = list(vec![task(1, Some(1), 10)]);
+    let now = 10 * HOUR_MS;
+    let outputs = [
+        ProjectOutput {
+            task: task_id(1),
+            path: "/home/ada/Taxes/summary.pdf".into(),
+            change: OutputChange::Created,
+            modified: Some(now - 2 * HOUR_MS),
+        },
+        ProjectOutput {
+            task: task_id(9),
+            path: "/home/ada/Taxes/old.csv".into(),
+            change: OutputChange::Changed,
+            modified: None,
+        },
+    ];
+
+    let rows = output_rows(&outputs, &tasks, now);
+    assert_eq!(rows[0].task, Some(task_id(1)));
+    assert_eq!(rows[0].task_title, "Task 1");
+    assert_eq!(rows[0].changed.as_deref(), Some("2 h ago"));
+    // A Task deleted meanwhile has nothing to open.
+    assert_eq!(rows[1].task, None);
+    assert_eq!(rows[1].task_title, tasks::UNTITLED);
+    assert_eq!(rows[1].changed, None);
+}
+
+#[test]
+fn memory_files_are_named_for_people() {
+    assert_eq!(memory_name(Path::new("/m/MEMORY.md")), "Index");
+    assert_eq!(
+        memory_name(Path::new("/m/user_prefers-short_answers.md")),
+        "User prefers short answers"
+    );
+    assert_eq!(memory_name(Path::new("/m/notes.txt")), "Notes.txt");
+}
+
+#[test]
+fn detaching_says_who_loses_the_folder_and_that_its_files_stay() {
+    let folder = Path::new("/home/ada/Receipts");
+    let idle = task(1, Some(1), 10);
+    let busy = working(task(2, Some(1), 20));
+
+    let none = detaching("Taxes", folder, &[]);
+    assert_eq!(none.title, "Detach “Receipts” from “Taxes”?");
+    assert_eq!(
+        none.description,
+        "No Task in the Project has it yet, and new ones won't get it. Nothing is deleted: the \
+         folder and its files stay where they are."
+    );
+
+    let two = detaching("Taxes", folder, &[&idle, &busy]);
+    assert_eq!(
+        two.description,
+        "The Project's 2 Tasks lose access to it. One of them is working now and keeps it until \
+         its next message. Nothing is deleted: the folder and its files stay where they are."
+    );
+
+    let one = detaching("Taxes", folder, &[&busy]);
+    assert!(
+        one.description
+            .starts_with("The Project's Task loses access to it. It's working now"),
+        "{}",
+        one.description
+    );
+}
+
+#[test]
+fn the_tabs_go_in_the_bars_order() {
+    assert_eq!(ProjectTab::at(0), Some(ProjectTab::Tasks));
+    assert_eq!(ProjectTab::Instructions.index(), 4);
+    assert_eq!(ProjectTab::at(6), Some(ProjectTab::Connectors));
+    assert_eq!(ProjectTab::at(7), None);
+    assert_eq!(ProjectTab::default(), ProjectTab::Tasks);
+}

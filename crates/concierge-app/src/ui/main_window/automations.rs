@@ -228,7 +228,7 @@ impl MainWindow {
         let connected = app.client().is_some();
         let now = now_ms();
         let mut rows: Vec<AnyElement> = Vec::new();
-        if selection == Some(Selection::NewAutomation) {
+        if matches!(selection, Some(Selection::NewAutomation(_))) {
             rows.push(new_row(cx));
         }
         rows.extend(app.automations().iter().map(|info| {

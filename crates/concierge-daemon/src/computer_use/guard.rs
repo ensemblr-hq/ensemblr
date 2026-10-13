@@ -149,6 +149,9 @@ impl Broker {
             // Reading, subscribing and hosting the overlay.
             Request::ListTasks { .. }
             | Request::Outputs { .. }
+            | Request::ProjectOutputs { .. }
+            | Request::PreviewInstructions { .. }
+            | Request::ProjectMemory { .. }
             | Request::ListProjects
             | Request::ListAutomations
             | Request::AutomationRuns { .. }

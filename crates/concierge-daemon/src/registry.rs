@@ -812,7 +812,7 @@ const EXPLANATION_LENGTH: usize = 500;
 
 /// How long the Outputs list waits to learn which of its files are gone.
 /// A mount that stopped answering leaves every file in the list.
-const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// `error` and every cause under it, in one line a client can show.
 pub(crate) fn explain(error: &dyn std::error::Error) -> String {

@@ -1,5 +1,5 @@
 //! The Main window: its own title bar, the notices, the sidebar with search,
-//! and the open Task or Automation. The sidebar, and each Task's Outputs
+//! and the open Task, Project or Automation. The sidebar, and each Task's Outputs
 //! panel, can be hidden; the layout is kept between runs.
 
 mod automations;
@@ -20,7 +20,7 @@ pub(crate) use title_bar::TRAFFIC_LIGHTS;
 use std::time::Duration;
 
 use concierge_client::{SearchHit, TaskStatus};
-use concierge_core::TaskId;
+use concierge_core::{ProjectId, TaskId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle, Hsla,
@@ -49,6 +49,7 @@ use crate::state::shortcuts;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
 use crate::ui::parts::{brand, heading, muted, no_text_selection};
+use crate::ui::project_view::ProjectView;
 use crate::ui::settings::SettingsView;
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
@@ -125,6 +126,8 @@ enum Search {
 pub(crate) struct MainWindow {
     app: Entity<AppState>,
     task: Option<Entity<TaskView>>,
+    /// The Project whose screen is open in the window.
+    project: Option<Entity<ProjectView>>,
     /// The Automation open in the window, and what opened it.
     automation: Option<(Selection, Entity<AutomationView>)>,
     /// Settings, while it is open. The Task open before it stays, so going
@@ -179,6 +182,10 @@ impl MainWindow {
                         app.check_grants(cx);
                         app.check_claude_on_return(cx);
                     });
+                    // The Instructions may have changed in the editor.
+                    if let Some(project) = &this.project {
+                        project.update(cx, ProjectView::refresh);
+                    }
                 }
             }),
             // Light or dark follows the desktop, and changes with it.
@@ -202,6 +209,7 @@ impl MainWindow {
         let mut this = Self {
             app,
             task: None,
+            project: None,
             automation: None,
             settings: None,
             search,
@@ -230,6 +238,12 @@ impl MainWindow {
         self.settings.as_ref()
     }
 
+    /// The Project screen open in the window, if any.
+    #[cfg(test)]
+    pub(crate) const fn project_view(&self) -> Option<&Entity<ProjectView>> {
+        self.project.as_ref()
+    }
+
     /// The Automation view open in the window, if any.
     #[cfg(test)]
     pub(crate) fn automation_view(&self) -> Option<&Entity<AutomationView>> {
@@ -249,8 +263,8 @@ impl MainWindow {
         }
     }
 
-    /// Opens the Task, Automation or Settings the app has selected, unless
-    /// it is already open.
+    /// Opens the Task, Project, Automation or Settings the app has
+    /// selected, unless it is already open.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let selection = self.app.read(cx).selection();
         let leaving_settings =
@@ -260,16 +274,25 @@ impl MainWindow {
                 // The editor's edits are gone by now, so it goes; the Task
                 // stays for when the user comes back.
                 self.automation = None;
+                self.project = None;
                 self.open_settings_view(window, cx);
                 return;
             }
-            Some(Selection::Automation(_) | Selection::NewAutomation) => {
+            Some(Selection::Automation(_) | Selection::NewAutomation(_)) => {
                 self.task = None;
+                self.project = None;
                 self.settings = None;
                 self.open_automation(selection, window, cx);
             }
+            Some(Selection::Project(project)) => {
+                self.task = None;
+                self.automation = None;
+                self.settings = None;
+                self.open_project(project, window, cx);
+            }
             Some(Selection::Task(_)) | None => {
                 self.automation = None;
+                self.project = None;
                 self.settings = None;
                 self.open_task(self.app.read(cx).selected(), window, cx);
             }
@@ -311,13 +334,14 @@ impl MainWindow {
             cx.notify();
             return;
         }
-        let id = match selection {
-            Selection::Automation(id) => Some(id),
-            Selection::NewAutomation | Selection::Task(_) | Selection::Settings(_) => None,
+        let (id, project) = match selection {
+            Selection::Automation(id) => (Some(id), None),
+            Selection::NewAutomation(project) => (None, project),
+            Selection::Task(_) | Selection::Project(_) | Selection::Settings(_) => (None, None),
         };
         // A new Automation just saved stays in its editor, which now follows
         // it: its Connectors may still have changes on their way.
-        if let Some((Selection::NewAutomation, view)) = &self.automation
+        if let Some((Selection::NewAutomation(_), view)) = &self.automation
             && id.is_some()
             && view.read(cx).model().read(cx).id() == id
         {
@@ -326,7 +350,10 @@ impl MainWindow {
             return;
         }
         let app = self.app.clone();
-        let model = cx.new(|cx| AutomationModel::new(app.clone(), id, cx));
+        let model = cx.new(|cx| match id {
+            Some(_) => AutomationModel::new(app.clone(), id, cx),
+            None => AutomationModel::new_in(app.clone(), project, cx),
+        });
         // A window opened over a closed one's edits starts clean.
         model.update(cx, |model, cx| model.sync_unsaved(cx));
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
@@ -334,6 +361,29 @@ impl MainWindow {
         // opens on, so the screen's keys work at once.
         view.update(cx, |view, cx| view.focus_first(window, cx));
         self.automation = Some((selection, view));
+        cx.notify();
+    }
+
+    /// Opens `project`'s screen, unless it is already open, and gives it
+    /// the keyboard.
+    fn open_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self
+            .project
+            .as_ref()
+            .is_some_and(|view| view.read(cx).project(cx) == project)
+        {
+            cx.notify();
+            return;
+        }
+        let app = self.app.clone();
+        let view = cx.new(|cx| ProjectView::new(app, project, window, cx));
+        view.update(cx, |view, cx| view.focus(window, cx));
+        self.project = Some(view);
         cx.notify();
     }
 
@@ -557,13 +607,19 @@ impl MainWindow {
         )
     }
 
-    /// The open Task or Automation, Settings, or the welcome, on the panel.
+    /// The open Task, Project or Automation, Settings, or the welcome, on
+    /// the panel.
     fn content(&self, sidebar_hidden: bool, cx: &Context<'_, Self>) -> impl IntoElement {
-        let shown = match (&self.settings, &self.automation, &self.task) {
-            (Some(settings), _, _) => settings.clone().into_any_element(),
-            (None, Some((_, automation)), _) => automation.clone().into_any_element(),
-            (None, None, Some(task)) => task.clone().into_any_element(),
-            (None, None, None) => self.welcome(cx).into_any_element(),
+        let shown = if let Some(settings) = &self.settings {
+            settings.clone().into_any_element()
+        } else if let Some((_, automation)) = &self.automation {
+            automation.clone().into_any_element()
+        } else if let Some(project) = &self.project {
+            project.clone().into_any_element()
+        } else if let Some(task) = &self.task {
+            task.clone().into_any_element()
+        } else {
+            self.welcome(cx).into_any_element()
         };
         panel(sidebar_hidden, shown, cx)
     }
@@ -717,8 +773,9 @@ pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -
         .border_color(color.opacity(0.28))
 }
 
-/// What the sidebar shows next to a Task that needs attention.
-fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
+/// What the sidebar shows next to a Task that needs attention. The
+/// Project screen's Tasks carry the same.
+pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     let dot = |color| {
         div()
             .size(px(7.))
