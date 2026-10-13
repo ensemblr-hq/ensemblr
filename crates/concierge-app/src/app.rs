@@ -10,13 +10,17 @@
 //! asked. Closing the last window leaves the app running as long as
 //! something can bring a window back: the tray icon, the global hotkey or a
 //! second launch, which reaches the running one. Only when nothing can does
-//! closing it quit. Quit's shortcut, Ctrl+Q (⌘Q on macOS) until the user
-//! picks another, and the Main window's Quit button end the app whatever
-//! else is there.
+//! closing it quit. The tray or menu-bar icon's Quit ends the app, and so
+//! does the Quit button Settings shows where there is no icon. On Linux,
+//! Quit's shortcut, Ctrl+Q until the user picks another, ends it too. On
+//! macOS, ⌘Q closes the windows and the app stays in the menu bar, with a
+//! Dock icon only while the Main window is open (ADR 0063).
 //!
 //! What another app shares arrives the same way, as a launch or through the
 //! running one, and opens the Share picker, or goes straight to a Task's
 //! Composer when the launch named one (ADR 0039).
+
+mod resident;
 
 use std::env;
 use std::io::{self, IsTerminal as _, Read as _, Write as _};
@@ -26,8 +30,8 @@ use std::time::Instant;
 use concierge_core::Share;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, QuitMode,
-    TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
-    px, size,
+    TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowId,
+    WindowOptions, px, size,
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -179,6 +183,14 @@ pub(crate) fn run() -> ExitCode {
     let application = gpui::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
+    // A start that opens no Main window, as `--hidden` or `--quick-panel`,
+    // lives in the menu bar, so the Dock icon mustn't show while it launches.
+    #[cfg(target_os = "macos")]
+    let application = if startup.main_window {
+        application
+    } else {
+        application.with_windowing(gpui::WindowingRequest::Headless)
+    };
     // A click on the Dock icon, or opening the app again from Finder, while
     // it runs. Only macOS asks.
     application.on_reopen(show_main_window);
@@ -272,27 +284,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         .detach();
     }
 
-    cx.on_window_closed(|cx, closed| {
-        let concierge = cx.global_mut::<Concierge>();
-        if concierge
-            .quick_panel
-            .is_some_and(|panel| panel.window_id() == closed)
-        {
-            concierge.quick_panel = None;
-        }
-        if concierge
-            .share_picker
-            .as_ref()
-            .is_some_and(|(picker, _)| picker.window_id() == closed)
-        {
-            concierge.share_picker = None;
-        }
-        let app = cx.global::<Concierge>().app.clone();
-        if cx.windows().is_empty() && !app.read(cx).can_return() {
-            cx.quit();
-        }
-    })
-    .detach();
+    cx.on_window_closed(window_closed).detach();
 
     if startup.main_window {
         show_main_window(cx);
@@ -302,6 +294,38 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     }
     if let Some(received) = startup.share {
         on_command(received, cx);
+    }
+}
+
+/// Forgets the window that closed, and quits when it was the last one and
+/// nothing can bring a window back.
+fn window_closed(cx: &mut App, closed: WindowId) {
+    let concierge = cx.global_mut::<Concierge>();
+    if concierge
+        .main_window
+        .is_some_and(|main| main.window_id() == closed)
+    {
+        concierge.main_window = None;
+        concierge.main_view = None;
+    }
+    if concierge
+        .quick_panel
+        .is_some_and(|panel| panel.window_id() == closed)
+    {
+        concierge.quick_panel = None;
+    }
+    if concierge
+        .share_picker
+        .as_ref()
+        .is_some_and(|(picker, _)| picker.window_id() == closed)
+    {
+        concierge.share_picker = None;
+    }
+    #[cfg(target_os = "macos")]
+    resident::follow_dock(cx);
+    let app = cx.global::<Concierge>().app.clone();
+    if cx.windows().is_empty() && !app.read(cx).can_return() {
+        cx.quit();
     }
 }
 
@@ -316,6 +340,10 @@ fn on_tray(event: TrayEvent, cx: &mut App) {
         TrayEvent::Command(command) => on_command(Received::now(command, Source::Tray), cx),
         TrayEvent::Quit => cx.quit(),
     }
+    // Concierge lives in the menu bar with no Dock icon only while the icon
+    // is there.
+    #[cfg(target_os = "macos")]
+    resident::follow_dock(cx);
 }
 
 fn on_hotkey(event: HotkeyEvent, cx: &mut App) {
@@ -532,9 +560,13 @@ fn show_main_window(cx: &mut App) {
     // On macOS a window comes forward only in the active app, and the tray,
     // the hotkey or a second launch reach Concierge while another app is
     // active. The pop-up panels stay out of this: they must not take the
-    // app in front away from the user.
+    // app in front away from the user. The Dock icon comes back first, or
+    // the menu bar may not come with the activation.
     #[cfg(target_os = "macos")]
-    cx.activate(true);
+    {
+        cx.set_activation_policy(gpui::ActivationPolicy::Regular);
+        cx.activate(true);
+    }
     if let Some(window) = cx.global::<Concierge>().main_window
         && window
             .update(cx, |_, window, _| window.activate_window())
@@ -560,7 +592,11 @@ fn show_main_window(cx: &mut App) {
             concierge.main_window = Some(window);
             concierge.main_view = Some(view.downgrade());
         }
-        Err(error) => tracing::error!(%error, "couldn't open the Main window"),
+        Err(error) => {
+            tracing::error!(%error, "couldn't open the Main window");
+            #[cfg(target_os = "macos")]
+            resident::follow_dock(cx);
+        }
     }
 }
 
@@ -624,7 +660,7 @@ fn start_shortcuts(cx: &mut App) {
     }
     shortcuts::start(file, main_window::key_binding, cx);
     automation_view::bind_keys(cx);
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| resident::quit(cx));
     cx.on_action(|_: &NewChat, cx| in_main_window(cx, |main, _, cx| main.new_chat(cx)));
     cx.on_action(|_: &OpenSettings, cx| {
         // The menu bar's Settings… reaches the app with no window open, or

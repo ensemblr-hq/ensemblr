@@ -76,6 +76,9 @@ impl Command {
             Self::NextTask => "Next Task",
             Self::ToggleSidebar => "Show or hide the sidebar",
             Self::ToggleOutputs => "Show or hide Outputs",
+            // On macOS Concierge stays in the menu bar, and its icon's Quit
+            // ends it (ADR 0063).
+            Self::Quit if cfg!(target_os = "macos") => "Close all windows",
             Self::Quit => "Quit",
         }
     }
@@ -84,6 +87,9 @@ impl Command {
     pub(crate) const fn description(self) -> Option<&'static str> {
         match self {
             Self::SearchTasks => Some("Puts the cursor in the sidebar's search box."),
+            Self::Quit if cfg!(target_os = "macos") => {
+                Some("Concierge keeps running in the menu bar. Quit it from the menu-bar icon.")
+            }
             Self::Quit => Some("Works from any Concierge window."),
             Self::NewChat
             | Self::OpenSettings

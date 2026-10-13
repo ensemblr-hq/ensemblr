@@ -21,14 +21,26 @@ Platform code is one module per concern: tray icon, global hotkey, single instan
 ## macOS glue
 
 - **Menu-bar icon.** An `NSStatusItem` with a template image, through the `tray-icon` crate, so it follows a light or dark menu bar.
-- **App menu.** A standard menu through `cx.set_menus`: About Concierge, Settings… (⌘,), Hide Concierge (⌘H), Hide Others, Show All and Quit Concierge (⌘Q), plus an Edit menu with Undo, Redo, Cut, Copy, Paste and Select All.
+- **App menu.** A standard menu through `cx.set_menus`: About Concierge, Settings… (⌘,), Hide Concierge (⌘H), Hide Others, Show All and Close All Windows (⌘Q), plus an Edit menu with Undo, Redo, Cut, Copy, Paste and Select All. It has no Quit Concierge; see [Running in the background](#running-in-the-background).
 - **Shortcuts.** In-app shortcuts use GPUI's `secondary` modifier, which is ⌘ on macOS and Ctrl on Linux. ⌘Enter sends where Linux uses Ctrl+Enter.
 - **Global hotkey.** It goes through `RegisterEventHotKey`, by way of the `global-hotkey` crate. That needs no Accessibility permission. The default is ⌃⌥Space, the same as the Linux suggestion.
 - **Quick panel and other overlays.** The Quick panel, the Share picker and the Computer use overlay are GPUI `WindowKind::PopUp` windows, which are non-activating panels at the pop-up level. GPUI already has them join every Space and float over full-screen apps. They open near the top of the screen the pointer is on. A panel that takes the keyboard gets it without taking the app in front away from the user. Two things go through `objc2`, because GPUI has no API for them: finding the screen under the pointer, and keeping a panel's top edge in place when it grows, since AppKit keeps the bottom edge.
 - **Single instance.** There is no session bus on macOS. The running app listens on a Unix socket at `~/Library/Application Support/Concierge/app.sock`. It takes the same requests as ADR 0020's D-Bus `Activate` and ADR 0049's `OpenTask`, and a Share. Today only a second launch sends to it: the daemon's notifications only log on macOS, and `concierge share` runs on Linux only.
-- **Dock.** A click on the Dock icon opens the Main window.
+- **Dock.** The Dock icon shows only while the Main window is open, and a click on it opens the Main window.
 - **Dictation.** It is macOS's own, in every text field (ADR 0027), so the composer shows no microphone button there.
 - **Linux-only words stay off the Mac.** Settings' Diagnostics names the global hotkey where Linux names the GlobalShortcuts portal, and leaves out the layer shell and the display server. `--install` and `--uninstall`, which set up the AppImage, exist only on Linux. The notices for a missing menu-bar icon or hotkey point at the Dock and the menu-bar icon, not at GNOME or a compositor binding.
+
+## Running in the background
+
+Added on 2026-10-13 ([THE-283](https://linear.app/theswisscheese/issue/THE-283)). On the Mac, Concierge keeps running in the background, as it does with the tray icon on KDE (ADR 0020). The menu-bar icon's Quit is what ends it.
+
+- **⌘Q closes the windows.** Quit's shortcut, ⌘Q until the user picks another, closes the Main window, the Quick panel and the Share picker, and the app goes on in the menu bar. The Main window asks first while the editor holds unsaved edits, as its close button does. Computer use's prompts and overlay stay open, because they belong to a Task at work. The red traffic light closes the Main window only, as before.
+- **The app menu has no Quit.** Its last item is Close All Windows (⌘Q), which says what the key does. On the Mac, Settings' list of shortcuts calls the command "Close all windows" and says the menu-bar icon quits. Its id in `shortcuts.json` stays `quit`.
+- **The Dock icon shows only while the Main window is open.** The app sets its activation policy to Regular when the Main window opens and to Accessory when it closes, with GPUI's `App::set_activation_policy`, so this needs no `objc2`. The Quick panel, the Share picker and Computer use's windows leave the policy alone, since they never activate the app. A start that opens no Main window, such as `--hidden` or `--quick-panel`, launches as Accessory, so no Dock icon flashes up first.
+- **Without a menu-bar icon, the Dock icon stays.** When the status item can't be added, the Dock icon is the way back, and its menu's Quit ends the app. Settings' About pane then shows its Quit Concierge button, as it does on Linux without a tray icon.
+- **The system can still end the app.** The Dock icon's own Quit, logging out and shutting down send `terminate:`, which ends it. Catching that to close the windows instead would catch logout too.
+
+Linux doesn't change: Ctrl+Q ends the app, and closing the last window leaves it in the tray.
 
 ## Removed
 
@@ -51,6 +63,9 @@ Platform code is one module per concern: tray icon, global hotkey, single instan
 - **Opaque windows on macOS.** This was the first build. In review the flat chrome looked unlike Linux, where the sidebar and title bar show the desktop blurred, so it was dropped.
 - **GPUI's `Blurred` background.** Tried second. GPUI strips the tint from an `NSVisualEffectView` by hiding some of its layers, and on macOS 27 that leaves the window transparent with no blur at all.
 - **AppKit's vibrancy materials or Liquid Glass.** Rejected. Their tint and lensing would make the Mac look unlike Linux, and the requirement dropped them.
+- **⌘Q ends the app, as in most Mac apps.** This was the first build. Rejected: it takes the menu-bar icon with it, so the Quick panel and the hotkey stop working until the user starts Concierge again, which isn't how it works on KDE.
+- **Keep the label Quit Concierge on the item that closes the windows**, as some menu-bar apps do. Rejected: the menu would say something the key doesn't do.
+- **A real Quit Concierge in the app menu, with no key.** Rejected. The app menu shows only while a window is open, and the menu-bar icon's Quit is always there. One way to quit is easier to explain.
 
 ## Consequences
 
@@ -58,3 +73,4 @@ Platform code is one module per concern: tray icon, global hotkey, single instan
 - `just check` on macOS runs the Rust gates only.
 - The Taste review of the macOS build beside the Linux one, looking at the title bar and the font, is still to run before release. SF Pro's metrics differ from the Linux font, so spacing and line heights need a check then. It needs a person at the Mac: `just ui-snapshots` can't render there, because GPUI's Mac platform must start on the main thread and the test harness runs tests on threads of their own, and `screencapture` over SSH is refused.
 - ADR 0003's client is linked directly by both platforms, so nothing exposes the client to Swift any more.
+- The switch between a Dock icon and none needs the same person at the Mac: tests can't run GPUI's Mac platform, so only the rule that decides it is tested.

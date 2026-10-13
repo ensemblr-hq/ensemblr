@@ -60,8 +60,13 @@ app.
 - The menu-bar icon as an `NSStatusItem` with a template image, through the
   `tray-icon` crate, so it follows a light or dark menu bar.
 - A standard app menu through `cx.set_menus`: About Concierge, Settings…
-  (⌘,), Hide Concierge (⌘H), Hide Others, Show All, Quit Concierge (⌘Q), and
-  an Edit menu with Undo, Redo, Cut, Copy, Paste and Select All.
+  (⌘,), Hide Concierge (⌘H), Hide Others, Show All, Close All Windows (⌘Q),
+  and an Edit menu with Undo, Redo, Cut, Copy, Paste and Select All.
+- Concierge runs in the background, as on KDE
+  ([THE-283](https://linear.app/theswisscheese/issue/THE-283)): ⌘Q closes
+  the windows and the red traffic light the Main window, the menu-bar
+  icon's Quit ends the app, and the Dock icon shows only while the Main
+  window is open.
 - ⌘ wherever Linux uses Ctrl, through GPUI's `secondary` modifier. ⌘Enter
   sends ([THE-261](https://linear.app/theswisscheese/issue/THE-261/settings-screen-hotkeys-defaults-for-new-tasks-diagnostics-and-about)).
 - The Quick panel and the other overlays as GPUI `WindowKind::PopUp` windows,
@@ -76,7 +81,8 @@ app.
   `~/Library/Application Support/Concierge/app.sock`. It takes activation,
   `OpenTask` and Shares; today only a second launch sends to it, because the
   daemon's notifications only log on macOS and `concierge share` runs on
-  Linux only. A click on the Dock icon opens the Main window.
+  Linux only. A click on the Dock icon, while it shows, opens the Main
+  window.
 - No microphone button in the composer. Dictation is macOS's own (ADR 0027).
 
 ### Surfaces

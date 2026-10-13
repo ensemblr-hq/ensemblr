@@ -1,0 +1,64 @@
+//! How Concierge keeps running in the background on macOS (ADR 0063), as it
+//! does with the tray icon on KDE (ADR 0020): Quit's shortcut, ⌘Q until the
+//! user picks another, closes its windows rather than ending it, and its
+//! Dock icon shows only while the Main window is open. The menu-bar icon's
+//! Quit is what ends it. On Linux, Quit's shortcut ends the app.
+
+#[cfg(target_os = "macos")]
+use gpui::ActivationPolicy;
+use gpui::App;
+
+use super::{Concierge, close_quick_panel};
+#[cfg(target_os = "macos")]
+use crate::model::status::dock_icon;
+use crate::state::app::AppState;
+
+/// What Quit's shortcut, and on macOS the app menu's Close All Windows, do.
+pub(super) fn quit(cx: &mut App) {
+    if cfg!(target_os = "macos") {
+        // GPUI holds the window the key went to while it dispatches, and
+        // closing it needs it.
+        cx.defer(close_windows);
+    } else {
+        cx.quit();
+    }
+}
+
+/// Closes the Quick panel, the Share picker and the Main window. The Main
+/// window asks first while the editor holds unsaved edits, as its close
+/// button does, and comes forward so the user sees the question. Computer
+/// use's prompts and overlay stay: they belong to a Task at work.
+fn close_windows(cx: &mut App) {
+    close_quick_panel(cx);
+    if let Some((picker, _)) = cx.global_mut::<Concierge>().share_picker.take() {
+        // A window already gone needs no closing.
+        let _gone = picker.update(cx, |_, window, _| window.remove_window());
+    }
+    let concierge = cx.global::<Concierge>();
+    let (Some(main), app) = (concierge.main_window, concierge.app.clone()) else {
+        return;
+    };
+    let _gone = main.update(cx, |_, window, cx| {
+        if app.update(cx, AppState::ask_to_close) {
+            window.remove_window();
+        } else {
+            window.activate_window();
+        }
+    });
+}
+
+/// Shows the Dock icon while the Main window is open, and takes it away
+/// once the window closes while the menu-bar icon can bring Concierge back.
+#[cfg(target_os = "macos")]
+pub(super) fn follow_dock(cx: &mut App) {
+    let concierge = cx.global::<Concierge>();
+    let shown = dock_icon(
+        concierge.main_window.is_some(),
+        concierge.app.read(cx).tray(),
+    );
+    cx.set_activation_policy(if shown {
+        ActivationPolicy::Regular
+    } else {
+        ActivationPolicy::Accessory
+    });
+}

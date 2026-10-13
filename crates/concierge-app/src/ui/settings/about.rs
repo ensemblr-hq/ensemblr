@@ -3,6 +3,7 @@
 //! built on (ADR 0040). Where there is no tray icon to quit from, Quit is
 //! at its foot.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, FontWeight, IntoElement, ParentElement as _,
     Render, Styled as _, Subscription, Task, Window, div, px,
@@ -144,14 +145,16 @@ impl Render for AboutPane {
                     .children(self.copied.then(|| note("Copied", cx)))
                     .child(div().flex_1())
                     .children(show_quit.then(|| {
+                        // On macOS Quit's shortcut only closes the windows
+                        // (ADR 0063), so the button names no keys there.
+                        let tooltip = (!cfg!(target_os = "macos")).then(|| {
+                            format!("Quit Concierge ({})", shortcuts::keys(Command::Quit, cx))
+                        });
                         Button::new("settings-quit")
                             .small()
                             .outline()
                             .label("Quit Concierge")
-                            .tooltip(format!(
-                                "Quit Concierge ({})",
-                                shortcuts::keys(Command::Quit, cx)
-                            ))
+                            .when_some(tooltip, Button::tooltip)
                             .on_click(|_, _, cx| cx.quit())
                     })),
             )
