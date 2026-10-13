@@ -31,7 +31,21 @@ ci: nix-fmt-check flake-check rust-fmt-check deny
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work. The escape tests must run a real sandbox, not skip.
 # Run `just check` on HEAD and post it to GitHub as `just check (<platform>)`.
-signoff:
+signoff: require-pushed
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha=$(git rev-parse HEAD)
+    export CONCIERGE_REQUIRE_SANDBOX=1
+    just check
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
+        -f state=success -f context="just check ({{ platform }})" \
+        -f description="Passed on $(uname -n)"
+    echo "signoff: marked $sha as passing just check ({{ platform }})"
+
+# A signoff names a commit, so the tree has to be that commit, and GitHub has
+# to have it to show the status.
+[private]
+require-pushed:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -n "$(git status --porcelain)" ]; then
@@ -43,12 +57,6 @@ signoff:
         echo "signoff: push $sha first; GitHub can only mark a commit it has" >&2
         exit 1
     fi
-    export CONCIERGE_REQUIRE_SANDBOX=1
-    just check
-    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
-        -f state=success -f context="just check ({{ platform }})" \
-        -f description="Passed on $(uname -n)"
-    echo "signoff: marked $sha as passing just check ({{ platform }})"
 
 # Format Nix and Rust.
 fmt:
@@ -229,9 +237,39 @@ daemon-logs:
 
 # --- Remote Mac (from Linux) ------------------------------------------------
 
-# CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode.
+# CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode. A
+# CONCIERGE_REQUIRE_SANDBOX set here goes with it.
 # Copy this checkout to a Mac and run `just check` there.
 [linux]
 mac-check:
     rsync -a --delete --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+
+# `just signoff` for the Mac, from here: the Mac checks the copy of a clean,
+# pushed HEAD that `just mac-check` sends it, and this machine posts the
+# status. The escape tests must run a real Seatbelt sandbox, not skip.
+# Run `just check` on the Mac and post it to GitHub as `just check (macOS)`.
+[linux]
+mac-signoff: require-pushed
+    CONCIERGE_REQUIRE_SANDBOX=1 just mac-check
+    gh api --method POST "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" --silent \
+        -f state=success -f context="just check (macOS)" \
+        -f description="Passed on {{ mac_host }} over SSH"
+    @echo "mac-signoff: marked $(git rev-parse HEAD) as passing just check (macOS)"
+
+# --- Releases (ADR 0068) ----------------------------------------------------
+
+# Needs the Apple secrets, which Ensemblr's `release` run script takes from
+# Infisical, the Mac at CONCIERGE_MAC_HOST, and Docker. Only a pushed commit
+# with both `just check` statuses and an untagged version is published.
+# Build the AppImage and the notarized DMG and publish them as v<version>.
+[linux]
+release:
+    packaging/release.sh
+
+# Builds nothing: the secrets, the Mac's signing and notarization, and the
+# commit's signoffs.
+# Check that this commit could be released.
+[linux]
+release-check:
+    packaging/release.sh --check

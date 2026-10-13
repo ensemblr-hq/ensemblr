@@ -55,8 +55,8 @@ matter:
 | `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, cargo-deny. The only recipe CI runs. |
 | `just flake-check` | `nix flake check --no-build`: evaluates every flake output and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
-| `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. The release workflow runs it. |
-| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container, as the release does. |
+| `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
+| `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
 | `just bundle` | macOS: builds `target/macos/Concierge.app` from release binaries and signs it, ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate (ADR 0067). |
 | `just dmg` | macOS: packs that app into `target/macos/Concierge-<version>-<arch>.dmg`. |
 | `just notarize FILE` | macOS: notarizes the app or the DMG and staples the ticket. Needs Apple credentials; `packaging/macos/notarize.sh` says which. |
@@ -71,12 +71,16 @@ matter:
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
+| `just mac-signoff` | From Linux: `just mac-check` on a clean, pushed HEAD, posted to GitHub as `just check (macOS)`. |
+| `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Needs the Apple secrets from Infisical. |
+| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 
 `.ensemblr/settings.toml` wires these into Ensemblr: `just setup` runs in
 every new workspace, and the run scripts are `check` (the default), `test`,
-`signoff`, `app` and `mac-check`. Each is
+`signoff`, `app`, `mac-check`, `mac-signoff`, `release-check` and `release`.
+Each is
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
 under any login shell. Keep platform logic in the justfile, never in
 `settings.toml`.
@@ -88,13 +92,14 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 `just check`, and in `just ci` too if it compiles nothing; never give CI its
 own list of steps.
 
-Releases are the one exception (ADR 0024, 0067). Pushing a `v<version>` tag
-runs `.github/workflows/release.yml`, which builds the AppImage with
-`just appimage` on Ubuntu 24.04 and the DMG with `just bundle` and `just dmg`
-on macOS, signs and notarizes the DMG with the Developer ID in the
-repository's secrets, and publishes both to GitHub Releases with
-`SHA256SUMS`. Run `just signoff` on the commit on Linux and on a Mac before
-tagging it. Nothing else compiles on GitHub.
+Releases don't compile on GitHub either (ADR 0068). `just release`, from
+Linux, builds the AppImage in an `ubuntu:24.04` container here and the DMG on
+the Mac, which signs and notarizes it with the Developer ID, then publishes
+both to GitHub Releases with `SHA256SUMS`. It takes the Apple secrets from
+the Infisical project in `.ensemblr/settings.toml`, so run it as Ensemblr's
+`release` run script or under `infisical run --`. It releases only a pushed
+commit with both signoffs: run `just signoff` and `just mac-signoff` first,
+and bump `version` in `Cargo.toml` for each release.
 
 Nix flakes only see files git knows about. After creating a file, `git add`
 it (staging is enough) or `nix develop` won't see it.

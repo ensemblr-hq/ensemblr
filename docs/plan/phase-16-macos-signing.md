@@ -3,9 +3,9 @@
 - Linear: [THE-252](https://linear.app/theswisscheese/issue/THE-252)
 - Milestone: M4 macOS app
 - Depends on: [phase 15](phase-15-macos-ui.md)
-- ADRs: 0010, 0063, 0064, 0067
+- ADRs: 0010, 0063, 0064, 0067, 0068
 - Code: `packaging/macos/`, `crates/concierge-app` (`login_item`,
-  `app_service`, `service`), the daemon's log file, and the release workflow
+  `app_service`, `service`), the daemon's log file, and `just release`
 
 ## Goal
 
@@ -31,10 +31,12 @@ build loses them on every rebuild.
 - The app starts at login with its windows hidden, as an
   `SMAppService.mainApp` login item it registers on its first start. It
   knows a start at login from the launch's Apple event.
-- Notarization and stapling of the app and then the DMG in the release
-  workflow, with the signing material in repository secrets (`just notarize`,
+- Notarization and stapling of the app and then the DMG (`just notarize`,
   `packaging/macos/notarize.sh`).
 - A DMG as the release artifact (`just dmg`), published beside the AppImage.
+  `just release` builds both on the developer's machines, the DMG on the Mac
+  over SSH, with the signing material from Infisical, and publishes them with
+  `gh`; no workflow builds releases (ADR 0068).
 
 Moved out of this phase: the Share extension, now
 [THE-287](https://linear.app/theswisscheese/issue/THE-287). An app extension
@@ -47,10 +49,11 @@ design of its own (ADR 0067).
   starts the daemon at login.
 - Permissions granted to one build are still there after installing the next.
 
-Both need the Developer ID certificate and the notary key in the
-repository's secrets, then a tagged release, then a person at a Mac. Until
-then, what has been checked is an ad hoc build: `just bundle` and `just dmg`
-on a Mac, with `codesign --verify --strict` passing.
+Both need the Developer ID certificate as a `.p12` in the Infisical project
+(the notary key is there already), then `just release`, then a person at a
+Mac. Until then, what has been checked is an ad hoc build (`just bundle` and
+`just dmg` on a Mac, with `codesign --verify --strict` passing) and the
+notary key, which Apple's notary service accepts.
 
 ## Open questions
 

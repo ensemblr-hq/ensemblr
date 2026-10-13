@@ -47,10 +47,13 @@ build_binaries() {
     for package in "${packages[@]}"; do
         arguments+=(-p "$package")
     done
-    # The build Settings' About shows (ADR 0040).
-    local commit date
-    commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || true)
-    date=$(git -C "$root" show -s --format=%cs HEAD 2>/dev/null || true)
+    # The build Settings' About shows (ADR 0040). `just release` names it,
+    # since the copy it builds from on the Mac has no history.
+    local commit=${CONCIERGE_GIT_COMMIT:-} date=${CONCIERGE_BUILD_DATE:-}
+    if [ -z "$commit" ]; then
+        commit=$(git -C "$root" rev-parse --short=12 HEAD 2>/dev/null || true)
+        date=$(git -C "$root" show -s --format=%cs HEAD 2>/dev/null || true)
+    fi
     CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
         cargo build --manifest-path "$root/Cargo.toml" --release --locked "${arguments[@]}"
 }

@@ -29,15 +29,15 @@ Every program sits in `Contents/MacOS`, because the daemon looks for `concierge-
 
 **The app is a login item through `SMAppService.mainApp`, registered on its first start only.** After that the user decides in System Settings. Removing the app from the list there leaves it unregistered, and a later start can't tell that from never registered. So a file, `concierge/login-item` in the app's state folder beside the Main window's layout, records that the app registered itself once. A login item starts with no arguments, so nothing can pass it `--hidden`. The app reads the launch's Apple event instead. When an `oapp` event's property data is `keyAELaunchedAsLogInItem`, a login item started the app, and it opens no window.
 
-**The release builds the DMG on macOS, signs it and notarizes it.** `.github/workflows/release.yml` gets a `dmg` job on a `macos-26` runner, beside the AppImage's job. It runs these steps:
+**A release signs and notarizes the app, then the DMG.** `just release` does it on the Mac (ADR 0068), in these steps:
 
-1. Builds with `just bundle` in the dev shell, signed ad hoc, with no secret in reach.
-2. Imports the Developer ID certificate into a keychain of its own and signs again with it.
+1. Builds with `packaging/macos/bundle.sh` in the dev shell, with no secret in reach.
+2. Signs with the Developer ID, from a keychain made for the run (`sign.sh`).
 3. Notarizes the app with `just notarize` and staples the ticket.
 4. Packs the DMG with `just dmg` and signs it.
 5. Notarizes and staples the DMG.
 
-The app goes to the notary service first so the copy a user drags out of the DMG carries its own ticket. The signing material comes from five repository secrets, and the Team ID from the repository variable `APPLE_TEAM_ID`; the top of the workflow lists them. They have the names and formats Ensemblr's release uses (`APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, the certificate and the key in base64), so the same values serve both, and the scripts read the same local variables (`APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`). The job makes up its keychain's password, so it needs no `KEYCHAIN_PASSWORD`. The `signoff` job now also wants a `just check (macOS)` status, and `publish` attaches the DMG and a single `SHA256SUMS` for both files.
+The app goes to the notary service first so the copy a user drags out of the DMG carries its own ticket. The scripts read the local variables Ensemblr's own signing reads: `APPLE_SIGNING_IDENTITY` for the certificate, and `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` for the notary key. ADR 0068 says where the values come from.
 
 **Updates are a manual download for now.** A new version is a new DMG on GitHub Releases. Sparkle, or anything else that updates the app in place, needs its own decision.
 
@@ -49,15 +49,14 @@ The app goes to the notary service first so the copy a user drags out of the DMG
 - **The app's login item as a second agent that passes `--hidden`**, like the Linux autostart entry. The start would be hidden for certain, with no Apple event to read. But System Settings puts all of an app's background items under one switch, so a user who wanted the daemon at login without the app (for Automations, say) couldn't have that. The app would also sit under "Allow in the Background" rather than "Open at Login".
 - **Registering the login item on every start.** It would come back after the user removed it.
 - **Notarizing only the DMG.** Stapling the DMG leaves the app inside without a ticket of its own, so the copy in Applications has to ask Apple's servers the first time it opens, and fails to open offline.
-- **Building the release with rustup on the runner**, as ADR 0024 does for the AppImage. ADR 0024 avoided Nix because a Nix-built Linux binary loads its libraries from `/nix/store`. The darwin dev shell already links against the system's libraries only and uses the runner's Xcode. Building in it gives the release the same toolchain every Mac developer has, and resvg along with it.
+- **Building the DMG with rustup**, as ADR 0024 does for the AppImage. ADR 0024 avoided Nix because a Nix-built Linux binary loads its libraries from `/nix/store`. The darwin dev shell already links against the system's libraries only and uses the Mac's Xcode. Building in it gives the release the same toolchain as `just check`, and resvg along with it.
 - **A universal binary.** It doubles the build to cover Intel Macs, and macOS 26 is the last version that runs on them. Adding it later is a second `cargo build --target x86_64-apple-darwin` and a `lipo`.
 
 ## Consequences
 
-- A release needs signoffs on both platforms, the five secrets and `APPLE_TEAM_ID`. Until they are set, `dmg` fails and nothing is published, the AppImage included.
-- Nobody has run the release workflow's `dmg` job or `notarize.sh` against Apple's service yet, because there was no certificate or API key to run them with. The first tag is their first real test.
+- Nobody has signed with the Developer ID or notarized a build yet, because there was no `.p12` to sign with. The first `just release` is their first real test.
 - Someone at a logged-in Mac still has to confirm that macOS puts `keyAELaunchedAsLogInItem` in the launch event of an `SMAppService.mainApp` login item. If it doesn't, a start at login opens the Main window and everything else still works.
 - `just daemon-start` and the app's agent share a label. Run `just daemon-stop` before trying a bundled build, or the bundled app finds the development daemon loaded and kickstarts that one.
 - What macOS does with a deleted app's registrations hasn't been checked. `docs/macos-install.md` has the user stop the daemon with `launchctl bootout` before deleting the app.
 - The development agent logs through `CONCIERGE_LOG_FILE` too, so `just daemon-logs` still reads the same file.
-- `hdiutil create` prints a deprecation warning on macOS 27 and still works. Moving to `diskutil image create` can wait until the runners have it.
+- `hdiutil create` prints a deprecation warning on macOS 27 and still works. Moving to `diskutil image create` can wait until every supported macOS has it.
