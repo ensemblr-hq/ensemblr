@@ -474,6 +474,7 @@ mod tests {
     use concierge_core::OutputChange;
 
     use super::{ProjectRef, output_list, pick_target, project_table};
+    use crate::CliError;
 
     fn project(id: &str, name: &str) -> ProjectInfo {
         ProjectInfo {

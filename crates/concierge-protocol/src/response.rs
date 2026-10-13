@@ -14,7 +14,9 @@ use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
 use crate::grant::GrantStatus;
 use crate::network::NetworkSettings;
-use crate::project::{OutputInfo, ProjectInfo, TaskDirectories};
+use crate::project::{
+    InstructionsPreview, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput, TaskDirectories,
+};
 use crate::search::SearchHit;
 use crate::storage::{StorageReport, TaskStorage, TrashOutcome};
 use crate::task::{HistoryPage, TaskInfo, TaskState};
@@ -188,6 +190,21 @@ pub enum Response {
     Instructions {
         /// The file. It exists, possibly empty.
         path: PathBuf,
+    },
+    /// The start of a Project's Instructions.
+    InstructionsPreview {
+        /// The text.
+        preview: InstructionsPreview,
+    },
+    /// What is in a Project's Memory.
+    Memory {
+        /// The Memory.
+        memory: ProjectMemory,
+    },
+    /// The Outputs of a Project's Tasks, the most recently changed first.
+    ProjectOutputs {
+        /// The files, each with its Task.
+        outputs: Vec<ProjectOutput>,
     },
     /// Where a Task's Scratch and its Project's directory are.
     TaskDirectories {

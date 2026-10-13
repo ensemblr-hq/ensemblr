@@ -88,9 +88,42 @@ fn an_unreachable_server_is_named_with_the_reason() {
         explain(&error, &server()),
         "Couldn't reach https://sync.example.com: Connection refused (os error 111)."
     );
+}
+
+fn not_sync_server(status: u16, by: Option<&str>) -> SyncError {
+    SyncError::NotSyncServer {
+        status,
+        server: by.map(str::to_owned),
+    }
+}
+
+#[test]
+fn a_404_names_the_status_the_server_header_and_what_to_check() {
     assert_eq!(
-        explain(&SyncError::NotSyncServer, &server()),
-        "https://sync.example.com isn't a Concierge Sync server."
+        explain(&not_sync_server(404, Some("cloudflare")), &server()),
+        "https://sync.example.com answered HTTP 404 (server: cloudflare), which isn't an \
+         answer from a Concierge Sync server. Check that the proxy or tunnel in front of it \
+         sends this hostname to the Sync server."
+    );
+}
+
+#[test]
+fn a_404_without_a_server_header_leaves_that_part_out() {
+    assert_eq!(
+        explain(&not_sync_server(404, None), &server()),
+        "https://sync.example.com answered HTTP 404, which isn't an answer from a Concierge \
+         Sync server. Check that the proxy or tunnel in front of it sends this hostname to the \
+         Sync server."
+    );
+}
+
+#[test]
+fn a_success_that_isnt_json_still_names_its_status() {
+    assert_eq!(
+        explain(&not_sync_server(200, Some("nginx")), &server()),
+        "https://sync.example.com answered HTTP 200 (server: nginx), but not with what a \
+         Concierge Sync server sends. Check that the address is the Sync server's and that the \
+         proxy or tunnel in front of it passes its answers through."
     );
 }
 

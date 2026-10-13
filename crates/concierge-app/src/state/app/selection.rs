@@ -1,7 +1,7 @@
 //! What [`AppState`] has open in the Main window, and the question before
 //! the editor's unsaved edits are saved or thrown away.
 
-use concierge_core::{AutomationId, TaskId};
+use concierge_core::{AutomationId, ProjectId, TaskId};
 use gpui::Context;
 
 use super::AppState;
@@ -40,7 +40,22 @@ impl AppState {
 
     /// Opens the editor for an Automation that isn't saved yet.
     pub(crate) fn start_new_automation(&mut self, cx: &mut Context<'_, Self>) {
-        self.set_selection(Some(Selection::NewAutomation), cx);
+        self.start_new_automation_in(None, cx);
+    }
+
+    /// Opens the editor for an Automation that isn't saved yet, set to run
+    /// in `project`, or in none.
+    pub(crate) fn start_new_automation_in(
+        &mut self,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.set_selection(Some(Selection::NewAutomation(project)), cx);
+    }
+
+    /// Opens `project`'s screen in the Main window.
+    pub(crate) fn select_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        self.set_selection(Some(Selection::Project(project)), cx);
     }
 
     /// Opens `selection`, unless the editor holds unsaved edits: then it
@@ -253,7 +268,7 @@ mod tests {
         app.update(cx, |app, cx| app.select(Some(task_id()), cx));
         app.read_with(cx, |app, _| {
             assert!(app.is_asking_to_discard());
-            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+            assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
         });
 
         app.update(cx, AppState::discard_edits);
@@ -291,7 +306,7 @@ mod tests {
             app.read_with(cx, |app, _| {
                 assert!(!app.is_asking_to_discard());
                 assert!(!app.is_saving_to_switch());
-                assert_eq!(app.selection(), Some(Selection::NewAutomation));
+                assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
             });
             // Still unsaved: asking again asks again.
             app.update(cx, |app, cx| app.select(Some(task_id()), cx));
@@ -307,7 +322,7 @@ mod tests {
         app.read_with(cx, |app, _| {
             assert!(app.is_saving_to_switch());
             assert!(app.is_asking_to_discard());
-            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+            assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
         });
 
         // The editor saved them.
@@ -365,7 +380,7 @@ mod tests {
         assert!(app.update(cx, AppState::discard_edits));
         app.read_with(cx, |app, _| {
             assert!(!app.is_asking_to_discard());
-            assert_eq!(app.selection(), Some(Selection::NewAutomation));
+            assert_eq!(app.selection(), Some(Selection::NewAutomation(None)));
         });
         assert!(app.update(cx, AppState::ask_to_close));
     }

@@ -1,16 +1,18 @@
 //! What [`AppState`] does with Projects: reading them from the daemon,
-//! creating, renaming, ordering and deleting one, attaching a Folder and
-//! opening its Instructions.
+//! creating, renaming, ordering and deleting one, attaching and detaching
+//! a Folder, opening its Instructions, and the tab its screen shows.
 
 use std::future::Future;
 use std::path::PathBuf;
 
-use concierge_client::{Client, ClientError, ProjectInfo, TaskInfo};
+use concierge_client::{Client, ClientError, FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::{Name, ProjectId};
 use gpui::Context;
 
 use super::AppState;
+use crate::model::projects::screen::ProjectTab;
 use crate::model::projects::{DropPlace, drop_place};
+use crate::model::selection::Selection;
 use crate::state::folder_chooser::choose_folder;
 
 /// A row dropped on another row of its list, and that list in order.
@@ -55,6 +57,12 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         self.projects.reset(projects);
+        // A Project deleted elsewhere takes its screen with it.
+        if let Some(Selection::Project(open)) = self.selection
+            && !self.projects.contains(open)
+        {
+            self.open(None, cx);
+        }
         cx.notify();
     }
 
@@ -69,20 +77,34 @@ impl AppState {
         );
     }
 
-    /// Gives `project` the name the user typed.
+    /// Gives `project` the name the user typed. The list takes the new name
+    /// as soon as the daemon answers, without waiting for another read.
     pub(crate) fn rename_project(
         &mut self,
         project: ProjectId,
         name: Name,
         cx: &mut Context<'_, Self>,
     ) {
+        self.renaming_projects.insert(project);
         self.request(
             "Couldn't rename the Project",
             move |client| async move { client.rename_project(project, name.as_str()).await },
-            |this, _renamed, cx| this.load_projects(cx),
-            |_| {},
+            |this, renamed, cx| {
+                this.projects.changed(renamed);
+                this.load_projects(cx);
+            },
+            move |this| {
+                this.renaming_projects.remove(&project);
+            },
             cx,
         );
+    }
+
+    /// Whether a rename of `project` is on its way to the daemon, so a
+    /// screen holding the name the user typed keeps it until it is
+    /// answered.
+    pub(crate) fn is_renaming_project(&self, project: ProjectId) -> bool {
+        self.renaming_projects.contains(&project)
     }
 
     /// Deletes `project`. Its Tasks leave it and show among the Tasks that
@@ -92,9 +114,13 @@ impl AppState {
             "Couldn't delete the Project",
             move |client| async move { client.delete_project(project).await },
             move |this, (), cx| {
-                // A deleted Project has nothing left to fold.
+                // A deleted Project has nothing left to fold, or to show.
                 if this.layout.project_collapsed(project) {
                     this.toggle_project(project, cx);
+                }
+                this.project_tabs.remove(&project);
+                if this.selection == Some(Selection::Project(project)) {
+                    this.open(None, cx);
                 }
                 this.load_projects(cx);
             },
@@ -189,6 +215,94 @@ impl AppState {
             |_| {},
             cx,
         );
+    }
+
+    /// Detaches the Folder at `path` from `project`, and so from every
+    /// Task in it. The files stay where they are.
+    pub(crate) fn detach_project_folder(
+        &mut self,
+        project: ProjectId,
+        path: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.request(
+            "Couldn't detach the Folder",
+            move |client| async move { client.detach_project_folder(project, path).await },
+            |this, _detached, cx| this.load_projects(cx),
+            |_| {},
+            cx,
+        );
+    }
+
+    /// Asks for a directory, then says it is where `folder` of `project` is
+    /// on this Machine (ADR 0076). Not while a Computer use session runs: a
+    /// Folder widens what the Project's Tasks reach.
+    pub(crate) fn map_project_folder(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.client.is_none() || self.refuse_new_work(cx) {
+            return;
+        }
+        let chosen = choose_folder(cx);
+        cx.spawn(async move |this, cx| {
+            let chosen = chosen.await;
+            let _gone = this.update(cx, |this, cx| match chosen {
+                // A session may have started while the chooser was open.
+                Ok(Some(_)) if this.refuse_new_work(cx) => {}
+                Ok(Some(path)) => this.send_project_mapping(project, folder, Some(path), cx),
+                Ok(None) => {}
+                Err(error) => this.report(error, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Forgets where `folder` of `project` is on this Machine.
+    pub(crate) fn forget_project_mapping(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.send_project_mapping(project, folder, None, cx);
+    }
+
+    /// Sends the mapping, then reads the Projects again: the daemon's
+    /// answer to them carries the Folders' places.
+    fn send_project_mapping(
+        &mut self,
+        project: ProjectId,
+        folder: PathBuf,
+        path: Option<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let failure = if path.is_some() {
+            "Couldn't map the Folder"
+        } else {
+            "Couldn't forget where the Folder is"
+        };
+        let target = FolderTarget::Project { id: project };
+        self.request(
+            failure,
+            move |client| async move { client.map_folder(target, folder, path).await },
+            |this, (), cx| this.load_projects(cx),
+            |_| {},
+            cx,
+        );
+    }
+
+    /// The tab `project`'s screen shows when it opens: the one it last
+    /// showed in this run, else its Tasks.
+    pub(crate) fn project_tab(&self, project: ProjectId) -> ProjectTab {
+        self.project_tabs.get(&project).copied().unwrap_or_default()
+    }
+
+    /// Keeps `tab` as the one `project`'s screen opens on next.
+    pub(crate) fn show_project_tab(&mut self, project: ProjectId, tab: ProjectTab) {
+        self.project_tabs.insert(project, tab);
     }
 
     /// Opens `project`'s Instructions in the user's editor. The daemon

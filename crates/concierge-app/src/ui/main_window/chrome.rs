@@ -32,8 +32,9 @@ pub(super) fn callout<E: Styled + InteractiveElement>(element: E, color: Hsla) -
         .border_color(color.opacity(0.28))
 }
 
-/// What the sidebar shows next to a Task that needs attention.
-pub(super) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
+/// What the sidebar shows next to a Task that needs attention. The
+/// Project screen's Tasks carry the same.
+pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
     let dot = |color| {
         div()
             .size(px(7.))

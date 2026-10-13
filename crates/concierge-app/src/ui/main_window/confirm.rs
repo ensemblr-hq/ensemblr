@@ -1,5 +1,6 @@
 //! The question the sidebar asks before it deletes a Task, a Project or an
-//! Automation. Deleting a Task also lists the files it made outside its
+//! Automation, and the one the Project screen asks before it detaches a
+//! Folder. Deleting a Task also lists the files it made outside its
 //! Scratch, each with a checkbox, unchecked: the ones the user checks go to
 //! the trash with it (ADR 0051).
 
@@ -36,17 +37,47 @@ pub(crate) fn confirm_delete(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let delete = Rc::new(delete);
+    confirm(
+        Question {
+            title,
+            description,
+            ok: "Delete",
+            variant: ButtonVariant::Danger,
+        },
+        delete,
+        window,
+        cx,
+    );
+}
+
+/// A question before doing something: what it asks, what follows, and the
+/// button that does it.
+pub(crate) struct Question {
+    pub(crate) title: SharedString,
+    pub(crate) description: SharedString,
+    pub(crate) ok: &'static str,
+    pub(crate) variant: ButtonVariant,
+}
+
+/// Asks the user `question` and calls `act` when they choose its button.
+/// Cancel, Escape or clicking away does nothing.
+pub(crate) fn confirm(
+    question: Question,
+    act: impl Fn(&mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let act = Rc::new(act);
     window.open_alert_dialog(cx, move |alert, _, _| {
-        let delete = Rc::clone(&delete);
+        let act = Rc::clone(&act);
         alert
             .confirm()
-            .title(title.clone())
-            .description(description.clone())
-            .ok_text("Delete")
-            .ok_variant(ButtonVariant::Danger)
+            .title(question.title.clone())
+            .description(question.description.clone())
+            .ok_text(question.ok)
+            .ok_variant(question.variant)
             .on_ok(move |_, _, cx| {
-                delete(cx);
+                act(cx);
                 true
             })
     });

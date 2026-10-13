@@ -1,7 +1,7 @@
-//! What the Main window's content pane shows: a Task, an Automation's
-//! editor, or Settings.
+//! What the Main window's content pane shows: a Task, a Project's screen,
+//! an Automation's editor, or Settings.
 
-use concierge_core::{AutomationId, TaskId};
+use concierge_core::{AutomationId, ProjectId, TaskId};
 
 /// Opening something else (or nothing), or closing the Main window, held
 /// back while the editor has unsaved edits and the user is asked what
@@ -19,10 +19,14 @@ pub(crate) enum Switch {
 pub(crate) enum Selection {
     /// A Task, including a Run, which is a Task.
     Task(TaskId),
+    /// A Project's screen: its Tasks, Outputs, Folders, Automations and
+    /// Instructions.
+    Project(ProjectId),
     /// An Automation's editor and Run history.
     Automation(AutomationId),
-    /// The editor for an Automation that isn't saved yet.
-    NewAutomation,
+    /// The editor for an Automation that isn't saved yet, starting in the
+    /// Project it was started from, if any.
+    NewAutomation(Option<ProjectId>),
     /// Settings, open on one of its sections.
     Settings(SettingsSection),
 }

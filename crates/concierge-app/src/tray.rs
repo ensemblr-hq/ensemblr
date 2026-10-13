@@ -33,11 +33,15 @@ pub(crate) enum TrayEvent {
 
 /// The icon's menu, top to bottom: each item's label and what it asks for,
 /// and `None` for a separator.
-const MENU: [Option<(&str, TrayEvent)>; 5] = [
+const MENU: [Option<(&str, TrayEvent)>; 6] = [
     Some(("Open Concierge", TrayEvent::Command(UiCommand::OpenMain))),
     Some(("Quick panel", TrayEvent::Command(UiCommand::OpenQuickPanel))),
     Some(("New Chat", TrayEvent::Command(UiCommand::NewChat))),
     None,
+    Some((
+        "Settings\u{2026}",
+        TrayEvent::Command(UiCommand::OpenSettings),
+    )),
     Some(("Quit", TrayEvent::Quit)),
 ];
 
@@ -71,7 +75,13 @@ mod tests {
         let labels: Vec<&str> = MENU.iter().flatten().map(|(label, _)| *label).collect();
         assert_eq!(
             labels,
-            ["Open Concierge", "Quick panel", "New Chat", "Quit"]
+            [
+                "Open Concierge",
+                "Quick panel",
+                "New Chat",
+                "Settings\u{2026}",
+                "Quit"
+            ]
         );
         assert_eq!(MENU.last(), Some(&Some(("Quit", TrayEvent::Quit))));
     }

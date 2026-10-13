@@ -28,16 +28,20 @@ impl Refresh {
     /// Asks for a read. Returns whether to start it now: not while one is on
     /// its way, which only gets another after it.
     fn ask(&mut self) -> bool {
-        let start = *self == Self::Idle;
-        *self = if start { Self::Reading } else { Self::Stale };
-        start
+        self.move_on(Self::Idle, Self::Reading, Self::Stale)
     }
 
     /// A read ended. Returns whether another is due at once.
     fn end(&mut self) -> bool {
-        let again = *self == Self::Stale;
-        *self = if again { Self::Reading } else { Self::Idle };
-        again
+        self.move_on(Self::Stale, Self::Reading, Self::Idle)
+    }
+
+    /// Moves to `taken` when it stands at `from`, to `otherwise` when it
+    /// doesn't, and says which.
+    fn move_on(&mut self, from: Self, taken: Self, otherwise: Self) -> bool {
+        let hit = *self == from;
+        *self = if hit { taken } else { otherwise };
+        hit
     }
 }
 

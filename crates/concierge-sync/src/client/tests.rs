@@ -15,7 +15,17 @@ const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
 /// A server that answers one request with `status` and `body`, and hands
 /// back the request it got.
 async fn answering(status: &str, body: &str) -> (SyncClient, JoinHandle<String>) {
-    let (client, requests) = answering_each(&[(status, body)]).await;
+    answering_with(status, "", body).await
+}
+
+/// [`answering`] with `headers` added to the answer, each ending in
+/// `\r\n`.
+async fn answering_with(
+    status: &str,
+    headers: &str,
+    body: &str,
+) -> (SyncClient, JoinHandle<String>) {
+    let (client, requests) = serve(&[(status, headers, body)]).await;
     let one = tokio::spawn(async move { requests.await.unwrap().remove(0) });
     (client, one)
 }
@@ -23,14 +33,23 @@ async fn answering(status: &str, body: &str) -> (SyncClient, JoinHandle<String>)
 /// A server that answers one connection after another with each of
 /// `answers`, a status and a body, and hands back the requests it got.
 async fn answering_each(answers: &[(&str, &str)]) -> (SyncClient, JoinHandle<Vec<String>>) {
+    let answers: Vec<_> = answers
+        .iter()
+        .map(|(status, body)| (*status, "", *body))
+        .collect();
+    serve(&answers).await
+}
+
+/// [`answering_each`] with extra headers per answer.
+async fn serve(answers: &[(&str, &str, &str)]) -> (SyncClient, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let answers: Vec<String> = answers
         .iter()
-        .map(|(status, body)| {
+        .map(|(status, headers, body)| {
             format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-                 Connection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{headers}\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
         })
@@ -80,7 +99,47 @@ async fn a_web_page_is_not_a_sync_server() {
     let (client, _server) = answering("200 OK", "<html>Welcome</html>").await;
     assert_eq!(
         client.server_info().await.unwrap_err(),
-        SyncError::NotSyncServer
+        SyncError::NotSyncServer {
+            status: 200,
+            server: None
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_404_from_a_proxy_keeps_its_status_and_server_header() {
+    let (client, _server) = answering_with("404 Not Found", "Server: cloudflare\r\n", "").await;
+    assert_eq!(
+        client.server_info().await.unwrap_err(),
+        SyncError::NotSyncServer {
+            status: 404,
+            server: Some("cloudflare".to_owned())
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_404_without_a_server_header_keeps_only_its_status() {
+    let (client, _server) = answering("404 Not Found", "").await;
+    assert_eq!(
+        client.server_info().await.unwrap_err(),
+        SyncError::NotSyncServer {
+            status: 404,
+            server: None
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_success_that_isnt_json_keeps_its_status_and_server_header() {
+    let (client, _server) =
+        answering_with("200 OK", "Server: nginx\r\n", "<html>Welcome</html>").await;
+    assert_eq!(
+        client.server_info().await.unwrap_err(),
+        SyncError::NotSyncServer {
+            status: 200,
+            server: Some("nginx".to_owned())
+        }
     );
 }
 

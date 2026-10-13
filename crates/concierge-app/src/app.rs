@@ -70,7 +70,7 @@ use crate::ui::overlay;
 use crate::ui::quick_panel::{PopOut, QuickPanel};
 use crate::ui::share_picker::SharePicker;
 use crate::ui::{assets, theme};
-use crate::ui::{automation_view, computer_use};
+use crate::ui::{automation_view, computer_use, project_view};
 
 /// The app id: the Wayland app id, the macOS bundle id (ADR 0037), and the
 /// D-Bus name the running UI owns on Linux.
@@ -422,6 +422,7 @@ fn on_command(received: Received, cx: &mut App) {
             let app = cx.global::<Concierge>().app.clone();
             app.update(cx, AppState::new_chat);
         }
+        UiCommand::OpenSettings => show_settings(None, cx),
         UiCommand::OpenQuickPanel => {
             if !activate_quick_panel(cx) {
                 open_quick_panel(source, at, cx);
@@ -681,6 +682,7 @@ fn start_shortcuts(cx: &mut App) {
     }
     shortcuts::start(file, main_window::key_binding, cx);
     automation_view::bind_keys(cx);
+    project_view::bind_keys(cx);
     act_on_shortcuts(cx);
 }
 

@@ -7,7 +7,7 @@ mod prompt_file;
 pub(crate) use prompt_file::directory as prompts_directory;
 
 use concierge_client::{ConnectorScope, RunNow};
-use concierge_core::{AutomationId, TaskId};
+use concierge_core::{AutomationId, ProjectId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::model::automations::form::{Field, Shown, field_error, refusal};
@@ -88,6 +88,29 @@ impl AutomationModel {
                     .map(AutomationDraft::from_info)
             })
             .unwrap_or_default();
+        Self::with_draft(app, id, draft, cx)
+    }
+
+    /// The editor for a new Automation that runs in `project`, or in none.
+    /// The Project counts as where it started, not as an edit.
+    pub(crate) fn new_in(
+        app: Entity<AppState>,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let draft = AutomationDraft {
+            project,
+            ..AutomationDraft::default()
+        };
+        Self::with_draft(app, None, draft, cx)
+    }
+
+    fn with_draft(
+        app: Entity<AppState>,
+        id: Option<AutomationId>,
+        draft: AutomationDraft,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let target = id.map_or(
             Target::Unsaved {
                 project: draft.project,

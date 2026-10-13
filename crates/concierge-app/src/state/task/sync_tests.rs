@@ -387,6 +387,9 @@ fn mapping_a_project_folder_reads_the_projects_again(cx: &mut TestAppContext) {
         _ => refused("unsupported", "not in this test"),
     });
     let (model, _runtime) = connected(&fake, cx);
+    // Connecting reads the Projects once; only a read after that is the
+    // mapping's.
+    wait_until(cx, |_| !fake.requests("list_projects").is_empty());
     let before = fake.requests("list_projects").len();
 
     model.update(cx, |model, cx| {

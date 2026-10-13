@@ -225,74 +225,8 @@ impl TaskModel {
     /// Takes in what following the Task reported.
     pub(crate) fn receive(&mut self, feed: TaskFeed, cx: &mut Context<'_, Self>) {
         match feed {
-            TaskFeed::Attached { history, state } => {
-                self.timeline.reread(history, &state);
-                self.options = state.options.clone();
-                self.context_window = state.context_window;
-                self.info = Some(state.task);
-                self.attached = true;
-                self.rebuilds += 1;
-                self.error = None;
-                self.read_outputs_elsewhere(cx);
-                self.attached_again(cx);
-            }
-            TaskFeed::Update(update) => {
-                let was_elsewhere = self
-                    .info
-                    .as_ref()
-                    .is_some_and(|info| info.status.is_elsewhere());
-                match &update {
-                    // A file the Task just wrote may be one only another
-                    // Machine has.
-                    Update::Entry { entry } if matches!(entry.kind, EntryKind::Output { .. }) => {
-                        self.read_outputs_elsewhere(cx);
-                    }
-                    Update::TaskChanged { task } => {
-                        let mapped = self
-                            .info
-                            .as_ref()
-                            .is_some_and(|info| info.places != task.places);
-                        self.info = Some(task.clone());
-                        // The daemon translates the history's paths with the
-                        // places.
-                        if mapped {
-                            self.refresh_files(true, cx);
-                        }
-                    }
-                    Update::Status { status } => {
-                        if let Some(info) = &mut self.info {
-                            info.status = status.clone();
-                        }
-                    }
-                    Update::PermissionResolved { request, .. }
-                    | Update::QuestionResolved { request, .. } => {
-                        self.answering.remove(request);
-                    }
-                    Update::TaskDeleted { .. } => self.deleted = true,
-                    Update::Text { .. } => {
-                        if let Some(sent) = self.turn_started.take() {
-                            latency::first_token(sent);
-                        }
-                    }
-                    Update::TurnFinished { .. } => {
-                        self.turn_started = None;
-                        // Its files may have synced down.
-                        self.refresh_files(false, cx);
-                    }
-                    Update::OptionsChanged { options } => self.options = options.clone(),
-                    Update::ContextWindowChanged { context_window } => {
-                        self.context_window = *context_window;
-                    }
-                    _ => {}
-                }
-                self.timeline.apply(update);
-                // A turn that ran on another Machine ended: its files came
-                // down with it, and the history names them by their paths
-                // here.
-                if was_elsewhere && !self.is_elsewhere() {
-                    self.refresh_files(true, cx);
-                }
-            }
+            TaskFeed::Attached { history, state } => self.attach(history, *state, cx),
+            TaskFeed::Update(update) => self.apply_update(update, cx),
             // The Main window says the daemon is gone; the history stays.
             TaskFeed::Disconnected => {}
             TaskFeed::Failed(message) => {
@@ -305,6 +239,81 @@ impl TaskModel {
         }
         self.follow_questions();
         cx.notify();
+    }
+
+    /// Takes in the history and the state the updates start from.
+    fn attach(&mut self, history: Vec<Entry>, state: TaskState, cx: &mut Context<'_, Self>) {
+        self.timeline.reread(history, &state);
+        self.options = state.options.clone();
+        self.context_window = state.context_window;
+        self.info = Some(state.task);
+        self.attached = true;
+        self.rebuilds += 1;
+        self.error = None;
+        self.read_outputs_elsewhere(cx);
+        self.attached_again(cx);
+    }
+
+    /// Takes in one update to the Task.
+    fn apply_update(&mut self, update: Update, cx: &mut Context<'_, Self>) {
+        let was_elsewhere = self
+            .info
+            .as_ref()
+            .is_some_and(|info| info.status.is_elsewhere());
+        self.note_update(&update, cx);
+        self.timeline.apply(update);
+        // A turn that ran on another Machine ended: its files came down with
+        // it, and the history names them by their paths here.
+        if was_elsewhere && !self.is_elsewhere() {
+            self.refresh_files(true, cx);
+        }
+    }
+
+    /// Keeps what `update` says about the Task beside its timeline.
+    fn note_update(&mut self, update: &Update, cx: &mut Context<'_, Self>) {
+        match update {
+            // A file the Task just wrote may be one only another Machine
+            // has.
+            Update::Entry { entry } if matches!(entry.kind, EntryKind::Output { .. }) => {
+                self.read_outputs_elsewhere(cx);
+            }
+            Update::TaskChanged { task } => {
+                let mapped = self
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.places != task.places);
+                self.info = Some(task.clone());
+                // The daemon translates the history's paths with the places.
+                if mapped {
+                    self.refresh_files(true, cx);
+                }
+            }
+            Update::Status { status } => {
+                if let Some(info) = &mut self.info {
+                    info.status = status.clone();
+                }
+            }
+            Update::PermissionResolved { request, .. }
+            | Update::QuestionResolved { request, .. } => {
+                self.answering.remove(request);
+            }
+            Update::TaskDeleted { .. } => self.deleted = true,
+            Update::Text { .. } => {
+                if let Some(sent) = self.turn_started.take() {
+                    latency::first_token(sent);
+                }
+            }
+            Update::TurnFinished { .. } => {
+                self.turn_started = None;
+                // Its files may have synced down.
+                self.refresh_files(false, cx);
+            }
+            Update::OptionsChanged { options } => self.options = options.clone(),
+            Update::ContextWindowChanged { context_window } => {
+                self.context_window = *context_window;
+            }
+            _ => {}
+        }
     }
 
     /// Stops the turn Claude is working on.

@@ -1,6 +1,7 @@
 //! The answers to the requests the registry handles by itself, one function
 //! per family of requests.
 
+use super::projects::answer_project;
 use super::{ConnectionId, misrouted};
 use crate::automation::RunNow;
 use crate::registry::Registry;
@@ -294,58 +295,4 @@ async fn answer_run(registry: &Registry, request: Request) -> Result<Response, F
         },
         project => return answer_project(registry, project).await,
     })
-}
-
-/// Answers a request about Projects.
-pub(super) async fn answer_project(
-    registry: &Registry,
-    request: Request,
-) -> Result<Response, Failure> {
-    let project = match request {
-        Request::ListProjects => {
-            return Ok(Response::Projects {
-                projects: registry.projects().await?,
-            });
-        }
-        Request::OpenInstructions { project } => {
-            return Ok(Response::Instructions {
-                path: registry.open_instructions(project).await?,
-            });
-        }
-        Request::DeleteProject { project } => {
-            registry.delete_project(project).await?;
-            return Ok(Response::Done);
-        }
-        Request::CreateProject { name, folders } => registry.create_project(name, folders).await?,
-        Request::RenameProject { project, name } => registry.rename_project(project, name).await?,
-        Request::AttachProjectFolder { project, path } => {
-            registry.attach_project_folder(project, &path).await?
-        }
-        Request::DetachProjectFolder { project, path } => {
-            registry.detach_project_folder(project, &path).await?
-        }
-        order => return answer_order(registry, order).await,
-    };
-    Ok(Response::Project { project })
-}
-
-/// Answers a request that pins or unpins a Task, or places a Task or a
-/// Project in its list (ADR 0028, 0030). These take their turn with each
-/// other, not with the Task's other requests: placing one reads where the
-/// others sit.
-async fn answer_order(registry: &Registry, request: Request) -> Result<Response, Failure> {
-    match request {
-        Request::PinTask { task, before } => registry.pin(task, before).await?,
-        Request::UnpinTask { task } => registry.unpin(task).await?,
-        Request::PlaceTask {
-            task,
-            next_to,
-            below,
-        } => registry.place_task(task, next_to, below).await?,
-        Request::PlaceProject { project, before } => {
-            registry.place_project(project, before).await?;
-        }
-        other => return Err(misrouted(&other)),
-    }
-    Ok(Response::Done)
 }

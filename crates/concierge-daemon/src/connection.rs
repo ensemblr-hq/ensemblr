@@ -29,11 +29,13 @@ use crate::registry::Registry;
 use crate::remembered::{self, Choice};
 use crate::task::{Pending, Sent, TaskHandle, attachments, record};
 use order::Line;
+use projects::answer_project;
 
 mod answer;
 mod order;
+mod projects;
 
-use answer::{answer, answer_computer_use, answer_project};
+use answer::{answer, answer_computer_use};
 
 /// How many frames may wait for a slow client before the daemon gives up
 /// on it. A client that falls this far behind is disconnected; when it

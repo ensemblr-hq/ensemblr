@@ -64,7 +64,9 @@ impl Broker {
     /// Every request is named, so a new one can't slip past unclassified.
     #[expect(
         clippy::match_same_arms,
-        reason = "each group of requests goes through for a reason of its own"
+        clippy::too_many_lines,
+        reason = "each group of requests goes through for a reason of its own, and every request \
+                  is named"
     )]
     pub(crate) fn refuse_during_session(&self, request: &Request) -> Result<(), Failure> {
         let Some(running) = self.running() else {
@@ -151,6 +153,9 @@ impl Broker {
             // Reading, subscribing and hosting the overlay.
             Request::ListTasks { .. }
             | Request::Outputs { .. }
+            | Request::ProjectOutputs { .. }
+            | Request::PreviewInstructions { .. }
+            | Request::ProjectMemory { .. }
             | Request::ListProjects
             | Request::ListAutomations
             | Request::AutomationRuns { .. }

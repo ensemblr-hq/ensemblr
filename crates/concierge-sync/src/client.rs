@@ -226,18 +226,19 @@ impl SyncClient {
         let answer = self
             .send_within(limit, method, path.to_owned(), token, body)
             .await?;
-        serde_json::from_slice(&answer).map_err(|_| SyncError::NotSyncServer)
+        serde_json::from_slice(&answer.body)
+            .map_err(|_| SyncError::not_sync_server(answer.status, answer.server.as_deref()))
     }
 
-    /// Sends a request on the blocking pool and returns the body of a
-    /// successful answer.
+    /// Sends a request on the blocking pool and returns a successful
+    /// answer.
     async fn send(
         &self,
         method: Method,
         path: String,
         token: Option<&MachineToken>,
         body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, SyncError> {
+    ) -> Result<Answer, SyncError> {
         self.send_within(REQUEST_LIMIT, method, path, token, body)
             .await
     }
@@ -250,7 +251,7 @@ impl SyncClient {
         path: String,
         token: Option<&MachineToken>,
         body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, SyncError> {
+    ) -> Result<Answer, SyncError> {
         let agent = self.agent.clone();
         let url = self.address.url(&path);
         let authorization = token.map(|token| bearer(token.as_str()));
@@ -261,19 +262,30 @@ impl SyncClient {
         .map_err(|_| SyncError::Unreachable {
             reason: "the request stopped".to_owned(),
         })?;
-        let (status, body) = answer.map_err(|error| unreachable_in(&error, limit.said))?;
-        succeeded(status, body)
+        let answer = answer.map_err(|error| unreachable_in(&error, limit.said))?;
+        succeeded(answer)
     }
 }
 
-/// The body of an answer with `status` if it succeeded, the error it
-/// stands for otherwise.
-fn succeeded(status: u16, body: Vec<u8>) -> Result<Vec<u8>, SyncError> {
-    if (200..300).contains(&status) {
-        Ok(body)
+/// `answer` if it succeeded, the error it stands for otherwise.
+fn succeeded(answer: Answer) -> Result<Answer, SyncError> {
+    if (200..300).contains(&answer.status) {
+        Ok(answer)
     } else {
-        Err(SyncError::from_answer(status, &body))
+        Err(SyncError::from_answer(
+            answer.status,
+            answer.server.as_deref(),
+            &answer.body,
+        ))
     }
+}
+
+/// A whole answer: its status, its `Server` header when it sent one, and
+/// its body.
+struct Answer {
+    status: u16,
+    server: Option<String>,
+    body: Vec<u8>,
 }
 
 /// Makes one request, to answer within `limit`, and reads the whole
@@ -285,7 +297,7 @@ fn call(
     authorization: Option<&str>,
     body: Option<Vec<u8>>,
     limit: Limit,
-) -> Result<(u16, Vec<u8>), ureq::Error> {
+) -> Result<Answer, ureq::Error> {
     let mut answer = match method {
         Method::Get | Method::Delete => {
             let request = if matches!(method, Method::Get) {
@@ -324,17 +336,24 @@ fn call(
     read_answer(&mut answer)
 }
 
-/// The status and whole body of an answer.
-fn read_answer(
-    answer: &mut ureq::http::Response<ureq::Body>,
-) -> Result<(u16, Vec<u8>), ureq::Error> {
+/// The status, `Server` header and whole body of an answer.
+fn read_answer(answer: &mut ureq::http::Response<ureq::Body>) -> Result<Answer, ureq::Error> {
     let status = answer.status().as_u16();
+    let server = answer
+        .headers()
+        .get("Server")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let body = answer
         .body_mut()
         .with_config()
         .limit(MAX_ANSWER)
         .read_to_vec()?;
-    Ok((status, body))
+    Ok(Answer {
+        status,
+        server,
+        body,
+    })
 }
 
 /// A request body as JSON. Every body in [`wire`](crate::wire) is plain

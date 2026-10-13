@@ -3,7 +3,10 @@
 use std::path::PathBuf;
 
 use concierge_core::{ProjectId, TaskId};
-use concierge_protocol::{FolderTarget, ProjectInfo, Request, Response, TaskDirectories};
+use concierge_protocol::{
+    FolderTarget, InstructionsPreview, ProjectInfo, ProjectMemory, ProjectOutput, Request,
+    Response, TaskDirectories,
+};
 
 use super::Client;
 use crate::error::ClientError;
@@ -184,6 +187,56 @@ impl Client {
     pub async fn open_instructions(&self, project: ProjectId) -> Result<PathBuf, ClientError> {
         match self.request(Request::OpenInstructions { project }).await? {
             Response::Instructions { path } => Ok(path),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The start of `project`'s Instructions, for a preview. Makes no file:
+    /// a Project without Instructions has an empty preview.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Project is gone.
+    pub async fn preview_instructions(
+        &self,
+        project: ProjectId,
+    ) -> Result<InstructionsPreview, ClientError> {
+        match self
+            .request(Request::PreviewInstructions { project })
+            .await?
+        {
+            Response::InstructionsPreview { preview } => Ok(preview),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The files in `project`'s Memory.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Project is gone.
+    pub async fn project_memory(&self, project: ProjectId) -> Result<ProjectMemory, ClientError> {
+        match self.request(Request::ProjectMemory { project }).await? {
+            Response::Memory { memory } => Ok(memory),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The Outputs of every Task in `project`, each with its Task, the most
+    /// recently changed first. Work files aren't among them.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, for
+    /// example because the Project is gone.
+    pub async fn project_outputs(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<ProjectOutput>, ClientError> {
+        match self.request(Request::ProjectOutputs { project }).await? {
+            Response::ProjectOutputs { outputs } => Ok(outputs),
             _ => Err(ClientError::Unexpected),
         }
     }

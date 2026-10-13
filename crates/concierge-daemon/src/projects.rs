@@ -8,17 +8,22 @@
 //! the daemon makes the file when a client wants to open it and never
 //! writes to it.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Name, Project, ProjectId, TaskId};
+use concierge_core::{Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
-use concierge_protocol::{Failure, FailureKind, FolderTarget, ProjectInfo, TaskDirectories};
+use concierge_protocol::{
+    Failure, FailureKind, FolderTarget, InstructionsPreview, ProjectInfo, ProjectMemory,
+    ProjectOutput, TaskDirectories,
+};
 use concierge_store::Reader;
 use uuid::Uuid;
 
 use crate::folder;
-use crate::registry::{Registry, internal, unknown_task};
+use crate::memory;
+use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, roots_of, unknown_task};
 use crate::sync::files;
 use crate::task::record::folder_paths;
 
@@ -162,6 +167,131 @@ impl Registry {
                     format!("Couldn't make the Project's Instructions file: {error}"),
                 )
             })
+    }
+
+    /// The start of `project`'s Instructions, as the user would read it.
+    /// The file isn't made: a Project that has none has an empty preview.
+    pub(crate) async fn preview_instructions(
+        &self,
+        project: ProjectId,
+    ) -> Result<InstructionsPreview, Failure> {
+        let project = self.project(project).await?;
+        let file = self
+            .shared
+            .layout
+            .project_directory(&project)
+            .join(Instructions::FILE_NAME);
+        blocking(
+            "The Project's Instructions didn't answer in time.",
+            move || read_preview(&file),
+        )
+        .await?
+        .map_err(|error| {
+            Failure::new(
+                FailureKind::Internal,
+                format!("Couldn't read the Project's Instructions file: {error}"),
+            )
+        })
+    }
+
+    /// `project`'s Memory: what Claude Code has saved for its directory.
+    pub(crate) async fn project_memory(
+        &self,
+        project: ProjectId,
+    ) -> Result<ProjectMemory, Failure> {
+        let project = self.project(project).await?;
+        let layout = self.shared.layout.clone();
+        let directory = layout.project_directory(&project);
+        // Finding the entry canonicalizes the path, which touches the disk.
+        blocking("The Project's Memory didn't answer in time.", move || {
+            memory::read(&layout.memory_directory(&directory))
+        })
+        .await
+    }
+
+    /// The Outputs of every Task in `project`, archived ones too, newest
+    /// first, each with the Task that made it. Work files stay out
+    /// (ADR 0057), and so does a file deleted since.
+    pub(crate) async fn project_outputs(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<ProjectOutput>, Failure> {
+        let layout = self.shared.layout.clone();
+        let this = self.shared.store.machine();
+        let found = self
+            .shared
+            .store
+            .read(move |reader| {
+                if reader.project(project)?.is_none() {
+                    return Ok(None);
+                }
+                let mut found = Vec::new();
+                for summary in reader.tasks()? {
+                    let task = summary.task.id();
+                    if summary.task.project() != Some(project) {
+                        continue;
+                    }
+                    let Some(roots) = roots_of(reader, &layout, this, task)? else {
+                        continue;
+                    };
+                    for output in reader.outputs(task)? {
+                        if !roots.is_work_file(output.path()) {
+                            found.push((task, output.path().to_owned(), output.change()));
+                        }
+                    }
+                }
+                Ok(Some(found))
+            })
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_project(project))?;
+        let looked = tokio::task::spawn_blocking({
+            let found = found.clone();
+            move || {
+                found
+                    .iter()
+                    .map(|(_, path, _)| std::fs::symlink_metadata(path).ok())
+                    .map(|metadata| metadata.map(|metadata| memory::modified_millis(&metadata)))
+                    .collect::<Vec<_>>()
+            }
+        });
+        // A stat that doesn't answer in time keeps the file, undated.
+        let checked = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
+            .await
+            .ok()
+            .and_then(Result::ok);
+        let mut outputs: Vec<ProjectOutput> = match checked {
+            Some(checked) => found
+                .into_iter()
+                .zip(checked)
+                .filter_map(|((task, path, change), modified)| {
+                    modified.map(|modified| ProjectOutput {
+                        task,
+                        path,
+                        change,
+                        modified,
+                    })
+                })
+                .collect(),
+            None => found
+                .into_iter()
+                .map(|(task, path, change)| ProjectOutput {
+                    task,
+                    path,
+                    change,
+                    modified: None,
+                })
+                .collect(),
+        };
+        // Newest first, the undated last, then by path.
+        outputs.sort_by(|a, b| {
+            b.modified
+                .is_some()
+                .cmp(&a.modified.is_some())
+                .then(b.modified.cmp(&a.modified))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        Ok(outputs)
     }
 
     /// Makes `task`'s Scratch, and its Project's directory when it is in a
@@ -359,9 +489,75 @@ impl Registry {
     }
 }
 
+/// Runs `work` off the async threads, for as long as the Outputs are
+/// given. When the disk doesn't answer by then, the request fails with
+/// `late` instead of waiting on it.
+async fn blocking<T: Send + 'static>(
+    late: &'static str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Failure> {
+    match tokio::time::timeout(OUTPUTS_PATIENCE, tokio::task::spawn_blocking(work)).await {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
+        Err(_) => Err(Failure::new(FailureKind::Internal, late)),
+    }
+}
+
 fn project_name(name: String) -> Result<Name, Failure> {
     Name::new(name)
         .map_err(|_| Failure::new(FailureKind::InvalidRequest, "A Project needs a name."))
+}
+
+/// How much of the Instructions file a preview carries.
+const PREVIEW_LIMIT: usize = 16 * 1024;
+
+/// The start of the file at `path`: at most [`PREVIEW_LIMIT`] bytes, cut
+/// back to a character boundary, with a file that isn't there as empty.
+fn read_preview(path: &Path) -> io::Result<InstructionsPreview> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(InstructionsPreview {
+                text: String::new(),
+                truncated: false,
+            });
+        }
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    // One byte past the limit says whether the file goes on.
+    file.take(PREVIEW_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > PREVIEW_LIMIT;
+    bytes.truncate(PREVIEW_LIMIT);
+    if truncated {
+        // The cut may have split a character: drop that stub, but keep
+        // replacing bytes that were never UTF-8.
+        bytes.truncate(whole_characters(&bytes));
+    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(InstructionsPreview { text, truncated })
+}
+
+/// How many of `bytes` to keep so that no UTF-8 sequence is left
+/// incomplete at the end: all of them, unless the last character is cut
+/// short.
+fn whole_characters(bytes: &[u8]) -> usize {
+    let end = bytes.len();
+    for start in (end.saturating_sub(3)..end).rev() {
+        let Some(&byte) = bytes.get(start) else {
+            continue;
+        };
+        let needed = match byte {
+            0x80..=0xBF => continue,
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 1,
+        };
+        return if end - start < needed { start } else { end };
+    }
+    end
 }
 
 pub(crate) fn unknown_project(project: ProjectId) -> Failure {
@@ -377,4 +573,77 @@ fn unmade(what: &str, error: &io::Error) -> Failure {
         FailureKind::Internal,
         format!("Couldn't make {what}: {error}"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preview_of(bytes: &[u8]) -> InstructionsPreview {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("CLAUDE.md");
+        std::fs::write(&file, bytes).unwrap();
+        read_preview(&file).unwrap()
+    }
+
+    #[test]
+    fn a_preview_of_a_missing_file_is_empty() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let preview = read_preview(&directory.path().join("CLAUDE.md")).unwrap();
+
+        assert_eq!(preview.text, "");
+        assert!(!preview.truncated);
+        assert!(!directory.path().join("CLAUDE.md").exists());
+    }
+
+    #[test]
+    fn a_short_file_is_previewed_whole() {
+        let preview = preview_of("Answer in German.\n".as_bytes());
+
+        assert_eq!(preview.text, "Answer in German.\n");
+        assert!(!preview.truncated);
+    }
+
+    #[test]
+    fn a_file_of_exactly_the_limit_is_not_truncated() {
+        let preview = preview_of("a".repeat(PREVIEW_LIMIT).as_bytes());
+
+        assert_eq!(preview.text.len(), PREVIEW_LIMIT);
+        assert!(!preview.truncated);
+    }
+
+    #[test]
+    fn a_long_file_is_cut_on_a_character_boundary() {
+        // Two-byte characters put the limit in the middle of one.
+        let text = format!("a{}", "é".repeat(PREVIEW_LIMIT));
+
+        let preview = preview_of(text.as_bytes());
+
+        assert!(preview.truncated);
+        assert!(preview.text.len() < PREVIEW_LIMIT);
+        assert!(preview.text.starts_with("aé"));
+        assert!(!preview.text.contains('\u{fffd}'));
+    }
+
+    #[test]
+    fn a_cut_after_a_byte_that_is_not_utf8_still_drops_the_split_character() {
+        // The stray byte is no UTF-8 at all, and the limit still falls in
+        // the middle of a two-byte character.
+        let mut text = b"a\xffb".to_vec();
+        text.extend("é".repeat(PREVIEW_LIMIT).as_bytes());
+
+        let preview = preview_of(&text);
+
+        assert!(preview.truncated);
+        assert!(preview.text.starts_with("a\u{fffd}bé"));
+        assert_eq!(preview.text.matches('\u{fffd}').count(), 1);
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_are_replaced() {
+        let preview = preview_of(b"a\xffb");
+
+        assert_eq!(preview.text, "a\u{fffd}b");
+    }
 }

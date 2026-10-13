@@ -74,6 +74,9 @@ fn every_request_survives_the_wire() {
             path: "/home/ada/Receipts".into(),
         },
         Request::OpenInstructions { project: project() },
+        Request::PreviewInstructions { project: project() },
+        Request::ProjectMemory { project: project() },
+        Request::ProjectOutputs { project: project() },
         Request::SendMessage {
             task: task(),
             text: "hello".to_owned(),

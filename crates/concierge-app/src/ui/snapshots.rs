@@ -38,6 +38,7 @@ mod files;
 mod grants;
 mod hotkeys;
 mod narrow;
+mod project;
 mod questions;
 mod quick;
 mod settings;

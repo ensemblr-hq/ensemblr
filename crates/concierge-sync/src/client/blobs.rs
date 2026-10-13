@@ -61,13 +61,11 @@ impl SyncClient {
         hash: &BlobHash,
         file: &Path,
     ) -> Result<(), SyncError> {
-        let agent = self.agent.clone();
-        let url = self.address.url(&blob_path(hash));
-        let authorization = bearer(token.as_str());
         let file = file.to_owned();
-        tokio::task::spawn_blocking(move || upload(&agent, &url, &authorization, &file))
-            .await
-            .map_err(|_| stopped())?
+        self.on_blob(token, hash, move |agent, url, authorization| {
+            upload(agent, url, authorization, &file)
+        })
+        .await
     }
 
     /// Downloads the blob `hash` to `destination`: into a temporary file
@@ -86,15 +84,27 @@ impl SyncClient {
         hash: &BlobHash,
         destination: &Path,
     ) -> Result<(), SyncError> {
+        let (named, destination) = (*hash, destination.to_owned());
+        self.on_blob(token, hash, move |agent, url, authorization| {
+            download(agent, url, authorization, &named, &destination)
+        })
+        .await
+    }
+
+    /// Runs `work` on the blocking pool with the agent, the URL of the blob
+    /// `hash` and the `Authorization` header for `token`.
+    async fn on_blob(
+        &self,
+        token: &MachineToken,
+        hash: &BlobHash,
+        work: impl FnOnce(&ureq::Agent, &str, &str) -> Result<(), SyncError> + Send + 'static,
+    ) -> Result<(), SyncError> {
         let agent = self.agent.clone();
         let url = self.address.url(&blob_path(hash));
         let authorization = bearer(token.as_str());
-        let (hash, destination) = (*hash, destination.to_owned());
-        tokio::task::spawn_blocking(move || {
-            download(&agent, &url, &authorization, &hash, &destination)
-        })
-        .await
-        .map_err(|_| stopped())?
+        tokio::task::spawn_blocking(move || work(&agent, &url, &authorization))
+            .await
+            .map_err(|_| stopped())?
     }
 }
 
@@ -128,9 +138,9 @@ fn upload(
         .build()
         .send(file)
         .map_err(|error| unreachable_in(&error, BLOB_TIMED_OUT))?;
-    let (status, body) =
+    let answer =
         read_answer(&mut answer).map_err(|error| unreachable_in(&error, BLOB_TIMED_OUT))?;
-    succeeded(status, body).map(drop)
+    succeeded(answer).map(drop)
 }
 
 /// A file being downloaded, removed again unless it was kept.
@@ -207,9 +217,9 @@ fn download(
         .map_err(|error| unreachable_in(&error, BLOB_TIMED_OUT))?;
     let status = answer.status().as_u16();
     if !(200..300).contains(&status) {
-        let (_, body) =
+        let answer =
             read_answer(&mut answer).map_err(|error| unreachable_in(&error, BLOB_TIMED_OUT))?;
-        return succeeded(status, body).map(drop);
+        return succeeded(answer).map(drop);
     }
     let (mut partial, mut file) = Partial::create(destination, hash)?;
     let mut hasher = BlobHasher::new();

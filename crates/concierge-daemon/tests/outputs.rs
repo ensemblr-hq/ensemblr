@@ -15,9 +15,10 @@ mod support;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use concierge_client::{ClientError, EntryKind, FailureKind, OutputInfo, TurnOutcome, Update};
-use concierge_core::{AccessLevel, ApprovalMode, OutputChange};
+use concierge_core::{AccessLevel, ApprovalMode, OutputChange, TaskId};
 use support::{HANDSHAKE, Harness, turn_finished, updates_until};
 
 /// One tool call: Claude asks for it, `command` does what the tool would,
@@ -385,6 +386,127 @@ async fn the_outputs_of_an_unknown_task_are_refused() {
 
     assert!(
         matches!(&error, ClientError::Daemon(failure) if failure.kind == FailureKind::UnknownTask),
+        "{error:?}"
+    );
+}
+
+/// Runs one turn of `task` that writes each of `files`, in the shell.
+async fn write_files(
+    harness: &Harness,
+    client: &concierge_client::Client,
+    task: TaskId,
+    files: &[&Path],
+) {
+    let command = files
+        .iter()
+        .map(|file| {
+            format!(
+                "mkdir -p {} && printf x > {}",
+                quoted(file.parent().unwrap()),
+                quoted(file)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" && ");
+    harness.play(&format!(
+        "{HANDSHAKE}<\n{INIT}{}{RESULT}",
+        tool_call("b", "Bash", r#"{"command":"write"}"#, &command, false)
+    ));
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "write", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+}
+
+fn modified_at(path: &Path, seconds: u64) {
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_outputs_are_its_tasks_files_newest_first_without_work_files_or_deleted_ones() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let new_task = || {
+        client.create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+    };
+    let first = new_task().await.unwrap();
+    let second = new_task().await.unwrap();
+    let outside = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let old = harness.scratch(first.id).join("old.md");
+    let gone = harness.scratch(first.id).join("gone.md");
+    let new = harness.scratch(second.id).join("new.md");
+    let work = harness
+        .scratch(second.id)
+        .join("forms")
+        .join(".playwright-cli")
+        .join("page.yml");
+    let elsewhere = harness.scratch(outside.id).join("elsewhere.md");
+    write_files(&harness, &client, first.id, &[&old, &gone]).await;
+    write_files(&harness, &client, second.id, &[&new, &work]).await;
+    write_files(&harness, &client, outside.id, &[&elsewhere]).await;
+    modified_at(&old, 1_000);
+    modified_at(&new, 2_000);
+    fs::remove_file(&gone).unwrap();
+    // Archived Tasks keep their Outputs in the Project's list.
+    client.archive(second.id).await.unwrap();
+
+    let outputs = client.project_outputs(project.id).await.unwrap();
+
+    let listed: Vec<_> = outputs
+        .iter()
+        .map(|output| {
+            (
+                output.task,
+                output.path.as_path(),
+                output.change,
+                output.modified,
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (
+                second.id,
+                new.as_path(),
+                OutputChange::Created,
+                Some(2_000_000)
+            ),
+            (
+                first.id,
+                old.as_path(),
+                OutputChange::Created,
+                Some(1_000_000)
+            ),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_outputs_of_an_unknown_project_are_refused() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+
+    let error = client
+        .project_outputs("0190f0e2-6c1e-7b1a-9f00-00000000ffff".parse().unwrap())
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(&error, ClientError::Daemon(failure) if failure.kind == FailureKind::UnknownProject),
         "{error:?}"
     );
 }
