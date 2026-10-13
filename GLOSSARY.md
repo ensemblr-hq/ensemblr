@@ -93,7 +93,7 @@ _Avoid_: Agent, Sub-task, Worker, Background task
 ### Access
 
 **Access level**:
-How far a Task can reach on the user's machine. A Task has exactly one Access level, picked from the four below.
+How far a Task can reach on the user's machine. A Task has exactly one Access level, picked from the four below; a Collaborator picks their own for the turns they send.
 _Avoid_: Trust level, Permission mode, Profile
 
 **Sandboxed**:
@@ -189,12 +189,26 @@ _Avoid_: Owner, Host, Leader
 ### Machines
 
 **Machine**:
-One computer running Concierge. A user's Machines are paired with each other and keep Projects, Automations and Task history in sync.
+One computer running Concierge. A user's Machines sign in to the same Account and keep Projects, Automations, Task history and Scratch in sync through its Sync server.
 _Avoid_: Device, Node, Peer, Host
 
-**Pairing**:
-The one-time step that makes two Machines trust each other and start syncing.
-_Avoid_: Linking, Registration, Login
+**Sync server**:
+The server a user or their team runs, wherever they like, that an Account's Machines sync through. It also serves Published copies and carries Tasks between Collaborators.
+_Avoid_: Hub, Cloud, Backend, Relay
+
+**Account**:
+One person on a Sync server, known by their email address. Each of their Machines signs in to it.
+_Avoid_: User, Profile, Login, Registration, Pairing
+
+### Sharing
+
+**Published copy**:
+A read-only copy of a Task as it stood when the user published it, which opens in a web browser from its address. Turns sent after publishing don't show in it.
+_Avoid_: Share link, Shared link, Snapshot, Public link, Permalink
+
+**Collaborator**:
+Another Account the user invited into a Task. A Collaborator sees the Task on their own Machines and can send its next message.
+_Avoid_: Member, Guest, Participant, Multiplayer
 
 ### Surfaces
 

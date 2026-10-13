@@ -10,8 +10,10 @@ there is no separate Swift UI and phase 14, the UniFFI bridge, is canceled.
 The macOS half of the daemon (phase 13) starts once the
 Linux packaging (phase 11) is done; Linear has the release gate, phase 12,
 running after the macOS phases.
-Machines sync (phase 18) needs only the Linux gate, so it can run alongside
-the macOS track, but it is last in priority.
+Machines sync (phases 18 and 19) needs only the Linux gate, so it can run
+alongside the macOS track, but it is last in priority. Since 2026-10-13 it
+goes through a Sync server the user runs instead of peer to peer (ADR 0065).
+Phases 20 and 21, Published copies and Collaborators, build on it.
 
 The phases build on the ADRs in `docs/adr/` and use the terms in
 `GLOSSARY.md`. A phase that needs a new decision says so; write it up as a new
@@ -38,7 +40,10 @@ numbered ADR before the code that depends on it.
 | 15 | [macOS UI: the GPUI app](phase-15-macos-ui.md) | [THE-251](https://linear.app/theswisscheese/issue/THE-251) | M4 macOS app | 13 |
 | 16 | [macOS signing, notarization and packaging](phase-16-macos-signing.md) | [THE-252](https://linear.app/theswisscheese/issue/THE-252) | M4 macOS app | 15 |
 | 17 | [Grants on macOS](phase-17-macos-grants.md) | [THE-253](https://linear.app/theswisscheese/issue/THE-253) | M4 macOS app | 16 |
-| 18 | [Machines: Pairing and peer-to-peer sync](phase-18-machines-sync.md) | [THE-250](https://linear.app/theswisscheese/issue/THE-250) | M5 Machines sync | 12 |
+| 18 | [Sync server and Accounts](phase-18-machines-sync.md) | [THE-250](https://linear.app/theswisscheese/issue/THE-250) | M6 Machines sync | 12 |
+| 19 | [Machines sync through the Sync server](phase-19-sync-through-the-server.md) | [THE-284](https://linear.app/theswisscheese/issue/THE-284) | M6 Machines sync | 18 |
+| 20 | [Published copies](phase-20-published-copies.md) | [THE-285](https://linear.app/theswisscheese/issue/THE-285) | M7 Sharing | 19 |
+| 21 | [Collaborators](phase-21-collaborators.md) | [THE-286](https://linear.app/theswisscheese/issue/THE-286) | M7 Sharing | 19 |
 
 Linear issue numbers follow creation order, not phase order. Phase 7 needs
 only phase 4, so the Linux UI can start while phases 5 and 6 are in progress.
@@ -68,7 +73,10 @@ flowchart LR
   P13 --> P15[15 macOS UI]
   P15 --> P16[16 Signing]
   P16 --> P17[17 macOS Grants]
-  P12 --> P18[18 Sync]
+  P12 --> P18[18 Sync server]
+  P18 --> P19[19 Sync]
+  P19 --> P20[20 Published copies]
+  P19 --> P21[21 Collaborators]
 ```
 
 ## Decisions still to record
@@ -77,4 +85,6 @@ These phases need a new ADR before their code lands:
 
 - Phase 10: decided in [ADR 0022](../adr/0022-computer-use-has-its-own-crate-and-the-daemon-holds-its-sessions.md). Computer use gets its own crate, `concierge-computer-use`.
 - Phase 16: how updates reach Mac users.
-- Phase 18: the sync transport and its encryption.
+- Phase 18: decided in [ADR 0065](../adr/0065-machines-sync-through-a-sync-server-the-user-runs-and-an-account-replaces-pairing.md). A Sync server the user runs, HTTPS and a WebSocket, plaintext on the server.
+- Phase 19: how the user removes a Task from the server for good, since the log never deletes.
+- Phase 21: whether a Task in a Project can have Collaborators, which means sharing the Project's Instructions and Memory.

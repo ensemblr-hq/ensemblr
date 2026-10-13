@@ -1,5 +1,7 @@
 # Machines sync with each other directly, without a server
 
+Superseded by ADR 0065. Machines now sync through a Sync server the user runs, and signing in to an Account replaces Pairing, because Published copies and Collaborators need something a browser and another person can reach. The text below is kept as the record of the earlier decision.
+
 A user's Machines (for example, the Mac and the Linux box) pair once by exchanging keys. After that, their daemons sync over the LAN or Tailscale, encrypted end to end, with nothing in between. Projects, their Instructions and Memory, Automations and Task history all replicate.
 
 - **Metadata and history** travel as an append-only event log. It's the same log the daemon already keeps for Task history (ADR 0007), so these never conflict.
