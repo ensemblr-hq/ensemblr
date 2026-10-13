@@ -1,7 +1,7 @@
 //! Opening on Linux: the files a Task shows, and its directories, in the
-//! desktop's own apps, through the XDG `OpenURI` portal, so it works from
-//! the AppImage too, and the file manager's `org.freedesktop.FileManager1`
-//! to show a file selected in its folder.
+//! desktop's own apps, through `xdg-open` and the XDG `OpenURI` portal, and
+//! the file manager's `org.freedesktop.FileManager1` to show a file
+//! selected in its folder.
 //!
 //! Claude made most of these files, so Open never hands the desktop one it
 //! may run. It takes hold of the file once without opening it for reading
@@ -9,10 +9,16 @@
 //! shown in its folder. A plain file is opened again, read-only, through
 //! that hold, and [`Opening`] judges the open file: its executable bit, how
 //! it begins, and its name and the name of the file a link leads to. A
-//! runnable one is shown in its folder instead; any other goes to the
-//! portal as the same open file, so the portal gets the file that was
-//! judged, though the app it hands it to may open it again by its path.
-//! Open with… still goes to the desktop's app chooser, where the user picks
+//! runnable one is shown in its folder instead; any other goes to
+//! `xdg-open` by where it really is, which opens it in the app the desktop
+//! has for its type, as its file manager would. Unlike the portal, which is
+//! handed the open file that was judged, the opener finds the file by that
+//! path again, as the app it starts does either way. The portal can't open
+//! a file in its default app: for a local file it shows its app chooser
+//! every time until the user makes one app the default there, whatever the
+//! app asks (xdg-desktop-portal's `open-uri.c`). So it opens a file only
+//! where no opener is installed.
+//! Open with… still goes to the portal's app chooser, where the user picks
 //! the app. Showing a file in its folder never runs it, so it only takes hold
 //! of it and reads nothing: a file nobody may read is shown all the same.
 //!
@@ -24,6 +30,7 @@ use std::io::ErrorKind;
 use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use ashpd::desktop::ResponseError;
@@ -53,6 +60,23 @@ const FILE_MANAGER_PATIENCE: Duration = Duration::from_secs(20);
 /// isn't answering: one on a stalled mount keeps the look waiting, and
 /// nothing else would tell the user why nothing opened.
 const LOOK_PATIENCE: Duration = Duration::from_secs(5);
+
+/// What opens a file in the app the desktop has for its type, given the
+/// file's path last: `xdg-open`, which hands it to the desktop's own opener
+/// (`kde-open`, `gio open`), as GPUI's `open_with_system` does.
+const XDG_OPEN: &[&str] = &["xdg-open"];
+
+/// How long the opener gets to say whether it opened the file. On a desktop
+/// it has no opener for, `xdg-open` starts the app itself and waits for it
+/// to quit, so one still running by then has started it.
+const XDG_OPEN_PATIENCE: Duration = Duration::from_secs(10);
+
+/// `xdg-open`'s exit status for a file that isn't there.
+const XDG_OPEN_NO_FILE: i32 = 2;
+
+/// `xdg-open`'s exit status when the tool it needs on this desktop isn't
+/// installed.
+const XDG_OPEN_NO_TOOL: i32 = 3;
 
 /// The bus's errors for a call nobody answers: no such service, or one
 /// without the portal's interface or method.
@@ -166,17 +190,19 @@ pub(crate) fn prepare(
 pub(crate) async fn perform(prepared: Prepared) -> Result<(), DesktopError> {
     let Prepared { action, parent } = prepared;
     let connection = Connection::session().await?;
-    perform_on(&connection, action, parent).await
+    perform_on(&connection, XDG_OPEN, action, parent).await
 }
 
-/// Does `action` on `connection`'s bus.
+/// Does `action` on `connection`'s bus, opening a file in its default app
+/// with `xdg_open`.
 async fn perform_on(
     connection: &Connection,
+    xdg_open: &[&str],
     action: Action,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
     match action {
-        Action::Open(path) => open(connection, &path, parent).await,
+        Action::Open(path) => open(connection, xdg_open, &path, parent).await,
         Action::OpenWith(path) => {
             let opened = look_at(&path).await?;
             if opened.kind == Kind::Other {
@@ -202,13 +228,16 @@ async fn perform_on(
 /// Opens `path` in its default app, unless that app may run it.
 async fn open(
     connection: &Connection,
+    xdg_open: &[&str],
     path: &Path,
     parent: Option<WindowIdentifier>,
 ) -> Result<(), DesktopError> {
     let opened = look_at(path).await?;
     match opened.kind {
         Kind::Directory => open_directory(connection, &opened, parent).await,
-        Kind::File(Opening::DefaultApp) => open_file(connection, &opened.file, parent, false).await,
+        Kind::File(Opening::DefaultApp) => {
+            open_in_default_app(connection, xdg_open, &opened, parent).await
+        }
         Kind::File(Opening::ShowInFolder) | Kind::Other => {
             tracing::info!(path = %path.display(), "Open shows a runnable file in its folder");
             show_in_folder(connection, &opened.real, &opened, parent).await
@@ -377,6 +406,78 @@ fn reopen(by_fd: &Path, real: &Path, stat: &Stat, flags: OFlags) -> std::io::Res
         ));
     }
     Ok(File::from(file))
+}
+
+/// Opens the plain file `opened` in the app the desktop has for its type,
+/// through `xdg_open`, by where it really is, or through the portal where no
+/// opener is installed.
+async fn open_in_default_app(
+    connection: &Connection,
+    xdg_open: &[&str],
+    opened: &Opened,
+    parent: Option<WindowIdentifier>,
+) -> Result<(), DesktopError> {
+    match run_xdg_open(xdg_open, &opened.real, XDG_OPEN_PATIENCE).await? {
+        Ran::Opened => Ok(()),
+        Ran::NoOpener => open_file(connection, &opened.file, parent, false).await,
+    }
+}
+
+/// What the opener made of a file it was given.
+#[derive(Debug, PartialEq, Eq)]
+enum Ran {
+    Opened,
+    /// Nothing here opens files: no `xdg-open`, or not the tool it needs on
+    /// this desktop.
+    NoOpener,
+}
+
+/// Runs `xdg_open` on `path`, and waits up to `patience` for its answer.
+async fn run_xdg_open(
+    xdg_open: &[&str],
+    path: &Path,
+    patience: Duration,
+) -> Result<Ran, DesktopError> {
+    let Some((program, args)) = xdg_open.split_first() else {
+        return Ok(Ran::NoOpener);
+    };
+    let started = tokio::process::Command::new(program)
+        .args(args)
+        .arg(path)
+        .stdin(Stdio::null())
+        .spawn();
+    let mut child = match started {
+        Ok(child) => child,
+        Err(error) => {
+            tracing::info!(%error, program, "can't start the desktop's opener; asking the portal");
+            return Ok(Ran::NoOpener);
+        }
+    };
+    match tokio::time::timeout(patience, child.wait()).await {
+        Ok(Ok(status)) => xdg_open_said(status, path),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, program, "lost track of the desktop's opener; taking it that it opened the file");
+            Ok(Ran::Opened)
+        }
+        // It started the app and waits for it; tokio reaps it when it quits.
+        Err(_still_running) => Ok(Ran::Opened),
+    }
+}
+
+/// What the opener's exit `status` says about opening `path`.
+fn xdg_open_said(status: ExitStatus, path: &Path) -> Result<Ran, DesktopError> {
+    match status.code() {
+        Some(0) => Ok(Ran::Opened),
+        Some(XDG_OPEN_NO_TOOL) => {
+            tracing::info!("xdg-open has no tool for this desktop; asking the portal");
+            Ok(Ran::NoOpener)
+        }
+        Some(XDG_OPEN_NO_FILE) => Err(DesktopError::Missing(path.to_path_buf())),
+        _ => {
+            tracing::warn!(%status, path = %path.display(), "the desktop's opener couldn't open a file");
+            Err(DesktopError::Declined)
+        }
+    }
 }
 
 /// Hands `file` to the portal, which opens it in the app the desktop picks,

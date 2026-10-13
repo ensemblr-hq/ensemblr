@@ -1,5 +1,6 @@
 //! What Open makes of a file, and what the app asks of the desktop: a fake
-//! portal and a fake file manager on a private bus note every call.
+//! portal and a fake file manager on a private bus note every call, and a
+//! fake opener notes every file it was given.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -19,9 +20,48 @@ use zbus::message::Header;
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue};
 
 use super::{
-    Action, DesktopError, Kind, answered, file_uri, off_the_runtime, open_once, perform_on,
+    Action, DesktopError, Kind, Ran, answered, file_uri, off_the_runtime, open_once, perform_on,
+    run_xdg_open,
 };
 use crate::test_bus::PrivateBus;
+
+/// An opener that isn't there: what the tests pass where Open must not
+/// reach one. Were it reached, the portal would be asked to open the file,
+/// and the test would see that.
+const NO_OPENER: &[&str] = &[];
+
+/// A fake `xdg-open` that notes the path of every file it is given, one per
+/// line, in a file of its own.
+struct Opener {
+    log: tempfile::TempPath,
+}
+
+impl Opener {
+    fn new() -> Self {
+        Self {
+            log: tempfile::NamedTempFile::new().unwrap().into_temp_path(),
+        }
+    }
+
+    /// The command, the file's path last: `sh` appends `$1`, the path, to
+    /// `$0`, the log.
+    fn command(&self) -> [&str; 4] {
+        [
+            "sh",
+            "-c",
+            r#"printf '%s\n' "$1" >> "$0""#,
+            self.log.to_str().unwrap(),
+        ]
+    }
+
+    fn opened(&self) -> Vec<PathBuf> {
+        fs::read_to_string(&self.log)
+            .unwrap()
+            .lines()
+            .map(PathBuf::from)
+            .collect()
+    }
+}
 
 /// What the fakes were asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,7 +218,32 @@ fn inode_of(path: &Path) -> u64 {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn open_hands_a_document_to_the_portal_as_the_file_it_looked_at() {
+async fn open_hands_a_document_to_the_desktops_opener_where_it_really_is() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let (_server, app, log) = desktop(&bus).await;
+    let opener = Opener::new();
+    let directory = tempfile::tempdir().unwrap();
+    let notes = directory.path().join("notes.md");
+    fs::write(&notes, "# Notes").unwrap();
+    let latest = directory.path().join("latest.md");
+    symlink(&notes, &latest).unwrap();
+
+    for path in [&notes, &latest] {
+        perform_on(&app, &opener.command(), Action::Open(path.clone()), None)
+            .await
+            .unwrap();
+    }
+
+    // The portal would ask which app; the opener takes the default.
+    assert_eq!(log.take(), [] as [Asked; 0]);
+    let real = fs::canonicalize(&notes).unwrap();
+    assert_eq!(opener.opened(), [real.clone(), real]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_hands_a_document_to_the_portal_where_no_opener_is_installed() {
     let Some(bus) = PrivateBus::start() else {
         return;
     };
@@ -186,17 +251,50 @@ async fn open_hands_a_document_to_the_portal_as_the_file_it_looked_at() {
     let directory = tempfile::tempdir().unwrap();
     let notes = directory.path().join("notes.md");
     fs::write(&notes, "# Notes").unwrap();
+    let missing = directory.path().join("no-such-xdg-open");
+    let missing = missing.to_str().unwrap();
 
-    perform_on(&app, Action::Open(notes.clone()), None)
-        .await
-        .unwrap();
+    // No `xdg-open`, and one without the tool this desktop needs.
+    for opener in [&[missing][..], &["sh", "-c", "exit 3"]] {
+        perform_on(&app, opener, Action::Open(notes.clone()), None)
+            .await
+            .unwrap();
+    }
 
+    let asked = Asked::OpenFile {
+        inode: inode_of(&notes),
+        ask: false,
+    };
+    assert_eq!(log.take(), [asked.clone(), asked]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_opener_that_fails_says_so_and_one_still_running_has_opened_the_file() {
+    let notes = Path::new("/home/ada/notes.md");
+    let patience = Duration::from_secs(10);
+
+    assert!(matches!(
+        run_xdg_open(&["sh", "-c", "exit 4"], notes, patience).await,
+        Err(DesktopError::Declined)
+    ));
+    assert!(matches!(
+        run_xdg_open(&["sh", "-c", "exit 2"], notes, patience).await,
+        Err(DesktopError::Missing(path)) if path == notes
+    ));
     assert_eq!(
-        log.take(),
-        [Asked::OpenFile {
-            inode: inode_of(&notes),
-            ask: false
-        }]
+        run_xdg_open(&["sh", "-c", "exit 0"], notes, patience)
+            .await
+            .unwrap(),
+        Ran::Opened
+    );
+    // `xdg-open` on a desktop it has no opener for waits for the app. This
+    // one outlives the test, so it lets go of the test's output first.
+    let app = "exec >/dev/null 2>&1; sleep 5";
+    assert_eq!(
+        run_xdg_open(&["sh", "-c", app], notes, Duration::from_millis(100))
+            .await
+            .unwrap(),
+        Ran::Opened
     );
 }
 
@@ -217,7 +315,7 @@ async fn open_shows_a_script_a_program_or_a_link_to_a_launcher_in_its_folder() {
     symlink(&launcher, &link).unwrap();
 
     for path in [&script, &program, &link] {
-        perform_on(&app, Action::Open(path.clone()), None)
+        perform_on(&app, NO_OPENER, Action::Open(path.clone()), None)
             .await
             .unwrap();
     }
@@ -241,10 +339,10 @@ async fn open_and_open_with_show_a_pipe_in_its_folder_without_opening_it() {
     let pipe = fifo(directory.path(), "notes.txt");
 
     // Opened for reading, a pipe nobody writes to would never answer.
-    perform_on(&app, Action::OpenWith(pipe.clone()), None)
+    perform_on(&app, NO_OPENER, Action::OpenWith(pipe.clone()), None)
         .await
         .unwrap();
-    perform_on(&app, Action::Open(pipe.clone()), None)
+    perform_on(&app, NO_OPENER, Action::Open(pipe.clone()), None)
         .await
         .unwrap();
 
@@ -280,10 +378,12 @@ async fn open_with_asks_and_a_directory_opens_where_it_really_is() {
     let link = directory.path().join("Shortcut");
     symlink(&folder, &link).unwrap();
 
-    perform_on(&app, Action::OpenWith(script.clone()), None)
+    perform_on(&app, NO_OPENER, Action::OpenWith(script.clone()), None)
         .await
         .unwrap();
-    perform_on(&app, Action::Open(link), None).await.unwrap();
+    perform_on(&app, NO_OPENER, Action::Open(link), None)
+        .await
+        .unwrap();
 
     assert_eq!(
         log.take(),
@@ -308,7 +408,7 @@ async fn show_in_folder_shows_a_file_nobody_may_read() {
     fs::write(&sealed, "secret").unwrap();
     fs::set_permissions(&sealed, fs::Permissions::from_mode(0o000)).unwrap();
 
-    perform_on(&app, Action::ShowInFolder(sealed.clone()), None)
+    perform_on(&app, NO_OPENER, Action::ShowInFolder(sealed.clone()), None)
         .await
         .unwrap();
 

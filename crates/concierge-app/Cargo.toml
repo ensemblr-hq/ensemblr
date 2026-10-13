@@ -38,6 +38,8 @@ tracing-subscriber.workspace = true
 # GPUI's own copy turns on `open_uri` and `wayland` already.
 ashpd = { workspace = true, features = ["open_uri", "raw_handle", "wayland"] }
 ksni.workspace = true
+# `process` runs `xdg-open`, which opens a file in its default app.
+tokio = { workspace = true, features = ["process"] }
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
