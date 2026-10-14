@@ -6,6 +6,7 @@
 # the C compiler the build already has.
 {
   lib,
+  stdenv,
   rustPlatform,
 }:
 
@@ -40,6 +41,16 @@ rustPlatform.buildRustPackage {
   doCheck = false;
 
   strictDeps = true;
+
+  # The compilers stay out of the server's closure, as they do out of the
+  # app's (nix/concierge.nix): a path into the Rust toolchain would add
+  # rustc, cargo and gcc to every install.
+  disallowedRequisites = [
+    rustPlatform.rust.rustc
+    rustPlatform.rust.cargo
+    stdenv.cc
+    stdenv.cc.cc
+  ];
 
   doInstallCheck = true;
 

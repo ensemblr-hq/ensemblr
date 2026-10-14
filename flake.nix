@@ -35,6 +35,12 @@
       # One toolchain for the dev shell and every package built here, read
       # from the same file rustup users get.
       toolchainFor = pkgs: pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      # The packages build with that toolchain less its components: rustc,
+      # cargo and the standard library. With rust-src in the sysroot, rustc
+      # swaps std's `/rustc/<commit>` source paths for the sysroot's own, and
+      # the panic locations that carries into every binary would keep the
+      # whole toolchain, gcc included, in the package's runtime closure.
+      packageToolchainFor = pkgs: (toolchainFor pkgs).override { extensions = [ ]; };
       # The day of the revision being built, YYYY-MM-DD, for Settings' About;
       # null where the flake has no date.
       buildDate =
@@ -49,7 +55,7 @@
       packages = forAllSystems (
         pkgs:
         let
-          toolchain = toolchainFor pkgs;
+          toolchain = packageToolchainFor pkgs;
           rustPlatform = pkgs.makeRustPlatform {
             cargo = toolchain;
             rustc = toolchain;
@@ -144,8 +150,7 @@
 
       devShells = forAllSystems (pkgs: {
         default = pkgs.callPackage ./nix/devshell.nix {
-          # The file's toolchain plus llvm-tools, which `just coverage` needs
-          # and the packages don't, so they keep the toolchain they have.
+          # The file's toolchain plus llvm-tools, which `just coverage` needs.
           rustToolchain = (toolchainFor pkgs).override {
             extensions = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain.components ++ [
               "llvm-tools"
