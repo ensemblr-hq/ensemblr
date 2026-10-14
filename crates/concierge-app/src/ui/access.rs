@@ -15,25 +15,35 @@ use crate::model::grants::{AccessItem, GrantItem};
 /// How wide the menus are, so a reason wraps instead of stretching them.
 pub(crate) const MENU_WIDTH: f32 = 340.;
 
+/// How wide the Task header's submenus are: narrower, so they open beside
+/// the header's menu on the right more often.
+pub(crate) const SUBMENU_WIDTH: f32 = 300.;
+
 /// How wide the check column is: an extra-small icon.
 const CHECK_WIDTH: f32 = 12.;
 
 /// The space between the check and an item's text.
 const CHECK_GAP: f32 = 8.;
 
-/// How wide an item's text gets: the menu less its check column and padding.
-const TEXT_WIDTH: f32 = MENU_WIDTH - 40. - CHECK_WIDTH - CHECK_GAP;
+/// How wide an item's text gets in a menu `width` wide: the menu less its
+/// check column and padding.
+fn text_width(width: f32) -> f32 {
+    width - 40. - CHECK_WIDTH - CHECK_GAP
+}
 
-/// A menu item: its name, and a line under it saying what it does or why it
-/// can't be chosen. The item draws its own check, beside the name: the menu's
-/// check centres on the whole item, between the two lines.
+/// A menu item for a menu `width` wide: its name, and a line under it saying
+/// what it does or why it can't be chosen. The item draws its own check,
+/// beside the name: the menu's check centres on the whole item, between the
+/// two lines.
 pub(crate) fn choice(
+    width: f32,
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
     checked: bool,
     disabled: bool,
 ) -> PopupMenuItem {
     let (title, detail) = (title.into(), detail.into());
+    let text = text_width(width);
     PopupMenuItem::element(move |_, cx| {
         let check = if checked {
             Icon::new(IconName::Check)
@@ -48,7 +58,7 @@ pub(crate) fn choice(
             .child(
                 h_flex().gap(px(CHECK_GAP)).child(check.xsmall()).child(
                     div()
-                        .w(px(TEXT_WIDTH))
+                        .w(px(text))
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
                         .child(title.clone()),
@@ -57,7 +67,7 @@ pub(crate) fn choice(
             .child(
                 div()
                     .ml(px(CHECK_WIDTH + CHECK_GAP))
-                    .w(px(TEXT_WIDTH))
+                    .w(px(text))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(detail.clone()),
@@ -66,13 +76,14 @@ pub(crate) fn choice(
     .disabled(disabled)
 }
 
-/// A line of small print under the items, wrapped to the menu's width and
-/// lined up with the items' text.
-fn note_item(note: &'static str) -> PopupMenuItem {
+/// A line of small print under the items of a menu `width` wide, wrapped to
+/// it and lined up with the items' text.
+fn note_item(width: f32, note: &'static str) -> PopupMenuItem {
+    let text = text_width(width);
     PopupMenuItem::element(move |_, cx| {
         div()
             .ml(px(CHECK_WIDTH + CHECK_GAP))
-            .w(px(TEXT_WIDTH))
+            .w(px(text))
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .child(note)
@@ -80,23 +91,24 @@ fn note_item(note: &'static str) -> PopupMenuItem {
     .disabled(true)
 }
 
-/// The Access levels in `items`, then `note`. `choose` runs with the level
-/// picked, unless it is the current one.
+/// The Access levels in `items`, then `note`, in a menu `width` wide.
+/// `choose` runs with the level picked, unless it is the current one.
 pub(crate) fn access_menu(
     menu: PopupMenu,
+    width: f32,
     items: Vec<AccessItem>,
     note: Option<&'static str>,
     disabled: bool,
     choose: impl Fn(AccessLevel, &mut App) + Clone + 'static,
 ) -> PopupMenu {
-    let menu = items.into_iter().fold(
-        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
-        |menu, item| {
+    let menu = items
+        .into_iter()
+        .fold(menu.min_w(px(width)).max_w(px(width)), |menu, item| {
             let choose = choose.clone();
             let (level, current) = (item.level, item.current);
             let disabled = disabled || item.held_back;
             menu.item(
-                choice(level.to_string(), item.detail(), current, disabled).on_click(
+                choice(width, level.to_string(), item.detail(), current, disabled).on_click(
                     move |_, _, cx| {
                         if !current {
                             choose(level, cx);
@@ -104,30 +116,31 @@ pub(crate) fn access_menu(
                     },
                 ),
             )
-        },
-    );
+        });
     match note {
-        Some(note) => menu.separator().item(note_item(note)),
+        Some(note) => menu.separator().item(note_item(width, note)),
         None => menu,
     }
 }
 
-/// The Grants in `items`, then `note`. `toggle` runs with the Grant clicked
-/// and whether it should now be on.
+/// The Grants in `items`, then `note`, in a menu `width` wide. `toggle` runs
+/// with the Grant clicked and whether it should now be on.
 pub(crate) fn grant_menu(
     menu: PopupMenu,
+    width: f32,
     items: Vec<GrantItem>,
     note: Option<&'static str>,
     switching: impl Fn(Grant) -> bool,
     toggle: impl Fn(Grant, bool, &mut App) + Clone + 'static,
 ) -> PopupMenu {
-    let menu = items.into_iter().fold(
-        menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)),
-        |menu, item| {
+    let menu = items
+        .into_iter()
+        .fold(menu.min_w(px(width)).max_w(px(width)), |menu, item| {
             let toggle = toggle.clone();
             let (grant, on) = (item.grant, item.on);
             menu.item(
                 choice(
+                    width,
                     grant.to_string(),
                     item.note,
                     on,
@@ -135,10 +148,9 @@ pub(crate) fn grant_menu(
                 )
                 .on_click(move |_, _, cx| toggle(grant, !on, cx)),
             )
-        },
-    );
+        });
     match note {
-        Some(note) => menu.separator().item(note_item(note)),
+        Some(note) => menu.separator().item(note_item(width, note)),
         None => menu,
     }
 }

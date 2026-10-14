@@ -2,8 +2,7 @@
 //! choices, and the choice picked there is the one asked for.
 
 use concierge_client::{ClaudeOptions, TaskInfo, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use gpui::prelude::FluentBuilder as _;
+use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 use gpui::{
     AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
@@ -12,15 +11,16 @@ use gpui::{
 use gpui_component::menu::PopupMenu;
 use serde_json::{Value, json};
 
-use super::reach_menu;
+use super::{ROWS_WIDTH, reach_menu};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 use crate::state::task::{TaskFeed, TaskModel};
+use crate::ui::access::SUBMENU_WIDTH;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
-fn info() -> TaskInfo {
+fn info(grants: &[Grant]) -> TaskInfo {
     TaskInfo {
         id: TASK.parse::<TaskId>().unwrap(),
         title: Some("Notes".to_owned()),
@@ -29,7 +29,7 @@ fn info() -> TaskInfo {
         project: None,
         folders: Vec::new(),
         access: AccessLevel::FullAccess,
-        grants: Vec::new(),
+        grants: grants.to_vec(),
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
@@ -41,18 +41,18 @@ fn info() -> TaskInfo {
     }
 }
 
-/// How wide the window is where the menu sits at its right edge.
-const WINDOW_WIDTH: f32 = 800.;
+/// How wide the window is: room for a submenu on either side of the menu.
+const WINDOW_WIDTH: f32 = 1000.;
 
-/// The room the menu leaves at the window's right edge, as the header's
-/// Connectors button beside the Access button does.
-const RIGHT_GAP: f32 = 40.;
+/// The space gpui-component leaves between the menu and a submenu on its
+/// right.
+const SUBMENU_GAP: f32 = 4.;
 
-/// Shows the menu as a window's whole content, so keys reach it: at its
-/// left edge, or at its right where the header's button puts it.
+/// Shows the menu as a window's whole content, so keys reach it, its left
+/// edge `left` from the window's.
 struct Host {
     menu: Entity<PopupMenu>,
-    at_right_edge: bool,
+    left: f32,
 }
 
 impl Render for Host {
@@ -61,9 +61,7 @@ impl Render for Host {
             .size_full()
             .flex()
             .items_start()
-            .when(self.at_right_edge, |row| {
-                row.justify_end().pr(px(RIGHT_GAP))
-            })
+            .pl(px(self.left))
             .child(
                 div()
                     .debug_selector(|| "reach-menu".to_owned())
@@ -88,10 +86,15 @@ const CHANGES: [&str; 3] = ["set_access_level", "set_approval_mode", "set_grant"
 
 /// The menu over an attached Task, the daemon answering every change, and
 /// what keeps the daemon running.
-fn open_menu(
-    cx: &mut TestAppContext,
-    at_right_edge: bool,
-) -> (FakeDaemon, &mut VisualTestContext, tokio::runtime::Runtime) {
+fn open_menu<'a>(
+    cx: &'a mut TestAppContext,
+    left: f32,
+    grants: &[Grant],
+) -> (
+    FakeDaemon,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
     let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
         Some(kind) if CHANGES.contains(&kind) => done(),
         _ => refused("unsupported", "not in this test"),
@@ -114,7 +117,7 @@ fn open_menu(
             TaskFeed::Attached {
                 history: Vec::new(),
                 state: Box::new(TaskState {
-                    task: info(),
+                    task: info(grants),
                     last_entry: None,
                     partial: None,
                     prompts: Vec::new(),
@@ -134,10 +137,7 @@ fn open_menu(
         });
         let focus = menu.focus_handle(cx);
         window.focus(&focus, cx);
-        Host {
-            menu,
-            at_right_edge,
-        }
+        Host { menu, left }
     });
     cx.run_until_parked();
     (fake, cx, runtime)
@@ -159,7 +159,7 @@ fn each_row_opens_its_choices_and_the_one_picked_is_asked_for(cx: &mut TestAppCo
         ),
     ];
     for (keys, wanted) in cases {
-        let (fake, cx, _runtime) = open_menu(cx, false);
+        let (fake, cx, _runtime) = open_menu(cx, 0., &[]);
         let asked = |fake: &FakeDaemon| -> Vec<Value> {
             CHANGES
                 .iter()
@@ -174,24 +174,53 @@ fn each_row_opens_its_choices_and_the_one_picked_is_asked_for(cx: &mut TestAppCo
     }
 }
 
-#[gpui::test]
-fn at_the_windows_right_edge_a_submenu_opens_on_the_left(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    let (_fake, cx, _runtime) = open_menu(cx, true);
+/// Opens the Access level row of a menu whose left edge is `left` from the
+/// window's, and returns where the menu and its first choice were
+/// drawn.
+fn access_levels_at(
+    left: f32,
+    cx: &mut TestAppContext,
+) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    let (_fake, cx, _runtime) = open_menu(cx, left, &[]);
     cx.simulate_resize(size(px(WINDOW_WIDTH), px(600.)));
     draw(cx);
-
     // The first row, Access level: its submenu shows while it is selected.
     cx.simulate_keystrokes("down");
     draw(cx);
+    (
+        cx.debug_bounds("reach-menu").unwrap(),
+        cx.debug_bounds("choice-Sandboxed")
+            .expect("the Access levels show"),
+    )
+}
 
-    let menu = cx.debug_bounds("reach-menu").unwrap();
-    let level = cx
-        .debug_bounds("choice-Sandboxed")
-        .expect("the Access levels show");
-    // On the menu's left, where there is room, rather than past the
-    // window's edge on its right. The test window pulls a submenu that
-    // runs past it back in; the app's didn't, and cut it off.
+#[gpui::test]
+fn a_submenu_opens_on_the_right_when_it_fits_there_and_on_the_left_when_not(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_component::init);
+
+    // From a menu whose left edge is here, a submenu on its right ends at
+    // the window's edge; a few pixels either side, it opens on the right,
+    // then on the left.
+    let fits = WINDOW_WIDTH - ROWS_WIDTH - SUBMENU_GAP - SUBMENU_WIDTH;
+
+    let (menu, level) = access_levels_at(fits - 2., cx);
+    assert!(level.left() >= menu.right(), "{menu:?} {level:?}");
+    assert!(level.right() <= px(WINDOW_WIDTH), "{level:?}");
+
+    let (menu, level) = access_levels_at(fits + 2., cx);
     assert!(level.right() <= menu.left(), "{menu:?} {level:?}");
     assert!(level.left() >= px(0.), "{level:?}");
+}
+
+#[gpui::test]
+fn with_both_grants_on_every_row_still_fits_the_menu(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (_fake, cx, _runtime) = open_menu(cx, 0., &[Grant::BrowserControl, Grant::ComputerUse]);
+    draw(cx);
+
+    let menu = cx.debug_bounds("reach-menu").unwrap();
+
+    assert_eq!(menu.size.width, px(ROWS_WIDTH), "{menu:?}");
 }

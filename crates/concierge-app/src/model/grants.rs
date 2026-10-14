@@ -241,14 +241,14 @@ pub(crate) fn approval_row(approval: ApprovalMode) -> String {
     format!("Approval mode: {approval}")
 }
 
-/// The row of the header's menu that opens the Grants: each one that is
-/// on, by name.
+/// The row of the header's menu that opens the Grants: the one that is on
+/// by name, or how many are, so the row stays short enough for its menu.
 pub(crate) fn grants_row(on: &[Grant]) -> String {
-    let names = on
-        .iter()
-        .map(ToString::to_string)
-        .reduce(|names, name| format!("{names}, {name}"));
-    format!("Grants: {}", names.as_deref().unwrap_or("None"))
+    match on {
+        [] => "Grants: None".to_owned(),
+        [grant] => format!("Grants: {grant}"),
+        many => format!("Grants: {} on", many.len()),
+    }
 }
 
 #[cfg(test)]
@@ -386,9 +386,10 @@ mod tests {
         );
         assert_eq!(approval_row(ApprovalMode::Ask), "Approval mode: Ask");
         assert_eq!(grants_row(&[]), "Grants: None");
+        assert_eq!(grants_row(&[Grant::ComputerUse]), "Grants: Computer use");
         assert_eq!(
             grants_row(&[Grant::BrowserControl, Grant::ComputerUse]),
-            "Grants: Browser control, Computer use"
+            "Grants: 2 on"
         );
     }
 

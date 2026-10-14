@@ -16,17 +16,21 @@ use crate::model::grants::{
     grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
 };
 use crate::state::task::TaskModel;
-use crate::ui::access::{MENU_WIDTH, access_menu, grant_menu};
+use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu};
 
-/// How wide the menu of the three rows is at least, so it changes width
-/// only for a long row.
+/// How wide the menu of the three rows is. Every row fits in it, so the
+/// menu is never wider.
 const ROWS_WIDTH: f32 = 260.;
 
-/// How wide the menu of the three rows may get. gpui-component opens a
-/// submenu on the right unless the menu's own widest would run past the
-/// window, and never asks how wide the submenu is; this widest counts a
-/// submenu too, so one that wouldn't fit on the right opens on the left.
-const ROWS_AND_SUBMENU_WIDTH: f32 = ROWS_WIDTH + MENU_WIDTH;
+/// The menu's `max_w`, which gpui-component also reads to choose a side
+/// for a submenu: it opens one on the right unless the menu's left edge,
+/// as it measures it, plus its `max_w` would run past the window, and
+/// never asks how wide the submenu is (`update_submenu_menu_anchor` in
+/// `popup_menu.rs`). It measures from 4 px in, and a submenu on the right
+/// starts 4 px past the menu's right edge, so the menu's width plus the
+/// submenu's is exactly where that submenu would end: it opens on the
+/// right when it fits there, and on the left when it doesn't.
+const SUBMENU_REACH: f32 = ROWS_WIDTH + SUBMENU_WIDTH;
 
 /// The glyph of the button. Its SVG must be one `crate::ui::assets`
 /// serves, or the icon draws nothing.
@@ -66,7 +70,7 @@ fn reach_menu(
     let Some(info) = model.read(cx).info().cloned() else {
         return menu;
     };
-    let menu = menu.min_w(px(ROWS_WIDTH)).max_w(px(ROWS_AND_SUBMENU_WIDTH));
+    let menu = menu.min_w(px(ROWS_WIDTH)).max_w(px(SUBMENU_REACH));
     let (access, approval, grants) = (model.clone(), model.clone(), model.clone());
     menu.submenu(access_row(info.access), window, cx, move |menu, _, cx| {
         access_submenu(menu, &access, cx)
@@ -98,6 +102,7 @@ fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
     let model = model.clone();
     access_menu(
         menu,
+        SUBMENU_WIDTH,
         items,
         Some(ACCESS_CHANGE_NOTE),
         busy,
@@ -158,6 +163,7 @@ fn grants_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
     let model = model.clone();
     grant_menu(
         menu,
+        SUBMENU_WIDTH,
         items,
         Some(GRANT_CHANGE_NOTE),
         move |grant| switching.contains(&grant),

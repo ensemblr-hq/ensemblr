@@ -5,7 +5,7 @@ use crate::model::grants::{
     hold_back_grants, hold_back_levels,
 };
 use crate::state::computer_use::{ComputerUseHost, HostFeed};
-use crate::ui::access::{access_menu, grant_menu, preview};
+use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu, preview};
 use crate::ui::computer_use::{
     ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
 };
@@ -111,6 +111,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
             let access = PopupMenu::build(window, cx, |menu, _, _| {
                 access_menu(
                     menu,
+                    SUBMENU_WIDTH,
                     if during_session {
                         hold_back_levels(access_items(AccessLevel::HomeAccess, &held))
                     } else {
@@ -124,6 +125,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
             let grants = PopupMenu::build(window, cx, |menu, _, _| {
                 grant_menu(
                     menu,
+                    SUBMENU_WIDTH,
                     if during_session {
                         hold_back_grants(grant_items(AccessLevel::HomeAccess, &held, &statuses))
                     } else {

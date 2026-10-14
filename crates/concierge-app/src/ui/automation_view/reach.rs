@@ -22,7 +22,7 @@ use crate::model::automations::form::approval_note;
 use crate::model::defaults::APPROVAL_MODES;
 use crate::model::grants::{access_items, describe_level, grant_items};
 use crate::state::automation::AutomationModel;
-use crate::ui::access::access_menu;
+use crate::ui::access::{MENU_WIDTH, access_menu};
 use crate::ui::parts::file_name;
 use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
@@ -241,7 +241,7 @@ impl AutomationView {
                 // The draft's Grants, so a lower level says which it drops.
                 let items = access_items(current, &model.read(cx).draft().grants);
                 let model = model.clone();
-                access_menu(menu, items, None, false, move |level, cx| {
+                access_menu(menu, MENU_WIDTH, items, None, false, move |level, cx| {
                     model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
                 })
             })
