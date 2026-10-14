@@ -674,19 +674,22 @@ impl Registry {
         let limit = usize::try_from(limit).unwrap_or(MAX_PAGE).min(MAX_PAGE);
         let layout = self.shared.layout.clone();
         let this = self.shared.store.machine();
-        let (page, roots) = self
+        let (page, accesses, roots) = self
             .shared
             .store
             .read(move |reader| {
                 let Some(roots) = roots_of(reader, &layout, this, task)? else {
                     return Ok(None);
                 };
-                Ok(Some((reader.history(task, before, limit)?, roots)))
+                let page = reader.history(task, before, limit)?;
+                let changes = record::access::changes(&page.entries);
+                let accesses = record::access::accesses_before(reader, task, &changes)?;
+                Ok(Some((page, accesses, roots)))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        Ok(record::page(&page, record::PAGE_BUDGET, &roots))
+        Ok(record::page(&page, &accesses, record::PAGE_BUDGET, &roots))
     }
 
     /// The best matches for `query` across every Task's history. A query

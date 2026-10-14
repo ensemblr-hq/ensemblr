@@ -296,15 +296,27 @@ pub enum EntryKind {
         #[serde(default, with = "wire::optional_thinking_level")]
         level: Option<ThinkingLevel>,
     },
-    /// The Task's Access level changed.
+    /// The Task's Access level changed. Also what the daemon says when it
+    /// can't tell what changed, because the store doesn't hold the Access
+    /// the Task had before.
     AccessChanged {
         /// Its Access level from now on.
         #[serde(with = "wire::access_level")]
         access: AccessLevel,
-        /// The Grants it holds from now on. A Grant switching on or off
-        /// is an entry of this kind too.
+        /// The Grants it holds from now on.
         #[serde(default, with = "wire::grants")]
         grants: Vec<Grant>,
+    },
+    /// The user switched Grants on or off for the Task, its Access level
+    /// staying as it was. Usually one Grant; more only when two Machines
+    /// changed the Task at once.
+    GrantsChanged {
+        /// The Grants switched on.
+        #[serde(default, with = "wire::grants")]
+        switched_on: Vec<Grant>,
+        /// The Grants switched off.
+        #[serde(default, with = "wire::grants")]
+        switched_off: Vec<Grant>,
     },
     /// A Folder was attached to the Task.
     FolderAttached {

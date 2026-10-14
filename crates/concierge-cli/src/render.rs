@@ -136,6 +136,28 @@ pub(crate) fn grants_held(grants: &[Grant]) -> String {
     format!(", holding {}", names.join(" and "))
 }
 
+/// What follow says when Grants were switched on or off, the Access level
+/// staying as it was: `Computer use is now on`.
+pub(crate) fn grants_switched(on: &[Grant], off: &[Grant]) -> String {
+    let named = |grants: &[Grant], state: &str| -> Option<String> {
+        let names: Vec<String> = grants.iter().map(ToString::to_string).collect();
+        match names.as_slice() {
+            [] => None,
+            [one] => Some(format!("{one} is now {state}")),
+            many => Some(format!("{} are now {state}", many.join(" and "))),
+        }
+    };
+    let parts: Vec<String> = [named(on, "on"), named(off, "off")]
+        .into_iter()
+        .flatten()
+        .collect();
+    if parts.is_empty() {
+        "Grants changed".to_owned()
+    } else {
+        parts.join(", ")
+    }
+}
+
 /// One line per Grant: whether this machine can provide it, and why not.
 pub(crate) fn grant_table(statuses: &[GrantStatus]) -> String {
     let mut table = String::new();
@@ -316,6 +338,24 @@ mod tests {
         assert_eq!(
             grants_held(&[Grant::BrowserControl, Grant::ComputerUse]),
             ", holding Browser control and Computer use"
+        );
+    }
+
+    #[test]
+    fn switched_grants_are_named_with_the_state_they_are_in_now() {
+        use super::grants_switched;
+
+        assert_eq!(
+            grants_switched(&[Grant::ComputerUse], &[]),
+            "Computer use is now on"
+        );
+        assert_eq!(
+            grants_switched(&[Grant::BrowserControl, Grant::ComputerUse], &[]),
+            "Browser control and Computer use are now on"
+        );
+        assert_eq!(
+            grants_switched(&[Grant::ComputerUse], &[Grant::BrowserControl]),
+            "Computer use is now on, Browser control is now off"
         );
     }
 

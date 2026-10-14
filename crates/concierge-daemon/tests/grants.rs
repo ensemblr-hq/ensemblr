@@ -16,7 +16,8 @@
 mod support;
 
 use concierge_client::{
-    ClientError, EntryKind, FailureKind, GrantAvailability, TaskInfo, TaskSubscription,
+    ClientError, Entry, EntryKind, FailureKind, GrantAvailability, TaskInfo, TaskSubscription,
+    Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 use support::{Fake, HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
@@ -50,6 +51,30 @@ async fn create(
 fn refused_for_access(error: &ClientError) -> bool {
     matches!(error, ClientError::Daemon(failure)
         if failure.kind == FailureKind::GrantNeedsHigherAccess)
+}
+
+/// The Grants each Grant entry in `history` says were switched on and off.
+fn grant_switches(history: &[Entry]) -> Vec<(Vec<Grant>, Vec<Grant>)> {
+    history
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::GrantsChanged {
+                switched_on,
+                switched_off,
+            } => Some((switched_on.clone(), switched_off.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `entry` says the Access level changed.
+fn changes_level(entry: &Entry) -> bool {
+    matches!(entry.kind, EntryKind::AccessChanged { .. })
+}
+
+/// Whether `entry` says the Access level or a Grant changed.
+fn changes_access(entry: &Entry) -> bool {
+    changes_level(entry) || matches!(entry.kind, EntryKind::GrantsChanged { .. })
 }
 
 /// Sends a message and waits for the turn to end, so `claude` has started.
@@ -92,12 +117,7 @@ async fn a_grant_cannot_be_switched_on_below_its_floor() {
     }
 
     let history = client.history(task.id, None, 100).await.unwrap().entries;
-    assert!(
-        !history
-            .iter()
-            .any(|entry| matches!(entry.kind, EntryKind::AccessChanged { .. })),
-        "{history:?}"
-    );
+    assert!(!history.iter().any(changes_access), "{history:?}");
     assert_eq!(
         client.list_tasks(false).await.unwrap()[0].grants,
         Vec::<Grant>::new()
@@ -150,20 +170,45 @@ async fn switching_a_grant_is_recorded_and_takes_effect_at_the_next_message() {
     assert!(on.contains(&"--chrome".to_owned()), "{on:?}");
     assert!(off.contains(&"--no-chrome".to_owned()), "{off:?}");
     let (history, _) = client.attach(task.id).await.unwrap();
-    let recorded: Vec<Vec<Grant>> = history
-        .iter()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::AccessChanged { access, grants } => {
-                assert_eq!(*access, AccessLevel::FolderAccess);
-                Some(grants.clone())
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(recorded, [vec![Grant::BrowserControl], Vec::new()]);
+    assert_eq!(
+        grant_switches(&history),
+        [
+            (vec![Grant::BrowserControl], Vec::new()),
+            (Vec::new(), vec![Grant::BrowserControl]),
+        ]
+    );
+    assert!(!history.iter().any(changes_level), "{history:?}");
     assert_eq!(
         client.list_tasks(false).await.unwrap()[0].grants,
         Vec::<Grant>::new()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscriber_sees_a_grant_switched_on_not_a_change_of_level() {
+    let harness = harness();
+    let task = create(&harness, AccessLevel::FullAccess, Vec::new())
+        .await
+        .unwrap();
+    let client = harness.client().await;
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    client
+        .set_grant(task.id, Grant::BrowserControl, true)
+        .await
+        .unwrap();
+
+    let updates = updates_until(
+        &mut subscription,
+        |update| matches!(update, Update::Entry { entry } if changes_access(entry)),
+    )
+    .await;
+    let Some(Update::Entry { entry }) = updates.last() else {
+        panic!("{updates:?}");
+    };
+    assert_eq!(
+        grant_switches(std::slice::from_ref(entry)),
+        [(vec![Grant::BrowserControl], Vec::new())]
     );
 }
 
@@ -189,12 +234,7 @@ async fn switching_a_grant_it_already_has_in_that_state_changes_nothing() {
         .unwrap();
 
     let history = client.history(task.id, None, 100).await.unwrap().entries;
-    assert!(
-        !history
-            .iter()
-            .any(|entry| matches!(entry.kind, EntryKind::AccessChanged { .. })),
-        "{history:?}"
-    );
+    assert!(!history.iter().any(changes_access), "{history:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

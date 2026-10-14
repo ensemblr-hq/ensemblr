@@ -361,34 +361,12 @@ impl<'a> Follow<'a> {
     /// The entries that say something about the Task rather than the
     /// conversation: a setting changed, a note, a folder or Output.
     fn show_change(&mut self, kind: &EntryKind) {
+        if let Some(line) = setting_line(kind) {
+            self.end_line();
+            eprintln!("({line})");
+            return;
+        }
         match kind {
-            EntryKind::ApprovalModeChanged { approval_mode } => {
-                let mode = match approval_mode {
-                    ApprovalMode::Ask => "Ask",
-                    ApprovalMode::Auto => "Auto",
-                };
-                eprintln!("(Approval mode is now {mode})");
-            }
-            EntryKind::ModelChanged { model } => {
-                self.end_line();
-                let model = model.as_deref().unwrap_or("Claude Code's default");
-                eprintln!("(Model is now {})", render::visible(model));
-            }
-            EntryKind::ThinkingLevelChanged { level } => {
-                self.end_line();
-                match level {
-                    Some(level) => eprintln!("(Thinking level is now {level})"),
-                    None => eprintln!("(Thinking level is now Claude Code's default)"),
-                }
-            }
-            EntryKind::AccessChanged { access, grants } => {
-                self.end_line();
-                eprintln!(
-                    "(Access level is now {}{})",
-                    render::access_level(*access),
-                    render::grants_held(grants)
-                );
-            }
             EntryKind::Notice { text, .. } => {
                 self.end_line();
                 eprintln!("({})", render::visible(text));
@@ -634,6 +612,39 @@ fn files_note(count: usize) -> String {
     }
 }
 
+/// What a change to one of the Task's settings says, or `None` for an
+/// entry that isn't one. A Grant switched on or off says so, not that the
+/// Access level changed (ADR 0082).
+fn setting_line(kind: &EntryKind) -> Option<String> {
+    Some(match kind {
+        EntryKind::ApprovalModeChanged { approval_mode } => {
+            let mode = match approval_mode {
+                ApprovalMode::Ask => "Ask",
+                ApprovalMode::Auto => "Auto",
+            };
+            format!("Approval mode is now {mode}")
+        }
+        EntryKind::ModelChanged { model } => {
+            let model = model.as_deref().unwrap_or("Claude Code's default");
+            format!("Model is now {}", render::visible(model))
+        }
+        EntryKind::ThinkingLevelChanged { level } => match level {
+            Some(level) => format!("Thinking level is now {level}"),
+            None => "Thinking level is now Claude Code's default".to_owned(),
+        },
+        EntryKind::AccessChanged { access, grants } => format!(
+            "Access level is now {}{}",
+            render::access_level(*access),
+            render::grants_held(grants)
+        ),
+        EntryKind::GrantsChanged {
+            switched_on,
+            switched_off,
+        } => render::grants_switched(switched_on, switched_off),
+        _ => return None,
+    })
+}
+
 /// Prints the tool result `kind` on one line, after `indent`; nothing for
 /// any other entry.
 fn show_tool_result(indent: &str, kind: &EntryKind) {
@@ -718,9 +729,10 @@ fn discard_typed_ahead() {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{HeldMessage, TaskStatus};
+    use concierge_client::{EntryKind, HeldMessage, TaskStatus};
+    use concierge_core::{AccessLevel, Grant};
 
-    use super::elsewhere_notes;
+    use super::{elsewhere_notes, setting_line};
 
     fn held(text: &str, files: &[&str]) -> HeldMessage {
         HeldMessage {
@@ -751,6 +763,28 @@ mod tests {
                 "(waits for desktop to finish:  [2 files])",
             ]
         );
+    }
+
+    #[test]
+    fn a_grant_switched_on_says_so_and_a_new_level_names_the_level() {
+        let switched = EntryKind::GrantsChanged {
+            switched_on: vec![Grant::ComputerUse],
+            switched_off: Vec::new(),
+        };
+        let level = EntryKind::AccessChanged {
+            access: AccessLevel::FullAccess,
+            grants: vec![Grant::ComputerUse],
+        };
+
+        assert_eq!(
+            setting_line(&switched).as_deref(),
+            Some("Computer use is now on")
+        );
+        assert_eq!(
+            setting_line(&level).as_deref(),
+            Some("Access level is now Full access, holding Computer use")
+        );
+        assert_eq!(setting_line(&EntryKind::Archived), None);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Reads: the projections, a Task's history a page at a time, and search.
 
 use concierge_core::{
-    Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, RunOutcome, Task,
-    TaskId,
+    Access, Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, RunOutcome,
+    Task, TaskId,
 };
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
@@ -11,7 +11,7 @@ use concierge_event::codec::{
     StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredRunOutcome,
     StoredTask, from_json,
 };
-use concierge_event::{EventId, Hlc, Recorded};
+use concierge_event::{Event, EventId, Hlc, Recorded};
 
 use crate::error::StoreError;
 use crate::projection::{hlc, key};
@@ -496,6 +496,40 @@ pub(crate) fn history(
         entries,
         older: None,
     })
+}
+
+pub(crate) fn access_before(
+    connection: &Connection,
+    task: TaskId,
+    before: Cursor,
+) -> Result<Option<Access>, StoreError> {
+    // Only the events that set the Access are read back, picked out by the
+    // tags `StoredEvent` writes. A payload that isn't JSON is passed over,
+    // as history passes over an event it can't read.
+    let mut statement = connection.prepare_cached(
+        "SELECT payload FROM events
+         WHERE task = ?1 AND (hlc, machine, sequence) < (?2, ?3, ?4)
+           AND CASE WHEN json_valid(payload)
+               THEN json_extract(payload, '$.group') = 'task'
+                    AND json_extract(payload, '$.kind') IN ('created', 'access_changed')
+               ELSE 0 END
+         ORDER BY hlc DESC, machine DESC, sequence DESC",
+    )?;
+    let mut rows = statement.query(params![
+        key(task.uuid()),
+        before.at.to_packed(),
+        key(before.id.machine.uuid()),
+        sequence_to_sql(before.id.sequence),
+    ])?;
+    while let Some(row) = rows.next()? {
+        let stored = from_json(&row.get::<_, String>(0)?).unwrap_or(StoredEvent::Unknown);
+        if let Ok(Some(Event::Task(event))) = stored.to_event()
+            && let Some(access) = event.access()
+        {
+            return Ok(Some(access));
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn search(

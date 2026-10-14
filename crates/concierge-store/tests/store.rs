@@ -16,13 +16,14 @@ use std::os::unix::ffi::OsStrExt;
 
 use common::{TestClock, folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, MachineId, Output,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, MachineId, Output,
     OutputChange, Project, Run, RunCause, RunId, TaskDefinition, Trigger, TriggerKind,
 };
 use concierge_event::{
-    AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, TaskActivity, TaskEvent,
+    AnsweredQuestion, Author, AutomationEvent, Event, Hlc, ProjectEvent, Recorded, TaskActivity,
+    TaskEvent,
 };
-use concierge_store::{SnippetPart, Store, StoreError};
+use concierge_store::{Cursor, SnippetPart, Store, StoreError};
 use uuid::Uuid;
 
 fn message(n: u128, text: &str) -> Event {
@@ -129,7 +130,7 @@ fn a_timestamp_follows_the_clock_when_it_moves_forward() {
 fn a_task_shows_its_changes() {
     let (_directory, mut store, _) = store();
     let access = Access::new(AccessLevel::FullAccess)
-        .with_grant(concierge_core::Grant::ComputerUse)
+        .with_grant(Grant::ComputerUse)
         .unwrap();
 
     store
@@ -484,6 +485,51 @@ fn history_pages_go_from_newest_to_oldest_without_gaps_or_repeats() {
     );
     assert_eq!(all[0].event, message(1, "one 24"));
     assert_eq!(all[25].event, Event::Task(TaskEvent::Created(task(1))));
+}
+
+#[test]
+fn the_access_before_an_event_is_the_one_its_task_was_created_with_or_last_changed_to() {
+    let (_directory, mut store, _) = store();
+    let full = Access::new(AccessLevel::FullAccess);
+    let computer_use = full.with_grant(Grant::ComputerUse).unwrap();
+    let recorded = store
+        .append_all([
+            Event::Task(TaskEvent::Created(task(1))),
+            message(1, "hello"),
+            Event::Task(TaskEvent::AccessChanged {
+                task: task_id(1),
+                access: full,
+            }),
+            Event::Task(TaskEvent::Created(task(2))),
+            Event::Task(TaskEvent::AccessChanged {
+                task: task_id(2),
+                access: Access::new(AccessLevel::Sandboxed),
+            }),
+            message(1, "access_changed"),
+            Event::Task(TaskEvent::AccessChanged {
+                task: task_id(1),
+                access: computer_use,
+            }),
+        ])
+        .unwrap();
+    let reader = store.reader().unwrap();
+    let before = |recorded: &Recorded| {
+        reader
+            .access_before(
+                task_id(1),
+                Cursor {
+                    at: recorded.at,
+                    id: recorded.id,
+                },
+            )
+            .unwrap()
+    };
+
+    assert_eq!(before(&recorded[0]), None);
+    assert_eq!(before(&recorded[1]), Some(task(1).access()));
+    assert_eq!(before(&recorded[2]), Some(task(1).access()));
+    assert_eq!(before(&recorded[5]), Some(full));
+    assert_eq!(before(&recorded[6]), Some(full));
 }
 
 #[test]
