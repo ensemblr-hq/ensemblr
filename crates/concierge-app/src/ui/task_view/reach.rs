@@ -1,0 +1,159 @@
+//! What the Task can reach, on one button in its header: the Access level,
+//! the Approval mode and the Grants, each a row of its menu that opens a
+//! submenu of its choices. One button keeps the header short enough for a
+//! narrow window.
+
+use concierge_client::TaskInfo;
+use concierge_core::{ApprovalMode, Grant};
+use gpui::assets::IconName as Lucide;
+use gpui::{App, Context, Entity, IntoElement, Window, px};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::{Icon, Sizable as _};
+
+use crate::model::grants::{
+    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, access_row, approval_row,
+    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
+};
+use crate::state::task::TaskModel;
+use crate::ui::access::{access_menu, grant_menu};
+
+/// How wide the menu of the three rows is, so it doesn't change width as
+/// the Task's settings do.
+const ROWS_WIDTH: f32 = 260.;
+
+/// The glyph of the button. Its SVG must be one `crate::ui::assets`
+/// serves, or the icon draws nothing.
+const REACH_GLYPH: Lucide = Lucide::Shield;
+
+/// The button, labelled with the Access level and Approval mode and any
+/// Grant that is on. It spins while the Access level changes.
+pub(super) fn reach_picker(
+    model: &Entity<TaskModel>,
+    info: &TaskInfo,
+    changing: bool,
+) -> impl IntoElement {
+    let model = model.clone();
+    Button::new("task-reach")
+        .small()
+        .ghost()
+        .icon(Icon::new(REACH_GLYPH))
+        .label(reach_label(info.access, info.approval_mode, &info.grants))
+        .loading(changing)
+        .tooltip("Access level, Approval mode and Grants")
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, window, cx| reach_menu(menu, &model, window, cx))
+}
+
+/// The three rows, each opening its choices. The menu shows the Task's
+/// settings as they are when it opens.
+fn reach_menu(
+    menu: PopupMenu,
+    model: &Entity<TaskModel>,
+    window: &mut Window,
+    cx: &mut Context<'_, PopupMenu>,
+) -> PopupMenu {
+    let Some(info) = model.read(cx).info().cloned() else {
+        return menu;
+    };
+    let menu = menu.min_w(px(ROWS_WIDTH)).max_w(px(ROWS_WIDTH));
+    let (access, approval, grants) = (model.clone(), model.clone(), model.clone());
+    menu.submenu(access_row(info.access), window, cx, move |menu, _, cx| {
+        access_submenu(menu, &access, cx)
+    })
+    .submenu(
+        approval_row(info.approval_mode),
+        window,
+        cx,
+        move |menu, _, cx| approval_submenu(menu, &approval, cx),
+    )
+    .submenu(grants_row(&info.grants), window, cx, move |menu, _, cx| {
+        grants_submenu(menu, &grants, cx)
+    })
+}
+
+/// The Access levels. Each says what it allows and which Grants a lower
+/// one switches off; the daemon refuses a level this machine can't
+/// sandbox, and the refusal shows under the history.
+fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
+    let task = model.read(cx);
+    let Some(info) = task.info() else {
+        return menu;
+    };
+    let mut items = access_items(info.access, &info.grants);
+    if task.held_back(cx) {
+        items = hold_back_levels(items);
+    }
+    let busy = task.is_changing_access();
+    let model = model.clone();
+    access_menu(
+        menu,
+        items,
+        Some(ACCESS_CHANGE_NOTE),
+        busy,
+        move |level, cx| {
+            model.update(cx, |model, cx| model.set_access_level(level, cx));
+        },
+    )
+}
+
+/// Ask and Auto. While Claude uses the computer, Auto can't be chosen from
+/// Ask: its pointer could choose it.
+fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
+    let task = model.read(cx);
+    let Some(current) = task.info().map(|info| info.approval_mode) else {
+        return menu;
+    };
+    let held_back = task.held_back(cx);
+    let menu = [ApprovalMode::Ask, ApprovalMode::Auto]
+        .into_iter()
+        .fold(menu, |menu, mode| {
+            let model = model.clone();
+            menu.item(
+                PopupMenuItem::new(mode.to_string())
+                    .checked(mode == current)
+                    .disabled(held_back && widens_approval(current, mode))
+                    .on_click(move |_, _, cx| {
+                        model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
+                    }),
+            )
+        });
+    if held_back {
+        menu.separator().item(PopupMenuItem::label(HELD_BACK))
+    } else {
+        menu
+    }
+}
+
+/// The Grants. One the Access level or this machine doesn't allow is
+/// greyed out with the reason; the daemon still has the last word, and its
+/// refusal shows under the history.
+fn grants_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
+    let task = model.read(cx);
+    let Some(info) = task.info() else {
+        return menu;
+    };
+    let mut items = grant_items(
+        info.access,
+        &info.grants,
+        task.app().read(cx).grant_statuses(),
+    );
+    if task.held_back(cx) {
+        items = hold_back_grants(items);
+    }
+    let switching: Vec<Grant> = Grant::ALL
+        .into_iter()
+        .filter(|grant| task.is_switching(*grant))
+        .collect();
+    let model = model.clone();
+    grant_menu(
+        menu,
+        items,
+        Some(GRANT_CHANGE_NOTE),
+        move |grant| switching.contains(&grant),
+        move |grant, on, cx| model.update(cx, |model, cx| model.set_grant(grant, on, cx)),
+    )
+}
+
+#[cfg(test)]
+mod tests;

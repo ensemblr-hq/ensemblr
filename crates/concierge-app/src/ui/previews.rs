@@ -169,7 +169,7 @@ fn picture_tile(
 ) -> Stateful<Div> {
     output_clickable(v_flex().id(id), file, machine, cx)
         .w(px(width))
-        .flex_none()
+        .max_w_full()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
@@ -243,7 +243,7 @@ fn file_card(
     let toggle = lines.map(|_| lines_toggle(id.clone(), file, toggle_lines));
     output_clickable(v_flex().id(id), file, machine, cx)
         .w(px(CARD_WIDTH))
-        .flex_none()
+        .max_w_full()
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)

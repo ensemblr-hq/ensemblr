@@ -247,6 +247,11 @@ the button moves nothing. For a left-aligned label, as in Settings' list of
 sections, give the button a `flex_1` child with the text instead of
 `label`.
 
+A `Button`'s `label` already cuts itself short with an ellipsis when the
+button is narrower than it. Cap the button, `max_w_full()`, rather than
+swap the label for a child that truncates: the button takes its accessible
+name from `label`, and a child gives it none. Settings' pickers do this.
+
 A `Button` in a plain `div` inside a `v_flex` stretches to the column's
 width, and its label sits in the middle of it. Put a lone button that
 should sit on the left in an `h_flex` instead, as Settings' Network pane
@@ -739,6 +744,11 @@ that Linux code doesn't expect:
   `ui/background_blur.rs` keeps windows `Transparent` and asks the window
   server for the blur with `CGSSetWindowBackgroundBlurRadius`, as GPUI did
   before. It reports no blur while Reduce transparency is on.
+- At the same opacity a dark translucent surface shows far less of the
+  blurred desktop than on `KWin`: the Main window's content panel at 0.78,
+  over the 0.6 chrome, showed none of it. `ui/main_window.rs` gives the dark
+  panel its own, lower opacity on macOS. Light surfaces look about the same
+  on both.
 - A `WindowKind::PopUp` window is a non-activating `NSPanel` at the pop-up
   level that already joins every Space and floats over full-screen apps.
   With `focus: true` it becomes key without activating the app, which is

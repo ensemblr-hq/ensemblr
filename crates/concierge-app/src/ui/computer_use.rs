@@ -258,8 +258,8 @@ impl Render for ConsentPrompt {
                     .gap_2()
                     .text_sm()
                     .text_color(cx.theme().danger)
-                    .child(Icon::new(IconName::CircleAlert).small())
-                    .child(error)
+                    .child(Icon::new(IconName::CircleAlert).small().flex_none())
+                    .child(div().flex_1().min_w_0().child(error))
             }))
             .child(div().flex_1())
             .child(

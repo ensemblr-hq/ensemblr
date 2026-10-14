@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, Entity, EntityId, IntoElement, ParentElement as _, Styled as _, div, px,
+    AnyElement, App, Div, Entity, EntityId, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
@@ -26,6 +27,10 @@ const DOT: f32 = 8.;
 
 /// How much the dot grows at full level.
 const DOT_GROWTH: f32 = 6.;
+
+/// The least a status line's words keep before the buttons beside them
+/// drop to the next line.
+const WORDS_ROOM: f32 = 120.;
 
 /// The microphone button; `None` where dictation can't run.
 pub(super) fn microphone(
@@ -100,7 +105,13 @@ pub(super) fn status(
     if !model.is_owned_by(owner) {
         return None;
     }
-    let line = h_flex().gap_2().px_2().min_h(px(28.)).text_sm();
+    let line = h_flex()
+        .flex_wrap()
+        .gap_x_2()
+        .gap_y_1()
+        .px_2()
+        .min_h(px(28.))
+        .text_sm();
     let element = match model.phase() {
         Phase::Idle => return None,
         Phase::Confirming => line
@@ -109,25 +120,30 @@ pub(super) fn status(
                     .small()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(div().flex_1().child(DOWNLOAD_QUESTION))
-            .child(action(
-                "dictation-not-now",
-                "Not now",
-                false,
-                dictation,
-                move |d, cx| {
-                    d.cancel(owner, cx);
-                },
-            ))
-            .child(action(
-                "dictation-download",
-                "Download",
-                true,
-                dictation,
-                |d, cx| {
-                    d.download(cx);
-                },
-            ))
+            .child(words(DOWNLOAD_QUESTION))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_2()
+                    .child(action(
+                        "dictation-not-now",
+                        "Not now",
+                        false,
+                        dictation,
+                        move |d, cx| {
+                            d.cancel(owner, cx);
+                        },
+                    ))
+                    .child(action(
+                        "dictation-download",
+                        "Download",
+                        true,
+                        dictation,
+                        |d, cx| {
+                            d.download(cx);
+                        },
+                    )),
+            )
             .into_any_element(),
         Phase::Downloading { progress, ours } => {
             let (downloaded, total) = progress.get();
@@ -171,13 +187,16 @@ fn downloading(
     };
     v_flex()
         .gap_1()
-        .child(line.child(div().flex_1().child(label)).child(action(
-            "dictation-cancel-download",
-            "Cancel",
-            false,
-            dictation,
-            DictationModel::cancel_download,
-        )))
+        .child(
+            line.child(words(label))
+                .child(h_flex().flex_none().child(action(
+                    "dictation-cancel-download",
+                    "Cancel",
+                    false,
+                    dictation,
+                    DictationModel::cancel_download,
+                ))),
+        )
         .child(
             div().px_2().pb_1().child(
                 Progress::new("dictation-download")
@@ -208,11 +227,9 @@ fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
             .child(elapsed_label(elapsed)),
     )
     .child(
-        div()
-            .flex_1()
+        words("Enter finishes · Esc cancels")
             .text_xs()
-            .text_color(cx.theme().muted_foreground.opacity(0.8))
-            .child("Enter finishes · Esc cancels"),
+            .text_color(cx.theme().muted_foreground.opacity(0.8)),
     )
     .into_any_element()
 }
@@ -241,35 +258,49 @@ fn failure(
         | Recovery::Hide => None,
     };
     h_flex()
-        .gap_2()
+        .flex_wrap()
+        .items_start()
+        .gap_x_2()
+        .gap_y_1()
         .px_2()
         .py_0p5()
         .text_sm()
-        .child(Icon::new(icon).small().text_color(colour))
-        .child(div().flex_1().text_color(colour).child(message.to_owned()))
-        .children(retry.map(|label| {
-            action(
-                "dictation-retry",
-                label,
-                false,
-                dictation,
-                DictationModel::retry,
-            )
-        }))
+        .child(Icon::new(icon).small().flex_none().text_color(colour))
+        .child(words(message.to_owned()).text_color(colour))
         .child(
-            Button::new("dictation-dismiss")
-                .ghost()
-                .xsmall()
-                .icon(IconName::Close)
-                .tooltip("Close")
-                .on_click({
-                    let dictation = dictation.clone();
-                    move |_, _, cx| {
-                        dictation.update(cx, |dictation, cx| dictation.cancel(owner, cx));
-                    }
-                }),
+            h_flex()
+                .flex_none()
+                .gap_2()
+                .children(retry.map(|label| {
+                    action(
+                        "dictation-retry",
+                        label,
+                        false,
+                        dictation,
+                        DictationModel::retry,
+                    )
+                }))
+                .child(
+                    Button::new("dictation-dismiss")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .tooltip("Close")
+                        .on_click({
+                            let dictation = dictation.clone();
+                            move |_, _, cx| {
+                                dictation.update(cx, |dictation, cx| dictation.cancel(owner, cx));
+                            }
+                        }),
+                ),
         )
         .into_any_element()
+}
+
+/// A status line's words: they take what the buttons beside them leave, and
+/// when that is under `WORDS_ROOM` the buttons drop to the next line.
+fn words(text: impl Into<SharedString>) -> Div {
+    div().flex_grow_1().min_w(px(WORDS_ROOM)).child(text.into())
 }
 
 /// A small button in the status line that runs `run` on the dictation.

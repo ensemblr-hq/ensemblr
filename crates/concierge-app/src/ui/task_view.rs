@@ -20,20 +20,16 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::ApprovalMode;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
     Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::grants::{HELD_BACK, widens_approval};
 use crate::model::outputs::{self, OutputList};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::subagents::running_label;
@@ -48,7 +44,7 @@ use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
 use crate::ui::folders::{attach_button, folder_strip, places_button};
 use crate::ui::outputs::{Outputs, outputs_panel, outputs_toggle};
-use crate::ui::parts::{brand, muted, no_text_selection};
+use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
@@ -58,6 +54,7 @@ mod history;
 mod menu;
 mod message;
 mod permission;
+mod reach;
 mod subagents;
 #[cfg(test)]
 mod tests;
@@ -67,8 +64,9 @@ mod transcript;
 pub(crate) use self::menu::transcript_items;
 
 pub(crate) use self::controls::elsewhere_label;
-use self::controls::{access_picker, grants_picker, shortened, status_mark};
+use self::controls::{shortened, status_mark};
 use self::permission::permission_card;
+use self::reach::reach_picker;
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
@@ -449,15 +447,13 @@ impl TaskView {
                             .gap_1()
                             .children(info.map(|info| places_button(&self.model, info, cx)))
                             .child(attach_button(&self.model, cx))
-                            .children(info.map(|info| self.approval_picker(info.approval_mode)))
                             .children(info.map(|info| {
-                                access_picker(
+                                reach_picker(
                                     &self.model,
                                     info,
                                     self.model.read(cx).is_changing_access(),
                                 )
                             }))
-                            .children(info.map(|info| grants_picker(&self.model, info)))
                             .children(self.connectors_button(cx))
                             .children(
                                 outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
@@ -523,43 +519,6 @@ impl TaskView {
         })
     }
 
-    fn approval_picker(&self, current: ApprovalMode) -> impl IntoElement {
-        let model = self.model.clone();
-        Button::new("approval-mode")
-            .small()
-            .ghost()
-            .label(format!("Approval: {current}"))
-            .tooltip(
-                "Ask approves each write, shell command and outbound action. \
-                 Auto doesn't ask inside the Access level.",
-            )
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, cx| {
-                let held_back = model.read(cx).held_back(cx);
-                let menu =
-                    [ApprovalMode::Ask, ApprovalMode::Auto]
-                        .into_iter()
-                        .fold(menu, |menu, mode| {
-                            let model = model.clone();
-                            menu.item(
-                                PopupMenuItem::new(mode.to_string())
-                                    .checked(mode == current)
-                                    .disabled(held_back && widens_approval(current, mode))
-                                    .on_click(move |_, _, cx| {
-                                        model.update(cx, |model, cx| {
-                                            model.set_approval_mode(mode, cx);
-                                        });
-                                    }),
-                            )
-                        });
-                if held_back {
-                    menu.separator().item(PopupMenuItem::label(HELD_BACK))
-                } else {
-                    menu
-                }
-            })
-    }
-
     /// Claude's Questions, the permission requests, what went wrong, and
     /// the composer.
     fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
@@ -607,11 +566,12 @@ impl TaskView {
             .children(error.map(|error| {
                 readable(
                     h_flex()
+                        .items_start()
                         .gap_2()
                         .text_sm()
                         .text_color(cx.theme().danger)
-                        .child(Icon::new(IconName::CircleAlert).small())
-                        .child(error),
+                        .child(Icon::new(IconName::CircleAlert).small().flex_none())
+                        .child(div().flex_1().min_w_0().child(error)),
                 )
             }))
             .child(readable(self.composer.clone()).flex_none())
@@ -650,13 +610,20 @@ impl Render for TaskView {
                     } else if empty {
                         centered(
                             v_flex()
+                                .max_w_full()
+                                .px_5()
                                 .items_center()
                                 .gap_2()
                                 .child(Icon::new(IconName::Bot).large().text_color(brand()))
-                                .child(muted(
-                                    "Say what you need. Claude starts with your first message.",
-                                    cx,
-                                ))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_center()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(
+                                            "Say what you need. Claude starts with your first message.",
+                                        ),
+                                )
                                 .into_any_element(),
                         )
                         .into_any_element()

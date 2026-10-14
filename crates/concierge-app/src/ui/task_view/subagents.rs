@@ -22,6 +22,10 @@ use crate::ui::task_view::{ROW_GAP, TaskView};
 /// The space between the cards of Subagents started together.
 const STACK_GAP: f32 = 4.;
 
+/// The least width a Subagent's description keeps before its kind, facts and
+/// the rest give way.
+const DESCRIPTION_MIN_WIDTH: f32 = 64.;
+
 /// What a card's row says about its Subagent.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Card {
@@ -77,12 +81,13 @@ pub(super) fn subagent_card(
         )
         .child(
             div()
-                .min_w_0()
+                .min_w(px(DESCRIPTION_MIN_WIDTH))
                 .truncate()
                 .font_weight(FontWeight::MEDIUM)
                 .child(brief.description),
         )
         .child(
+            // The kind gives way first.
             div()
                 .flex_1()
                 .min_w_0()
@@ -93,7 +98,8 @@ pub(super) fn subagent_card(
         )
         .child(
             div()
-                .flex_none()
+                .min_w_0()
+                .truncate()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .child(facts),

@@ -24,6 +24,10 @@ use crate::ui::parts::no_text_selection;
 /// the icon.
 const INDENT: f32 = 52.;
 
+/// The room a row's title and facts ask for before its switch drops under
+/// them.
+const TEXT_ROOM: f32 = 150.;
+
 /// What a row needs besides its Connector.
 pub(super) struct RowState<'a> {
     pub(super) model: &'a Entity<ConnectorsModel>,
@@ -45,7 +49,9 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     let header = no_text_selection(
         h_flex()
             .id(SharedString::from(format!("connector-{}", info.name)))
-            .gap_2p5()
+            .flex_wrap()
+            .gap_x_2p5()
+            .gap_y_1()
             .px_3()
             .py_2()
             .cursor_pointer()
@@ -55,47 +61,54 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
             }),
     )
     .child(
-        Icon::new(if expanded {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        })
-        .small()
-        .text_color(theme.muted_foreground),
-    )
-    .child(
-        kind_icon(row.kind)
-            .small()
-            .text_color(theme.muted_foreground),
-    )
-    .child(
-        v_flex()
-            .flex_1()
+        h_flex()
+            .flex_grow_1()
+            .flex_basis(px(TEXT_ROOM))
             .min_w_0()
-            .gap_0p5()
+            .gap_2p5()
             .child(
-                h_flex()
-                    .min_w_0()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(row.title.clone()),
-                    )
-                    .children(
-                        row.origin
-                            .clone()
-                            .map(|origin| note(origin, cx).flex_none()),
-                    ),
+                Icon::new(if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .small()
+                .text_color(theme.muted_foreground),
             )
             .child(
-                h_flex()
-                    .gap_1p5()
-                    .child(status_dot(row.status.tone, cx))
-                    .child(note(facts.join(" · "), cx).truncate()),
+                kind_icon(row.kind)
+                    .small()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(row.title.clone()),
+                            )
+                            .children(
+                                row.origin
+                                    .clone()
+                                    .map(|origin| note(origin, cx).flex_none()),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .child(status_dot(row.status.tone, cx))
+                            .child(note(facts.join(" · "), cx).truncate()),
+                    ),
             ),
     )
     .child(default_switch(info, state, cx));

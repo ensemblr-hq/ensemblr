@@ -31,6 +31,9 @@ use crate::ui::window_frame;
 pub(crate) const WIDTH: f32 = 560.;
 pub(crate) const HEIGHT: f32 = 480.;
 
+/// The widest the new Task row lets its Project name be before it cuts it short.
+const PROJECT_MAX_WIDTH: f32 = 160.;
+
 /// How far down the screen it sits, as a share of the display's height: where
 /// the Quick panel sits.
 const TOP_FRACTION: f32 = 0.18;
@@ -377,12 +380,18 @@ impl SharePicker {
             )
             .child(
                 h_flex()
-                    .flex_none()
+                    .min_w_0()
                     .gap_1()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(project)
-                    .child(key_cap("Tab", cx)),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(PROJECT_MAX_WIDTH))
+                            .truncate()
+                            .child(project),
+                    )
+                    .child(div().flex_none().child(key_cap("Tab", cx))),
             )
             .into_any_element()
     }

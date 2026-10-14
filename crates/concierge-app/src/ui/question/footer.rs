@@ -32,6 +32,9 @@ const KEY_CHAR: f32 = 7.5;
 const HINT_CHAR: f32 = 6.5;
 const HINT_GAP: f32 = 24.;
 
+/// The least the hints' box keeps before it drops to a line of its own.
+const HINTS_ROOM: f32 = 96.;
+
 /// A key and what it does.
 type Hint = (String, String);
 
@@ -71,56 +74,66 @@ pub(super) fn footer(
             .children(hints.into_iter().map(|(key, what)| hint(key, what, cx)))
             .into_any_element()
     };
+    // Wraps: in a narrow card the buttons drop under the note and the hints
+    // rather than run past the edge.
     h_flex()
-        .gap_2()
-        .children(note)
+        .flex_wrap()
+        .justify_end()
+        .gap_x_2()
+        .gap_y_1()
+        .children(note.map(|note| div().flex_none().child(note)))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .flex_grow_1()
+                .min_w(px(HINTS_ROOM))
                 .overflow_hidden()
                 .pl_1()
                 .child(middle),
         )
-        .child(keys_button(form, look.placement, cx))
         .child(
-            Button::new("question-decline")
-                .outline()
-                .small()
-                .label("Decline")
-                .when(look.armed, ButtonVariants::danger)
-                .disabled(sending)
-                .tooltip("Tell Claude you'd rather not answer")
-                .on_click(cx.listener(|card, _: &ClickEvent, _, cx| {
-                    card.armed = None;
-                    card.model.update(cx, TaskModel::decline_questions);
-                })),
-        )
-        .when(back, |footer| {
-            footer.child(
-                Button::new("question-back")
-                    .ghost()
-                    .small()
-                    .label("Back")
-                    .disabled(sending)
-                    .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
-                        window.focus(&card.focus, cx);
-                        card.armed = None;
-                        card.edit(|form| form.step_by(-1), cx);
-                    })),
-            )
-        })
-        .child(
-            Button::new("question-next")
-                .primary()
-                .small()
-                .label(next)
-                .loading(sending)
-                .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
-                    window.focus(&card.focus, cx);
-                    card.armed = None;
-                    card.model.update(cx, TaskModel::confirm_answers);
-                })),
+            h_flex()
+                .flex_none()
+                .gap_2()
+                .child(keys_button(form, look.placement, cx))
+                .child(
+                    Button::new("question-decline")
+                        .outline()
+                        .small()
+                        .label("Decline")
+                        .when(look.armed, ButtonVariants::danger)
+                        .disabled(sending)
+                        .tooltip("Tell Claude you'd rather not answer")
+                        .on_click(cx.listener(|card, _: &ClickEvent, _, cx| {
+                            card.armed = None;
+                            card.model.update(cx, TaskModel::decline_questions);
+                        })),
+                )
+                .when(back, |footer| {
+                    footer.child(
+                        Button::new("question-back")
+                            .ghost()
+                            .small()
+                            .label("Back")
+                            .disabled(sending)
+                            .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
+                                window.focus(&card.focus, cx);
+                                card.armed = None;
+                                card.edit(|form| form.step_by(-1), cx);
+                            })),
+                    )
+                })
+                .child(
+                    Button::new("question-next")
+                        .primary()
+                        .small()
+                        .label(next)
+                        .loading(sending)
+                        .on_click(cx.listener(|card, _: &ClickEvent, window, cx| {
+                            window.focus(&card.focus, cx);
+                            card.armed = None;
+                            card.model.update(cx, TaskModel::confirm_answers);
+                        })),
+                ),
         )
         .into_any_element()
 }

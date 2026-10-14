@@ -110,6 +110,16 @@ const PANEL_RADIUS: f32 = 9.;
 /// through the chrome; the composer and code blocks on it stay solid.
 const PANEL_OPACITY: f32 = 0.78;
 
+/// How opaque the content panel is in dark mode. On macOS the window server
+/// mixes the blurred desktop into dark translucent pixels far more faintly
+/// than `KWin` does, and at [`PANEL_OPACITY`] the dark panel shows none of
+/// it, so there it is thinner, to show as much as on Linux. Light mode
+/// shows about as much on both.
+#[cfg(target_os = "macos")]
+const DARK_PANEL_OPACITY: f32 = 0.5;
+#[cfg(not(target_os = "macos"))]
+const DARK_PANEL_OPACITY: f32 = PANEL_OPACITY;
+
 /// What the search box has found.
 enum Search {
     /// Nothing typed: the sidebar lists the Tasks.
@@ -643,11 +653,22 @@ fn panel(sidebar_hidden: bool, content: AnyElement, cx: &App) -> impl IntoElemen
                 .border_1()
                 .border_color(cx.theme().sidebar_border)
                 .bg(window_frame::see_through(
-                    cx.theme().background.opacity(PANEL_OPACITY),
+                    cx.theme()
+                        .background
+                        .opacity(panel_opacity(cx.theme().is_dark())),
                     cx,
                 ))
                 .child(content),
         )
+}
+
+/// How opaque the content panel is in the theme's mode.
+const fn panel_opacity(dark: bool) -> f32 {
+    if dark {
+        DARK_PANEL_OPACITY
+    } else {
+        PANEL_OPACITY
+    }
 }
 
 impl Render for MainWindow {

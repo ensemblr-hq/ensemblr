@@ -1,6 +1,6 @@
-//! The Task header's Connectors: how many this Task gets, on a button that
-//! opens the list, where each can follow the default or get its own
-//! setting for this Task alone.
+//! The Task header's Connectors: how many this Task gets, a plug and the
+//! count on a button that opens the list, where each can follow the
+//! default or get its own setting for this Task alone.
 
 use gpui::{
     Anchor, App, Entity, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _,
@@ -34,7 +34,9 @@ pub(crate) fn connectors_popover(
     cx: &App,
 ) -> Option<Popover> {
     let report = model.read(cx).shown()?;
-    let label = count_label(allowed_count(&report));
+    // The count alone, beside the plug, so the header stays short; the
+    // tooltip says what it counts.
+    let count = allowed_count(&report);
     let (list, app) = (list.clone(), model.read(cx).app().clone());
     Some(
         Popover::new("task-connectors")
@@ -46,8 +48,8 @@ pub(crate) fn connectors_popover(
                     .small()
                     .ghost()
                     .icon(CONNECTORS_GLYPH)
-                    .label(label)
-                    .tooltip("The Connectors this Task's Claude can use"),
+                    .label(count.to_string())
+                    .tooltip(format!("{} this Task's Claude can use", count_label(count))),
             )
             .content(move |_, _, cx| {
                 let app = app.clone();

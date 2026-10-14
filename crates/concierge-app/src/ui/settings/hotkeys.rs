@@ -447,6 +447,8 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                 .gap_1()
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .px_2()
                         .py_1()
                         .rounded(cx.theme().radius)
@@ -456,10 +458,12 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
                         .child(command),
                 )
                 .child(
-                    Clipboard::new(("copy-command", index))
-                        .small()
-                        .value(command)
-                        .tooltip("Copy the command"),
+                    div().flex_none().child(
+                        Clipboard::new(("copy-command", index))
+                            .small()
+                            .value(command)
+                            .tooltip("Copy the command"),
+                    ),
                 ),
         )
         .into_any_element()
@@ -468,11 +472,12 @@ fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
 /// A clash, in the warning colour.
 fn warning(message: impl Into<SharedString>, cx: &App) -> AnyElement {
     h_flex()
+        .items_start()
         .gap_1p5()
         .text_xs()
         .text_color(cx.theme().warning)
-        .child(Icon::new(IconName::TriangleAlert).xsmall())
-        .child(message.into())
+        .child(Icon::new(IconName::TriangleAlert).xsmall().flex_none())
+        .child(div().flex_1().min_w_0().child(message.into()))
         .into_any_element()
 }
 

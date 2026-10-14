@@ -103,7 +103,9 @@ impl AutomationView {
         h_flex()
             .id("automation-trigger-line")
             .min_w_0()
-            .gap_1p5()
+            .flex_wrap()
+            .gap_x_1p5()
+            .gap_y_0p5()
             .pl(px(FIELD_INSET))
             .pr_1()
             .text_sm()
@@ -113,7 +115,11 @@ impl AutomationView {
             )
             .children(standing.map(|tag| div().flex_none().mr_1().child(tag)))
             .child(Icon::new(trigger_icon(draft.trigger)).small())
-            .child(div().min_w_0().truncate().child(line))
+            .child(
+                // What follows the line drops under it rather than cut it
+                // short; alone on its line, it is cut short.
+                div().flex_grow_1().min_w_0().truncate().child(line),
+            )
             .children(last.map(|last| div().flex_none().child(format!("· {last}"))))
             .children(home.map(|home| div().flex_none().child(format!("· {home}"))))
             .child(div().flex_1())
