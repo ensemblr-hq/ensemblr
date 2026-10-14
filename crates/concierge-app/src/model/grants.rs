@@ -220,6 +220,21 @@ pub(crate) fn grants_label(on: &[Grant]) -> String {
     }
 }
 
+/// What the history says when Grants were switched on or off, the Access
+/// level staying as it was: "Computer use switched on."
+pub(crate) fn grants_changed_notice(on: &[Grant], off: &[Grant]) -> String {
+    let names = |grants: &[Grant]| -> String {
+        let names: Vec<String> = grants.iter().map(ToString::to_string).collect();
+        names.join(" and ")
+    };
+    match (on, off) {
+        ([], []) => "Grants changed.".to_owned(),
+        (on, []) => format!("{} switched on.", names(on)),
+        ([], off) => format!("{} switched off.", names(off)),
+        (on, off) => format!("{} switched on and {} switched off.", names(on), names(off)),
+    }
+}
+
 /// The Task header's one button for its Access level, Approval mode and
 /// Grants: "Full access · Auto", and the Grants after them only when any
 /// is on, so the header stays short.
@@ -353,6 +368,28 @@ mod tests {
         assert_eq!(
             grants_label(&[Grant::ComputerUse, Grant::BrowserControl]),
             "2 Grants"
+        );
+    }
+
+    #[test]
+    fn a_grant_switched_on_or_off_is_named_with_the_way_it_went() {
+        use super::grants_changed_notice;
+
+        assert_eq!(
+            grants_changed_notice(&[Grant::ComputerUse], &[]),
+            "Computer use switched on."
+        );
+        assert_eq!(
+            grants_changed_notice(&[], &[Grant::BrowserControl]),
+            "Browser control switched off."
+        );
+        assert_eq!(
+            grants_changed_notice(&[Grant::BrowserControl, Grant::ComputerUse], &[]),
+            "Browser control and Computer use switched on."
+        );
+        assert_eq!(
+            grants_changed_notice(&[Grant::ComputerUse], &[Grant::BrowserControl]),
+            "Computer use switched on and Browser control switched off."
         );
     }
 

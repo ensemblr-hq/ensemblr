@@ -4,7 +4,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use concierge_core::{
-    Automation, AutomationId, ConnectorChoices, MachineId, Output, Project, ProjectId, Run, TaskId,
+    Access, Automation, AutomationId, ConnectorChoices, MachineId, Output, Project, ProjectId, Run,
+    TaskId,
 };
 use concierge_event::Replicated;
 use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
@@ -420,6 +421,22 @@ impl Reader {
         limit: usize,
     ) -> Result<HistoryPage, StoreError> {
         query::history(&self.connection, task, before, limit)
+    }
+
+    /// The Access level and Grants `task` had just before the event at
+    /// `before`: what the newest of its creation and Access changes ordered
+    /// before that event set. `None` when the store holds neither, as when
+    /// another Machine's events arrived before the Task's creation.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`].
+    pub fn access_before(
+        &self,
+        task: TaskId,
+        before: Cursor,
+    ) -> Result<Option<Access>, StoreError> {
+        query::access_before(&self.connection, task, before)
     }
 
     /// The messages and tool output that contain every word of `query`,

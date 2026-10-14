@@ -153,6 +153,19 @@ mod tests {
     }
 
     #[test]
+    fn a_grants_entry_names_what_was_switched_on_and_off_as_words() {
+        let entry = EntryKind::GrantsChanged {
+            switched_on: vec![Grant::ComputerUse],
+            switched_off: Vec::new(),
+        };
+
+        assert_eq!(
+            round_trip(&entry),
+            json!({"type": "grants_changed", "switched_on": ["computer_use"], "switched_off": []})
+        );
+    }
+
+    #[test]
     fn a_task_and_an_access_entry_from_before_grants_have_none() {
         let entry: EntryKind =
             serde_json::from_value(json!({"type": "access_changed", "access": "home_access"}))

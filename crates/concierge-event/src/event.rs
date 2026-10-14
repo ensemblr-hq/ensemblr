@@ -583,6 +583,18 @@ impl TaskEvent {
             | Self::Deleted { task } => *task,
         }
     }
+
+    /// The Access level and Grants the Task has from this event on: the
+    /// ones it was created with, or the ones it changed to. `None` for an
+    /// event that leaves them alone.
+    #[must_use]
+    pub fn access(&self) -> Option<Access> {
+        match self {
+            Self::Created(task) => Some(task.access()),
+            Self::AccessChanged { access, .. } => Some(*access),
+            _ => None,
+        }
+    }
 }
 
 impl TaskActivity {

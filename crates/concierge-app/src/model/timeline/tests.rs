@@ -3,7 +3,7 @@ use concierge_client::{
     PermissionPrompt, QuestionPrompt, QuestionResolution, Resolution, TaskInfo, TaskState,
     TaskStatus, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, TaskId};
 
 use super::{AnsweredQuestions, Item, Timeline, ToolCall, ToolResult, TurnEnd};
 
@@ -408,6 +408,45 @@ fn a_notice_keeps_where_the_user_can_deal_with_it() {
             text: "The MCP server \"linear\" didn't start.".to_owned(),
             remedy: Some(remedy),
         }]
+    );
+}
+
+#[test]
+fn a_grant_switched_on_says_so_and_a_new_level_says_the_level() {
+    let timeline = Timeline::new(
+        vec![
+            entry(
+                1,
+                EntryKind::GrantsChanged {
+                    switched_on: vec![Grant::ComputerUse],
+                    switched_off: Vec::new(),
+                },
+            ),
+            entry(
+                2,
+                EntryKind::AccessChanged {
+                    access: AccessLevel::HomeAccess,
+                    grants: Vec::new(),
+                },
+            ),
+        ],
+        &state(None, vec![]),
+    );
+
+    let notices: Vec<&str> = timeline
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            Item::Notice { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notices,
+        [
+            "Computer use switched on.",
+            "Access level changed to Home access."
+        ]
     );
 }
 

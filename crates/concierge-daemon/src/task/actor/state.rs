@@ -3,7 +3,7 @@
 use std::mem;
 use std::sync::Arc;
 
-use concierge_core::{RunOutcome, Task};
+use concierge_core::{Access, RunOutcome, Task, TaskId};
 use concierge_event::{AutomationEvent, Event, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
@@ -38,7 +38,8 @@ impl Actor {
         } else {
             Roots::default()
         };
-        self.fold_recorded(&recorded, &roots, Origin::Here);
+        let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
+        self.fold_recorded(&recorded, &accesses, &roots, Origin::Here);
         Ok(())
     }
 
@@ -46,10 +47,17 @@ impl Actor {
     /// subscribers, as the events came: written here, or written by another
     /// Machine and taken in by the store. The calls `claude` left open are
     /// followed only for what was written here: another Machine's calls
-    /// are its own to close.
-    pub(super) fn fold_recorded(&mut self, recorded: &[Recorded], roots: &Roots, origin: Origin) {
+    /// are its own to close. `accesses` holds the Task's Access just before
+    /// each of `recorded`, as [`accesses_before`] reads it.
+    pub(super) fn fold_recorded(
+        &mut self,
+        recorded: &[Recorded],
+        accesses: &[Option<Access>],
+        roots: &Roots,
+        origin: Origin,
+    ) {
         let mut renamed = false;
-        for recorded in recorded {
+        for (index, recorded) in recorded.iter().enumerate() {
             match origin {
                 Origin::Here => self.note_recorded(recorded),
                 Origin::Elsewhere => self.last_at = self.last_at.max(recorded.at),
@@ -64,7 +72,8 @@ impl Actor {
                 self.title = Some(title.to_string());
                 renamed = true;
             }
-            if let Some(entry) = record::entry(recorded, roots) {
+            let before = accesses.get(index).copied().flatten();
+            if let Some(entry) = record::entry(recorded, before, roots) {
                 self.last_entry = Some(entry.id);
                 self.broadcast(&Update::Entry { entry });
             }
@@ -385,6 +394,28 @@ pub(super) enum Origin {
     Here,
     /// Another Machine did (ADR 0073).
     Elsewhere,
+}
+
+/// The Task's Access just before each of `recorded` that changes it, read
+/// from the store, which holds them already; `None` for the rest. A store
+/// that fails is logged, and those changes say the Access level.
+pub(super) async fn accesses_before(
+    shared: &Shared,
+    task: TaskId,
+    recorded: &[Recorded],
+) -> Vec<Option<Access>> {
+    let changes = record::access::changes(recorded);
+    if changes.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    shared
+        .store
+        .read(move |reader| record::access::accesses_before(reader, task, &changes))
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%task, %error, "couldn't read the Task's Access before it changed");
+            Vec::new()
+        })
 }
 
 /// What tells `task`'s Work files from its Outputs (ADR 0057), with its

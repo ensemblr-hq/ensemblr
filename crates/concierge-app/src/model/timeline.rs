@@ -29,6 +29,8 @@ use concierge_client::{
 };
 use concierge_core::OutputChange;
 
+use crate::model::grants::grants_changed_notice;
+
 /// One row of the Task view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -705,6 +707,10 @@ fn notice_text(kind: EntryKind) -> Option<String> {
             format!("Thinking level changed to {level}.")
         }
         EntryKind::AccessChanged { access, .. } => format!("Access level changed to {access}."),
+        EntryKind::GrantsChanged {
+            switched_on,
+            switched_off,
+        } => grants_changed_notice(&switched_on, &switched_off),
         EntryKind::FolderAttached { path } => format!("Attached the Folder {}.", path.display()),
         EntryKind::FolderDetached { path } => format!("Detached the Folder {}.", path.display()),
         EntryKind::Archived => "Archived.".to_owned(),

@@ -18,7 +18,7 @@ use concierge_core::TaskId;
 use concierge_event::{Event, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, TaskStatus, Update};
 
-use super::state::{Origin, roots};
+use super::state::{Origin, accesses_before, roots};
 use super::{Actor, Initial, Slot};
 use crate::registry::{self, Shared, unknown_task};
 use crate::task::outputs::Roots;
@@ -69,7 +69,8 @@ impl Actor {
         } else {
             Roots::default()
         };
-        self.fold_recorded(&recorded, &roots, Origin::Elsewhere);
+        let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
+        self.fold_recorded(&recorded, &accesses, &roots, Origin::Elsewhere);
         let activity = recorded
             .iter()
             .any(|recorded| matches!(recorded.event, Event::Activity(_)));

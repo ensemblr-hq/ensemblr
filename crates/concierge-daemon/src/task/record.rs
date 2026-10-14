@@ -8,7 +8,7 @@ use std::str::Chars;
 use concierge_claude::{
     AssistantMessage, CommandOutput, ContentBlock, PermissionRequest, UserMessage,
 };
-use concierge_core::{Folder, Grant, Grants, Name, TaskId};
+use concierge_core::{Access, Folder, Grant, Grants, Name, TaskId};
 use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
@@ -20,6 +20,7 @@ use serde_json::Value;
 use super::outputs::Roots;
 use crate::sync::files::Located;
 
+pub(crate) mod access;
 pub(crate) mod questions;
 
 /// The most characters of a title made from a first message, or taken
@@ -237,13 +238,15 @@ pub(crate) fn chosen_title(title: &str) -> Result<Name, Failure> {
 }
 
 /// A history entry as clients see it, or `None` for an event clients have
-/// no view of yet. Long text is cut at [`FIELD_LIMIT`] bytes. `roots` tell
-/// the Task's Work files from its Outputs (ADR 0057).
-pub(crate) fn entry(recorded: &Recorded, roots: &Roots) -> Option<Entry> {
+/// no view of yet. Long text is cut at [`FIELD_LIMIT`] bytes. `before` is
+/// the Task's Access just before an Access change, which tells Grants
+/// switched on or off from a new Access level ([`access::entry_kind`]).
+/// `roots` tell the Task's Work files from its Outputs (ADR 0057).
+pub(crate) fn entry(recorded: &Recorded, before: Option<Access>, roots: &Roots) -> Option<Entry> {
     Some(Entry {
         id: entry_id(recorded.id),
         at: recorded.at.wall_millis(),
-        kind: entry_kind(&recorded.event, roots)?,
+        kind: entry_kind(&recorded.event, before, roots)?,
         subagent: subagent_of(&recorded.event),
     })
 }
@@ -251,18 +254,26 @@ pub(crate) fn entry(recorded: &Recorded, roots: &Roots) -> Option<Entry> {
 /// The id clients know `recorded` by, or `None` for an event clients have
 /// no view of yet.
 pub(crate) fn shown_id(recorded: &Recorded) -> Option<EntryId> {
-    entry_kind(&recorded.event, &Roots::default()).map(|_| entry_id(recorded.id))
+    entry_kind(&recorded.event, None, &Roots::default()).map(|_| entry_id(recorded.id))
 }
 
 /// A page of history as clients see it. It stops before the entry that
 /// would take it past `budget` bytes, and then its cursor points at the
-/// last entry it kept, so the next page goes on from there.
-pub(crate) fn page(page: &StorePage, budget: usize, roots: &Roots) -> HistoryPage {
+/// last entry it kept, so the next page goes on from there. `accesses`
+/// holds the Task's Access just before each of the page's Access changes,
+/// in the page's order, as [`access::accesses_before`] reads it.
+pub(crate) fn page(
+    page: &StorePage,
+    accesses: &[Option<Access>],
+    budget: usize,
+    roots: &Roots,
+) -> HistoryPage {
     let mut entries = Vec::new();
     let mut used = 0;
     let mut kept: Option<&Recorded> = None;
-    for recorded in &page.entries {
-        if let Some(entry) = entry(recorded, roots) {
+    for (index, recorded) in page.entries.iter().enumerate() {
+        let before = accesses.get(index).copied().flatten();
+        if let Some(entry) = entry(recorded, before, roots) {
             let size = serde_json::to_vec(&entry).map_or(0, |encoded| encoded.len());
             if let Some(last) = kept
                 && !entries.is_empty()
@@ -322,10 +333,10 @@ fn subagent_of(event: &Event) -> Option<String> {
     }
 }
 
-fn entry_kind(event: &Event, roots: &Roots) -> Option<EntryKind> {
+fn entry_kind(event: &Event, before: Option<Access>, roots: &Roots) -> Option<EntryKind> {
     match event {
         Event::Activity(activity) => activity_kind(activity, roots),
-        Event::Task(event) => task_event_kind(event),
+        Event::Task(event) => task_event_kind(event, before),
         _ => None,
     }
 }
@@ -408,7 +419,7 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
     })
 }
 
-fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
+fn task_event_kind(event: &TaskEvent, before: Option<Access>) -> Option<EntryKind> {
     Some(match event {
         TaskEvent::Created(_) => EntryKind::Created,
         TaskEvent::Renamed { title, .. } => EntryKind::Renamed {
@@ -420,10 +431,7 @@ fn task_event_kind(event: &TaskEvent) -> Option<EntryKind> {
         TaskEvent::FolderDetached { folder, .. } => EntryKind::FolderDetached {
             path: folder.path().to_owned(),
         },
-        TaskEvent::AccessChanged { access, .. } => EntryKind::AccessChanged {
-            access: access.level(),
-            grants: grant_list(access.grants()),
-        },
+        TaskEvent::AccessChanged { access, .. } => access::entry_kind(*access, before),
         TaskEvent::ApprovalModeChanged { approval_mode, .. } => EntryKind::ApprovalModeChanged {
             approval_mode: *approval_mode,
         },
@@ -694,13 +702,14 @@ mod tests {
                     at: Hlc::new(1_700_000_000_000, 0),
                     event: Event::Activity(activity),
                 },
+                None,
                 &Roots::default(),
             )
             .unwrap();
             assert_eq!(entry.subagent.as_deref(), Some("toolu_agent"), "{entry:?}");
         }
         assert_eq!(
-            entry(&message(1, "mine"), &Roots::default())
+            entry(&message(1, "mine"), None, &Roots::default())
                 .unwrap()
                 .subagent,
             None
@@ -722,7 +731,7 @@ mod tests {
                 output: Output::new(path, OutputChange::Created).unwrap(),
             }),
         };
-        let work_file = |recorded| match entry(&recorded, &roots).unwrap().kind {
+        let work_file = |recorded| match entry(&recorded, None, &roots).unwrap().kind {
             EntryKind::Output { work_file, .. } => work_file,
             other => panic!("{other:?}"),
         };
@@ -837,7 +846,7 @@ mod tests {
     fn an_entry_carries_long_text_cut_to_the_limit() {
         let recorded = message(1, &"x".repeat(FIELD_LIMIT + 10));
 
-        let entry = entry(&recorded, &Roots::default()).unwrap();
+        let entry = entry(&recorded, None, &Roots::default()).unwrap();
 
         let EntryKind::Message { text, .. } = entry.kind else {
             panic!("expected a message, got {:?}", entry.kind);
@@ -860,11 +869,12 @@ mod tests {
             older: None,
         };
 
-        let one = serde_json::to_vec(&entry(&store_page.entries[0], &Roots::default()).unwrap())
-            .unwrap()
-            .len();
+        let one =
+            serde_json::to_vec(&entry(&store_page.entries[0], None, &Roots::default()).unwrap())
+                .unwrap()
+                .len();
 
-        let cut = page(&store_page, one * 2 + one / 2, &Roots::default());
+        let cut = page(&store_page, &[], one * 2 + one / 2, &Roots::default());
 
         assert_eq!(cut.entries.len(), 2);
         let older = parse_cursor(&cut.older.unwrap()).unwrap();
@@ -885,8 +895,11 @@ mod tests {
             }),
         };
 
-        assert_eq!(page(&store_page, 1, &Roots::default()).entries.len(), 1);
-        let whole = page(&store_page, usize::MAX, &Roots::default());
+        assert_eq!(
+            page(&store_page, &[], 1, &Roots::default()).entries.len(),
+            1
+        );
+        let whole = page(&store_page, &[], usize::MAX, &Roots::default());
         assert_eq!(whole.entries.len(), 2);
         assert_eq!(whole.older, store_page.older.map(cursor_token));
     }
