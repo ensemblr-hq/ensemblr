@@ -12,6 +12,7 @@
 # (phase 11). The AppImage is the build for everyone not on Nix.
 {
   lib,
+  stdenv,
   rustPlatform,
   pkg-config,
   makeBinaryWrapper,
@@ -102,6 +103,17 @@ rustPlatform.buildRustPackage {
   doCheck = false;
 
   strictDeps = true;
+
+  # Nothing installed may keep the compilers alive: a path into the Rust
+  # toolchain, such as std's sources in a panic message, would add rustc,
+  # cargo and gcc to every install, about 1.1 GiB. Nix fails the build on one
+  # (see `packageToolchainFor` in flake.nix).
+  disallowedRequisites = [
+    rustPlatform.rust.rustc
+    rustPlatform.rust.cargo
+    stdenv.cc
+    stdenv.cc.cc
+  ];
 
   env =
     lib.optionalAttrs (gitCommit != null) { CONCIERGE_GIT_COMMIT = gitCommit; }
