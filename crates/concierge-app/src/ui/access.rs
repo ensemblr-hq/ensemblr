@@ -3,7 +3,10 @@
 //! greyed out with the reason under it.
 
 use concierge_core::{AccessLevel, Grant};
-use gpui::{App, FontWeight, ParentElement as _, SharedString, Styled as _, div, px};
+use gpui::{
+    App, FontWeight, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div,
+    px,
+};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -37,7 +40,9 @@ pub(crate) fn choice(
         } else {
             Icon::empty()
         };
+        let name = title.clone();
         v_flex()
+            .debug_selector(move || format!("choice-{name}"))
             .py_0p5()
             .gap_0p5()
             .child(

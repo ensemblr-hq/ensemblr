@@ -6,7 +6,7 @@
 use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
 use gpui::assets::IconName as Lucide;
-use gpui::{App, Context, Entity, IntoElement, Window, px};
+use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::{Icon, Sizable as _};
@@ -16,18 +16,26 @@ use crate::model::grants::{
     grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
 };
 use crate::state::task::TaskModel;
-use crate::ui::access::{access_menu, grant_menu};
+use crate::ui::access::{MENU_WIDTH, access_menu, grant_menu};
 
-/// How wide the menu of the three rows is, so it doesn't change width as
-/// the Task's settings do.
+/// How wide the menu of the three rows is at least, so it changes width
+/// only for a long row.
 const ROWS_WIDTH: f32 = 260.;
+
+/// How wide the menu of the three rows may get. gpui-component opens a
+/// submenu on the right unless the menu's own widest would run past the
+/// window, and never asks how wide the submenu is; this widest counts a
+/// submenu too, so one that wouldn't fit on the right opens on the left.
+const ROWS_AND_SUBMENU_WIDTH: f32 = ROWS_WIDTH + MENU_WIDTH;
 
 /// The glyph of the button. Its SVG must be one `crate::ui::assets`
 /// serves, or the icon draws nothing.
 const REACH_GLYPH: Lucide = Lucide::Shield;
 
 /// The button, labelled with the Access level and Approval mode and any
-/// Grant that is on. It spins while the Access level changes.
+/// Grant that is on. It spins while the Access level changes. Its menu
+/// hangs from its right edge, toward the open Task, since the button sits
+/// at the header's right.
 pub(super) fn reach_picker(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
@@ -42,7 +50,9 @@ pub(super) fn reach_picker(
         .loading(changing)
         .tooltip("Access level, Approval mode and Grants")
         .dropdown_caret(true)
-        .dropdown_menu(move |menu, window, cx| reach_menu(menu, &model, window, cx))
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+            reach_menu(menu, &model, window, cx)
+        })
 }
 
 /// The three rows, each opening its choices. The menu shows the Task's
@@ -56,7 +66,7 @@ fn reach_menu(
     let Some(info) = model.read(cx).info().cloned() else {
         return menu;
     };
-    let menu = menu.min_w(px(ROWS_WIDTH)).max_w(px(ROWS_WIDTH));
+    let menu = menu.min_w(px(ROWS_WIDTH)).max_w(px(ROWS_AND_SUBMENU_WIDTH));
     let (access, approval, grants) = (model.clone(), model.clone(), model.clone());
     menu.submenu(access_row(info.access), window, cx, move |menu, _, cx| {
         access_submenu(menu, &access, cx)

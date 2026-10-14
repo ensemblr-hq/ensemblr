@@ -744,11 +744,16 @@ that Linux code doesn't expect:
   `ui/background_blur.rs` keeps windows `Transparent` and asks the window
   server for the blur with `CGSSetWindowBackgroundBlurRadius`, as GPUI did
   before. It reports no blur while Reduce transparency is on.
-- At the same opacity a dark translucent surface shows far less of the
-  blurred desktop than on `KWin`: the Main window's content panel at 0.78,
-  over the 0.6 chrome, showed none of it. `ui/main_window.rs` gives the dark
-  panel its own, lower opacity on macOS. Light surfaces look about the same
-  on both.
+- GPUI's Metal pipelines add alpha rather than composite it: the
+  destination alpha's blend factor is one (`build_pipeline_state` in
+  `gpui-pre-apple`'s `metal_renderer.rs`), where Linux's wgpu renderer uses
+  one minus the source alpha. A translucent fill on translucent chrome adds
+  up to opaque there: the content panel at 0.78 on the 0.6 chrome showed
+  none of the desktop, at 0.5 too. `window_frame::over_chrome` works out
+  the thinner fill that, added, gives the composited pixel. A light panel
+  on the light chrome has none in range, so it stays opaque on macOS. A
+  translucent fill drawn on the panel, such as a row's hover, still adds up
+  to opaque there.
 - A `WindowKind::PopUp` window is a non-activating `NSPanel` at the pop-up
   level that already joins every Space and floats over full-screen apps.
   With `focus: true` it becomes key without activating the app, which is
