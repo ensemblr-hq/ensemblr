@@ -406,6 +406,15 @@ gets `Icon::empty()` too when it isn't checked: an item with an icon shows
 the icon instead of its check. The menu already binds the right arrow to
 open the selected row's submenu and the left arrow to go back.
 
+A submenu opens on the right unless the menu's left edge plus the menu's
+own `max_w` would run past the window; the submenu's width never enters
+into it, and nothing pulls a submenu that runs past the window back in.
+The Task header's Access menu
+(`crates/concierge-app/src/ui/task_view/reach.rs`) sets its `max_w` to its
+width plus its submenus', which puts the switch exactly where a submenu
+stops fitting. Once a submenu opens on the left, the arrows swap: the left
+arrow opens it.
+
 The macOS menu bar (`cx.set_menus`) hands a picked item's action to
 `App::dispatch_action`, which dispatches it inside the active window. GPUI
 holds that window while a global `cx.on_action` listener runs, and

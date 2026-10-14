@@ -121,14 +121,16 @@ pub(crate) fn level_menu(
             let level = row.level;
             let state = state.clone();
             menu.item(
-                choice(row.label, row.detail, checked, false).on_click(move |_, _, cx| {
-                    if !checked {
-                        let picked = picked.clone();
-                        state.update(cx, |state, cx| {
-                            state.set_model_and_level(picked, level, cx);
-                        });
-                    }
-                }),
+                choice(MENU_WIDTH, row.label, row.detail, checked, false).on_click(
+                    move |_, _, cx| {
+                        if !checked {
+                            let picked = picked.clone();
+                            state.update(cx, |state, cx| {
+                                state.set_model_and_level(picked, level, cx);
+                            });
+                        }
+                    },
+                ),
             )
         })
 }

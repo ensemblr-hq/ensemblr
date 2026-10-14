@@ -237,8 +237,14 @@ pub(crate) fn picker(
                 |menu, (index, pick)| {
                     let choose = choose.clone();
                     menu.item(
-                        choice(pick.label.clone(), pick.detail.clone(), pick.checked, false)
-                            .on_click(move |_, window, cx| choose(index, window, cx)),
+                        choice(
+                            MENU_WIDTH,
+                            pick.label.clone(),
+                            pick.detail.clone(),
+                            pick.checked,
+                            false,
+                        )
+                        .on_click(move |_, window, cx| choose(index, window, cx)),
                     )
                 },
             )
