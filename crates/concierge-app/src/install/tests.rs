@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
+use super::autostart::{self, Autostart};
 use super::render::{self, Target};
 use super::{
     AppImage, Dirs, InstallError, Installed, MARKER, Mode, install, run_update_desktop_database,
@@ -41,6 +42,11 @@ impl Home {
 
     fn unit(&self) -> String {
         fs::read_to_string(self.dirs.unit()).unwrap()
+    }
+
+    /// Where the login autostart entry goes.
+    fn autostart(&self) -> PathBuf {
+        self.dirs.autostart("dev.soldunov.concierge.desktop")
     }
 }
 
@@ -364,4 +370,115 @@ fn a_failing_update_desktop_database_is_not_an_error() {
     let home = Home::new();
 
     run_update_desktop_database("false", &home.dirs.data);
+}
+
+#[test]
+fn a_start_leaves_an_autostart_entry_the_user_removed_out() {
+    let mut home = Home::new();
+    home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+    fs::remove_file(home.autostart()).unwrap();
+
+    let same = home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+    let moved = home.install(&appimage("/home/me/Concierge.AppImage"), Mode::Automatic);
+
+    assert_eq!(same, Installed::UpToDate);
+    assert_eq!(moved, Installed::Written { replaced: vec![] });
+    assert!(home.unit().contains("/home/me/Concierge.AppImage"));
+    assert!(!home.autostart().exists());
+    assert_eq!(autostart::state(&home.dirs).unwrap(), Autostart::Off);
+}
+
+#[test]
+fn an_autostart_entry_a_desktop_switched_off_is_kept_as_it_is() {
+    let mut home = Home::new();
+    home.install(&appimage("/opt/Concierge.AppImage"), Mode::Automatic);
+    let hidden = format!(
+        "{}Hidden=true\n",
+        fs::read_to_string(home.autostart()).unwrap()
+    );
+    fs::write(home.autostart(), &hidden).unwrap();
+
+    home.install(&appimage("/home/me/Concierge.AppImage"), Mode::Automatic);
+
+    assert_eq!(fs::read_to_string(home.autostart()).unwrap(), hidden);
+    assert_eq!(autostart::state(&home.dirs).unwrap(), Autostart::Off);
+}
+
+#[test]
+fn install_keeps_the_autostart_choice_but_a_fresh_install_turns_it_on() {
+    let mut home = Home::new();
+    let appimage = appimage("/opt/Concierge.AppImage");
+    home.install(&appimage, Mode::Automatic);
+    fs::remove_file(home.autostart()).unwrap();
+
+    home.install(&appimage, Mode::Forced);
+    assert!(!home.autostart().exists());
+
+    uninstall(&home.dirs, &mut |_| Ok(()));
+    home.install(&appimage, Mode::Automatic);
+    assert_eq!(autostart::state(&home.dirs).unwrap(), Autostart::On);
+}
+
+#[test]
+fn settings_turns_the_autostart_entry_off_and_on() {
+    let mut home = Home::new();
+    let appimage = appimage("/opt/Concierge.AppImage");
+    home.install(&appimage, Mode::Automatic);
+    assert_eq!(autostart::state(&home.dirs).unwrap(), Autostart::On);
+
+    let off = autostart::set(&appimage, &home.dirs, false).unwrap();
+    assert_eq!(off, Autostart::Off);
+    assert!(!home.autostart().exists());
+    assert_eq!(
+        home.install(&appimage, Mode::Automatic),
+        Installed::UpToDate
+    );
+
+    let on = autostart::set(&appimage, &home.dirs, true).unwrap();
+    assert_eq!(on, Autostart::On);
+    assert!(
+        fs::read_to_string(home.autostart())
+            .unwrap()
+            .contains("Exec=\"/opt/Concierge.AppImage\" --hidden")
+    );
+    assert_eq!(
+        home.install(&appimage, Mode::Automatic),
+        Installed::UpToDate
+    );
+}
+
+#[test]
+fn settings_turns_on_an_entry_a_desktop_switched_off() {
+    let mut home = Home::new();
+    let appimage = appimage("/opt/Concierge.AppImage");
+    home.install(&appimage, Mode::Automatic);
+    let entry = fs::read_to_string(home.autostart()).unwrap();
+    fs::write(
+        home.autostart(),
+        format!("{entry}X-GNOME-Autostart-enabled=false\n"),
+    )
+    .unwrap();
+
+    let on = autostart::set(&appimage, &home.dirs, true).unwrap();
+
+    assert_eq!(on, Autostart::On);
+    assert_eq!(fs::read_to_string(home.autostart()).unwrap(), entry);
+}
+
+#[test]
+fn settings_leaves_an_installation_made_another_way_alone() {
+    let home = Home::new();
+    let unit = home.dirs.unit();
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    fs::write(&unit, "[Service]\nExecStart=/nix/store/daemon\n").unwrap();
+    let appimage = appimage("/opt/Concierge.AppImage");
+
+    assert_eq!(
+        autostart::state(&home.dirs).unwrap(),
+        Autostart::Elsewhere { on: false }
+    );
+    let set = autostart::set(&appimage, &home.dirs, true).unwrap();
+
+    assert_eq!(set, Autostart::Elsewhere { on: false });
+    assert!(!home.autostart().exists());
 }

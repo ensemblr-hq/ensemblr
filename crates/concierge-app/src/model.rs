@@ -20,6 +20,7 @@ pub(crate) mod grants;
 #[cfg(target_os = "linux")]
 pub(crate) mod motion;
 pub(crate) mod network;
+pub(crate) mod open_at_login;
 pub(crate) mod outputs;
 pub(crate) mod previews;
 pub(crate) mod projects;

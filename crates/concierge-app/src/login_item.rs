@@ -9,6 +9,9 @@
 //!   A user who removes it from System Settings' list leaves it unregistered,
 //!   which a later start can't tell from never registered, so a file in the
 //!   app's state folder says it was done once.
+//! - Settings' General pane turns the login item on and off later
+//!   (ADR 0081), and writes the same file, so a start never registers it
+//!   over that choice.
 //! - A start at login opens no window, as `--hidden` does on Linux. A login
 //!   item starts with no arguments, so the app reads the launch's Apple
 //!   event instead.
@@ -16,6 +19,7 @@
 //! The rules build on Linux too, for their tests.
 
 use crate::app_service::{Registration, Status};
+use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
 use crate::saved_file::SavedFile;
 
 /// The file that says the app registered itself as a login item once,
@@ -27,7 +31,7 @@ const FILE: &str = "concierge/login-item";
 /// it holds an absolute path, otherwise under `~/.local/state`, beside the
 /// Main window's layout.
 #[cfg(target_os = "macos")]
-fn registered_file() -> Option<SavedFile> {
+pub(crate) fn registered_file() -> Option<SavedFile> {
     SavedFile::under_xdg(
         std::env::var_os("HOME"),
         std::env::var_os("XDG_STATE_HOME"),
@@ -106,13 +110,63 @@ fn register_app(app: &dyn Registration, registered: &SavedFile) {
     } else {
         tracing::info!(?status, "Concierge is a login item already");
     }
+    remember(registered);
+}
+
+/// Writes down that the login item is registered, or that the user chose
+/// otherwise, so a start leaves it as it is.
+fn remember(registered: &SavedFile) {
     if let Err(error) = registered.write(1, "registered\n") {
         tracing::warn!(
             %error,
             path = %registered.path().display(),
-            "couldn't remember that Concierge is a login item; the next start registers it again"
+            "couldn't remember that Concierge's login item is settled; the next start registers \
+             it again"
         );
     }
+}
+
+/// Whether the app opens at login, from what the system says about its
+/// login item, `app`.
+pub(crate) fn open_at_login(app: &dyn Registration) -> OpenAtLogin {
+    match app.status() {
+        Status::Enabled => OpenAtLogin::ON,
+        Status::NotRegistered => OpenAtLogin::OFF,
+        Status::RequiresApproval => OpenAtLogin {
+            on: false,
+            decided_by: DecidedBy::SystemSettings,
+        },
+        Status::NotFound => OpenAtLogin {
+            on: false,
+            decided_by: DecidedBy::Nothing,
+        },
+    }
+}
+
+/// Registers the app's login item, `app`, or unregisters it, as the user
+/// chose in Settings, and says where that left it. `registered` then
+/// remembers the choice is made, so no start registers over it. A login
+/// item the user turned off in System Settings stays as it is: only System
+/// Settings turns it back on.
+pub(crate) fn set_open_at_login(
+    app: &dyn Registration,
+    registered: Option<&SavedFile>,
+    on: bool,
+) -> Result<OpenAtLogin, String> {
+    match (app.status(), on) {
+        (Status::NotRegistered, true) => app.register()?,
+        (Status::Enabled, false) => app.unregister()?,
+        _ => {}
+    }
+    if let Some(registered) = registered {
+        remember(registered);
+    }
+    let now = open_at_login(app);
+    tracing::info!(
+        on = now.on,
+        "the user chose whether Concierge opens at login"
+    );
+    Ok(now)
 }
 
 /// Whether macOS started the app as a login item. Only true while the app
@@ -144,8 +198,9 @@ pub(crate) fn launched_at_login() -> bool {
 mod tests {
     use std::cell::{Cell, RefCell};
 
-    use super::register;
+    use super::{register, set_open_at_login};
     use crate::app_service::{Registration, Status};
+    use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
     use crate::saved_file::SavedFile;
 
     /// No calls at all.
@@ -196,6 +251,10 @@ mod tests {
 
         fn unregister(&self) -> Result<(), String> {
             self.calls.borrow_mut().push("unregister");
+            if self.refuse {
+                return Err("Operation not permitted".to_owned());
+            }
+            self.status.set(Status::NotRegistered);
             Ok(())
         }
     }
@@ -286,5 +345,50 @@ mod tests {
 
         assert_eq!(app.calls(), NONE);
         assert!(registered.read().unwrap().is_some());
+    }
+
+    #[test]
+    fn turning_it_off_in_settings_keeps_a_later_start_from_registering_it() {
+        let (_directory, registered) = state();
+        let app = Fake::new(Status::Enabled);
+
+        let off = set_open_at_login(&app, Some(&registered), false).unwrap();
+
+        assert_eq!(off, OpenAtLogin::OFF);
+        assert_eq!(app.calls(), ["unregister"]);
+        register(&Fake::new(Status::Enabled), &app, &registered);
+        assert_eq!(app.calls(), ["unregister"]);
+    }
+
+    #[test]
+    fn turning_it_on_in_settings_registers_it() {
+        let (_directory, registered) = state();
+        let app = Fake::new(Status::NotRegistered);
+
+        let on = set_open_at_login(&app, Some(&registered), true).unwrap();
+
+        assert_eq!(on, OpenAtLogin::ON);
+        assert_eq!(app.calls(), ["register"]);
+        assert!(registered.read().unwrap().is_some());
+    }
+
+    #[test]
+    fn settings_leaves_a_login_item_turned_off_in_system_settings_alone() {
+        let app = Fake::new(Status::RequiresApproval);
+
+        let state = set_open_at_login(&app, None, true).unwrap();
+
+        assert_eq!(app.calls(), NONE);
+        assert_eq!(state.decided_by, DecidedBy::SystemSettings);
+        assert!(!state.on);
+    }
+
+    #[test]
+    fn a_change_the_system_refused_is_an_error() {
+        let app = Fake::refusing(Status::NotRegistered);
+
+        let refused = set_open_at_login(&app, None, true);
+
+        assert_eq!(refused, Err("Operation not permitted".to_owned()));
     }
 }

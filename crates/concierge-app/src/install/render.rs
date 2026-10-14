@@ -72,13 +72,16 @@ pub(super) struct Entry {
     template: &'static str,
 }
 
-/// The desktop entries for `~/.local/share/applications`. Only the first,
-/// the app's, is also written to the autostart directory.
+/// The app's desktop entry, the only one also written to the autostart
+/// directory.
+pub(super) const APP: Entry = Entry {
+    name: "dev.soldunov.concierge.desktop",
+    template: APP_ENTRY,
+};
+
+/// The desktop entries for `~/.local/share/applications`, the app's first.
 pub(super) const ENTRIES: &[Entry] = &[
-    Entry {
-        name: "dev.soldunov.concierge.desktop",
-        template: APP_ENTRY,
-    },
+    APP,
     Entry {
         name: "dev.soldunov.concierge.daemon.desktop",
         template: DAEMON_ENTRY,

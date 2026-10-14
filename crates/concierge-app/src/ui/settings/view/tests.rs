@@ -93,12 +93,26 @@ fn escape_goes_back_to_the_task(cx: &mut TestAppContext) {
     });
 }
 
+/// Shows `section`, as a click in the list would, and draws it.
+fn show(app: &Entity<AppState>, section: SettingsSection, cx: &mut VisualTestContext) {
+    app.update(cx, |app, cx| app.show_settings_section(section, cx));
+    draw(cx);
+}
+
+#[gpui::test]
+fn settings_opens_on_general(cx: &mut TestAppContext) {
+    let (app, view, cx, _runtime) = settings(cx);
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.settings_section(), SettingsSection::General);
+    });
+    view.read_with(cx, |view, _| assert!(view.general.is_some()));
+}
+
 #[gpui::test]
 fn escape_cancels_the_recorder_before_it_leaves_settings(cx: &mut TestAppContext) {
     let (app, view, cx, _runtime) = settings(cx);
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.settings_section(), SettingsSection::Hotkeys);
-    });
+    show(&app, SettingsSection::Hotkeys, cx);
     let pane = view.read_with(cx, |view, _| view.hotkeys.clone().unwrap());
     cx.update(|window, cx| {
         pane.update(cx, |pane, cx| pane.record(Command::NextTask, window, cx));
@@ -149,6 +163,7 @@ fn each_section_builds_its_pane_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_recorder_stops_when_settings_shows_another_section_or_closes(cx: &mut TestAppContext) {
     let (app, view, cx, _runtime) = settings(cx);
+    show(&app, SettingsSection::Hotkeys, cx);
     let pane = view.read_with(cx, |view, _| view.hotkeys_pane().cloned().unwrap());
     let record = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
