@@ -162,6 +162,7 @@ impl AutomationView {
             .small()
             .outline()
             .icon(IconName::Folder)
+            .max_w_full()
             .label(label)
             .dropdown_caret(true)
             .disabled(!editable)

@@ -227,6 +227,7 @@ pub(crate) fn picker(
     Button::new(id)
         .small()
         .outline()
+        .max_w_full()
         .label(shown)
         .dropdown_caret(true)
         .disabled(disabled)

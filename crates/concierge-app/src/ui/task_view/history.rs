@@ -246,9 +246,12 @@ fn work_row(
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .child(div().flex_none().child(summary.headline()))
+                // The headline gives way only once the failure after it has
+                // nothing left.
+                .child(div().min_w_0().truncate().child(summary.headline()))
                 .children(summary.failure().map(|failure| {
                     div()
+                        .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_color(cx.theme().danger)
@@ -386,6 +389,8 @@ fn tool_row(
                 )
                 .child(
                     div()
+                        .min_w_0()
+                        .truncate()
                         .font_weight(FontWeight::MEDIUM)
                         .child(tool.tool.clone()),
                 )

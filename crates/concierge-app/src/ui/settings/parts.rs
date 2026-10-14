@@ -5,8 +5,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, Entity, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString,
-    Styled as _, StyledText, TextRun, div, px,
+    AnyElement, App, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -28,6 +28,12 @@ const DOT_GAP: f32 = 8.;
 
 /// How wide a fact's label column is.
 const FACT_LABEL_WIDTH: f32 = 150.;
+
+/// The least room a row keeps for its words beside what goes with them: a
+/// row's label beside its control, a fact's value beside its label. With
+/// less, the control or the value goes on a line of its own rather than
+/// squeeze the words into a sliver a letter wide.
+const WORDS_ROOM: f32 = 160.;
 
 /// A section: its title and an optional line under it, over `body`.
 pub(crate) fn section(
@@ -68,7 +74,8 @@ pub(crate) fn group(rows: Vec<AnyElement>, cx: &App) -> Div {
 }
 
 /// A row: its label and optional description on the left, `control` on
-/// the right, and `below` under both.
+/// the right, and `below` under both. In a pane too narrow for both side
+/// by side, `control` goes under the label.
 pub(crate) fn row(
     label: impl Into<SharedString>,
     description: Option<SharedString>,
@@ -95,10 +102,14 @@ pub(crate) fn dimmable_row(
         .py_2p5()
         .child(
             h_flex()
-                .gap_4()
+                .flex_wrap()
+                .gap_x_4()
+                .gap_y_1p5()
                 .child(
                     v_flex()
-                        .flex_1()
+                        .debug_selector(|| "row-words".to_owned())
+                        .flex_grow_1()
+                        .flex_basis(px(WORDS_ROOM))
                         .min_w_0()
                         .gap_0p5()
                         .child(
@@ -119,15 +130,18 @@ pub(crate) fn dimmable_row(
 }
 
 /// A fact: its label in a column on the left and its value beside it,
-/// wrapping, for Diagnostics and About.
+/// wrapping, for Diagnostics and About. In a pane too narrow for both side
+/// by side, the value goes under the label.
 pub(super) fn fact(
     label: impl Into<SharedString>,
     value: impl IntoElement,
     cx: &App,
 ) -> AnyElement {
     h_flex()
+        .flex_wrap()
         .items_start()
-        .gap_4()
+        .gap_x_4()
+        .gap_y_0p5()
         .px_3()
         .py_2()
         .child(
@@ -138,7 +152,14 @@ pub(super) fn fact(
                 .text_color(cx.theme().muted_foreground)
                 .child(label.into()),
         )
-        .child(div().flex_1().min_w_0().text_sm().child(value))
+        .child(
+            div()
+                .flex_grow_1()
+                .flex_basis(px(WORDS_ROOM))
+                .min_w_0()
+                .text_sm()
+                .child(value),
+        )
         .into_any_element()
 }
 
@@ -369,7 +390,71 @@ pub(crate) fn waiting<M: Loading>(model: &Entity<M>, words: &Waiting, cx: &App) 
 
 #[cfg(test)]
 mod tests {
-    use super::caps_of_trigger;
+    use gpui::{
+        AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+        Pixels, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px, size,
+    };
+
+    use super::{WORDS_ROOM, caps_of_trigger, group, row};
+
+    /// A Settings pane `width` wide holding one row, its control a field
+    /// as wide as Account's.
+    struct Pane {
+        width: f32,
+    }
+
+    impl Render for Pane {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            let field: AnyElement = div()
+                .debug_selector(|| "row-field".to_owned())
+                .w(px(300.))
+                .max_w_full()
+                .h(px(24.))
+                .into_any_element();
+            div().w(px(self.width)).child(group(
+                vec![row(
+                    "Code",
+                    Some("Six digits, from the email.".into()),
+                    field,
+                    None,
+                    cx,
+                )],
+                cx,
+            ))
+        }
+    }
+
+    /// Where the row's words and its field were drawn, in a pane `width`
+    /// wide.
+    fn drawn(width: f32, cx: &mut TestAppContext) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        let (_, cx): (_, &mut VisualTestContext) = cx.add_window_view(|_, _| Pane { width });
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        (
+            cx.debug_bounds("row-words").unwrap(),
+            cx.debug_bounds("row-field").unwrap(),
+        )
+    }
+
+    #[gpui::test]
+    fn a_narrow_row_puts_its_control_under_its_label_rather_than_squeeze_it(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_component::init);
+        let (words, field) = drawn(700., cx);
+        assert!(field.left() >= words.right(), "wide: {words:?} {field:?}");
+        assert!(field.top() < words.bottom(), "wide: {words:?} {field:?}");
+
+        let (words, field) = drawn(260., cx);
+        // The label keeps the row's width, not a sliver a letter wide.
+        assert!(words.size.width >= px(WORDS_ROOM), "narrow: {words:?}");
+        assert!(field.top() >= words.bottom(), "narrow: {words:?} {field:?}");
+        // The field gives way to the pane rather than run past it.
+        assert!(field.right() <= px(260.), "narrow: {field:?}");
+    }
 
     #[test]
     fn a_desktops_trigger_splits_into_caps() {

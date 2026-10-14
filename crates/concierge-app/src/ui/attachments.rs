@@ -48,7 +48,7 @@ pub(crate) fn attachment_chip(
     let tooltip = SharedString::from(path.display().to_string());
     let chip = h_flex()
         .id(id)
-        .flex_none()
+        .max_w_full()
         .h(px(CHIP_HEIGHT))
         .gap_1p5()
         .pl_2()
@@ -62,11 +62,13 @@ pub(crate) fn attachment_chip(
         .child(
             file_icon(path)
                 .xsmall()
+                .flex_none()
                 .text_color(cx.theme().muted_foreground),
         )
         .child(
             div()
                 .max_w(px(NAME_WIDTH))
+                .min_w_0()
                 .truncate()
                 .child(file_name(path)),
         );

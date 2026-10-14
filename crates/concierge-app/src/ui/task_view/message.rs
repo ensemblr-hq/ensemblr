@@ -129,6 +129,7 @@ fn users(
             );
             div()
                 .flex_none()
+                .max_w_full()
                 .debug_selector(move || id)
                 .child(chip)
                 .into_any_element()
@@ -265,6 +266,10 @@ pub(crate) fn held_label(machine: &str) -> String {
     format!("Waits for {machine} to finish")
 }
 
+/// The least width the reason a message wasn't sent keeps before its buttons
+/// drop to a second line.
+const NOT_SENT_REASON_MIN_WIDTH: f32 = 120.;
+
 /// The line under a message the daemon refused: why, and the buttons that
 /// send it again, unless another is on its way, or take it back into the
 /// Composer.
@@ -278,23 +283,9 @@ fn not_sent(
     let model = view.read(cx).model.clone();
     let resend = model.clone();
     let without = model.clone();
-    h_flex()
-        .debug_selector(move || format!("not-sent-{id}"))
-        .max_w(px(READING_WIDTH * 0.8))
+    let buttons = h_flex()
+        .flex_none()
         .gap_1p5()
-        .text_sm()
-        .child(
-            Icon::new(IconName::CircleAlert)
-                .small()
-                .text_color(cx.theme().danger),
-        )
-        // The reason wraps rather than push the buttons out of the row.
-        .child(
-            div()
-                .min_w_0()
-                .text_color(cx.theme().danger)
-                .child(format!("Not sent: {reason}")),
-        )
         .child(
             Button::new(("resend", id))
                 .ghost()
@@ -324,8 +315,33 @@ fn not_sent(
                 .xsmall()
                 .label("Edit")
                 .tooltip("Put it back in the message box")
-                .on_click(move |_, _, cx| model.update(cx, |model, cx| model.take_back(id, cx))),
+                .on_click(move |_, _, cx| {
+                    model.update(cx, |model, cx| model.take_back(id, cx));
+                }),
+        );
+    h_flex()
+        .debug_selector(move || format!("not-sent-{id}"))
+        .max_w(px(READING_WIDTH * 0.8))
+        .flex_wrap()
+        .items_center()
+        .gap_x_1p5()
+        .text_sm()
+        .child(
+            Icon::new(IconName::CircleAlert)
+                .small()
+                .flex_none()
+                .text_color(cx.theme().danger),
         )
+        // The reason wraps, and the buttons drop under it when the row is
+        // too narrow for both.
+        .child(
+            div()
+                .flex_grow_1()
+                .min_w(px(NOT_SENT_REASON_MIN_WIDTH))
+                .text_color(cx.theme().danger)
+                .child(format!("Not sent: {reason}")),
+        )
+        .child(buttons)
         .into_any_element()
 }
 

@@ -283,9 +283,12 @@ fn option_row(
                 .pt(px(1.))
                 .child(
                     h_flex()
-                        .gap_2()
+                        .flex_wrap()
+                        .gap_x_2()
                         .child(
                             div()
+                                .flex_grow_1()
+                                .min_w_0()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(option.plain_label().to_owned()),

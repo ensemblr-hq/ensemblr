@@ -166,10 +166,12 @@ impl AccountPane {
         }
     }
 
-    /// `field` as the control of a row.
+    /// `field` as the control of a row, no wider than the row when it goes
+    /// under the label.
     fn control(field: &Entity<InputState>, busy: bool) -> AnyElement {
         div()
             .w(px(FIELD_WIDTH))
+            .max_w_full()
             .child(Input::new(field).small().disabled(busy))
             .into_any_element()
     }
@@ -410,6 +412,7 @@ impl AccountPane {
                 .bg(theme.secondary)
                 .text_xs()
                 .text_color(theme.secondary_foreground)
+                .flex_none()
                 .child("This Machine")
         });
         let signing_out = self.model.read(cx).busy() == Some(Action::SignOutMachine(machine.id));
@@ -443,9 +446,12 @@ impl AccountPane {
                             .gap_0p5()
                             .child(
                                 h_flex()
+                                    .min_w_0()
                                     .gap_2()
                                     .child(
                                         div()
+                                            .min_w_0()
+                                            .truncate()
                                             .text_sm()
                                             .font_weight(gpui::FontWeight::MEDIUM)
                                             .child(machine.name.clone()),

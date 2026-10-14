@@ -5,7 +5,10 @@
 use chrono::{Local, Utc};
 use concierge_client::AutomationInfo;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div};
+use gpui::{
+    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div,
+};
 use gpui_component::button::{Button, ButtonGroup};
 use gpui_component::input::Input;
 use gpui_component::{
@@ -79,7 +82,14 @@ impl AutomationView {
             Some("What starts a Run without you. Run now works whatever it is."),
             v_flex()
                 .gap_4()
-                .child(h_flex().child(kinds))
+                // The five kinds don't fit a narrow column: they scroll.
+                .child(
+                    div()
+                        .id("trigger-kinds-scroll")
+                        .min_w_0()
+                        .overflow_x_scroll()
+                        .child(div().flex_none().child(kinds)),
+                )
                 .child(settings),
             cx,
         )
@@ -310,7 +320,7 @@ fn note(text: &'static str, cx: &gpui::App) -> AnyElement {
         .gap_2()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
-        .child(Icon::new(IconName::Info).small())
-        .child(text)
+        .child(Icon::new(IconName::Info).small().flex_none())
+        .child(div().flex_1().min_w_0().child(text))
         .into_any_element()
 }

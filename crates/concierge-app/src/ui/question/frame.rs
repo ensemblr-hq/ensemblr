@@ -18,6 +18,10 @@ use crate::ui::parts::{brand, no_answer};
 /// How wide the review's column of headers is, so the questions line up.
 const REVIEW_HEADER_WIDTH: f32 = 88.;
 
+/// The least a review row's text keeps beside its header; under it the text
+/// drops below the header.
+const REVIEW_TEXT_ROOM: f32 = 140.;
+
 /// How thick the line under the step the card is on is.
 const STEP_MARK: f32 = 2.;
 
@@ -44,19 +48,18 @@ pub(super) fn header(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) ->
     h_flex()
         .items_center()
         .gap_4()
+        .child(icon.flex_none())
         .child(
-            h_flex()
-                .gap_4()
-                .items_center()
-                .child(icon)
+            div()
+                .id("question-steps")
+                .flex_1()
+                .min_w_0()
+                .overflow_x_scroll()
                 .child(steps(form, cx)),
         )
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .justify_end()
+                .flex_none()
                 .text_xs()
                 .text_color(muted)
                 .child(progress(form)),
@@ -104,7 +107,7 @@ fn steps(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) -> impl IntoEl
         false,
         cx,
     ));
-    h_flex().gap_4().children(steps)
+    h_flex().flex_none().gap_4().children(steps)
 }
 
 /// One step: its label, muted unless the card is on it, with a check once
@@ -180,8 +183,10 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
         .filter(|notes| !notes.is_empty());
     h_flex()
         .id(("question-review", index))
+        .flex_wrap()
         .items_start()
-        .gap_4()
+        .gap_x_4()
+        .gap_y_1()
         .px_3()
         .py_2()
         .rounded_lg()
@@ -200,7 +205,8 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
         )
         .child(
             v_flex()
-                .flex_1()
+                .flex_grow_1()
+                .flex_basis(px(REVIEW_TEXT_ROOM))
                 .min_w_0()
                 .gap_0p5()
                 .child(
@@ -232,6 +238,7 @@ fn review_row(form: &QuestionForm, index: usize, cx: &mut Context<'_, QuestionCa
 /// The answers didn't reach Claude; they stay for another try.
 pub(super) fn failure(cx: &App) -> AnyElement {
     h_flex()
+        .items_start()
         .gap_2()
         .px_3()
         .py_2()
@@ -244,8 +251,14 @@ pub(super) fn failure(cx: &App) -> AnyElement {
         .child(
             Icon::new(IconName::CircleAlert)
                 .size(px(14.))
+                .flex_none()
                 .text_color(cx.theme().danger),
         )
-        .child("Couldn't send your answers. Try again.")
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child("Couldn't send your answers. Try again."),
+        )
         .into_any_element()
 }

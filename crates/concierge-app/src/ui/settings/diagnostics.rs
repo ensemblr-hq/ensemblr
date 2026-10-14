@@ -314,8 +314,12 @@ impl DiagnosticsPane {
         let copyable = |text: String, id: &'static str, tooltip: &'static str| {
             h_flex()
                 .gap_1()
-                .child(code(text.clone(), cx))
-                .child(Clipboard::new(id).xsmall().value(text).tooltip(tooltip))
+                .child(code(text.clone(), cx).flex_1().min_w_0())
+                .child(
+                    div()
+                        .flex_none()
+                        .child(Clipboard::new(id).xsmall().value(text).tooltip(tooltip)),
+                )
                 .into_any_element()
         };
         let daemon: AnyElement = match log.map(|log| (log, journal_command(log))) {
@@ -357,7 +361,9 @@ impl DiagnosticsPane {
     fn footer(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let copied = self.model.read(cx).copied();
         h_flex()
-            .gap_3()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_2()
             .pt_4()
             .border_t_1()
             .border_color(cx.theme().border)
@@ -376,14 +382,21 @@ impl DiagnosticsPane {
                             .update(cx, |model, cx| model.copy_report(now_ms(), cx));
                     })),
             )
-            .child(note(
-                if copied {
-                    "Copied. Secrets and environment values other than PATH are left out."
-                } else {
-                    "For a bug report. Secrets and environment values other than PATH are left out."
-                },
-                cx,
-            ))
+            .child(
+                // Drops under the button when it doesn't fit beside it on
+                // one line.
+                div()
+                    .flex_grow_1()
+                    .min_w_0()
+                    .child(note(
+                        if copied {
+                            "Copied. Secrets and environment values other than PATH are left out."
+                        } else {
+                            "For a bug report. Secrets and environment values other than PATH are left out."
+                        },
+                        cx,
+                    )),
+            )
     }
 }
 

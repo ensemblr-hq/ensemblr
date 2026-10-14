@@ -9,7 +9,7 @@ use concierge_client::{FolderPlace, FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::TaskId;
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _, DropdownButton};
@@ -287,6 +287,7 @@ impl Chip<'_> {
         h_flex()
             .id(id)
             .h(px(CHIP_HEIGHT))
+            .max_w_full()
             .gap_1p5()
             .pl_2()
             .pr(px(if removable || missing.is_some() || forgettable {
@@ -316,8 +317,8 @@ impl Chip<'_> {
                 .xsmall()
                 .text_color(cx.theme().muted_foreground),
             )
-            .child(file_name(shown))
-            .children(missing.map(|note| div().text_color(cx.theme().warning).child(note)))
+            .child(div().min_w_0().truncate().child(file_name(shown)))
+            .children(missing.map(|note| warning_note(note, cx)))
             .children(
                 self.place
                     .is_some_and(|place| place.here.is_none())
@@ -361,4 +362,14 @@ impl Chip<'_> {
             }))
             .into_any_element()
     }
+}
+
+/// The chip's note that its Folder isn't on this Machine, which truncates
+/// before it pushes the chip's buttons out.
+fn warning_note(note: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_color(cx.theme().warning)
+        .child(note.into())
 }

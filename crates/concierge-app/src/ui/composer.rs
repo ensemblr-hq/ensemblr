@@ -51,6 +51,10 @@ const HINT: &str = "/ for commands · @ for files";
 /// The text field's height.
 const FIELD_HEIGHT: f32 = 56.;
 
+/// The least the hint under the field keeps, cut short, before the buttons
+/// after it drop to a line of their own.
+const HINT_ROOM: f32 = 96.;
+
 /// The composer of one Task.
 pub(crate) struct Composer {
     task: Entity<TaskModel>,
@@ -430,22 +434,32 @@ impl Composer {
         let state = self.state.clone();
         let stopping = self.task.clone();
         let view = cx.entity().downgrade();
+        // Wraps: in a narrow composer the right-hand group drops under the
+        // hint rather than run past the edge.
         h_flex()
-            .gap_1()
+            .flex_wrap()
+            .gap_x_1()
+            .gap_y_0p5()
             .child(
-                Button::new("attach-files")
-                    .small()
-                    .ghost()
-                    .icon(gpui::assets::IconName::Paperclip)
-                    .tooltip("Attach files")
-                    .on_click(move |_, _, cx| {
-                        state.update(cx, ComposerState::choose_attachments);
-                    }),
+                h_flex()
+                    .flex_none()
+                    .gap_1()
+                    .child(
+                        Button::new("attach-files")
+                            .small()
+                            .ghost()
+                            .icon(gpui::assets::IconName::Paperclip)
+                            .tooltip("Attach files")
+                            .on_click(move |_, _, cx| {
+                                state.update(cx, ComposerState::choose_attachments);
+                            }),
+                    )
+                    .child(self.model_picker(cx)),
             )
-            .child(self.model_picker(cx))
             .child(
                 div()
-                    .flex_1()
+                    .flex_grow_1()
+                    .flex_basis(px(HINT_ROOM))
                     .min_w_0()
                     .truncate()
                     .pl_1()
@@ -457,39 +471,45 @@ impl Composer {
                         format!("{} · {HINT}", send_key(cx).hint())
                     }),
             )
-            .children(
-                task.context_window()
-                    .map(|usage| context_window_meter::meter(usage, cx)),
-            )
-            .children(
-                self.dictation
-                    .as_ref()
-                    .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
-            )
-            .when(working, |row| {
-                row.child(
-                    Button::new("stop")
-                        .small()
-                        .outline()
-                        .icon(IconName::Square)
-                        .label("Stop")
-                        .on_click(move |_, _, cx| {
-                            stopping.update(cx, TaskModel::interrupt);
-                        }),
-                )
-            })
             .child(
-                Button::new("send")
-                    .small()
-                    .primary()
-                    .icon(IconName::ArrowUp)
-                    .label("Send")
-                    .loading(sending)
-                    .disabled(!can_send && !sending)
-                    .on_click(move |_, _, cx| {
-                        // The view is gone only when its window closed.
-                        let _gone = view.update(cx, |this, cx| this.send(cx));
-                    }),
+                h_flex()
+                    .flex_none()
+                    .ml_auto()
+                    .gap_1()
+                    .children(
+                        task.context_window()
+                            .map(|usage| context_window_meter::meter(usage, cx)),
+                    )
+                    .children(
+                        self.dictation
+                            .as_ref()
+                            .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
+                    )
+                    .when(working, |row| {
+                        row.child(
+                            Button::new("stop")
+                                .small()
+                                .outline()
+                                .icon(IconName::Square)
+                                .label("Stop")
+                                .on_click(move |_, _, cx| {
+                                    stopping.update(cx, TaskModel::interrupt);
+                                }),
+                        )
+                    })
+                    .child(
+                        Button::new("send")
+                            .small()
+                            .primary()
+                            .icon(IconName::ArrowUp)
+                            .label("Send")
+                            .loading(sending)
+                            .disabled(!can_send && !sending)
+                            .on_click(move |_, _, cx| {
+                                // The view is gone only when its window closed.
+                                let _gone = view.update(cx, |this, cx| this.send(cx));
+                            }),
+                    ),
             )
     }
 

@@ -133,7 +133,12 @@ impl ProjectView {
             h_flex()
                 .gap_2()
                 .child(badge)
-                .child(muted(conflicts::MESSAGE, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(muted(conflicts::MESSAGE, cx)),
+                )
                 .into_any_element(),
         )
     }

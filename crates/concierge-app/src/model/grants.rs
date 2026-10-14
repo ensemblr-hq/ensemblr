@@ -220,6 +220,37 @@ pub(crate) fn grants_label(on: &[Grant]) -> String {
     }
 }
 
+/// The Task header's one button for its Access level, Approval mode and
+/// Grants: "Full access · Auto", and the Grants after them only when any
+/// is on, so the header stays short.
+pub(crate) fn reach_label(level: AccessLevel, approval: ApprovalMode, on: &[Grant]) -> String {
+    if on.is_empty() {
+        format!("{level} · {approval}")
+    } else {
+        format!("{level} · {approval} · {}", grants_label(on))
+    }
+}
+
+/// The row of the header's menu that opens the Access levels.
+pub(crate) fn access_row(level: AccessLevel) -> String {
+    format!("Access level: {level}")
+}
+
+/// The row of the header's menu that opens the Approval modes.
+pub(crate) fn approval_row(approval: ApprovalMode) -> String {
+    format!("Approval mode: {approval}")
+}
+
+/// The row of the header's menu that opens the Grants: each one that is
+/// on, by name.
+pub(crate) fn grants_row(on: &[Grant]) -> String {
+    let names = on
+        .iter()
+        .map(ToString::to_string)
+        .reduce(|names, name| format!("{names}, {name}"));
+    format!("Grants: {}", names.as_deref().unwrap_or("None"))
+}
+
 #[cfg(test)]
 mod tests {
     use concierge_client::{GrantAvailability, GrantStatus};
@@ -322,6 +353,42 @@ mod tests {
         assert_eq!(
             grants_label(&[Grant::ComputerUse, Grant::BrowserControl]),
             "2 Grants"
+        );
+    }
+
+    #[test]
+    fn the_header_names_the_level_and_mode_and_grants_only_when_on() {
+        use super::{access_row, approval_row, grants_row, reach_label};
+
+        assert_eq!(
+            reach_label(AccessLevel::FullAccess, ApprovalMode::Auto, &[]),
+            "Full access · Auto"
+        );
+        assert_eq!(
+            reach_label(
+                AccessLevel::FolderAccess,
+                ApprovalMode::Ask,
+                &[Grant::BrowserControl]
+            ),
+            "Folder access · Ask · Browser control"
+        );
+        assert_eq!(
+            reach_label(
+                AccessLevel::FullAccess,
+                ApprovalMode::Ask,
+                &[Grant::BrowserControl, Grant::ComputerUse]
+            ),
+            "Full access · Ask · 2 Grants"
+        );
+        assert_eq!(
+            access_row(AccessLevel::HomeAccess),
+            "Access level: Home access"
+        );
+        assert_eq!(approval_row(ApprovalMode::Ask), "Approval mode: Ask");
+        assert_eq!(grants_row(&[]), "Grants: None");
+        assert_eq!(
+            grants_row(&[Grant::BrowserControl, Grant::ComputerUse]),
+            "Grants: Browser control, Computer use"
         );
     }
 

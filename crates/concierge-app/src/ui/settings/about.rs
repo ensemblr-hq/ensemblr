@@ -95,7 +95,7 @@ impl AboutPane {
                 v_flex()
                     .gap_1()
                     .child(CREATOR)
-                    .child(h_flex().gap_3().children(links)),
+                    .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
             fact("App id", code(info.app_id, cx), cx),
@@ -129,7 +129,9 @@ impl Render for AboutPane {
             .child(Self::built_on(cx))
             .child(
                 h_flex()
-                    .gap_3()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .gap_y_2()
                     .child(
                         Button::new("copy-version")
                             .small()

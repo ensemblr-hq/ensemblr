@@ -99,14 +99,15 @@ pub(super) fn permission_card(
         }))
         .children(held_back.then(|| {
             h_flex()
+                .items_start()
                 .gap_2()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Eye).small())
-                .child(format!(
+                .child(Icon::new(IconName::Eye).small().flex_none())
+                .child(div().flex_1().min_w_0().child(format!(
                     "{} Answer it once the session ends.",
                     HELD_BACK.trim_end_matches('.')
-                ))
+                )))
         }))
         .child(
             div()

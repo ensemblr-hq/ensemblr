@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use super::{Kept, attach, attach_asking, draw, history, task_view};
-use crate::state::task::TaskModel;
+use crate::state::task::{Refused, TaskModel};
 use crate::ui::task_view::{HEADER_HEIGHT, TITLE_ROOM};
 
 /// Where the header, its title, the strip its buttons scroll in and the
@@ -174,4 +174,25 @@ fn a_narrow_permission_card_puts_deny_and_allow_under_its_heading(cx: &mut TestA
     assert!(answers.top() >= heading.bottom(), "{heading:?} {answers:?}");
     assert!(inside(answers, card), "{card:?} {answers:?}");
     assert!(inside(heading, card), "{card:?} {heading:?}");
+}
+
+#[gpui::test]
+fn a_narrow_not_sent_line_stays_inside_the_window(cx: &mut TestAppContext) {
+    let (_view, model, cx, kept) = task_view(cx);
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    model.update(cx, TaskModel::toggle_outputs);
+    // No daemon: it is refused at once.
+    model.update(cx, |model, cx| {
+        model.send(
+            "Make the bars red".to_owned(),
+            Vec::new(),
+            Refused::StaysInHistory,
+            cx,
+        );
+    });
+
+    resize(400., cx);
+    let line = cx.debug_bounds("not-sent-0").unwrap();
+
+    assert!(line.right() <= px(400.), "{line:?}");
 }

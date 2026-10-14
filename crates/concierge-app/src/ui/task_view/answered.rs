@@ -66,8 +66,12 @@ pub(super) fn answered_questions(asked: &AnsweredQuestions, cx: &App) -> AnyElem
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
-                .child(Icon::new(Lucide::MessageCircleQuestionMark).size(px(ICON_SIZE)))
-                .child(title),
+                .child(
+                    Icon::new(Lucide::MessageCircleQuestionMark)
+                        .size(px(ICON_SIZE))
+                        .flex_none(),
+                )
+                .child(div().min_w_0().child(title)),
         )
         .child(
             v_flex()

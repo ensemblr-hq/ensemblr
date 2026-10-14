@@ -141,7 +141,8 @@ fn command_row(command: &CommandOption, cx: &App) -> impl IntoElement {
         .when(!command.argument_hint.is_empty(), |row| {
             row.child(
                 div()
-                    .flex_none()
+                    .min_w_0()
+                    .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
