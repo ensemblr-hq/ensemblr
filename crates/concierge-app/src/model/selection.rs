@@ -34,8 +34,10 @@ pub(crate) enum Selection {
 /// One of Settings' sections, in the order its list shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum SettingsSection {
-    /// The global shortcuts, the send key and the in-app shortcuts.
+    /// Whether the app opens at login.
     #[default]
+    General,
+    /// The global shortcuts, the send key and the in-app shortcuts.
     Hotkeys,
     /// What new Tasks start with.
     Defaults,
@@ -55,7 +57,8 @@ pub(crate) enum SettingsSection {
 
 impl SettingsSection {
     /// Every section, in the list's order.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
+        Self::General,
         Self::Hotkeys,
         Self::Defaults,
         Self::Account,
@@ -69,6 +72,7 @@ impl SettingsSection {
     /// The section's name in the list.
     pub(crate) const fn label(self) -> &'static str {
         match self {
+            Self::General => "General",
             Self::Hotkeys => "Hotkeys",
             Self::Defaults => "Defaults for new Tasks",
             Self::Account => "Account",
@@ -83,6 +87,7 @@ impl SettingsSection {
     /// A name for the section's element ids.
     pub(crate) const fn id(self) -> &'static str {
         match self {
+            Self::General => "settings-general",
             Self::Hotkeys => "settings-hotkeys",
             Self::Defaults => "settings-defaults",
             Self::Account => "settings-account",

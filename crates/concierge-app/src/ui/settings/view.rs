@@ -20,6 +20,7 @@ use super::account::AccountPane;
 use super::connectors::ConnectorsPane;
 use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
+use super::general::GeneralPane;
 use super::hotkeys::HotkeysPane;
 use super::network::NetworkPane;
 use super::storage::StoragePane;
@@ -30,6 +31,7 @@ use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::defaults::DefaultsModel;
 use crate::state::diagnostics::DiagnosticsModel;
 use crate::state::network::NetworkModel;
+use crate::state::open_at_login::OpenAtLoginModel;
 use crate::state::storage::StorageModel;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
@@ -44,6 +46,7 @@ const PANE_WIDTH: f32 = 760.;
 pub(crate) struct SettingsView {
     app: Entity<AppState>,
     focus: FocusHandle,
+    general: Option<(Entity<OpenAtLoginModel>, Entity<GeneralPane>)>,
     hotkeys: Option<Entity<HotkeysPane>>,
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
     account: Option<(Entity<AccountModel>, Entity<AccountPane>)>,
@@ -69,6 +72,7 @@ impl SettingsView {
         Self {
             app,
             focus: cx.focus_handle(),
+            general: None,
             hotkeys: None,
             defaults: None,
             account: None,
@@ -160,6 +164,7 @@ impl SettingsView {
     ) -> AnyElement {
         let app = self.app.clone();
         match section {
+            SettingsSection::General => self.general(cx),
             SettingsSection::Hotkeys => self
                 .hotkeys
                 .get_or_insert_with(|| cx.new(|cx| HotkeysPane::new(app, window, cx)))
@@ -253,6 +258,26 @@ impl SettingsView {
                 .clone()
                 .into_any_element(),
         }
+    }
+
+    /// The General pane. Coming back to it reads the system's list of what
+    /// starts at login again: the user may have changed it there.
+    fn general(&mut self, cx: &mut Context<'_, Self>) -> AnyElement {
+        match &self.general {
+            Some((model, _)) if self.shown != Some(SettingsSection::General) => {
+                model.update(cx, OpenAtLoginModel::load);
+            }
+            Some(_) => {}
+            None => {
+                let model = cx.new(|cx| OpenAtLoginModel::new(crate::open_at_login::system(), cx));
+                let pane = cx.new(|cx| GeneralPane::new(model.clone(), cx));
+                self.general = Some((model, pane));
+            }
+        }
+        self.general.as_ref().map_or_else(
+            || div().into_any_element(),
+            |(_, pane)| pane.clone().into_any_element(),
+        )
     }
 
     /// Tells the Defaults pane what Diagnostics found about the sandbox, so

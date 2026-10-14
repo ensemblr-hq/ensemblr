@@ -12,7 +12,7 @@ pub(super) fn read(pid: u32) -> Option<String> {
 /// second field is in parentheses and may hold spaces and parentheses, so
 /// the fields are counted from the last `)`.
 fn parse(stat: &str) -> Option<String> {
-    let after_command = &stat[stat.rfind(')')? + 1..];
+    let after_command = stat.get(stat.rfind(')')? + 1..)?;
     // The first field after the command is the 3rd, the state.
     after_command
         .split_whitespace()

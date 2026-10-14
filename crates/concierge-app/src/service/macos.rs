@@ -8,7 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app_service::{DAEMON_AGENT, LOGIN_ITEMS, Registration, Status};
+use crate::app_service::{DAEMON_AGENT, Registration, Status};
+use crate::model::open_at_login::LOGIN_ITEMS;
 
 /// The agent's label.
 const LABEL: &str = "dev.soldunov.concierge.daemon";

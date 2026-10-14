@@ -140,7 +140,9 @@ in
       default = true;
       description = ''
         Whether to start `concierge-app --hidden` with the graphical
-        session, for the tray icon and the global hotkey.
+        session, for the tray icon and the global hotkey. The app's
+        Settings › General shows this choice and names this option, but
+        can't change it.
       '';
     };
 

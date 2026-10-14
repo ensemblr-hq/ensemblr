@@ -27,6 +27,8 @@
 //! - `login_item` and `app_service` (macOS): the Mac app registering the
 //!   daemon's launchd agent and itself as a login item with `SMAppService`,
 //!   and knowing a start at login (ADR 0067).
+//! - `open_at_login`: whether the app opens at login, read from and written
+//!   to the system's own list, for Settings' General pane (ADR 0081).
 //! - `latency`: the log the Quick panel's latency budget is measured from.
 //! - `layer_shell` (Linux): whether the compositor offers wlr-layer-shell,
 //!   for Settings' Diagnostics.
@@ -64,6 +66,7 @@ mod mark;
 #[cfg(any(target_os = "macos", test))]
 mod menus;
 mod model;
+mod open_at_login;
 mod runtime;
 mod saved_file;
 mod service;

@@ -72,7 +72,7 @@ With `enable = true`, the module installs the package, starts the daemon at logi
 | `programs.concierge.daemon.shell` | `null` | The login shell the daemon reads `PATH` from to find `claude`. When unset, the daemon uses the `SHELL` systemd gives it, which is the shell from your user account. |
 | `programs.concierge.daemon.extraPath` | `[ ]` | Packages added to the end of the daemon's `PATH`, for tools your login shell doesn't put on it. |
 | `programs.concierge.daemon.environment` | `{ }` | More environment variables for the daemon, such as `CONCIERGE_WEBHOOK_PORT`. systemd expands `%` specifiers in them, so write a literal `%` as `%%`. |
-| `programs.concierge.ui.autostart` | `true` | Whether to start the app with the graphical session. |
+| `programs.concierge.ui.autostart` | `true` | Whether to start the app with the graphical session. Settings › General in the app shows this, but only this option changes it. |
 | `programs.concierge.share.nautilus` | `true` | Whether to put "Send to Concierge" in Nautilus's Scripts menu. |
 | `programs.concierge.share.browsers` | all four | The browsers among `firefox`, `chromium`, `google-chrome` and `brave` that get the browser extension's native messaging host. The extension is linked to `~/.local/share/concierge/browser`. |
 | `programs.concierge.share.kde.enable` | `false` | Whether to install `concierge-purpose`, for "Send to Concierge" in KDE's Share menu. The flake's `nixpkgs` should follow yours. |
@@ -92,7 +92,7 @@ nix profile install github:psoldunov/concierge
 systemctl --user enable --now ~/.nix-profile/lib/systemd/user/concierge-daemon.service
 ```
 
-Then start `concierge-app --hidden` with your session, the way your desktop runs programs at login. The desktop entry is in `~/.nix-profile/share/applications`.
+Then start `concierge-app --hidden` with your session, the way your desktop runs programs at login. The desktop entry is in `~/.nix-profile/share/applications`. The Open at login switch in Settings › General works only for the AppImage, so it is greyed out here.
 
 ### Sway, Hyprland and other compositors
 
@@ -121,7 +121,9 @@ The AppImage is for x86_64 distributions with glibc 2.39 or newer: Ubuntu 24.04,
 
 Every start checks those files and rewrites them when the AppImage has moved or is a different version. It doesn't restart a daemon that is already running, because that would stop its Tasks; the new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. If something else already installed Concierge's unit or desktop entries, such as home-manager or `just daemon-start`, the AppImage leaves them alone.
 
-To install from a terminal, or to replace an installation made another way, run `./Concierge-<version>-x86_64.AppImage --install`. To undo it, run the AppImage with `--uninstall`. That stops and disables the daemon and removes only the files the AppImage wrote. Your Tasks and settings stay in `~/.local/share/concierge` and `~/.config/concierge`.
+To keep the app from opening at login, turn off Open at login in Settings › General. That removes the autostart entry, and later starts don't put it back until you turn the switch on again. Removing the entry in your desktop's autostart settings works the same way, and so does an entry your desktop turned off with `Hidden=true` or `X-GNOME-Autostart-enabled=false`. The daemon still starts at login either way, so Automations keep running.
+
+To install from a terminal, or to replace an installation made another way, run `./Concierge-<version>-x86_64.AppImage --install`. It keeps the app's autostart entry off if you turned it off. To undo the installation, run the AppImage with `--uninstall`. That stops and disables the daemon and removes only the files the AppImage wrote. Your Tasks and settings stay in `~/.local/share/concierge` and `~/.config/concierge`.
 
 The AppImage also runs the daemon and the terminal client: `Concierge-<version>-x86_64.AppImage daemon` is what the unit starts, and `Concierge-<version>-x86_64.AppImage cli chat "hello"` is `concierge chat "hello"`.
 

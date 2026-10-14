@@ -157,14 +157,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn settings_opens_on_hotkeys_and_closing_it_returns_to_the_task(cx: &mut TestAppContext) {
+    fn settings_opens_on_general_and_closing_it_returns_to_the_task(cx: &mut TestAppContext) {
         let (app, _runtime) = on_the_task(cx);
 
         app.update(cx, AppState::open_settings);
         app.read_with(cx, |app, _| {
             assert_eq!(
                 app.selection(),
-                Some(Selection::Settings(SettingsSection::Hotkeys))
+                Some(Selection::Settings(SettingsSection::General))
             );
             assert_eq!(app.selected(), None);
         });

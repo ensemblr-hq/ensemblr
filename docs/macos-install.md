@@ -17,6 +17,8 @@ On its first start the app sets up two things, and macOS shows a notification th
 
 Both show in System Settings › General › Login Items & Extensions: the app under Open at Login, the daemon under Allow in the Background. Turn either off there and Concierge leaves it off. With the daemon turned off, the app says so and tells you where to turn it back on.
 
+The Open at login switch in Concierge's Settings › General turns the app's login item on and off as well. The daemon keeps starting at login either way, so Automations still run while the app is closed.
+
 To update, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
 
 ## Logs

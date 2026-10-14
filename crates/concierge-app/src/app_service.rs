@@ -17,9 +17,6 @@ pub(crate) use macos::{SystemService, from_bundle};
 /// `~/Library/LaunchAgents`.
 pub(crate) const DAEMON_AGENT: &str = "dev.soldunov.concierge.daemon.plist";
 
-/// Where the user turns either back on once they turned it off.
-pub(crate) const LOGIN_ITEMS: &str = "System Settings › General › Login Items & Extensions";
-
 /// What the system says about something the app registers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Status {

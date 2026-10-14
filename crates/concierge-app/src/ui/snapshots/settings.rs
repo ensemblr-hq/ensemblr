@@ -1,4 +1,5 @@
-//! Settings in the Main window, open over a Task, on each of its sections,
+//! Settings in the Main window, open over a Task, on each of its sections
+//! (General with whatever opens this machine at login),
 //! the question Defaults asks before every new Task starts at Full access,
 //! Defaults with a default model Claude Code no longer offers, and Network
 //! with hosts a Task refused, with a file it can't change, and with one it
@@ -41,6 +42,7 @@ use crate::ui::settings::{SettingsView, ask_cleanup, confirm_change};
 /// What the window shows.
 #[derive(Clone, Copy)]
 enum Scene {
+    General,
     Hotkeys,
     Defaults,
     /// Defaults, asking before every new Task starts at Full access.
@@ -91,6 +93,7 @@ enum Scene {
 impl Scene {
     const fn section(self) -> SettingsSection {
         match self {
+            Self::General => SettingsSection::General,
             Self::Hotkeys => SettingsSection::Hotkeys,
             Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
             Self::Account
@@ -125,7 +128,7 @@ impl Scene {
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::Account | Self::AccountRefused => 560.,
             Self::AccountCodeSent | Self::AccountSigningIn => 520.,
-            Self::AccountWaiting => 400.,
+            Self::AccountWaiting | Self::General => 400.,
             Self::AccountSignedIn => 640.,
             Self::AccountSignOutFailed => 700.,
             Self::Network => 1560.,
@@ -576,6 +579,7 @@ fn render_settings() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/ui-snapshots");
     fs::create_dir_all(&directory).unwrap();
     for (scene, name) in [
+        (Scene::General, "settings-screen-general"),
         (Scene::Hotkeys, "settings-screen-hotkeys"),
         (Scene::Defaults, "settings-screen-defaults"),
         (Scene::Confirming, "settings-screen-defaults-confirm"),

@@ -17,7 +17,11 @@
 //! Installing enables and starts the daemon but never restarts one that is
 //! already running: that would stop its Tasks. A newer AppImage's daemon
 //! takes over at the next login.
+//!
+//! The autostart entry is the user's to turn off, in Settings or from their
+//! desktop, and `autostart` keeps it off once they did (ADR 0081).
 
+pub(crate) mod autostart;
 mod render;
 
 use std::env;
@@ -28,9 +32,10 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use autostart::Autostart;
 #[cfg(test)]
 use render::MARKER;
-use render::{ENTRIES, EXTRACT_AND_RUN, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
+use render::{APP, ENTRIES, EXTRACT_AND_RUN, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
 
 /// The version the installed files name.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -121,6 +126,11 @@ impl Dirs {
         })
     }
 
+    /// `XDG_CONFIG_HOME`, or `~/.config`.
+    pub(crate) fn config(&self) -> &Path {
+        &self.config
+    }
+
     fn unit(&self) -> PathBuf {
         self.config.join("systemd/user").join(UNIT_NAME)
     }
@@ -163,7 +173,7 @@ impl Dirs {
     /// Every file the installation writes, the unit first.
     fn paths(&self) -> Vec<PathBuf> {
         let mut paths = vec![self.unit()];
-        paths.extend(ENTRIES.first().map(|entry| self.autostart(entry.name)));
+        paths.push(self.autostart(APP.name));
         paths.extend(ENTRIES.iter().map(|entry| self.application(entry.name)));
         paths.push(self.icon());
         paths
@@ -349,10 +359,18 @@ fn install_requested(dirs: &Dirs) -> Result<String, InstallError> {
     }
     let _ = writeln!(
         report,
-        "Installed Concierge {VERSION} from {}.\nThe daemon starts at login, and so does the \
-         app, with its window hidden.",
+        "Installed Concierge {VERSION} from {}.",
         appimage.path
     );
+    report.push_str(match autostart::state(dirs)? {
+        Autostart::Off => {
+            "The daemon starts at login. The app doesn't, as you chose; Settings › General \
+             turns that back on.\n"
+        }
+        Autostart::On | Autostart::Elsewhere { .. } => {
+            "The daemon starts at login, and so does the app, with its window hidden.\n"
+        }
+    });
     Ok(report)
 }
 
@@ -385,49 +403,73 @@ fn install(
     mode: Mode,
     systemctl: Systemctl<'_>,
 ) -> Result<Installed, InstallError> {
-    let files = render(appimage, dirs)?;
-    let mut existing = Vec::with_capacity(files.len());
-    for (path, _) in &files {
-        existing.push(read(path)?);
-    }
+    let planned = plan(appimage, dirs)?;
     if mode == Mode::Automatic {
-        if let Some((path, _)) = files
+        if let Some(Planned { path, .. }) = planned
             .iter()
-            .zip(&existing)
-            .find_map(|(file, state)| (*state == Existing::Foreign).then_some(file))
+            .find(|file| file.existing == Existing::Foreign)
         {
             return Ok(Installed::LeftAlone { path: path.clone() });
         }
-        if let Some(path) = files
+        if let Some(path) = planned
             .iter()
-            .find_map(|(path, _)| dirs.linked_ancestor(path))
+            .find_map(|file| dirs.linked_ancestor(&file.path))
         {
             return Ok(Installed::LeftAlone { path });
         }
-        let current = files
-            .iter()
-            .zip(&existing)
-            .all(|((_, contents), state)| matches!(state, Existing::Ours(on_disk) if on_disk == contents));
+        let current = planned.iter().all(
+            |file| matches!(&file.existing, Existing::Ours(on_disk) if *on_disk == file.contents),
+        );
         if current {
             return Ok(Installed::UpToDate);
         }
-        if let Some(newer) = existing
+        if let Some(newer) = planned
             .first()
-            .and_then(|unit| newer_installation(unit, appimage))
+            .and_then(|unit| newer_installation(&unit.existing, appimage))
         {
             return Ok(newer);
         }
     }
     let mut replaced = Vec::new();
-    for ((path, contents), state) in files.iter().zip(&existing) {
-        write(path, contents)?;
-        if *state == Existing::Foreign {
-            replaced.push(path.clone());
+    for file in &planned {
+        write(&file.path, &file.contents)?;
+        if file.existing == Existing::Foreign {
+            replaced.push(file.path.clone());
         }
     }
     run_systemctl(systemctl, &["daemon-reload"])?;
     run_systemctl(systemctl, &["enable", "--now", UNIT_NAME])?;
     Ok(Installed::Written { replaced })
+}
+
+/// A file the installation writes.
+struct Planned {
+    path: PathBuf,
+    /// What it should hold.
+    contents: String,
+    /// What is there now.
+    existing: Existing,
+}
+
+/// Every file the installation writes, the unit first, with what is there
+/// now. The autostart entry is left out while the user keeps it off.
+fn plan(appimage: &AppImage, dirs: &Dirs) -> Result<Vec<Planned>, InstallError> {
+    let mut planned = Vec::new();
+    for (path, contents) in render(appimage, dirs)? {
+        let existing = read(&path)?;
+        planned.push(Planned {
+            path,
+            contents,
+            existing,
+        });
+    }
+    let unit_installed = planned
+        .first()
+        .is_some_and(|unit| matches!(unit.existing, Existing::Ours(_)));
+    let entry = dirs.autostart(APP.name);
+    planned
+        .retain(|file| file.path != entry || !autostart::kept_off(unit_installed, &file.existing));
+    Ok(planned)
 }
 
 /// The installation a newer version made from an AppImage that is still on
@@ -496,13 +538,10 @@ fn uninstall(dirs: &Dirs, systemctl: Systemctl<'_>) -> Uninstalled {
 /// Every file the installation writes, with its contents.
 fn render(appimage: &AppImage, dirs: &Dirs) -> Result<Vec<(PathBuf, String)>, InstallError> {
     let target = appimage.target();
-    let mut files = vec![(dirs.unit(), render::unit(target))];
-    if let Some(entry) = ENTRIES.first() {
-        files.push((
-            dirs.autostart(entry.name),
-            render::autostart(*entry, target)?,
-        ));
-    }
+    let mut files = vec![
+        (dirs.unit(), render::unit(target)),
+        (dirs.autostart(APP.name), render::autostart(APP, target)?),
+    ];
     for entry in ENTRIES {
         files.push((
             dirs.application(entry.name),
