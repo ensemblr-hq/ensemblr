@@ -37,7 +37,7 @@ use crate::model::tasks;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
-use crate::state::task::TaskModel;
+use crate::state::task::{Sent, TaskModel};
 use crate::state::transcript::Messages;
 use crate::ui::composer::Composer;
 use crate::ui::conflicts::conflict_badge;
@@ -176,6 +176,11 @@ impl TaskView {
             cx.observe(&model, |this, _, cx| {
                 this.lay_out(cx);
                 cx.notify();
+            }),
+            // The user's message goes to the end of the history, and the
+            // history follows it there from wherever it was scrolled to.
+            cx.subscribe(&model, |this, _, _: &Sent, cx| {
+                this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
             cx.observe(&previews, |this, _, cx| {
                 this.measure_outputs(cx);

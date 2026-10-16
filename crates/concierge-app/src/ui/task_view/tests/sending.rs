@@ -2,17 +2,21 @@
 //! row that says Claude is at work, never under it, and drawn where the
 //! daemon's copy will be, so nothing moves when the copy takes its place.
 //! One the daemon refused says why, and goes back into the Composer on Edit.
+//! Sending scrolls the history down to the message, wherever it was.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use concierge_client::{Author, Entry, EntryKind, TaskStatus, Update};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::{Kept, attach, draw, entry, history, shown, task_view};
 use crate::model::rows::{Activity, Row, activity};
 use crate::state::app::{ListFeed, NOT_CONNECTED};
 use crate::state::fake_daemon::{FakeDaemon, done, refused};
 use crate::state::task::{Refused, TaskFeed, TaskModel};
+
+/// A window too short for the whole history, so it scrolls.
+const WINDOW_HEIGHT: f32 = 400.;
 
 /// Connects the app `model` belongs to to `fake`.
 fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
@@ -115,6 +119,31 @@ fn a_sent_message_shows_above_the_working_row_and_its_copy_takes_its_place(
     draw(cx);
     assert_eq!(shown(&view, cx), copied);
     assert_eq!(doing(&model, cx), Activity::Thinking);
+}
+
+#[gpui::test]
+fn sending_from_further_up_the_history_scrolls_it_to_the_message(cx: &mut TestAppContext) {
+    let (view, model, cx, kept) = task_view(cx);
+    cx.simulate_resize(size(px(800.), px(WINDOW_HEIGHT)));
+    attach(&model, history(kept.files.path()), TaskStatus::Idle, cx);
+    draw(cx);
+    let rows = view.read_with(cx, |view, _| view.rows.clone());
+    rows.update(cx, |rows, cx| {
+        rows.scroll_to_item(0, cx);
+    });
+    draw(cx);
+    assert!(rows.read_with(cx, |rows, _| rows.is_scrolled_up()));
+
+    // No daemon: it is refused at once, and stays at the end saying why.
+    send(&model, "Make the bars red", cx);
+    draw(cx);
+
+    assert!(rows.read_with(cx, |rows, _| rows.is_following_tail()));
+    let sent = cx.debug_bounds("not-sent-0").unwrap();
+    assert!(
+        sent.top() >= px(0.) && sent.bottom() <= px(WINDOW_HEIGHT),
+        "{sent:?}"
+    );
 }
 
 #[gpui::test]
