@@ -8,8 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app_service::{DAEMON_AGENT, Registration, Status};
-use crate::model::open_at_login::LOGIN_ITEMS;
+use crate::app_service::{DAEMON_AGENT, NOT_CARRIED, Registration, Status, turned_off};
 
 /// The agent's label.
 const LABEL: &str = "dev.soldunov.concierge.daemon";
@@ -126,10 +125,8 @@ fn register(agent: &dyn Registration) -> Result<(), String> {
             agent.unregister()?;
             agent.register()
         }
-        Status::RequiresApproval => Err(format!(
-            "Concierge isn't allowed to run in the background; turn it on in {LOGIN_ITEMS}"
-        )),
-        Status::NotFound => Err("the app doesn't carry the daemon's launchd agent".to_owned()),
+        Status::RequiresApproval => Err(turned_off()),
+        Status::NotFound => Err(NOT_CARRIED.to_owned()),
     }
 }
 
