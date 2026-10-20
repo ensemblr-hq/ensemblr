@@ -199,6 +199,49 @@ fn installing_rimraf_is_not_a_delete_but_running_it_is() {
 }
 
 #[test]
+fn yarn_and_pnpm_run_a_package_program_by_its_bare_name() {
+    for command in [
+        "yarn rimraf ~/dist",
+        "pnpm rimraf ~/dist",
+        "yarn --cwd app rimraf ~/dist",
+        "pnpm -C app rimraf@5 ~/dist",
+    ] {
+        assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
+    }
+    for command in [
+        "yarn add rimraf",
+        "pnpm install",
+        "yarn",
+        "yarn run rimraf ~/dist",
+        "pnpm run clean",
+    ] {
+        assert_eq!(bash(command), ActionKind::ShellCommand, "{command}");
+    }
+}
+
+#[test]
+fn a_package_manager_option_before_its_subcommand_is_skipped() {
+    for command in [
+        "npm -w app exec rimraf ~/dist",
+        "npm --workspace app exec rimraf ~/dist",
+        "pnpm --filter app exec rimraf ~/dist",
+    ] {
+        assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
+    }
+}
+
+#[test]
+fn a_case_inside_a_compound_command_in_a_substitution_keeps_it_open() {
+    for command in [
+        "x=\"$(if true; then case $1 in a) echo \"it's\";; esac; fi)\"; rm -rf ~/y",
+        "x=\"$(for f in a; do case $f in a) echo \"it's\";; esac; done)\"; rm -rf ~/y",
+        "x=\"$(while true; do case $f in a) echo \"it's\";; esac; done)\"; rm -rf ~/y",
+    ] {
+        assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
+    }
+}
+
+#[test]
 fn a_package_version_after_npx_is_not_part_of_the_program() {
     let task = Task::new();
 

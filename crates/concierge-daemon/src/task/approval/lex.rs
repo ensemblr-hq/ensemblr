@@ -369,7 +369,17 @@ impl<'a> Lexer<'a> {
     /// Pushes a finished word, and after a here-document's delimiter, the
     /// body it delimits.
     fn push_word(&mut self, word: Word) {
-        if self.closer.is_some() && matches!(self.tokens.last(), None | Some(Token::Op(_))) {
+        let command_starts = match self.tokens.last() {
+            None | Some(Token::Op(_)) => true,
+            Some(Token::Word(before)) => {
+                matches!(
+                    before.raw.as_str(),
+                    "then" | "else" | "elif" | "do" | "{" | "!"
+                )
+            }
+            Some(_) => false,
+        };
+        if self.closer.is_some() && command_starts {
             match word.raw.as_str() {
                 "case" => self.cases += 1,
                 "esac" => self.cases = self.cases.saturating_sub(1),

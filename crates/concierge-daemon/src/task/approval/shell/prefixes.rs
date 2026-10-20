@@ -31,6 +31,10 @@ struct Prefix {
     /// Subcommands that make it a prefix, as `dlx` does for `pnpm`; none
     /// when it is one by itself.
     subcommands: &'static [&'static str],
+    /// For a package manager that runs a package's program by its bare
+    /// name, as `yarn rimraf` does: its own subcommands. Any other word
+    /// in their place is the program it runs.
+    builtins: &'static [&'static str],
     /// Whether it runs a package's program, which may name a version, as
     /// in `npx rimraf@5`.
     packages: bool,
@@ -52,12 +56,13 @@ const fn prefix(
         no_command,
         dash: false,
         subcommands: &[],
+        builtins: &[],
         packages: false,
         scripts: &[],
     }
 }
 
-const PREFIXES: [Prefix; 19] = [
+const PREFIXES: [Prefix; 20] = [
     prefix(
         &["sudo", "doas"],
         &[
@@ -182,8 +187,20 @@ const PREFIXES: [Prefix; 19] = [
     },
     Prefix {
         subcommands: &["dlx", "exec"],
+        builtins: PACKAGE_MANAGER_COMMANDS,
         packages: true,
-        ..prefix(&["pnpm", "yarn"], &["-p", "--package"], 0, &[])
+        ..prefix(
+            &["pnpm"],
+            &["-p", "--package", "-C", "--dir", "-F", "--filter"],
+            0,
+            &[],
+        )
+    },
+    Prefix {
+        subcommands: &["dlx", "exec"],
+        builtins: PACKAGE_MANAGER_COMMANDS,
+        packages: true,
+        ..prefix(&["yarn"], &["-p", "--package", "--cwd"], 0, &[])
     },
     Prefix {
         subcommands: &["exec", "x"],
@@ -192,6 +209,112 @@ const PREFIXES: [Prefix; 19] = [
         ..prefix(&["npm"], &["-p", "--package", "-w", "--workspace"], 0, &[])
     },
 ];
+
+/// The subcommands `yarn` and `pnpm` have of their own. `run` runs a
+/// package's script, not its program, so it is one of them.
+const PACKAGE_MANAGER_COMMANDS: &[&str] = &[
+    "add",
+    "install",
+    "i",
+    "remove",
+    "rm",
+    "uninstall",
+    "update",
+    "up",
+    "upgrade",
+    "upgrade-interactive",
+    "run",
+    "test",
+    "t",
+    "build",
+    "start",
+    "init",
+    "create",
+    "link",
+    "unlink",
+    "list",
+    "ls",
+    "info",
+    "why",
+    "explain",
+    "outdated",
+    "audit",
+    "publish",
+    "pack",
+    "config",
+    "set",
+    "cache",
+    "store",
+    "import",
+    "install-test",
+    "workspace",
+    "workspaces",
+    "global",
+    "dlx",
+    "exec",
+    "bin",
+    "prune",
+    "dedupe",
+    "rebuild",
+    "root",
+    "patch",
+    "patch-commit",
+    "setup",
+    "env",
+    "node",
+    "plugin",
+    "login",
+    "logout",
+    "version",
+    "versions",
+    "help",
+    "licenses",
+    "owner",
+    "tag",
+    "team",
+    "whoami",
+    "constraints",
+    "npm",
+    "unplug",
+    "search",
+    "recursive",
+    "deploy",
+    "doctor",
+    "fetch",
+    "server",
+    "self-update",
+];
+
+/// What follows a prefix's name.
+enum After {
+    /// Its options, from here.
+    Options(usize),
+    /// The program it runs, here, as with `yarn rimraf`.
+    Program(usize),
+    /// Nothing the reader reads as a prefix: it is a program of its own.
+    Nothing,
+}
+
+/// What follows `prefix`'s name at `at`: for a package manager, its
+/// options, then a subcommand that runs a program, or a program's bare
+/// name.
+fn after_name(words: &[Word], at: usize, prefix: &Prefix) -> After {
+    if prefix.subcommands.is_empty() {
+        return After::Options(at + 1);
+    }
+    let named = skip_options(words, at + 1, prefix.with_value, false);
+    match words.get(named) {
+        Some(word) if prefix.subcommands.contains(&word.text.as_str()) => After::Options(named + 1),
+        Some(word)
+            if !prefix.builtins.is_empty()
+                && !word.dynamic
+                && !prefix.builtins.contains(&word.text.as_str()) =>
+        {
+            After::Program(named)
+        }
+        _ => After::Nothing,
+    }
+}
 
 /// Where a command starts after its prefixes.
 pub(super) struct Prefixed {
@@ -220,12 +343,16 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
             }
             return Some(Prefixed { at, from_input });
         };
-        let rest = words.get(at + 1..).unwrap_or_default();
-        let subcommand = match rest.first() {
-            _ if prefix.subcommands.is_empty() => 0,
-            Some(word) if prefix.subcommands.contains(&word.text.as_str()) => 1,
-            _ => return Some(Prefixed { at, from_input }),
+        let first = match after_name(words, at, prefix) {
+            After::Options(first) => first,
+            After::Program(program) => {
+                package = true;
+                at = program;
+                continue;
+            }
+            After::Nothing => return Some(Prefixed { at, from_input }),
         };
+        let rest = words.get(at + 1..).unwrap_or_default();
         let runs_script = rest
             .iter()
             .any(|word| prefix.scripts.contains(&word.text.as_str()));
@@ -233,7 +360,6 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
             return Some(Prefixed { at, from_input });
         }
         package |= prefix.packages;
-        let first = at + 1 + subcommand;
         let next = skip_options(words, first, prefix.with_value, prefix.dash);
         let options = words.get(first..next).unwrap_or_default();
         if options
