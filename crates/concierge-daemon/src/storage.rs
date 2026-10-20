@@ -33,11 +33,11 @@ use crate::registry::{Registry, internal, unknown_task};
 use inventory::Inventory;
 use scan::Scan;
 
-/// Everything Concierge keeps on disk, measured now.
+/// Everything Concierge keeps on disk, measured now, as Storage lists it.
 pub(crate) async fn report(registry: &Registry) -> Result<StorageReport, Failure> {
     let inventory = inventory(registry, None).await?;
     let layout = registry.shared.layout.clone();
-    blocking(move || scan::everything(&inventory, &layout).report).await
+    blocking(move || scan::everything(&inventory, &layout).listed()).await
 }
 
 /// `task`'s files on disk, live or deleted.
@@ -73,7 +73,7 @@ pub(crate) async fn trash(
             "moved files to the trash"
         );
         TrashOutcome {
-            report: after.report,
+            report: after.listed(),
             ..moved
         }
     })

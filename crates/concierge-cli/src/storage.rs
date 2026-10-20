@@ -181,6 +181,9 @@ fn overview(report: &StorageReport, show: &Show, now: u64) -> String {
             }
         }
     }
+    if let Some(hidden) = report.hidden_line() {
+        let _infallible = writeln!(text, "{hidden}");
+    }
     if !report.orphans.is_empty() {
         text.push_str("\nOrphans, which belong to no Task:\n");
         for item in &report.orphans {
@@ -334,6 +337,7 @@ mod tests {
                     ),
                 ],
             }],
+            hidden_deleted_tasks: 41,
             orphans: vec![item(
                 "/data/scratch/2",
                 StorageItemKind::Scratch { attachments: 0 },
@@ -364,6 +368,10 @@ mod tests {
         );
         assert!(shown.contains("deleted 1h ago"), "{shown}");
         assert!(shown.contains("Home: Taxes"), "{shown}");
+        assert!(
+            shown.contains("\n41 deleted Tasks with nothing left on disk are hidden.\n"),
+            "{shown}"
+        );
         assert!(
             shown.contains("    changed     2.1 KB  /home/ada/notes.md\n"),
             "{shown}"

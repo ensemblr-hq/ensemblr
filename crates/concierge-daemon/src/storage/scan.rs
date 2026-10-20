@@ -39,6 +39,33 @@ pub(crate) struct Scan {
     pub(crate) removable: HashMap<PathBuf, Removable>,
 }
 
+impl Scan {
+    /// The report as Storage lists it: a deleted Task none of whose items
+    /// is still there is left out and only counted, so it doesn't push the
+    /// Tasks that take space down the list. Whether an item is there
+    /// decides, not its size, so a file of a few bytes keeps its Task
+    /// listed. The scan itself keeps every Task, so a refusal can still say
+    /// why one of their paths stays (ADR 0085).
+    pub(crate) fn listed(self) -> StorageReport {
+        let (tasks, hidden): (Vec<TaskStorage>, Vec<TaskStorage>) = self
+            .report
+            .tasks
+            .into_iter()
+            .partition(has_anything_on_disk);
+        StorageReport {
+            tasks,
+            hidden_deleted_tasks: u64::try_from(hidden.len()).unwrap_or(u64::MAX),
+            ..self.report
+        }
+    }
+}
+
+/// Whether `task` is live, or deleted with something it made still on
+/// disk: its Scratch, its work folder, a Claude Code file or an Output.
+fn has_anything_on_disk(task: &TaskStorage) -> bool {
+    task.deleted.is_none() || task.items.iter().any(|item| item.exists)
+}
+
 /// An item the daemon may move to the trash.
 #[derive(Debug, Clone)]
 pub(crate) struct Removable {
@@ -65,6 +92,7 @@ pub(crate) fn everything(inventory: &Inventory, layout: &Layout) -> Scan {
         report: StorageReport {
             totals,
             tasks,
+            hidden_deleted_tasks: 0,
             orphans,
             speech_model,
         },
@@ -83,6 +111,7 @@ pub(crate) fn one(inventory: &Inventory, layout: &Layout, id: TaskId) -> Option<
         report: StorageReport {
             totals: StorageTotals::default(),
             tasks: vec![task],
+            hidden_deleted_tasks: 0,
             orphans: Vec::new(),
             speech_model: None,
         },

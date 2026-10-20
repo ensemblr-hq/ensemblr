@@ -104,7 +104,8 @@ list is written twice.
 - Subagent cards in the Task view, with their steps under them and the count
   of those running in the header (ADR 0053, THE-272).
 - Settings' Storage section and the Task delete confirmation with its
-  checkboxes (ADR 0051, THE-267).
+  checkboxes (ADR 0051, THE-267). Deleted Tasks with nothing left on disk
+  stay out of its list (ADR 0085, THE-296).
 - The Task header's button that opens the Task's Scratch in Finder, with a
   menu of its Project directory and Folders from the daemon's
   `TaskDirectories` request, and the same items in the sidebar's Task menu.

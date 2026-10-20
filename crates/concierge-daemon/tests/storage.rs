@@ -285,6 +285,49 @@ async fn cleaning_up_deleted_tasks_takes_their_scratch_and_session_and_the_total
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_task_leaves_the_list_once_nothing_it_made_is_left_on_disk() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let mut tasks = Vec::new();
+    for _ in 0..3 {
+        let task = client
+            .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
+            .await
+            .unwrap();
+        tasks.push(task.id);
+    }
+    let [live, empty, leftover] = tasks[..] else {
+        unreachable!("three Tasks were created");
+    };
+    client.delete_task(empty).await.unwrap();
+    client.delete_task(leftover).await.unwrap();
+    // What a deletion before Storage left behind: an empty file takes no
+    // space, but it is there.
+    let scratch = harness.scratch(leftover);
+    fs::create_dir_all(&scratch).unwrap();
+    fs::write(scratch.join("draft.md"), "").unwrap();
+
+    let before = client.storage().await.unwrap();
+
+    assert_eq!(before.hidden_deleted_tasks, 1, "{before:?}");
+    assert!(
+        before.tasks.iter().all(|task| task.id != empty),
+        "{before:?}"
+    );
+    assert!(listed(&before, live).deleted.is_none());
+    assert_eq!(listed(&before, leftover).size, 0);
+
+    let outcome = client.trash_files(vec![scratch.clone()]).await.unwrap();
+
+    assert_eq!(outcome.trashed, [scratch], "{outcome:?}");
+    assert_eq!(outcome.report.hidden_deleted_tasks, 2, "{outcome:?}");
+    let ids: Vec<TaskId> = outcome.report.tasks.iter().map(|task| task.id).collect();
+    assert_eq!(ids, [live]);
+    // The history keeps the deleted Task: its files can still be asked for.
+    assert!(client.task_storage(empty).await.unwrap().deleted.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn orphans_are_settled_scratch_folders_and_entries_no_task_owns() {
     let harness = Harness::start("");
     let client = harness.client().await;

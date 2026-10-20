@@ -164,7 +164,9 @@ Settings has a Storage section (ADR 0051, THE-267): the space Scratch,
 attachments, Outputs outside Scratch, Claude Code session files, the speech
 model and the database take; every Task, deleted ones included, with its
 files; the orphans; and ways to move any of it to the trash. Deleting a Task
-lists the files it made outside its Scratch with checkboxes, unticked.
+lists the files it made outside its Scratch with checkboxes, unticked. A
+deleted Task with nothing left on disk leaves the list, and a line under it
+says how many are hidden (ADR 0085, THE-296).
 
 Work files stay out of the way (ADR 0057, THE-279): the files a Task makes
 in hidden folders, such as its Scratch's `.work`, or in `node_modules`. The

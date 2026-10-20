@@ -218,6 +218,7 @@ pub(super) fn report(now: u64) -> StorageReport {
             database: 18_350_080,
         },
         tasks: tasks(now),
+        hidden_deleted_tasks: 41,
         orphans: vec![orphan],
         speech_model: Some(speech),
     }
@@ -231,6 +232,7 @@ pub(super) fn empty_report() -> StorageReport {
             ..StorageTotals::default()
         },
         tasks: Vec::new(),
+        hidden_deleted_tasks: 0,
         orphans: Vec::new(),
         speech_model: None,
     }
@@ -247,7 +249,8 @@ pub(super) fn cleanup_outcome(now: u64) -> TrashOutcome {
         .map(|item| item.path.clone())
         .filter(|path| *path != refused)
         .collect();
-    let tasks = before
+    // A deleted Task with nothing left leaves the list, as the daemon does.
+    let (tasks, emptied): (Vec<TaskStorage>, Vec<TaskStorage>) = before
         .tasks
         .iter()
         .map(|task| {
@@ -263,7 +266,7 @@ pub(super) fn cleanup_outcome(now: u64) -> TrashOutcome {
                 ..task.clone()
             }
         })
-        .collect();
+        .partition(|task| task.deleted.is_none() || task.items.iter().any(|item| item.exists));
     let report = StorageReport {
         totals: StorageTotals {
             scratch: 710_000,
@@ -272,6 +275,8 @@ pub(super) fn cleanup_outcome(now: u64) -> TrashOutcome {
             ..before.totals
         },
         tasks,
+        hidden_deleted_tasks: before.hidden_deleted_tasks
+            + u64::try_from(emptied.len()).unwrap_or_default(),
         ..before
     };
     TrashOutcome {
