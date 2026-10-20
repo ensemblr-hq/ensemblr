@@ -283,6 +283,14 @@ impl Harness {
         if fake.logged_out {
             fs::write(path("logged-out"), "").unwrap();
         }
+        // One line per `auth status`, written once the line above has
+        // settled its answer: a test that counts it can sign in after it.
+        writeln!(
+            wrapper,
+            "case \"$*\" in 'auth status'*) echo >> '{}' ;; esac",
+            path("auth-checks")
+        )
+        .unwrap();
         if fake.no_sessions {
             wrapper.push_str(
                 "for argument in \"$@\"; do\n\
@@ -523,6 +531,15 @@ impl Harness {
     /// The daemon's data directory, as the daemon resolves it.
     pub(crate) fn data(&self) -> PathBuf {
         fs::canonicalize(self.directory.path()).unwrap()
+    }
+
+    /// How many times `claude auth status` has run. Each one's answer is
+    /// settled: [`Harness::sign_in`] after it doesn't change it.
+    pub(crate) fn auth_checks(&self) -> usize {
+        fs::read_to_string(self.directory.path().join("auth-checks"))
+            .unwrap_or_default()
+            .lines()
+            .count()
     }
 
     /// Signs the fake `claude` in, when it started signed out.

@@ -6,14 +6,21 @@ all-features = true
 
 [advisories]
 yanked = "deny"
-# Unmaintained, not vulnerable, and reached only through GPUI and
-# gpui-component (ADR 0005, 0015). Drop each once a GPUI bump leaves it.
 ignore = [
+  # Unmaintained, not vulnerable, and reached only through GPUI and
+  # gpui-component (ADR 0005, 0015). Drop each once a GPUI bump leaves it.
   { id = "RUSTSEC-2024-0384", reason = "instant, through gpui-component" },
   { id = "RUSTSEC-2024-0436", reason = "paste, through GPUI" },
   { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile, through GPUI's HTTP client" },
   { id = "RUSTSEC-2026-0192", reason = "ttf-parser, through cosmic-text and usvg in GPUI" },
   { id = "RUSTSEC-2026-0206", reason = "rustybuzz, through usvg in GPUI" },
+  # Unmaintained, not vulnerable: zbus 6 took them in. GPUI's Linux
+  # platform still needs zbus 5 (through accesskit, ashpd and oo7), so
+  # moving our own crates to zbus 6 wouldn't drop them. Drop these with
+  # zbus 5, once a GPUI bump leaves it.
+  { id = "RUSTSEC-2026-0370", reason = "zvariant, through zbus 5" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names, through zbus 5" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, through zbus 5" },
 ]
 
 [licenses]
