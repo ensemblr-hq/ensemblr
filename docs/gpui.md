@@ -770,6 +770,13 @@ that Linux code doesn't expect:
 - `window.resize` keeps a window's bottom edge, because AppKit counts up from
   the bottom, so a panel that grows grows upwards. `overlay::resize` sets
   the frame from the top through `objc2` instead.
+- Setting an `NSWindow`'s frame while GPUI is updating the app, in `render`
+  or an observer, loses the new size. AppKit reports it to GPUI while the
+  frame changes, and GPUI's resize callback can't borrow the app then: it
+  logs "RefCell already borrowed" and drops it. GPUI goes on laying the
+  window out at its old size, and a transparent window shows the desktop
+  below that (THE-304). `overlay::resize` sets the frame from a task, as
+  GPUI's own `window.resize` does with `setContentSize:`.
 - Every display's `bounds()` has its origin at `(0, 0)`. Pick a display by
   `display_id` and place the window relative to it. Its id is the screen's
   `NSScreenNumber`, which is how `overlay.rs` finds the screen under the
