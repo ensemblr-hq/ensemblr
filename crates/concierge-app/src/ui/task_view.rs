@@ -24,13 +24,13 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
-    Task, Window, div, px,
+    Task, UniformListScrollHandle, Window, div, px,
 };
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::outputs::{self, OutputList};
+use crate::model::outputs::{self, OutputList, PanelRow};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::subagents::running_label;
 use crate::model::{tasks, waiting};
@@ -43,7 +43,7 @@ use crate::ui::composer::Composer;
 use crate::ui::conflicts::conflict_badge;
 use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
 use crate::ui::folders::{attach_button, folder_strip, places_button};
-use crate::ui::outputs::{Outputs, outputs_panel, outputs_toggle};
+use crate::ui::outputs::{Outputs, outputs_toggle};
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
@@ -53,6 +53,7 @@ mod deleted;
 mod history;
 mod menu;
 mod message;
+mod panel;
 mod permission;
 mod reach;
 mod subagents;
@@ -94,6 +95,20 @@ const WORKING_DOT: f32 = 8.;
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
 
+/// What of the model the history's rows are laid out from, but for Claude's
+/// answer as it streams in, which only grows its own row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LaidOut {
+    /// The timeline's revision.
+    revision: u64,
+    /// How many times the files only on another Machine were read.
+    elsewhere_reads: u64,
+    /// Whether Claude is on a turn.
+    live: bool,
+    /// Whether the history ends with the row that says Claude is at work.
+    working: bool,
+}
+
 /// The open Task.
 pub(crate) struct TaskView {
     model: Entity<TaskModel>,
@@ -105,6 +120,9 @@ pub(crate) struct TaskView {
     shown: Vec<Row>,
     /// The model's rebuild count the rows were laid out for.
     rebuilds: u64,
+    /// What of the model the rows were last laid out for; `None` when they
+    /// must be laid out again whatever it says.
+    laid_out: Option<LaidOut>,
     /// The finished turns whose work the user opened, by their first item.
     open_turns: HashSet<usize>,
     /// The tool calls the user opened.
@@ -116,6 +134,11 @@ pub(crate) struct TaskView {
     previews: Entity<Previews>,
     /// Which of the Task's Outputs and Work files are gone.
     presence: Entity<Presence>,
+    /// What the Outputs panel lists, as last laid out.
+    outputs: OutputList,
+    /// The Outputs panel's rows, as last laid out, and where it is scrolled.
+    panel_rows: Vec<PanelRow>,
+    panel_scroll: UniformListScrollHandle,
     /// Whether the user opened the Outputs panel's Work files.
     work_files_open: bool,
     /// Moves the working row's clock on while Claude works.
@@ -194,7 +217,7 @@ impl TaskView {
                         previews.refresh(path, cx);
                     }
                 });
-                this.lay_out(cx);
+                this.lay_out_again(cx);
                 cx.notify();
             }),
         ];
@@ -205,11 +228,15 @@ impl TaskView {
             questions,
             rows,
             shown: Vec::new(),
+            laid_out: None,
             open_turns: HashSet::new(),
             open_tools: HashSet::new(),
             open_lines: HashSet::new(),
             previews,
             presence,
+            outputs: OutputList::default(),
+            panel_rows: Vec::new(),
+            panel_scroll: UniformListScrollHandle::new(),
             work_files_open: false,
             ticking: None,
             messages: Messages::default(),
@@ -230,9 +257,21 @@ impl TaskView {
     /// the rows that changed replaced, the answer streaming in measured
     /// again, and everything laid out afresh when the history was read
     /// again. Starts the working row's clock while Claude works, and stops
-    /// it after.
+    /// it after. When only the answer streaming in grew, it is all that is
+    /// measured again: going through a long history for every word of it
+    /// would slow the view down.
     fn lay_out(&mut self, cx: &mut Context<'_, Self>) {
         let model = self.model.read(cx);
+        let laid_out = LaidOut {
+            revision: model.timeline().revision(),
+            elsewhere_reads: model.elsewhere_reads(),
+            live: model.is_on_a_turn(),
+            working: model.is_working(),
+        };
+        if self.laid_out.replace(laid_out) == Some(laid_out) {
+            self.remeasure_answer(cx);
+            return;
+        }
         let rebuilt = model.rebuilds() != self.rebuilds;
         self.rebuilds = model.rebuilds();
         // A history read again can lose notices only live updates bring, so
@@ -244,10 +283,11 @@ impl TaskView {
             self.pointed.set(None);
             self.copied = None;
         }
-        let live = model.is_on_a_turn();
-        let working = model.is_working();
+        let LaidOut { live, working, .. } = laid_out;
         let watched = outputs::watched(model.timeline(), model.elsewhere_files());
         let touches = outputs::touches(model.timeline());
+        let listed = OutputList::of(model.timeline(), self.presence.read(cx).gone())
+            .with_elsewhere(model.elsewhere_files());
         let shown = rows(
             model.timeline(),
             &Fold {
@@ -267,19 +307,15 @@ impl TaskView {
         });
         let before = mem::replace(&mut self.shown, shown);
         let shown = &self.shown;
-        let streaming = shown.iter().position(|row| *row == Row::Partial);
         self.rows.update(cx, |rows, cx| {
             if rebuilt || rows.item_count() != before.len() {
                 rows.reset(shown.len(), cx);
-                return;
-            }
-            if let Some((replaced, count)) = changed(&before, shown) {
+            } else if let Some((replaced, count)) = changed(&before, shown) {
                 rows.splice(replaced, count, cx);
             }
-            if let Some(streaming) = streaming {
-                rows.remeasure_items(streaming..streaming + 1, cx);
-            }
         });
+        self.remeasure_answer(cx);
+        self.list_outputs(listed);
         self.presence
             .update(cx, |presence, cx| presence.watch(watched, touches, cx));
         if !working {
@@ -293,6 +329,22 @@ impl TaskView {
                     }
                 }
             }));
+        }
+    }
+
+    /// Lays the rows out again after a change the model doesn't know of:
+    /// the user opened or folded something, or a file went or came back.
+    fn lay_out_again(&mut self, cx: &mut Context<'_, Self>) {
+        self.laid_out = None;
+        self.lay_out(cx);
+    }
+
+    /// Measures the answer Claude is writing again, as it grows.
+    fn remeasure_answer(&self, cx: &mut Context<'_, Self>) {
+        if let Some(streaming) = self.shown.iter().rposition(|row| *row == Row::Partial) {
+            self.rows.update(cx, |rows, cx| {
+                rows.remeasure_items(streaming..streaming + 1, cx);
+            });
         }
     }
 
@@ -341,18 +393,12 @@ impl TaskView {
         self.model.update(cx, TaskModel::toggle_outputs);
     }
 
-    /// Opens the Outputs panel's Work files, or folds them again.
-    pub(crate) fn toggle_work_files(&mut self, cx: &mut Context<'_, Self>) {
-        self.work_files_open = !self.work_files_open;
-        cx.notify();
-    }
-
     /// Opens a tool call to show its input and result, or closes it.
     pub(crate) fn toggle_tool(&mut self, call: &str, cx: &mut Context<'_, Self>) {
         if !self.open_tools.remove(call) {
             self.open_tools.insert(call.to_owned());
         }
-        self.lay_out(cx);
+        self.lay_out_again(cx);
         cx.notify();
     }
 
@@ -363,7 +409,7 @@ impl TaskView {
         if !self.open_lines.remove(&key) {
             self.open_lines.insert(key);
         }
-        self.lay_out(cx);
+        self.lay_out_again(cx);
         cx.notify();
     }
 
@@ -373,7 +419,7 @@ impl TaskView {
         if !self.open_turns.remove(&turn) {
             self.open_turns.insert(turn);
         }
-        self.lay_out(cx);
+        self.lay_out_again(cx);
         cx.notify();
     }
 
@@ -619,15 +665,12 @@ impl Render for TaskView {
             return self.deleted_screen(cx).into_any_element();
         }
         let info = model.info().cloned();
-        let app = model.app().clone();
         let attached = model.is_attached();
         let empty = self.shown.is_empty();
         let prompts = model.timeline().prompts().to_vec();
-        let list = OutputList::of(model.timeline(), self.presence.read(cx).gone())
-            .with_elsewhere(model.elsewhere_files());
         let outputs_hidden = model.app().read(cx).layout().outputs_hidden(model.id());
-        let toggle = (!list.is_empty()).then_some(Outputs {
-            count: list.outputs.len(),
+        let toggle = (!self.outputs.is_empty()).then_some(Outputs {
+            count: self.outputs.outputs.len(),
             hidden: outputs_hidden,
         });
         h_flex()
@@ -665,14 +708,8 @@ impl Render for TaskView {
                     }))
                     .child(self.footer(&prompts, cx)),
             )
-            .when(!list.is_empty() && !outputs_hidden, |view| {
-                view.child(outputs_panel(
-                    &list,
-                    self.work_files_open,
-                    cx.entity().downgrade(),
-                    &app,
-                    cx,
-                ))
+            .when(!self.outputs.is_empty() && !outputs_hidden, |view| {
+                view.child(self.outputs_panel(cx))
             })
             .into_any_element()
     }

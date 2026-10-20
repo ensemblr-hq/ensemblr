@@ -58,6 +58,32 @@ impl OutputList {
     pub(crate) fn is_empty(&self) -> bool {
         self.outputs.is_empty() && self.work_files.is_empty()
     }
+
+    /// The panel's rows, top to bottom: the Outputs, then, when there are
+    /// Work files, their heading, and the files themselves when `work_open`.
+    pub(crate) fn rows(&self, work_open: bool) -> Vec<PanelRow> {
+        let heading = (!self.work_files.is_empty()).then_some(PanelRow::WorkFiles);
+        let work_files = (0..self.work_files.len())
+            .filter(|_| work_open)
+            .map(PanelRow::WorkFile);
+        (0..self.outputs.len())
+            .map(PanelRow::Output)
+            .chain(heading)
+            .chain(work_files)
+            .collect()
+    }
+}
+
+/// One row of the Outputs panel. The panel draws only the rows in view, so
+/// a Task with thousands of files costs no more to draw than one with ten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PanelRow {
+    /// The Output at this index of [`OutputList::outputs`].
+    Output(usize),
+    /// The heading that opens and folds the Work files.
+    WorkFiles,
+    /// The Work file at this index of [`OutputList::work_files`].
+    WorkFile(usize),
 }
 
 /// Every file whose presence the Task view keeps checking: its Outputs and
@@ -106,7 +132,7 @@ mod tests {
     use concierge_client::{Entry, EntryId, EntryKind, Update};
     use concierge_core::{MachineId, OutputChange};
 
-    use super::{OutputList, flipped, touches, watched, work_files_heading};
+    use super::{OutputList, PanelRow, flipped, touches, watched, work_files_heading};
     use crate::model::timeline::Timeline;
     use std::collections::HashMap;
 
@@ -156,6 +182,36 @@ mod tests {
             paths(&["/s/.playwright-cli/page-1.yml", "/s/.work/console-1.log"])
         );
         assert_eq!(work_files_heading(list.work_files.len()), "Work files (2)");
+    }
+
+    #[test]
+    fn the_panel_shows_the_work_files_under_their_heading_only_once_opened() {
+        let both = timeline(&[
+            ("/s/report.md", false),
+            ("/s/.work/console-1.log", true),
+            ("/s/form.png", false),
+        ]);
+        let list = OutputList::of(&both, &HashSet::new());
+
+        assert_eq!(
+            list.rows(false),
+            [
+                PanelRow::Output(0),
+                PanelRow::Output(1),
+                PanelRow::WorkFiles
+            ]
+        );
+        assert_eq!(
+            list.rows(true),
+            [
+                PanelRow::Output(0),
+                PanelRow::Output(1),
+                PanelRow::WorkFiles,
+                PanelRow::WorkFile(0)
+            ]
+        );
+        let outputs_only = OutputList::of(&timeline(&[("/s/report.md", false)]), &HashSet::new());
+        assert_eq!(outputs_only.rows(true), [PanelRow::Output(0)]);
     }
 
     #[test]

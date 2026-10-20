@@ -98,6 +98,7 @@ impl TaskModel {
                         .into_iter()
                         .filter_map(|output| output.elsewhere.map(|machine| (output.path, machine)))
                         .collect();
+                    this.elsewhere_reads += 1;
                     cx.notify();
                 }
                 if this.outputs_read.end() {

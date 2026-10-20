@@ -94,10 +94,17 @@ fn work_files_stay_out_of_the_turn_and_wait_folded_under_the_outputs(cx: &mut Te
     assert_eq!(list.work_files.len(), 1);
     assert!(cx.debug_bounds("work-files-toggle").is_some());
     assert_eq!(cx.debug_bounds("work-files"), None);
+    assert_eq!(panel_rows(&view, cx), 3);
 
     view.update(cx, TaskView::toggle_work_files);
     draw(cx);
     assert!(cx.debug_bounds("work-files").is_some());
+    assert_eq!(panel_rows(&view, cx), 4);
+}
+
+/// How many rows the Outputs panel has.
+fn panel_rows(view: &Entity<TaskView>, cx: &mut VisualTestContext) -> usize {
+    view.read_with(cx, |view, _| view.panel_rows.len())
 }
 
 #[gpui::test]

@@ -277,6 +277,10 @@ pub(crate) struct Timeline {
     held: Vec<HeldMessage>,
     /// The Machine that runs a turn in the Task, while it is not this one.
     elsewhere: Option<String>,
+    /// Moves on with every change but Claude's answer growing as it streams
+    /// in, which changes no row but its own. Every method that changes the
+    /// timeline moves it on.
+    revision: u64,
 }
 
 impl Timeline {
@@ -296,6 +300,7 @@ impl Timeline {
         let mut timeline = Self {
             pending: mem::take(&mut self.pending),
             next_pending: self.next_pending,
+            revision: self.revision + 1,
             ..Self::default()
         };
         for entry in history {
@@ -333,6 +338,12 @@ impl Timeline {
     /// The rows, oldest first.
     pub(crate) fn items(&self) -> &[Item] {
         &self.items
+    }
+
+    /// Where the timeline is in its changes: it moves on with every change
+    /// but Claude's answer growing as it streams in.
+    pub(crate) const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Whether the user wrote to the Task after the item at `index`: a
@@ -402,6 +413,10 @@ impl Timeline {
 
     /// Applies one update from the Task's subscription.
     pub(crate) fn apply(&mut self, update: Update) {
+        let grows = matches!(update, Update::Text { .. }) && self.partial().is_some();
+        if !grows {
+            self.revision += 1;
+        }
         match update {
             Update::Entry { entry } => self.add(entry),
             Update::Text { delta } => self.partial.get_or_insert_default().push_str(&delta),
