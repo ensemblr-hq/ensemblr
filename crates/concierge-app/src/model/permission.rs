@@ -47,7 +47,7 @@ pub(crate) struct PermissionLine {
     pub(crate) sentence: String,
     /// The part of the call it quoted.
     pub(crate) trigger: Option<String>,
-    /// How it ended: "Allowed", "Refused" and so on.
+    /// How it ended: "Allowed", "Denied" and so on.
     pub(crate) outcome: String,
 }
 
@@ -64,7 +64,7 @@ impl PermissionLine {
                 format!("Allowed \"{deleter}\" for the rest of this Task")
             }
             (Resolution::AllowedForTask, None) => "Allowed for the rest of this Task".to_owned(),
-            (Resolution::Denied, _) => "Refused".to_owned(),
+            (Resolution::Denied, _) => "Denied".to_owned(),
             (Resolution::Withdrawn, _) => "Withdrawn".to_owned(),
         };
         Self {
@@ -191,7 +191,7 @@ mod tests {
             )
         };
         assert_eq!(line(Resolution::Allowed, None).outcome, "Allowed");
-        assert_eq!(line(Resolution::Denied, None).outcome, "Refused");
+        assert_eq!(line(Resolution::Denied, None).outcome, "Denied");
         assert_eq!(line(Resolution::Withdrawn, None).outcome, "Withdrawn");
         assert_eq!(
             line(Resolution::AllowedForTask, Some("rm")).outcome,

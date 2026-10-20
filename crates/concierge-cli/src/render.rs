@@ -297,18 +297,26 @@ pub(crate) fn permission_answer(line: &str, prompt: &PermissionPrompt) -> Option
 }
 
 /// How a prompt that ended reads in the Task's history: why it asked, what
-/// made it ask, and how it ended.
+/// made it ask, and how it ended, naming the `deleter` it allowed for the
+/// rest of the Task.
 pub(crate) fn permission_asked(
     why: AskReason,
     trigger: Option<&str>,
+    deleter: Option<&str>,
     tool: &str,
     resolution: Resolution,
 ) -> String {
-    let ended = match resolution {
-        Resolution::Allowed => "allowed",
-        Resolution::AllowedForTask => "allowed for the rest of this Task",
-        Resolution::Denied => "denied",
-        Resolution::Withdrawn => "withdrawn before anyone answered",
+    let ended = match (resolution, deleter) {
+        (Resolution::Allowed, _) => "allowed".to_owned(),
+        (Resolution::AllowedForTask, Some(deleter)) => {
+            format!(
+                "allowed \"{}\" for the rest of this Task",
+                one_line(deleter)
+            )
+        }
+        (Resolution::AllowedForTask, None) => "allowed for the rest of this Task".to_owned(),
+        (Resolution::Denied, _) => "denied".to_owned(),
+        (Resolution::Withdrawn, _) => "withdrawn before anyone answered".to_owned(),
     };
     let what = match trigger.filter(|trigger| !trigger.is_empty()) {
         Some(trigger) => format!("\"{}\"", one_line(trigger)),
@@ -512,7 +520,13 @@ mod tests {
     #[test]
     fn history_says_why_it_asked_what_made_it_and_how_it_ended() {
         let said = |trigger, resolution| {
-            permission_asked(AskReason::PermanentDelete, trigger, "Bash", resolution)
+            permission_asked(
+                AskReason::PermanentDelete,
+                trigger,
+                None,
+                "Bash",
+                resolution,
+            )
         };
 
         assert_eq!(
@@ -530,6 +544,21 @@ mod tests {
         assert_eq!(
             said(Some(""), Resolution::Withdrawn),
             "This deletes something for good. Bash: withdrawn before anyone answered"
+        );
+    }
+
+    #[test]
+    fn history_names_what_it_allowed_for_the_rest_of_the_task() {
+        assert_eq!(
+            permission_asked(
+                AskReason::PermanentDelete,
+                Some("find . -delete"),
+                Some("find -delete"),
+                "Bash",
+                Resolution::AllowedForTask,
+            ),
+            "This deletes something for good. \"find . -delete\": allowed \"find -delete\" for \
+             the rest of this Task"
         );
     }
 

@@ -45,6 +45,49 @@ fn asks_to_run(n: usize, command: &str) -> String {
     format!("> {request}\n")
 }
 
+/// [`asks_to_run`], asked by the Subagent Claude Code knows as `agent`.
+fn subagent_asks_to_run(n: usize, command: &str, agent: &str) -> String {
+    let request = json!({
+        "type": "control_request",
+        "request_id": format!("perm-{n}"),
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Bash",
+            "input": {"command": command},
+            "tool_use_id": format!("call-{n}"),
+            "agent_id": agent,
+        },
+    });
+    format!("> {request}\n")
+}
+
+/// Claude starts a Subagent with the `Agent` call `call`, and Claude Code
+/// says it runs as `id`, in the background.
+fn subagent_starts(call: &str, id: &str) -> String {
+    format!(
+        r#"> {{"type":"assistant","message":{{"id":"m-{call}","content":[{{"type":"tool_use","id":"{call}","name":"Agent","input":{{"description":"Tidy up","subagent_type":"general-purpose","prompt":"Do it"}}}}]}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
+> {{"type":"system","subtype":"task_started","task_id":"{id}","tool_use_id":"{call}","description":"Tidy up","subagent_type":"general-purpose","task_type":"local_agent","session_id":"{{{{session_id}}}}"}}
+"#
+    )
+}
+
+/// The result of `call` that only says its Subagent `id` went on in the
+/// background.
+fn subagent_launched(call: &str, id: &str) -> String {
+    format!(
+        r#"> {{"type":"user","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{call}","content":[{{"type":"text","text":"Async agent launched successfully.\nagentId: {id}"}}]}}]}},"tool_use_result":{{"isAsync":true,"status":"async_launched","agentId":"{id}"}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
+"#
+    )
+}
+
+/// Claude Code says the Subagent `id` of `call` ended.
+fn subagent_ended(call: &str, id: &str) -> String {
+    format!(
+        r#"> {{"type":"system","subtype":"task_notification","task_id":"{id}","tool_use_id":"{call}","status":"completed","summary":"Tidied up","session_id":"{{{{session_id}}}}"}}
+"#
+    )
+}
+
 /// Reads the message, asks to run each of `commands` in turn as `perm-1`,
 /// `perm-2` and so on, reading the answer to each, and ends the turn.
 fn runs(commands: &[&str]) -> String {
@@ -462,4 +505,150 @@ async fn every_claude_starts_its_bash_calls_in_its_working_directory() {
     updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(fs::read_to_string(written).unwrap(), "1");
+}
+
+/// Every permission prompt `task`'s history keeps: its call, how it ended
+/// and the Subagent that asked.
+async fn prompts_in_history(
+    client: &Client,
+    task: TaskId,
+) -> Vec<(Option<String>, Resolution, Option<String>)> {
+    let history = client.history(task, None, 100).await.unwrap().entries;
+    history
+        .into_iter()
+        .filter_map(|entry| match entry.kind {
+            EntryKind::PermissionAsked {
+                call, resolution, ..
+            } => Some((call, resolution, entry.subagent)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `update` says `perm-1` was withdrawn.
+fn first_withdrawn(update: &Update) -> bool {
+    *update
+        == Update::PermissionResolved {
+            request: "perm-1".to_owned(),
+            resolution: Resolution::Withdrawn,
+        }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_claude_code_takes_back_is_recorded_once_as_withdrawn() {
+    let harness = Harness::start(HANDSHAKE);
+    let scenario = format!(
+        "<\n{INIT}\n{}> {{\"type\":\"control_cancel_request\",\"request_id\":\"perm-1\"}}\n{RESULT}\n",
+        asks_to_run(1, "ls"),
+    );
+    let (client, task, mut subscription) = task_in(&harness, ApprovalMode::Ask, &scenario).await;
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(updates.iter().any(first_withdrawn), "{updates:?}");
+    assert_eq!(
+        prompts_in_history(&client, task).await,
+        [(Some("call-1".to_owned()), Resolution::Withdrawn, None)]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_waiting_when_claude_exits_is_recorded_once_as_withdrawn() {
+    let harness = Harness::start(HANDSHAKE);
+    let scenario = format!("<\n{INIT}\n{}exit 1\n", asks_to_run(1, "ls"));
+    let (client, task, mut subscription) = task_in(&harness, ApprovalMode::Ask, &scenario).await;
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(updates.iter().any(first_withdrawn), "{updates:?}");
+    assert_eq!(
+        prompts_in_history(&client, task).await,
+        [(Some("call-1".to_owned()), Resolution::Withdrawn, None)]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_prompt_is_recorded_as_withdrawn_when_it_ends_while_the_turn_goes_on() {
+    let harness = Harness::start(HANDSHAKE);
+    // The turn waits for another message after the Subagent ended.
+    let scenario = [
+        format!("<\n{INIT}\n"),
+        subagent_starts("toolu_a", "a1"),
+        subagent_asks_to_run(1, "ls", "a1"),
+        subagent_launched("toolu_a", "a1"),
+        subagent_ended("toolu_a", "a1"),
+        format!("<\n{RESULT}\n"),
+    ]
+    .concat();
+    let (client, task, mut subscription) = task_in(&harness, ApprovalMode::Ask, &scenario).await;
+
+    // Clients hear the prompt was withdrawn, then get its history entry.
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::Entry { entry } if matches!(entry.kind, EntryKind::PermissionAsked { .. }))
+    })
+    .await;
+
+    assert!(updates.iter().any(first_withdrawn), "{updates:?}");
+    assert!(!updates.iter().any(turn_finished), "{updates:?}");
+    assert_eq!(
+        prompts_in_history(&client, task).await,
+        [(
+            Some("call-1".to_owned()),
+            Resolution::Withdrawn,
+            Some("toolu_a".to_owned())
+        )]
+    );
+    client
+        .send_message(task, "go on", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(prompts_in_history(&client, task).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_subagents_prompt_outlives_claudes_turn_unrecorded_until_the_subagent_ends() {
+    let harness = Harness::start(HANDSHAKE);
+    // Claude's turn ends with the Subagent still asking; the next message
+    // starts a turn in which the Subagent ends.
+    let scenario = [
+        format!("<\n{INIT}\n"),
+        subagent_starts("toolu_a", "a1"),
+        subagent_asks_to_run(1, "ls", "a1"),
+        subagent_launched("toolu_a", "a1"),
+        format!("{RESULT}\n<\n{INIT}\n"),
+        subagent_ended("toolu_a", "a1"),
+        format!("{RESULT}\n"),
+    ]
+    .concat();
+    let (client, task, mut subscription) = task_in(&harness, ApprovalMode::Ask, &scenario).await;
+
+    let first = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(
+        first.iter().any(
+            |update| matches!(update, Update::PermissionRequested { prompt } if prompt.request == "perm-1")
+        ),
+        "{first:?}"
+    );
+    assert!(
+        !first
+            .iter()
+            .any(|update| matches!(update, Update::PermissionResolved { .. })),
+        "{first:?}"
+    );
+    assert_eq!(prompts_in_history(&client, task).await, []);
+
+    client.send_message(task, "next", Vec::new()).await.unwrap();
+    let second = updates_until(&mut subscription, turn_finished).await;
+
+    assert!(second.iter().any(first_withdrawn), "{second:?}");
+    assert_eq!(
+        prompts_in_history(&client, task).await,
+        [(
+            Some("call-1".to_owned()),
+            Resolution::Withdrawn,
+            Some("toolu_a".to_owned())
+        )]
+    );
 }

@@ -38,8 +38,13 @@ impl TaskModel {
         approval_mode: ApprovalMode,
         cx: &mut Context<'_, Self>,
     ) -> Option<NeverAskQuestion> {
-        let current = self.info.as_ref().map(|info| info.approval_mode);
-        let question = current.and_then(|current| ask_before(current, approval_mode));
+        // Before the Task's info arrives its mode is unknown, so it is
+        // taken as Ask and a pick of Never ask still asks first.
+        let current = self
+            .info
+            .as_ref()
+            .map_or(ApprovalMode::Ask, |info| info.approval_mode);
+        let question = ask_before(current, approval_mode);
         if question.is_none() {
             self.set_approval_mode(approval_mode, cx);
         }

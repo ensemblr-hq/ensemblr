@@ -760,7 +760,7 @@ fn a_prompt_that_ended_is_one_line_with_its_reason_trigger_and_outcome() {
                 Some("rm -r old"),
                 "Allowed \"rm\" for the rest of this Task"
             ),
-            (sentence, Some("rm -r old"), "Refused"),
+            (sentence, Some("rm -r old"), "Denied"),
             (sentence, Some("rm -r old"), "Withdrawn"),
         ]
     );

@@ -98,7 +98,7 @@ pub(crate) fn sort(tool: &str, input: &Value, context: &Context<'_>) -> Sorted {
             None => Sorted::plain(ActionKind::ShellCommand),
         };
     }
-    match kind_of(tool, input) {
+    match kind_of(tool) {
         ActionKind::PermanentDelete if context.allowed.contains(tool) => {
             Sorted::plain(ActionKind::OutboundAction)
         }
@@ -130,14 +130,14 @@ pub(crate) fn action(tool: &str, kind: ActionKind, level: AccessLevel) -> Action
     }
 }
 
-/// What a call of `tool` with `input` does, wherever it runs.
+/// What a call of `tool` does, wherever it runs. [`sort`] reads a shell
+/// command itself.
 ///
 /// Claude Code's own tools are sorted by what they do. Anything else, an
 /// MCP tool or a tool this list doesn't know yet, counts as an outbound
-/// action, so Ask mode asks about it. A shell command that runs a delete,
-/// or an MCP tool named for deleting, counts as a permanent delete; a false
-/// alarm only costs a question. [`sort`] narrows that down for a Task.
-pub(crate) fn kind_of(tool: &str, input: &Value) -> ActionKind {
+/// action, so Ask mode asks about it. An MCP tool named for deleting counts
+/// as a permanent delete; a false alarm only costs a question.
+fn kind_of(tool: &str) -> ActionKind {
     match tool {
         // Reading files and the web, planning and delegating change nothing
         // by themselves; a subagent's own tool calls are asked about
@@ -145,21 +145,33 @@ pub(crate) fn kind_of(tool: &str, input: &Value) -> ActionKind {
         "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" | "WebFetch" | "WebSearch"
         | "TodoWrite" | "Task" | "Agent" | "ExitPlanMode" => ActionKind::Read,
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::Write,
-        "Bash" => {
-            let command = input.get("command").and_then(Value::as_str).unwrap_or("");
-            if shell::deletes(command, None, None).is_empty() {
-                ActionKind::ShellCommand
-            } else {
-                ActionKind::PermanentDelete
-            }
-        }
-        "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
+        "Bash" | "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
         mcp if mcp.starts_with("mcp__") && sounds_deleting(mcp) => ActionKind::PermanentDelete,
         _ => ActionKind::OutboundAction,
     }
 }
 
+/// Whether a tool's name has a deleting word in it, as a whole word:
+/// `drop_table` and `deleteFile` do, `dropbox` and `dropdown` don't.
 fn sounds_deleting(tool: &str) -> bool {
-    let tool = tool.to_lowercase();
-    DELETING_WORDS.iter().any(|word| tool.contains(word))
+    name_words(tool).any(|word| DELETING_WORDS.contains(&word.as_str()))
+}
+
+/// The words of a tool's name, lowercase: split at `_`, `-` and `.`, and
+/// where a lowercase letter or digit is followed by an uppercase one.
+fn name_words(tool: &str) -> impl Iterator<Item = String> + '_ {
+    tool.split(['_', '-', '.']).flat_map(|part| {
+        let mut words = vec![String::new()];
+        let mut previous_lower = false;
+        for character in part.chars() {
+            if character.is_uppercase() && previous_lower {
+                words.push(String::new());
+            }
+            previous_lower = character.is_lowercase() || character.is_ascii_digit();
+            if let Some(word) = words.last_mut() {
+                word.extend(character.to_lowercase());
+            }
+        }
+        words
+    })
 }

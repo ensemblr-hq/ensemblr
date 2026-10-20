@@ -20,7 +20,7 @@ Tasks in Auto stopped to ask often enough that it felt like every other command 
 
 **Picking Never ask is confirmed.** The Task header, the Automation screen and the defaults in Settings ask in plain words before they switch, and the header shows the mode in the theme's warning colour while it is on. The CLI asks the same question on a terminal and wants `--yes` otherwise. A Task below Full access can't switch anything to Never ask through the CLI, because it can't reach the daemon's socket (ADR 0036).
 
-**The log reads a mode it doesn't know as Ask.** `StoredApprovalMode` gets an `Unknown` that reads as Ask, the mode that asks most, so a Machine on an older Concierge never asks less than the user chose. A recorded prompt whose reason or outcome it doesn't know is left out of the history. The wire needs nothing like it: the daemon accepts only clients on its own protocol version (ADR 0003), now 28.
+**The log reads a mode it doesn't know as Ask.** `StoredApprovalMode` gets an `Unknown` that reads as Ask, the mode that asks most, so from this version on a Machine never asks less than the user chose when a newer one adds a mode. A Machine on a build from before this change can't read `never_ask` at all; with no release out yet, none runs one. A recorded prompt whose reason or outcome it doesn't know is left out of the history. The wire needs nothing like it: the daemon accepts only clients on its own protocol version (ADR 0003), now 28.
 
 ## Considered options
 
@@ -37,6 +37,7 @@ Tasks in Auto stopped to ask often enough that it felt like every other command 
 - An Auto Task that cleans up its Scratch, or whose command mentions `rm` only as an argument, no longer asks.
 - Every Bash call starts in the Task's working directory. A Claude that runs `cd` in one call and works relative to it in the next has to `cd` again; Claude Code tells it when it resets.
 - The history gets one line per prompt. A Task in Ask records one for nearly every command it runs.
-- A delete whose paths the daemon can't place still asks in Auto.
+- A delete whose paths the daemon can't place still asks in Auto. So does a program the reader doesn't know that gets a deleting program's name as an argument, as `nix develop -c rm` or `parallel rm` does, unless the program only prints or searches, like `echo`, `man` or `grep`.
+- The reader stays a heuristic. It misses a program name built at run time (`$RM`, `$'\x72m'`, `/bin/r?`), a command that makes a symlink and deletes through it in one go, and a `cd` that `CDPATH` sends somewhere else. It checks paths on disk while the actor decides, so a command naming a path on a mount that has stopped answering holds that Task until the mount answers.
 - An Automation in Never ask deletes files for good with nobody watching. Past the Access level, the confirmation when it is picked is the only guard.
 - The daemon and its clients move to protocol version 28.

@@ -461,7 +461,9 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             message,
         } => {
             let approval_mode = flagged_mode(auto, ask, never_ask);
-            if !never_ask::confirm(approval_mode, yes)? {
+            // A message to an existing Task leaves its mode alone, so
+            // there is nothing to confirm.
+            if task.is_none() && !never_ask::confirm(approval_mode, yes)? {
                 return Ok(ExitCode::SUCCESS);
             }
             let new = NewTask {

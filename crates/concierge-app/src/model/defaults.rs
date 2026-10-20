@@ -236,8 +236,8 @@ pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 3] = [
     ),
     (
         ApprovalMode::NeverAsk,
-        "Never stops to ask: deletes for good go ahead too. Anything outside the Access level \
-         is refused.",
+        "Doesn't stop to ask, deletes for good included, except for Connectors set to Ask \
+         first. Anything outside the Access level is refused.",
     ),
 ];
 

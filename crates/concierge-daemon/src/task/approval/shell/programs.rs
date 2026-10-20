@@ -1,15 +1,21 @@
-//! What `rm` and its kind, `find`, `git clean` and `rsync --delete`
-//! touch.
+//! What `rm` and its kind, `git clean` and `rsync --delete` touch, and
+//! how a word becomes a path.
 
 use std::path::{Path, PathBuf};
 
 use super::super::lex::Word;
 use super::super::paths::Target;
-use super::{DELETERS, Reader, program};
+use super::{Call, Found, Reader};
 
 impl Reader {
-    /// The paths `rm` and its kind are given.
-    pub(super) fn removes(&self, args: &[Word], here: Option<&Path>) -> Vec<Option<Target>> {
+    /// The paths `rm` and its kind are given. `follows` says whether the
+    /// program follows a symlink to what it leads to, as `shred` does.
+    pub(super) fn removes(
+        &self,
+        args: &[Word],
+        here: Option<&Path>,
+        follows: bool,
+    ) -> Vec<Option<Target>> {
         let mut options_ended = false;
         args.iter()
             .filter(|word| {
@@ -22,85 +28,20 @@ impl Reader {
                 }
                 !(word.text.starts_with('-') && word.text.len() > 1)
             })
-            .map(|word| self.target(word, here, true))
-            .collect()
-    }
-
-    pub(super) fn find(
-        &self,
-        args: &[Word],
-        here: Option<&Path>,
-    ) -> Vec<(String, Vec<Option<Target>>)> {
-        let mut at = 0;
-        let mut follows = false;
-        while let Some(word) = args.get(at) {
-            match word.text.as_str() {
-                "-P" => at += 1,
-                "-H" | "-L" => {
-                    follows = true;
-                    at += 1;
-                }
-                "-D" => at += 2,
-                text if text.starts_with("-O") => at += 1,
-                _ => break,
-            }
-        }
-        let args = args.get(at..).unwrap_or_default();
-        let starts = args.iter().take_while(|word| !is_expression(word)).count();
-        let Some((starting_points, expression)) = args.split_at_checked(starts) else {
-            return vec![("find".to_owned(), vec![None])];
-        };
-        follows |= expression.iter().any(|word| word.text == "-follow");
-        let mut deleters = Vec::new();
-        if expression.iter().any(|word| word.text == "-delete") {
-            deleters.push("find -delete".to_owned());
-        }
-        for (action, command) in expression.iter().zip(expression.iter().skip(1)) {
-            let runs = matches!(
-                action.text.as_str(),
-                "-exec" | "-execdir" | "-ok" | "-okdir"
-            );
-            let name = program(&command.text);
-            if runs
-                && !command.dynamic
-                && DELETERS.contains(&name)
-                && !deleters.iter().any(|d| d == name)
-            {
-                deleters.push(name.to_owned());
-            }
-        }
-        if deleters.is_empty() {
-            return Vec::new();
-        }
-        let targets: Vec<Option<Target>> = if follows {
-            vec![None]
-        } else if starting_points.is_empty() {
-            vec![here.map(|here| Target::below(here.to_path_buf()))]
-        } else {
-            starting_points
-                .iter()
-                .map(|word| {
-                    // find never deletes `.` itself, only what is below it.
-                    if matches!(word.raw.as_str(), "." | "./") {
-                        here.map(|here| Target::below(here.to_path_buf()))
-                    } else {
-                        self.target(word, here, true)
-                    }
+            .map(|word| {
+                self.target(word, here, true).map(|target| Target {
+                    follows: target.follows || follows,
+                    ..target
                 })
-                .collect()
-        };
-        deleters
-            .into_iter()
-            .map(|deleter| (deleter, targets.clone()))
+            })
             .collect()
     }
 
-    pub(super) fn git(
-        &self,
-        args: &[Word],
-        here: Option<&Path>,
-    ) -> Vec<(String, Vec<Option<Target>>)> {
-        let mut directory = here.map(Path::to_path_buf);
+    pub(super) fn git(&self, args: &[Word], call: &Call<'_>) -> Found {
+        let mut directory = call.here.map(Path::to_path_buf);
+        // `GIT_DIR`, `GIT_WORK_TREE` and their options move the work tree
+        // `git clean` cleans somewhere this reader can't tell.
+        let mut moved = call.git_env;
         let mut at = 0;
         while let Some(word) = args.get(at) {
             match word.text.as_str() {
@@ -110,13 +51,19 @@ impl Reader {
                         .and_then(|word| self.path(word, directory.as_deref()));
                     at += 2;
                 }
-                "-c" | "--git-dir" | "--namespace" | "--config-env" => at += 2,
-                "--work-tree" => {
-                    directory = None;
+                "-c" | "--config-env" => {
+                    moved |= args.get(at + 1).is_some_and(|value| {
+                        value.text.to_ascii_lowercase().starts_with("core.worktree")
+                    });
                     at += 2;
                 }
-                text if text.starts_with("--work-tree=") => {
-                    directory = None;
+                "--git-dir" | "--work-tree" => {
+                    moved = true;
+                    at += 2;
+                }
+                "--namespace" => at += 2,
+                text if text.starts_with("--work-tree=") || text.starts_with("--git-dir=") => {
+                    moved = true;
                     at += 1;
                 }
                 text if text.starts_with('-') => at += 1,
@@ -128,6 +75,9 @@ impl Reader {
         };
         if subcommand.text != "clean" {
             return Vec::new();
+        }
+        if moved {
+            directory = None;
         }
         let mut targets = vec![directory.clone().map(Target::below)];
         let mut options_ended = false;
@@ -159,11 +109,7 @@ impl Reader {
         vec![("git clean".to_owned(), targets)]
     }
 
-    pub(super) fn rsync(
-        &self,
-        args: &[Word],
-        here: Option<&Path>,
-    ) -> Vec<(String, Vec<Option<Target>>)> {
+    pub(super) fn rsync(&self, args: &[Word], here: Option<&Path>) -> Found {
         let deletes = args
             .iter()
             .any(|word| word.text.starts_with("--delete") || word.text == "--del");
@@ -171,7 +117,7 @@ impl Reader {
             return Vec::new();
         }
         // The destination is the last operand. Every operand after the
-        // first counts, so an option's argument taken for an operand only
+        // first counts, so an option's value taken for an operand only
         // adds a path to check.
         let operands: Vec<&Word> = args
             .iter()
@@ -201,10 +147,13 @@ impl Reader {
         }
         let Some(&glob) = word.globs.first() else {
             let path = self.expand(&word.text, &word.raw, base)?;
+            let text = word.text.as_str();
+            // A trailing slash or `.` goes through a symlink at the end.
+            let follows = text.ends_with('/') || text == "." || text.ends_with("/.");
             return Some(Target {
                 path,
                 itself,
-                follows: word.text.ends_with('/'),
+                follows,
             });
         };
         // A glob reaches only below the directory before it, as long as it
@@ -234,7 +183,7 @@ impl Reader {
         self.expand(&word.text, &word.raw, base)
     }
 
-    pub(super) fn expand(&self, text: &str, raw: &str, base: Option<&Path>) -> Option<PathBuf> {
+    fn expand(&self, text: &str, raw: &str, base: Option<&Path>) -> Option<PathBuf> {
         if raw.starts_with('~') {
             let home = self.home.as_deref()?;
             return if text == "~" {
@@ -253,11 +202,6 @@ impl Reader {
             base.map(|base| base.join(path))
         }
     }
-}
-
-/// Whether a word of `find` starts its expression.
-fn is_expression(word: &Word) -> bool {
-    word.text.starts_with('-') || matches!(word.text.as_str(), "(" | ")" | "!" | ",")
 }
 
 /// Whether an rsync operand is on another machine: `host:path` or an

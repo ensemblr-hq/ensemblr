@@ -644,9 +644,16 @@ fn setting_line(kind: &EntryKind) -> Option<String> {
             tool,
             why,
             trigger,
+            deleter,
             resolution,
             ..
-        } => render::permission_asked(*why, trigger.as_deref(), tool, *resolution),
+        } => render::permission_asked(
+            *why,
+            trigger.as_deref(),
+            deleter.as_deref(),
+            tool,
+            *resolution,
+        ),
         _ => return None,
     })
 }

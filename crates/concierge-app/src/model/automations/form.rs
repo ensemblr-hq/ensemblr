@@ -331,6 +331,6 @@ mod tests {
         for (mode, note) in APPROVAL_MODES {
             assert_eq!(approval_note(mode), note);
         }
-        assert!(approval_note(ApprovalMode::NeverAsk).starts_with("Never stops to ask"));
+        assert!(approval_note(ApprovalMode::NeverAsk).starts_with("Doesn't stop to ask"));
     }
 }

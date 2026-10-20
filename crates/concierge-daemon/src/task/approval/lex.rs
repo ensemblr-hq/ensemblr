@@ -1,7 +1,10 @@
 //! Splitting a shell command into words and operators, roughly as the
-//! shell does: quotes and backslashes are taken away, `$(...)` and
-//! backticks are kept aside as scripts of their own, comments and the
-//! bodies of here-documents are skipped.
+//! shell does: quotes and backslashes are taken away, `$(...)`, backticks
+//! and arithmetic are kept aside as scripts of their own, comments are
+//! skipped, and each here-document's body comes right after the word that
+//! delimits it.
+
+mod expand;
 
 use std::ops::Range;
 
@@ -23,30 +26,65 @@ pub(super) struct Word {
     pub(super) braces: bool,
     /// Where in `text` an unquoted `*`, `?` or `[` makes the word a glob.
     pub(super) globs: Vec<usize>,
-    /// The scripts the word runs: its command substitutions.
+    /// The scripts the word runs: its command substitutions, and the
+    /// insides of its arithmetic and parameter expansions, which can hold
+    /// substitutions too.
     pub(super) scripts: Vec<String>,
 }
 
-/// An operator that ends a simple command.
+impl Word {
+    /// Whether nothing in the word is quoted or escaped.
+    pub(super) fn bare(&self) -> bool {
+        !self.dynamic && self.raw == self.text
+    }
+}
+
+/// An operator between commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
     /// `&&`: what follows runs only if the command before succeeded.
     And,
-    /// Anything else that ends a command: `;`, `&`, `|`, `||`, a newline.
-    Next,
+    /// `||`: what follows runs only if the command before failed.
+    Or,
+    /// `|` or `|&`: both sides run at once, in subshells.
+    Pipe,
+    /// `&`: the command before runs in the background.
+    Background,
+    /// `;`, `;;` or a newline.
+    Seq,
     /// `(`, which starts a subshell.
     Open,
     /// `)`, which ends one.
     Close,
 }
 
+/// What a redirection does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Redirect {
+    /// `<`, `<&` or `<>`: the command reads a file.
+    Input,
+    /// `<<` or `<<-`: the command reads the here-document that follows.
+    HereDoc,
+    /// `<<<`: the command reads the word that follows.
+    HereString,
+    /// Anything that writes.
+    Output,
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum Token {
     Word(Word),
     Op(Op),
-    /// A redirection, such as `>` or `2>&1`. The word after it is what it
-    /// redirects to, not an argument.
-    Redirect,
+    /// A redirection. The word after it is what it redirects to, not an
+    /// argument.
+    Redirect(Redirect),
+    /// The body of a here-document, right after its delimiter. `expands`
+    /// says whether the shell expands `$(...)` in it: whether the delimiter
+    /// is unquoted.
+    Body {
+        text: String,
+        expands: bool,
+    },
 }
 
 /// The words and operators of `script`, or `None` when the lexer lost its
@@ -56,8 +94,8 @@ pub(super) fn lex(script: &str) -> Option<Vec<Token>> {
         src: script,
         pos: 0,
         tokens: Vec::new(),
-        heredocs: Vec::new(),
-        delimiter: None,
+        heredoc: None,
+        bodies_end: None,
     };
     lexer.run();
     // Every position the lexer moves to is meant to fall between
@@ -68,16 +106,42 @@ pub(super) fn lex(script: &str) -> Option<Vec<Token>> {
         .then_some(lexer.tokens)
 }
 
+/// The scripts the shell runs inside `text` when it expands it as in
+/// double quotes, as it does an unquoted here-document's body.
+pub(super) fn substitutions(text: &str) -> Vec<String> {
+    let mut lexer = Lexer {
+        src: text,
+        pos: 0,
+        tokens: Vec::new(),
+        heredoc: None,
+        bodies_end: None,
+    };
+    let mut word = Word::default();
+    while let Some(character) = lexer.peek() {
+        match character {
+            '\\' => lexer.pos += 1 + lexer.peek_second().map_or(0, char::len_utf8),
+            '$' => lexer.dollar(&mut word),
+            '`' => {
+                lexer.pos += 1;
+                lexer.backticks(&mut word);
+            }
+            _ => lexer.pos += character.len_utf8(),
+        }
+    }
+    word.scripts
+}
+
 struct Lexer<'a> {
     src: &'a str,
     pos: usize,
     tokens: Vec<Token>,
-    /// Here-documents whose bodies start at the next newline: each one's
-    /// delimiter, and whether its lines lose their leading tabs (`<<-`).
-    heredocs: Vec<(String, bool)>,
     /// Set when the next word is a here-document's delimiter: whether it
-    /// came after `<<-`.
-    delimiter: Option<bool>,
+    /// came after `<<-`, which strips leading tabs.
+    heredoc: Option<bool>,
+    /// Where the here-document bodies already read for the current line
+    /// end, so the next one starts there and the lexer skips them at the
+    /// line's end.
+    bodies_end: Option<usize>,
 }
 
 impl<'a> Lexer<'a> {
@@ -105,7 +169,8 @@ impl<'a> Lexer<'a> {
         Some(character)
     }
 
-    fn op(&mut self, op: Op) {
+    fn op(&mut self, op: Op, length: usize) {
+        self.pos += length;
         self.tokens.push(Token::Op(op));
     }
 
@@ -113,13 +178,15 @@ impl<'a> Lexer<'a> {
         while self.src.is_char_boundary(self.pos)
             && let Some(character) = self.peek()
         {
+            let second = self.peek_second();
             match character {
                 ' ' | '\t' | '\r' => self.pos += 1,
-                '\\' if self.peek_second() == Some('\n') => self.pos += 2,
+                '\\' if second == Some('\n') => self.pos += 2,
                 '\n' => {
-                    self.pos += 1;
-                    self.op(Op::Next);
-                    self.skip_heredocs();
+                    self.op(Op::Seq, 1);
+                    if let Some(end) = self.bodies_end.take() {
+                        self.pos = end.max(self.pos);
+                    }
                 }
                 '#' => {
                     self.pos = self
@@ -127,56 +194,72 @@ impl<'a> Lexer<'a> {
                         .find('\n')
                         .map_or(self.src.len(), |at| self.pos + at);
                 }
-                ';' | '|' => {
-                    self.pos += 1;
-                    self.op(Op::Next);
-                }
-                '&' => {
-                    self.pos += 1;
-                    match self.peek() {
-                        Some('&') => {
-                            self.pos += 1;
-                            self.op(Op::And);
-                        }
-                        Some('>') => self.redirect(),
-                        _ => self.op(Op::Next),
-                    }
-                }
-                '(' => {
-                    self.pos += 1;
-                    self.op(Op::Open);
-                }
-                ')' => {
-                    self.pos += 1;
-                    self.op(Op::Close);
-                }
-                '<' | '>' if self.peek_second() == Some('(') => self.process_substitution(),
-                '<' | '>' => self.redirect(),
+                ';' | '|' | '&' => self.separator(character, second),
+                '(' | ')' | '<' | '>' => self.bracket(character, second),
                 _ => self.word(),
             }
         }
     }
 
+    /// At `;`, `|` or `&`.
+    fn separator(&mut self, character: char, second: Option<char>) {
+        match (character, second) {
+            (';', Some(';' | '&')) => self.op(Op::Seq, 2),
+            (';', _) => self.op(Op::Seq, 1),
+            ('|', Some('|')) => self.op(Op::Or, 2),
+            ('|', Some('&')) => self.op(Op::Pipe, 2),
+            ('|', _) => self.op(Op::Pipe, 1),
+            ('&', Some('&')) => self.op(Op::And, 2),
+            ('&', Some('>')) => {
+                self.pos += 1;
+                self.redirect();
+            }
+            _ => self.op(Op::Background, 1),
+        }
+    }
+
+    /// At `(`, `)`, `<` or `>`.
+    fn bracket(&mut self, character: char, second: Option<char>) {
+        match (character, second) {
+            // `((...))` where a command starts: arithmetic, or two
+            // subshells, the way the shell reads it when it isn't
+            // arithmetic. What is inside is read as a script, which finds
+            // the commands of the second reading.
+            ('(', Some('(')) => self.expansion_word(1),
+            ('(', _) => self.op(Op::Open, 1),
+            (')', _) => self.op(Op::Close, 1),
+            // `<(...)` or `>(...)`: a script that runs alongside.
+            (_, Some('(')) => self.expansion_word(2),
+            _ => self.redirect(),
+        }
+    }
+
     fn redirect(&mut self) {
         let rest = self.rest();
-        let heredoc = rest.starts_with("<<") && !rest.starts_with("<<<");
-        let stripped = rest.starts_with("<<-");
+        let kind = if rest.starts_with("<<<") {
+            Redirect::HereString
+        } else if rest.starts_with("<<") {
+            self.heredoc = Some(rest.starts_with("<<-"));
+            Redirect::HereDoc
+        } else if rest.starts_with('<') {
+            Redirect::Input
+        } else {
+            Redirect::Output
+        };
         let length = ["<<<", "<<-", ">>", "<<", "<&", ">&", "<>", ">|"]
             .iter()
             .find(|operator| rest.starts_with(*operator))
             .map_or(1, |operator| operator.len());
         self.pos += length;
-        if heredoc {
-            self.delimiter = Some(stripped);
-        }
-        self.tokens.push(Token::Redirect);
+        self.tokens.push(Token::Redirect(kind));
     }
 
-    /// `<(...)` or `>(...)`: a word whose script runs alongside.
-    fn process_substitution(&mut self) {
+    /// A word that is nothing but an expansion: `opening` characters, then
+    /// a script up to the matching `)`.
+    fn expansion_word(&mut self, opening: usize) {
         let start = self.pos;
-        self.pos += 2;
-        let script = self.capture();
+        self.pos += opening;
+        let script = self.capture('(', ')');
         let raw = self.slice(start..self.pos).to_owned();
         self.tokens.push(Token::Word(Word {
             text: raw.clone(),
@@ -247,10 +330,14 @@ impl<'a> Lexer<'a> {
         }
         word.span = start..self.pos;
         word.raw.push_str(self.slice(start..self.pos));
-        if let Some(stripped) = self.delimiter.take() {
-            self.heredocs.push((word.text.clone(), stripped));
-        }
+        let heredoc = self.heredoc.take();
+        let body = heredoc.map(|stripped| {
+            let expands = word.raw == word.text;
+            let text = self.heredoc_body(&word.text, stripped);
+            Token::Body { text, expands }
+        });
         self.tokens.push(Token::Word(word));
+        self.tokens.extend(body);
     }
 
     fn single_quoted(&mut self, word: &mut Word) {
@@ -293,151 +380,34 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// At a `$`: a parameter, a command substitution, arithmetic, an
-    /// ANSI-C string, or just a dollar sign.
-    fn dollar(&mut self, word: &mut Word) {
-        let start = self.pos;
-        self.pos += 1;
-        match self.peek() {
-            Some('(') => {
-                self.pos += 1;
-                let arithmetic = self.peek() == Some('(');
-                let inner = self.capture();
-                if !arithmetic {
-                    word.scripts.push(inner);
-                }
+    /// The body of a here-document delimited by `delimiter`: the lines
+    /// after the current one, or after the bodies already read for it, up
+    /// to the delimiter's own line. Marks them to be skipped at the line's
+    /// end.
+    fn heredoc_body(&mut self, delimiter: &str, stripped: bool) -> String {
+        let line_end = self
+            .rest()
+            .find('\n')
+            .map_or(self.src.len(), |at| self.pos + at + 1);
+        let mut at = self.bodies_end.unwrap_or(line_end);
+        let mut body = String::new();
+        while let Some(rest) = self.src.get(at..).filter(|rest| !rest.is_empty()) {
+            let (line, length) = rest.find('\n').map_or((rest, rest.len()), |end| {
+                (rest.get(..end).unwrap_or(rest), end + 1)
+            });
+            at += length;
+            let line = if stripped {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            if line.trim_end_matches('\r') == delimiter {
+                break;
             }
-            Some('{') => {
-                self.pos = self
-                    .rest()
-                    .find('}')
-                    .map_or(self.src.len(), |at| self.pos + at + 1);
-            }
-            Some('\'') => {
-                self.pos += 1;
-                self.ansi_c_quoted(word);
-                return;
-            }
-            Some(character) if character.is_ascii_alphanumeric() || character == '_' => {
-                let length = self
-                    .rest()
-                    .find(|character: char| {
-                        !(character.is_ascii_alphanumeric() || character == '_')
-                    })
-                    .unwrap_or(self.rest().len());
-                self.pos += length;
-            }
-            Some('@' | '*' | '#' | '?' | '-' | '$' | '!') => self.pos += 1,
-            _ => {
-                word.text.push('$');
-                return;
-            }
+            body.push_str(line);
+            body.push('\n');
         }
-        word.dynamic = true;
-        word.text.push_str(self.slice(start..self.pos));
-    }
-
-    /// The inside of `$'...'`, its escapes kept as written.
-    fn ansi_c_quoted(&mut self, word: &mut Word) {
-        while let Some(character) = self.bump() {
-            match character {
-                '\'' => return,
-                '\\' => {
-                    if let Some(escaped) = self.bump() {
-                        word.text.push(escaped);
-                    }
-                }
-                _ => word.text.push(character),
-            }
-        }
-    }
-
-    /// After an opening backtick: the script up to the closing one.
-    fn backticks(&mut self, word: &mut Word) {
-        let mut inner = String::new();
-        while let Some(character) = self.bump() {
-            match character {
-                '`' => break,
-                '\\' => match self.bump() {
-                    Some(escaped @ ('`' | '\\' | '$')) => inner.push(escaped),
-                    Some(other) => {
-                        inner.push('\\');
-                        inner.push(other);
-                    }
-                    None => {}
-                },
-                _ => inner.push(character),
-            }
-        }
-        word.text.push('`');
-        word.text.push_str(&inner);
-        word.text.push('`');
-        word.scripts.push(inner);
-        word.dynamic = true;
-    }
-
-    /// After an opening parenthesis: everything up to the one that closes
-    /// it, with quotes and nested parentheses skipped over.
-    fn capture(&mut self) -> String {
-        let start = self.pos;
-        let mut depth = 1_usize;
-        while let Some(character) = self.bump() {
-            match character {
-                '\\' => {
-                    self.bump();
-                }
-                '\'' => {
-                    self.pos = self
-                        .rest()
-                        .find('\'')
-                        .map_or(self.src.len(), |at| self.pos + at + 1);
-                }
-                '"' => self.skip_double_quoted(),
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return self.slice(start..self.pos.saturating_sub(1)).to_owned();
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.slice(start..self.src.len()).to_owned()
-    }
-
-    fn skip_double_quoted(&mut self) {
-        while let Some(character) = self.bump() {
-            match character {
-                '"' => return,
-                '\\' => {
-                    self.bump();
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// After a newline: the bodies of the here-documents started on the
-    /// line before, which are data, not commands.
-    fn skip_heredocs(&mut self) {
-        for (delimiter, stripped) in std::mem::take(&mut self.heredocs) {
-            while !self.rest().is_empty() {
-                let rest = self.rest();
-                let (line, length) = rest.find('\n').map_or((rest, rest.len()), |at| {
-                    (rest.get(..at).unwrap_or(rest), at + 1)
-                });
-                let line = if stripped {
-                    line.trim_start_matches('\t')
-                } else {
-                    line
-                };
-                let done = line.trim_end_matches('\r') == delimiter;
-                self.pos += length;
-                if done {
-                    break;
-                }
-            }
-        }
+        self.bodies_end = Some(at);
+        body
     }
 }

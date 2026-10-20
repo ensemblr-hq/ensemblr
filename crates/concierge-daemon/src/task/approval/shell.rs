@@ -1,25 +1,40 @@
 //! Reading a shell command for the deletes it runs.
 //!
-//! A deleting program counts only where the shell runs it: the first word
-//! of a simple command, after `VAR=value` assignments, keywords such as
-//! `then` or `do`, and prefixes such as `sudo`, `env` or `xargs`. The
-//! scripts a command runs count too: command substitutions, and the
-//! string given to `sh -c` or `eval`. A word such as `rm` anywhere else, in
-//! a string, a path or an argument, doesn't count, and neither does a
-//! script sent elsewhere, as with `ssh host 'rm ...'`.
+//! A deleting program counts where the shell runs it: the first word of a
+//! simple command, after `VAR=value` assignments, keywords such as `then`
+//! or `do`, and prefixes such as `sudo`, `env` or `xargs`. The scripts a
+//! command runs count too: command substitutions, the string given to
+//! `sh -c`, `su -c` or `eval`, and what a shell reads from a here-document.
+//! A program this reader doesn't know may run its arguments, so a bare
+//! deleting word among them counts, with paths unknown. A word such as `rm`
+//! in a string, a path, or the arguments of a program known not to run them
+//! (`echo`, `grep`, `ssh` and the like) doesn't count.
+//!
+//! Whenever the reader can't tell, a delete counts and its paths are
+//! unknown, so the Task asks.
+
+mod find;
+mod flow;
+mod prefixes;
+mod programs;
 
 use std::path::{Path, PathBuf};
 
-use super::lex::{self, Op, Token, Word};
-use super::paths::{self, Target};
-
-mod programs;
+use super::lex::{self, Op, Redirect, Token, Word};
+use super::paths::Target;
+use flow::Flow;
 
 /// Programs that delete what they're given for good.
 const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];
 
-/// The deleter named for a script the lexer couldn't read: it counts as a
-/// delete of something unknown, so it asks.
+/// Deleters that follow a symlink to what it leads to.
+const FOLLOWING_DELETERS: [&str; 3] = ["shred", "srm", "wipe"];
+
+/// Shells, which run a script given with `-c` or read on their input.
+const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
+
+/// The deleter named for a script the reader couldn't read, or one nested
+/// too deep: it counts as a delete of something unknown, so it asks.
 const UNREADABLE: &str = "sh";
 
 /// How deep scripts inside scripts are read.
@@ -27,14 +42,6 @@ const MAX_DEPTH: usize = 8;
 
 /// How many characters of a command a prompt quotes.
 const TRIGGER_CHARS: usize = 200;
-
-/// Keywords that can come before a command.
-const KEYWORDS: [&str; 13] = [
-    "if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "esac",
-];
-
-/// Keywords that start something other than a command.
-const NOT_COMMANDS: [&str; 4] = ["for", "case", "select", "function"];
 
 /// One delete a command runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +54,9 @@ pub(super) struct Delete {
     /// What it touches; `None` for a path that isn't known until it runs.
     pub(super) targets: Vec<Option<Target>>,
 }
+
+/// What a program deletes: each deleter with what it touches.
+type Found = Vec<(String, Vec<Option<Target>>)>;
 
 /// The deletes `script` runs, with relative paths read from
 /// `working_directory` and `~` from `home`.
@@ -64,152 +74,140 @@ pub(super) fn deletes(
     reader.found
 }
 
+/// Where a command's input comes from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Input {
+    /// Nothing the command line says: the terminal, if anything.
+    #[default]
+    Terminal,
+    /// A here-document or here-string, which a shell reads as its script.
+    Script(String),
+    /// A file or a pipe, which this reader can't see.
+    Unknown,
+}
+
+/// One simple command as the reader collects it.
+#[derive(Default)]
+struct Simple {
+    words: Vec<Word>,
+    /// Where its last word ends.
+    end: usize,
+    input: Input,
+    /// Set after a redirection: the next word is what it redirects to.
+    target: Option<Redirect>,
+}
+
+/// A simple command, read as far as its program.
+struct Call<'a> {
+    /// The script it is in.
+    src: &'a str,
+    trigger: String,
+    /// The operator after it.
+    op: Op,
+    input: &'a Input,
+    /// Where it runs, if known.
+    here: Option<&'a Path>,
+    /// Whether it takes more arguments from its input, as after `xargs`.
+    from_input: bool,
+    /// Whether `GIT_DIR` or `GIT_WORK_TREE` is set for it.
+    git_env: bool,
+}
+
 #[derive(Default)]
 struct Reader {
     /// Where the next command runs, if known.
     cwd: Option<PathBuf>,
     home: Option<PathBuf>,
-    /// Where each subshell this script is in started.
-    saved: Vec<Option<PathBuf>>,
-    /// Set after `cd dir &&` into a directory that doesn't exist yet: what
-    /// follows the `&&` chain runs either there or where it was.
+    /// Set after a `cd` whose directory the commands after the current
+    /// `&&` chain may not be in: the chain's end makes it unknown.
     unsure: bool,
+    flow: Flow,
     depth: usize,
     found: Vec<Delete>,
 }
 
 impl Reader {
+    /// A reader for a script `self` runs in a subshell.
+    fn child(&self) -> Self {
+        Self {
+            cwd: self.cwd.clone(),
+            home: self.home.clone(),
+            depth: self.depth + 1,
+            ..Self::default()
+        }
+    }
+
     fn read(&mut self, script: &str) {
-        let mut words = Vec::new();
-        let mut end = 0;
-        let mut redirected = false;
         let Some(tokens) = lex::lex(script) else {
-            self.found.push(Delete {
-                deleter: UNREADABLE.to_owned(),
-                trigger: cut(script.trim()),
-                targets: vec![None],
-            });
+            self.unreadable(script);
             return;
         };
+        let mut simple = Simple::default();
+        // Inside `NAME(...)` or `a=(...)`: words, not commands.
+        let mut literal = 0_usize;
         for token in tokens {
+            if literal > 0 {
+                match token {
+                    Token::Op(Op::Open) => literal += 1,
+                    Token::Op(Op::Close) => literal -= 1,
+                    Token::Word(word) => self.substitutions(&word),
+                    _ => {}
+                }
+                continue;
+            }
             match token {
                 Token::Word(word) => {
-                    for inner in &word.scripts {
-                        self.nested(inner);
-                    }
-                    end = word.span.end;
-                    if !std::mem::take(&mut redirected) {
-                        words.push(word);
+                    self.substitutions(&word);
+                    simple.end = word.span.end;
+                    match simple.target.take() {
+                        Some(Redirect::HereString) => simple.input = Input::Script(word.text),
+                        Some(Redirect::Input) => simple.input = Input::Unknown,
+                        Some(Redirect::HereDoc | Redirect::Output) => {}
+                        None => simple.words.push(word),
                     }
                 }
-                Token::Redirect => redirected = true,
-                Token::Op(op) => {
-                    self.command(script, &words, end, op);
-                    words.clear();
-                    match op {
-                        Op::Open => self.saved.push(self.cwd.clone()),
-                        Op::Close => {
-                            if let Some(cwd) = self.saved.pop() {
-                                self.cwd = cwd;
-                            }
+                Token::Redirect(kind) => simple.target = Some(kind),
+                Token::Body { text, expands } => {
+                    if expands {
+                        for inner in lex::substitutions(&text) {
+                            self.nested(&inner);
                         }
-                        Op::And | Op::Next => {}
                     }
+                    simple.input = Input::Script(text);
                 }
+                Token::Op(Op::Open) if opens_literal(&simple.words).is_some() => {
+                    self.flow.function_next |= opens_literal(&simple.words) == Some(true);
+                    simple = Simple::default();
+                    literal = 1;
+                }
+                Token::Op(op) => self.command(script, std::mem::take(&mut simple), op),
             }
         }
-        self.command(script, &words, end, Op::Next);
+        self.command(script, simple, Op::Seq);
+    }
+
+    /// Reads the scripts a word runs, each in its own subshell.
+    fn substitutions(&mut self, word: &Word) {
+        for inner in &word.scripts {
+            self.nested(inner);
+        }
     }
 
     /// Reads `script` as a subshell: where it changes directory stays in it.
     fn nested(&mut self, script: &str) {
         if self.depth >= MAX_DEPTH {
+            self.unreadable(script);
             return;
         }
-        let mut inner = Self {
-            cwd: self.cwd.clone(),
-            home: self.home.clone(),
-            depth: self.depth + 1,
-            ..Self::default()
-        };
+        let mut inner = self.child();
         inner.read(script);
         self.found.append(&mut inner.found);
-    }
-
-    /// One simple command, `words`, ended at `end` in `src` by `op`.
-    fn command(&mut self, src: &str, words: &[Word], end: usize, op: Op) {
-        self.run(src, words, end, op);
-        if op != Op::And && std::mem::take(&mut self.unsure) {
-            self.cwd = None;
-        }
-    }
-
-    fn run(&mut self, src: &str, words: &[Word], end: usize, op: Op) {
-        let mut start = 0;
-        while let Some(word) = words.get(start) {
-            if NOT_COMMANDS.contains(&word.raw.as_str()) {
-                return;
-            }
-            if !KEYWORDS.contains(&word.raw.as_str()) && !is_assignment(&word.raw) {
-                break;
-            }
-            start += 1;
-        }
-        let Some(first) = words.get(start) else {
-            return;
-        };
-        let written = src.get(first.span.start..end.max(first.span.end));
-        let trigger = cut(written.unwrap_or(src).trim());
-        let words = brace_list(words.get(start..).unwrap_or_default());
-        let mut here = self.cwd.clone();
-        let Some((at, stdin)) = skip_prefixes(&words, &mut here) else {
-            return;
-        };
-        let Some((name, args)) = words.get(at..).and_then(<[Word]>::split_first) else {
-            return;
-        };
-        let here = here.as_deref();
-        let found = match program(&name.text) {
-            "cd" | "pushd" => {
-                self.cd(args, op);
-                return;
-            }
-            "popd" => {
-                self.cwd = None;
-                return;
-            }
-            "sh" | "bash" | "zsh" | "dash" | "ksh" => {
-                if let Some(script) = shell_script(args) {
-                    self.nested(&script.text);
-                }
-                return;
-            }
-            "eval" => {
-                let script: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
-                self.eval(&script.join(" "));
-                return;
-            }
-            "find" => self.find(args, here),
-            "git" => self.git(args, here),
-            "rsync" => self.rsync(args, here),
-            name if DELETERS.contains(&name) => vec![(name.to_owned(), self.removes(args, here))],
-            _ => return,
-        };
-        for (deleter, mut targets) in found {
-            if stdin {
-                targets.push(None);
-            }
-            self.found.push(Delete {
-                deleter,
-                trigger: trigger.clone(),
-                targets,
-            });
-        }
     }
 
     /// `eval` runs its script in this shell, so a `cd` in it lasts.
     fn eval(&mut self, script: &str) {
         if self.depth >= MAX_DEPTH {
+            self.unreadable(script);
             return;
         }
         self.depth += 1;
@@ -217,147 +215,188 @@ impl Reader {
         self.depth -= 1;
     }
 
-    fn cd(&mut self, args: &[Word], op: Op) {
-        let target = args
-            .iter()
-            .find(|word| !matches!(word.text.as_str(), "-L" | "-P" | "-e" | "-@" | "--"));
-        let next = target
-            .filter(|word| word.text != "-" && !word.text.starts_with('+'))
-            .and_then(|word| self.path(word, self.cwd.as_deref()))
-            .map(|path| paths::lexical(&path));
-        let exists = next.as_deref().is_some_and(Path::is_dir);
-        if !exists && op == Op::And {
-            self.unsure = true;
-        }
-        self.cwd = if exists || op == Op::And { next } else { None };
+    fn unreadable(&mut self, script: &str) {
+        self.found.push(Delete {
+            deleter: UNREADABLE.to_owned(),
+            trigger: cut(script.trim()),
+            targets: vec![None],
+        });
     }
-}
 
-/// Skips the prefixes that run the command after them, such as `sudo` or
-/// `xargs`. Gives where the command starts and whether it takes arguments
-/// from its input; `None` when it can't be told. A prefix that changes
-/// directory makes `here` unknown.
-fn skip_prefixes(words: &[Word], here: &mut Option<PathBuf>) -> Option<(usize, bool)> {
-    let mut at = 0;
-    let mut stdin = false;
-    loop {
-        let word = words.get(at)?;
-        if word.dynamic {
-            return None;
-        }
-        let next = match program(&word.text) {
-            "sudo" | "doas" => skip_options(
-                words,
-                at + 1,
-                &[
-                    "-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-T", "-U", "--user",
-                    "--group", "--chdir",
-                ],
-            ),
-            "env" => skip_options(
-                words,
-                at + 1,
-                &["-u", "-C", "-S", "--unset", "--chdir", "--split-string"],
-            ),
-            "xargs" => {
-                stdin = true;
-                skip_options(
-                    words,
-                    at + 1,
-                    &["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"],
-                )
+    /// One simple command, ended by `op`.
+    fn command(&mut self, src: &str, simple: Simple, op: Op) {
+        if !simple.words.is_empty() {
+            let mut input = simple.input;
+            if self.flow.after_pipe() && input == Input::Terminal {
+                input = Input::Unknown;
             }
-            "exec" => skip_options(words, at + 1, &["-a"]),
-            "command" | "builtin" | "nohup" => skip_options(words, at + 1, &[]),
-            "nice" => skip_options(words, at + 1, &["-n", "--adjustment"]),
-            "time" => skip_options(words, at + 1, &["-f", "-o", "--format", "--output"]),
-            "timeout" => skip_options(words, at + 1, &["-s", "-k", "--signal", "--kill-after"]) + 1,
-            _ => return Some((at, stdin)),
+            self.run(src, &simple.words, simple.end, op, &input);
+        }
+        self.ended(op, !simple.words.is_empty());
+    }
+
+    fn run(&mut self, src: &str, words: &[Word], end: usize, op: Op, input: &Input) {
+        let Some(start) = self.flow.enter(words) else {
+            return;
         };
-        let options = words.get(at + 1..next).unwrap_or_default();
-        if options.iter().any(changes_directory) {
-            *here = None;
+        let (assignments, words) = words.split_at_checked(start).unwrap_or((&[], words));
+        let Some(first) = words.first() else {
+            return;
+        };
+        let written = src.get(first.span.start..end.max(first.span.end));
+        let template = Call {
+            src,
+            trigger: cut(written.unwrap_or(src).trim()),
+            op,
+            input,
+            here: None,
+            from_input: false,
+            git_env: assignments.iter().any(sets_git_location),
+        };
+        self.run_words(words.to_vec(), self.cwd.clone(), &template);
+    }
+
+    /// Reads the command `words`, past its prefixes, as run in `here`.
+    /// `template` gives the rest of what is known of the call.
+    fn run_words(&mut self, mut words: Vec<Word>, here: Option<PathBuf>, template: &Call<'_>) {
+        let mut here = here;
+        let Some(prefixed) = prefixes::skip(&mut words, &mut here) else {
+            return;
+        };
+        let prefix = words.get(..prefixed.at).unwrap_or_default();
+        let call = Call {
+            src: template.src,
+            trigger: template.trigger.clone(),
+            op: template.op,
+            input: template.input,
+            here: here.as_deref(),
+            from_input: prefixed.from_input,
+            git_env: template.git_env || prefix.iter().any(sets_git_location),
+        };
+        self.dispatch(words.get(prefixed.at..).unwrap_or_default(), &call);
+    }
+
+    /// Reads what the program `words` start with does.
+    fn dispatch(&mut self, words: &[Word], call: &Call<'_>) {
+        let Some((program_word, args)) = words.split_first() else {
+            return;
+        };
+        let found = match program(&program_word.text) {
+            "cd" | "pushd" => {
+                self.cd(args, call.op);
+                return;
+            }
+            "popd" => {
+                self.cwd = None;
+                return;
+            }
+            "eval" => {
+                self.eval(&joined(args, |word| &word.text));
+                return;
+            }
+            name if SHELLS.contains(&name) => {
+                self.shell(args, call);
+                return;
+            }
+            "find" => self.find(args, call),
+            "git" => self.git(args, call),
+            "rsync" => self.rsync(args, call.here),
+            name if DELETERS.contains(&name) => {
+                let follows = FOLLOWING_DELETERS.contains(&name);
+                vec![(name.to_owned(), self.removes(args, call.here, follows))]
+            }
+            name if prefixes::EXEMPT.contains(&name) => return,
+            name => match prefixes::script_of(name, args) {
+                Some(script) => {
+                    self.nested(&script);
+                    return;
+                }
+                None => bare_deleters(args),
+            },
+        };
+        self.push(found, call);
+    }
+
+    fn push(&mut self, found: Found, call: &Call<'_>) {
+        for (deleter, mut targets) in found {
+            if call.from_input {
+                targets.push(None);
+            }
+            self.found.push(Delete {
+                deleter,
+                trigger: call.trigger.clone(),
+                targets,
+            });
         }
-        at = next;
+    }
+
+    /// A shell: its `-c` script, or the script it reads on its input.
+    fn shell(&mut self, args: &[Word], call: &Call<'_>) {
+        match prefixes::shell_script(args) {
+            prefixes::ShellScript::Command(script) => self.nested(&script.text),
+            prefixes::ShellScript::Input => match call.input {
+                Input::Script(script) => self.nested(script),
+                Input::Unknown => self.any_word(call),
+                Input::Terminal => {}
+            },
+            prefixes::ShellScript::File => {}
+        }
+    }
+
+    /// A shell reads a script this reader can't see: any deleting word in
+    /// the whole command, quoted or not, counts.
+    fn any_word(&mut self, call: &Call<'_>) {
+        let mut found: Found = Vec::new();
+        let words = call.src.split(|character: char| {
+            character.is_whitespace() || ";|&()<>`{},".contains(character)
+        });
+        for word in words {
+            let word: String = word
+                .chars()
+                .filter(|character| !matches!(character, '\\' | '\'' | '"'))
+                .collect();
+            let name = program(&word);
+            if DELETERS.contains(&name) && !found.iter().any(|(deleter, _)| deleter == name) {
+                found.push((name.to_owned(), vec![None]));
+            }
+        }
+        self.push(found, call);
     }
 }
 
-/// Where the command after a prefix's options and assignments starts.
-fn skip_options(words: &[Word], from: usize, with_argument: &[&str]) -> usize {
-    let mut at = from;
-    while let Some(word) = words.get(at) {
-        let text = word.text.as_str();
-        if text == "--" {
-            return at + 1;
-        }
-        if is_assignment(&word.raw) {
-            at += 1;
-            continue;
-        }
-        if !text.starts_with('-') || text == "-" {
-            break;
-        }
-        at += if with_argument.contains(&text) { 2 } else { 1 };
+/// Whether a `(` after `words` opens words rather than a subshell:
+/// `Some(true)` for a function's `NAME()`, `Some(false)` for an array's
+/// `a=(`.
+fn opens_literal(words: &[Word]) -> Option<bool> {
+    match words {
+        [.., last] if last.raw.ends_with('=') => Some(false),
+        [name] if !flow::is_keyword(&name.raw) => Some(true),
+        [keyword, _] if keyword.raw == "function" => Some(true),
+        _ => None,
     }
-    at
 }
 
-fn changes_directory(option: &Word) -> bool {
-    let text = option.text.as_str();
-    text.starts_with("-C") || text.starts_with("-D") || text.starts_with("--chdir")
-}
-
-/// The script `sh -c script` runs, if `args` give one.
-fn shell_script(args: &[Word]) -> Option<&Word> {
-    let mut command = false;
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
-        let text = word.text.as_str();
-        if matches!(text, "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file") {
-            words.next();
-            continue;
+/// For a program this reader doesn't know: the bare deleting words among
+/// its arguments, which it may run, with what they touch unknown.
+fn bare_deleters(args: &[Word]) -> Found {
+    let mut found: Found = Vec::new();
+    for word in args.iter().filter(|word| word.bare()) {
+        let name = program(&word.text);
+        if DELETERS.contains(&name) && !found.iter().any(|(deleter, _)| deleter == name) {
+            found.push((name.to_owned(), vec![None]));
         }
-        if let Some(flags) = text
-            .strip_prefix('-')
-            .filter(|flags| !flags.starts_with('-'))
-        {
-            command |= flags.contains('c');
-            continue;
-        }
-        if text.starts_with('-') || text.starts_with('+') {
-            continue;
-        }
-        return command.then_some(word);
     }
-    None
+    found
 }
 
-/// The words of a command whose first word is a brace list, such as
-/// `{rm,-rf,x}`, which the shell expands into `rm -rf x`. The words it
-/// expands into keep `braces`, so none of them is a known path.
-fn brace_list(words: &[Word]) -> Vec<Word> {
-    let Some((first, rest)) = words.split_first() else {
-        return Vec::new();
-    };
-    let inside = first
-        .text
-        .strip_prefix('{')
-        .and_then(|text| text.strip_suffix('}'))
-        .filter(|inside| first.braces && !first.dynamic && inside.contains(','));
-    let Some(inside) = inside else {
-        return words.to_vec();
-    };
-    inside
-        .split(',')
-        .map(|piece| Word {
-            text: piece.to_owned(),
-            raw: piece.to_owned(),
-            span: first.span.clone(),
-            braces: true,
-            ..Word::default()
-        })
-        .chain(rest.iter().cloned())
-        .collect()
+/// Whether a word sets where git finds its repository or work tree.
+fn sets_git_location(word: &Word) -> bool {
+    word.raw.starts_with("GIT_DIR=") || word.raw.starts_with("GIT_WORK_TREE=")
+}
+
+/// `words` joined with spaces, each as `part` gives it.
+fn joined(words: &[Word], part: impl Fn(&Word) -> &str) -> String {
+    words.iter().map(part).collect::<Vec<_>>().join(" ")
 }
 
 /// Whether a word, as written, is a `NAME=value` assignment.

@@ -5,10 +5,18 @@ use std::path::Path;
 use concierge_core::{AccessLevel, ActionKind, ApprovalMode, AskReason, Decision};
 use serde_json::{Value, json};
 
-use super::{Context, Sorted, action, kind_of, sort};
+use super::{Context, Sorted, action, kind_of, shell, sort};
 
+mod reading;
+
+/// How a shell command sorts wherever it runs: any delete it runs, with
+/// its paths unknown, makes it a permanent delete.
 fn bash(command: &str) -> ActionKind {
-    kind_of("Bash", &json!({ "command": command }))
+    if shell::deletes(command, None, None).is_empty() {
+        ActionKind::ShellCommand
+    } else {
+        ActionKind::PermanentDelete
+    }
 }
 
 /// A Scratch, with the working directory in it, and a home beside it.
@@ -49,22 +57,16 @@ impl Task {
 
 #[test]
 fn claude_codes_tools_are_sorted_by_what_they_do() {
-    assert_eq!(kind_of("Read", &Value::Null), ActionKind::Read);
-    assert_eq!(kind_of("WebFetch", &Value::Null), ActionKind::Read);
-    assert_eq!(kind_of("Edit", &Value::Null), ActionKind::Write);
+    assert_eq!(kind_of("Read"), ActionKind::Read);
+    assert_eq!(kind_of("WebFetch"), ActionKind::Read);
+    assert_eq!(kind_of("Edit"), ActionKind::Write);
     assert_eq!(bash("ls -la"), ActionKind::ShellCommand);
 }
 
 #[test]
 fn mcp_and_unknown_tools_count_as_outbound_actions() {
-    assert_eq!(
-        kind_of("mcp__gmail__send", &Value::Null),
-        ActionKind::OutboundAction
-    );
-    assert_eq!(
-        kind_of("SomethingNew", &Value::Null),
-        ActionKind::OutboundAction
-    );
+    assert_eq!(kind_of("mcp__gmail__send"), ActionKind::OutboundAction);
+    assert_eq!(kind_of("SomethingNew"), ActionKind::OutboundAction);
 }
 
 #[test]
@@ -269,11 +271,7 @@ fn an_mcp_tool_named_for_deleting_is_a_permanent_delete() {
         "mcp__fs__unlink",
         "mcp__db__TruncateTable",
     ] {
-        assert_eq!(
-            kind_of(tool, &Value::Null),
-            ActionKind::PermanentDelete,
-            "{tool}"
-        );
+        assert_eq!(kind_of(tool), ActionKind::PermanentDelete, "{tool}");
     }
 }
 
