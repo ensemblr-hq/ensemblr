@@ -90,6 +90,12 @@ read it back with `window.client_inset()`. Keep calling it while the window
 is tiled: clearing it makes the first resize after a restore count the
 shadow twice.
 
+KWin sends `tiled_*` only for the edges of a tile that touch the screen. A
+window in the top-left quarter is tiled top and left, but not right or
+bottom, even with other windows against those edges. So the frame squares
+every corner once any edge is tiled, as GTK does. Squaring corner by corner
+left the quarter's bottom-right corner round.
+
 `WindowBackgroundAppearance::Blurred` only speaks KDE's
 `org_kde_kwin_blur`, and KWin 6.7 no longer offers it, so it does nothing
 there. KWin offers `ext_background_effect_manager_v1` instead.
