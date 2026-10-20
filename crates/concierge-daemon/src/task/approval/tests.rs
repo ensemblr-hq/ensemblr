@@ -357,6 +357,9 @@ fn a_bash_delete_at_sandboxed_is_outside_the_access_level_but_an_mcp_delete_is_n
         ApprovalMode::Auto.decide(shell_delete),
         Decision::Ask(AskReason::OutsideAccessLevel)
     );
-    assert_eq!(ApprovalMode::NeverAsk.decide(shell_delete), Decision::Refuse);
+    assert_eq!(
+        ApprovalMode::NeverAsk.decide(shell_delete),
+        Decision::Refuse
+    );
     assert_eq!(ApprovalMode::NeverAsk.decide(mcp_delete), Decision::GoAhead);
 }

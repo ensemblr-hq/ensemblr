@@ -49,8 +49,9 @@ pub(super) enum Token {
     Redirect,
 }
 
-/// The words and operators of `script`.
-pub(super) fn lex(script: &str) -> Vec<Token> {
+/// The words and operators of `script`, or `None` when the lexer lost its
+/// place in it, so nothing it read can be trusted.
+pub(super) fn lex(script: &str) -> Option<Vec<Token>> {
     let mut lexer = Lexer {
         src: script,
         pos: 0,
@@ -59,7 +60,12 @@ pub(super) fn lex(script: &str) -> Vec<Token> {
         delimiter: None,
     };
     lexer.run();
-    lexer.tokens
+    // Every position the lexer moves to is meant to fall between
+    // characters; one that doesn't means a slice of it came out empty.
+    lexer
+        .src
+        .is_char_boundary(lexer.pos)
+        .then_some(lexer.tokens)
 }
 
 struct Lexer<'a> {
@@ -74,9 +80,15 @@ struct Lexer<'a> {
     delimiter: Option<bool>,
 }
 
-impl Lexer<'_> {
-    fn rest(&self) -> &str {
-        &self.src[self.pos..]
+impl<'a> Lexer<'a> {
+    /// `range` of the script, or nothing when it doesn't fall between
+    /// characters; [`lex`] then gives up on the whole script.
+    fn slice(&self, range: Range<usize>) -> &'a str {
+        self.src.get(range).unwrap_or_default()
+    }
+
+    fn rest(&self) -> &'a str {
+        self.slice(self.pos..self.src.len())
     }
 
     fn peek(&self) -> Option<char> {
@@ -98,7 +110,9 @@ impl Lexer<'_> {
     }
 
     fn run(&mut self) {
-        while let Some(character) = self.peek() {
+        while self.src.is_char_boundary(self.pos)
+            && let Some(character) = self.peek()
+        {
             match character {
                 ' ' | '\t' | '\r' => self.pos += 1,
                 '\\' if self.peek_second() == Some('\n') => self.pos += 2,
@@ -163,7 +177,7 @@ impl Lexer<'_> {
         let start = self.pos;
         self.pos += 2;
         let script = self.capture();
-        let raw = self.src[start..self.pos].to_owned();
+        let raw = self.slice(start..self.pos).to_owned();
         self.tokens.push(Token::Word(Word {
             text: raw.clone(),
             raw,
@@ -183,7 +197,7 @@ impl Lexer<'_> {
                 '<' | '>' => {
                     // A number right before a redirection is the file
                     // descriptor it redirects, as in `2>/dev/null`.
-                    let raw = &self.src[start..self.pos];
+                    let raw = self.slice(start..self.pos);
                     if !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit()) {
                         self.redirect();
                         return;
@@ -232,7 +246,7 @@ impl Lexer<'_> {
             return;
         }
         word.span = start..self.pos;
-        word.raw.push_str(&self.src[start..self.pos]);
+        word.raw.push_str(self.slice(start..self.pos));
         if let Some(stripped) = self.delimiter.take() {
             self.heredocs.push((word.text.clone(), stripped));
         }
@@ -244,7 +258,7 @@ impl Lexer<'_> {
             .rest()
             .find('\'')
             .map_or(self.src.len(), |at| self.pos + at);
-        word.text.push_str(&self.src[self.pos..end]);
+        word.text.push_str(self.slice(self.pos..end));
         self.pos = (end + 1).min(self.src.len());
     }
 
@@ -320,7 +334,7 @@ impl Lexer<'_> {
             }
         }
         word.dynamic = true;
-        word.text.push_str(&self.src[start..self.pos]);
+        word.text.push_str(self.slice(start..self.pos));
     }
 
     /// The inside of `$'...'`, its escapes kept as written.
@@ -383,13 +397,13 @@ impl Lexer<'_> {
                 ')' => {
                     depth -= 1;
                     if depth == 0 {
-                        return self.src[start..self.pos - 1].to_owned();
+                        return self.slice(start..self.pos.saturating_sub(1)).to_owned();
                     }
                 }
                 _ => {}
             }
         }
-        self.src[start..].to_owned()
+        self.slice(start..self.src.len()).to_owned()
     }
 
     fn skip_double_quoted(&mut self) {
@@ -408,11 +422,11 @@ impl Lexer<'_> {
     /// line before, which are data, not commands.
     fn skip_heredocs(&mut self) {
         for (delimiter, stripped) in std::mem::take(&mut self.heredocs) {
-            while self.pos < self.src.len() {
+            while !self.rest().is_empty() {
                 let rest = self.rest();
-                let (line, length) = rest
-                    .find('\n')
-                    .map_or((rest, rest.len()), |at| (&rest[..at], at + 1));
+                let (line, length) = rest.find('\n').map_or((rest, rest.len()), |at| {
+                    (rest.get(..at).unwrap_or(rest), at + 1)
+                });
                 let line = if stripped {
                     line.trim_start_matches('\t')
                 } else {

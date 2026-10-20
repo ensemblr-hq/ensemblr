@@ -5,9 +5,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId, ConnectorChoices, Folder,
-    MachineId, Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId,
-    ThinkingLevel,
+    Access, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId, ConnectorChoices,
+    Folder, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task,
+    TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};

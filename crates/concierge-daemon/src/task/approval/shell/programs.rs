@@ -47,20 +47,22 @@ impl Reader {
         }
         let args = args.get(at..).unwrap_or_default();
         let starts = args.iter().take_while(|word| !is_expression(word)).count();
-        let expression = &args[starts..];
+        let Some((starting_points, expression)) = args.split_at_checked(starts) else {
+            return vec![("find".to_owned(), vec![None])];
+        };
         follows |= expression.iter().any(|word| word.text == "-follow");
         let mut deleters = Vec::new();
         if expression.iter().any(|word| word.text == "-delete") {
             deleters.push("find -delete".to_owned());
         }
-        for pair in expression.windows(2) {
+        for (action, command) in expression.iter().zip(expression.iter().skip(1)) {
             let runs = matches!(
-                pair[0].text.as_str(),
+                action.text.as_str(),
                 "-exec" | "-execdir" | "-ok" | "-okdir"
             );
-            let name = program(&pair[1].text);
+            let name = program(&command.text);
             if runs
-                && !pair[1].dynamic
+                && !command.dynamic
                 && DELETERS.contains(&name)
                 && !deleters.iter().any(|d| d == name)
             {
@@ -72,10 +74,10 @@ impl Reader {
         }
         let targets: Vec<Option<Target>> = if follows {
             vec![None]
-        } else if starts == 0 {
+        } else if starting_points.is_empty() {
             vec![here.map(|here| Target::below(here.to_path_buf()))]
         } else {
-            args[..starts]
+            starting_points
                 .iter()
                 .map(|word| {
                     // find never deletes `.` itself, only what is below it.
@@ -121,12 +123,15 @@ impl Reader {
                 _ => break,
             }
         }
-        if args.get(at).is_none_or(|word| word.text != "clean") {
+        let Some((subcommand, rest)) = args.get(at..).and_then(<[Word]>::split_first) else {
+            return Vec::new();
+        };
+        if subcommand.text != "clean" {
             return Vec::new();
         }
         let mut targets = vec![directory.clone().map(Target::below)];
         let mut options_ended = false;
-        let mut rest = args[at + 1..].iter();
+        let mut rest = rest.iter();
         while let Some(word) = rest.next() {
             let text = word.text.as_str();
             if !options_ended {
@@ -205,11 +210,14 @@ impl Reader {
         // A glob reaches only below the directory before it, as long as it
         // is in the last component: one further in could match a symlink
         // that leads anywhere.
-        if word.text[glob..].contains('/') {
+        let (prefix, pattern) = word.text.split_at_checked(glob)?;
+        if pattern.contains('/') {
             return None;
         }
-        let prefix = &word.text[..glob];
-        let directory = &prefix[..prefix.rfind('/').map_or(0, |at| at + 1)];
+        let directory = match prefix.rfind('/') {
+            Some(slash) => prefix.get(..=slash)?,
+            None => "",
+        };
         let path = if directory.is_empty() {
             base?.to_path_buf()
         } else {
@@ -255,6 +263,6 @@ fn is_expression(word: &Word) -> bool {
 /// Whether an rsync operand is on another machine: `host:path` or an
 /// `rsync://` URL.
 fn is_remote(text: &str) -> bool {
-    text.find(':')
-        .is_some_and(|colon| !text[..colon].contains('/'))
+    text.split_once(':')
+        .is_some_and(|(host, _)| !host.contains('/'))
 }

@@ -18,6 +18,10 @@ mod programs;
 /// Programs that delete what they're given for good.
 const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];
 
+/// The deleter named for a script the lexer couldn't read: it counts as a
+/// delete of something unknown, so it asks.
+const UNREADABLE: &str = "sh";
+
 /// How deep scripts inside scripts are read.
 const MAX_DEPTH: usize = 8;
 
@@ -79,7 +83,15 @@ impl Reader {
         let mut words = Vec::new();
         let mut end = 0;
         let mut redirected = false;
-        for token in lex::lex(script) {
+        let Some(tokens) = lex::lex(script) else {
+            self.found.push(Delete {
+                deleter: UNREADABLE.to_owned(),
+                trigger: cut(script.trim()),
+                targets: vec![None],
+            });
+            return;
+        };
+        for token in tokens {
             match token {
                 Token::Word(word) => {
                     for inner in &word.scripts {
@@ -146,15 +158,18 @@ impl Reader {
         let Some(first) = words.get(start) else {
             return;
         };
-        let trigger = cut(src[first.span.start..end.max(first.span.end)].trim());
-        let words = brace_list(&words[start..]);
+        let written = src.get(first.span.start..end.max(first.span.end));
+        let trigger = cut(written.unwrap_or(src).trim());
+        let words = brace_list(words.get(start..).unwrap_or_default());
         let mut here = self.cwd.clone();
         let Some((at, stdin)) = skip_prefixes(&words, &mut here) else {
             return;
         };
-        let args = &words[at + 1..];
+        let Some((name, args)) = words.get(at..).and_then(<[Word]>::split_first) else {
+            return;
+        };
         let here = here.as_deref();
-        let found = match program(&words[at].text) {
+        let found = match program(&name.text) {
             "cd" | "pushd" => {
                 self.cd(args, op);
                 return;
@@ -324,17 +339,15 @@ fn brace_list(words: &[Word]) -> Vec<Word> {
     let Some((first, rest)) = words.split_first() else {
         return Vec::new();
     };
-    let text = &first.text;
-    let list = first.braces
-        && !first.dynamic
-        && text.len() > 2
-        && text.starts_with('{')
-        && text.ends_with('}')
-        && text.contains(',');
-    if !list {
+    let inside = first
+        .text
+        .strip_prefix('{')
+        .and_then(|text| text.strip_suffix('}'))
+        .filter(|inside| first.braces && !first.dynamic && inside.contains(','));
+    let Some(inside) = inside else {
         return words.to_vec();
-    }
-    text[1..text.len() - 1]
+    };
+    inside
         .split(',')
         .map(|piece| Word {
             text: piece.to_owned(),
@@ -365,8 +378,10 @@ fn program(text: &str) -> &str {
 
 /// `text` cut to what a prompt quotes.
 fn cut(text: &str) -> String {
-    match text.char_indices().nth(TRIGGER_CHARS) {
-        Some((at, _)) => format!("{}…", &text[..at]),
-        None => text.to_owned(),
+    let mut characters = text.chars();
+    let mut quoted: String = characters.by_ref().take(TRIGGER_CHARS).collect();
+    if characters.next().is_some() {
+        quoted.push('…');
     }
+    quoted
 }

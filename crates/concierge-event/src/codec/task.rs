@@ -3,8 +3,9 @@
 
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
-    StoredAskReason, StoredAuthor, StoredPermissionOutcome, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange, StoredTask,
-    StoredTaskEvent, corrupt, to_folder, to_mapped_path, to_model, to_name, to_thinking_level,
+    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange,
+    StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_mapped_path,
+    to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
 use concierge_core::{Output, ProjectId, TaskId};

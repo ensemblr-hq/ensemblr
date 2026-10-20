@@ -134,7 +134,11 @@ impl Actor {
             });
         }
         let mode = self.task.approval_mode();
-        match mode.decide(approval::action(tool, sorted.kind, self.task.access().level())) {
+        match mode.decide(approval::action(
+            tool,
+            sorted.kind,
+            self.task.access().level(),
+        )) {
             Decision::GoAhead => Ruling::GoAhead,
             Decision::Refuse => Ruling::Refuse,
             Decision::Ask(why) => {
