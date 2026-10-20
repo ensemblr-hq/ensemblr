@@ -34,9 +34,11 @@ impl Actor {
     /// Makes way for a change that narrows what the Task can do, before it
     /// is recorded: a running `claude` winds down with what it had, so what
     /// it says until it ends is recorded before the change. Returns whether
-    /// that stopped Claude at work, for [`Actor::narrowed`].
+    /// that stopped Claude at work, for [`Actor::narrowed`]. A `claude`
+    /// that is still starting says nothing, and [`Actor::narrowed`] starts
+    /// it again.
     pub(super) async fn stop_for_narrowing(&mut self) -> bool {
-        if matches!(self.session, Slot::Stopped) {
+        if !matches!(self.session, Slot::Running(_)) {
             return false;
         }
         let working = self.is_working();
@@ -49,6 +51,9 @@ impl Actor {
     /// [`Actor::stop_for_narrowing`], the history says so after the
     /// change, with `reason`, and offers to continue.
     pub(super) async fn narrowed(&mut self, stopped: bool, reason: &str) {
+        if self.start_again().await {
+            return;
+        }
         if stopped {
             self.notice_with(stopped_notice(reason), Some(NoticeRemedy::Continue))
                 .await;
@@ -57,22 +62,27 @@ impl Actor {
 
     /// `change`, which widens what the Task can do, was recorded. A
     /// running `claude` keeps going without it, and starts again with it
-    /// before the next message. One that is still starting has nothing of
-    /// Claude's to lose: its start goes again at once, with the change, and
-    /// the messages waiting for it keep waiting.
+    /// before the next message.
     pub(super) async fn widened(&mut self, change: WaitingChange) {
-        match self.session {
-            Slot::Stopped => {}
-            Slot::Starting(_) => {
-                // Dropping the start aborts it.
-                self.session = Slot::Stopped;
-                self.start_session().await;
-            }
-            Slot::Running(_) => {
-                self.stale.widen(change);
-                self.tell_waiting();
-            }
+        if self.start_again().await || !matches!(self.session, Slot::Running(_)) {
+            return;
         }
+        self.stale.widen(change);
+        self.tell_waiting();
+    }
+
+    /// A `claude` that is still starting after a change was recorded has
+    /// had no message, so nothing of Claude's is lost: its start goes again
+    /// at once, with what the Task can do now, and the messages waiting for
+    /// it keep waiting. Returns whether one was starting.
+    async fn start_again(&mut self) -> bool {
+        if !matches!(self.session, Slot::Starting(_)) {
+            return false;
+        }
+        // Dropping the start aborts it.
+        self.session = Slot::Stopped;
+        self.start_session().await;
+        true
     }
 
     /// The changes that wait for the turn: those the running `claude`

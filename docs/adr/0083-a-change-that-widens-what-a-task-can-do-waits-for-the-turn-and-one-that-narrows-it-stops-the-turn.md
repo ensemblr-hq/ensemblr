@@ -4,11 +4,13 @@ A Task's `claude` gets its working directory, its sandbox, its flags and its MCP
 
 ## Decision
 
-**A change that widens what the Task can do lets the turn finish.** These are a move into a Project from no Project, a higher Access level, a Grant switched on, and a Connector change that leaves every Connector at least as open as it was. The daemon records the change at once, so the sidebar and the header show the new Project or level. The running `claude` keeps what it started with. The turn finishes, and so do the Subagents it started and the turns that hand Claude their reports (ADR 0053). Then `claude` starts again with the change, resuming the session, before the next message. A message written while the old turn runs waits in the daemon for the new `claude`, as one does after a model change (ADR 0026), so the first message after a move already runs in the Project. A `claude` that is still starting has had no message yet, so its start goes again at once.
+**A change that widens what the Task can do lets the turn finish.** These are a move into a Project from no Project, a higher Access level, a Grant switched on, and a Connector change that leaves every Connector at least as open as it was. The daemon records the change at once, so the sidebar and the header show the new Project or level. The running `claude` keeps what it started with. The turn finishes, and so do the Subagents it started and the turns that hand Claude their reports (ADR 0053). Then `claude` starts again with the change, resuming the session, before the next message. A message written while the old turn runs waits in the daemon for the new `claude`, as one does after a model change (ADR 0026), so the first message after a move already runs in the Project.
 
 **The header says what waits.** `TaskState::waiting` lists the waiting changes when a client subscribes, and `Update::WaitingChanged` replaces the list when it changes. The list is empty whenever the Task isn't at work. The app shows a line under the title, such as "Moves into Taxes when this turn ends."
 
 **A change that narrows it stops the turn at once.** These are a move out of a Project or into another one, a lower Access level, a Grant switched off, and a Connector change that leaves any Connector less open than it was. The user means a cut-off to take effect now. As before, the turn is interrupted, what Claude says until it ends is recorded, and then the change is. If Claude was at work, the history then gets a notice such as "Claude stopped because the Task moved out of its Project." Its remedy is the new `NoticeRemedy::Continue`, which the app shows as a Continue link that sends "Continue" to the Task. The link goes away once the user writes to the Task again.
+
+**A `claude` that is still starting starts again at once, whichever way the change goes.** No message has reached it yet, so nothing of Claude's is lost: the start goes again with what the Task can do now, and the message waits for it.
 
 **What counts as more open is decided in one place.** A higher Access level reaches more (ADR 0004). For Connectors, Allowed is more open than Ask first, and Ask first more than Off. `ConnectorChoices::widens` compares each Connector's effective setting through the Task's layers before and after the change (ADR 0056), including the setting the Task gives every Connector it doesn't name.
 
@@ -24,6 +26,6 @@ A Task's `claude` gets its working directory, its sandbox, its flags and its MCP
 ## Consequences
 
 - A turn that goes on after a widening change works with less than the Task now allows. A call that only the new setup permits is refused by the old sandbox, as it was before the change.
-- A message written while the old turn runs waits for that turn and its Subagents. Stopping the turn sends it sooner.
+- A message written while the old turn runs waits for that turn and its Subagents. Stopping the turn ends the message with it, as it ends the messages Claude already took (ADR 0026), and so does a `claude` that exits on its own.
 - A narrowing change still costs the turn in progress. The notice says why, and Continue picks the work up again in the new setup.
 - The daemon and its clients move to protocol version 27.

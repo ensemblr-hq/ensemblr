@@ -1,8 +1,8 @@
 //! What clients ask of a Task's Access level, Grants, Connectors and approval
 //! mode, and the kill switch of Computer use.
 
-use super::switched_off_notice;
 use super::Actor;
+use super::switched_off_notice;
 use crate::registry::internal;
 use crate::task::approval;
 use crate::{connectors, grants};
@@ -48,7 +48,8 @@ impl Actor {
         if widens {
             self.widened(WaitingChange::AccessLevel { level }).await;
         } else {
-            self.narrowed(stopped, &format!("the Access level went down to {level}"))
+            let went = if raised { "changed" } else { "went down" };
+            self.narrowed(stopped, &format!("the Access level {went} to {level}"))
                 .await;
         }
         self.changed();
@@ -124,7 +125,8 @@ impl Actor {
         if widens {
             self.widened(WaitingChange::Connectors).await;
         } else {
-            self.narrowed(stopped, "the Task's Connectors changed").await;
+            self.narrowed(stopped, "the Task's Connectors changed")
+                .await;
         }
         self.changed();
         self.shared.publish_connectors();

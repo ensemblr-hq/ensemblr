@@ -729,7 +729,8 @@ mod tests {
 
     #[test]
     fn switching_a_connector_on_widens_and_switching_it_off_does_not() {
-        let before = ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Off)));
+        let before =
+            ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Off)));
         let on = before
             .clone()
             .changed(&set(Some("linear"), Some(ConnectorSetting::AskFirst)));
@@ -752,9 +753,10 @@ mod tests {
 
     #[test]
     fn a_task_that_stops_saying_something_follows_the_layers_below() {
-        let project = ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Off)));
-        let allowed = ConnectorChoices::new()
-            .changed(&set(Some("linear"), Some(ConnectorSetting::Allowed)));
+        let project =
+            ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Off)));
+        let allowed =
+            ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Allowed)));
         let silent = ConnectorChoices::new();
 
         // The Project turns it off again.
@@ -774,12 +776,25 @@ mod tests {
         assert!(!ConnectorChoices::widens(&silent, &others_off, &[]));
         assert!(ConnectorChoices::widens(&others_off, &silent, &[]));
         // A Connector the defaults name, and the Task now leaves to them.
-        let named_below = ConnectorChoices::new().changed(&set(Some("slack"), Some(ConnectorSetting::AskFirst)));
+        let named_below =
+            ConnectorChoices::new().changed(&set(Some("slack"), Some(ConnectorSetting::AskFirst)));
         let others_allowed = silent
             .clone()
             .changed(&set(None, Some(ConnectorSetting::Allowed)));
-        assert!(ConnectorChoices::widens(&others_allowed, &others_allowed, &[&named_below]));
-        assert!(!ConnectorChoices::widens(&others_allowed, &silent, &[&named_below]));
-        assert!(ConnectorChoices::widens(&others_off, &silent, &[&defaults_off]));
+        assert!(ConnectorChoices::widens(
+            &others_allowed,
+            &others_allowed,
+            &[&named_below]
+        ));
+        assert!(!ConnectorChoices::widens(
+            &others_allowed,
+            &silent,
+            &[&named_below]
+        ));
+        assert!(ConnectorChoices::widens(
+            &others_off,
+            &silent,
+            &[&defaults_off]
+        ));
     }
 }

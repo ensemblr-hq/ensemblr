@@ -22,9 +22,9 @@ use std::time::Duration;
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskInfo, TaskStatus};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
-    Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
+    Task, Window, div, px,
 };
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;

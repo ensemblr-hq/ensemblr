@@ -253,6 +253,48 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message() {
+    let harness = sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client
+        .create_task_at(AccessLevel::HomeAccess, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    eventually(|| harness.started().len() == 1).await;
+    let first = harness.started()[0];
+
+    client
+        .set_access_level(task.id, AccessLevel::FolderAccess)
+        .await
+        .unwrap();
+
+    timeout(Duration::from_secs(2), eventually(|| ended(first)))
+        .await
+        .expect("the first claude to be stopped with its start");
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        })
+    );
+    assert_eq!(harness.started().len(), 2);
+    // No turn was stopped, so the history has nothing to say about one.
+    let (history, _) = client.attach(task.id).await.unwrap();
+    assert!(
+        !history
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::Notice { .. })),
+        "{history:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_sending_the_user_to_connectors()
 {
     let harness = sandboxed(&format!(

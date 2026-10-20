@@ -482,9 +482,7 @@ fn a_notice_about_a_connector_links_to_the_connectors_section(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_change_that_waits_for_the_turn_shows_under_the_title_until_it_ends(
-    cx: &mut TestAppContext,
-) {
+fn a_change_that_waits_for_the_turn_shows_under_the_title_until_it_ends(cx: &mut TestAppContext) {
     let (_view, model, cx, _kept) = task_view(cx);
     attach(&model, Vec::new(), TaskStatus::Working, cx);
     draw(cx);

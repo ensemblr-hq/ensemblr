@@ -10,10 +10,10 @@
 mod support;
 
 use concierge_client::{
-    Client, EntryKind, NoticeRemedy, TaskStatus, TaskSubscription, TurnOutcome, Update,
-    WaitingChange,
+    Client, ConnectorChangeSpec, ConnectorScope, EntryKind, NoticeRemedy, TaskStatus,
+    TaskSubscription, TurnOutcome, Update, WaitingChange,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ConnectorSetting, Grant, TaskId};
 use support::{Fake, Gate, HANDSHAKE, Harness, turn_finished, updates_until};
 
 /// What starts a turn: Claude Code's `init`, then the first of the answer.
@@ -50,9 +50,10 @@ async fn start_turn(client: &Client, task: TaskId, text: &str) -> TaskSubscripti
 
 /// Waits until the changes that wait for the turn are `expected`.
 async fn until_waiting(subscription: &mut TaskSubscription, expected: &[WaitingChange]) {
-    updates_until(subscription, |update| {
-        matches!(update, Update::WaitingChanged { changes } if changes == expected)
-    })
+    updates_until(
+        subscription,
+        |update| matches!(update, Update::WaitingChanged { changes } if changes == expected),
+    )
     .await;
 }
 
@@ -269,4 +270,83 @@ async fn moving_an_idle_task_out_of_its_project_says_nothing() {
     client.move_task(task.id, None).await.unwrap();
 
     assert!(notices(&client, task.id).await.is_empty());
+}
+
+/// What the Task itself says about the Connector `name`.
+fn connector(name: &str, setting: ConnectorSetting) -> ConnectorChangeSpec {
+    ConnectorChangeSpec {
+        connector: Some(name.to_owned()),
+        setting: Some(setting),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn allowing_a_connector_lets_the_turn_finish() {
+    let gate = Gate::new();
+    let harness = Harness::start(&gated(&gate));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let scope = ConnectorScope::Task { task: task.id };
+    client
+        .set_connectors(
+            scope,
+            false,
+            vec![connector("linear", ConnectorSetting::Off)],
+        )
+        .await
+        .unwrap();
+    let mut subscription = start_turn(&client, task.id, "start").await;
+
+    client
+        .set_connectors(
+            scope,
+            false,
+            vec![connector("linear", ConnectorSetting::Allowed)],
+        )
+        .await
+        .unwrap();
+
+    until_waiting(&mut subscription, &[WaitingChange::Connectors]).await;
+    gate.open();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        })
+    );
+    assert_eq!(harness.started().len(), 1, "claude wasn't stopped");
+    assert!(notices(&client, task.id).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_a_connector_off_stops_the_turn_and_says_why() {
+    let harness = Harness::start(&format!("{HANDSHAKE}<\n{BEGIN}{OBEYS_THE_INTERRUPT}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = start_turn(&client, task.id, "start").await;
+
+    client
+        .set_connectors(
+            ConnectorScope::Task { task: task.id },
+            false,
+            vec![connector("linear", ConnectorSetting::Off)],
+        )
+        .await
+        .unwrap();
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    assert_eq!(
+        notices(&client, task.id).await,
+        [(
+            "Claude stopped because the Task's Connectors changed.".to_owned(),
+            Some(NoticeRemedy::Continue)
+        )]
+    );
 }
