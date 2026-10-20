@@ -1,7 +1,7 @@
 //! The Approval mode's states a person should look at: a permanent-delete
 //! prompt that says why it asks and offers "Allow for the rest of this Task",
 //! the history lines of prompts that ended, a Task header in Never ask, and
-//! the question before Never ask starts (ADR 0083).
+//! the question before Never ask starts (ADR 0084).
 
 use std::fs;
 use std::path::Path;
@@ -160,6 +160,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         context_window: None,
                         subagents: Vec::new(),
                         held: Vec::new(),
+                        waiting: Vec::new(),
                     }),
                 },
                 cx,

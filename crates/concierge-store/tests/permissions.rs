@@ -1,4 +1,4 @@
-//! What the store keeps of a Task's permission prompts (ADR 0083).
+//! What the store keeps of a Task's permission prompts (ADR 0084).
 
 #![expect(
     clippy::unwrap_used,

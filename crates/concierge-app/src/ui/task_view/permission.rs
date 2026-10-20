@@ -1,7 +1,7 @@
 //! A permission request Claude is waiting on, as a card above the composer
 //! with Allow and Deny, and "Allow for the rest of this Task" on a delete in
 //! Auto. The card opens with why Concierge asks and quotes what made it ask
-//! (ADR 0083). The history keeps each prompt as one line, once it ended.
+//! (ADR 0084). The history keeps each prompt as one line, once it ended.
 
 use concierge_client::{PermissionAnswer, PermissionPrompt};
 use gpui::assets::IconName as Lucide;

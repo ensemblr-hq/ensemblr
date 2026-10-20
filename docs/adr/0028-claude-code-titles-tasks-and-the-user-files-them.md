@@ -1,5 +1,7 @@
 # Claude Code titles Tasks, and the user renames, pins and moves them
 
+Partly superseded by ADR 0083. Moving a working Task into a Project no longer stops its turn: the turn finishes where it began, and `claude` starts again in the Project before the next message. Moving out of a Project, or into another one, still stops the turn, and the history now says so. The text below is kept as the record of the earlier decision.
+
 A Task used to take the first line of its first message as its title, and once it had started it couldn't be renamed, pinned, reordered or moved into a Project. The user asked for Claude to title Tasks, and for a right-click menu in the sidebar that renames, pins, reorders and moves them.
 
 ## Decision

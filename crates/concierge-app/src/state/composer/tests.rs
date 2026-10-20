@@ -96,6 +96,7 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                     context_window: None,
                     subagents: Vec::new(),
                     held: Vec::new(),
+                    waiting: Vec::new(),
                 }),
             },
             cx,

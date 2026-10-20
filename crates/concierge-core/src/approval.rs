@@ -12,7 +12,7 @@ pub enum ApprovalMode {
     Auto,
     /// Nothing stops to ask: anything inside the Access level goes ahead,
     /// permanent deletes included, and anything outside it is refused
-    /// (ADR 0083).
+    /// (ADR 0084).
     NeverAsk,
 }
 

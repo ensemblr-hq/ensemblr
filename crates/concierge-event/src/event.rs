@@ -337,7 +337,7 @@ pub enum TaskActivity {
         declined: bool,
     },
     /// The Task stopped to ask the user before a tool call, and the prompt
-    /// ended: the user answered it, or it was taken back (ADR 0083).
+    /// ended: the user answered it, or it was taken back (ADR 0084).
     PermissionAsked {
         /// The Task.
         task: TaskId,
@@ -394,6 +394,9 @@ pub enum NoticeRemedy {
         /// The Connectors the notice is about.
         connectors: Vec<String>,
     },
+    /// A message that picks the turn up again where a change to the Task
+    /// stopped it, in what the Task can do now.
+    Continue,
 }
 
 /// One of Claude's Questions as history keeps it.

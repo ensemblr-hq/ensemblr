@@ -1,7 +1,7 @@
 //! The question before Never ask starts, wherever the Approval mode is
 //! picked: the Task's header, an Automation's form and Settings' defaults.
 //! "Use Never ask" goes ahead with the pick; Cancel, Escape or clicking away
-//! leaves the mode as it was (ADR 0083).
+//! leaves the mode as it was (ADR 0084).
 
 use gpui::{App, Window};
 use gpui_component::WindowExt as _;

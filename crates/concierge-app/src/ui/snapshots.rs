@@ -595,6 +595,7 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
                         context_window: None,
                         subagents: Vec::new(),
                         held: Vec::new(),
+                        waiting: Vec::new(),
                     }),
                 },
                 cx,

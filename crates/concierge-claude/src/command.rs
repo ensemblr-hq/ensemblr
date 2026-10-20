@@ -46,7 +46,7 @@ const FIXED_ARGUMENTS: [&str; 12] = [
 /// Agent SDK's `toolConfig.askUserQuestion.previewFormat` does (ADR 0038).
 /// The third starts every Bash call in the working directory, so a
 /// relative path in a command resolves against the directory the daemon
-/// knows when it decides whether a delete stays in the Scratch (ADR 0083).
+/// knows when it decides whether a delete stays in the Scratch (ADR 0084).
 pub(crate) const ENVIRONMENT: [(&str, &str); 3] = [
     ("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"),
     ("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT", "markdown"),

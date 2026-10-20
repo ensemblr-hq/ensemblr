@@ -257,7 +257,7 @@ impl Actor {
         self.finish_turn(outcome).await;
         self.deliver_held(held).await;
         self.settle_status();
-        self.restart_for_model().await;
+        self.restart_if_stale().await;
     }
 
     pub(super) async fn on_permission(&mut self, request: PermissionRequest) {

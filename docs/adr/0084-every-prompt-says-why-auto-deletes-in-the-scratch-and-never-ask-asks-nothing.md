@@ -20,7 +20,7 @@ Tasks in Auto stopped to ask often enough that it felt like every other command 
 
 **Picking Never ask is confirmed.** The Task header, the Automation screen and the defaults in Settings ask in plain words before they switch, and the header shows the mode in the theme's warning colour while it is on. The CLI asks the same question on a terminal and wants `--yes` otherwise. A Task below Full access can't switch anything to Never ask through the CLI, because it can't reach the daemon's socket (ADR 0036).
 
-**The log reads a mode it doesn't know as Ask.** `StoredApprovalMode` gets an `Unknown` that reads as Ask, the mode that asks most, so a Machine on an older Concierge never asks less than the user chose. A recorded prompt whose reason or outcome it doesn't know is left out of the history. The wire needs nothing like it: the daemon accepts only clients on its own protocol version (ADR 0003), now 27.
+**The log reads a mode it doesn't know as Ask.** `StoredApprovalMode` gets an `Unknown` that reads as Ask, the mode that asks most, so a Machine on an older Concierge never asks less than the user chose. A recorded prompt whose reason or outcome it doesn't know is left out of the history. The wire needs nothing like it: the daemon accepts only clients on its own protocol version (ADR 0003), now 28.
 
 ## Considered options
 
@@ -39,4 +39,4 @@ Tasks in Auto stopped to ask often enough that it felt like every other command 
 - The history gets one line per prompt. A Task in Ask records one for nearly every command it runs.
 - A delete whose paths the daemon can't place still asks in Auto.
 - An Automation in Never ask deletes files for good with nobody watching. Past the Access level, the confirmation when it is picked is the only guard.
-- The daemon and its clients move to protocol version 27.
+- The daemon and its clients move to protocol version 28.

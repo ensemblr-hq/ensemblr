@@ -1,5 +1,5 @@
 //! Answering a permission prompt with "Allow for the rest of this Task", and
-//! picking an Approval mode: Never ask asks first (ADR 0083).
+//! picking an Approval mode: Never ask asks first (ADR 0084).
 
 use concierge_client::PermissionAnswer;
 use concierge_core::ApprovalMode;

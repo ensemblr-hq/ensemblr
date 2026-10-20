@@ -3,7 +3,7 @@
 //! A shell command is read for the deletes it runs (the `shell` module):
 //! a deleting program counts only where the shell runs it, and a delete of
 //! nothing but the Task's own Scratch removes Claude's own files, so it
-//! counts as a shell command (ADR 0083).
+//! counts as a shell command (ADR 0084).
 //!
 //! Reading a command this way is a guess, not a limit. A command that
 //! deletes through an interpreter, such as `python -c` or `perl -e`, isn't
@@ -27,7 +27,7 @@ use serde_json::Value;
 pub(crate) struct Context<'a> {
     /// The Task's Scratch. A delete of nothing but what is inside it, its
     /// `.work` folder included, removes Claude's own files and counts as a
-    /// shell command, not a permanent delete (ADR 0083).
+    /// shell command, not a permanent delete (ADR 0084).
     pub(crate) scratch: &'a Path,
     /// Where every shell command starts: the directory `claude` runs in.
     /// Claude Code goes back to it after each command.

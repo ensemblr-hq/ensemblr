@@ -43,3 +43,4 @@ pub(crate) mod table;
 pub(crate) mod tasks;
 pub(crate) mod timeline;
 pub(crate) mod transcript;
+pub(crate) mod waiting;

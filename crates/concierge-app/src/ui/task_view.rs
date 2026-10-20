@@ -22,9 +22,9 @@ use std::time::Duration;
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskInfo, TaskStatus};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription, Task,
-    Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
+    Task, Window, div, px,
 };
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
@@ -33,7 +33,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use crate::model::outputs::{self, OutputList};
 use crate::model::rows::{Fold, Row, changed, rows};
 use crate::model::subagents::running_label;
-use crate::model::tasks;
+use crate::model::{tasks, waiting};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
@@ -389,7 +389,18 @@ impl TaskView {
         no_text_selection(v_flex())
             .flex_none()
             .child(self.title_row(info, outputs, cx))
+            .children(self.waiting_line(cx).map(|line| waiting_strip(line, cx)))
             .children(info.and_then(|info| folder_strip(&self.model, info, project, cx)))
+    }
+
+    /// What the header says about the changes that wait for the turn at
+    /// work to end, if any do (ADR 0083).
+    fn waiting_line(&self, cx: &Context<'_, Self>) -> Option<String> {
+        let model = self.model.read(cx);
+        let projects = model.app().read(cx).projects();
+        waiting::waiting_line(model.waiting(), |id| {
+            projects.get(id).map(|project| project.name.as_str())
+        })
     }
 
     /// The Task's title, its status, its buttons and pickers and, once it
@@ -582,6 +593,22 @@ impl TaskView {
             }))
             .child(readable(self.composer.clone()).flex_none())
     }
+}
+
+/// The line under the title while changes that widen what the Task can do
+/// wait for the turn at work to end.
+fn waiting_strip(line: String, cx: &App) -> impl IntoElement {
+    h_flex()
+        .id("task-waiting")
+        .debug_selector(|| "task-waiting".to_owned())
+        .flex_none()
+        .px_4()
+        .py_1()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(line)
 }
 
 impl Render for TaskView {

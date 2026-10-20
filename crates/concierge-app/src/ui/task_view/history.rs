@@ -23,6 +23,7 @@ use crate::model::rows::{Activity, Row, WorkSummary, activity, elapsed, turn_beg
 use crate::model::subagents::SubagentState;
 use crate::model::timeline::{Item, ToolCall};
 use crate::state::app::AppState;
+use crate::state::task::{Refused, TaskModel};
 use crate::ui::file_menu::{FileTarget, MenuHost, with_menu};
 use crate::ui::markdown;
 use crate::ui::parts::{brand, heading, no_text_selection, now_ms, tool_icon};
@@ -196,8 +197,17 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
             message(view, item, author, &text, files, answer, cx)
         }
         Some(Item::Notice { text, remedy }) => {
-            let app = this.model.read(cx).app().downgrade();
-            notice_row(item, &text, remedy, app, cx)
+            let model = this.model.read(cx);
+            // A turn the user picked up again needs no second Continue.
+            let remedy = remedy.filter(|remedy| {
+                !matches!(remedy, NoticeRemedy::Continue)
+                    || !model.timeline().user_wrote_after(item)
+            });
+            let targets = Targets {
+                app: model.app().downgrade(),
+                task: this.model.downgrade(),
+            };
+            notice_row(item, &text, remedy, targets, cx)
         }
         Some(Item::CommandOutput { command, text }) => {
             command_output(view, item, command.as_deref(), &text, cx)
@@ -482,6 +492,17 @@ fn code_block(label: &'static str, text: &str, cx: &App) -> impl IntoElement {
     )
 }
 
+/// What a notice's link acts on: the app for a section of Settings, the
+/// Task for a message.
+struct Targets {
+    app: WeakEntity<AppState>,
+    task: WeakEntity<TaskModel>,
+}
+
+/// The message the Continue link of a notice sends, which picks a stopped
+/// turn up again.
+const CONTINUE: &str = "Continue";
+
 /// A notice at `item`, between two rules. A long one wraps, centred, and
 /// leaves the rules a stub either side. Only the column takes `min_w_0`:
 /// on the text inside it, a min-content probe would wrap the text to
@@ -490,7 +511,7 @@ fn notice_row(
     item: usize,
     text: &str,
     remedy: Option<NoticeRemedy>,
-    app: WeakEntity<AppState>,
+    targets: Targets,
     cx: &App,
 ) -> AnyElement {
     let rule = || {
@@ -504,7 +525,9 @@ fn notice_row(
         let label = match &remedy {
             NoticeRemedy::NetworkSettings { .. } => "Open network settings",
             NoticeRemedy::Connectors { .. } => "Open Connectors",
+            NoticeRemedy::Continue => CONTINUE,
         };
+        let Targets { app, task } = targets;
         div()
             .debug_selector(move || format!("notice-remedy-{item}"))
             .child(
@@ -512,16 +535,27 @@ fn notice_row(
                     .link()
                     .xsmall()
                     .label(label)
-                    .on_click(move |_, _, cx| {
-                        let remedy = remedy.clone();
-                        let _gone = app.update(cx, |app, cx| match remedy {
-                            NoticeRemedy::NetworkSettings { refused } => {
+                    .on_click(move |_, _, cx| match remedy.clone() {
+                        NoticeRemedy::NetworkSettings { refused } => {
+                            let _gone = app.update(cx, |app, cx| {
                                 app.open_network_settings(refused, cx);
-                            }
-                            NoticeRemedy::Connectors { connectors } => {
+                            });
+                        }
+                        NoticeRemedy::Connectors { connectors } => {
+                            let _gone = app.update(cx, |app, cx| {
                                 app.open_connectors_settings(connectors, cx);
-                            }
-                        });
+                            });
+                        }
+                        NoticeRemedy::Continue => {
+                            let _gone = task.update(cx, |task, cx| {
+                                task.send(
+                                    CONTINUE.to_owned(),
+                                    Vec::new(),
+                                    Refused::StaysInHistory,
+                                    cx,
+                                );
+                            });
+                        }
                     }),
             )
     });

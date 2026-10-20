@@ -14,7 +14,7 @@ use std::sync::Arc;
 use concierge_claude::{PendingTitle, Session, SessionError};
 use concierge_core::{Name, ProjectId};
 use concierge_event::TaskEvent;
-use concierge_protocol::Failure;
+use concierge_protocol::{Failure, WaitingChange};
 
 use super::{Actor, Slot, describe};
 use crate::projects::unknown_project;
@@ -168,8 +168,11 @@ impl Actor {
     }
 
     /// Moves the Task into `project`, or out of its Project with `None`.
-    /// Like an Access level change, a running `claude` stops, and the next
-    /// message starts it again in its new place, resuming the session.
+    /// The next message starts `claude` again in its new place, resuming
+    /// the session. Moving in from no Project widens what the Task reaches,
+    /// so a turn at work finishes where it began; moving out, or to another
+    /// Project, takes the old Project's Folders away and stops it at once
+    /// (ADR 0083).
     async fn move_to(&mut self, project: Option<ProjectId>) -> Result<(), Failure> {
         if self.task.project() == project {
             return Ok(());
@@ -178,28 +181,40 @@ impl Actor {
         if project.is_some() {
             self.shared.computer_use.refuse_widening()?;
         }
-        // The old `claude` winds down where it was, so what it says until
-        // it ends is recorded before the move.
-        if !matches!(self.session, Slot::Stopped) {
-            self.stop_session().await;
-        }
+        let widens = self.task.project().is_none();
+        let stopped = !widens && self.stop_for_narrowing().await;
         // The Project, checked again where no deletion can slip in.
         let shared = Arc::clone(&self.shared);
         let _alive = shared.project_deletions.read().await;
-        if let Some(project) = project {
-            let known = shared
-                .store
-                .read(move |reader| reader.project(project))
-                .await
-                .map_err(|error| internal(&error))?;
-            if known.is_none() {
-                return Err(unknown_project(project));
+        let name = match project {
+            Some(project) => {
+                let known = shared
+                    .store
+                    .read(move |reader| reader.project(project))
+                    .await
+                    .map_err(|error| internal(&error))?
+                    .ok_or_else(|| unknown_project(project))?;
+                Some(known.name().to_string())
             }
-        }
+            None => None,
+        };
         let task = self.task.id();
         self.record(vec![TaskEvent::Moved { task, project }.into()])
             .await?;
         self.task = self.task.clone().moved_to(project);
+        match (project, name) {
+            (Some(project), _) if widens => {
+                self.widened(WaitingChange::Project { project }).await;
+            }
+            (_, Some(name)) => {
+                self.narrowed(stopped, &format!("the Task moved into {name}"))
+                    .await;
+            }
+            (_, None) => {
+                self.narrowed(stopped, "the Task moved out of its Project")
+                    .await;
+            }
+        }
         self.changed();
         Ok(())
     }

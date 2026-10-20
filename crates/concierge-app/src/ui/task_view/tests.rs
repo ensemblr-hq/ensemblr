@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{
     Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt, TaskInfo,
-    TaskState, TaskStatus, TurnOutcome, Update,
+    TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
@@ -197,6 +197,7 @@ fn attach_asking(
                     context_window: None,
                     subagents: Vec::new(),
                     held: Vec::new(),
+                    waiting: Vec::new(),
                 }),
             },
             cx,
@@ -478,6 +479,32 @@ fn a_notice_about_a_connector_links_to_the_connectors_section(cx: &mut TestAppCo
         );
         assert_eq!(app.pointed_connectors(), ["plugin:hm:mailspring"]);
     });
+}
+
+#[gpui::test]
+fn a_change_that_waits_for_the_turn_shows_under_the_title_until_it_ends(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    attach(&model, Vec::new(), TaskStatus::Working, cx);
+    draw(cx);
+    assert_eq!(cx.debug_bounds("task-waiting"), None);
+    let waiting = |changes| TaskFeed::Update(Update::WaitingChanged { changes });
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            waiting(vec![WaitingChange::AccessLevel {
+                level: AccessLevel::FullAccess,
+            }]),
+            cx,
+        );
+    });
+    draw(cx);
+    let line = cx.debug_bounds("task-waiting").unwrap();
+    let title = cx.debug_bounds("task-header").unwrap();
+    assert!(line.top() >= title.bottom(), "{line:?} under {title:?}");
+
+    model.update(cx, |model, cx| model.receive(waiting(Vec::new()), cx));
+    draw(cx);
+    assert_eq!(cx.debug_bounds("task-waiting"), None);
 }
 
 #[gpui::test]

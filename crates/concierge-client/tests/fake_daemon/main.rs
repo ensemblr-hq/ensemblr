@@ -137,6 +137,7 @@ fn task_state(title: &str) -> TaskState {
         context_window: None,
         subagents: Vec::new(),
         held: Vec::new(),
+        waiting: Vec::new(),
     }
 }
 

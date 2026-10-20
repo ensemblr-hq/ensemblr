@@ -125,6 +125,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
                             context_window: None,
                             subagents: Vec::new(),
                             held: Vec::new(),
+                            waiting: Vec::new(),
                         }),
                     },
                     cx,

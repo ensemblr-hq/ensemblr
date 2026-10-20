@@ -1,6 +1,6 @@
 //! A permission request says why Concierge asks and quotes what made it ask,
 //! and a delete in Auto offers "Allow for the rest of this Task"; the prompts
-//! that ended are one line each in the history (ADR 0083).
+//! that ended are one line each in the history (ADR 0084).
 
 use concierge_client::{Author, EntryKind, PermissionPrompt, Resolution, TaskStatus};
 use concierge_core::AskReason;

@@ -1,6 +1,6 @@
 //! Deciding about a permission request: it goes ahead, it is refused, or it
 //! asks the user and says why. History keeps each prompt once it ends
-//! (ADR 0083).
+//! (ADR 0084).
 
 use concierge_claude::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
 use concierge_core::{ApprovalMode, AskReason, Decision};

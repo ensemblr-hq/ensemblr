@@ -1,5 +1,5 @@
 //! Picking an Approval mode: which picks ask first, what they ask, and which
-//! mode the app marks as a warning (ADR 0083).
+//! mode the app marks as a warning (ADR 0084).
 
 use concierge_core::ApprovalMode;
 

@@ -324,7 +324,7 @@ pub enum StoredApprovalMode {
     Auto,
     NeverAsk,
     /// A mode a newer Concierge wrote. It reads as Ask, the mode that asks
-    /// most, so a Task never asks less than the user chose (ADR 0083).
+    /// most, so a Task never asks less than the user chose (ADR 0084).
     #[serde(other)]
     Unknown,
 }
@@ -350,6 +350,7 @@ pub enum StoredNoticeRemedy {
         #[serde(default)]
         connectors: Vec<String>,
     },
+    Continue,
     #[serde(other)]
     Unknown,
 }
@@ -363,6 +364,7 @@ impl StoredNoticeRemedy {
             NoticeRemedy::Connectors { connectors } => Self::Connectors {
                 connectors: connectors.clone(),
             },
+            NoticeRemedy::Continue => Self::Continue,
         }
     }
 
@@ -375,6 +377,7 @@ impl StoredNoticeRemedy {
             Self::Connectors { connectors } => NoticeRemedy::Connectors {
                 connectors: connectors.clone(),
             },
+            Self::Continue => NoticeRemedy::Continue,
             Self::Unknown => return None,
         })
     }

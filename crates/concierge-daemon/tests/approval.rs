@@ -1,5 +1,5 @@
 //! Why a Task asks, what it lets go ahead, "Allow for the rest of this
-//! Task", Never ask, and what history keeps of each prompt (ADR 0083),
+//! Task", Never ask, and what history keeps of each prompt (ADR 0084),
 //! with the fake `claude` asking to run shell commands.
 
 #![expect(

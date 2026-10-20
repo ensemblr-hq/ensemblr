@@ -119,7 +119,7 @@ list is written twice.
 - Permission prompts that say why they ask and quote what made them ask,
   "Allow for the rest of this Task" on a delete prompt in Auto, a line in the
   history for each prompt, and the third Approval mode, Never ask, with its
-  confirmation and the header's warning colour (ADR 0083, THE-298, THE-299).
+  confirmation and the header's warning colour (ADR 0084, THE-298, THE-299).
 
 ## Moved out of this phase
 

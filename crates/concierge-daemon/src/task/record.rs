@@ -390,6 +390,7 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
                         connectors: connectors.clone(),
                     }
                 }
+                NoticeRemedy::Continue => concierge_protocol::NoticeRemedy::Continue,
             }),
         },
         TaskActivity::CommandOutput { command, text, .. } => EntryKind::CommandOutput {

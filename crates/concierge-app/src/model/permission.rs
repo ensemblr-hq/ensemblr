@@ -1,6 +1,6 @@
 //! What a permission prompt says and what the history keeps of it: the
 //! reason Concierge asked, the part of the call it quotes, and the answers
-//! on offer (ADR 0083).
+//! on offer (ADR 0084).
 
 use concierge_client::{PermissionPrompt, Resolution};
 use concierge_core::AskReason;
@@ -36,7 +36,7 @@ impl PromptWhy {
     pub(crate) fn allow_for_task_note(&self) -> Option<String> {
         self.allow_for_task
             .as_ref()
-            .map(|deleter| format!("Allows every later `{deleter}` in this Task without asking."))
+            .map(|deleter| format!("Allows every later \"{deleter}\" in this Task without asking."))
     }
 }
 
@@ -61,7 +61,7 @@ impl PermissionLine {
         let outcome = match (resolution, deleter) {
             (Resolution::Allowed, _) => "Allowed".to_owned(),
             (Resolution::AllowedForTask, Some(deleter)) => {
-                format!("Allowed `{deleter}` for the rest of this Task")
+                format!("Allowed \"{deleter}\" for the rest of this Task")
             }
             (Resolution::AllowedForTask, None) => "Allowed for the rest of this Task".to_owned(),
             (Resolution::Denied, _) => "Refused".to_owned(),
@@ -153,7 +153,7 @@ mod tests {
         assert_eq!(offered.allow_for_task.as_deref(), Some("rm"));
         assert_eq!(
             offered.allow_for_task_note().as_deref(),
-            Some("Allows every later `rm` in this Task without asking.")
+            Some("Allows every later \"rm\" in this Task without asking.")
         );
         let plain = PromptWhy::of(&prompt(AskReason::PermanentDelete, None, None));
         assert_eq!(plain.allow_for_task, None);
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(line(Resolution::Withdrawn, None).outcome, "Withdrawn");
         assert_eq!(
             line(Resolution::AllowedForTask, Some("rm")).outcome,
-            "Allowed `rm` for the rest of this Task"
+            "Allowed \"rm\" for the rest of this Task"
         );
         assert_eq!(
             line(Resolution::AllowedForTask, None).outcome,

@@ -442,7 +442,7 @@ impl Reader {
 
     /// What the user allowed to delete for the rest of `task`, on any
     /// Machine: the deleter of every permission prompt answered "Allow for
-    /// the rest of this Task" (ADR 0083).
+    /// the rest of this Task" (ADR 0084).
     ///
     /// # Errors
     ///

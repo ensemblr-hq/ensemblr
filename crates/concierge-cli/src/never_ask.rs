@@ -1,4 +1,4 @@
-//! The confirmation Never ask needs before the CLI sets it (ADR 0083).
+//! The confirmation Never ask needs before the CLI sets it (ADR 0084).
 
 use std::io::{self, BufRead, IsTerminal, Write};
 

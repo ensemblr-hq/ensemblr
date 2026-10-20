@@ -1,5 +1,5 @@
 //! Permission prompts, why they asked and how they ended, as the log writes
-//! them down (ADR 0083).
+//! them down (ADR 0084).
 
 use concierge_core::{AskReason, TaskId};
 use serde::{Deserialize, Serialize};

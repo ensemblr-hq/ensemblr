@@ -8,7 +8,7 @@
 //! holds what one of them says and [`ConnectorChoices::effective`] reads
 //! the layers, the most specific first.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -168,6 +168,22 @@ impl ConnectorSetting {
     #[must_use]
     pub const fn loads(self) -> bool {
         !matches!(self, Self::Off)
+    }
+
+    /// Whether this setting lets Claude do at least what `other` does:
+    /// Allowed is the most open, then Ask first, then Off.
+    #[must_use]
+    pub const fn is_as_open_as(self, other: Self) -> bool {
+        self.openness() >= other.openness()
+    }
+
+    /// How open the setting is, the higher the more.
+    const fn openness(self) -> u8 {
+        match self {
+            Self::Allowed => 2,
+            Self::AskFirst => 1,
+            Self::Off => 0,
+        }
     }
 }
 
@@ -438,6 +454,36 @@ impl ConnectorChoices {
             .find_map(|layer| layer.opinion(name))
             .unwrap_or(DEFAULT_CONNECTOR_SETTING)
     }
+
+    /// Whether `after`, put in place of `before` above the layers `below`,
+    /// leaves every Connector at least as open as it was: none goes from
+    /// Allowed to Ask first or Off, or from Ask first to Off. That holds
+    /// for the Connectors any layer names, and for every other one, which
+    /// takes the layers' setting for those not named.
+    #[must_use]
+    pub fn widens(before: &Self, after: &Self, below: &[&Self]) -> bool {
+        let named: BTreeSet<&ConnectorName> = before
+            .named
+            .keys()
+            .chain(after.named.keys())
+            .chain(below.iter().flat_map(|layer| layer.named.keys()))
+            .collect();
+        let others = |top: &Self| {
+            top.others
+                .or_else(|| below.iter().find_map(|layer| layer.others))
+                .unwrap_or(DEFAULT_CONNECTOR_SETTING)
+        };
+        let effective = |top: &Self, name: &ConnectorName| {
+            let mut layers = Vec::with_capacity(below.len() + 1);
+            layers.push(top);
+            layers.extend_from_slice(below);
+            Self::effective(&layers, name)
+        };
+        others(after).is_as_open_as(others(before))
+            && named
+                .into_iter()
+                .all(|name| effective(after, name).is_as_open_as(effective(before, name)))
+    }
 }
 
 #[cfg(test)]
@@ -669,5 +715,86 @@ mod tests {
             .changed(&set(Some("linear"), None))
             .changed(&set(None, None));
         assert!(cleared.is_empty());
+    }
+
+    #[test]
+    fn allowed_is_the_most_open_setting_and_off_the_least() {
+        use ConnectorSetting::{Allowed, AskFirst, Off};
+        assert!(Allowed.is_as_open_as(AskFirst));
+        assert!(AskFirst.is_as_open_as(Off));
+        assert!(Off.is_as_open_as(Off));
+        assert!(!AskFirst.is_as_open_as(Allowed));
+        assert!(!Off.is_as_open_as(AskFirst));
+    }
+
+    #[test]
+    fn switching_a_connector_on_widens_and_switching_it_off_does_not() {
+        let before =
+            ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Off)));
+        let on = before
+            .clone()
+            .changed(&set(Some("linear"), Some(ConnectorSetting::AskFirst)));
+        let off = ConnectorChoices::new().changed(&set(Some("slack"), Some(ConnectorSetting::Off)));
+
+        assert!(ConnectorChoices::widens(&before, &on, &[]));
+        assert!(!ConnectorChoices::widens(&on, &before, &[]));
+        assert!(!ConnectorChoices::widens(&before, &off, &[]));
+    }
+
+    #[test]
+    fn asking_first_where_a_connector_was_allowed_does_not_widen() {
+        let before = ConnectorChoices::new();
+        let after = before
+            .clone()
+            .changed(&set(Some("linear"), Some(ConnectorSetting::AskFirst)));
+
+        assert!(!ConnectorChoices::widens(&before, &after, &[]));
+    }
+
+    #[test]
+    fn a_task_that_stops_saying_something_follows_the_layers_below() {
+        let project =
+            ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Off)));
+        let allowed =
+            ConnectorChoices::new().changed(&set(Some("linear"), Some(ConnectorSetting::Allowed)));
+        let silent = ConnectorChoices::new();
+
+        // The Project turns it off again.
+        assert!(!ConnectorChoices::widens(&allowed, &silent, &[&project]));
+        // With nothing below, it stays Allowed.
+        assert!(ConnectorChoices::widens(&allowed, &silent, &[]));
+    }
+
+    #[test]
+    fn the_setting_for_every_other_connector_counts_too() {
+        let silent = ConnectorChoices::new();
+        let others_off = silent
+            .clone()
+            .changed(&set(None, Some(ConnectorSetting::Off)));
+        let defaults_off = ConnectorChoices::new().changed(&set(None, Some(ConnectorSetting::Off)));
+
+        assert!(!ConnectorChoices::widens(&silent, &others_off, &[]));
+        assert!(ConnectorChoices::widens(&others_off, &silent, &[]));
+        // A Connector the defaults name, and the Task now leaves to them.
+        let named_below =
+            ConnectorChoices::new().changed(&set(Some("slack"), Some(ConnectorSetting::AskFirst)));
+        let others_allowed = silent
+            .clone()
+            .changed(&set(None, Some(ConnectorSetting::Allowed)));
+        assert!(ConnectorChoices::widens(
+            &others_allowed,
+            &others_allowed,
+            &[&named_below]
+        ));
+        assert!(!ConnectorChoices::widens(
+            &others_allowed,
+            &silent,
+            &[&named_below]
+        ));
+        assert!(ConnectorChoices::widens(
+            &others_off,
+            &silent,
+            &[&defaults_off]
+        ));
     }
 }

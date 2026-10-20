@@ -1,5 +1,5 @@
 //! Permission prompts between the actor, the store and clients: what
-//! history keeps of each prompt that ended (ADR 0083).
+//! history keeps of each prompt that ended (ADR 0084).
 
 use concierge_claude::PermissionRequest;
 use concierge_core::AskReason;
@@ -10,7 +10,7 @@ use super::{capped, prompt_input, sanitize};
 
 /// A permission request as clients see it, asked for `why`, quoting
 /// `trigger`, and offering "Allow for the rest of this Task" for
-/// `allow_for_task` when that is `Some` (ADR 0083).
+/// `allow_for_task` when that is `Some` (ADR 0084).
 pub(crate) fn prompt(
     request: &PermissionRequest,
     why: AskReason,

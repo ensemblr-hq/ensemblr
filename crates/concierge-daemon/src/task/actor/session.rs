@@ -75,6 +75,7 @@ impl Actor {
         });
         self.stale = Stale::default();
         self.session = Slot::Starting(Starting { receiver, task });
+        self.tell_waiting();
     }
 
     /// Lets go of a `claude` taken from the warm spare that no message
@@ -233,6 +234,8 @@ impl Actor {
         self.sandbox = None;
         self.computer_use = None;
         self.refused.clear();
+        // What waited for it to finish has nothing left to wait for.
+        self.stale.widened.clear();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
         self.withdraw_prompts().await;
         // Its Subagents ended with it, and no call it left open will get a
@@ -302,9 +305,10 @@ impl Actor {
         self.exited().await;
     }
 
-    /// Stops `claude` because the Task was archived or the daemon stops.
-    /// A turn in progress is interrupted first, and what Claude says until
-    /// it ends is recorded like anything else.
+    /// Stops `claude` because the Task was archived, the daemon stops, or a
+    /// change narrowed what the Task can do. A turn in progress is
+    /// interrupted first, and what Claude says until it ends is recorded
+    /// like anything else.
     pub(super) async fn stop_session(&mut self) {
         // Messages sent after an interrupt end with the turn they waited
         // behind, as do those `claude` was already given.
@@ -398,6 +402,7 @@ impl Actor {
         self.unused_until = None;
         self.sandbox = None;
         self.computer_use = None;
+        self.stale.widened.clear();
         self.settle_status();
     }
 
