@@ -328,6 +328,7 @@ pub enum StoredNoticeRemedy {
         #[serde(default)]
         connectors: Vec<String>,
     },
+    Continue,
     #[serde(other)]
     Unknown,
 }
@@ -341,6 +342,7 @@ impl StoredNoticeRemedy {
             NoticeRemedy::Connectors { connectors } => Self::Connectors {
                 connectors: connectors.clone(),
             },
+            NoticeRemedy::Continue => Self::Continue,
         }
     }
 
@@ -353,6 +355,7 @@ impl StoredNoticeRemedy {
             Self::Connectors { connectors } => NoticeRemedy::Connectors {
                 connectors: connectors.clone(),
             },
+            Self::Continue => NoticeRemedy::Continue,
             Self::Unknown => return None,
         })
     }

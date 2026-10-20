@@ -353,6 +353,9 @@ pub enum NoticeRemedy {
         /// The Connectors the notice is about.
         connectors: Vec<String>,
     },
+    /// A message that picks the turn up again where a change to the Task
+    /// stopped it, in what the Task can do now.
+    Continue,
 }
 
 /// One of Claude's Questions as history keeps it.

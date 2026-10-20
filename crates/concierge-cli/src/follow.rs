@@ -243,6 +243,7 @@ impl<'a> Follow<'a> {
             | Update::ConnectorsChanged
             // The CLI lists Projects and Automations when asked.
             | Update::HeldChanged { .. }
+            | Update::WaitingChanged { .. }
             | Update::ProjectsChanged
             | Update::AutomationsChanged => {}
         }

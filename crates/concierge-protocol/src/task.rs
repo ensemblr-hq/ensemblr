@@ -161,6 +161,41 @@ pub struct TaskState {
     /// it.
     #[serde(default)]
     pub held: Vec<HeldMessage>,
+    /// The changes that widen what the Task can do and wait for the turn
+    /// at work to end, oldest first: they are recorded, and its `claude`
+    /// takes them when it starts again. Later
+    /// [`Update::WaitingChanged`](crate::Update::WaitingChanged) updates
+    /// replace it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<WaitingChange>,
+}
+
+/// A change that widens what a Task can do, recorded while Claude worked
+/// in it. The turn finishes as it began, and the change takes effect when
+/// the turn and its Subagents are over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum WaitingChange {
+    /// The Task moved into this Project.
+    Project {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        project: ProjectId,
+    },
+    /// The Task's Access level went up to this one.
+    AccessLevel {
+        /// The new level.
+        #[serde(with = "wire::access_level")]
+        level: AccessLevel,
+    },
+    /// This Grant was switched on.
+    Grant {
+        /// The Grant.
+        #[serde(with = "wire::grant")]
+        grant: Grant,
+    },
+    /// The Task's Connectors changed, none of them to less than it was.
+    Connectors,
 }
 
 /// A message written here that waits for another Machine's turn in its

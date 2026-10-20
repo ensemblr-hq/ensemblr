@@ -2,8 +2,10 @@
 //!
 //! [`Actor::run`] takes commands and what `claude` says, one at a time. The
 //! methods live by what they handle: `commands` answers clients, `folders`
-//! changes the Folders, `filing` titles, pins and moves the Task, `session`
-//! starts and stops `claude`, `events` reads what it says, `connectors`
+//! changes the Folders, `filing` titles, pins and moves the Task,
+//! `widening` decides whether a change to what it can do waits for the turn
+//! or stops it, `session` starts and stops `claude`, `events` reads what it
+//! says, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
 //! starts, `state` records it and tells subscribers, `cut_off` keeps
 //! what a crash would cut off, and `remote` follows what the Account's other
@@ -29,6 +31,7 @@ mod session;
 mod state;
 mod subagents;
 mod thinking;
+mod widening;
 
 use std::collections::HashSet;
 use std::future::pending;
@@ -43,7 +46,9 @@ use concierge_claude::{
 };
 use concierge_core::{ActionKind, RunId, Task, ThinkingLevel};
 use concierge_event::Hlc;
-use concierge_protocol::{ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus};
+use concierge_protocol::{
+    ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus, WaitingChange,
+};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
@@ -187,6 +192,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         connectors,
         mcp_status: McpStatus::default(),
         stale: Stale::default(),
+        waiting_told: Vec::new(),
         launched_model,
         effort,
         outputs,
@@ -334,7 +340,7 @@ fn taken_by(unread: &[String], replayed: &str) -> Option<usize> {
 
 /// Why the Task's `claude` is out of date and starts again before the next
 /// message.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct Stale {
     /// What it starts with changed since it started: its Folders, or what
     /// its system prompt says, such as the Approval mode or its Project's
@@ -351,12 +357,33 @@ struct Stale {
     /// while a turn runs waits in `queued` for the one that starts once
     /// the turn ends.
     model: bool,
+    /// The changes that widened what the Task can do since it started,
+    /// oldest first: a Project it moved into, a higher Access level, a
+    /// Grant switched on, Connectors opened up. The turn at work finishes
+    /// without them, and so do its Subagents; like for `model`, a message
+    /// sent meanwhile waits in `queued` for the `claude` that starts once
+    /// they are over (ADR 0083).
+    widened: Vec<WaitingChange>,
 }
 
 impl Stale {
     /// Whether it is out of date at all.
-    const fn any(self) -> bool {
-        self.settings || self.effort || self.model
+    fn any(&self) -> bool {
+        self.settings || self.effort || self.model || !self.widened.is_empty()
+    }
+
+    /// Whether a message sent while a turn runs waits for the next
+    /// `claude` instead of going to this one.
+    fn holds_messages(&self) -> bool {
+        self.model || !self.widened.is_empty()
+    }
+
+    /// Notes `change`. One of the same kind replaces an earlier one, as
+    /// when the Access level goes up twice.
+    fn widen(&mut self, change: WaitingChange) {
+        self.widened
+            .retain(|waiting| !widening::same_kind(*waiting, change));
+        self.widened.push(change);
     }
 }
 
@@ -458,6 +485,8 @@ struct Actor {
     /// Why the running or starting `claude` is out of date, so it starts
     /// again before the next message.
     stale: Stale,
+    /// The changes that wait for the turn as subscribers last heard them.
+    waiting_told: Vec<WaitingChange>,
     /// The model the running `claude` was started with, `None` for the
     /// default.
     launched_model: Option<String>,

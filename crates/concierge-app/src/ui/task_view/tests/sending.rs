@@ -6,8 +6,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use concierge_client::{Author, Entry, EntryKind, TaskStatus, Update};
-use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+use concierge_client::{Author, Entry, EntryKind, NoticeRemedy, TaskStatus, Update};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
 use super::{Kept, attach, draw, entry, history, shown, task_view};
 use crate::model::rows::{Activity, Row, activity};
@@ -176,4 +176,39 @@ fn a_refused_message_says_why_and_goes_back_into_the_composer_on_edit(cx: &mut T
     composer.read_with(cx, |composer, cx| {
         assert_eq!(composer.state().read(cx).text(), "Make the bars red");
     });
+}
+
+#[gpui::test]
+fn the_continue_link_of_a_stopped_turn_sends_continue_and_then_goes(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (_view, model, cx, kept) = task_view(cx);
+    connect(&model, &fake, &kept, cx);
+    let stopped = vec![entry(
+        1,
+        EntryKind::Notice {
+            text: "Claude stopped because the Task moved out of its Project.".to_owned(),
+            remedy: Some(NoticeRemedy::Continue),
+        },
+    )];
+    attach(&model, stopped, TaskStatus::Idle, cx);
+    draw(cx);
+
+    let link = cx.debug_bounds("notice-remedy-0").unwrap();
+    cx.simulate_click(link.center(), Modifiers::none());
+    draw(cx);
+
+    let pending: Vec<String> = model.read_with(cx, |model, _| {
+        model
+            .timeline()
+            .pending()
+            .iter()
+            .map(|pending| pending.text.clone())
+            .collect()
+    });
+    assert_eq!(pending, ["Continue"]);
+    // The turn is picked up again: a second Continue would answer twice.
+    assert_eq!(cx.debug_bounds("notice-remedy-0"), None);
 }

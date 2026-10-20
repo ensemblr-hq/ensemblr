@@ -48,9 +48,10 @@ impl Actor {
     /// Writes a message to the running `claude`, or keeps it for the next
     /// one to start.
     pub(super) async fn deliver(&mut self, text: String) {
-        // A `claude` on the wrong model would merge it into its next turn;
-        // it waits for the one that starts once the running turn ends.
-        if matches!(self.session, Slot::Running(_)) && !self.stale.model {
+        // A `claude` on the wrong model, or without a change that widened
+        // what the Task can do, would merge it into its next turn; it waits
+        // for the one that starts once the running turn ends.
+        if matches!(self.session, Slot::Running(_)) && !self.stale.holds_messages() {
             self.write_message(&text).await;
         } else {
             self.queued.push(text);

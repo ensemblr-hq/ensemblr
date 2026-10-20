@@ -350,7 +350,7 @@ impl Actor {
             tracing::info!(task = %self.task.id(), "no turn came for the Subagents' reports");
             self.subagents.reports = 0;
             self.settle_status();
-            self.restart_for_model().await;
+            self.restart_if_stale().await;
         }
     }
 
@@ -380,7 +380,7 @@ impl Actor {
             let held = mem::take(&mut self.turn.held);
             self.deliver_held(held).await;
         }
-        self.restart_for_model().await;
+        self.restart_if_stale().await;
     }
 
     /// Tells clients which Subagents run, and settles the status.

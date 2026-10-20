@@ -2,13 +2,15 @@
 //! mode, and the kill switch of Computer use.
 
 use super::switched_off_notice;
-use super::{Actor, Slot};
+use super::Actor;
 use crate::registry::internal;
 use crate::task::approval;
 use crate::{connectors, grants};
-use concierge_core::{AccessLevel, AccessLevelChange, ApprovalMode, ConnectorChange, Grant, Task};
+use concierge_core::{
+    AccessLevel, AccessLevelChange, ApprovalMode, ConnectorChange, ConnectorChoices, Grant, Task,
+};
 use concierge_event::TaskEvent;
-use concierge_protocol::{Failure, PermissionAnswer};
+use concierge_protocol::{Failure, PermissionAnswer, WaitingChange};
 
 impl Actor {
     /// The kill switch stopped the Task's Computer use: the history says
@@ -21,28 +23,34 @@ impl Actor {
         self.interrupt().await
     }
 
-    /// Switches the Task to `level`. A running `claude` stops, and the next
-    /// message starts it again inside the new level, resuming the session.
+    /// Switches the Task to `level`. The next message starts `claude` again
+    /// inside the new level, resuming the session. A higher level lets a
+    /// turn at work finish at the old one; a lower one stops it at once
+    /// (ADR 0083).
     pub(in super::super) async fn set_access_level(
         &mut self,
         level: AccessLevel,
     ) -> Result<(), Failure> {
-        if level > self.task.access().level() {
+        let raised = level > self.task.access().level();
+        if raised {
             self.shared.computer_use.refuse_widening()?;
         }
         let AccessLevelChange::Restart(restart) = self.task.change_access_level(level) else {
             return Ok(());
         };
         self.shared.require_sandbox(level)?;
-        // The old `claude` winds down at the old level, so what it says
-        // until it ends is recorded before the change.
-        if !matches!(self.session, Slot::Stopped) {
-            self.stop_session().await;
-        }
         let switched_off = restart.switched_off();
+        let widens = raised && switched_off.is_empty();
+        let stopped = !widens && self.stop_for_narrowing().await;
         let task = restart.into_task();
         self.record_access(&task).await?;
         self.task = task;
+        if widens {
+            self.widened(WaitingChange::AccessLevel { level }).await;
+        } else {
+            self.narrowed(stopped, &format!("the Access level went down to {level}"))
+                .await;
+        }
         self.changed();
         if !switched_off.is_empty() {
             self.notice(switched_off_notice(switched_off, level)).await;
@@ -50,10 +58,10 @@ impl Actor {
         Ok(())
     }
 
-    /// Switches `grant` on or off for the Task. Like an Access level change
-    /// it stops a running `claude`, which gets its flags and MCP servers
-    /// when it starts, and the next message starts it again with the new
-    /// Grants.
+    /// Switches `grant` on or off for the Task. `claude` gets its flags and
+    /// MCP servers when it starts, so the next message starts it again with
+    /// the new Grants. Switching one on lets a turn at work finish without
+    /// it; switching one off stops the turn at once (ADR 0083).
     pub(in super::super) async fn set_grant(
         &mut self,
         grant: Grant,
@@ -70,40 +78,54 @@ impl Actor {
         } else {
             self.task.without_grant(grant)
         };
-        if !matches!(self.session, Slot::Stopped) {
-            self.stop_session().await;
-        }
+        let stopped = !enabled && self.stop_for_narrowing().await;
         self.record_access(&task).await?;
         self.task = task;
+        if enabled {
+            self.widened(WaitingChange::Grant { grant }).await;
+        } else {
+            self.narrowed(stopped, &format!("{grant} was switched off"))
+                .await;
+        }
         self.changed();
         Ok(())
     }
 
-    /// Changes what the Task says about Connectors. Like a Grant change it
-    /// stops a running `claude`, which gets its MCP servers when it starts,
-    /// and the next message starts it again with the new Connectors.
+    /// Changes what the Task says about Connectors. `claude` gets its MCP
+    /// servers when it starts, so the next message starts it again with
+    /// the new Connectors. A change that leaves every Connector at least as
+    /// open as it was lets a turn at work finish without it; any other
+    /// stops the turn at once (ADR 0083).
     pub(in super::super) async fn set_connectors(
         &mut self,
         replace: bool,
         changes: &[ConnectorChange],
     ) -> Result<(), Failure> {
         let task = self.task.id();
-        let current = self
+        let snapshot = self.task.clone();
+        let mut layers = self
             .shared
             .store
-            .read(move |reader| reader.task_connectors(task))
+            .read(move |reader| connectors::task_layers(reader, &snapshot))
             .await
             .map_err(|error| internal(&error))?
-            .unwrap_or_default();
+            .into_iter();
+        let current = layers.next().unwrap_or_default();
+        let below: Vec<ConnectorChoices> = layers.collect();
         let choices = connectors::changed(current.clone(), replace, changes);
         if choices == current {
             return Ok(());
         }
-        if !matches!(self.session, Slot::Stopped) {
-            self.stop_session().await;
-        }
+        let below: Vec<&ConnectorChoices> = below.iter().collect();
+        let widens = ConnectorChoices::widens(&current, &choices, &below);
+        let stopped = !widens && self.stop_for_narrowing().await;
         self.record(vec![TaskEvent::ConnectorsChanged { task, choices }.into()])
             .await?;
+        if widens {
+            self.widened(WaitingChange::Connectors).await;
+        } else {
+            self.narrowed(stopped, "the Task's Connectors changed").await;
+        }
         self.changed();
         self.shared.publish_connectors();
         Ok(())

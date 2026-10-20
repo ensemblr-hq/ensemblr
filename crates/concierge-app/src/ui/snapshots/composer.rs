@@ -213,6 +213,7 @@ fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
         } else {
             Vec::new()
         },
+        waiting: Vec::new(),
     }
 }
 

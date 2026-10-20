@@ -198,7 +198,7 @@ fn ended(pid: u32) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_level_change_while_claude_starts_stops_that_start_and_leaves_one_claude() {
+async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_message() {
     let harness = sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client
@@ -227,21 +227,29 @@ async fn a_level_change_while_claude_starts_stops_that_start_and_leaves_one_clau
     timeout(Duration::from_secs(2), eventually(|| ended(first)))
         .await
         .expect("the first claude to be stopped with its start");
-    client
-        .send_message(task.id, "and again", Vec::new())
-        .await
-        .unwrap();
-    // The first message's turn ended as interrupted with the change.
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::TurnFinished { outcome } if *outcome != TurnOutcome::Interrupted)
-    })
-    .await;
+    // Nothing had reached Claude: the message waited for the start at the
+    // new level, and its turn ran there.
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Completed
+        })
+    );
 
     let started = harness.started();
     assert_eq!(started.len(), 2, "{started:?}");
     let running: Vec<u32> = started.into_iter().filter(|pid| !ended(*pid)).collect();
     assert_eq!(running.len(), 1, "{running:?}");
     assert_eq!(harness.working_directory(), harness.home());
+    assert!(
+        harness
+            .stdin()
+            .iter()
+            .any(|line| line["type"] == "user" && line.to_string().contains("hello")),
+        "{:?}",
+        harness.stdin()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
