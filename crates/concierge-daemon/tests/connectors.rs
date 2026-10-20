@@ -820,8 +820,10 @@ async fn a_task_in_its_scratch_with_hosted_programs_probes_the_home_directory() 
     });
     let client = harness.client().await;
     // Signed out, the start probes nothing. Signed in, with no check of
-    // Claude Code's setup since, a Task's `claude` fills the catalog.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // Claude Code's setup since, a Task's `claude` fills the catalog. The
+    // start's check is the first run of a new fake `claude`, which macOS
+    // scans first: no fixed wait is sure to outlast it.
+    eventually(|| harness.auth_checks() > 0).await;
     harness.sign_in();
     run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
     learned(&client).await;
@@ -844,7 +846,8 @@ async fn the_probe_skipped_while_claude_code_was_signed_out_runs_once_it_is_sign
     });
     let client = harness.client().await;
     let pause = || tokio::time::sleep(std::time::Duration::from_millis(300));
-    pause().await;
+    // The start's check found it signed out, however long it took.
+    eventually(|| harness.auth_checks() > 0).await;
     assert_eq!(
         client.check_claude().await.unwrap().status,
         ClaudeStatus::LoggedOut
