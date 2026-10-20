@@ -140,10 +140,19 @@ pub(crate) fn open<V: Render + 'static>(
 /// Gives an open overlay a new `size`, keeping its top edge where it is, so
 /// a panel that grows grows downwards. A layer surface anchored to the top
 /// does that by itself; AppKit keeps a window's bottom edge instead, so on
-/// macOS the window's frame is set from its top.
-pub(crate) fn resize(window: &mut Window, size: Size<Pixels>) {
+/// macOS the window's frame is set from its top, once GPUI is done with the
+/// window.
+pub(crate) fn resize(
+    window: &mut Window,
+    size: Size<Pixels>,
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(unused_variables, reason = "only macOS sets the frame itself")
+    )]
+    cx: &App,
+) {
     #[cfg(target_os = "macos")]
-    if macos::resize_from_top(window, size) {
+    if macos::resize_from_top(window, size, cx) {
         return;
     }
     window.resize(size);
@@ -234,7 +243,7 @@ pub(crate) fn below_top(cx: &App, fraction: f32, fallback: Pixels) -> Pixels {
 /// window's frame from its top.
 #[cfg(target_os = "macos")]
 mod macos {
-    use gpui::{Pixels, Size, Window};
+    use gpui::{App, Pixels, Size, Window};
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSEvent, NSScreen};
     use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, ns_string};
@@ -268,21 +277,65 @@ mod macos {
             && point.y <= bottom + rect.size.height
     }
 
-    /// Sets `window`'s frame to `size`, its top left corner where it is.
-    /// False when the window isn't an AppKit one, as in tests.
-    pub(super) fn resize_from_top(window: &Window, size: Size<Pixels>) -> bool {
-        let Some(native) = native_window(window) else {
+    /// Sets `window`'s frame to `size`, its top left corner where it is,
+    /// from a task of its own. False when the window isn't an AppKit one, as
+    /// in tests.
+    ///
+    /// AppKit tells GPUI the new size while it sets the frame, and GPUI
+    /// takes it in only when nothing else is updating the app. An overlay
+    /// resizes while it draws or follows its state, so a frame set right
+    /// there is a size GPUI never hears of: it logs that a `RefCell` is
+    /// already borrowed and goes on laying the window out at its old size,
+    /// and the rest of the transparent window shows the desktop. GPUI's own
+    /// `Window::resize` defers to a task the same way.
+    pub(super) fn resize_from_top(window: &Window, size: Size<Pixels>, cx: &App) -> bool {
+        if native_window(window).is_none() {
             return false;
-        };
-        let content = native.contentRectForFrameRect(native.frame());
+        }
+        window
+            .spawn(cx, async move |cx| {
+                // Nothing to do once the window has closed.
+                let Ok(Some(native)) = cx.update(|window, _| native_window(window)) else {
+                    return;
+                };
+                let content = native.contentRectForFrameRect(native.frame());
+                let resized = from_top(content, size);
+                native.setFrame_display(native.frameRectForContentRect(resized), true);
+            })
+            .detach();
+        true
+    }
+
+    /// `content`, a window's content rectangle, resized to `size` with its
+    /// top left corner where it is. AppKit counts upwards from the bottom of
+    /// the screen, so the origin moves by as much as the height changes.
+    fn from_top(content: NSRect, size: Size<Pixels>) -> NSRect {
         let top = content.origin.y + content.size.height;
         let height = f64::from(size.height.as_f32());
-        let resized = NSRect::new(
+        NSRect::new(
             NSPoint::new(content.origin.x, top - height),
             NSSize::new(f64::from(size.width.as_f32()), height),
-        );
-        native.setFrame_display(native.frameRectForContentRect(resized), true);
-        true
+        )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use gpui::{px, size};
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+        use super::from_top;
+
+        #[test]
+        fn a_panel_that_grows_or_shrinks_keeps_its_top_edge() {
+            let compact = NSRect::new(NSPoint::new(620., 624.), NSSize::new(680., 76.));
+
+            let grown = from_top(compact, size(px(680.), px(420.)));
+            let shrunk = from_top(grown, size(px(680.), px(76.)));
+
+            assert_eq!(grown.origin, NSPoint::new(620., 280.));
+            assert_eq!(grown.size, NSSize::new(680., 420.));
+            assert_eq!(shrunk, compact);
+        }
     }
 }
 

@@ -251,7 +251,7 @@ impl QuickPanel {
         let height = height(self.state.read(cx), natural, cx);
         if height != self.height {
             self.height = height;
-            overlay::resize(window, size(px(WIDTH), height));
+            overlay::resize(window, size(px(WIDTH), height), cx);
         }
     }
 
