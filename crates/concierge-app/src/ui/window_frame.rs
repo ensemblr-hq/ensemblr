@@ -279,15 +279,12 @@ fn shape(look: Look, window: &Window) -> (Bounds<Pixels>, Corners<Pixels>) {
     }
 }
 
-/// The frame's corners: round where neither side beside it is tiled.
+/// The frame's corners: round while the window floats free, and square all
+/// round once any edge is tiled, as GTK draws a tiled window. `KWin` reports
+/// only the edges that touch the screen, so a corner between two tiled
+/// neighbours would otherwise stay round.
 fn corners(tiling: Tiling) -> Corners<Pixels> {
-    let corner = |tiled: bool| if tiled { px(0.) } else { RADIUS };
-    Corners {
-        top_left: corner(tiling.top || tiling.left),
-        top_right: corner(tiling.top || tiling.right),
-        bottom_right: corner(tiling.bottom || tiling.right),
-        bottom_left: corner(tiling.bottom || tiling.left),
-    }
+    Corners::all(if tiling.is_tiled() { px(0.) } else { RADIUS })
 }
 
 /// While a dialog is open, the window's shape, dimmed: over the view, and
@@ -611,7 +608,8 @@ mod tests {
     use gpui_component::WindowExt;
 
     use super::{
-        Look, RADIUS, ResizeEdge, SHADOW_INSET, layer_corners, resize_edge, see_through_when,
+        Look, RADIUS, ResizeEdge, SHADOW_INSET, corners, layer_corners, resize_edge,
+        see_through_when,
     };
 
     /// A view with nothing in it, for a window to frame.
@@ -719,14 +717,26 @@ mod tests {
     }
 
     #[test]
+    fn a_window_tiled_into_a_quarter_has_no_round_corner() {
+        // KWin's top-left quarter: only the edges on the screen are tiled.
+        let quarter = Tiling {
+            top: true,
+            left: true,
+            ..FREE
+        };
+        assert_eq!(corners(quarter), Corners::all(px(0.)));
+        assert_eq!(corners(FREE), Corners::all(RADIUS));
+    }
+
+    #[test]
     fn a_dialog_dims_square_corners_where_the_frame_has_them() {
         let tiled = Decorations::Client {
             tiling: Tiling { left: true, ..FREE },
         };
-        let corners = layer_corners(Look::Rounded, tiled, 1.);
-        assert_eq!(corners.top_left, px(0.));
-        assert_eq!(corners.bottom_left, px(0.));
-        assert_eq!(corners.top_right, RADIUS - px(1.));
+        assert_eq!(
+            layer_corners(Look::Rounded, tiled, 1.),
+            Corners::all(px(0.))
+        );
         assert_eq!(
             layer_corners(Look::Rounded, Decorations::Server, 1.),
             Corners::all(px(0.))
