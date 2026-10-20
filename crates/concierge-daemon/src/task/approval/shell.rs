@@ -26,7 +26,12 @@ use super::paths::Target;
 use flow::Flow;
 
 /// Programs that delete what they're given for good.
-const DELETERS: [&str; 7] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe", "rimraf"];
+const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];
+
+/// A package's program that deletes what it's given, like `rm`. It counts
+/// where a command starts, as in `npx rimraf dist`, but not as a bare word
+/// among another program's arguments: `npm i rimraf` installs it.
+const RIMRAF: &str = "rimraf";
 
 /// Deleters that follow a symlink to what it leads to.
 const FOLLOWING_DELETERS: [&str; 3] = ["shred", "srm", "wipe"];
@@ -127,10 +132,9 @@ struct Reader {
     flow: Flow,
     depth: usize,
     found: Vec<Delete>,
-    /// The scripts whose every deleting word already counted, as where
-    /// each starts and how long it is: a shell reading a pipe counts them
-    /// once per script, not once per shell.
-    words_counted: Vec<(usize, usize)>,
+    /// The scripts whose every deleting word already counted: a shell
+    /// reading a pipe counts them once per script, not once per shell.
+    words_counted: Vec<String>,
 }
 
 impl Reader {
@@ -313,7 +317,7 @@ impl Reader {
             "find" => self.find(args, call),
             "git" => self.git(args, call),
             "rsync" => self.rsync(args, call.here),
-            name if DELETERS.contains(&name) => {
+            name if DELETERS.contains(&name) || name == RIMRAF => {
                 let follows = FOLLOWING_DELETERS.contains(&name);
                 vec![(name.to_owned(), self.removes(args, call.here, follows))]
             }
@@ -373,11 +377,10 @@ impl Reader {
     /// A shell reads a script this reader can't see: any deleting word in
     /// the whole command, quoted or not, counts.
     fn any_word(&mut self, call: &Call<'_>) {
-        let script = (call.src.as_ptr() as usize, call.src.len());
-        if self.words_counted.contains(&script) {
+        if self.words_counted.iter().any(|script| script == call.src) {
             return;
         }
-        self.words_counted.push(script);
+        self.words_counted.push(call.src.to_owned());
         let mut found: Found = Vec::new();
         let words = call.src.split(|character: char| {
             character.is_whitespace() || ";|&()<>`{},".contains(character)

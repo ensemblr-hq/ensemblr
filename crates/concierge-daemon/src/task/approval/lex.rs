@@ -137,6 +137,9 @@ struct Lexer<'a> {
     /// For the lexer of a `$(...)`: how many `(` it is inside, so the
     /// first `)` past them closes the substitution.
     closer: Option<usize>,
+    /// For the lexer of a `$(...)`: how many `case` commands are open in
+    /// it, whose patterns end in a `)` that closes nothing.
+    cases: usize,
     /// Set when the `)` closing the substitution was read.
     closed: bool,
     /// Set when a nested lexer lost its place, or nested too deep.
@@ -153,6 +156,7 @@ impl<'a> Lexer<'a> {
             bodies_end: None,
             nesting: 0,
             closer: None,
+            cases: 0,
             closed: false,
             broken: false,
         }
@@ -244,7 +248,7 @@ impl<'a> Lexer<'a> {
                 self.closer = self.closer.map(|depth| depth + 1);
                 self.op(Op::Open, 1);
             }
-            (')', _) if self.closer == Some(0) => {
+            (')', _) if self.closer == Some(0) && self.cases == 0 => {
                 self.pos += 1;
                 self.closed = true;
             }
@@ -359,6 +363,19 @@ impl<'a> Lexer<'a> {
         }
         word.span = start..self.pos;
         word.raw.push_str(self.slice(start..self.pos));
+        self.push_word(word);
+    }
+
+    /// Pushes a finished word, and after a here-document's delimiter, the
+    /// body it delimits.
+    fn push_word(&mut self, word: Word) {
+        if self.closer.is_some() && matches!(self.tokens.last(), None | Some(Token::Op(_))) {
+            match word.raw.as_str() {
+                "case" => self.cases += 1,
+                "esac" => self.cases = self.cases.saturating_sub(1),
+                _ => {}
+            }
+        }
         let heredoc = self.heredoc.take();
         let body = heredoc.map(|stripped| {
             let expands = word.raw == word.text;

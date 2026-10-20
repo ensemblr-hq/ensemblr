@@ -28,7 +28,7 @@ impl Script {
 pub(super) fn script_of(name: &str, args: &[Word]) -> Option<Script> {
     match name {
         "su" | "runuser" | "script" | "flock" => option_value(args, &["-c", "--command"]),
-        "npx" => option_value(args, &["-c", "--call"]),
+        "npx" | "npm" => option_value(args, &["-c", "--call"]),
         "nix-shell" => option_value(args, &["--run", "--command"]),
         "trap" => {
             let action = args.iter().find(|word| word.text != "--")?;

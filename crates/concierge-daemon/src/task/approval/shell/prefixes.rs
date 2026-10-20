@@ -28,8 +28,12 @@ struct Prefix {
     no_command: &'static [&'static str],
     /// Whether a lone `-` is one of its options, as with `env -`.
     dash: bool,
-    /// A subcommand that makes it a prefix, as `dlx` does for `pnpm`.
-    subcommand: Option<&'static str>,
+    /// Subcommands that make it a prefix, as `dlx` does for `pnpm`; none
+    /// when it is one by itself.
+    subcommands: &'static [&'static str],
+    /// Whether it runs a package's program, which may name a version, as
+    /// in `npx rimraf@5`.
+    packages: bool,
     /// Options that make it run a script instead, as `flock -c` does: the
     /// reader then reads it as a program that runs one.
     scripts: &'static [&'static str],
@@ -47,12 +51,13 @@ const fn prefix(
         operands,
         no_command,
         dash: false,
-        subcommand: None,
+        subcommands: &[],
+        packages: false,
         scripts: &[],
     }
 }
 
-const PREFIXES: [Prefix; 18] = [
+const PREFIXES: [Prefix; 19] = [
     prefix(
         &["sudo", "doas"],
         &[
@@ -168,12 +173,23 @@ const PREFIXES: [Prefix; 18] = [
     },
     Prefix {
         scripts: &["-c", "--call"],
+        packages: true,
         ..prefix(&["npx"], &["-p", "--package"], 0, &[])
     },
-    prefix(&["bunx"], &["-p", "--package"], 0, &[]),
     Prefix {
-        subcommand: Some("dlx"),
+        packages: true,
+        ..prefix(&["bunx"], &["-p", "--package"], 0, &[])
+    },
+    Prefix {
+        subcommands: &["dlx", "exec"],
+        packages: true,
         ..prefix(&["pnpm", "yarn"], &["-p", "--package"], 0, &[])
+    },
+    Prefix {
+        subcommands: &["exec", "x"],
+        scripts: &["-c", "--call"],
+        packages: true,
+        ..prefix(&["npm"], &["-p", "--package", "-w", "--workspace"], 0, &[])
     },
 ];
 
@@ -190,6 +206,7 @@ pub(super) struct Prefixed {
 pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<Prefixed> {
     let mut at = 0;
     let mut from_input = false;
+    let mut package = false;
     loop {
         expand_brace_list(words, at);
         let word = words.get(at)?;
@@ -198,20 +215,24 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         // A program the reader can't name is read for its bare deleting
         // words, where it is dispatched.
         let Some(prefix) = prefix.filter(|_| !word.dynamic) else {
+            if package {
+                drop_version(words, at);
+            }
             return Some(Prefixed { at, from_input });
         };
         let rest = words.get(at + 1..).unwrap_or_default();
+        let subcommand = match rest.first() {
+            _ if prefix.subcommands.is_empty() => 0,
+            Some(word) if prefix.subcommands.contains(&word.text.as_str()) => 1,
+            _ => return Some(Prefixed { at, from_input }),
+        };
         let runs_script = rest
             .iter()
             .any(|word| prefix.scripts.contains(&word.text.as_str()));
-        let subcommand = match prefix.subcommand {
-            Some(subcommand) if rest.first().is_some_and(|word| word.text == subcommand) => 1,
-            Some(_) => return Some(Prefixed { at, from_input }),
-            None => 0,
-        };
         if runs_script {
             return Some(Prefixed { at, from_input });
         }
+        package |= prefix.packages;
         let first = at + 1 + subcommand;
         let next = skip_options(words, first, prefix.with_value, prefix.dash);
         let options = words.get(first..next).unwrap_or_default();
@@ -226,6 +247,18 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         }
         from_input |= name == "xargs";
         at = next + prefix.operands;
+    }
+}
+
+/// Takes the version off a package's program at `at`: `rimraf@5` runs
+/// `rimraf`, and `@scope/tool@2` runs `tool`.
+fn drop_version(words: &mut [Word], at: usize) {
+    if let Some(word) = words.get_mut(at)
+        && let Some((name, _)) = word.text.rsplit_once('@')
+        && !name.is_empty()
+        && !name.ends_with('/')
+    {
+        word.text = name.to_owned();
     }
 }
 

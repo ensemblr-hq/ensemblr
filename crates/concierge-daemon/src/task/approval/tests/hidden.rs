@@ -151,3 +151,67 @@ fn many_shells_reading_a_pipe_count_the_command_once() {
 
     assert_eq!(deletes.len(), 1);
 }
+
+#[test]
+fn a_here_document_body_after_the_substitution_it_starts_in_is_data() {
+    for command in [
+        "x=$(cat <<'EOF')\ndon't\nEOF\nrm -rf ~/y",
+        "x=\"$(cat <<'EOF')\"\ndon't\nEOF\nrm -rf ~/y",
+    ] {
+        assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
+    }
+    assert_eq!(
+        bash("x=$(cat <<'EOF')\ndon't rm -rf ~/y\nEOF\necho \"$x\""),
+        ActionKind::ShellCommand
+    );
+}
+
+#[test]
+fn a_case_pattern_does_not_close_the_substitution_it_is_in() {
+    assert_eq!(
+        bash("v=\"$(case $1 in a) echo \"it's\" ;; esac)\"; rm -rf ~/y"),
+        ActionKind::PermanentDelete
+    );
+    assert_eq!(
+        bash("v=\"$(case $1 in a) echo hi ;; esac)\"; echo \"$v\""),
+        ActionKind::ShellCommand
+    );
+}
+
+#[test]
+fn installing_rimraf_is_not_a_delete_but_running_it_is() {
+    for command in [
+        "npm i -D rimraf",
+        "pnpm add -D rimraf",
+        "yarn add rimraf",
+        "npm uninstall rimraf",
+    ] {
+        assert_eq!(bash(command), ActionKind::ShellCommand, "{command}");
+    }
+    for command in [
+        "pnpm exec rimraf ~/x",
+        "yarn exec rimraf ~/x",
+        "npm exec rimraf ~/x",
+        "npm exec -- rimraf ~/x",
+    ] {
+        assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
+    }
+}
+
+#[test]
+fn a_package_version_after_npx_is_not_part_of_the_program() {
+    let task = Task::new();
+
+    assert_eq!(
+        task.sort("npx --yes rimraf@5 ~/dist"),
+        ActionKind::PermanentDelete
+    );
+    assert_eq!(
+        task.sort("npx @scope/rimraf@5 ~/dist"),
+        ActionKind::PermanentDelete
+    );
+    assert_eq!(
+        task.sort("npx rimraf@5 .work/dist"),
+        ActionKind::ShellCommand
+    );
+}

@@ -113,6 +113,9 @@ impl Lexer<'_> {
         inner.closer = Some(0);
         inner.run();
         self.broken |= inner.broken || !self.src.is_char_boundary(inner.pos);
+        // A here-document started inside, as in `x=$(cat <<EOF)`, has its
+        // body on the lines after the `)`: the outer lexer skips it there.
+        self.bodies_end = self.bodies_end.max(inner.bodies_end);
         self.pos = inner.pos;
         let end = if inner.closed {
             inner.pos.saturating_sub(1)
