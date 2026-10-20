@@ -6,9 +6,9 @@ use concierge_client::{
 use concierge_core::{OutputChange, ProjectId, TaskId};
 
 use super::{
-    Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction, item_facts,
-    kind_label, listed, project_choices, project_label, shares, task_facts, title, trash_button,
-    trashed_message,
+    Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction,
+    hidden_line, item_facts, kind_label, listed, project_choices, project_label, shares,
+    task_facts, title, trash_button, trashed_message,
 };
 
 const HOUR: u64 = 60 * 60 * 1000;
@@ -24,6 +24,17 @@ fn project(n: u8) -> ProjectId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
         .parse()
         .unwrap()
+}
+
+/// A report with no Tasks listed, `hidden` deleted ones left out.
+fn report(hidden: u64) -> StorageReport {
+    StorageReport {
+        totals: StorageTotals::default(),
+        tasks: Vec::new(),
+        hidden_deleted_tasks: hidden,
+        orphans: Vec::new(),
+        speech_model: None,
+    }
 }
 
 /// A Task `n` of `size` bytes, last active `active` hours ago, deleted
@@ -253,12 +264,7 @@ fn a_batch_lists_its_paths_and_adds_up_their_size() {
 
 #[test]
 fn the_trash_says_how_much_it_took_or_nothing_when_nothing_went() {
-    let report = StorageReport {
-        totals: StorageTotals::default(),
-        tasks: Vec::new(),
-        orphans: Vec::new(),
-        speech_model: None,
-    };
+    let report = report(0);
     let outcome = TrashOutcome {
         trashed: vec![PathBuf::from("/a")],
         freed: 78_000_000,
@@ -305,4 +311,30 @@ fn a_kept_item_says_why_it_stays_and_a_missing_one_has_no_button() {
         Some(TrashButton::Unavailable(OUTSIDE))
     );
     assert_eq!(trash_button(&item(created, false, 0)), None);
+}
+
+#[test]
+fn the_hidden_line_shows_only_where_the_list_would_show_those_deleted_tasks() {
+    let every = Listing::default();
+    let deleted = Listing {
+        shown: Shown::Deleted,
+        ..every
+    };
+
+    assert_eq!(
+        hidden_line(&report(41), &every).as_deref(),
+        Some("41 deleted Tasks with nothing left on disk are hidden.")
+    );
+    assert!(hidden_line(&report(1), &deleted).is_some());
+    assert_eq!(hidden_line(&report(0), &every), None);
+    let live = Listing {
+        shown: Shown::Live,
+        ..every
+    };
+    assert_eq!(hidden_line(&report(41), &live), None);
+    let in_project = Listing {
+        project: ProjectFilter::Project(project(1)),
+        ..every
+    };
+    assert_eq!(hidden_line(&report(41), &in_project), None);
 }

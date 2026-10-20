@@ -41,3 +41,4 @@ Deleting a Task removed its rows from the projections and its Scratch from disk,
 - Claude Code's directory is taken to be `~/.claude`, as the sandbox takes it (ADR 0018). Transcripts under a `CLAUDE_CONFIG_DIR` elsewhere aren't listed.
 - `PROTOCOL_VERSION` is 18; THE-268 took 17 while this was in flight.
 - Update (ADR 0057): each Task's work folder, `.work` in its Scratch, is an item of its own, which can go to the trash by itself and goes with the Scratch. Work files in the Scratch aren't listed one by one.
+- Update (ADR 0085): a deleted Task with nothing left on disk leaves the list, and the report counts it in `hidden_deleted_tasks`. The history keeps its record.

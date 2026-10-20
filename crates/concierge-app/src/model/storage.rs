@@ -7,7 +7,9 @@ pub(crate) mod deletion;
 
 use std::path::PathBuf;
 
-use concierge_client::{StorageItem, StorageItemKind, StorageTotals, TaskStorage, TrashOutcome};
+use concierge_client::{
+    StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
+};
 use concierge_core::{OutputChange, ProjectId};
 
 use crate::model::automations::relative;
@@ -23,7 +25,7 @@ pub(crate) const CLEANUP_LINE: &str = "Their Scratch and Claude Code session fil
 
 /// What the list of Tasks is.
 pub(crate) const TASKS_LINE: &str =
-    "Every Task, deleted ones included, with the files it keeps on disk.";
+    "Every live Task, and each deleted Task that still has files on disk, with what it keeps.";
 
 /// What an orphan is.
 pub(crate) const ORPHANS_LINE: &str =
@@ -134,6 +136,16 @@ pub(crate) fn listed<'a>(tasks: &'a [TaskStorage], listing: &Listing) -> Vec<&'a
         Sort::Date => listed.sort_by_key(|task| std::cmp::Reverse(date(task))),
     }
     listed
+}
+
+/// The quiet line under the list that says how many deleted Tasks with
+/// nothing left on disk the daemon left out of `report`, when `listing`
+/// would show them: deleted Tasks, from every Project (ADR 0085).
+pub(crate) fn hidden_line(report: &StorageReport, listing: &Listing) -> Option<String> {
+    if listing.shown == Shown::Live || listing.project != ProjectFilter::Any {
+        return None;
+    }
+    report.hidden_line()
 }
 
 /// When `task` last changed: its deletion, or its last activity while it

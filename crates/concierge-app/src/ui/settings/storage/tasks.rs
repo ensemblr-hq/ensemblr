@@ -17,7 +17,7 @@ use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use crate::model::previews::size;
 use crate::model::storage::{
-    ProjectFilter, Shown, Sort, TASKS_LINE, project_label, task_facts, title,
+    ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, project_label, task_facts, title,
 };
 use crate::state::storage::StorageModel;
 use crate::ui::parts::{brand, brand_text, no_text_selection, now_ms};
@@ -38,15 +38,12 @@ pub(super) fn tasks(
             rows.extend(task_items(task, model, home, locked, cx));
         }
     }
+    let report = model.read(cx).report();
     if rows.is_empty() {
-        let none = model
-            .read(cx)
-            .report()
-            .is_none_or(|report| report.tasks.is_empty());
-        let text = if none {
-            "No Tasks yet."
-        } else {
-            "No Tasks match."
+        let text = match report {
+            Some(report) if !report.tasks.is_empty() => "No Tasks match.",
+            Some(report) if report.hidden_deleted_tasks > 0 => "No Tasks keep anything on disk.",
+            _ => "No Tasks yet.",
         };
         rows.push(
             div()
@@ -56,10 +53,12 @@ pub(super) fn tasks(
                 .into_any_element(),
         );
     }
+    let hidden = report.and_then(|report| hidden_line(report, model.read(cx).listing()));
     let body = gpui_component::v_flex()
         .gap_3()
         .child(filters(model, cx))
-        .child(group(rows, cx));
+        .child(group(rows, cx))
+        .children(hidden.map(|line| note(line, cx)));
     section("Tasks", Some(TASKS_LINE), body, cx).into_any_element()
 }
 
