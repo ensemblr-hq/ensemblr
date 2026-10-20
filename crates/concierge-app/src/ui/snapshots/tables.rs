@@ -110,6 +110,7 @@ fn attached(task: concierge_client::TaskInfo, answer: &str) -> TaskFeed {
             context_window: None,
             subagents: Vec::new(),
             held: Vec::new(),
+            waiting: Vec::new(),
         }),
     }
 }

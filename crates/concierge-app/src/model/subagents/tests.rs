@@ -109,6 +109,7 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
         context_window: None,
         subagents: subagents.iter().map(|&call| call.to_owned()).collect(),
         held: Vec::new(),
+        waiting: Vec::new(),
     }
 }
 

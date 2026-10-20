@@ -45,6 +45,7 @@ fn a_notice_survives_a_round_trip_through_json() {
         Some(NoticeRemedy::NetworkSettings {
             refused: vec!["mcp.linear.app".to_owned()],
         }),
+        Some(NoticeRemedy::Continue),
     ] {
         let event = Event::Activity(TaskActivity::Notice {
             task: TaskId::from_uuid(Uuid::from_u128(1)),

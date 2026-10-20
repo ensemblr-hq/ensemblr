@@ -266,6 +266,8 @@ impl Actor {
     }
 
     pub(super) fn set_status(&mut self, status: TaskStatus) {
+        // Whether the Task works decides whether changes wait for its turn.
+        self.tell_waiting();
         if self.status == status {
             return;
         }
@@ -383,6 +385,7 @@ impl Actor {
             context_window: self.context_window.usage(),
             subagents: self.subagents.calls(),
             held: self.held_messages(),
+            waiting: self.waiting(),
         }
     }
 }

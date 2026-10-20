@@ -41,7 +41,8 @@ pub use concierge_protocol::{
     SignInProgress, SignedInAccount, SnippetPart, SocketPathError, StorageItem, StorageItemKind,
     StorageKind, StorageReport, StorageTotals, StorageUsage, Support, SyncStatus, TaskDirectories,
     TaskInfo, TaskState, TaskStatus, TaskStorage, TrashOutcome, TrashRefusal, TriggerSpec,
-    TurnOutcome, Update, WebhookInfo, default_socket_path, plain_label, turn_failed_notice,
+    TurnOutcome, Update, WaitingChange, WebhookInfo, default_socket_path, plain_label,
+    turn_failed_notice,
 };
 pub use error::ClientError;
 pub use size::readable_size;

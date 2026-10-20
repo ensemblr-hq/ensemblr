@@ -343,6 +343,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         context_window: None,
                         subagents: running.iter().map(|&call| call.to_owned()).collect(),
                         held: Vec::new(),
+                        waiting: Vec::new(),
                     }),
                 },
                 cx,

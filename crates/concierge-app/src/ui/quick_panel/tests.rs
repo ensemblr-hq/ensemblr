@@ -77,6 +77,7 @@ fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Tas
                     context_window: None,
                     subagents: Vec::new(),
                     held: Vec::new(),
+                    waiting: Vec::new(),
                 }),
             },
             cx,

@@ -14,7 +14,7 @@ use crate::request::Request;
 use crate::response::Response;
 use crate::task::{
     ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, TaskInfo, TaskStatus,
-    TurnOutcome,
+    TurnOutcome, WaitingChange,
 };
 use crate::wire;
 
@@ -164,6 +164,12 @@ pub enum Update {
         /// without an entry for it in the history was dropped, and the
         /// daemon records a notice saying so.
         held: Vec<HeldMessage>,
+    },
+    /// The changes that wait for the turn at work to end changed: one came,
+    /// or the turn ended and they all took effect.
+    WaitingChanged {
+        /// All of them now, oldest first.
+        changes: Vec<WaitingChange>,
     },
     /// The Projects changed, here or on another Machine: a client showing
     /// them asks for them again. A Task list subscription gets this.

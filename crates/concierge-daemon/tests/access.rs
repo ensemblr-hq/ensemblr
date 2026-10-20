@@ -10,7 +10,7 @@
 mod support;
 
 use concierge_client::{
-    ClientError, Entry, EntryKind, FailureKind, TaskStatus, TurnOutcome, Update,
+    ClientError, Entry, EntryKind, FailureKind, NoticeRemedy, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode};
 use support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
@@ -148,7 +148,7 @@ async fn an_archived_task_can_change_level() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn changing_the_level_stops_a_claude_that_is_working() {
+async fn lowering_the_level_stops_a_claude_that_is_working_and_says_why() {
     let harness = harness(&format!("{HANDSHAKE}{ANSWERS_UNTIL_STOPPED}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
@@ -178,6 +178,21 @@ async fn changing_the_level_stops_a_claude_that_is_working() {
     let listed = client.list_tasks(false).await.unwrap();
     assert_eq!(listed[0].status, TaskStatus::Idle);
     assert_eq!(listed[0].access, AccessLevel::HomeAccess);
+    let (history, _) = client.attach(task.id).await.unwrap();
+    let notices: Vec<(&str, Option<&NoticeRemedy>)> = history
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Notice { text, remedy } => Some((text.as_str(), remedy.as_ref())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        notices,
+        [(
+            "Claude stopped because the Access level went down to Home access.",
+            Some(&NoticeRemedy::Continue)
+        )]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

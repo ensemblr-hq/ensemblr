@@ -62,6 +62,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
         context_window: None,
         subagents: Vec::new(),
         held: Vec::new(),
+        waiting: Vec::new(),
     }
 }
 
@@ -409,6 +410,36 @@ fn a_notice_keeps_where_the_user_can_deal_with_it() {
             remedy: Some(remedy),
         }]
     );
+}
+
+#[test]
+fn only_a_message_from_the_user_counts_as_writing_after_a_notice() {
+    let stopped = entry(
+        2,
+        EntryKind::Notice {
+            text: "Claude stopped because the Task's Connectors changed.".to_owned(),
+            remedy: Some(NoticeRemedy::Continue),
+        },
+    );
+    let answered = Timeline::new(
+        vec![
+            message(1, Author::User, "Start"),
+            stopped.clone(),
+            message(3, Author::Claude, "Hello"),
+        ],
+        &state(None, vec![]),
+    );
+    let continued = Timeline::new(
+        vec![
+            message(1, Author::User, "Start"),
+            stopped,
+            message(3, Author::User, "Continue"),
+        ],
+        &state(None, vec![]),
+    );
+
+    assert!(!answered.user_wrote_after(1));
+    assert!(continued.user_wrote_after(1));
 }
 
 #[test]

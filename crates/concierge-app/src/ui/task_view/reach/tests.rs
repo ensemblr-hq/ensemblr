@@ -126,6 +126,7 @@ fn open_menu<'a>(
                     context_window: None,
                     subagents: Vec::new(),
                     held: Vec::new(),
+                    waiting: Vec::new(),
                 }),
             },
             cx,

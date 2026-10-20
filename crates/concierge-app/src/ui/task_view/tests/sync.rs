@@ -49,6 +49,7 @@ fn attach_task(
                     context_window: None,
                     subagents: Vec::new(),
                     held: held.to_vec(),
+                    waiting: Vec::new(),
                 }),
             },
             cx,

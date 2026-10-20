@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use concierge_client::{
     ClaudeOptions, Client, ClientError, ContextWindowUsage, Entry, EntryKind, FailureKind,
-    PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update,
+    PermissionAnswer, TaskEvent, TaskInfo, TaskState, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, Grant, TaskId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
@@ -80,6 +80,9 @@ pub(crate) struct TaskModel {
     options: ClaudeOptions,
     /// How full the Task's context window is, once its `claude` has said.
     context_window: Option<ContextWindowUsage>,
+    /// The changes that widen what the Task can do and wait for the turn at
+    /// work to end.
+    waiting: Vec<WaitingChange>,
     /// The Task's files that are only on another Machine, by path, with its
     /// name (ADR 0076): they have no preview here.
     elsewhere_files: HashMap<PathBuf, String>,
@@ -172,6 +175,7 @@ impl TaskModel {
             timeline: Timeline::default(),
             options: ClaudeOptions::default(),
             context_window: None,
+            waiting: Vec::new(),
             elsewhere_files: HashMap::new(),
             outputs_read: Refresh::Idle,
             history_read: Refresh::Idle,
@@ -246,6 +250,7 @@ impl TaskModel {
         self.timeline.reread(history, &state);
         self.options = state.options.clone();
         self.context_window = state.context_window;
+        self.waiting.clone_from(&state.waiting);
         self.info = Some(state.task);
         self.attached = true;
         self.rebuilds += 1;
@@ -312,6 +317,7 @@ impl TaskModel {
             Update::ContextWindowChanged { context_window } => {
                 self.context_window = *context_window;
             }
+            Update::WaitingChanged { changes } => self.waiting.clone_from(changes),
             _ => {}
         }
     }
@@ -497,6 +503,11 @@ impl TaskModel {
     /// has said since the daemon started.
     pub(crate) const fn context_window(&self) -> Option<ContextWindowUsage> {
         self.context_window
+    }
+
+    /// The changes that wait for the turn at work to end, oldest first.
+    pub(crate) fn waiting(&self) -> &[WaitingChange] {
+        &self.waiting
     }
 
     /// Whether the history has been read.

@@ -60,8 +60,9 @@ impl Actor {
                 // model, and the switch may have moved it.
                 self.send_thinking_level(true).await;
                 // It runs the Task's model now, so what waited for a fresh
-                // `claude` goes to this one.
-                if mem::take(&mut self.stale.model) {
+                // `claude` goes to this one, unless it waits for what a
+                // fresh one can do as well.
+                if mem::take(&mut self.stale.model) && !self.stale.holds_messages() {
                     for text in mem::take(&mut self.queued) {
                         self.write_message(&text).await;
                     }
@@ -76,19 +77,20 @@ impl Actor {
     }
 
     /// A turn ended on a `claude` that may be on another model than the
-    /// Task's, and messages wait for one that isn't: it starts now, and they
-    /// go to it. Messages it took before the model changed are its own to
-    /// answer first, and so are the Subagents it runs, which would stop
-    /// with it, and their reports, which only it can hand Claude.
-    pub(super) async fn restart_for_model(&mut self) {
-        if !self.stale.model
+    /// Task's, or that started before a change widened what the Task can
+    /// do, and messages wait for one that isn't: it starts now, and they go
+    /// to it. Messages it took before the change are its own to answer
+    /// first, and so are the Subagents it runs, which would stop with it,
+    /// and their reports, which only it can hand Claude.
+    pub(super) async fn restart_if_stale(&mut self) {
+        if !self.stale.holds_messages()
             || self.queued.is_empty()
             || self.turn.is_running()
             || self.subagents.is_busy()
         {
             return;
         }
-        tracing::info!(task = %self.task.id(), "the turn on the old model ended; claude starts again on the Task's model");
+        tracing::info!(task = %self.task.id(), model = self.stale.model, widened = self.stale.widened.len(), "the turn ended; claude starts again with the Task's model and what it can do now");
         self.stop_running().await;
         self.working_directory = None;
         self.sandbox = None;

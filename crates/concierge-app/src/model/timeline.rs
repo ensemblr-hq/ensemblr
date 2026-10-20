@@ -332,6 +332,21 @@ impl Timeline {
         &self.items
     }
 
+    /// Whether the user wrote to the Task after the item at `index`: a
+    /// message in the history, or one on its way.
+    pub(crate) fn user_wrote_after(&self, index: usize) -> bool {
+        !self.pending.is_empty()
+            || self.items.iter().skip(index + 1).any(|item| {
+                matches!(
+                    item,
+                    Item::Message {
+                        author: Author::User,
+                        ..
+                    }
+                )
+            })
+    }
+
     /// When the item at `index` last changed, in milliseconds since the
     /// Unix epoch, or 0 for none.
     pub(crate) fn stamp(&self, index: usize) -> u64 {
@@ -419,6 +434,7 @@ impl Timeline {
             Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
             | Update::ContextWindowChanged { .. }
+            | Update::WaitingChanged { .. }
             | Update::ComputerUseConsent { .. }
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }

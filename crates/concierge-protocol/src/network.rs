@@ -84,6 +84,9 @@ pub enum NoticeRemedy {
         #[serde(default)]
         connectors: Vec<String>,
     },
+    /// A message that picks the turn up again where a change to the Task
+    /// stopped it, in what the Task can do now.
+    Continue,
 }
 
 #[cfg(test)]
