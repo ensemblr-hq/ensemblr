@@ -43,12 +43,20 @@ fn plain_allow_and_deny_still_send_their_own_answers(cx: &mut TestAppContext) {
     model.update(cx, |model, cx| model.answer("r2".to_owned(), false, cx));
     wait_until(cx, |_| fake.requests("answer_permission").len() == 2);
 
-    let answers: Vec<Value> = fake
+    let mut answers: Vec<(Value, Value)> = fake
         .requests("answer_permission")
         .iter()
-        .map(|request| request["answer"]["answer"].clone())
+        .map(|request| {
+            let answer = request["answer"]["answer"].clone();
+            (request["request"].clone(), answer)
+        })
         .collect();
-    assert_eq!(answers, [json!("allow"), json!("deny")]);
+    // Each answer is a request of its own, so they can arrive in either order.
+    answers.sort_by(|(a, _), (b, _)| a.as_str().cmp(&b.as_str()));
+    assert_eq!(
+        answers,
+        [(json!("r1"), json!("allow")), (json!("r2"), json!("deny"))]
+    );
 }
 
 #[gpui::test]
