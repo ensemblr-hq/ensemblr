@@ -1,7 +1,80 @@
 //! Sorting a tool call into the [`Action`] approval decides on.
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use concierge_core::{AccessLevel, Action, ActionKind};
 use serde_json::Value;
+
+/// What approval knows of a Task when it sorts one of its tool calls.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Context<'a> {
+    /// The Task's Scratch. A delete of nothing but what is inside it, its
+    /// `.work` folder included, removes Claude's own files and counts as a
+    /// shell command, not a permanent delete (ADR 0083).
+    pub(crate) scratch: &'a Path,
+    /// Where every shell command starts: the directory `claude` runs in.
+    /// Claude Code goes back to it after each command.
+    pub(crate) working_directory: &'a Path,
+    /// The home directory, for a path that starts with `~`.
+    pub(crate) home: &'a Path,
+    /// What the user allowed to delete for the rest of the Task: deleting
+    /// programs such as `rm` or `find -delete`, and MCP tools.
+    pub(crate) allowed: &'a BTreeSet<String>,
+}
+
+/// A tool call as approval sorts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sorted {
+    /// What the call does.
+    pub(crate) kind: ActionKind,
+    /// For a permanent delete, what deletes: the program, such as `rm`,
+    /// `find -delete`, `git clean` or `rsync --delete`, or the MCP tool's
+    /// name. "Allow for the rest of this Task" allows it by this name.
+    pub(crate) deleter: Option<String>,
+    /// For a permanent delete, the part of the call to quote in the
+    /// prompt: the simple command that deletes, as Claude wrote it, or the
+    /// MCP tool's name.
+    pub(crate) trigger: Option<String>,
+}
+
+/// What a call of `tool` with `input` does, for a Task in `context`.
+///
+/// A delete the user allowed for the rest of the Task, or one of nothing
+/// but the Task's own Scratch, counts as what the call is besides: a shell
+/// command, or an MCP tool's outbound action.
+pub(crate) fn sort(tool: &str, input: &Value, context: &Context<'_>) -> Sorted {
+    let kind = kind_of(tool, input);
+    if kind != ActionKind::PermanentDelete {
+        return Sorted {
+            kind,
+            deleter: None,
+            trigger: None,
+        };
+    }
+    let (deleter, trigger, otherwise) = if tool == "Bash" {
+        let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+        (
+            "rm".to_owned(),
+            command.trim().to_owned(),
+            ActionKind::ShellCommand,
+        )
+    } else {
+        (tool.to_owned(), tool.to_owned(), ActionKind::OutboundAction)
+    };
+    if context.allowed.contains(&deleter) {
+        return Sorted {
+            kind: otherwise,
+            deleter: None,
+            trigger: None,
+        };
+    }
+    Sorted {
+        kind,
+        deleter: Some(deleter),
+        trigger: Some(trigger),
+    }
+}
 
 /// Programs that delete what they're given for good.
 const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];

@@ -95,7 +95,8 @@ pub(crate) mod output_change {
     }
 }
 
-/// An [`ApprovalMode`](concierge_core::ApprovalMode) as `ask` or `auto`.
+/// An [`ApprovalMode`](concierge_core::ApprovalMode) as `ask`, `auto` or
+/// `never_ask`.
 pub(crate) mod approval_mode {
     use concierge_core::ApprovalMode;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -105,6 +106,7 @@ pub(crate) mod approval_mode {
     enum Wire {
         Ask,
         Auto,
+        NeverAsk,
     }
 
     #[expect(
@@ -118,6 +120,7 @@ pub(crate) mod approval_mode {
         match mode {
             ApprovalMode::Ask => Wire::Ask,
             ApprovalMode::Auto => Wire::Auto,
+            ApprovalMode::NeverAsk => Wire::NeverAsk,
         }
         .serialize(serializer)
     }
@@ -128,6 +131,52 @@ pub(crate) mod approval_mode {
         Ok(match Wire::deserialize(deserializer)? {
             Wire::Ask => ApprovalMode::Ask,
             Wire::Auto => ApprovalMode::Auto,
+            Wire::NeverAsk => ApprovalMode::NeverAsk,
+        })
+    }
+}
+
+/// An [`AskReason`](concierge_core::AskReason) in snake case:
+/// `approval_mode`, `permanent_delete`, `outside_access_level` or
+/// `connector_asks_first`.
+pub(crate) mod ask_reason {
+    use concierge_core::AskReason;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Wire {
+        ApprovalMode,
+        PermanentDelete,
+        OutsideAccessLevel,
+        ConnectorAsksFirst,
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(crate) fn serialize<S: Serializer>(
+        reason: &AskReason,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match reason {
+            AskReason::ApprovalMode => Wire::ApprovalMode,
+            AskReason::PermanentDelete => Wire::PermanentDelete,
+            AskReason::OutsideAccessLevel => Wire::OutsideAccessLevel,
+            AskReason::ConnectorAsksFirst => Wire::ConnectorAsksFirst,
+        }
+        .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<AskReason, D::Error> {
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::ApprovalMode => AskReason::ApprovalMode,
+            Wire::PermanentDelete => AskReason::PermanentDelete,
+            Wire::OutsideAccessLevel => AskReason::OutsideAccessLevel,
+            Wire::ConnectorAsksFirst => AskReason::ConnectorAsksFirst,
         })
     }
 }
@@ -177,7 +226,7 @@ pub(crate) mod access_level {
 }
 
 /// An optional [`ApprovalMode`](concierge_core::ApprovalMode) as `ask`,
-/// `auto` or `null`.
+/// `auto`, `never_ask` or `null`.
 pub(crate) mod optional_approval_mode {
     use concierge_core::ApprovalMode;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};

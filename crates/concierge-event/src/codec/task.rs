@@ -3,7 +3,7 @@
 
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
-    StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange, StoredTask,
+    StoredAskReason, StoredAuthor, StoredPermissionOutcome, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange, StoredTask,
     StoredTaskEvent, corrupt, to_folder, to_mapped_path, to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
@@ -253,6 +253,25 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
+            TaskActivity::PermissionAsked {
+                call,
+                tool,
+                reason,
+                trigger,
+                deleter,
+                outcome,
+                subagent,
+                ..
+            } => Self::PermissionAsked {
+                task,
+                call: call.clone(),
+                tool: tool.clone(),
+                reason: StoredAskReason::from_reason(*reason),
+                trigger: trigger.clone(),
+                deleter: deleter.clone(),
+                outcome: StoredPermissionOutcome::from_outcome(*outcome),
+                subagent: subagent.clone(),
+            },
         }
     }
 
@@ -342,6 +361,31 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
+            Self::PermissionAsked {
+                task: id,
+                call,
+                tool,
+                reason,
+                trigger,
+                deleter,
+                outcome,
+                subagent,
+            } => {
+                let (Some(reason), Some(outcome)) = (reason.to_reason(), outcome.to_outcome())
+                else {
+                    return Ok(None);
+                };
+                TaskActivity::PermissionAsked {
+                    task: task(id),
+                    call: call.clone(),
+                    tool: tool.clone(),
+                    reason,
+                    trigger: trigger.clone(),
+                    deleter: deleter.clone(),
+                    outcome,
+                    subagent: subagent.clone(),
+                }
+            }
             Self::Unknown => return Ok(None),
         }))
     }
