@@ -29,7 +29,13 @@ pub(crate) const HELD_BACK: &str = "Not while Claude is using your computer.";
 
 /// Whether moving from `from` to `to` lets a Task do more without asking.
 pub(crate) const fn widens_approval(from: ApprovalMode, to: ApprovalMode) -> bool {
-    matches!((from, to), (ApprovalMode::Ask, ApprovalMode::Auto))
+    matches!(
+        (from, to),
+        (
+            ApprovalMode::Ask,
+            ApprovalMode::Auto | ApprovalMode::NeverAsk
+        ) | (ApprovalMode::Auto, ApprovalMode::NeverAsk)
+    )
 }
 
 /// Whether each Grant works on this machine, as the daemon last said.
@@ -458,6 +464,17 @@ mod tests {
         assert!(!super::widens_approval(
             ApprovalMode::Auto,
             ApprovalMode::Ask
+        ));
+        for (from, to) in [
+            (ApprovalMode::Ask, ApprovalMode::NeverAsk),
+            (ApprovalMode::Auto, ApprovalMode::NeverAsk),
+        ] {
+            assert!(super::widens_approval(from, to), "{from} to {to}");
+            assert!(!super::widens_approval(to, from), "{to} to {from}");
+        }
+        assert!(!super::widens_approval(
+            ApprovalMode::NeverAsk,
+            ApprovalMode::NeverAsk
         ));
     }
 }

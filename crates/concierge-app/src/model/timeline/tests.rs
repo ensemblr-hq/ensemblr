@@ -3,7 +3,9 @@ use concierge_client::{
     PermissionPrompt, QuestionPrompt, QuestionResolution, Resolution, TaskInfo, TaskState,
     TaskStatus, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AskReason, Grant, MachineId, OutputChange, TaskId,
+};
 
 use super::{AnsweredQuestions, Item, Timeline, ToolCall, ToolResult, TurnEnd};
 
@@ -74,6 +76,9 @@ fn prompt(request: &str) -> PermissionPrompt {
         input: "{}".to_owned(),
         reason: None,
         blocked_path: None,
+        why: AskReason::ApprovalMode,
+        trigger: None,
+        allow_for_task: None,
     }
 }
 
@@ -673,4 +678,74 @@ fn a_refusal_for_unmapped_folders_is_remembered_until_the_message_goes_again() {
     timeline.resend(id).unwrap();
     assert!(!timeline.pending_message(id).unwrap().unmapped);
     assert!(timeline.is_posting());
+}
+
+fn ended_prompt(sequence: u64, deleter: Option<&str>, resolution: Resolution) -> Entry {
+    entry(
+        sequence,
+        EntryKind::PermissionAsked {
+            call: Some("c1".to_owned()),
+            tool: "Bash".to_owned(),
+            why: AskReason::PermanentDelete,
+            trigger: Some("rm -r old".to_owned()),
+            deleter: deleter.map(str::to_owned),
+            resolution,
+        },
+    )
+}
+
+#[test]
+fn a_prompt_that_ended_is_one_line_with_its_reason_trigger_and_outcome() {
+    let timeline = Timeline::new(
+        vec![
+            message(1, Author::User, "clean up"),
+            ended_prompt(2, None, Resolution::Allowed),
+            ended_prompt(3, Some("rm"), Resolution::AllowedForTask),
+            ended_prompt(4, None, Resolution::Denied),
+            ended_prompt(5, None, Resolution::Withdrawn),
+        ],
+        &state(None, vec![]),
+    );
+
+    let lines: Vec<(&str, Option<&str>, &str)> = timeline
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            Item::Permission(line) => Some((
+                line.sentence.as_str(),
+                line.trigger.as_deref(),
+                line.outcome.as_str(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let sentence = "This deletes something for good.";
+    assert_eq!(
+        lines,
+        [
+            (sentence, Some("rm -r old"), "Allowed"),
+            (
+                sentence,
+                Some("rm -r old"),
+                "Allowed `rm` for the rest of this Task"
+            ),
+            (sentence, Some("rm -r old"), "Refused"),
+            (sentence, Some("rm -r old"), "Withdrawn"),
+        ]
+    );
+}
+
+#[test]
+fn a_prompt_that_ended_is_not_a_notice() {
+    let timeline = Timeline::new(
+        vec![ended_prompt(1, None, Resolution::Allowed)],
+        &state(None, vec![]),
+    );
+
+    assert!(
+        timeline
+            .items()
+            .iter()
+            .all(|item| !matches!(item, Item::Notice { .. }))
+    );
 }

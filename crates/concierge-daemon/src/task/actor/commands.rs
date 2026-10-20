@@ -145,45 +145,43 @@ impl Actor {
         self.shared
             .computer_use
             .refuse_permission_answer(self.task.id())?;
-        let unknown = || {
-            Failure::new(
-                FailureKind::UnknownPermissionRequest,
-                format!(
-                    "No permission request {request} is waiting; it was answered or withdrawn."
-                ),
-            )
-        };
-        let index = self
-            .prompts
-            .iter()
-            .position(|waiting| waiting.prompt.request == request)
-            .ok_or_else(unknown)?;
-        let Slot::Running(session) = &mut self.session else {
-            return Err(unknown());
-        };
         let (decision, resolution) = match answer {
             PermissionAnswer::Allow => (PermissionDecision::allow(), Resolution::Allowed),
+            PermissionAnswer::AllowForTask => {
+                self.offers_allow_for_task(request)?;
+                (PermissionDecision::allow(), Resolution::AllowedForTask)
+            }
             PermissionAnswer::Deny { message } => (
                 PermissionDecision::deny(message.unwrap_or_else(|| DEFAULT_REFUSAL.to_owned())),
                 Resolution::Denied,
             ),
         };
-        let waiting = self.prompts.remove(index);
-        if let Err(error) = session.answer_permission(&waiting.id, decision).await {
-            self.resolved(waiting.prompt.request, Resolution::Withdrawn);
-            return Err(match error {
-                SessionError::UnknownPermissionRequest(_) => unknown(),
-                other => Failure::new(
-                    FailureKind::Internal,
-                    format!("Couldn't pass the answer to Claude: {}", describe(&other)),
-                ),
-            });
+        self.conclude(request, decision, resolution).await?;
+        // The same delete waiting in another prompt goes ahead too.
+        if resolution == Resolution::AllowedForTask {
+            self.decide_waiting_again().await;
         }
-        if resolution == Resolution::Denied {
-            self.refused.extend(waiting.call);
-        }
-        self.resolved(waiting.prompt.request, resolution);
         Ok(())
+    }
+
+    /// Fails unless the prompt `request` waits and offers "Allow for the
+    /// rest of this Task".
+    fn offers_allow_for_task(&self, request: &str) -> Result<(), Failure> {
+        let waiting = self
+            .prompts
+            .iter()
+            .find(|waiting| waiting.prompt.request == request);
+        match waiting {
+            Some(waiting) if waiting.prompt.allow_for_task.is_none() => Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!(
+                    "Permission request {request} doesn't offer to allow it for the rest of \
+                     the Task; only a permanent delete in Auto does."
+                ),
+            )),
+            // An unknown request fails as unknown once it is concluded.
+            _ => Ok(()),
+        }
     }
 
     /// Answers, or declines, Claude's Questions. History keeps what the

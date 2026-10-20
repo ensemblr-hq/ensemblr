@@ -8,10 +8,9 @@ use std::process::ExitCode;
 
 use concierge_client::{
     Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, HeldMessage,
-    PermissionAnswer, PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState,
-    TaskStatus, TaskSubscription, TurnOutcome, Update, turn_failed_notice,
+    PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
+    TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
-use concierge_core::ApprovalMode;
 use rustix::termios::QueueSelector;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
@@ -20,9 +19,6 @@ use crate::{CliError, out, project, render};
 
 /// The exit code for a CLI that detached on Ctrl-C, as shells expect.
 const DETACHED: u8 = 130;
-
-/// What the terminal asks about a permission request.
-const QUESTION: &str = "Allow? [y/n] ";
 
 /// The tool Claude Code asks its Questions with.
 const ASK_TOOL: &str = "AskUserQuestion";
@@ -465,7 +461,11 @@ impl Follow<'_> {
         };
         self.end_line();
         discard_typed_ahead();
-        eprint!("\n{}\n{QUESTION}", render::prompt(&prompt));
+        eprint!(
+            "\n{}\n{}",
+            render::prompt(&prompt),
+            render::question(&prompt)
+        );
         self.asking = Some(prompt.request);
     }
 
@@ -548,15 +548,17 @@ impl Follow<'_> {
             );
             return Ok(());
         };
-        let answer = match line.trim().to_ascii_lowercase().as_str() {
-            "y" | "yes" => PermissionAnswer::Allow,
-            "n" | "no" => PermissionAnswer::Deny { message: None },
-            // Only an explicit answer counts, not a stray line typed ahead.
-            _ => {
-                eprint!("Please answer y or n. {QUESTION}");
-                self.asking = Some(request);
-                return Ok(());
-            }
+        let Some(prompt) = self.prompts.iter().find(|prompt| prompt.request == request) else {
+            return Ok(());
+        };
+        // Only an explicit answer counts, not a stray line typed ahead.
+        let Some(answer) = render::permission_answer(&line, prompt) else {
+            eprint!(
+                "Please answer with one of the letters shown. {}",
+                render::question(prompt)
+            );
+            self.asking = Some(request);
+            return Ok(());
         };
         self.prompts.retain(|prompt| prompt.request != request);
         let task = self.subscription.task();
@@ -618,11 +620,7 @@ fn files_note(count: usize) -> String {
 fn setting_line(kind: &EntryKind) -> Option<String> {
     Some(match kind {
         EntryKind::ApprovalModeChanged { approval_mode } => {
-            let mode = match approval_mode {
-                ApprovalMode::Ask => "Ask",
-                ApprovalMode::Auto => "Auto",
-            };
-            format!("Approval mode is now {mode}")
+            format!("Approval mode is now {approval_mode}")
         }
         EntryKind::ModelChanged { model } => {
             let model = model.as_deref().unwrap_or("Claude Code's default");
@@ -641,6 +639,13 @@ fn setting_line(kind: &EntryKind) -> Option<String> {
             switched_on,
             switched_off,
         } => render::grants_switched(switched_on, switched_off),
+        EntryKind::PermissionAsked {
+            tool,
+            why,
+            trigger,
+            resolution,
+            ..
+        } => render::permission_asked(*why, trigger.as_deref(), tool, *resolution),
         _ => return None,
     })
 }

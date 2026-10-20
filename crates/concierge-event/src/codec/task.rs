@@ -361,31 +361,7 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
-            Self::PermissionAsked {
-                task: id,
-                call,
-                tool,
-                reason,
-                trigger,
-                deleter,
-                outcome,
-                subagent,
-            } => {
-                let (Some(reason), Some(outcome)) = (reason.to_reason(), outcome.to_outcome())
-                else {
-                    return Ok(None);
-                };
-                TaskActivity::PermissionAsked {
-                    task: task(id),
-                    call: call.clone(),
-                    tool: tool.clone(),
-                    reason,
-                    trigger: trigger.clone(),
-                    deleter: deleter.clone(),
-                    outcome,
-                    subagent: subagent.clone(),
-                }
-            }
+            Self::PermissionAsked { .. } => return Ok(self.to_permission_asked()),
             Self::Unknown => return Ok(None),
         }))
     }

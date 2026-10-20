@@ -16,7 +16,7 @@ use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
     Keystroke, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::radio::Radio;
 use gpui_component::{Disableable as _, Sizable as _, ThemeStyled as _};
@@ -223,10 +223,23 @@ pub(crate) fn picker(
     picks: Vec<Pick>,
     choose: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    picker_marked(id, shown, disabled, false, picks, choose)
+}
+
+/// [`picker`], in the theme's warning colour when `warning`: for the one
+/// choice that deserves a second look, such as Never ask.
+pub(crate) fn picker_marked(
+    id: &'static str,
+    shown: impl Into<SharedString>,
+    disabled: bool,
+    warning: bool,
+    picks: Vec<Pick>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let choose: Choose = Rc::new(choose);
-    Button::new(id)
-        .small()
-        .outline()
+    let button = Button::new(id).small().outline();
+    let button = if warning { button.warning() } else { button };
+    button
         .max_w_full()
         .label(shown)
         .dropdown_caret(true)

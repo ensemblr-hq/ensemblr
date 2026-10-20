@@ -4,7 +4,9 @@ use std::mem;
 use std::sync::Arc;
 
 use concierge_core::{Access, RunOutcome, Task, TaskId};
-use concierge_event::{AutomationEvent, Event, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
+use concierge_event::{
+    AutomationEvent, Event, NoticeRemedy, PermissionOutcome, Recorded, TaskActivity, TaskEvent,
+};
 use concierge_protocol::{
     Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
     Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
@@ -67,6 +69,14 @@ impl Actor {
             }
             if let Some(place) = recorded.event.place(recorded.at) {
                 self.place = place;
+            }
+            if let Event::Activity(TaskActivity::PermissionAsked {
+                deleter: Some(deleter),
+                outcome: PermissionOutcome::AllowedForTask,
+                ..
+            }) = &recorded.event
+            {
+                self.allowed_for_task.insert(deleter.clone());
             }
             if let Event::Task(TaskEvent::Renamed { title, .. }) = &recorded.event {
                 self.title = Some(title.to_string());
@@ -208,16 +218,16 @@ impl Actor {
 
     /// Withdraws every waiting request and Question. The caller settles the
     /// status.
-    pub(super) fn withdraw_prompts(&mut self) {
+    pub(super) async fn withdraw_prompts(&mut self) {
         let prompts = mem::take(&mut self.prompts);
-        self.withdraw(prompts);
+        self.withdraw(prompts).await;
         self.withdraw_questions();
     }
 
     /// Withdraws what waits from the turn that just ended: every Question,
     /// and every request but those a running Subagent asked, which Claude
     /// Code still waits on. The caller settles the status.
-    pub(super) fn withdraw_turn_prompts(&mut self) {
+    pub(super) async fn withdraw_turn_prompts(&mut self) {
         let subagents = &self.subagents;
         let (kept, ended): (Vec<Waiting>, Vec<Waiting>) = mem::take(&mut self.prompts)
             .into_iter()
@@ -228,13 +238,13 @@ impl Actor {
                     .is_some_and(|agent| subagents.runs_as(agent))
             });
         self.prompts = kept;
-        self.withdraw(ended);
+        self.withdraw(ended).await;
         self.withdraw_questions();
     }
 
     /// Withdraws the requests the Subagents Claude Code knows as `agents`
     /// asked, now that they ended. The caller settles the status.
-    pub(super) fn withdraw_prompts_of(&mut self, agents: &[&str]) {
+    pub(super) async fn withdraw_prompts_of(&mut self, agents: &[&str]) {
         let (ended, kept): (Vec<Waiting>, Vec<Waiting>) = mem::take(&mut self.prompts)
             .into_iter()
             .partition(|waiting| {
@@ -244,16 +254,20 @@ impl Actor {
                     .is_some_and(|agent| agents.contains(&agent))
             });
         self.prompts = kept;
-        self.withdraw(ended);
+        self.withdraw(ended).await;
     }
 
-    fn withdraw(&mut self, prompts: Vec<Waiting>) {
+    /// Tells clients `prompts` were withdrawn, and history keeps them.
+    async fn withdraw(&mut self, prompts: Vec<Waiting>) {
+        let mut asked = Vec::with_capacity(prompts.len());
         for waiting in prompts {
+            asked.push(self.permission_asked(&waiting, Resolution::Withdrawn));
             self.broadcast(&Update::PermissionResolved {
                 request: waiting.prompt.request,
                 resolution: Resolution::Withdrawn,
             });
         }
+        self.record_activities(asked).await;
     }
 
     fn withdraw_questions(&mut self) {

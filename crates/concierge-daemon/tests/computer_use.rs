@@ -830,6 +830,9 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
             .await,
         rig.client.set_approval_mode(task, ApprovalMode::Auto).await,
         rig.client
+            .set_approval_mode(other.id, ApprovalMode::NeverAsk)
+            .await,
+        rig.client
             .set_grant(other.id, Grant::BrowserControl, true)
             .await,
         rig.client.attach_folder(other.id, &wider).await,

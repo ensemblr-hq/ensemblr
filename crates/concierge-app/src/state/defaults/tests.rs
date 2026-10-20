@@ -180,6 +180,39 @@ fn a_widening_change_waits_for_the_user_to_confirm(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn never_ask_as_the_default_waits_for_its_own_confirmation(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    let asked = model.update(cx, |model, cx| {
+        model.ask(DefaultsChange::Approval(ApprovalMode::NeverAsk), cx)
+    });
+
+    let asked = asked.unwrap();
+    assert_eq!(asked.title, "Start every new Task in Never ask?");
+    assert_eq!(asked.confirm, "Use Never ask");
+    assert!(
+        asked
+            .detail
+            .contains("delete files for good without asking")
+    );
+    cx.run_until_parked();
+    assert_eq!(fake.requests("set_new_task_defaults").len(), 0);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.shown().unwrap().approval_mode, ApprovalMode::Ask);
+    });
+
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Approval(ApprovalMode::NeverAsk), cx);
+    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    assert_eq!(
+        fake.requests("set_new_task_defaults")[0]["defaults"]["approval_mode"],
+        "never_ask"
+    );
+}
+
+#[gpui::test]
 fn a_refusal_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
     let fake = daemon(Some(("sandbox_unavailable", "bubblewrap isn't installed")));
     let (_app, model, _runtime) = loaded(&fake, cx);

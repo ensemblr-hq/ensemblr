@@ -66,6 +66,9 @@ fn prompt(request: &str) -> PermissionPrompt {
         input: "{}".to_owned(),
         reason: None,
         blocked_path: Some("/home/me/notes.md".to_owned()),
+        why: concierge_core::AskReason::ApprovalMode,
+        trigger: None,
+        allow_for_task: None,
     }
 }
 
@@ -761,4 +764,5 @@ fn the_context_window_reading_follows_each_answer_and_drops_after_a_compaction(
     });
 }
 
+mod approval;
 mod sending;

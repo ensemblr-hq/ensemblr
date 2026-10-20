@@ -1,5 +1,6 @@
 //! Reads, on a connection of their own.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -437,6 +438,17 @@ impl Reader {
         before: Cursor,
     ) -> Result<Option<Access>, StoreError> {
         query::access_before(&self.connection, task, before)
+    }
+
+    /// What the user allowed to delete for the rest of `task`, on any
+    /// Machine: the deleter of every permission prompt answered "Allow for
+    /// the rest of this Task" (ADR 0083).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`].
+    pub fn allowed_for_task(&self, task: TaskId) -> Result<BTreeSet<String>, StoreError> {
+        query::allowed_for_task(&self.connection, task)
     }
 
     /// The messages and tool output that contain every word of `query`,

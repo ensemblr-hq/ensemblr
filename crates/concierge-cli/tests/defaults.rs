@@ -75,6 +75,32 @@ async fn defaults_shows_what_new_tasks_start_with() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn never_ask_needs_yes_when_there_is_no_terminal_to_confirm_on() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+
+    let refused = harness.concierge(&["defaults", "set", "--never-ask"]).await;
+    let stored_after_refusal = harness.client().await.new_task_defaults().await.unwrap();
+    let confirmed = harness
+        .concierge(&["defaults", "set", "--never-ask", "--yes"])
+        .await;
+
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("pass --yes to confirm Never ask"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        stored_after_refusal.defaults.approval_mode,
+        ApprovalMode::Ask
+    );
+    assert!(confirmed.status.success(), "{confirmed:?}");
+    assert!(
+        text(&confirmed.stdout).contains("Approval mode             Never ask\n"),
+        "{confirmed:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn defaults_set_changes_what_is_named_and_prints_what_was_stored() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
 

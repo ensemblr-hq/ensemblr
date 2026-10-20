@@ -1,6 +1,6 @@
 //! Every Task the daemon knows, and the clients watching the Task list.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -548,6 +548,7 @@ impl Registry {
             resume: false,
             run: beginning.run,
             warm,
+            allowed_for_task: BTreeSet::new(),
         };
         let handle = task::spawn(Arc::clone(&self.shared), initial);
         tasks.insert(id, handle.clone());
@@ -784,6 +785,7 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         resume,
         run: None,
         warm: None,
+        allowed_for_task: reader.allowed_for_task(task)?,
     }))
 }
 

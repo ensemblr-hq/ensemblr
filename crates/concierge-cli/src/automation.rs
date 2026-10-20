@@ -16,7 +16,7 @@ use concierge_core::{
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
-use crate::{CliError, Level, attach_task, out, render};
+use crate::{CliError, Level, attach_task, never_ask, out, render};
 
 /// How many Runs `concierge automation runs` shows.
 const RUNS_SHOWN: u32 = 20;
@@ -87,6 +87,10 @@ pub(crate) enum AutomationCommand {
 
 /// What an Automation's Runs are made of, as flags.
 #[derive(Debug, Default, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per Approval mode, `--yes` and `--unseen`"
+)]
 pub(crate) struct Fields {
     /// Its name. Required when making one.
     #[arg(long)]
@@ -105,13 +109,21 @@ pub(crate) struct Fields {
     /// Each Run's Access level. Folder access when making one, unless named.
     #[arg(long, value_enum)]
     access: Option<Level>,
-    /// Let each Run act without asking first (Approval mode Auto).
+    /// Let each Run act without asking first, except before a permanent
+    /// delete (Approval mode Auto).
     #[arg(long)]
     auto: bool,
     /// Ask before each write, shell command and outbound action (Approval
     /// mode Ask, the default for a new Automation).
     #[arg(long, conflicts_with = "auto")]
     ask: bool,
+    /// Never ask, permanent deletes included (Approval mode Never ask). Asks
+    /// you to confirm first.
+    #[arg(long, conflicts_with_all = ["auto", "ask"])]
+    never_ask: bool,
+    /// Confirm Never ask without being asked, as a script must.
+    #[arg(long, requires = "never_ask")]
+    yes: bool,
     /// Switch a Grant on for each Run. Repeat it for more.
     #[arg(long = "grant", value_enum)]
     grants: Vec<GrantName>,
@@ -127,6 +139,13 @@ pub(crate) struct Fields {
     /// of another Machine. Without it, such a name is refused as a typo.
     #[arg(long, requires = "connectors")]
     unseen: bool,
+}
+
+impl Fields {
+    /// The Approval mode a flag names, if one does.
+    pub(crate) const fn requested_mode(&self) -> Option<ApprovalMode> {
+        crate::flagged_mode(self.auto, self.ask, self.never_ask)
+    }
 }
 
 /// What `edit` can take away.
@@ -328,6 +347,9 @@ async fn create(
     mut fields: Fields,
     trigger: TriggerArguments,
 ) -> Result<(), CliError> {
+    if !never_ask::confirm(fields.requested_mode(), fields.yes)? {
+        return Ok(());
+    }
     let connectors = std::mem::take(&mut fields.connectors);
     // Looked up first, so a name that's wrong leaves no Automation behind.
     let names = limit_names(client, &connectors, fields.unseen).await?;
@@ -357,6 +379,9 @@ async fn edit(
     removals: &Removals,
 ) -> Result<(), CliError> {
     let id = automation.resolve(client).await?;
+    if !never_ask::confirm(fields.requested_mode(), fields.yes)? {
+        return Ok(());
+    }
     let connectors = std::mem::take(&mut fields.connectors);
     let names = limit_names(client, &connectors, fields.unseen).await?;
     let current = current_spec(client, id).await?;
@@ -486,6 +511,7 @@ async fn new_spec(
     fields: Fields,
     trigger: TriggerArguments,
 ) -> Result<AutomationSpec, CliError> {
+    let approval_mode = fields.requested_mode().unwrap_or(ApprovalMode::Ask);
     let name = fields
         .name
         .ok_or_else(|| CliError::Usage("name it with --name".to_owned()))?;
@@ -511,11 +537,7 @@ async fn new_spec(
             .access
             .map_or(NEW_AUTOMATION_ACCESS_LEVEL, AccessLevel::from),
         grants: fields.grants.into_iter().map(Grant::from).collect(),
-        approval_mode: if fields.auto {
-            ApprovalMode::Auto
-        } else {
-            ApprovalMode::Ask
-        },
+        approval_mode,
         trigger,
     })
 }
@@ -529,6 +551,7 @@ fn edited_spec(
     trigger: TriggerArguments,
     removals: &Removals,
 ) -> AutomationSpec {
+    let requested_mode = fields.requested_mode();
     let project = match (named_project, removals.no_project) {
         (Some(project), _) => Some(project),
         (None, true) => None,
@@ -548,13 +571,7 @@ fn edited_spec(
     } else {
         fields.grants.into_iter().map(Grant::from).collect()
     };
-    let approval_mode = if fields.auto {
-        ApprovalMode::Auto
-    } else if fields.ask {
-        ApprovalMode::Ask
-    } else {
-        current.approval_mode
-    };
+    let approval_mode = requested_mode.unwrap_or(current.approval_mode);
     AutomationSpec {
         name: fields.name.unwrap_or(current.name),
         prompt: fields.prompt.unwrap_or(current.prompt),

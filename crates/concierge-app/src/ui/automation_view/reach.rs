@@ -17,14 +17,16 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::AutomationView;
+use crate::model::approval::is_warning;
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::approval_note;
 use crate::model::defaults::APPROVAL_MODES;
 use crate::model::grants::{access_items, describe_level, grant_items};
 use crate::state::automation::AutomationModel;
 use crate::ui::access::{MENU_WIDTH, access_menu};
+use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
-use crate::ui::settings::choices::{Pick, picker};
+use crate::ui::settings::choices::{Pick, picker_marked};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 
 /// A Folder chip's height.
@@ -257,14 +259,22 @@ impl AutomationView {
             })
             .collect();
         let model = self.model.clone();
-        picker(
+        picker_marked(
             "automation-approval",
             draft.approval_mode.to_string(),
             !editable,
+            is_warning(draft.approval_mode),
             picks,
-            move |index, _, cx| {
-                if let Some((mode, _)) = APPROVAL_MODES.get(index).copied() {
-                    model.update(cx, |model, cx| model.edit(|d| d.approval_mode = mode, cx));
+            move |index, window, cx| {
+                let Some((mode, _)) = APPROVAL_MODES.get(index).copied() else {
+                    return;
+                };
+                let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
+                if let Some(question) = asked {
+                    let model = model.clone();
+                    confirm_never_ask(question, window, cx, move |cx| {
+                        model.update(cx, |model, cx| model.edit(|d| d.approval_mode = mode, cx));
+                    });
                 }
             },
         )

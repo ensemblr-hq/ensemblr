@@ -3,6 +3,7 @@
 
 pub(crate) mod about;
 pub(crate) mod account;
+pub(crate) mod approval;
 pub(crate) mod attachments;
 pub(crate) mod automations;
 pub(crate) mod composer;
@@ -22,6 +23,7 @@ pub(crate) mod motion;
 pub(crate) mod network;
 pub(crate) mod open_at_login;
 pub(crate) mod outputs;
+pub(crate) mod permission;
 pub(crate) mod previews;
 pub(crate) mod projects;
 pub(crate) mod question;

@@ -23,7 +23,8 @@ use concierge_client::{
     TriggerSpec, Update,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, ConnectorKind, ConnectorSetting, ProjectId, TaskId,
+    AccessLevel, ApprovalMode, AskReason, AutomationId, ConnectorKind, ConnectorSetting, ProjectId,
+    TaskId,
 };
 use support::{
     Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
@@ -962,6 +963,7 @@ fn calls(tool: &str) -> String {
 async fn new_to_its_claude(
     others: ConnectorSetting,
     tool: &str,
+    mode: ApprovalMode,
 ) -> (Harness, Client, TaskId, TaskSubscription) {
     let harness = Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}{REPLY}{}", calls(tool)),
@@ -977,7 +979,7 @@ async fn new_to_its_claude(
         )
         .await
         .unwrap();
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let task = client.create_task(mode).await.unwrap().id;
     let mut subscription = client.subscribe_task(task).await.unwrap();
     client
         .send_message(task, "hello", Vec::new())
@@ -994,8 +996,12 @@ async fn new_to_its_claude(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connector_new_to_a_tasks_claude_that_is_off_for_the_task_is_refused() {
-    let (harness, client, task, mut subscription) =
-        new_to_its_claude(ConnectorSetting::Off, "mcp__linear__list_issues").await;
+    let (harness, client, task, mut subscription) = new_to_its_claude(
+        ConnectorSetting::Off,
+        "mcp__linear__list_issues",
+        ApprovalMode::Auto,
+    )
+    .await;
 
     let refused = |harness: &Harness| {
         harness.stdin().iter().any(|line| {
@@ -1029,21 +1035,28 @@ async fn a_connector_new_to_a_tasks_claude_that_is_off_for_the_task_is_refused()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_connector_new_to_a_tasks_claude_that_asks_first_asks_even_in_auto() {
-    let (_harness, _client, _task, mut subscription) = new_to_its_claude(
-        ConnectorSetting::AskFirst,
-        "mcp__plugin_hm_mailspring__send_draft",
-    )
-    .await;
+async fn a_connector_new_to_a_tasks_claude_that_asks_first_asks_even_in_auto_and_never_ask() {
+    for mode in [ApprovalMode::Auto, ApprovalMode::NeverAsk] {
+        let (_harness, _client, _task, mut subscription) = new_to_its_claude(
+            ConnectorSetting::AskFirst,
+            "mcp__plugin_hm_mailspring__send_draft",
+            mode,
+        )
+        .await;
 
-    let updates = updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
-    let Some(Update::PermissionRequested { prompt }) = updates.last() else {
-        panic!("{updates:?}");
-    };
-    assert_eq!(prompt.tool, "mcp__plugin_hm_mailspring__send_draft");
+        let updates = updates_until(&mut subscription, |update| {
+            matches!(update, Update::PermissionRequested { .. })
+        })
+        .await;
+        let Some(Update::PermissionRequested { prompt }) = updates.last() else {
+            panic!("{updates:?}");
+        };
+        assert_eq!(prompt.tool, "mcp__plugin_hm_mailspring__send_draft");
+        // It says why, and names the Connector.
+        assert_eq!(prompt.why, AskReason::ConnectorAsksFirst, "{mode}");
+        assert_eq!(prompt.trigger.as_deref(), Some("mailspring"), "{mode}");
+        assert_eq!(prompt.allow_for_task, None, "{mode}");
+    }
 }
 
 fn triage(project: Option<ProjectId>) -> AutomationSpec {

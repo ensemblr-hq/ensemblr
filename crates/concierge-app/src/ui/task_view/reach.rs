@@ -7,9 +7,12 @@ use concierge_client::TaskInfo;
 use concierge_core::{ApprovalMode, Grant};
 use gpui::assets::IconName as Lucide;
 use gpui::{Anchor, App, Context, Entity, IntoElement, Window, px};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{Icon, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
+
+use crate::model::approval::is_warning;
+use crate::ui::never_ask::confirm_never_ask;
 
 use crate::model::grants::{
     ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, access_row, approval_row,
@@ -44,11 +47,16 @@ pub(super) fn reach_picker(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
     changing: bool,
+    cx: &App,
 ) -> impl IntoElement {
     let model = model.clone();
-    Button::new("task-reach")
-        .small()
-        .ghost()
+    let button = Button::new("task-reach").small();
+    let button = if is_warning(info.approval_mode) {
+        button.custom(warning_variant(cx))
+    } else {
+        button.ghost()
+    };
+    button
         .icon(Icon::new(REACH_GLYPH))
         .label(reach_label(info.access, info.approval_mode, &info.grants))
         .loading(changing)
@@ -57,6 +65,16 @@ pub(super) fn reach_picker(
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             reach_menu(menu, &model, window, cx)
         })
+}
+
+/// The header button while the Task is in Never ask: ghost, in the theme's
+/// warning colour, so the one mode that never stops to ask stays in view.
+fn warning_variant(cx: &App) -> ButtonCustomVariant {
+    let theme = cx.theme();
+    ButtonCustomVariant::new(cx)
+        .foreground(theme.warning)
+        .hover(theme.muted.opacity(0.5))
+        .active(theme.muted)
 }
 
 /// The three rows, each opening its choices. The menu shows the Task's
@@ -112,27 +130,31 @@ fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
     )
 }
 
-/// Ask and Auto. While Claude uses the computer, Auto can't be chosen from
-/// Ask: its pointer could choose it.
+/// Every Approval mode. While Claude uses the computer, a mode that asks
+/// less can't be chosen: its pointer could choose it. Never ask asks first.
 fn approval_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> PopupMenu {
     let task = model.read(cx);
     let Some(current) = task.info().map(|info| info.approval_mode) else {
         return menu;
     };
     let held_back = task.held_back(cx);
-    let menu = [ApprovalMode::Ask, ApprovalMode::Auto]
-        .into_iter()
-        .fold(menu, |menu, mode| {
-            let model = model.clone();
-            menu.item(
-                PopupMenuItem::new(mode.to_string())
-                    .checked(mode == current)
-                    .disabled(held_back && widens_approval(current, mode))
-                    .on_click(move |_, _, cx| {
-                        model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
-                    }),
-            )
-        });
+    let menu = ApprovalMode::ALL.into_iter().fold(menu, |menu, mode| {
+        let model = model.clone();
+        menu.item(
+            PopupMenuItem::new(mode.to_string())
+                .checked(mode == current)
+                .disabled(held_back && widens_approval(current, mode))
+                .on_click(move |_, window, cx| {
+                    let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
+                    if let Some(question) = asked {
+                        let model = model.clone();
+                        confirm_never_ask(question, window, cx, move |cx| {
+                            model.update(cx, |model, cx| model.set_approval_mode(mode, cx));
+                        });
+                    }
+                }),
+        )
+    });
     if held_back {
         menu.separator().item(PopupMenuItem::label(HELD_BACK))
     } else {

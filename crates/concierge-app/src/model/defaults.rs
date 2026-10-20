@@ -10,6 +10,7 @@
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
+use crate::model::approval::{NEVER_ASK_DETAIL, USE_NEVER_ASK, ask_before};
 use crate::model::grants::{LEVELS, describe_level, widens_approval};
 
 pub(crate) mod models;
@@ -134,6 +135,13 @@ pub(crate) fn confirmation(
                 confirm: "Use Full access".to_owned(),
             })
         }
+        &DefaultsChange::Approval(to) if ask_before(from.approval_mode, to).is_some() => {
+            Some(Confirmation {
+                title: "Start every new Task in Never ask?".to_owned(),
+                detail: NEVER_ASK_DETAIL,
+                confirm: USE_NEVER_ASK.to_owned(),
+            })
+        }
         &DefaultsChange::Approval(to) if widens_approval(from.approval_mode, to) => {
             Some(Confirmation {
                 title: "Start every new Task in Auto?".to_owned(),
@@ -216,14 +224,20 @@ pub(crate) fn level_rows(defaults: &NewTaskDefaults, no_sandbox: Option<&str>) -
 }
 
 /// What each Approval mode does, in the order the pane offers them.
-pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 2] = [
+pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 3] = [
     (
         ApprovalMode::Ask,
         "Asks before each write, shell command and outbound action.",
     ),
     (
         ApprovalMode::Auto,
-        "Goes ahead with anything inside the Access level.",
+        "Goes ahead with anything inside the Access level, but asks before deleting for good \
+         outside the Task's own Scratch.",
+    ),
+    (
+        ApprovalMode::NeverAsk,
+        "Never stops to ask: deletes for good go ahead too. Anything outside the Access level \
+         is refused.",
     ),
 ];
 
@@ -277,10 +291,20 @@ mod tests {
     fn only_a_change_that_widens_asks_first() {
         let folder = defaults(AccessLevel::FolderAccess, Vec::new());
         let full = defaults(AccessLevel::FullAccess, vec![Grant::BrowserControl]);
+        let auto = NewTaskDefaults {
+            approval_mode: ApprovalMode::Auto,
+            ..folder.clone()
+        };
+        let never = NewTaskDefaults {
+            approval_mode: ApprovalMode::NeverAsk,
+            ..folder.clone()
+        };
 
         let asks = [
             (&folder, DefaultsChange::Access(AccessLevel::FullAccess)),
             (&folder, DefaultsChange::Approval(ApprovalMode::Auto)),
+            (&folder, DefaultsChange::Approval(ApprovalMode::NeverAsk)),
+            (&auto, DefaultsChange::Approval(ApprovalMode::NeverAsk)),
             (&folder, DefaultsChange::Grant(Grant::BrowserControl, true)),
             (&full, DefaultsChange::Grant(Grant::ComputerUse, true)),
         ];
@@ -292,6 +316,9 @@ mod tests {
             (&full, DefaultsChange::Access(AccessLevel::Sandboxed)),
             (&full, DefaultsChange::Access(AccessLevel::FullAccess)),
             (&folder, DefaultsChange::Approval(ApprovalMode::Ask)),
+            (&never, DefaultsChange::Approval(ApprovalMode::Auto)),
+            (&never, DefaultsChange::Approval(ApprovalMode::Ask)),
+            (&never, DefaultsChange::Approval(ApprovalMode::NeverAsk)),
             (&full, DefaultsChange::Grant(Grant::BrowserControl, false)),
             (&full, DefaultsChange::Grant(Grant::BrowserControl, true)),
             (&folder, DefaultsChange::Follow(false)),

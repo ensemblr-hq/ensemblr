@@ -48,8 +48,8 @@ use crate::store::StoreFailure;
 pub(crate) struct Launched {
     /// What its reports about its MCP servers mean for the catalog.
     pub(crate) reporter: Reporter,
-    /// The prefixes of the tools of its Ask first Connectors.
-    pub(crate) ask_first: Vec<String>,
+    /// Its Ask first Connectors, each with the prefix of its tools.
+    pub(crate) ask_first: Vec<(String, ConnectorName)>,
     /// Every Connector its settings decided about, and every one decided
     /// since: a server it reports that isn't here is new to it.
     pub(crate) decided: Vec<ConnectorName>,
@@ -78,17 +78,24 @@ impl Launched {
                 overridden,
                 known: true,
             },
-            ask_first: plan.ask_prefixes(),
+            ask_first: plan
+                .ask_prefixes()
+                .into_iter()
+                .zip(plan.ask_first.iter().cloned())
+                .collect(),
             decided: plan.decided.clone(),
             turned_off: Vec::new(),
             probe: None,
         }
     }
 
-    /// Whether every call to `tool` asks the user first, whatever the
-    /// Approval mode.
-    pub(crate) fn asks_first(&self, tool: &str) -> bool {
-        self.ask_first.iter().any(|prefix| tool.starts_with(prefix))
+    /// The Connector `tool` belongs to, when it is one set to Ask first:
+    /// every call to it asks the user, whatever the Approval mode.
+    pub(crate) fn asks_first(&self, tool: &str) -> Option<&ConnectorName> {
+        self.ask_first
+            .iter()
+            .find(|(prefix, _)| tool.starts_with(prefix.as_str()))
+            .map(|(_, name)| name)
     }
 
     /// The Connector `tool` belongs to, when it is one that turned out to
@@ -120,7 +127,7 @@ impl Launched {
             let prefix = mcp_tool_prefix(name.as_str());
             match ConnectorChoices::effective(&refs, &name) {
                 ConnectorSetting::Off => self.turned_off.push((prefix, name.clone())),
-                ConnectorSetting::AskFirst => self.ask_first.push(prefix),
+                ConnectorSetting::AskFirst => self.ask_first.push((prefix, name.clone())),
                 ConnectorSetting::Allowed => {}
             }
             self.decided.push(name);
@@ -566,9 +573,15 @@ mod tests {
         };
         let launched = Launched::new(&plan, "/work".into(), Vec::new());
 
-        assert!(launched.asks_first("mcp__plugin_hm_mailspring__send_draft"));
-        assert!(!launched.asks_first("mcp__plugin_hm_mailspring_two__send"));
-        assert!(!launched.asks_first("Bash"));
+        assert_eq!(
+            launched.asks_first("mcp__plugin_hm_mailspring__send_draft"),
+            Some(&name("plugin:hm:mailspring"))
+        );
+        assert_eq!(
+            launched.asks_first("mcp__plugin_hm_mailspring_two__send"),
+            None
+        );
+        assert_eq!(launched.asks_first("Bash"), None);
     }
 
     #[test]
@@ -611,7 +624,7 @@ mod tests {
             Some(&name("linear"))
         );
         assert_eq!(launched.turned_off("mcp__plugin_hm_mailspring__send"), None);
-        assert!(launched.asks_first("mcp__rea__decompile"));
+        assert!(launched.asks_first("mcp__rea__decompile").is_some());
         assert_eq!(launched.undecided(&[reported("linear")]), []);
     }
 }

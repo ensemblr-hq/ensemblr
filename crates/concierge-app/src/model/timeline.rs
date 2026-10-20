@@ -30,6 +30,7 @@ use concierge_client::{
 use concierge_core::OutputChange;
 
 use crate::model::grants::grants_changed_notice;
+use crate::model::permission::PermissionLine;
 
 /// One row of the Task view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +80,8 @@ pub(crate) enum Item {
     /// Questions Claude asked and what the user answered. It takes the
     /// place of the `AskUserQuestion` call that asked them.
     Questions(AnsweredQuestions),
+    /// A permission prompt that ended: why it asked and how it was answered.
+    Permission(PermissionLine),
 }
 
 /// Questions Claude asked, as the history keeps them.
@@ -564,11 +567,25 @@ impl Timeline {
                 },
                 at,
             ),
-            kind => {
-                if let Some(text) = notice_text(kind) {
-                    self.notice(text, at);
-                }
-            }
+            kind => self.add_system_line(kind, at),
+        }
+    }
+
+    /// Adds the line the history shows for a change to the Task, or for a
+    /// permission prompt that ended; an entry that is neither adds nothing.
+    fn add_system_line(&mut self, kind: EntryKind, at: u64) {
+        if let EntryKind::PermissionAsked {
+            why,
+            trigger,
+            deleter,
+            resolution,
+            ..
+        } = kind
+        {
+            let line = PermissionLine::new(why, trigger.as_deref(), deleter.as_deref(), resolution);
+            self.push(Item::Permission(line), at);
+        } else if let Some(text) = notice_text(kind) {
+            self.notice(text, at);
         }
     }
 
@@ -723,6 +740,7 @@ fn notice_text(kind: EntryKind) -> Option<String> {
         | EntryKind::Output { .. }
         | EntryKind::CommandOutput { .. }
         | EntryKind::Notice { .. }
+        | EntryKind::PermissionAsked { .. }
         | EntryKind::Questions { .. } => return None,
     };
     Some(text)

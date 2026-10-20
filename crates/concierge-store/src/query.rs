@@ -1,5 +1,7 @@
 //! Reads: the projections, a Task's history a page at a time, and search.
 
+use std::collections::BTreeSet;
+
 use concierge_core::{
     Access, Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, RunOutcome,
     Task, TaskId,
@@ -11,7 +13,7 @@ use concierge_event::codec::{
     StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredRunOutcome,
     StoredTask, from_json,
 };
-use concierge_event::{Event, EventId, Hlc, Recorded};
+use concierge_event::{Event, EventId, Hlc, PermissionOutcome, Recorded, TaskActivity};
 
 use crate::error::StoreError;
 use crate::projection::{hlc, key};
@@ -530,6 +532,36 @@ pub(crate) fn access_before(
         }
     }
     Ok(None)
+}
+
+pub(crate) fn allowed_for_task(
+    connection: &Connection,
+    task: TaskId,
+) -> Result<BTreeSet<String>, StoreError> {
+    // Picked out by the tags `StoredEvent` writes, as in `access_before`.
+    let mut statement = connection.prepare_cached(
+        "SELECT payload FROM events
+         WHERE task = ?1
+           AND CASE WHEN json_valid(payload)
+               THEN json_extract(payload, '$.group') = 'activity'
+                    AND json_extract(payload, '$.kind') = 'permission_asked'
+                    AND json_extract(payload, '$.outcome') = 'allowed_for_task'
+               ELSE 0 END",
+    )?;
+    let mut rows = statement.query(params![key(task.uuid())])?;
+    let mut allowed = BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let stored = from_json(&row.get::<_, String>(0)?).unwrap_or(StoredEvent::Unknown);
+        if let Ok(Some(Event::Activity(TaskActivity::PermissionAsked {
+            deleter: Some(deleter),
+            outcome: PermissionOutcome::AllowedForTask,
+            ..
+        }))) = stored.to_event()
+        {
+            allowed.insert(deleter);
+        }
+    }
+    Ok(allowed)
 }
 
 pub(crate) fn search(

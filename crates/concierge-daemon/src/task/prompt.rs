@@ -146,6 +146,10 @@ const fn approval(mode: ApprovalMode) -> &'static str {
             "Anything inside the Access level goes ahead without asking, except permanent \
              deletes."
         }
+        ApprovalMode::NeverAsk => {
+            "Nothing stops to ask the user: anything inside the Access level goes ahead, \
+             permanent deletes included, and anything outside it is refused."
+        }
     }
 }
 

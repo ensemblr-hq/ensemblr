@@ -75,8 +75,8 @@ impl Broker {
         match request {
             // The session's own Task works as before.
             Request::SendMessage { task, .. } if *task == running => Ok(()),
-            // A message could start a turn in a Task that runs in Auto
-            // mode; a Run, or a saved or enabled Automation, starts one.
+            // A message could start a turn in a Task that runs in Auto or
+            // Never ask; a Run, or a saved or enabled Automation, starts one.
             Request::SendMessage { .. }
             | Request::CreateTask { .. }
             | Request::RunAutomationNow { .. }

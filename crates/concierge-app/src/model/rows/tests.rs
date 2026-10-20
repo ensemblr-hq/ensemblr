@@ -566,6 +566,9 @@ fn the_activity_follows_what_claude_is_doing() {
             input: "{}".to_owned(),
             reason: None,
             blocked_path: None,
+            why: concierge_core::AskReason::ApprovalMode,
+            trigger: None,
+            allow_for_task: None,
         },
     });
     assert_eq!(activity(&timeline, true), Activity::Waiting);

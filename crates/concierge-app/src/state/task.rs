@@ -326,19 +326,29 @@ impl TaskModel {
         );
     }
 
-    /// Answers a permission request.
+    /// Answers a permission request with Allow or Deny.
     pub(crate) fn answer(&mut self, request: String, allow: bool, cx: &mut Context<'_, Self>) {
+        let answer = if allow {
+            PermissionAnswer::Allow
+        } else {
+            PermissionAnswer::Deny { message: None }
+        };
+        self.answer_with(request, answer, cx);
+    }
+
+    /// Answers a permission request with `answer`.
+    pub(crate) fn answer_with(
+        &mut self,
+        request: String,
+        answer: PermissionAnswer,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.refuse_held_back(self.outside_session(cx), cx)
             || !self.answering.insert(request.clone())
         {
             return;
         }
         let task = self.id;
-        let answer = if allow {
-            PermissionAnswer::Allow
-        } else {
-            PermissionAnswer::Deny { message: None }
-        };
         let answered = request.clone();
         self.request(
             cx,

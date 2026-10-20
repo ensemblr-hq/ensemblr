@@ -8,7 +8,7 @@ use concierge_client::{Client, ModelOption, NewTaskDefaults};
 use concierge_core::{ApprovalMode, Grant, ThinkingLevel};
 
 use crate::automation::GrantName;
-use crate::{CliError, Level, Switch, out, render};
+use crate::{CliError, Level, Switch, never_ask, out, render};
 
 /// What to do with the defaults. Without a command, show them.
 #[derive(Debug, Subcommand)]
@@ -20,17 +20,29 @@ pub(crate) enum DefaultsCommand {
 
 /// What `defaults set` changes.
 #[derive(Debug, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per Approval mode, `--yes` and `--no-grants`"
+)]
 pub(crate) struct Changes {
     /// The Access level new Tasks start at.
     #[arg(long, value_enum)]
     access: Option<Level>,
-    /// New Tasks act without asking first (Approval mode Auto).
-    #[arg(long, conflicts_with = "ask")]
+    /// New Tasks act without asking first, except before a permanent delete
+    /// (Approval mode Auto).
+    #[arg(long, conflicts_with_all = ["ask", "never_ask"])]
     auto: bool,
     /// New Tasks ask before each write, shell command and outbound action
     /// (Approval mode Ask).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "never_ask")]
     ask: bool,
+    /// New Tasks never ask, permanent deletes included (Approval mode Never
+    /// ask). Asks you to confirm first.
+    #[arg(long)]
+    never_ask: bool,
+    /// Confirm Never ask without being asked, as a script must.
+    #[arg(long, requires = "never_ask")]
+    yes: bool,
     /// Switch a Grant on for new Tasks, replacing the Grants they start
     /// with now. Repeat it for more. The Access level must permit it:
     /// Browser control needs Folder access or higher, Computer use needs
@@ -95,6 +107,7 @@ impl Changes {
         self.access.is_none()
             && !self.auto
             && !self.ask
+            && !self.never_ask
             && self.grants.is_empty()
             && !self.no_grants
             && self.follow_last.is_none()
@@ -102,13 +115,14 @@ impl Changes {
             && self.thinking.is_none()
     }
 
+    /// The Approval mode a flag names, if one does.
+    const fn requested_mode(&self) -> Option<ApprovalMode> {
+        crate::flagged_mode(self.auto, self.ask, self.never_ask)
+    }
+
     /// `current` with what this names changed.
     fn applied_to(&self, current: NewTaskDefaults) -> NewTaskDefaults {
-        let approval_mode = match (self.auto, self.ask) {
-            (true, _) => ApprovalMode::Auto,
-            (false, true) => ApprovalMode::Ask,
-            (false, false) => current.approval_mode,
-        };
+        let approval_mode = self.requested_mode().unwrap_or(current.approval_mode);
         let grants = if self.no_grants {
             Vec::new()
         } else if self.grants.is_empty() {
@@ -147,11 +161,14 @@ pub(crate) async fn defaults(
         Some(DefaultsCommand::Set(changes)) => {
             if changes.is_empty() {
                 return Err(CliError::Usage(
-                    "name what to change: --access, --ask or --auto, --grant or --no-grants, \
+                    "name what to change: --access, --ask, --auto or --never-ask, --grant or --no-grants, \
                      --follow-last, --model, --thinking; `concierge defaults set --help` lists \
                      them"
                         .to_owned(),
                 ));
+            }
+            if !never_ask::confirm(changes.requested_mode(), changes.yes)? {
+                return Ok(());
             }
             let current = client.new_task_defaults().await?.defaults;
             client
@@ -186,6 +203,7 @@ fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {
     let mode = match defaults.approval_mode {
         ApprovalMode::Ask => "Ask",
         ApprovalMode::Auto => "Auto",
+        ApprovalMode::NeverAsk => "Never ask",
     };
     let grants = if defaults.grants.is_empty() {
         "none".to_owned()
@@ -256,6 +274,8 @@ mod tests {
             access: None,
             auto: false,
             ask: false,
+            never_ask: false,
+            yes: false,
             grants: Vec::new(),
             no_grants: false,
             follow_last: None,
@@ -321,6 +341,19 @@ mod tests {
         };
 
         assert_eq!(ask.applied_to(auto_now).approval_mode, ApprovalMode::Ask);
+    }
+
+    #[test]
+    fn never_ask_sets_the_mode_and_is_named_in_the_table() {
+        let never = Changes {
+            never_ask: true,
+            ..nothing()
+        };
+
+        assert!(!never.is_empty());
+        let applied = never.applied_to(current());
+        assert_eq!(applied.approval_mode, ApprovalMode::NeverAsk);
+        assert!(table(&applied, &[]).contains(&format!("{:<26}Never ask\n", "Approval mode")));
     }
 
     #[test]

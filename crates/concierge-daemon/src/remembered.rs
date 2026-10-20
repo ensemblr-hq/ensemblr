@@ -296,6 +296,7 @@ const fn mode_word(mode: ApprovalMode) -> &'static str {
     match mode {
         ApprovalMode::Ask => "ask",
         ApprovalMode::Auto => "auto",
+        ApprovalMode::NeverAsk => "never_ask",
     }
 }
 
@@ -303,6 +304,7 @@ fn parse_mode(word: &str) -> Option<ApprovalMode> {
     match word {
         "ask" => Some(ApprovalMode::Ask),
         "auto" => Some(ApprovalMode::Auto),
+        "never_ask" => Some(ApprovalMode::NeverAsk),
         _ => None,
     }
 }
@@ -371,9 +373,14 @@ mod tests {
 
     #[test]
     fn every_approval_mode_reads_back_as_written() {
-        for mode in [ApprovalMode::Ask, ApprovalMode::Auto] {
+        for mode in ApprovalMode::ALL {
             assert_eq!(parse_mode(mode_word(mode)), Some(mode));
         }
+    }
+
+    #[test]
+    fn never_ask_is_stored_as_never_ask() {
+        assert_eq!(mode_word(ApprovalMode::NeverAsk), "never_ask");
     }
 
     #[test]

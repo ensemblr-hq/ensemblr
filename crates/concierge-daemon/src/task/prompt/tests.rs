@@ -233,6 +233,24 @@ fn a_chat_has_no_project_and_no_grants() {
 }
 
 #[test]
+fn never_ask_says_nothing_asks_deletes_go_ahead_and_outside_the_level_is_refused() {
+    let task = task(1, AccessLevel::HomeAccess).with_approval_mode(ApprovalMode::NeverAsk);
+
+    let prompt = system_prompt(&task, None, scratch(), client());
+
+    let line = prompt
+        .lines()
+        .find(|line| line.starts_with("- Approval mode:"))
+        .unwrap();
+    assert!(
+        line.starts_with("- Approval mode: Never ask. Nothing stops to ask"),
+        "{line}"
+    );
+    assert!(line.contains("permanent deletes included"), "{line}");
+    assert!(line.contains("anything outside it is refused"), "{line}");
+}
+
+#[test]
 fn a_chat_at_full_access_stays_short() {
     let prompt = system_prompt(&task(1, AccessLevel::FullAccess), None, scratch(), client());
 

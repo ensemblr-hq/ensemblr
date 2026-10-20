@@ -457,6 +457,7 @@ impl TaskView {
                                     &self.model,
                                     info,
                                     self.model.read(cx).is_changing_access(),
+                                    cx,
                                 )
                             }))
                             .children(self.connectors_button(cx))

@@ -177,6 +177,7 @@ mod tests {
 
     use super::{Field, Shown, approval_note, field_error, refusal, schedule_line};
     use crate::model::automations::{AutomationDraft, DraftError, TriggerKind};
+    use crate::model::defaults::APPROVAL_MODES;
 
     fn zurich() -> FixedOffset {
         FixedOffset::east_opt(2 * 3600).unwrap()
@@ -327,9 +328,9 @@ mod tests {
 
     #[test]
     fn the_approval_mode_row_says_what_settings_says() {
-        assert_eq!(
-            approval_note(ApprovalMode::Auto),
-            "Goes ahead with anything inside the Access level."
-        );
+        for (mode, note) in APPROVAL_MODES {
+            assert_eq!(approval_note(mode), note);
+        }
+        assert!(approval_note(ApprovalMode::NeverAsk).starts_with("Never stops to ask"));
     }
 }
