@@ -90,32 +90,22 @@ pub(super) enum Token {
 /// The words and operators of `script`, or `None` when the lexer lost its
 /// place in it, so nothing it read can be trusted.
 pub(super) fn lex(script: &str) -> Option<Vec<Token>> {
-    let mut lexer = Lexer {
-        src: script,
-        pos: 0,
-        tokens: Vec::new(),
-        heredoc: None,
-        bodies_end: None,
-    };
+    let mut lexer = Lexer::new(script);
     lexer.run();
     // Every position the lexer moves to is meant to fall between
     // characters; one that doesn't means a slice of it came out empty.
-    lexer
-        .src
-        .is_char_boundary(lexer.pos)
-        .then_some(lexer.tokens)
+    let lost = lexer.broken || !lexer.src.is_char_boundary(lexer.pos);
+    (!lost).then_some(lexer.tokens)
 }
+
+/// How deep `$(...)` inside `$(...)` is lexed before the lexer gives up
+/// on the script.
+const MAX_NESTING: usize = 32;
 
 /// The scripts the shell runs inside `text` when it expands it as in
 /// double quotes, as it does an unquoted here-document's body.
 pub(super) fn substitutions(text: &str) -> Vec<String> {
-    let mut lexer = Lexer {
-        src: text,
-        pos: 0,
-        tokens: Vec::new(),
-        heredoc: None,
-        bodies_end: None,
-    };
+    let mut lexer = Lexer::new(text);
     let mut word = Word::default();
     while let Some(character) = lexer.peek() {
         match character {
@@ -142,9 +132,32 @@ struct Lexer<'a> {
     /// end, so the next one starts there and the lexer skips them at the
     /// line's end.
     bodies_end: Option<usize>,
+    /// How many `$(...)` this lexer is inside.
+    nesting: usize,
+    /// For the lexer of a `$(...)`: how many `(` it is inside, so the
+    /// first `)` past them closes the substitution.
+    closer: Option<usize>,
+    /// Set when the `)` closing the substitution was read.
+    closed: bool,
+    /// Set when a nested lexer lost its place, or nested too deep.
+    broken: bool,
 }
 
 impl<'a> Lexer<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            pos: 0,
+            tokens: Vec::new(),
+            heredoc: None,
+            bodies_end: None,
+            nesting: 0,
+            closer: None,
+            closed: false,
+            broken: false,
+        }
+    }
+
     /// `range` of the script, or nothing when it doesn't fall between
     /// characters; [`lex`] then gives up on the whole script.
     fn slice(&self, range: Range<usize>) -> &'a str {
@@ -175,7 +188,8 @@ impl<'a> Lexer<'a> {
     }
 
     fn run(&mut self) {
-        while self.src.is_char_boundary(self.pos)
+        while !self.closed
+            && self.src.is_char_boundary(self.pos)
             && let Some(character) = self.peek()
         {
             let second = self.peek_second();
@@ -226,8 +240,18 @@ impl<'a> Lexer<'a> {
             // arithmetic. What is inside is read as a script, which finds
             // the commands of the second reading.
             ('(', Some('(')) => self.expansion_word(1),
-            ('(', _) => self.op(Op::Open, 1),
-            (')', _) => self.op(Op::Close, 1),
+            ('(', _) => {
+                self.closer = self.closer.map(|depth| depth + 1);
+                self.op(Op::Open, 1);
+            }
+            (')', _) if self.closer == Some(0) => {
+                self.pos += 1;
+                self.closed = true;
+            }
+            (')', _) => {
+                self.closer = self.closer.map(|depth| depth.saturating_sub(1));
+                self.op(Op::Close, 1);
+            }
             // `<(...)` or `>(...)`: a script that runs alongside.
             (_, Some('(')) => self.expansion_word(2),
             _ => self.redirect(),
@@ -259,7 +283,12 @@ impl<'a> Lexer<'a> {
     fn expansion_word(&mut self, opening: usize) {
         let start = self.pos;
         self.pos += opening;
-        let script = self.capture('(', ')');
+        // Arithmetic has no here-documents, and a `<<` in it is a shift.
+        let script = if opening == 1 {
+            self.capture('(', ')')
+        } else {
+            self.substitution()
+        };
         let raw = self.slice(start..self.pos).to_owned();
         self.tokens.push(Token::Word(Word {
             text: raw.clone(),

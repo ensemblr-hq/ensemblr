@@ -107,6 +107,13 @@ pub(crate) fn sort(tool: &str, input: &Value, context: &Context<'_>) -> Sorted {
     }
 }
 
+/// Whether a prompt about a delete by `deleter` may offer "Allow for the
+/// rest of this Task". A script the reader couldn't read is never allowed
+/// that way: the next one could delete anything.
+pub(crate) fn allows_for_task(deleter: &str) -> bool {
+    deleter != shell::UNREADABLE
+}
+
 /// Words in an MCP tool's name that say it deletes something.
 const DELETING_WORDS: [&str; 9] = [
     "delete", "destroy", "purge", "erase", "wipe", "remove", "drop", "unlink", "truncate",

@@ -12,8 +12,9 @@ pub(super) struct Target {
     /// Whether the path itself may go, as with `rm path`, or only what is
     /// below it, as with `find . -delete` or `rsync --delete`.
     pub(super) itself: bool,
-    /// Whether the path ends in a slash, so a symlink at its end is
-    /// followed rather than deleted itself.
+    /// Whether a symlink at the path's end is followed rather than deleted
+    /// itself: the path ends in a slash or `.`, or the program follows
+    /// symlinks, as `shred` does.
     pub(super) follows: bool,
 }
 

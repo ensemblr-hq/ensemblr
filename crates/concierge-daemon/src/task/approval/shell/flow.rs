@@ -23,8 +23,12 @@ const NOT_COMMANDS: [&str; 3] = ["for", "case", "select"];
 /// A compound command the reader is inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Block {
-    /// The body or condition of `if`, a loop or `case`, which may not run.
+    /// The body or condition of `if` or a loop, which may not run.
     Conditional,
+    /// The arms of a `case`, which may not run. Each pattern ends in a `)`
+    /// that closes nothing, unless a subshell opened in the arms is still
+    /// open: this counts those.
+    Case(usize),
     /// `{ ...; }`, which runs.
     Group,
     /// A function's body, which runs only when the function is called.
@@ -88,8 +92,12 @@ impl Flow {
                     self.blocks.push(block);
                 }
                 "}" => self.close(Block::Group),
-                "for" | "select" | "case" => {
+                "for" | "select" => {
                     self.blocks.push(Block::Conditional);
+                    return None;
+                }
+                "case" => {
+                    self.blocks.push(Block::Case(0));
                     return None;
                 }
                 "function" => {
@@ -111,9 +119,10 @@ impl Flow {
     /// Ends the innermost block of `kind`'s sort: a conditional, or a group
     /// or function body.
     fn close(&mut self, kind: Block) {
+        let conditional = |block: &Block| matches!(block, Block::Conditional | Block::Case(_));
         let closes = |block: &Block| match kind {
-            Block::Conditional => *block == Block::Conditional,
-            Block::Group | Block::Function => *block != Block::Conditional,
+            Block::Conditional | Block::Case(_) => conditional(block),
+            Block::Group | Block::Function => !conditional(block),
         };
         if let Some(at) = self.blocks.iter().rposition(closes) {
             self.blocks.truncate(at);
@@ -126,7 +135,7 @@ impl Flow {
             || self
                 .blocks
                 .iter()
-                .any(|block| matches!(block, Block::Conditional | Block::Function))
+                .any(|block| !matches!(block, Block::Group))
     }
 }
 
@@ -148,6 +157,9 @@ impl Reader {
                 flow.tangled = true;
             }
             Op::Open => {
+                if let Some(Block::Case(subshells)) = flow.blocks.last_mut() {
+                    *subshells += 1;
+                }
                 flow.saved.push(Saved {
                     cwd: self.cwd.clone(),
                     unsure: self.unsure,
@@ -155,7 +167,12 @@ impl Reader {
                 });
                 flow.started = false;
             }
+            // A `case` pattern's `)`.
+            Op::Close if flow.blocks.last() == Some(&Block::Case(0)) => {}
             Op::Close => {
+                if let Some(Block::Case(subshells)) = flow.blocks.last_mut() {
+                    *subshells = subshells.saturating_sub(1);
+                }
                 if let Some(saved) = flow.saved.pop() {
                     self.cwd = saved.cwd;
                     self.unsure = saved.unsure;

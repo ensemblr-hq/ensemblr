@@ -146,7 +146,10 @@ impl Actor {
                 Ruling::Ask(Asked {
                     why,
                     trigger: sorted.trigger,
-                    allow_for_task: sorted.deleter.clone().filter(|_| offered),
+                    allow_for_task: sorted
+                        .deleter
+                        .clone()
+                        .filter(|deleter| offered && approval::allows_for_task(deleter)),
                     deleter: sorted.deleter,
                 })
             }

@@ -17,6 +17,7 @@ mod find;
 mod flow;
 mod prefixes;
 mod programs;
+mod scripts;
 
 use std::path::{Path, PathBuf};
 
@@ -25,17 +26,19 @@ use super::paths::Target;
 use flow::Flow;
 
 /// Programs that delete what they're given for good.
-const DELETERS: [&str; 6] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe"];
+const DELETERS: [&str; 7] = ["rm", "rmdir", "unlink", "shred", "srm", "wipe", "rimraf"];
 
 /// Deleters that follow a symlink to what it leads to.
 const FOLLOWING_DELETERS: [&str; 3] = ["shred", "srm", "wipe"];
 
 /// Shells, which run a script given with `-c` or read on their input.
-const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
+const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
 
 /// The deleter named for a script the reader couldn't read, or one nested
-/// too deep: it counts as a delete of something unknown, so it asks.
-const UNREADABLE: &str = "sh";
+/// too deep: it counts as a delete of something unknown, so it asks. It
+/// is never allowed for the rest of a Task: that would let every later
+/// script the reader can't read go ahead.
+pub(super) const UNREADABLE: &str = "sh";
 
 /// How deep scripts inside scripts are read.
 const MAX_DEPTH: usize = 8;
@@ -124,6 +127,10 @@ struct Reader {
     flow: Flow,
     depth: usize,
     found: Vec<Delete>,
+    /// The scripts whose every deleting word already counted, as where
+    /// each starts and how long it is: a shell reading a pipe counts them
+    /// once per script, not once per shell.
+    words_counted: Vec<(usize, usize)>,
 }
 
 impl Reader {
@@ -281,6 +288,11 @@ impl Reader {
         let Some((program_word, args)) = words.split_first() else {
             return;
         };
+        if program_word.dynamic {
+            // A program not known until the shell runs it, as with `$SUDO`.
+            self.push(bare_deleters(args), call);
+            return;
+        }
         let found = match program(&program_word.text) {
             "cd" | "pushd" => {
                 self.cd(args, call.op);
@@ -306,9 +318,9 @@ impl Reader {
                 vec![(name.to_owned(), self.removes(args, call.here, follows))]
             }
             name if prefixes::EXEMPT.contains(&name) => return,
-            name => match prefixes::script_of(name, args) {
+            name => match scripts::script_of(name, args) {
                 Some(script) => {
-                    self.nested(&script);
+                    self.nested_judged(&script.text, script.dynamic || call.from_input);
                     return;
                 }
                 None => bare_deleters(args),
@@ -332,20 +344,40 @@ impl Reader {
 
     /// A shell: its `-c` script, or the script it reads on its input.
     fn shell(&mut self, args: &[Word], call: &Call<'_>) {
-        match prefixes::shell_script(args) {
-            prefixes::ShellScript::Command(script) => self.nested(&script.text),
-            prefixes::ShellScript::Input => match call.input {
-                Input::Script(script) => self.nested(script),
+        match scripts::shell_script(args) {
+            scripts::ShellScript::Command(script) => {
+                self.nested_judged(&script.text, script.dynamic || call.from_input);
+            }
+            scripts::ShellScript::Input => match call.input {
+                Input::Script(script) => self.nested_judged(script, call.from_input),
                 Input::Unknown => self.any_word(call),
                 Input::Terminal => {}
             },
-            prefixes::ShellScript::File => {}
+            scripts::ShellScript::File => {}
+        }
+    }
+
+    /// Reads `script` as a subshell. When `unsure`, it holds something the
+    /// outer shell fills in, such as `{}` from `find` or `xargs`, so every
+    /// delete in it also touches something unknown.
+    fn nested_judged(&mut self, script: &str, unsure: bool) {
+        let before = self.found.len();
+        self.nested(script);
+        if unsure {
+            for delete in self.found.iter_mut().skip(before) {
+                delete.targets.push(None);
+            }
         }
     }
 
     /// A shell reads a script this reader can't see: any deleting word in
     /// the whole command, quoted or not, counts.
     fn any_word(&mut self, call: &Call<'_>) {
+        let script = (call.src.as_ptr() as usize, call.src.len());
+        if self.words_counted.contains(&script) {
+            return;
+        }
+        self.words_counted.push(script);
         let mut found: Found = Vec::new();
         let words = call.src.split(|character: char| {
             character.is_whitespace() || ";|&()<>`{},".contains(character)

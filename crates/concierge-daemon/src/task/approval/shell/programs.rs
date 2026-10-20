@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::super::lex::Word;
 use super::super::paths::Target;
-use super::{Call, Found, Reader};
+use super::{Call, Found, Reader, joined};
 
 impl Reader {
     /// The paths `rm` and its kind are given. `follows` says whether the
@@ -28,8 +28,19 @@ impl Reader {
                 }
                 !(word.text.starts_with('-') && word.text.len() > 1)
             })
-            .map(|word| {
-                self.target(word, here, true).map(|target| Target {
+            .flat_map(|word| {
+                brace_words(word).map_or_else(
+                    || vec![None],
+                    |words| {
+                        words
+                            .iter()
+                            .map(|word| self.target(word, here, true))
+                            .collect()
+                    },
+                )
+            })
+            .map(|target| {
+                target.map(|target| Target {
                     follows: target.follows || follows,
                     ..target
                 })
@@ -37,7 +48,7 @@ impl Reader {
             .collect()
     }
 
-    pub(super) fn git(&self, args: &[Word], call: &Call<'_>) -> Found {
+    pub(super) fn git(&mut self, args: &[Word], call: &Call<'_>) -> Found {
         let mut directory = call.here.map(Path::to_path_buf);
         // `GIT_DIR`, `GIT_WORK_TREE` and their options move the work tree
         // `git clean` cleans somewhere this reader can't tell.
@@ -74,6 +85,7 @@ impl Reader {
             return Vec::new();
         };
         if subcommand.text != "clean" {
+            self.git_runs(&subcommand.text, rest);
             return Vec::new();
         }
         if moved {
@@ -107,6 +119,48 @@ impl Reader {
             targets.push(target);
         }
         vec![("git clean".to_owned(), targets)]
+    }
+
+    /// The commands a git subcommand runs: `submodule foreach`,
+    /// `rebase --exec` and `bisect run`. They run in each submodule or at
+    /// the top of the work tree, so where is unknown.
+    fn git_runs(&mut self, subcommand: &str, args: &[Word]) {
+        let mut scripts = Vec::new();
+        match subcommand {
+            "submodule" => {
+                let mut words = args.iter().skip_while(|word| word.text.starts_with('-'));
+                if words.next().is_some_and(|word| word.text == "foreach") {
+                    let command: Vec<Word> = words
+                        .skip_while(|word| word.text.starts_with('-'))
+                        .cloned()
+                        .collect();
+                    scripts.push(joined(&command, |word| &word.text));
+                }
+            }
+            "rebase" => {
+                let mut words = args.iter();
+                while let Some(word) = words.next() {
+                    if matches!(word.text.as_str(), "-x" | "--exec") {
+                        scripts.extend(words.next().map(|script| script.text.clone()));
+                    } else if let Some(script) = word.text.strip_prefix("--exec=") {
+                        scripts.push(script.to_owned());
+                    }
+                }
+            }
+            "bisect" => {
+                if let Some((run, command)) = args.split_first()
+                    && run.text == "run"
+                {
+                    scripts.push(joined(command, |word| &word.raw));
+                }
+            }
+            _ => {}
+        }
+        let cwd = self.cwd.take();
+        for script in scripts {
+            self.nested(&script);
+        }
+        self.cwd = cwd;
     }
 
     pub(super) fn rsync(&self, args: &[Word], here: Option<&Path>) -> Found {
@@ -202,6 +256,40 @@ impl Reader {
             base.map(|base| base.join(path))
         }
     }
+}
+
+/// The words a path argument with a plain brace list, such as
+/// `.work/{a,b}`, expands into; the word itself when it has none. `None`
+/// for anything fancier, which stays unknown.
+fn brace_words(word: &Word) -> Option<Vec<Word>> {
+    if !word.braces {
+        return Some(vec![word.clone()]);
+    }
+    if word.dynamic || !word.globs.is_empty() {
+        return None;
+    }
+    let (prefix, rest) = word.text.split_once('{')?;
+    let (inside, suffix) = rest.split_once('}')?;
+    let plain = inside.contains(',')
+        && !inside.contains("..")
+        && !prefix.contains('}')
+        && !suffix.contains(['{', '}']);
+    if !plain {
+        return None;
+    }
+    let words = inside
+        .split(',')
+        .map(|piece| {
+            let text = format!("{prefix}{piece}{suffix}");
+            Word {
+                raw: text.clone(),
+                text,
+                span: word.span.clone(),
+                ..Word::default()
+            }
+        })
+        .collect();
+    Some(words)
 }
 
 /// Whether an rsync operand is on another machine: `host:path` or an

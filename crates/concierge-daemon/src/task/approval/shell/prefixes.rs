@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use super::super::lex::Word;
-use super::{is_assignment, joined, program};
+use super::{is_assignment, program};
 
 /// Programs known not to run their arguments: printers, searchers, and
 /// programs whose arguments run elsewhere. A deleting word among their
@@ -28,6 +28,11 @@ struct Prefix {
     no_command: &'static [&'static str],
     /// Whether a lone `-` is one of its options, as with `env -`.
     dash: bool,
+    /// A subcommand that makes it a prefix, as `dlx` does for `pnpm`.
+    subcommand: Option<&'static str>,
+    /// Options that make it run a script instead, as `flock -c` does: the
+    /// reader then reads it as a program that runs one.
+    scripts: &'static [&'static str],
 }
 
 const fn prefix(
@@ -42,10 +47,12 @@ const fn prefix(
         operands,
         no_command,
         dash: false,
+        subcommand: None,
+        scripts: &[],
     }
 }
 
-const PREFIXES: [Prefix; 15] = [
+const PREFIXES: [Prefix; 18] = [
     prefix(
         &["sudo", "doas"],
         &[
@@ -150,12 +157,24 @@ const PREFIXES: [Prefix; 15] = [
         &["-p", "--pid"],
     ),
     prefix(&["taskset"], &[], 1, &["-p", "--pid"]),
-    prefix(
-        &["flock"],
-        &["-w", "-E", "--timeout", "--conflict-exit-code"],
-        1,
-        &[],
-    ),
+    Prefix {
+        scripts: &["-c", "--command"],
+        ..prefix(
+            &["flock"],
+            &["-w", "-E", "--timeout", "--conflict-exit-code"],
+            1,
+            &[],
+        )
+    },
+    Prefix {
+        scripts: &["-c", "--call"],
+        ..prefix(&["npx"], &["-p", "--package"], 0, &[])
+    },
+    prefix(&["bunx"], &["-p", "--package"], 0, &[]),
+    Prefix {
+        subcommand: Some("dlx"),
+        ..prefix(&["pnpm", "yarn"], &["-p", "--package"], 0, &[])
+    },
 ];
 
 /// Where a command starts after its prefixes.
@@ -166,33 +185,36 @@ pub(super) struct Prefixed {
 }
 
 /// Skips the prefixes `words` start with, expanding a brace list where a
-/// command starts on the way. `None` when no command runs, or the reader
-/// can't tell which: then nothing it reads deletes. A prefix that changes
-/// directory makes `here` unknown.
+/// command starts on the way. `None` when no command runs, as with
+/// `command -v`. A prefix that changes directory makes `here` unknown.
 pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<Prefixed> {
     let mut at = 0;
     let mut from_input = false;
     loop {
         expand_brace_list(words, at);
         let word = words.get(at)?;
-        if word.dynamic {
-            return None;
-        }
         let name = program(&word.text);
-        let Some(prefix) = PREFIXES.iter().find(|prefix| prefix.names.contains(&name)) else {
+        let prefix = PREFIXES.iter().find(|prefix| prefix.names.contains(&name));
+        // A program the reader can't name is read for its bare deleting
+        // words, where it is dispatched.
+        let Some(prefix) = prefix.filter(|_| !word.dynamic) else {
             return Some(Prefixed { at, from_input });
         };
         let rest = words.get(at + 1..).unwrap_or_default();
-        if name == "flock"
-            && rest
-                .iter()
-                .any(|word| matches!(word.text.as_str(), "-c" | "--command"))
-        {
-            // `flock FILE -c SCRIPT` runs a script, read where it is run.
+        let runs_script = rest
+            .iter()
+            .any(|word| prefix.scripts.contains(&word.text.as_str()));
+        let subcommand = match prefix.subcommand {
+            Some(subcommand) if rest.first().is_some_and(|word| word.text == subcommand) => 1,
+            Some(_) => return Some(Prefixed { at, from_input }),
+            None => 0,
+        };
+        if runs_script {
             return Some(Prefixed { at, from_input });
         }
-        let next = skip_options(words, at + 1, prefix.with_value, prefix.dash);
-        let options = words.get(at + 1..next).unwrap_or_default();
+        let first = at + 1 + subcommand;
+        let next = skip_options(words, first, prefix.with_value, prefix.dash);
+        let options = words.get(first..next).unwrap_or_default();
         if options
             .iter()
             .any(|option| prefix.no_command.contains(&option.text.as_str()))
@@ -215,7 +237,8 @@ pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], das
         if text == "--" {
             return at + 1;
         }
-        if is_assignment(&word.raw) {
+        // The prefix, not the shell, reads `NAME=value`, quoted or not.
+        if is_assignment(text) {
             at += 1;
             continue;
         }
@@ -230,98 +253,6 @@ pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], das
 fn changes_directory(option: &Word) -> bool {
     let text = option.text.as_str();
     text.starts_with("-C") || text.starts_with("-D") || text.starts_with("--chdir")
-}
-
-/// The script a program that runs one is given: `su -c`, `runuser -c`,
-/// `script -c`, `flock -c`, `nix-shell --run`, the command after
-/// `nix ... -c`, or what `watch` runs.
-pub(super) fn script_of(name: &str, args: &[Word]) -> Option<String> {
-    match name {
-        "su" | "runuser" | "script" | "flock" => option_value(args, &["-c", "--command"]),
-        "nix-shell" => option_value(args, &["--run", "--command"]),
-        "nix" => {
-            let at = args
-                .iter()
-                .position(|word| matches!(word.text.as_str(), "-c" | "--command"))?;
-            let command = args.get(at + 1..).filter(|command| !command.is_empty())?;
-            Some(joined(command, |word| &word.raw))
-        }
-        "watch" => {
-            let at = skip_options(args, 0, &["-n", "--interval"], false);
-            let command = args.get(at..).filter(|command| !command.is_empty())?;
-            Some(joined(command, |word| &word.text))
-        }
-        _ => None,
-    }
-}
-
-/// The value of the first of `names` among `args`: the word after it, or
-/// what follows `=` in a long option.
-fn option_value(args: &[Word], names: &[&str]) -> Option<String> {
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
-        let text = word.text.as_str();
-        if names.contains(&text) {
-            return words.next().map(|value| value.text.clone());
-        }
-        let long = names.iter().filter(|name| name.starts_with("--"));
-        for name in long {
-            if let Some(value) = text
-                .strip_prefix(name)
-                .and_then(|rest| rest.strip_prefix('='))
-            {
-                return Some(value.to_owned());
-            }
-        }
-    }
-    None
-}
-
-/// What a shell runs.
-pub(super) enum ShellScript<'a> {
-    /// The script given with `-c`.
-    Command(&'a Word),
-    /// The script on its input: no `-c` and no script file, or `-s`.
-    Input,
-    /// A script file, which this reader can't read.
-    File,
-}
-
-/// What a shell run with `args` runs.
-pub(super) fn shell_script(args: &[Word]) -> ShellScript<'_> {
-    let mut command = false;
-    let mut input = false;
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
-        let text = word.text.as_str();
-        if matches!(text, "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file") {
-            words.next();
-            continue;
-        }
-        if let Some(flags) = text
-            .strip_prefix('-')
-            .filter(|flags| !flags.starts_with('-'))
-        {
-            command |= flags.contains('c');
-            input |= flags.contains('s');
-            continue;
-        }
-        if text.starts_with('-') || text.starts_with('+') {
-            continue;
-        }
-        return match (command, input) {
-            (true, _) => ShellScript::Command(word),
-            (false, true) => ShellScript::Input,
-            (false, false) => ShellScript::File,
-        };
-    }
-    // `-c` with nothing after it runs nothing; without `-c` the shell reads
-    // its input.
-    if command {
-        ShellScript::File
-    } else {
-        ShellScript::Input
-    }
 }
 
 /// Expands the word at `at` when it is a brace list, such as

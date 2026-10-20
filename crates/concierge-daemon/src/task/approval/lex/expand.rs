@@ -15,7 +15,13 @@ impl Lexer<'_> {
             // and parameters can hold command substitutions.
             Some('(') => {
                 self.pos += 1;
-                let inside = self.capture('(', ')');
+                // `$((...))` is arithmetic, where `<<` is a shift; `$(...)`
+                // is a script, which can hold a here-document.
+                let inside = if self.peek() == Some('(') {
+                    self.capture('(', ')')
+                } else {
+                    self.substitution()
+                };
                 word.scripts.push(inside);
             }
             Some('{') => {
@@ -89,6 +95,31 @@ impl Lexer<'_> {
         word.text.push('`');
         word.scripts.push(inner);
         word.dynamic = true;
+    }
+
+    /// After the `(` of `$(` or `<(`: the script up to the `)` that closes
+    /// it. The script is lexed to find it, so a quote or a `)` in a
+    /// here-document or a comment inside doesn't end it early.
+    pub(super) fn substitution(&mut self) -> String {
+        let start = self.pos;
+        if self.nesting >= super::MAX_NESTING {
+            self.broken = true;
+            self.pos = self.src.len();
+            return String::new();
+        }
+        let mut inner = Lexer::new(self.src);
+        inner.pos = start;
+        inner.nesting = self.nesting + 1;
+        inner.closer = Some(0);
+        inner.run();
+        self.broken |= inner.broken || !self.src.is_char_boundary(inner.pos);
+        self.pos = inner.pos;
+        let end = if inner.closed {
+            inner.pos.saturating_sub(1)
+        } else {
+            inner.pos
+        };
+        self.slice(start..end).to_owned()
     }
 
     /// After an `open`: everything up to the `close` that matches it, with

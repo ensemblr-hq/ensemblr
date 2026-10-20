@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Context, Sorted, action, kind_of, shell, sort};
 
+mod hidden;
 mod reading;
 
 /// How a shell command sorts wherever it runs: any delete it runs, with
