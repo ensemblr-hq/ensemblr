@@ -2,6 +2,10 @@
 //! `concierge-client` with the fake `claude`: a change that widens it lets
 //! the turn finish and takes effect with the next message, one that narrows
 //! it stops the turn and says why.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
 #[allow(
     dead_code,
@@ -124,7 +128,7 @@ async fn moving_a_working_task_into_a_project_lets_the_turn_finish() {
         harness.working_directory(),
         harness.project_directory(project.id)
     );
-    assert!(notices(&client, task.id).await.is_empty());
+    assert_eq!(notices(&client, task.id).await, Vec::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -269,7 +273,7 @@ async fn moving_an_idle_task_out_of_its_project_says_nothing() {
 
     client.move_task(task.id, None).await.unwrap();
 
-    assert!(notices(&client, task.id).await.is_empty());
+    assert_eq!(notices(&client, task.id).await, Vec::new());
 }
 
 /// What the Task itself says about the Connector `name`.
@@ -316,7 +320,7 @@ async fn allowing_a_connector_lets_the_turn_finish() {
         })
     );
     assert_eq!(harness.started().len(), 1, "claude wasn't stopped");
-    assert!(notices(&client, task.id).await.is_empty());
+    assert_eq!(notices(&client, task.id).await, Vec::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]
