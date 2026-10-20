@@ -98,14 +98,18 @@ impl Timeline {
 
     /// Puts the message on its way ahead of the refused ones, since its copy
     /// lands before them, and these in the order they were first sent.
+    /// Every change to the pending messages but a withdrawal ends here, so
+    /// this moves the revision on for them.
     fn order_pending(&mut self) {
         self.pending
             .sort_by_key(|pending| (!pending.is_on_its_way(), pending.id));
+        self.revision += 1;
     }
 
     /// Takes the pending message `id` out of the history and returns it.
     pub(crate) fn withdraw(&mut self, id: u64) -> Option<PendingMessage> {
         let index = self.pending.iter().position(|pending| pending.id == id)?;
+        self.revision += 1;
         Some(self.pending.remove(index))
     }
 
@@ -116,6 +120,7 @@ impl Timeline {
             .into_iter()
             .partition(|pending| !pending.is_on_its_way());
         self.pending = kept;
+        self.revision += 1;
         refused
     }
 }

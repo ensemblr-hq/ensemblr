@@ -5,13 +5,13 @@
 //! Claude kept for itself, the same way. The header's button shows or hides
 //! the panel.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle,
+    WeakEntity, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
@@ -19,7 +19,7 @@ use gpui_component::tag::Tag;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::model::outputs::{OutputList, work_files_heading};
+use crate::model::outputs::{OutputList, PanelRow, work_files_heading};
 use crate::state::app::AppState;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::main_window::ToggleOutputs;
@@ -63,16 +63,18 @@ pub(crate) fn outputs_toggle(view: WeakEntity<TaskView>, outputs: Outputs) -> im
         })
 }
 
-/// The panel listing `list`, its Work files' section opened when
-/// `work_open`. It has no background of its own: it sits on the content
-/// panel, whose rounded corners it would cover.
+/// The panel listing `count` Outputs in `rows`, each drawn by `row`, and
+/// scrolled by `scroll`. It draws only the rows in view, every one as tall
+/// as a file's (`model::outputs::PanelRow`). It has no background of its
+/// own: it sits on the content panel, whose rounded corners it would cover.
 pub(crate) fn outputs_panel(
-    list: &OutputList,
-    work_open: bool,
-    view: WeakEntity<TaskView>,
-    app: &Entity<AppState>,
+    count: usize,
+    rows: &[PanelRow],
+    scroll: &UniformListScrollHandle,
+    row: impl Fn(usize, &mut App) -> AnyElement + 'static,
     cx: &App,
 ) -> impl IntoElement {
+    let file = rows.iter().position(|row| *row != PanelRow::WorkFiles);
     no_text_selection(v_flex().id("outputs"))
         .w(px(OUTPUTS_WIDTH))
         .h_full()
@@ -92,52 +94,79 @@ pub(crate) fn outputs_panel(
                     Tag::secondary()
                         .xsmall()
                         .rounded_full()
-                        .child(list.outputs.len().to_string()),
+                        .child(count.to_string()),
                 ),
         )
         .child(
-            v_flex()
+            div()
                 .id("output-list")
                 .flex_1()
                 .min_h_0()
-                .p_1p5()
-                .gap_px()
-                .overflow_y_scrollbar()
-                .children(list.outputs.iter().enumerate().map(|(index, path)| {
-                    let machine = list.elsewhere.get(path).map(String::as_str);
-                    file_row(("output", index).into(), path, machine, app, cx)
-                }))
-                .when(!list.work_files.is_empty(), |panel| {
-                    panel.child(work_files(
-                        &list.work_files,
-                        &list.elsewhere,
-                        work_open,
-                        view,
-                        app,
-                        cx,
-                    ))
-                }),
+                .child(
+                    uniform_list("output-rows", rows.len(), move |range, _, cx| {
+                        range
+                            .map(|index| div().pb_px().child(row(index, cx)))
+                            .collect::<Vec<_>>()
+                    })
+                    // Measure a file's row: the Work files' heading is
+                    // shorter, and sits at the bottom of a row as tall.
+                    .with_width_from_item(file)
+                    .track_scroll(scroll)
+                    .size_full()
+                    .p_1p5(),
+                )
+                .vertical_scrollbar(scroll),
         )
 }
 
-/// The section of `files`, the Work files: a heading that opens it, and
-/// when `open` the files under it.
-fn work_files(
-    files: &[PathBuf],
-    elsewhere: &HashMap<PathBuf, String>,
-    open: bool,
+/// The panel's `row`, with the files of `list`, its Work files opened when
+/// `work_open`.
+pub(crate) fn panel_row(
+    row: PanelRow,
+    list: &OutputList,
+    work_open: bool,
     view: WeakEntity<TaskView>,
     app: &Entity<AppState>,
     cx: &App,
-) -> impl IntoElement {
+) -> AnyElement {
+    let machine = |path: &PathBuf| list.elsewhere.get(path).map(String::as_str);
+    match row {
+        PanelRow::Output(index) => list.outputs.get(index).map_or_else(
+            || div().into_any_element(),
+            |path| file_row(("output", index).into(), path, machine(path), app, cx),
+        ),
+        PanelRow::WorkFiles => work_files_toggle(list.work_files.len(), work_open, view, cx),
+        PanelRow::WorkFile(index) => list.work_files.get(index).map_or_else(
+            || div().into_any_element(),
+            |path| {
+                div()
+                    .debug_selector(|| "work-files".to_owned())
+                    .opacity(WORK_FILE_OPACITY)
+                    .child(file_row(
+                        ("work-file", index).into(),
+                        path,
+                        machine(path),
+                        app,
+                        cx,
+                    ))
+                    .into_any_element()
+            },
+        ),
+    }
+}
+
+/// The heading of the `count` Work files, which opens them under it or,
+/// when `open`, folds them. It sits at the bottom of its row, close to the
+/// files it opens.
+fn work_files_toggle(count: usize, open: bool, view: WeakEntity<TaskView>, cx: &App) -> AnyElement {
     let chevron = if open {
         IconName::ChevronDown
     } else {
         IconName::ChevronRight
     };
     v_flex()
-        .gap_px()
-        .pt_2()
+        .h_full()
+        .justify_end()
         .child(
             h_flex()
                 .id("work-files-toggle")
@@ -158,20 +187,9 @@ fn work_files(
                     let _gone = view.update(cx, TaskView::toggle_work_files);
                 })
                 .child(Icon::new(chevron).xsmall())
-                .child(work_files_heading(files.len())),
+                .child(work_files_heading(count)),
         )
-        .when(open, |section| {
-            section.child(
-                v_flex()
-                    .debug_selector(|| "work-files".to_owned())
-                    .gap_px()
-                    .opacity(WORK_FILE_OPACITY)
-                    .children(files.iter().enumerate().map(|(index, path)| {
-                        let machine = elsewhere.get(path).map(String::as_str);
-                        file_row(("work-file", index).into(), path, machine, app, cx)
-                    })),
-            )
-        })
+        .into_any_element()
 }
 
 /// One file of the panel: its icon, its name and its folder, opening it on

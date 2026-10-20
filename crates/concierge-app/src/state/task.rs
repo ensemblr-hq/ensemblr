@@ -86,6 +86,9 @@ pub(crate) struct TaskModel {
     /// The Task's files that are only on another Machine, by path, with its
     /// name (ADR 0076): they have no preview here.
     elsewhere_files: HashMap<PathBuf, String>,
+    /// How many times they were read, so the view knows to list the files
+    /// again.
+    elsewhere_reads: u64,
     /// Where the read of them stands: one at a time, and one more after it
     /// when the files changed meanwhile.
     outputs_read: Refresh,
@@ -177,6 +180,7 @@ impl TaskModel {
             context_window: None,
             waiting: Vec::new(),
             elsewhere_files: HashMap::new(),
+            elsewhere_reads: 0,
             outputs_read: Refresh::Idle,
             history_read: Refresh::Idle,
             project_places,
@@ -502,6 +506,11 @@ impl TaskModel {
     /// Machine's name.
     pub(crate) const fn elsewhere_files(&self) -> &HashMap<PathBuf, String> {
         &self.elsewhere_files
+    }
+
+    /// How many times the files only on another Machine were read.
+    pub(crate) const fn elsewhere_reads(&self) -> u64 {
+        self.elsewhere_reads
     }
 
     /// The models and slash commands the Task's `claude` offers.

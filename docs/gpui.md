@@ -469,6 +469,21 @@ side of several rows, like the guide beside a turn's opened steps, breaks
 at each pad. Give the row's own element `pb(gap)` and `mb(-gap)`: it then
 reaches through the pad and the row keeps its height.
 
+GPUI draws the whole window again on each frame something in it animates,
+such as a spinner or text fading in. While Claude works that is every
+frame, so a frame's cost must not grow with the Task. A scrolling `div`
+lays out and paints all its children, those out of view too: at about
+90 µs for a file row with an id, a tooltip and a menu, the Outputs panel of
+a Task with 1,000 files took close to 100 ms a frame. A list that can grow
+long has to build only the rows in view. GPUI's `list` with a `ListState`
+does that for rows of any height, as the history does; it counts a row it
+hasn't drawn yet as 0 px, so its scrollbar is only right once every row has
+been seen. `uniform_list` measures one row and takes every row to be as
+tall, so its scrollbar is right from the start; the Outputs panel uses it
+(`crates/concierge-app/src/ui/outputs.rs`). Work out what the rows show
+when the model changes, not in `render`. When only the answer streaming in
+grew, the Task view skips even that (`Timeline::revision`).
+
 ## Rows wider than their pane
 
 A `Button` doesn't shrink, so a row of them wider than its pane runs past

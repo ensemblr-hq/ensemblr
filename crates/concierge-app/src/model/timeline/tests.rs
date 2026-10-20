@@ -666,6 +666,7 @@ fn a_commands_output_is_its_own_item_not_a_message_from_claude() {
 }
 
 mod pending;
+mod revision;
 
 #[test]
 fn the_state_a_subscription_starts_from_says_whose_turn_it_is_and_what_waits() {
