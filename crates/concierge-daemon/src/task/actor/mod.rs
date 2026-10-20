@@ -14,6 +14,7 @@
 //! the ones that wait for another Machine's turn, and `lease` keeps this
 //! Machine's lease on the turn (ADR 0077).
 
+mod approving;
 mod begin;
 mod commands;
 mod connectors;
@@ -33,7 +34,7 @@ mod subagents;
 mod thinking;
 mod widening;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -44,11 +45,12 @@ use std::time::Duration;
 use concierge_claude::{
     CliSession, Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session,
 };
-use concierge_core::{ActionKind, RunId, Task, ThinkingLevel};
+use concierge_core::{RunId, Task, ThinkingLevel};
 use concierge_event::Hlc;
 use concierge_protocol::{
     ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus, WaitingChange,
 };
+use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
@@ -99,6 +101,9 @@ pub(crate) struct Initial {
     /// A `claude` that was already running when the Task was created, in
     /// place of the one its first message would start (ADR 0023).
     pub(crate) warm: Option<Warm>,
+    /// What the user allowed to delete for the rest of the Task, on any
+    /// Machine (ADR 0084).
+    pub(crate) allowed_for_task: BTreeSet<String>,
 }
 
 /// A `claude` started ahead of its Task: the Task's session and where it
@@ -201,6 +206,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         subagents: Subagents::default(),
         partial: String::new(),
         prompts: Vec::new(),
+        allowed_for_task: initial.allowed_for_task,
         refused: HashSet::new(),
         questions: Vec::new(),
         subscribers: Vec::new(),
@@ -391,17 +397,21 @@ impl Stale {
 #[derive(Debug)]
 struct Waiting {
     id: PermissionRequestId,
-    /// What the call does, for when the Approval mode changes.
-    kind: ActionKind,
+    /// What the call was given, to decide about it again when the Approval
+    /// mode changes or the user allows a delete for the rest of the Task.
+    input: Value,
     prompt: PermissionPrompt,
     /// The tool call it asks about, when Claude Code named it.
     call: Option<String>,
     /// The Subagent that asks, by Claude Code's id for it, or `None` when
     /// Claude asks. Its request outlives Claude's turn.
     agent: Option<String>,
-    /// Whether it calls a Connector set to Ask first, which asks whatever
-    /// the Approval mode.
-    ask_first: bool,
+    /// The same Subagent by the call that started it, as its tool calls
+    /// name it in history.
+    subagent: Option<String>,
+    /// For a permanent delete, what deletes, whether or not the prompt
+    /// offers to allow it for the rest of the Task.
+    deleter: Option<String>,
 }
 
 /// Questions waiting for a client.
@@ -503,6 +513,9 @@ struct Actor {
     /// The text of the answer being streamed.
     partial: String,
     prompts: Vec<Waiting>,
+    /// What the user allowed to delete for the rest of the Task: deleting
+    /// programs and MCP tools, by the names approval gives them.
+    allowed_for_task: BTreeSet<String>,
     /// The tool calls refused in answer to their permission request, until
     /// their results come: those record as refused, not failed.
     refused: HashSet<String>,

@@ -133,7 +133,7 @@ The Connector setting where Claude uses the Connector and the Task's Approval mo
 _Avoid_: On, Enabled
 
 **Ask first**:
-The Connector setting where every call of the Connector's tools asks the user, even in Auto.
+The Connector setting where every call of the Connector's tools asks the user, even in Auto and Never ask.
 _Avoid_: Confirm, Ask (that's an Approval mode)
 
 **Off**:
@@ -153,7 +153,7 @@ A Connector Claude Code starts as a program. Concierge runs it outside the Task'
 _Avoid_: Local server, stdio server, Command
 
 **Approval mode**:
-Whether a Task asks the user before acting inside its Access level. It's either Ask or Auto. Permanent deletes and anything outside the Access level always ask, whatever the mode.
+Whether a Task asks the user before acting. It's Ask, Auto or Never ask. In Ask and Auto, permanent deletes and anything outside the Access level always ask. Every prompt says why it asks.
 _Avoid_: Permission mode, Autopilot
 
 **Ask**:
@@ -161,8 +161,12 @@ The Approval mode where the user approves each write, shell command and outbound
 _Avoid_: Manual, Supervised
 
 **Auto**:
-The Approval mode where anything inside the Access level goes ahead without asking.
+The Approval mode where anything inside the Access level goes ahead without asking, except a permanent delete. Deleting files that are all in the Task's own Scratch isn't one: those are Claude's own files.
 _Avoid_: Autonomous, Bypass, YOLO
+
+**Never ask**:
+The Approval mode where nothing stops to ask: anything inside the Access level goes ahead, permanent deletes included, and anything outside it is refused. It never widens the Access level. Connectors set to Ask first still ask.
+_Avoid_: Full, Unattended, Don't ask, Bypass
 
 ### Automation
 

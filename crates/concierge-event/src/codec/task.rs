@@ -3,8 +3,9 @@
 
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
-    StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange, StoredTask,
-    StoredTaskEvent, corrupt, to_folder, to_mapped_path, to_model, to_name, to_thinking_level,
+    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange,
+    StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_mapped_path,
+    to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
 use concierge_core::{Output, ProjectId, TaskId};
@@ -253,6 +254,25 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
+            TaskActivity::PermissionAsked {
+                call,
+                tool,
+                reason,
+                trigger,
+                deleter,
+                outcome,
+                subagent,
+                ..
+            } => Self::PermissionAsked {
+                task,
+                call: call.clone(),
+                tool: tool.clone(),
+                reason: StoredAskReason::from_reason(*reason),
+                trigger: trigger.clone(),
+                deleter: deleter.clone(),
+                outcome: StoredPermissionOutcome::from_outcome(*outcome),
+                subagent: subagent.clone(),
+            },
         }
     }
 
@@ -342,6 +362,7 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
+            Self::PermissionAsked { .. } => return Ok(self.to_permission_asked()),
             Self::Unknown => return Ok(None),
         }))
     }

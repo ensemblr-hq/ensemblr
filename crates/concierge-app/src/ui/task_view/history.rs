@@ -33,6 +33,7 @@ use crate::ui::task_view::menu::message_row;
 use crate::ui::task_view::message::{
     Files, command_output, held_message, message, pending_message,
 };
+use crate::ui::task_view::permission::permission_line;
 use crate::ui::task_view::subagents::{Card, subagent_card, subagent_end};
 use crate::ui::task_view::{
     CHAT_TEXT_SIZE, ROW_GAP, TaskView, elsewhere_label, readable, shortened,
@@ -212,6 +213,7 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
             command_output(view, item, command.as_deref(), &text, cx)
         }
         Some(Item::Questions(asked)) => answered_questions(&asked, cx),
+        Some(Item::Permission(line)) => permission_line(item, &line, cx),
         Some(Item::Tool(_) | Item::Output { .. }) | None => div().into_any_element(),
     }
 }

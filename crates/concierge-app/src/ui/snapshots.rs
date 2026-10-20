@@ -31,6 +31,7 @@ use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
 use crate::ui::parts::now_ms;
 
+mod approval;
 mod automation;
 mod composer;
 mod connectors;
@@ -465,6 +466,9 @@ fn prompt() -> PermissionPrompt {
         input: "{\n  \"file_path\": \"/home/me/Documents/Invoices/2026-03/march-summary.md\",\n  \"content\": \"# March invoices\\n\\nTotal: €1,419.12\"\n}".to_owned(),
         reason: None,
         blocked_path: None,
+        why: concierge_core::AskReason::ApprovalMode,
+        trigger: None,
+        allow_for_task: None,
     }
 }
 

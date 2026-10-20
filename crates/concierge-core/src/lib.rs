@@ -24,7 +24,7 @@
 //! | Grant, Browser control, Computer use | [`Grant`], [`Grants`], [`AccessLevel::permits`] |
 //! | Connector, Allowed, Ask first, Off | [`ConnectorName`], [`ConnectorSetting`], [`ConnectorChoices::effective`] |
 //! | Online service, App on this computer, Program on this computer | [`ConnectorKind`] |
-//! | Approval mode, Ask, Auto | [`ApprovalMode`], [`ApprovalMode::asks_before`] |
+//! | Approval mode, Ask, Auto, Never ask | [`ApprovalMode`], [`ApprovalMode::decide`], why it asks: [`AskReason`] |
 //! | Automation | [`Automation`], identified by [`AutomationId`] |
 //! | Slug | [`Slug`], picked by [`Slug::for_name`] |
 //! | Trigger | [`Trigger`]; a schedule is [`Schedule`], read by [`Schedule::parse`] |
@@ -58,7 +58,7 @@ mod thinking;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use account::{EmailAddress, InvalidEmailAddress, InvalidSignInCode, SignInCode};
-pub use approval::{Action, ActionKind, ApprovalMode, Reach};
+pub use approval::{Action, ActionKind, ApprovalMode, AskReason, Decision, Reach};
 pub use automation::{
     Automation, BlankPrompt, InvalidWebhookSecret, NEW_AUTOMATION_ACCESS_LEVEL, NotHomeMachine,
     Run, RunCause, RunIds, RunOutcome, Schedule, TaskDefinition, Trigger, TriggerKind,

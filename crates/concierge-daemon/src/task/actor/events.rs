@@ -4,14 +4,13 @@ use std::mem;
 
 use concierge_claude::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
-    PermissionDecision, PermissionRequest, QuestionRequest, ResultSubtype, Session, StreamEvent,
-    TurnResult, UserMessage,
+    PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
 };
 use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 
-use super::{Actor, Asking, Slot, Waiting, describe};
-use crate::task::{approval, record};
+use super::{Actor, Asking};
+use crate::task::record;
 
 impl Actor {
     pub(super) async fn on_event(&mut self, event: ClaudeEvent) {
@@ -49,7 +48,7 @@ impl Actor {
             ClaudeEvent::PermissionCancelled(id) => {
                 if let Some(index) = self.prompts.iter().position(|waiting| waiting.id == id) {
                     let waiting = self.prompts.remove(index);
-                    self.resolved(waiting.prompt.request, Resolution::Withdrawn);
+                    self.prompt_ended(waiting, Resolution::Withdrawn).await;
                 } else if let Some(index) = self
                     .questions
                     .iter()
@@ -253,7 +252,7 @@ impl Actor {
         }
         // A request still waiting belongs to the turn that just ended,
         // unless a Subagent that still runs asked it.
-        self.withdraw_turn_prompts();
+        self.withdraw_turn_prompts().await;
         self.subagents.turn_ended(interrupted);
         self.finish_turn(outcome).await;
         self.deliver_held(held).await;
@@ -270,52 +269,11 @@ impl Actor {
                 "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
                 name.title()
             );
-            let Slot::Running(session) = &mut self.session else {
-                return;
-            };
-            match session
-                .answer_permission(&request.id, PermissionDecision::deny(message))
-                .await
-            {
-                Ok(()) => self.refused.extend(request.tool_use_id),
-                Err(error) => {
-                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a call to a Connector that is off");
-                }
-            }
+            self.refuse_unasked(&request.id, request.tool_use_id, &message)
+                .await;
             return;
         }
-        let kind = approval::kind_of(&request.tool_name, &request.input);
-        let action = approval::action(kind, self.task.access().level());
-        // A Connector set to Ask first asks whatever the Approval mode
-        // (ADR 0056).
-        let ask_first = self.connectors.asks_first(&request.tool_name);
-        if !ask_first && !self.task.approval_mode().asks_before(action) {
-            if let Slot::Running(session) = &mut self.session
-                && let Err(error) = session
-                    .answer_permission(&request.id, PermissionDecision::allow())
-                    .await
-            {
-                tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't allow a tool call");
-            }
-            return;
-        }
-        let watched = self.has_subscribers();
-        let prompt = record::prompt(&request);
-        self.prompts.push(Waiting {
-            id: request.id,
-            kind,
-            prompt: prompt.clone(),
-            call: request.tool_use_id,
-            agent: request.agent_id,
-            ask_first,
-        });
-        self.broadcast(&Update::PermissionRequested {
-            prompt: prompt.clone(),
-        });
-        self.settle_status();
-        if !watched {
-            self.notify(&prompt);
-        }
+        self.decide_permission(request).await;
     }
 
     /// Claude asks the user Questions. Unlike a tool call they wait for the

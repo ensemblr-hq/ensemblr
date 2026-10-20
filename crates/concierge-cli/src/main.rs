@@ -17,6 +17,7 @@ mod defaults;
 mod diagnostics;
 mod follow;
 mod network;
+mod never_ask;
 mod project;
 mod questions;
 mod render;
@@ -90,16 +91,23 @@ enum Command {
         /// Start the new Task with no Grants, whatever the defaults say.
         #[arg(long, conflicts_with_all = ["task", "grants"])]
         no_grants: bool,
-        /// Let a new Task act without asking first (Approval mode Auto).
-        /// Without it or --ask, the default for new Tasks
-        /// (`concierge defaults`): the mode you set, or last switched a Task
-        /// to, or Ask if neither.
-        #[arg(long, conflicts_with = "ask")]
+        /// Let a new Task act without asking first, except before a
+        /// permanent delete (Approval mode Auto). Without it, --ask or
+        /// --never-ask, the default for new Tasks (`concierge defaults`):
+        /// the mode you set, or last switched a Task to, or Ask if neither.
+        #[arg(long, conflicts_with_all = ["ask", "never_ask"])]
         auto: bool,
         /// Have a new Task ask before each write, shell command and
         /// outbound action (Approval mode Ask).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "never_ask")]
         ask: bool,
+        /// Have a new Task never ask, permanent deletes included (Approval
+        /// mode Never ask). Asks you to confirm first.
+        #[arg(long)]
+        never_ask: bool,
+        /// Confirm Never ask without being asked, as a script must.
+        #[arg(long, requires = "never_ask")]
+        yes: bool,
         /// The message. Read from stdin when it's left out and stdin isn't
         /// a terminal.
         message: Vec<String>,
@@ -152,9 +160,13 @@ enum Command {
     Mode {
         /// The Task: its id, or the start of it.
         task: TaskRef,
-        /// Ask before each write, shell command and outbound action, or go
-        /// ahead without asking.
+        /// Ask before each write, shell command and outbound action; go
+        /// ahead without asking, except before a permanent delete; or never
+        /// ask, permanent deletes included.
         mode: Mode,
+        /// Confirm Never ask without being asked, as a script must.
+        #[arg(long)]
+        yes: bool,
     },
     /// Change a Task's Access level. Its claude starts again at the new
     /// level with the next message, resuming where it left off.
@@ -299,6 +311,8 @@ enum ComputerUseCommand {
 enum Mode {
     Ask,
     Auto,
+    /// Never ask, permanent deletes included. Asks you to confirm first.
+    NeverAsk,
 }
 
 impl From<Mode> for ApprovalMode {
@@ -306,6 +320,7 @@ impl From<Mode> for ApprovalMode {
         match mode {
             Mode::Ask => Self::Ask,
             Mode::Auto => Self::Auto,
+            Mode::NeverAsk => Self::NeverAsk,
         }
     }
 }
@@ -441,13 +456,16 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             no_grants,
             auto,
             ask,
+            never_ask,
+            yes,
             message,
         } => {
-            let approval_mode = match (auto, ask) {
-                (true, _) => Some(ApprovalMode::Auto),
-                (false, true) => Some(ApprovalMode::Ask),
-                (false, false) => None,
-            };
+            let approval_mode = flagged_mode(auto, ask, never_ask);
+            // A message to an existing Task leaves its mode alone, so
+            // there is nothing to confirm.
+            if task.is_none() && !never_ask::confirm(approval_mode, yes)? {
+                return Ok(ExitCode::SUCCESS);
+            }
             let new = NewTask {
                 project,
                 folders,
@@ -463,6 +481,19 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             automation::run_from_terminal(client, &automation, follow).await
         }
         _ => Ok(ExitCode::SUCCESS),
+    }
+}
+
+/// The Approval mode `--auto`, `--ask` or `--never-ask` names, if one does.
+pub(crate) const fn flagged_mode(auto: bool, ask: bool, never_ask: bool) -> Option<ApprovalMode> {
+    if never_ask {
+        Some(ApprovalMode::NeverAsk)
+    } else if auto {
+        Some(ApprovalMode::Auto)
+    } else if ask {
+        Some(ApprovalMode::Ask)
+    } else {
+        None
     }
 }
 
@@ -533,9 +564,13 @@ async fn show(client: &Client, command: Command) -> Result<(), CliError> {
 async fn act(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Interrupt { task } => client.interrupt(task.resolve(client).await?).await?,
-        Command::Mode { task, mode } => {
+        Command::Mode { task, mode, yes } => {
+            let mode = ApprovalMode::from(mode);
+            if !never_ask::confirm(Some(mode), yes)? {
+                return Ok(());
+            }
             let task = task.resolve(client).await?;
-            client.set_approval_mode(task, mode.into()).await?;
+            client.set_approval_mode(task, mode).await?;
         }
         Command::Access { task, level } => {
             let task = task.resolve(client).await?;

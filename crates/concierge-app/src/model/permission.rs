@@ -1,0 +1,208 @@
+//! What a permission prompt says and what the history keeps of it: the
+//! reason Concierge asked, the part of the call it quotes, and the answers
+//! on offer (ADR 0084).
+
+use concierge_client::{PermissionPrompt, Resolution};
+use concierge_core::AskReason;
+
+/// The third answer on a permanent-delete prompt in Auto.
+pub(crate) const ALLOW_FOR_TASK: &str = "Allow for the rest of this Task";
+
+/// The most characters of a quoted trigger that show; the rest is cut.
+const TRIGGER_CHARS: usize = 120;
+
+/// What a prompt opens with, before the tool's details.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PromptWhy {
+    /// The sentence naming the reason.
+    pub(crate) sentence: String,
+    /// The part of the call that made it ask, cut to fit a line or two.
+    pub(crate) trigger: Option<String>,
+    /// What "Allow for the rest of this Task" would allow, when the prompt
+    /// offers that answer: the deleting program or the MCP tool.
+    pub(crate) allow_for_task: Option<String>,
+}
+
+impl PromptWhy {
+    pub(crate) fn of(prompt: &PermissionPrompt) -> Self {
+        Self {
+            sentence: prompt.why.to_string(),
+            trigger: prompt.trigger.as_deref().and_then(cut),
+            allow_for_task: prompt.allow_for_task.clone(),
+        }
+    }
+
+    /// What the third answer's tooltip says it allows.
+    pub(crate) fn allow_for_task_note(&self) -> Option<String> {
+        self.allow_for_task
+            .as_ref()
+            .map(|deleter| format!("Allows every later \"{deleter}\" in this Task without asking."))
+    }
+}
+
+/// A prompt that ended, as one line of the Task's history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PermissionLine {
+    /// The sentence naming the reason it asked.
+    pub(crate) sentence: String,
+    /// The part of the call it quoted.
+    pub(crate) trigger: Option<String>,
+    /// How it ended: "Allowed", "Denied" and so on.
+    pub(crate) outcome: String,
+}
+
+impl PermissionLine {
+    pub(crate) fn new(
+        why: AskReason,
+        trigger: Option<&str>,
+        deleter: Option<&str>,
+        resolution: Resolution,
+    ) -> Self {
+        let outcome = match (resolution, deleter) {
+            (Resolution::Allowed, _) => "Allowed".to_owned(),
+            (Resolution::AllowedForTask, Some(deleter)) => {
+                format!("Allowed \"{deleter}\" for the rest of this Task")
+            }
+            (Resolution::AllowedForTask, None) => "Allowed for the rest of this Task".to_owned(),
+            (Resolution::Denied, _) => "Denied".to_owned(),
+            (Resolution::Withdrawn, _) => "Withdrawn".to_owned(),
+        };
+        Self {
+            sentence: why.to_string(),
+            trigger: trigger.and_then(cut),
+            outcome,
+        }
+    }
+}
+
+/// The first line of `trigger`, cut at a character boundary with an
+/// ellipsis when it is long; `None` when nothing is left.
+fn cut(trigger: &str) -> Option<String> {
+    let line = trigger
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    let more_lines = trigger
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count()
+        > 1;
+    if line.chars().count() <= TRIGGER_CHARS {
+        return Some(if more_lines {
+            format!("{line} …")
+        } else {
+            line.to_owned()
+        });
+    }
+    let head: String = line.chars().take(TRIGGER_CHARS).collect();
+    Some(format!("{}…", head.trim_end()))
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{PermissionPrompt, Resolution};
+    use concierge_core::AskReason;
+
+    use super::{PermissionLine, PromptWhy};
+
+    fn prompt(
+        why: AskReason,
+        trigger: Option<&str>,
+        allow_for_task: Option<&str>,
+    ) -> PermissionPrompt {
+        PermissionPrompt {
+            request: "r1".to_owned(),
+            tool: "Bash".to_owned(),
+            display_name: None,
+            description: None,
+            input: "{}".to_owned(),
+            reason: None,
+            blocked_path: None,
+            why,
+            trigger: trigger.map(str::to_owned),
+            allow_for_task: allow_for_task.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_prompt_opens_with_the_reason_and_quotes_the_trigger() {
+        let why = PromptWhy::of(&prompt(
+            AskReason::PermanentDelete,
+            Some("rm -rf old"),
+            None,
+        ));
+        assert_eq!(why.sentence, "This deletes something for good.");
+        assert_eq!(why.trigger.as_deref(), Some("rm -rf old"));
+    }
+
+    #[test]
+    fn a_prompt_without_a_trigger_quotes_nothing() {
+        let why = PromptWhy::of(&prompt(AskReason::OutsideAccessLevel, None, None));
+        assert_eq!(
+            why.sentence,
+            "This reaches outside the Task's Access level."
+        );
+        assert_eq!(why.trigger, None);
+        let blank = PromptWhy::of(&prompt(AskReason::OutsideAccessLevel, Some("  \n "), None));
+        assert_eq!(blank.trigger, None);
+    }
+
+    #[test]
+    fn the_third_answer_is_offered_only_when_the_prompt_allows_it() {
+        let offered = PromptWhy::of(&prompt(AskReason::PermanentDelete, None, Some("rm")));
+        assert_eq!(offered.allow_for_task.as_deref(), Some("rm"));
+        assert_eq!(
+            offered.allow_for_task_note().as_deref(),
+            Some("Allows every later \"rm\" in this Task without asking.")
+        );
+        let plain = PromptWhy::of(&prompt(AskReason::PermanentDelete, None, None));
+        assert_eq!(plain.allow_for_task, None);
+        assert_eq!(plain.allow_for_task_note(), None);
+    }
+
+    #[test]
+    fn a_long_trigger_is_cut_cleanly_on_one_line() {
+        let long = format!("rm {}", "a".repeat(300));
+        let why = PromptWhy::of(&prompt(AskReason::PermanentDelete, Some(&long), None));
+        let shown = why.trigger.unwrap();
+        assert!(shown.ends_with('…'));
+        assert_eq!(shown.chars().count(), 121);
+        assert!(!shown.contains('\n'));
+    }
+
+    #[test]
+    fn a_multi_line_trigger_shows_its_first_line_and_says_there_is_more() {
+        let why = PromptWhy::of(&prompt(
+            AskReason::PermanentDelete,
+            Some("rm one\nrm two"),
+            None,
+        ));
+        assert_eq!(why.trigger.as_deref(), Some("rm one …"));
+    }
+
+    #[test]
+    fn each_way_a_prompt_ends_reads_as_one_line() {
+        let line = |resolution, deleter| {
+            PermissionLine::new(
+                AskReason::PermanentDelete,
+                Some("rm -rf old"),
+                deleter,
+                resolution,
+            )
+        };
+        assert_eq!(line(Resolution::Allowed, None).outcome, "Allowed");
+        assert_eq!(line(Resolution::Denied, None).outcome, "Denied");
+        assert_eq!(line(Resolution::Withdrawn, None).outcome, "Withdrawn");
+        assert_eq!(
+            line(Resolution::AllowedForTask, Some("rm")).outcome,
+            "Allowed \"rm\" for the rest of this Task"
+        );
+        assert_eq!(
+            line(Resolution::AllowedForTask, None).outcome,
+            "Allowed for the rest of this Task"
+        );
+        let allowed = line(Resolution::Allowed, None);
+        assert_eq!(allowed.sentence, "This deletes something for good.");
+        assert_eq!(allowed.trigger.as_deref(), Some("rm -rf old"));
+    }
+}

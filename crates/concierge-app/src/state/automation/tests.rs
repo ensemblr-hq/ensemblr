@@ -868,3 +868,44 @@ fn choosing_a_project_for_a_new_automation_bases_its_connectors_on_it(cx: &mut T
         );
     });
 }
+
+#[gpui::test]
+fn picking_never_ask_in_the_form_asks_first_and_leaves_the_draft_alone(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    let before = editor.read_with(cx, |editor, _| editor.draft().approval_mode);
+
+    let asked = editor.update(cx, |editor, cx| {
+        editor.pick_approval_mode(ApprovalMode::NeverAsk, cx)
+    });
+
+    assert_eq!(asked.unwrap().confirm, "Use Never ask");
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft().approval_mode, before);
+    });
+    // The view sets it once the user says "Use Never ask".
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.approval_mode = ApprovalMode::NeverAsk, cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft().approval_mode, ApprovalMode::NeverAsk);
+    });
+}
+
+#[gpui::test]
+fn leaving_never_ask_in_the_form_needs_no_question(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    editor.update(cx, |editor, cx| {
+        editor.edit(|draft| draft.approval_mode = ApprovalMode::NeverAsk, cx);
+    });
+
+    let asked = editor.update(cx, |editor, cx| {
+        editor.pick_approval_mode(ApprovalMode::Auto, cx)
+    });
+
+    assert_eq!(asked, None);
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.draft().approval_mode, ApprovalMode::Auto);
+    });
+}

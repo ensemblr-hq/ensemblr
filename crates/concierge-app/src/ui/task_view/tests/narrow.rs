@@ -62,6 +62,9 @@ fn attach_waiting_on_a_write(model: &Entity<TaskModel>, kept: &Kept, cx: &mut Vi
         input: "{}".to_owned(),
         reason: None,
         blocked_path: None,
+        why: concierge_core::AskReason::ApprovalMode,
+        trigger: None,
+        allow_for_task: None,
     };
     attach_asking(
         model,

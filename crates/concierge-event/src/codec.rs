@@ -18,6 +18,7 @@ use uuid::Uuid;
 mod automation;
 mod connector;
 mod files;
+mod permission;
 mod question;
 mod task;
 
@@ -27,6 +28,7 @@ pub use files::{
     StoredBlobRef, StoredFileContent, StoredFilesEvent, StoredProjectFile, StoredProjectFileRoot,
     StoredScratchFile,
 };
+pub use permission::{StoredAskReason, StoredPermissionOutcome};
 pub use question::StoredAnsweredQuestion;
 
 use crate::event::{Event, NoticeRemedy, ProjectEvent};
@@ -254,6 +256,21 @@ pub enum StoredActivity {
         questions: Vec<StoredAnsweredQuestion>,
         declined: bool,
     },
+    PermissionAsked {
+        task: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<String>,
+        tool: String,
+        reason: StoredAskReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deleter: Option<String>,
+        outcome: StoredPermissionOutcome,
+        /// As in `Message`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<String>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -305,6 +322,11 @@ enum StoredAccessLevel {
 pub enum StoredApprovalMode {
     Ask,
     Auto,
+    NeverAsk,
+    /// A mode a newer Concierge wrote. It reads as Ask, the mode that asks
+    /// most, so a Task never asks less than the user chose (ADR 0084).
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -660,13 +682,15 @@ impl StoredApprovalMode {
         match mode {
             ApprovalMode::Ask => Self::Ask,
             ApprovalMode::Auto => Self::Auto,
+            ApprovalMode::NeverAsk => Self::NeverAsk,
         }
     }
 
     fn to_mode(self) -> ApprovalMode {
         match self {
-            Self::Ask => ApprovalMode::Ask,
+            Self::Ask | Self::Unknown => ApprovalMode::Ask,
             Self::Auto => ApprovalMode::Auto,
+            Self::NeverAsk => ApprovalMode::NeverAsk,
         }
     }
 }

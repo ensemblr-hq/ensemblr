@@ -8,6 +8,7 @@ use gpui::{
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
     size,
 };
+use gpui_component::WindowExt;
 use gpui_component::menu::PopupMenu;
 use serde_json::{Value, json};
 
@@ -84,17 +85,12 @@ fn draw(cx: &mut VisualTestContext) {
 /// The kinds of request the menu's choices make.
 const CHANGES: [&str; 3] = ["set_access_level", "set_approval_mode", "set_grant"];
 
-/// The menu over an attached Task, the daemon answering every change, and
-/// what keeps the daemon running.
-fn open_menu<'a>(
-    cx: &'a mut TestAppContext,
-    left: f32,
+/// An attached Task, the daemon answering every change, and what keeps the
+/// daemon running.
+fn attached_task(
+    cx: &mut TestAppContext,
     grants: &[Grant],
-) -> (
-    FakeDaemon,
-    &'a mut VisualTestContext,
-    tokio::runtime::Runtime,
-) {
+) -> (FakeDaemon, Entity<TaskModel>, tokio::runtime::Runtime) {
     let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
         Some(kind) if CHANGES.contains(&kind) => done(),
         _ => refused("unsupported", "not in this test"),
@@ -132,14 +128,37 @@ fn open_menu<'a>(
             cx,
         );
     });
-    let (_host, cx) = cx.add_window_view(|window, cx| {
-        let menu = PopupMenu::build(window, cx, |menu, window, cx| {
-            reach_menu(menu, &task, window, cx)
-        });
-        let focus = menu.focus_handle(cx);
-        window.focus(&focus, cx);
-        Host { menu, left }
+    (fake, task, runtime)
+}
+
+/// The menu over `task`, focused so keys reach it.
+fn host(
+    task: &Entity<TaskModel>,
+    left: f32,
+    window: &mut Window,
+    cx: &mut Context<'_, Host>,
+) -> Host {
+    let menu = PopupMenu::build(window, cx, |menu, window, cx| {
+        reach_menu(menu, task, window, cx)
     });
+    let focus = menu.focus_handle(cx);
+    window.focus(&focus, cx);
+    Host { menu, left }
+}
+
+/// The menu over an attached Task, the daemon answering every change, and
+/// what keeps the daemon running.
+fn open_menu<'a>(
+    cx: &'a mut TestAppContext,
+    left: f32,
+    grants: &[Grant],
+) -> (
+    FakeDaemon,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
+    let (fake, task, runtime) = attached_task(cx, grants);
+    let (_host, cx) = cx.add_window_view(|window, cx| host(&task, left, window, cx));
     cx.run_until_parked();
     (fake, cx, runtime)
 }
@@ -224,4 +243,54 @@ fn with_both_grants_on_every_row_still_fits_the_menu(cx: &mut TestAppContext) {
     let menu = cx.debug_bounds("reach-menu").unwrap();
 
     assert_eq!(menu.size.width, px(ROWS_WIDTH), "{menu:?}");
+}
+
+/// The same menu in a window with a `Root`, which a dialog needs.
+fn open_rooted_menu(
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, &mut VisualTestContext, tokio::runtime::Runtime) {
+    let (fake, task, runtime) = attached_task(cx, &[]);
+    let (_root, cx) = cx.add_window_view(|window, cx| {
+        let host = cx.new(|cx| host(&task, 0., window, cx));
+        gpui::base::Root::new(host, window, cx)
+    });
+    cx.run_until_parked();
+    (fake, cx, runtime)
+}
+
+/// The Approval mode submenu's choices, with the keys that pick the last.
+const NEVER_ASK_KEYS: &str = "down down right down down enter";
+
+#[gpui::test]
+fn the_approval_mode_menu_offers_never_ask_and_asks_before_it_is_set(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (fake, cx, _runtime) = open_rooted_menu(cx);
+
+    cx.simulate_keystrokes(NEVER_ASK_KEYS);
+    cx.run_until_parked();
+
+    // Nothing is asked of the daemon until the user says yes.
+    assert_eq!(fake.requests("set_approval_mode").len(), 0);
+    assert!(cx.update(WindowExt::has_active_dialog));
+
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, |_| !fake.requests("set_approval_mode").is_empty());
+    assert_eq!(
+        fake.requests("set_approval_mode"),
+        [json!({"type": "set_approval_mode", "task": TASK, "approval_mode": "never_ask"})]
+    );
+}
+
+#[gpui::test]
+fn cancelling_the_never_ask_question_leaves_the_mode_as_it_was(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (fake, cx, _runtime) = open_rooted_menu(cx);
+
+    cx.simulate_keystrokes(NEVER_ASK_KEYS);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert!(!cx.update(WindowExt::has_active_dialog));
+    assert_eq!(fake.requests("set_approval_mode").len(), 0);
 }

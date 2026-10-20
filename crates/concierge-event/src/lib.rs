@@ -31,7 +31,7 @@ pub use blob::{BlobHash, BlobHasher, BlobRef, InvalidBlobHash};
 pub use codec::{Corrupt, decode_event, encode_event};
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, EventId, FileContent, FilesEvent,
-    NoticeRemedy, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded, Replicated, ScratchFile,
-    TaskActivity, TaskEvent,
+    NoticeRemedy, PermissionOutcome, ProjectEvent, ProjectFile, ProjectFileRoot, Recorded,
+    Replicated, ScratchFile, TaskActivity, TaskEvent,
 };
 pub use hlc::{Clock, Hlc, SystemClock};

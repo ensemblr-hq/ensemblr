@@ -80,6 +80,15 @@ impl Subagents {
             .any(|running| running.id.as_deref() == Some(id))
     }
 
+    /// The call that started the Subagent Claude Code knows as `id`, as
+    /// its tool calls name it in history.
+    pub(super) fn call_of(&self, id: &str) -> Option<String> {
+        self.running
+            .iter()
+            .find(|running| running.id.as_deref() == Some(id))
+            .map(|running| running.call.clone())
+    }
+
     fn get(&self, call: &str) -> Option<&Running> {
         self.running.iter().find(|running| running.call == call)
     }
@@ -371,7 +380,7 @@ impl Actor {
             .iter()
             .filter_map(|running| running.id.as_deref())
             .collect();
-        self.withdraw_prompts_of(&ids);
+        self.withdraw_prompts_of(&ids).await;
         self.subagents_changed();
         if !self.subagents.running.is_empty() {
             return;

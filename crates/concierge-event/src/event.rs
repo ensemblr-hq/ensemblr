@@ -5,9 +5,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, ApprovalMode, Automation, AutomationId, ClaudeSessionId, ConnectorChoices, Folder,
-    MachineId, Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task, TaskId,
-    ThinkingLevel,
+    Access, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId, ConnectorChoices,
+    Folder, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task,
+    TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -336,6 +336,47 @@ pub enum TaskActivity {
         /// Whether the user declined to answer them all.
         declined: bool,
     },
+    /// The Task stopped to ask the user before a tool call, and the prompt
+    /// ended: the user answered it, or it was taken back (ADR 0084).
+    PermissionAsked {
+        /// The Task.
+        task: TaskId,
+        /// The tool call it asked about, when Claude Code gave its id.
+        call: Option<String>,
+        /// The tool's name.
+        tool: String,
+        /// Why the Task asked.
+        reason: AskReason,
+        /// The part of the call that made it ask: the delete in a longer
+        /// command, say, or the Connector's name.
+        trigger: Option<String>,
+        /// For a permanent delete, what deletes: the program, such as `rm`
+        /// or `find -delete`, or the MCP tool. An answer of
+        /// [`PermissionOutcome::AllowedForTask`] lets that go ahead for the
+        /// rest of the Task.
+        deleter: Option<String>,
+        /// How the prompt ended.
+        outcome: PermissionOutcome,
+        /// The Subagent whose call it asked about, as in
+        /// [`TaskActivity::ToolCalled`].
+        subagent: Option<String>,
+    },
+}
+
+/// How a permission prompt ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PermissionOutcome {
+    /// The user allowed the call, or a change of Approval mode let it go
+    /// ahead.
+    Allowed,
+    /// The user allowed the call, and every later delete by the same
+    /// program or tool in the Task.
+    AllowedForTask,
+    /// The user refused the call.
+    Denied,
+    /// Nobody answered: Claude Code took the request back, or its turn or
+    /// process ended first.
+    Withdrawn,
 }
 
 /// Where a notice sends the user to deal with what it says.
@@ -611,7 +652,8 @@ impl TaskActivity {
             | Self::OutputRecorded { task, .. }
             | Self::Notice { task, .. }
             | Self::CommandOutput { task, .. }
-            | Self::QuestionsAnswered { task, .. } => *task,
+            | Self::QuestionsAnswered { task, .. }
+            | Self::PermissionAsked { task, .. } => *task,
         }
     }
 }

@@ -44,9 +44,13 @@ const FIXED_ARGUMENTS: [&str; 12] = [
 /// count (ADR 0006). The second asks Claude for a Markdown preview on a
 /// Question's options where one helps the user choose, as the TypeScript
 /// Agent SDK's `toolConfig.askUserQuestion.previewFormat` does (ADR 0038).
-pub(crate) const ENVIRONMENT: [(&str, &str); 2] = [
+/// The third starts every Bash call in the working directory, so a
+/// relative path in a command resolves against the directory the daemon
+/// knows when it decides whether a delete stays in the Scratch (ADR 0084).
+pub(crate) const ENVIRONMENT: [(&str, &str); 3] = [
     ("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1"),
     ("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT", "markdown"),
+    ("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1"),
 ];
 
 /// The arguments after the program name. `flags` says which optional flags

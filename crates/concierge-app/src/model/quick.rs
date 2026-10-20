@@ -92,7 +92,10 @@ impl Answer {
                 | Item::CommandOutput { text, .. } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
                 Item::Notice { text, .. } => answer.notice = Some(text.clone()),
-                Item::Message { .. } | Item::Output { .. } | Item::Questions(_) => {}
+                Item::Message { .. }
+                | Item::Output { .. }
+                | Item::Questions(_)
+                | Item::Permission(_) => {}
             }
         }
         if let Some(partial) = timeline.partial() {
@@ -286,6 +289,9 @@ mod tests {
             input: "{}".to_owned(),
             reason: None,
             blocked_path: None,
+            why: concierge_core::AskReason::ApprovalMode,
+            trigger: None,
+            allow_for_task: None,
         };
         let mut shown = Timeline::new(
             vec![message(1, Author::User, "Save it")],

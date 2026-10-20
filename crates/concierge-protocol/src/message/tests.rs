@@ -1,5 +1,6 @@
 //! The wire shape of every frame, request, response and update.
 
+mod approval;
 mod projects;
 mod requests;
 mod sync;

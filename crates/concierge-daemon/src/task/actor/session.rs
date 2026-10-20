@@ -237,7 +237,7 @@ impl Actor {
         // What waited for it to finish has nothing left to wait for.
         self.stale.widened.clear();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
-        self.withdraw_prompts();
+        self.withdraw_prompts().await;
         // Its Subagents ended with it, and no call it left open will get a
         // result.
         self.forget_subagents();
@@ -389,7 +389,7 @@ impl Actor {
             held: mem::take(&mut self.turn.held),
             ..Turn::default()
         };
-        self.withdraw_prompts();
+        self.withdraw_prompts().await;
         self.forget_subagents();
         // The calls it left open read as stopped, as their turn does.
         self.open_calls.clear();

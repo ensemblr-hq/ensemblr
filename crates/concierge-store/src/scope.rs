@@ -121,7 +121,8 @@ fn activity_of(activity: &StoredActivity) -> Option<Uuid> {
         | StoredActivity::OutputRecorded { task, .. }
         | StoredActivity::Notice { task, .. }
         | StoredActivity::CommandOutput { task, .. }
-        | StoredActivity::QuestionsAnswered { task, .. } => Some(*task),
+        | StoredActivity::QuestionsAnswered { task, .. }
+        | StoredActivity::PermissionAsked { task, .. } => Some(*task),
         StoredActivity::Unknown => None,
     }
 }

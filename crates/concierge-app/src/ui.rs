@@ -16,6 +16,7 @@ mod file_menu;
 mod folders;
 pub(crate) mod main_window;
 mod markdown;
+mod never_ask;
 mod outputs;
 pub(crate) mod overlay;
 mod parts;

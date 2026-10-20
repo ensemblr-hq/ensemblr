@@ -11,6 +11,7 @@ use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 use gpui::Context;
 
 use super::TaskModel;
+use crate::model::approval::{NeverAskQuestion, ask_before};
 use crate::model::grants::widens_approval;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::folder_chooser::choose_folder;
@@ -29,6 +30,27 @@ impl fmt::Display for Failed {
 }
 
 impl TaskModel {
+    /// Changes the Task's Approval mode, unless the pick asks first: Never
+    /// ask returns its question, and nothing changes until the user says
+    /// yes and the view calls [`Self::set_approval_mode`].
+    pub(crate) fn pick_approval_mode(
+        &mut self,
+        approval_mode: ApprovalMode,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<NeverAskQuestion> {
+        // Before the Task's info arrives its mode is unknown, so it is
+        // taken as Ask and a pick of Never ask still asks first.
+        let current = self
+            .info
+            .as_ref()
+            .map_or(ApprovalMode::Ask, |info| info.approval_mode);
+        let question = ask_before(current, approval_mode);
+        if question.is_none() {
+            self.set_approval_mode(approval_mode, cx);
+        }
+        question
+    }
+
     /// Changes the Task's Approval mode.
     pub(crate) fn set_approval_mode(
         &mut self,

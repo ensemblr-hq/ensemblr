@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, Grant, MachineId, OutputChange, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, ApprovalMode, AskReason, Grant, MachineId, OutputChange, ProjectId, TaskId,
+    ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -373,6 +374,28 @@ pub enum EntryKind {
         /// Whether the user declined to answer them all.
         declined: bool,
     },
+    /// The Task stopped to ask the user before a tool call, and the prompt
+    /// ended (ADR 0084).
+    PermissionAsked {
+        /// The tool call it asked about, when Claude Code gave its id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<String>,
+        /// The tool's name.
+        tool: String,
+        /// Why Concierge asked.
+        #[serde(with = "wire::ask_reason")]
+        why: AskReason,
+        /// The part of the call that made it ask, as in
+        /// [`PermissionPrompt::trigger`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<String>,
+        /// For a permanent delete, what deletes: the program, such as `rm`,
+        /// or the MCP tool.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deleter: Option<String>,
+        /// How it ended.
+        resolution: Resolution,
+    },
     /// Something the daemon tells the user about the Task, such as an MCP
     /// server that didn't start inside the sandbox.
     Notice {
@@ -454,6 +477,20 @@ pub struct PermissionPrompt {
     pub reason: Option<String>,
     /// The path that made Claude Code ask, when a path did.
     pub blocked_path: Option<String>,
+    /// Why Concierge asks. A client says it in the words of its `Display`
+    /// before anything else (ADR 0084).
+    #[serde(with = "wire::ask_reason")]
+    pub why: AskReason,
+    /// The part of the call that made Concierge ask, to quote under the
+    /// reason: the delete in a longer command, say, or the Connector's
+    /// name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    /// When the prompt offers "Allow for the rest of this Task", what
+    /// that answer allows: the deleting program, such as `rm` or
+    /// `find -delete`, or the MCP tool. `None` when it isn't offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_for_task: Option<String>,
 }
 
 /// The user's answer to a [`PermissionPrompt`].
@@ -462,6 +499,10 @@ pub struct PermissionPrompt {
 pub enum PermissionAnswer {
     /// Run the tool.
     Allow,
+    /// Run the tool, and let every later delete by the same program or
+    /// tool go ahead for the rest of the Task. Only for a prompt with
+    /// [`PermissionPrompt::allow_for_task`]; any other prompt refuses it.
+    AllowForTask,
     /// Don't run it.
     Deny {
         /// What Claude is told, or a standard refusal when `None`.
@@ -473,8 +514,10 @@ pub enum PermissionAnswer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Resolution {
-    /// A client allowed it.
+    /// A client allowed it, or a change of Approval mode let it go ahead.
     Allowed,
+    /// A client allowed it for the rest of the Task.
+    AllowedForTask,
     /// A client refused it.
     Denied,
     /// Claude Code took it back, or its process ended, before anyone

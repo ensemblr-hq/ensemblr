@@ -1,9 +1,13 @@
 //! A permission request Claude is waiting on, as a card above the composer
-//! with Allow and Deny.
+//! with Allow and Deny, and "Allow for the rest of this Task" on a delete in
+//! Auto. The card opens with why Concierge asks and quotes what made it ask
+//! (ADR 0084). The history keeps each prompt as one line, once it ended.
 
-use concierge_client::PermissionPrompt;
+use concierge_client::{PermissionAnswer, PermissionPrompt};
+use gpui::assets::IconName as Lucide;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -12,6 +16,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 
 use super::shortened;
 use crate::model::grants::HELD_BACK;
+use crate::model::permission::{ALLOW_FOR_TASK, PermissionLine, PromptWhy};
 use crate::state::task::TaskModel;
 use crate::ui::parts::{attention_card, tool_icon};
 
@@ -26,8 +31,7 @@ pub(super) fn permission_card(
         .display_name
         .clone()
         .unwrap_or_else(|| prompt.tool.clone());
-    let allow = (model.clone(), prompt.request.clone());
-    let deny = allow.clone();
+    let why = PromptWhy::of(prompt);
     let request = prompt.request.clone();
     attention_card(cx)
         .debug_selector(move || format!("permission-{request}"))
@@ -55,36 +59,15 @@ pub(super) fn permission_card(
                                 .child(format!("Claude wants to use {tool}")),
                         ),
                 )
-                .child(
-                    h_flex()
-                        .debug_selector(|| "permission-answers".to_owned())
-                        .flex_none()
-                        .gap_2()
-                        .child(
-                            Button::new(SharedString::from(format!("deny-{}", prompt.request)))
-                                .small()
-                                .outline()
-                                .label("Deny")
-                                .disabled(answering || held_back)
-                                .on_click(move |_, _, cx| {
-                                    let (model, request) = deny.clone();
-                                    model.update(cx, |model, cx| model.answer(request, false, cx));
-                                }),
-                        )
-                        .child(
-                            Button::new(SharedString::from(format!("allow-{}", prompt.request)))
-                                .small()
-                                .primary()
-                                .label("Allow")
-                                .loading(answering)
-                                .disabled(held_back)
-                                .on_click(move |_, _, cx| {
-                                    let (model, request) = allow.clone();
-                                    model.update(cx, |model, cx| model.answer(request, true, cx));
-                                }),
-                        ),
-                ),
+                .child(answers(model, prompt, &why, answering, held_back)),
         )
+        .child(
+            div()
+                .debug_selector(|| "permission-why".to_owned())
+                .text_sm()
+                .child(why.sentence.clone()),
+        )
+        .children(why.trigger.clone().map(|trigger| quoted(&trigger, cx)))
         .children(
             prompt
                 .description
@@ -124,4 +107,115 @@ pub(super) fn permission_card(
                 .overflow_y_scrollbar()
                 .child(shortened(&prompt.input)),
         )
+}
+
+/// Deny, "Allow for the rest of this Task" when the prompt offers it, and
+/// Allow.
+fn answers(
+    model: &Entity<TaskModel>,
+    prompt: &PermissionPrompt,
+    why: &PromptWhy,
+    answering: bool,
+    held_back: bool,
+) -> AnyElement {
+    let allow = (model.clone(), prompt.request.clone());
+    let deny = allow.clone();
+    let for_task = allow.clone();
+    let for_task_id = prompt.request.clone();
+    h_flex()
+        .debug_selector(|| "permission-answers".to_owned())
+        // The answers wrap among themselves when even a line of their own is
+        // too narrow for all three.
+        .flex_wrap()
+        .justify_end()
+        .max_w_full()
+        .gap_2()
+        .child(
+            Button::new(SharedString::from(format!("deny-{}", prompt.request)))
+                .small()
+                .outline()
+                .label("Deny")
+                .disabled(answering || held_back)
+                .on_click(move |_, _, cx| {
+                    let (model, request) = deny.clone();
+                    model.update(cx, |model, cx| model.answer(request, false, cx));
+                }),
+        )
+        .children(why.allow_for_task.is_some().then(|| {
+            Button::new(SharedString::from(format!(
+                "allow-for-task-{}",
+                prompt.request
+            )))
+            .debug_selector(move || format!("allow-for-task-{for_task_id}"))
+            .small()
+            .outline()
+            .label(ALLOW_FOR_TASK)
+            .tooltip(why.allow_for_task_note().unwrap_or_default())
+            .disabled(answering || held_back)
+            .on_click(move |_, _, cx| {
+                let (model, request) = for_task.clone();
+                model.update(cx, |model, cx| {
+                    model.answer_with(request, PermissionAnswer::AllowForTask, cx);
+                });
+            })
+        }))
+        .child(
+            Button::new(SharedString::from(format!("allow-{}", prompt.request)))
+                .small()
+                .primary()
+                .label("Allow")
+                .loading(answering)
+                .disabled(held_back)
+                .on_click(move |_, _, cx| {
+                    let (model, request) = allow.clone();
+                    model.update(cx, |model, cx| model.answer(request, true, cx));
+                }),
+        )
+        .into_any_element()
+}
+
+/// The part of the call that made Concierge ask, in monospace under the
+/// reason.
+fn quoted(trigger: &str, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(|| "permission-trigger".to_owned())
+        .min_w_0()
+        .px_2p5()
+        .py_1p5()
+        .rounded_md()
+        .bg(cx.theme().muted.opacity(0.5))
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_xs()
+        .overflow_hidden()
+        .child(trigger.to_owned())
+        .into_any_element()
+}
+
+/// A prompt that ended, as one quiet line in the history: a shield, why it
+/// asked, what it quoted and how it ended.
+pub(super) fn permission_line(item: usize, line: &PermissionLine, cx: &App) -> AnyElement {
+    h_flex()
+        .debug_selector(move || format!("permission-line-{item}"))
+        .flex_wrap()
+        .items_center()
+        .gap_x_1p5()
+        .px_2p5()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::new(Lucide::Shield).size(px(12.)).flex_none())
+        .child(line.sentence.clone())
+        .when_some(line.trigger.clone(), |row, trigger| {
+            row.child(
+                div()
+                    .min_w_0()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(trigger),
+            )
+        })
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .child(line.outcome.clone()),
+        )
+        .into_any_element()
 }

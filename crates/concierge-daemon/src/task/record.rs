@@ -5,9 +5,7 @@ use std::iter::Peekable;
 use std::path::PathBuf;
 use std::str::Chars;
 
-use concierge_claude::{
-    AssistantMessage, CommandOutput, ContentBlock, PermissionRequest, UserMessage,
-};
+use concierge_claude::{AssistantMessage, CommandOutput, ContentBlock, UserMessage};
 use concierge_core::{Access, Folder, Grant, Grants, Name, TaskId};
 use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
@@ -21,6 +19,7 @@ use super::outputs::Roots;
 use crate::sync::files::Located;
 
 pub(crate) mod access;
+pub(crate) mod permissions;
 pub(crate) mod questions;
 
 /// The most characters of a title made from a first message, or taken
@@ -132,19 +131,6 @@ fn tool_output(content: &Value) -> String {
             .join("\n\n"),
         Value::Null => String::new(),
         other => other.to_string(),
-    }
-}
-
-/// A permission request as clients see it.
-pub(crate) fn prompt(request: &PermissionRequest) -> PermissionPrompt {
-    PermissionPrompt {
-        request: request.id.as_str().to_owned(),
-        tool: request.tool_name.clone(),
-        display_name: request.display_name.clone(),
-        description: request.description.as_deref().map(sanitize),
-        input: prompt_input(&request.input),
-        reason: request.decision_reason.as_deref().map(sanitize),
-        blocked_path: request.blocked_path.clone(),
     }
 }
 
@@ -327,7 +313,8 @@ fn subagent_of(event: &Event) -> Option<String> {
         Event::Activity(
             TaskActivity::Message { subagent, .. }
             | TaskActivity::ToolCalled { subagent, .. }
-            | TaskActivity::ToolFinished { subagent, .. },
+            | TaskActivity::ToolFinished { subagent, .. }
+            | TaskActivity::PermissionAsked { subagent, .. },
         ) => subagent.clone(),
         _ => None,
     }
@@ -416,6 +403,22 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
             declined,
             ..
         } => questions::entry_kind(call.as_ref(), questions, *declined),
+        TaskActivity::PermissionAsked {
+            call,
+            tool,
+            reason,
+            trigger,
+            deleter,
+            outcome,
+            ..
+        } => permissions::entry_kind(
+            call.as_ref(),
+            tool,
+            *reason,
+            trigger.as_ref(),
+            deleter.as_ref(),
+            *outcome,
+        ),
         _ => return None,
     })
 }

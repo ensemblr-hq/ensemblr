@@ -1,16 +1,16 @@
 //! What clients ask of a Task's Access level, Grants, Connectors and approval
 //! mode, and the kill switch of Computer use.
 
+use super::super::approving::asks_less;
 use super::Actor;
 use super::switched_off_notice;
 use crate::registry::internal;
-use crate::task::approval;
 use crate::{connectors, grants};
 use concierge_core::{
     AccessLevel, AccessLevelChange, ApprovalMode, ConnectorChange, ConnectorChoices, Grant, Task,
 };
 use concierge_event::TaskEvent;
-use concierge_protocol::{Failure, PermissionAnswer, WaitingChange};
+use concierge_protocol::{Failure, WaitingChange};
 
 impl Actor {
     /// The kill switch stopped the Task's Computer use: the history says
@@ -152,7 +152,7 @@ impl Actor {
         if mode == self.task.approval_mode() {
             return Ok(());
         }
-        if mode == ApprovalMode::Auto {
+        if asks_less(mode, self.task.approval_mode()) {
             self.shared.computer_use.refuse_widening()?;
         }
         let task = self.task.id();
@@ -168,21 +168,9 @@ impl Actor {
         // Its system prompt names the mode (ADR 0036).
         self.mark_stale();
         self.changed();
-        // What the new mode doesn't ask about goes ahead now.
-        let level = self.task.access().level();
-        let allowed: Vec<String> = self
-            .prompts
-            .iter()
-            .filter(|waiting| {
-                !waiting.ask_first && !mode.asks_before(approval::action(waiting.kind, level))
-            })
-            .map(|waiting| waiting.prompt.request.clone())
-            .collect();
-        for request in allowed {
-            if let Err(failure) = self.answer(&request, PermissionAnswer::Allow).await {
-                tracing::warn!(%failure, "couldn't allow a waiting request after the mode changed");
-            }
-        }
+        // What the new mode doesn't ask about goes ahead now, and what
+        // Never ask refuses is refused.
+        self.decide_waiting_again().await;
         Ok(())
     }
 }

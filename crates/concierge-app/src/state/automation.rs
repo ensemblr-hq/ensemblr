@@ -7,9 +7,10 @@ mod prompt_file;
 pub(crate) use prompt_file::directory as prompts_directory;
 
 use concierge_client::{ConnectorScope, RunNow};
-use concierge_core::{AutomationId, ProjectId, TaskId};
+use concierge_core::{ApprovalMode, AutomationId, ProjectId, TaskId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
+use crate::model::approval::{NeverAskQuestion, ask_before};
 use crate::model::automations::form::{Field, Shown, field_error, refusal};
 use crate::model::automations::tabs::{AutomationTab, Mark, mark};
 use crate::model::automations::{AutomationDraft, DraftError};
@@ -254,6 +255,21 @@ impl AutomationModel {
             self.shown.leave(field);
             cx.notify();
         }
+    }
+
+    /// Sets the draft's Approval mode, unless the pick asks first: Never ask
+    /// returns its question, and the draft keeps its mode until the user
+    /// says yes and the view sets it with [`Self::edit`].
+    pub(crate) fn pick_approval_mode(
+        &mut self,
+        mode: ApprovalMode,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<NeverAskQuestion> {
+        let question = ask_before(self.draft.approval_mode, mode);
+        if question.is_none() {
+            self.edit(|draft| draft.approval_mode = mode, cx);
+        }
+        question
     }
 
     /// Changes the draft. What the last request said no longer fits.

@@ -5,8 +5,11 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use concierge_client::{GrantAvailability, GrantStatus, PermissionPrompt, TaskInfo, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant};
+use concierge_client::{
+    GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
+    TaskStatus,
+};
+use concierge_core::{AccessLevel, ApprovalMode, AskReason, Grant};
 use serde_json::Value;
 
 /// The most characters of a tool's input or output shown on one line.
@@ -110,6 +113,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         let mode = match task.approval_mode {
             ApprovalMode::Ask => "ask",
             ApprovalMode::Auto => "auto",
+            ApprovalMode::NeverAsk => "never-ask",
         };
         let title = task
             .title
@@ -119,7 +123,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
-            "{}  {status:<16}  {access:<13}  {mode:<4}  {when:>8}  {title}",
+            "{}  {status:<16}  {access:<13}  {mode:<9}  {when:>8}  {title}",
             task.id
         );
     }
@@ -232,7 +236,19 @@ pub(crate) fn tool_result(output: &str, failed: bool, refused: bool) -> String {
 /// why, and its whole input, never cut, so nothing it would do is out of
 /// sight when the user answers.
 pub(crate) fn prompt(prompt: &PermissionPrompt) -> String {
-    let mut text = format!("Claude wants to use {}", visible(&prompt.tool));
+    let mut text = prompt.why.to_string();
+    if let Some(trigger) = prompt
+        .trigger
+        .as_deref()
+        .filter(|trigger| !trigger.is_empty())
+    {
+        let _infallible = write!(
+            text,
+            "\n  Because of: \"{}\"",
+            indented(&visible(trigger), 4)
+        );
+    }
+    let _infallible = write!(text, "\nClaude wants to use {}", visible(&prompt.tool));
     if let Some(name) = prompt
         .display_name
         .as_deref()
@@ -255,6 +271,58 @@ pub(crate) fn prompt(prompt: &PermissionPrompt) -> String {
         indented(&pretty_input(&prompt.input), 4)
     );
     text
+}
+
+/// What the terminal asks about a permission request: y or n, and t where
+/// the prompt offers "Allow for the rest of this Task".
+pub(crate) fn question(prompt: &PermissionPrompt) -> String {
+    match prompt.allow_for_task.as_deref() {
+        Some(deleter) => format!(
+            "Allow? [y/n/t] (t: allow {} for the rest of this Task) ",
+            visible(deleter)
+        ),
+        None => "Allow? [y/n] ".to_owned(),
+    }
+}
+
+/// The answer a line typed to `prompt` gives, or `None` for a line that
+/// isn't an answer, such as one typed ahead.
+pub(crate) fn permission_answer(line: &str, prompt: &PermissionPrompt) -> Option<PermissionAnswer> {
+    match line.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" => Some(PermissionAnswer::Allow),
+        "n" | "no" => Some(PermissionAnswer::Deny { message: None }),
+        "t" | "task" if prompt.allow_for_task.is_some() => Some(PermissionAnswer::AllowForTask),
+        _ => None,
+    }
+}
+
+/// How a prompt that ended reads in the Task's history: why it asked, what
+/// made it ask, and how it ended, naming the `deleter` it allowed for the
+/// rest of the Task.
+pub(crate) fn permission_asked(
+    why: AskReason,
+    trigger: Option<&str>,
+    deleter: Option<&str>,
+    tool: &str,
+    resolution: Resolution,
+) -> String {
+    let ended = match (resolution, deleter) {
+        (Resolution::Allowed, _) => "allowed".to_owned(),
+        (Resolution::AllowedForTask, Some(deleter)) => {
+            format!(
+                "allowed \"{}\" for the rest of this Task",
+                one_line(deleter)
+            )
+        }
+        (Resolution::AllowedForTask, None) => "allowed for the rest of this Task".to_owned(),
+        (Resolution::Denied, _) => "denied".to_owned(),
+        (Resolution::Withdrawn, _) => "withdrawn before anyone answered".to_owned(),
+    };
+    let what = match trigger.filter(|trigger| !trigger.is_empty()) {
+        Some(trigger) => format!("\"{}\"", one_line(trigger)),
+        None => visible(tool),
+    };
+    format!("{why} {what}: {ended}")
 }
 
 /// A tool's input as indented JSON. JSON escapes control characters in
@@ -302,13 +370,14 @@ pub(crate) fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_client::{
-        GrantAvailability, GrantStatus, PermissionPrompt, TaskInfo, TaskStatus,
+        GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
+        TaskStatus,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, Grant};
+    use concierge_core::{AccessLevel, ApprovalMode, AskReason, Grant};
 
     use super::{
-        ago, grant_table, grants_held, prompt, status_word, task_table, tool_call, tool_result,
-        user_message, visible,
+        ago, grant_table, grants_held, permission_answer, permission_asked, prompt, question,
+        status_word, task_table, tool_call, tool_result, user_message, visible,
     };
 
     #[test]
@@ -383,7 +452,114 @@ mod tests {
             input: input.to_owned(),
             reason: Some("It needs to see them".to_owned()),
             blocked_path: None,
+            why: AskReason::ApprovalMode,
+            trigger: None,
+            allow_for_task: None,
         }
+    }
+
+    fn delete_prompt() -> PermissionPrompt {
+        PermissionPrompt {
+            why: AskReason::PermanentDelete,
+            trigger: Some("rm -rf build".to_owned()),
+            allow_for_task: Some("rm".to_owned()),
+            ..bash_prompt(r#"{"command":"cd x && rm -rf build"}"#)
+        }
+    }
+
+    #[test]
+    fn a_prompt_opens_with_why_it_asks_and_quotes_what_made_it() {
+        let text = prompt(&delete_prompt());
+
+        assert!(
+            text.starts_with(
+                "This deletes something for good.\n  Because of: \"rm -rf build\"\nClaude wants to use Bash\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_prompt_without_a_trigger_quotes_nothing() {
+        let text = prompt(&bash_prompt("{}"));
+
+        assert!(
+            text.starts_with(&format!("{}\nClaude wants", AskReason::ApprovalMode)),
+            "{text}"
+        );
+        assert!(!text.contains("Because of"), "{text}");
+    }
+
+    #[test]
+    fn the_question_offers_the_task_answer_only_where_the_prompt_does() {
+        assert_eq!(question(&bash_prompt("{}")), "Allow? [y/n] ");
+        assert_eq!(
+            question(&delete_prompt()),
+            "Allow? [y/n/t] (t: allow rm for the rest of this Task) "
+        );
+    }
+
+    #[test]
+    fn t_answers_allow_for_task_only_on_a_prompt_that_offers_it() {
+        assert_eq!(
+            permission_answer("t", &delete_prompt()),
+            Some(PermissionAnswer::AllowForTask)
+        );
+        assert_eq!(permission_answer("t", &bash_prompt("{}")), None);
+        assert_eq!(
+            permission_answer(" Yes ", &bash_prompt("{}")),
+            Some(PermissionAnswer::Allow)
+        );
+        assert_eq!(
+            permission_answer("n", &delete_prompt()),
+            Some(PermissionAnswer::Deny { message: None })
+        );
+        assert_eq!(permission_answer("ls", &delete_prompt()), None);
+    }
+
+    #[test]
+    fn history_says_why_it_asked_what_made_it_and_how_it_ended() {
+        let said = |trigger, resolution| {
+            permission_asked(
+                AskReason::PermanentDelete,
+                trigger,
+                None,
+                "Bash",
+                resolution,
+            )
+        };
+
+        assert_eq!(
+            said(Some("rm  -rf build"), Resolution::Allowed),
+            "This deletes something for good. \"rm -rf build\": allowed"
+        );
+        assert_eq!(
+            said(Some("rm x"), Resolution::AllowedForTask),
+            "This deletes something for good. \"rm x\": allowed for the rest of this Task"
+        );
+        assert_eq!(
+            said(None, Resolution::Denied),
+            "This deletes something for good. Bash: denied"
+        );
+        assert_eq!(
+            said(Some(""), Resolution::Withdrawn),
+            "This deletes something for good. Bash: withdrawn before anyone answered"
+        );
+    }
+
+    #[test]
+    fn history_names_what_it_allowed_for_the_rest_of_the_task() {
+        assert_eq!(
+            permission_asked(
+                AskReason::PermanentDelete,
+                Some("find . -delete"),
+                Some("find -delete"),
+                "Bash",
+                Resolution::AllowedForTask,
+            ),
+            "This deletes something for good. \"find . -delete\": allowed \"find -delete\" for \
+             the rest of this Task"
+        );
     }
 
     #[test]
@@ -402,7 +578,7 @@ mod tests {
 
         let text = prompt(&bash_prompt(&input));
 
-        assert!(text.starts_with("Claude wants to use Bash\n"), "{text}");
+        assert!(text.contains("\nClaude wants to use Bash\n"), "{text}");
         assert!(
             text.contains("\n  Description: Lists the files\n"),
             "{text}"
@@ -496,7 +672,7 @@ mod tests {
 
         assert_eq!(
             table,
-            "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  Full access    auto    3m ago  Tidy the invoices\n"
+            "0190f0e2-6c1e-7b1a-9f00-000000000001  needs approval, archived  Full access    auto         3m ago  Tidy the invoices\n"
         );
     }
 
