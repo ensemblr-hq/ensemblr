@@ -719,3 +719,294 @@ fn a_refused_command_is_declined_and_only_an_interrupting_no_cancels() {
         )]
     );
 }
+
+const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
+
+/// A translator on `THREAD` with nothing sent yet.
+fn translator() -> Translator {
+    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
+    translator.attach(THREAD.to_owned(), MODEL.to_owned());
+    translator
+}
+
+/// Codex's notification `method` about `THREAD`, with `params` added.
+fn notify(translator: &mut Translator, method: &str, params: Value) -> Vec<Output> {
+    let mut params = params;
+    params["threadId"] = THREAD.into();
+    let line = json!({"method": method, "params": params}).to_string();
+    translator.incoming(wire::parse(&line).unwrap())
+}
+
+/// Codex's request `method` under `id`, about `THREAD`.
+fn ask(translator: &mut Translator, id: u64, method: &str, params: Value) -> Vec<Output> {
+    let mut params = params;
+    params["threadId"] = THREAD.into();
+    let line = json!({"id": id, "method": method, "params": params}).to_string();
+    translator.incoming(wire::parse(&line).unwrap())
+}
+
+/// The permission requests among `outputs`, as tool, call and input.
+fn asked(outputs: &[Output]) -> Vec<(String, Option<String>, Value)> {
+    outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::Event(Event::PermissionRequest(request)) => Some((
+                request.tool_name.clone(),
+                request.tool_use_id.clone(),
+                request.input.clone(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Starts the MCP call `id` of `server`'s `tool` with `arguments`.
+fn mcp_call(translator: &mut Translator, id: &str, server: &str, tool: &str, arguments: &Value) {
+    let item = json!({"type": "mcpToolCall", "id": id, "server": server, "tool": tool,
+        "status": "inProgress", "arguments": arguments});
+    notify(
+        translator,
+        "item/started",
+        json!({"turnId": "t", "item": item}),
+    );
+}
+
+/// Codex's approval of an MCP call of `server`, as Codex 0.163 words it.
+fn mcp_approval(server: &str, tool: Option<&str>, arguments: Option<Value>) -> Value {
+    let mut meta = json!({"codex_approval_kind": "mcp_tool_call"});
+    if let Some(arguments) = arguments {
+        meta["tool_params"] = arguments;
+    }
+    let message = tool.map_or_else(
+        || format!("Allow the {server} MCP server to run a tool?"),
+        |tool| format!("Allow the {server} MCP server to run tool \"{tool}\"?"),
+    );
+    json!({"turnId": "t", "serverName": server, "mode": "form", "_meta": meta,
+        "message": message, "requestedSchema": {"type": "object", "properties": {}}})
+}
+
+#[test]
+fn an_mcp_approval_names_the_call_it_is_about_not_the_newest_of_its_server() {
+    let mut translator = translator();
+    translator.user_message("tidy up");
+    mcp_call(
+        &mut translator,
+        "c1",
+        "files",
+        "delete_file",
+        &json!({"path": "a"}),
+    );
+    mcp_call(
+        &mut translator,
+        "c2",
+        "files",
+        "read_file",
+        &json!({"path": "b"}),
+    );
+
+    let approval = mcp_approval("files", Some("delete_file"), Some(json!({"path": "a"})));
+    let outputs = ask(
+        &mut translator,
+        0,
+        "mcpServer/elicitation/request",
+        approval,
+    );
+
+    assert_eq!(
+        asked(&outputs),
+        [(
+            "mcp__files__delete_file".to_owned(),
+            Some("c1".to_owned()),
+            json!({"path": "a"})
+        )]
+    );
+}
+
+#[test]
+fn an_mcp_approval_it_cant_match_to_one_tool_is_named_after_the_tool_it_names() {
+    let mut translator = translator();
+    translator.user_message("tidy up");
+    // Calls of two tools with the same arguments, and a message naming
+    // neither: no telling which it is.
+    mcp_call(
+        &mut translator,
+        "c1",
+        "files",
+        "delete_file",
+        &json!({"path": "a"}),
+    );
+    mcp_call(
+        &mut translator,
+        "c2",
+        "files",
+        "read_file",
+        &json!({"path": "a"}),
+    );
+
+    let unnamed = ask(
+        &mut translator,
+        0,
+        "mcpServer/elicitation/request",
+        mcp_approval("files", None, Some(json!({"path": "a"}))),
+    );
+    // No call at all: the tool the message names.
+    let uncalled = ask(
+        &mut translator,
+        1,
+        "mcpServer/elicitation/request",
+        mcp_approval("echo", Some("echo"), Some(json!({"text": "hi"}))),
+    );
+
+    assert_eq!(
+        asked(&unnamed),
+        [(
+            "mcp__files__unknown_tool".to_owned(),
+            None,
+            json!({"path": "a"})
+        )]
+    );
+    assert_eq!(
+        asked(&uncalled),
+        [("mcp__echo__echo".to_owned(), None, json!({"text": "hi"}))]
+    );
+}
+
+#[test]
+fn a_file_change_asked_about_before_its_item_is_asked_as_a_delete() {
+    let mut translator = translator();
+    translator.user_message("tidy up");
+
+    let rooted = ask(
+        &mut translator,
+        0,
+        "item/fileChange/requestApproval",
+        json!({"turnId": "t", "itemId": "patch", "grantRoot": "/w/it's"}),
+    );
+    let unrooted = ask(
+        &mut translator,
+        1,
+        "item/fileChange/requestApproval",
+        json!({"turnId": "t", "itemId": "other"}),
+    );
+
+    let [(tool, None, input)] = &asked(&rooted)[..] else {
+        panic!("{rooted:?}")
+    };
+    assert_eq!(tool, "Bash");
+    assert_eq!(input["command"], r#"rm -- '/w/it'"'"'s'"#);
+    assert_eq!(asked(&unrooted)[0].2["command"], "rm -- '.'");
+}
+
+/// The methods of what `outputs` sends Codex.
+fn sent_methods(outputs: &[Output]) -> Vec<String> {
+    outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::Send(message) => message["method"].as_str().map(str::to_owned),
+            Output::Event(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_interrupt_of_a_turn_codex_then_refuses_ends_with_it() {
+    let mut translator = translator();
+    let [Output::Send(start)] = &translator.user_message("hello")[..] else {
+        panic!()
+    };
+    let start = start["id"].clone();
+    assert!(translator.interrupt().is_none());
+    assert_eq!(translator.user_message("never mind"), []);
+    let refused = json!({"id": start, "error": {"code": -32600, "message": "bad model"}});
+
+    let ended = translator.incoming(wire::parse(&refused.to_string()).unwrap());
+
+    // What waited goes with the interrupted turn, as it would have.
+    assert_eq!(sent_methods(&ended), Vec::<String>::new());
+    // The next turn isn't interrupted for it.
+    assert_eq!(
+        sent_methods(&translator.user_message("again")),
+        ["turn/start"]
+    );
+    let started = notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t2"}}),
+    );
+    assert_eq!(sent_methods(&started), Vec::<String>::new());
+}
+
+#[test]
+fn a_turn_interrupted_elsewhere_starts_what_waited_and_one_interrupted_here_drops_it() {
+    let mut translator = translator();
+    translator.user_message("first");
+    translator.user_message("second");
+    notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t1"}}),
+    );
+
+    // Codex, or another client, interrupted it.
+    let ended = notify(
+        &mut translator,
+        "turn/completed",
+        json!({"turn": {"id": "t1", "status": "interrupted"}}),
+    );
+    let [.., Output::Event(Event::Result(_)), Output::Send(next)] = &ended[..] else {
+        panic!("{ended:?}")
+    };
+    assert_eq!(next["params"]["input"][0]["text"], "second");
+
+    notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t2"}}),
+    );
+    translator.user_message("third");
+    assert!(translator.interrupt().is_some());
+    let ended = notify(
+        &mut translator,
+        "turn/completed",
+        json!({"turn": {"id": "t2", "status": "interrupted"}}),
+    );
+    assert_eq!(sent_methods(&ended), Vec::<String>::new());
+}
+
+#[test]
+fn when_codex_stops_its_last_answer_goes_on_and_its_open_calls_fail() {
+    let mut translator = translator();
+    translator.user_message("look around");
+    notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t1"}}),
+    );
+    mcp_call(
+        &mut translator,
+        "c1",
+        "files",
+        "read_file",
+        &json!({"path": "a"}),
+    );
+    let answer = json!({"type": "agentMessage", "id": "m1", "text": "Nearly done",
+        "phase": "final_answer"});
+    let held = notify(
+        &mut translator,
+        "item/completed",
+        json!({"turnId": "t1", "item": answer}),
+    );
+    assert_eq!(held, []);
+
+    let ended: Vec<String> = translator
+        .ended()
+        .iter()
+        .filter_map(|output| match output {
+            Output::Event(event) => Some(describe(event)),
+            Output::Send(_) => None,
+        })
+        .collect();
+
+    assert_eq!(ended, ["text Nearly done", "result c1 failed=true"]);
+    assert_eq!(translator.ended(), []);
+}

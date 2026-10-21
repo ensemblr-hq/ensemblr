@@ -11,7 +11,8 @@
 //!   user Questions (ADR 0038). Codex 0.163 has it under development and
 //!   off by default.
 //! - `mcp_servers`: the servers of each `--mcp-config` the settings name,
-//!   such as Computer use's (ADR 0022).
+//!   such as Computer use's (ADR 0022). Codex 0.163 adds them to the
+//!   user's own `[mcp_servers]`, which stay (checked live).
 //!
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.

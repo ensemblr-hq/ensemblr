@@ -70,6 +70,9 @@ pub(crate) struct Translator {
     waiting: Vec<String>,
     /// An interrupt asked for before Codex said which turn runs.
     interrupt_wanted: bool,
+    /// Whether this session asked to interrupt the turn that runs: only
+    /// then does an interrupted turn drop the messages that waited.
+    interrupting: bool,
     /// How many tokens the conversation took at the last request.
     used: Option<u64>,
     /// The model's context window, as Codex said.
@@ -133,6 +136,7 @@ impl Translator {
             turn: Turn::Idle,
             waiting: Vec::new(),
             interrupt_wanted: false,
+            interrupting: false,
             used: None,
             window: None,
             held: None,
@@ -193,10 +197,12 @@ impl Translator {
             Turn::Running { id } | Turn::Starting { id: Some(id), .. } => id.clone(),
             Turn::Starting { id: None, .. } => {
                 self.interrupt_wanted = true;
+                self.interrupting = true;
                 return None;
             }
             Turn::Idle => return None,
         };
+        self.interrupting = true;
         let params = json!({"threadId": self.thread, "turnId": turn});
         Some(self.request("turn/interrupt", params))
     }
@@ -302,6 +308,15 @@ impl Translator {
         }
     }
 
+    /// Codex's output ended: the held answer goes on, and the calls still
+    /// open fail, so the history keeps what Codex said last.
+    pub(crate) fn ended(&mut self) -> Vec<Output> {
+        let mut out = Vec::new();
+        self.flush(&mut out);
+        self.close_open("Codex stopped before this call finished.", &mut out);
+        out
+    }
+
     /// Hands on the held answer.
     fn flush(&mut self, out: &mut Vec<Output>) {
         if let Some(held) = self.held.take() {
@@ -393,8 +408,22 @@ impl Translator {
                         window: self.window,
                     },
                 )));
-                self.start_waiting(out);
+                // A turn the user interrupted before it started ends as an
+                // interrupted one does.
+                self.interrupt_wanted = false;
+                self.after_turn(true, out);
             }
+        }
+    }
+
+    /// What waited for the turn that ended: dropped when this session
+    /// interrupted it, as Claude Code drops it and the daemon holds what
+    /// came after; started otherwise.
+    fn after_turn(&mut self, interrupted: bool, out: &mut Vec<Output>) {
+        if mem::take(&mut self.interrupting) && interrupted {
+            self.waiting.clear();
+        } else {
+            self.start_waiting(out);
         }
     }
 
@@ -450,13 +479,7 @@ impl Translator {
         )));
         self.turn = Turn::Idle;
         self.interrupt_wanted = false;
-        if status == "interrupted" {
-            // An interrupt ends what waited for the turn, as it does for
-            // Claude Code; the daemon holds what came after it.
-            self.waiting.clear();
-        } else {
-            self.start_waiting(out);
-        }
+        self.after_turn(status == "interrupted", out);
     }
 
     /// Fails every call still open, with `why`.

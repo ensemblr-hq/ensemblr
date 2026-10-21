@@ -4,7 +4,7 @@
 //! | Codex request | Event | Answer |
 //! | --- | --- | --- |
 //! | `item/commandExecution/requestApproval` | permission for `Bash` | `{decision}` |
-//! | `item/fileChange/requestApproval` | one permission per file | `{decision}` once all are answered, or the first no |
+//! | `item/fileChange/requestApproval` | one permission per file; before its item, one deleting `Bash` | `{decision}` once all are answered, or the first no |
 //! | `mcpServer/elicitation/request` of kind `mcp_tool_call` | permission for the MCP tool | `{action}` |
 //! | `item/tool/requestUserInput` | Questions | `{answers: {<id>: {answers}}}` |
 //! | `item/permissions/requestApproval` | none: nothing more is granted | `{permissions: {}}` |
@@ -21,7 +21,7 @@ use concierge_claude::{
 };
 use serde_json::{Map, Value, json};
 
-use super::{Output, Translator, shell, text};
+use super::{Open, Output, Translator, shell, text};
 use crate::wire;
 
 /// The requests that wait for the user.
@@ -88,11 +88,22 @@ impl Translator {
                         permission(tool, input.clone(), Some(call.clone()), reason)
                     })
                     .collect();
-                // Asked before Codex said what it changes: one request
-                // for the whole change.
+                // Asked before Codex said what it changes, so it could
+                // delete anything under its root: asked as a delete, which
+                // the daemon never lets through unasked. Holding it for the
+                // item could wait forever: a request for a root may have
+                // no item.
                 let asked = if asked.is_empty() {
-                    let input = json!({"file_path": text(params.get("grantRoot"))});
-                    vec![permission("Edit", input, None, reason)]
+                    let root = params
+                        .get("grantRoot")
+                        .and_then(Value::as_str)
+                        .filter(|root| !root.is_empty())
+                        .unwrap_or(".");
+                    let input = json!({
+                        "command": format!("rm -- {}", shell::quote(root)),
+                        "description": "Codex asks to change files here without saying which; it may delete some.",
+                    });
+                    vec![permission("Bash", input, None, reason)]
                 } else {
                     asked
                 };
@@ -130,22 +141,36 @@ impl Translator {
             return;
         }
         let prefix = mcp_tool_prefix(text(params.get("serverName")));
-        let open = self
+        let named = elicited_tool(params).map(|tool| format!("{prefix}{tool}"));
+        let arguments = params.pointer("/_meta/tool_params");
+        // Only the open calls this request is about: same tool, same
+        // arguments, as far as it says.
+        let matching: Vec<&Open> = self
             .open
             .iter()
-            .rev()
-            .find(|open| open.tool.starts_with(&prefix))
-            .cloned();
-        let asked = if let Some(open) = open {
-            permission(&open.tool, open.input, Some(open.call), None)
+            .filter(|open| {
+                open.tool.starts_with(&prefix)
+                    && named.as_ref().is_none_or(|named| open.tool == *named)
+                    && arguments.is_none_or(|arguments| open.input == *arguments)
+            })
+            .collect();
+        let one_tool = matching
+            .last()
+            .filter(|newest| matching.iter().all(|open| open.tool == newest.tool));
+        let asked = if let Some(open) = one_tool {
+            permission(
+                &open.tool,
+                open.input.clone(),
+                Some(open.call.clone()),
+                None,
+            )
         } else {
-            // No call to name it after: the server's prefix asks about all
-            // of its tools.
-            let input = params
-                .pointer("/_meta/tool_params")
-                .cloned()
-                .unwrap_or(json!({}));
-            permission(prefix.trim_end_matches('_'), input, None, None)
+            // No call, or calls of several tools: named after the tool the
+            // request names, which the daemon's Connector checks and its
+            // delete check read like any other.
+            let tool = named.unwrap_or_else(|| format!("{prefix}{UNKNOWN_TOOL}"));
+            let input = arguments.cloned().unwrap_or(json!({}));
+            permission(&tool, input, None, None)
         };
         self.ask(id, Kind::McpTool, vec![asked], out);
     }
@@ -337,6 +362,24 @@ fn permission(
 /// The name of Claude Code's Questions tool, which the daemon records a
 /// Question's call under.
 const QUESTION_TOOL: &str = "AskUserQuestion";
+
+/// The tool an MCP approval is named after when it names none.
+const UNKNOWN_TOOL: &str = "unknown_tool";
+
+/// The tool an MCP approval asks about: its `_meta.tool_name`, or the one
+/// its message names, which Codex 0.163 words `… to run tool "<tool>"?`.
+fn elicited_tool(params: &Value) -> Option<String> {
+    if let Some(tool) = params
+        .pointer("/_meta/tool_name")
+        .and_then(Value::as_str)
+        .filter(|tool| !tool.is_empty())
+    {
+        return Some(tool.to_owned());
+    }
+    let (_, rest) = text(params.get("message")).split_once("to run tool \"")?;
+    let (tool, _) = rest.split_once('"')?;
+    (!tool.is_empty()).then(|| tool.to_owned())
+}
 
 /// Codex's answer to Questions, the call's result, and whether the user
 /// declined. An allow carries the answers [`QuestionRequest::answer`]

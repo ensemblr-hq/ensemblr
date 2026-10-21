@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::future::{Future, ready};
 use std::io::{self, ErrorKind};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -82,7 +83,8 @@ impl Backend for CodexBackend {
     /// [`session_id`](Session::session_id) is Codex's, not the one asked
     /// for. A thread to resume that Codex doesn't have fails as
     /// [`StartError::Exited`], as a `claude --resume` of a missing session
-    /// does.
+    /// does, and [`thread_not_found`] tells it apart; any other refusal is
+    /// a [`StartError::Handshake`] with Codex's message.
     fn start(
         &self,
         settings: &SpawnSettings,
@@ -146,9 +148,16 @@ async fn spawn(
     settings: &SpawnSettings,
     start: SessionStart,
 ) -> Result<CodexSession, StartError> {
+    let spawn_error = |source| StartError::Spawn {
+        program: codex.program().to_owned(),
+        source,
+    };
     let mut command = codex.command_through(settings.wrapper.as_ref());
+    command.arg("app-server");
+    if let Some(directory) = &settings.state_directory {
+        command.args(state_arguments(directory).map_err(spawn_error)?);
+    }
     command
-        .arg("app-server")
         .current_dir(&settings.working_directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -157,10 +166,6 @@ async fn spawn(
         // commands and MCP servers Codex started, as for `claude`.
         .process_group(0)
         .kill_on_drop(true);
-    let spawn_error = |source| StartError::Spawn {
-        program: codex.program().to_owned(),
-        source,
-    };
     let child = command.spawn().map_err(spawn_error)?;
     let (process, stdout, _) = HarnessProcess::attach(child, "codex", ledger)
         .await
@@ -172,6 +177,25 @@ async fn spawn(
         start.session_id(),
         translator,
     ))
+}
+
+/// The flags that keep Codex's databases and logs in `directory`, the
+/// Task's own, rather than in `CODEX_HOME` (ADR 0087). Each value is a TOML
+/// string, which a JSON string of a path is.
+fn state_arguments(directory: &Path) -> io::Result<[String; 4]> {
+    let directory = directory.to_str().ok_or_else(|| {
+        io::Error::new(
+            ErrorKind::InvalidInput,
+            "Codex's state directory isn't UTF-8",
+        )
+    })?;
+    let toml = |path: &str| Value::from(path).to_string();
+    Ok([
+        "-c".to_owned(),
+        format!("sqlite_home={}", toml(directory)),
+        "-c".to_owned(),
+        format!("log_dir={}", toml(&format!("{directory}/log"))),
+    ])
 }
 
 /// Says hello, checks the sign-in and reads the models.
@@ -228,11 +252,7 @@ async fn open_thread(
     let params = config::thread_params(settings, start, mcp_servers);
     let answer = match session.call(method, params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,
-        // No such thread: the daemon starts a new one instead.
-        Err(SessionError::Refused(why)) if matches!(start, SessionStart::Resume(_)) => {
-            return Err(Step::Exited(Some(why)));
-        }
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(thread_refused(start, error)),
     };
     let thread = answer
         .pointer("/thread/id")
@@ -254,22 +274,59 @@ async fn open_thread(
     Ok(())
 }
 
+/// How a refused `thread/start` or `thread/resume` fails the start: only
+/// Codex's answer that it has no such thread is a missing session, which
+/// [`thread_not_found`] tells apart. Anything else, a bad configuration
+/// say, fails the start with Codex's message, so nothing reads it as
+/// leave to start the Task's conversation over.
+fn thread_refused(start: SessionStart, error: SessionError) -> Step {
+    match error {
+        SessionError::Refused(why)
+            if matches!(start, SessionStart::Resume(_)) && says_not_found(&why) =>
+        {
+            Step::Exited(Some(why))
+        }
+        error => error.into(),
+    }
+}
+
+/// Codex 0.163's word for a thread it has no rollout of.
+const NOT_FOUND: &str = "no rollout found for thread id";
+
+fn says_not_found(why: &str) -> bool {
+    why.contains(NOT_FOUND)
+}
+
+/// Whether `error` is Codex saying it has no thread to resume, rather than
+/// failing to start for another reason. Only then may a Task start a new
+/// thread in its place.
+#[must_use]
+pub fn thread_not_found(error: &StartError) -> bool {
+    match error {
+        StartError::Exited { stderr, .. } => stderr.lines().last().is_some_and(says_not_found),
+        _ => false,
+    }
+}
+
 /// The start error for a process that ended, or is ended now, before the
 /// session started; `why` is Codex's own word for it, which goes last so
 /// the error's summary quotes it.
 async fn exited(session: CodexSession, why: Option<String>) -> StartError {
     match session.stop().await {
-        Ok(Exit { code, mut stderr }) => {
-            if let Some(why) = why {
-                if !stderr.is_empty() && !stderr.ends_with('\n') {
-                    stderr.push('\n');
-                }
-                stderr.push_str(&why);
-            }
-            StartError::Exited { code, stderr }
-        }
+        Ok(Exit { code, stderr }) => exited_with(code, stderr, why),
         Err(error) => StartError::Handshake(error),
     }
+}
+
+/// [`StartError::Exited`] with Codex's own word last, if it gave one.
+fn exited_with(code: Option<i32>, mut stderr: String, why: Option<String>) -> StartError {
+    if let Some(why) = why {
+        if !stderr.is_empty() && !stderr.ends_with('\n') {
+            stderr.push('\n');
+        }
+        stderr.push_str(&why);
+    }
+    StartError::Exited { code, stderr }
 }
 
 /// A running `codex app-server` and the thread it holds.
@@ -401,8 +458,16 @@ impl Session for CodexSession {
             }
             // Cancel safe: nothing is taken until `recv` gives it, and the
             // rest doesn't wait.
-            let incoming = self.incoming.recv().await?;
-            let outputs = self.translator.incoming(incoming);
+            let outputs = if let Some(incoming) = self.incoming.recv().await {
+                self.translator.incoming(incoming)
+            } else {
+                // Codex's output ended: what it said last goes on first.
+                let outputs = self.translator.ended();
+                if outputs.is_empty() {
+                    return None;
+                }
+                outputs
+            };
             if let Err(error) = self.deliver(outputs) {
                 tracing::debug!(%error, "couldn't answer codex");
             }
@@ -542,5 +607,73 @@ impl Drop for Forget {
         if let Some(answers) = lock(&self.waiting).as_mut() {
             answers.remove(&self.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use concierge_claude::{SessionError, SessionStart, StartError};
+    use concierge_core::SessionId;
+
+    use super::{Step, exited_with, state_arguments, thread_not_found, thread_refused};
+
+    fn id() -> SessionId {
+        "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap()
+    }
+
+    #[test]
+    fn only_codexs_no_such_thread_is_a_missing_session() {
+        let missing = format!("no rollout found for thread id {}", id());
+        let Step::Exited(why) = thread_refused(
+            SessionStart::Resume(id()),
+            SessionError::Refused(missing.clone()),
+        ) else {
+            panic!("a missing thread isn't a failed start")
+        };
+        assert!(thread_not_found(&exited_with(
+            Some(0),
+            "a log line".to_owned(),
+            why
+        )));
+
+        let other = thread_refused(
+            SessionStart::Resume(id()),
+            SessionError::Refused("invalid config: mcp_servers".to_owned()),
+        );
+        let Step::Failed(error) = other else {
+            panic!("any other refusal fails the start")
+        };
+        assert!(matches!(
+            error,
+            StartError::Handshake(SessionError::Refused(_))
+        ));
+        assert!(!thread_not_found(&error));
+        // A new thread is never a missing one, nor a process that died.
+        assert!(matches!(
+            thread_refused(SessionStart::New(id()), SessionError::Refused(missing)),
+            Step::Failed(_)
+        ));
+        assert!(!thread_not_found(&exited_with(
+            Some(1),
+            "panicked".to_owned(),
+            None
+        )));
+    }
+
+    #[test]
+    fn the_state_directory_holds_codexs_databases_and_logs_as_toml_strings() {
+        let arguments = state_arguments(Path::new("/tmp/state \"dir\"")).unwrap();
+
+        assert_eq!(
+            arguments,
+            [
+                "-c",
+                r#"sqlite_home="/tmp/state \"dir\"""#,
+                "-c",
+                r#"log_dir="/tmp/state \"dir\"/log""#,
+            ]
+        );
     }
 }

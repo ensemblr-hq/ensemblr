@@ -35,4 +35,4 @@ mod translate;
 mod wire;
 
 pub use codex::{Codex, OLDEST_SUPPORTED, TESTED_VERSIONS};
-pub use session::{CodexBackend, CodexSession};
+pub use session::{CodexBackend, CodexSession, thread_not_found};

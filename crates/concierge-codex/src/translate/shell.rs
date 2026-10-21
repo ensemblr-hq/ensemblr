@@ -11,7 +11,7 @@ use std::str::Chars;
 const SHELLS: [&str; 4] = ["zsh", "bash", "sh", "dash"];
 
 /// The flags that hand a shell its script.
-const SCRIPT_FLAGS: [&str; 2] = [" -lc ", " -c "];
+const SCRIPT_FLAGS: [&str; 3] = [" -lc ", " -l -c ", " -c "];
 
 /// The script of `command` when it is `<shell> -lc <one word>`, unquoted;
 /// `command` unchanged otherwise.
@@ -98,6 +98,7 @@ mod tests {
             "echo 'hi there' > note.txt"
         );
         assert_eq!(script(r#"zsh -c "rm \"a b\" \$HOME""#), r#"rm "a b" $HOME"#);
+        assert_eq!(script("/bin/zsh -l -c 'rm -rf build'"), "rm -rf build");
     }
 
     #[test]
