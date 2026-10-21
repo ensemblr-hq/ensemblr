@@ -159,10 +159,44 @@ pub(crate) const CLAUDE_FRESH: &[&str] = &[
 /// The prompt history of every session, in `~/.claude`.
 pub(crate) const CLAUDE_HISTORY: &str = "history.jsonl";
 
+/// Claude Code's state under the home directory: its home, its settings and
+/// login file, and its installs. A Codex Task's sandbox shows none of it.
+pub(crate) const CLAUDE_STATE: &[&str] = &[".claude", ".claude.json", ".local/share/claude"];
+
+/// Entries of Codex's home that configure Codex rather than record its
+/// state: its settings, which can name a `notify` program and MCP servers,
+/// its hooks, instructions, rules, skills, prompts, plugins and agents. A
+/// sandbox that could write them could have the next Codex, outside the
+/// sandbox, run its code.
+pub(crate) const CODEX_CONFIGURATION: &[&str] = &[
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "agents",
+    "config.toml",
+    "hooks.json",
+    "managed_config.toml",
+    "plugins",
+    "prompts",
+    "requirements.toml",
+    "rules",
+    "skills",
+];
+
+/// The prompt history of every session, in Codex's home.
+pub(crate) const CODEX_HISTORY: &str = "history.jsonl";
+
+/// Where Codex keeps its state under the home directory, unless
+/// `CODEX_HOME` says otherwise.
+pub(crate) const CODEX_HOME: &str = ".codex";
+
 /// Entries at the top of the Project directory that configure the
 /// `claude` of every Task in it, Full access included, and at the top of a
 /// Scratch, those of the Task's later sessions.
 pub(crate) const PROJECT_CONFIGURATION: &[&str] = &[".claude", ".mcp.json"];
+
+/// What [`PROJECT_CONFIGURATION`] is for a Codex Task: the directory Codex
+/// reads project settings, hooks and skills from.
+pub(crate) const CODEX_PROJECT_CONFIGURATION: &[&str] = &[".codex"];
 
 /// The directory at the top of a Scratch the daemon copies the user's
 /// Attachments into (ADR 0026). It is read-only below Full access: a

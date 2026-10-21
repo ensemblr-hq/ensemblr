@@ -8,7 +8,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Harness};
 use concierge_sandbox::{
     Config, Places, Prepared, Reach, Sandbox, ServerException, candidates, claude_projects_entry,
 };
@@ -144,6 +144,8 @@ impl World {
         let tests = env::current_exe().unwrap().parent().unwrap().to_owned();
         Places {
             home: self.home.clone(),
+            harness: Harness::ClaudeCode,
+            codex_home: None,
             scratch: self.scratch.clone(),
             project: Some(self.project.clone()),
             folders: vec![self.home.join("Taxes"), self.home.join("Worktree")],
@@ -152,6 +154,26 @@ impl World {
             working_directory: self.scratch.clone(),
             session: Some(SESSION.to_owned()),
             earlier: Vec::new(),
+        }
+    }
+
+    /// The places of a Codex Task whose `CODEX_HOME` is `codex-home` in the
+    /// home directory, which holds a login, a configuration, a state
+    /// database and a prompt history.
+    pub(crate) fn codex_places(&self) -> Places {
+        let codex_home = self.home.join("codex-home");
+        for (name, contents) in [
+            ("auth.json", "{\"tokens\":{}}"),
+            ("config.toml", "model = \"gpt\"\n"),
+            ("state_5.sqlite", "database\n"),
+            ("history.jsonl", "{\"text\":\"secret prompt\"}\n"),
+        ] {
+            write_file(&codex_home.join(name), contents);
+        }
+        Places {
+            harness: Harness::Codex,
+            codex_home: Some(codex_home),
+            ..self.places()
         }
     }
 

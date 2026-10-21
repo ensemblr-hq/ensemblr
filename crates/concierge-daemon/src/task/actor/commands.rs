@@ -17,8 +17,10 @@ use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::task::record;
 
-/// What Claude is told when a client refuses a tool without saying why.
-const DEFAULT_REFUSAL: &str = "The user refused to let Claude use this tool.";
+/// What `agent` is told when a client refuses a tool without saying why.
+fn default_refusal(agent: &str) -> String {
+    format!("The user refused to let {agent} use this tool.")
+}
 
 /// What the Task's history says when lowering its Access level switched
 /// `grants` off.
@@ -153,7 +155,9 @@ impl Actor {
                 (PermissionDecision::allow(), Resolution::AllowedForTask)
             }
             PermissionAnswer::Deny { message } => (
-                PermissionDecision::deny(message.unwrap_or_else(|| DEFAULT_REFUSAL.to_owned())),
+                PermissionDecision::deny(
+                    message.unwrap_or_else(|| default_refusal(self.task.harness().agent())),
+                ),
                 Resolution::Denied,
             ),
         };
@@ -247,7 +251,11 @@ impl Actor {
                 SessionError::UnknownPermissionRequest(_) => unknown(),
                 other => Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't pass the answer to Claude: {}", describe(&other)),
+                    format!(
+                        "Couldn't pass the answer to {}: {}",
+                        self.task.harness().agent(),
+                        describe(&other)
+                    ),
                 ),
             });
         }

@@ -49,6 +49,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use concierge_claude::Cli;
+use concierge_codex::Codex;
 use concierge_daemon::{
     ClaudeSearch, ComputerUseSetup, Config, Daemon, DesktopNotifier, RESTART_EXIT_STATUS,
     StartError, WarmSpareSetup,
@@ -133,7 +134,12 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     let settings = config_directory(&home).join("sandbox.json");
     // macOS's Trash is `~/.Trash`, which the daemon finds itself.
     let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
+    let codex = find_codex().await;
     let config = Config::new(socket, data, home, cli.clone());
+    let config = match codex.clone() {
+        Some(codex) => config.with_codex(codex),
+        None => config,
+    };
     let config = match trash {
         Some(trash) => config.with_trash(trash),
         None => config,
@@ -168,6 +174,9 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     // the log.
     if let Some(cli) = cli {
         tokio::spawn(async move { check_claude(&cli).await });
+    }
+    if let Some(codex) = codex {
+        tokio::spawn(async move { check_codex(&codex).await });
     }
     let status = tokio::select! {
         _ = terminate.recv() => ExitCode::SUCCESS,
@@ -204,6 +213,30 @@ async fn check_claude(cli: &Cli) {
         }
         Err(error) => {
             tracing::warn!(error = %describe(&error), "couldn't read claude's version");
+        }
+    }
+}
+
+/// Logs the version of the user's `codex`, or why it couldn't be read.
+async fn check_codex(codex: &Codex) {
+    match codex.check_version().await {
+        Ok(version) => {
+            tracing::info!(program = %codex.program().display(), %version, "found codex");
+        }
+        Err(error) => {
+            tracing::warn!(error = %describe(&error), "couldn't read codex's version");
+        }
+    }
+}
+
+/// The user's `codex`, or `None` when it isn't installed: Codex is
+/// optional, so its absence is only noted (ADR 0087).
+async fn find_codex() -> Option<Codex> {
+    match Codex::locate().await {
+        Ok(codex) => Some(codex),
+        Err(error) => {
+            tracing::info!(error = %describe(&error), "no codex; Codex Tasks are read-only here");
+            None
         }
     }
 }

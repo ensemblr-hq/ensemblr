@@ -229,6 +229,8 @@ impl Actor {
         if !self.shared.lacks_harness(harness) {
             return Ok(());
         }
+        // Installed since the daemon started, it is taken in by a restart.
+        self.shared.look_for_codex();
         Err(Failure::new(
             FailureKind::InvalidRequest,
             format!(

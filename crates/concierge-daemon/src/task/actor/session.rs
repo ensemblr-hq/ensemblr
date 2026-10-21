@@ -4,11 +4,9 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_claude::{
-    Backend, CliBackend, CliSession, Event as ClaudeEvent, Exit, Session, SessionStart,
-    SpawnSettings, StartError,
-};
-use concierge_core::Model;
+use concierge_claude::{Event as ClaudeEvent, Exit, Session, SessionStart};
+use concierge_core::{Harness, Model, SessionId};
+use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -26,11 +24,11 @@ impl Actor {
     /// there. What it starts with is read from the store as it starts, so a
     /// Folder attached to the Task's Project a moment ago is in it.
     pub(super) async fn start_session(&mut self) {
-        let Some(backend) = self.shared.backend.clone() else {
-            self.start_failed(
-                "Couldn't find Claude Code. Install it, then restart the Concierge daemon."
-                    .to_owned(),
-            )
+        let harness = self.task.harness();
+        let Some(backend) = self.shared.harness_backend(harness) else {
+            self.start_failed(format!(
+                "Couldn't find {harness}. Install it, then restart the Concierge daemon."
+            ))
             .await;
             return;
         };
@@ -56,7 +54,8 @@ impl Actor {
                     computer_use,
                     notices,
                     connectors,
-                }) => start_claude(&backend, &settings, start, fallback)
+                }) => backend
+                    .start(&settings, start, fallback)
                     .await
                     .map(|session| Started {
                         session: Box::new(session),
@@ -115,7 +114,8 @@ impl Actor {
                     self.start_session().await;
                     return;
                 }
-                tracing::info!(task = %self.task.id(), level = %self.task.access().level(), "claude started");
+                tracing::info!(task = %self.task.id(), level = %self.task.access().level(), harness = %self.task.harness(), "claude started");
+                self.note_session(session.session_id()).await;
                 self.session = Slot::Running(session);
                 self.launched_model.clone_from(&model);
                 self.effort = effort;
@@ -149,7 +149,11 @@ impl Actor {
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
                 self.failed_servers.clear();
-                self.connectors = connectors;
+                self.connectors = if self.task.harness() == Harness::ClaudeCode {
+                    connectors
+                } else {
+                    connectors.refusing_denied()
+                };
                 self.mcp_status = McpStatus::default();
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
@@ -163,6 +167,24 @@ impl Actor {
                 self.session = Slot::Stopped;
                 self.start_failed(message).await;
             }
+        }
+    }
+
+    /// Records the harness session that started, when it isn't the one
+    /// the Task had: Codex picks a new thread's id itself (ADR 0087). It
+    /// is written before any message reaches the session, so the next
+    /// start, here or on another Machine, resumes this one.
+    pub(super) async fn note_session(&mut self, session: SessionId) {
+        if session == self.task.session() {
+            return;
+        }
+        let task = self.task.id();
+        self.task = self.task.clone().with_session(session);
+        if let Err(failure) = self
+            .record(vec![TaskEvent::SessionStarted { task, session }.into()])
+            .await
+        {
+            tracing::error!(task = %task, %failure, "the Task's new session wasn't saved");
         }
     }
 
@@ -228,8 +250,12 @@ impl Actor {
         };
         self.working_directory = None;
         let message = match session.stop().await {
-            Ok(exit) => describe_exit(&exit),
-            Err(error) => format!("Claude stopped unexpectedly: {}", describe(&error)),
+            Ok(exit) => describe_exit(&exit, self.task.harness().agent()),
+            Err(error) => format!(
+                "{} stopped unexpectedly: {}",
+                self.task.harness().agent(),
+                describe(&error)
+            ),
         };
         self.sandbox = None;
         self.computer_use = None;
@@ -451,36 +477,11 @@ impl Actor {
     }
 }
 
-/// Starts `claude` as `start`, and as `fallback` if that exits straight
-/// away: a session the daemon thought was new can already exist, and one
-/// it thought existed can be gone, for example when `claude` died before
-/// it wrote anything down.
-async fn start_claude(
-    backend: &CliBackend,
-    settings: &SpawnSettings,
-    start: SessionStart,
-    fallback: SessionStart,
-) -> Result<CliSession, String> {
-    match backend.start(settings, start).await {
-        Ok(session) => Ok(session),
-        Err(error @ StartError::Exited { .. }) => {
-            let first = describe(&error);
-            tracing::info!(error = %first, ?fallback, "claude exited while starting; trying the other way");
-            backend.start(settings, fallback).await.map_err(|error| {
-                format!(
-                    "{first}. Starting it the other way failed too: {}",
-                    describe(&error)
-                )
-            })
-        }
-        Err(error) => Err(describe(&error)),
-    }
-}
-
-fn describe_exit(exit: &Exit) -> String {
+/// What a Task says when `agent`'s process ended by itself.
+fn describe_exit(exit: &Exit, agent: &str) -> String {
     let how = exit.code.map_or_else(
-        || "Claude was stopped by a signal".to_owned(),
-        |code| format!("Claude exited with code {code}"),
+        || format!("{agent} was stopped by a signal"),
+        |code| format!("{agent} exited with code {code}"),
     );
     match exit.stderr.trim().lines().last() {
         Some(line) => format!("{how}: {}", record::sanitize(line)),

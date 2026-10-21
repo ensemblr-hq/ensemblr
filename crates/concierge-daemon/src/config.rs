@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_claude::Cli;
+use concierge_codex::Codex;
 use concierge_computer_use::{Backend, KillSwitch};
 use concierge_protocol::LogSink;
 use concierge_sandbox::{Sandbox, Unavailable};
@@ -31,6 +32,10 @@ pub struct Config {
     /// The user's `claude`, or `None` when it couldn't be found. Every Task
     /// then fails to start with a message that says so.
     pub cli: Option<Cli>,
+    /// The user's `codex`, or `None` when it couldn't be found. Codex
+    /// Tasks are then read-only here (ADR 0087). [`Config::new`] starts
+    /// without one; [`Config::with_codex`] sets it.
+    pub codex: Option<Codex>,
     /// How the daemon looks for `claude` again when it started without
     /// one. Finding it restarts the daemon (ADR 0050).
     pub claude_search: ClaudeSearch,
@@ -265,6 +270,7 @@ impl Config {
             data: data.into(),
             home: home.into(),
             cli,
+            codex: None,
             claude_search: ClaudeSearch::default(),
             notifier: Arc::new(SilentNotifier),
             sandbox: Err(Unavailable {
@@ -282,6 +288,15 @@ impl Config {
             log: LogSink::Stderr,
             terminal_client: None,
             trash: None,
+        }
+    }
+
+    /// This configuration running Codex Tasks on `codex` (ADR 0087).
+    #[must_use]
+    pub fn with_codex(self, codex: Codex) -> Self {
+        Self {
+            codex: Some(codex),
+            ..self
         }
     }
 
@@ -414,6 +429,7 @@ impl fmt::Debug for Config {
             .field("data", &self.data)
             .field("home", &self.home)
             .field("cli", &self.cli)
+            .field("codex", &self.codex)
             .field("sandbox", &self.sandbox)
             .field("sandbox_settings", &self.sandbox_settings)
             .field("webhook_port", &self.webhook_port)

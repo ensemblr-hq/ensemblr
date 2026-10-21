@@ -11,13 +11,14 @@ use std::fmt::Write as _;
 use std::fs;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use concierge_claude::Cli;
 use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
+use concierge_codex::Codex;
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use concierge_daemon::{
     Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
@@ -35,6 +36,10 @@ const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../concierge-claude/tests/support/fake-claude"
 );
+
+/// Just enough of `codex app-server` for a Codex Task's turns; the file
+/// says what it answers.
+const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/fake-codex");
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
@@ -185,6 +190,8 @@ pub(crate) struct Fake<'a> {
     /// How often a message held for another Machine's turn asks the server
     /// again, when not every 30 seconds.
     pub(crate) held_retry: Option<Duration>,
+    /// The daemon has a fake `codex` too, so Codex Tasks run.
+    pub(crate) codex: bool,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -206,8 +213,29 @@ shift 1
 exec "$@"
 "#;
 
+/// Writes `codex` in `directory`: the fake `codex` with its files there.
+fn write_fake_codex(directory: &Path) {
+    let path = |name: &str| directory.join(name).display().to_string();
+    let mut wrapper = String::from("#!/bin/sh\n");
+    for (name, value) in [
+        ("FAKE_CODEX_STDIN", path("codex-stdin")),
+        ("FAKE_CODEX_THREADS", path("codex-threads")),
+        ("FAKE_CODEX_LOGGED_OUT", path("codex-logged-out")),
+        ("HOME", path("home")),
+    ] {
+        writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+    }
+    writeln!(wrapper, "exec /bin/sh '{FAKE_CODEX}' \"$@\"").unwrap();
+    fs::write(path("codex"), wrapper).unwrap();
+    fs::set_permissions(path("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// A fake `claude` with its own scenario, a home directory, and a daemon
 /// that runs it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one way the fake differs from the default, set by name"
+)]
 pub(crate) struct Harness {
     pub(crate) directory: TempDir,
     pub(crate) notices: Arc<Recorder>,
@@ -229,6 +257,7 @@ pub(crate) struct Harness {
     probe: bool,
     turn_renewal: Option<Duration>,
     held_retry: Option<Duration>,
+    codex: bool,
     daemon: Option<Daemon>,
 }
 
@@ -328,6 +357,9 @@ impl Harness {
         fs::write(path("claude"), wrapper).unwrap();
         fs::set_permissions(path("claude"), fs::Permissions::from_mode(0o755)).unwrap();
 
+        if fake.codex {
+            write_fake_codex(directory.path());
+        }
         if fake.sandbox {
             let script = FAKE_BWRAP.replace("{{arguments}}", &path("bwrap-arguments"));
             fs::write(path("bwrap"), script).unwrap();
@@ -347,6 +379,7 @@ impl Harness {
             probe: fake.probe,
             turn_renewal: fake.turn_renewal,
             held_retry: fake.held_retry,
+            codex: fake.codex,
             daemon: None,
         };
         harness.restart();
@@ -392,6 +425,11 @@ impl Harness {
         let config = match self.warm_spare {
             Some(setup) => config.with_warm_spare(setup),
             None => config,
+        };
+        let config = if self.codex {
+            config.with_codex(Codex::at(self.directory.path().join("codex")))
+        } else {
+            config
         };
         let config = if self.sandbox {
             let bwrap = self.directory.path().join("bwrap");
@@ -568,6 +606,24 @@ impl Harness {
         let folder = self.directory.path().join("folders").join(name);
         fs::create_dir_all(&folder).unwrap();
         fs::canonicalize(folder).unwrap()
+    }
+
+    /// Every line the daemon wrote to every fake `codex`, as JSON.
+    pub(crate) fn codex_stdin(&self) -> Vec<Value> {
+        fs::read_to_string(self.directory.path().join("codex-stdin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// Every thread the fake `codex` started, oldest first.
+    pub(crate) fn codex_threads(&self) -> Vec<String> {
+        fs::read_to_string(self.directory.path().join("codex-threads"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Every line the daemon wrote to every `claude`, as JSON.

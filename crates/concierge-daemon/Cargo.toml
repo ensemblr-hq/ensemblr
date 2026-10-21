@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 concierge-claude.workspace = true
+# Runs Codex Tasks through the user's `codex app-server` (ADR 0087).
+concierge-codex.workspace = true
 concierge-computer-use.workspace = true
 concierge-core.workspace = true
 concierge-protocol.workspace = true

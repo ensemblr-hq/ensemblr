@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Grant, Grants};
+use concierge_core::{AccessLevel, Grant, Grants, Harness};
 use tempfile::TempDir;
 
 use super::{BROWSER_CONTROL_HOSTS, Reach, Root, RootKind, Show};
@@ -55,6 +55,8 @@ impl Fixture {
     fn places(&self, session: Option<&str>, folders: Vec<PathBuf>) -> Places {
         Places {
             home: self.home.clone(),
+            harness: Harness::ClaudeCode,
+            codex_home: None,
             scratch: self.home.join("scratch"),
             project: Some(self.project.clone()),
             folders,
@@ -64,6 +66,17 @@ impl Fixture {
             session: session.map(str::to_owned),
             earlier: vec![self.home.join("left")],
         }
+    }
+
+    /// What a Codex Task at `level` reaches, with `codex_home` as its login
+    /// shell's `CODEX_HOME`.
+    fn codex_reach(&self, level: AccessLevel, codex_home: Option<PathBuf>) -> Reach {
+        let places = Places {
+            harness: Harness::Codex,
+            codex_home,
+            ..self.places(None, vec![self.folder.clone()])
+        };
+        Reach::new(level, &places, &Config::default()).unwrap()
     }
 
     fn shown(&self, reach: &Reach, relative: &str) -> Show {
@@ -106,6 +119,173 @@ fn claude_code_keeps_its_configuration_and_gets_fresh_records() {
     for (path, show) in cases {
         assert_eq!(home.shown(&reach, path), show, "{path}");
     }
+}
+
+const CODEX_FILES: [&str; 8] = [
+    ".codex/auth.json",
+    ".codex/config.toml",
+    ".codex/history.jsonl",
+    ".codex/state_5.sqlite",
+    ".codex/sessions/2026/10/21/rollout-x.jsonl",
+    ".codex/skills/review/SKILL.md",
+    ".claude/settings.json",
+    ".claude.json",
+];
+
+#[test]
+fn a_codex_task_writes_its_home_and_reads_its_configuration() {
+    let home =
+        Fixture::new(&[CODEX_FILES.as_slice(), &[".local/share/claude/versions/1"]].concat());
+    let reach = home.codex_reach(AccessLevel::Sandboxed, None);
+
+    let cases = [
+        // Its login, state databases and threads' rollouts.
+        (".codex/auth.json", Show::Write),
+        (".codex/state_5.sqlite", Show::Write),
+        (".codex/sessions/2026/10/21/rollout-x.jsonl", Show::Write),
+        // What configures the next Codex, there or not.
+        (".codex/config.toml", Show::Read),
+        (".codex/skills", Show::Read),
+        (".codex/skills/review/SKILL.md", Show::Read),
+        (".codex/hooks.json", Show::Omit),
+        (".codex/AGENTS.md", Show::Omit),
+        // What every session said.
+        (".codex/history.jsonl", Show::Omit),
+        // Claude Code's state, which it has no use for.
+        (".claude", Show::Omit),
+        (".claude/settings.json", Show::Omit),
+        (".claude.json", Show::Omit),
+        (".local/share/claude", Show::Omit),
+    ];
+    for (path, show) in cases {
+        assert_eq!(home.shown(&reach, path), show, "{path}");
+    }
+    assert!(
+        !reach
+            .editable()
+            .get(&home.home.join(".codex/state_5.sqlite"))
+    );
+}
+
+#[test]
+fn a_codex_task_at_home_access_still_cant_reach_claude_codes_state() {
+    let home = Fixture::new(&CODEX_FILES);
+    let reach = home.codex_reach(AccessLevel::HomeAccess, None);
+
+    assert_eq!(home.shown(&reach, ".codex/auth.json"), Show::Write);
+    assert_eq!(home.shown(&reach, ".codex/config.toml"), Show::Read);
+    assert_eq!(home.shown(&reach, ".claude/settings.json"), Show::Omit);
+    assert_eq!(home.shown(&reach, ".claude.json"), Show::Omit);
+    assert!(
+        !reach
+            .editable()
+            .get(&home.home.join(".codex/state_5.sqlite"))
+    );
+    assert!(reach.editable().get(&home.home.join("Documents/x")));
+}
+
+#[test]
+fn a_claude_code_task_never_reaches_codexs_home() {
+    let home = Fixture::new(&CODEX_FILES);
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        let reach = home.reach(level, None);
+        for path in [".codex", ".codex/auth.json", ".codex/config.toml"] {
+            assert_eq!(home.shown(&reach, path), Show::Omit, "{path} at {level}");
+        }
+        assert_eq!(home.shown(&reach, ".claude/settings.json"), Show::Read);
+        assert_eq!(home.shown(&reach, ".claude.json"), Show::Read);
+    }
+}
+
+#[test]
+fn codex_home_follows_codex_home_when_it_is_a_directory_apart() {
+    let home = Fixture::new(&[
+        "codex-home/auth.json",
+        "codex-home/config.toml",
+        ".codex/auth.json",
+    ]);
+    let reach = home.codex_reach(AccessLevel::Sandboxed, Some(home.home.join("codex-home")));
+
+    assert_eq!(home.shown(&reach, "codex-home/auth.json"), Show::Write);
+    assert_eq!(home.shown(&reach, "codex-home/config.toml"), Show::Read);
+    assert_eq!(home.shown(&reach, ".codex/auth.json"), Show::Omit);
+}
+
+#[test]
+fn a_codex_home_that_holds_the_home_directory_or_is_relative_is_ignored() {
+    let home = Fixture::new(&[".codex/auth.json", ".ssh/id_ed25519", "Documents/x"]);
+    let parent = home.home.parent().unwrap().to_owned();
+    for codex_home in [home.home.clone(), parent, PathBuf::from("codex-home")] {
+        let reach = home.codex_reach(AccessLevel::Sandboxed, Some(codex_home.clone()));
+
+        assert_eq!(
+            home.shown(&reach, ".codex/auth.json"),
+            Show::Write,
+            "{codex_home:?}"
+        );
+        assert_eq!(
+            home.shown(&reach, "Documents/x"),
+            Show::Omit,
+            "{codex_home:?}"
+        );
+        assert_eq!(
+            home.shown(&reach, ".ssh/id_ed25519"),
+            Show::Omit,
+            "{codex_home:?}"
+        );
+    }
+}
+
+#[test]
+fn a_codex_task_reaches_openais_hosts_in_place_of_anthropics() {
+    let home = Fixture::new(&[]);
+    for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
+        let codex = home.codex_reach(level, None);
+        for host in [
+            "api.openai.com",
+            "auth.openai.com",
+            "chatgpt.com",
+            "ab.chatgpt.com",
+        ] {
+            assert!(codex.network().allows(host), "{host} at {level}");
+        }
+        assert!(!codex.network().allows("api.anthropic.com"), "{level}");
+
+        let claude = home.reach(level, None);
+        assert!(claude.network().allows("api.anthropic.com"), "{level}");
+        assert!(!claude.network().allows("api.openai.com"), "{level}");
+    }
+    let folder = home.codex_reach(AccessLevel::FolderAccess, None);
+    assert!(folder.network().allows("github.com"));
+    assert!(!folder.network().allows("example.com"));
+    let open = home.codex_reach(AccessLevel::HomeAccess, None);
+    assert_eq!(open.network(), &NetworkPolicy::Open);
+}
+
+#[test]
+fn a_codex_task_cannot_gain_project_configuration_either() {
+    let home = Fixture::new(&[
+        "project/.codex/config.toml",
+        "folder/.codex/config.toml",
+        "scratch/.codex/config.toml",
+    ]);
+    let codex = home.codex_reach(AccessLevel::FolderAccess, None);
+
+    assert_eq!(home.shown(&codex, "project/.codex"), Show::Read);
+    assert!(codex.protected().contains(&home.folder.join(".codex")));
+    assert!(
+        codex
+            .protected()
+            .contains(&home.home.join("scratch/.codex"))
+    );
+
+    let claude = home.reach(AccessLevel::FolderAccess, None);
+    assert_eq!(home.shown(&claude, "project/.codex"), Show::Write);
+    assert!(!claude.protected().contains(&home.folder.join(".codex")));
 }
 
 #[test]

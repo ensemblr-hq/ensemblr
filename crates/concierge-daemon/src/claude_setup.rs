@@ -13,12 +13,14 @@
 //! end (ADR 0001).
 
 use std::os::unix::fs::PermissionsExt as _;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use concierge_claude::{
     Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, CliVersion, OLDEST_SUPPORTED, SignIn,
     SignInEnd, SignInMethod as CliSignInMethod,
 };
+use concierge_codex::Codex;
 use concierge_protocol::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Failure, FailureKind, SignInMethod,
     SignInProgress,
@@ -27,7 +29,7 @@ use tokio::sync::Mutex;
 
 use crate::config::ClaudeSearch;
 use crate::connectors;
-use crate::registry::{Registry, explain};
+use crate::registry::{Registry, Shared, explain};
 
 /// How often a daemon without `claude` asks the login shell where it is.
 /// In between, a check looks only where the installers put it, and asks
@@ -53,6 +55,9 @@ pub(crate) struct ClaudeSetup {
     /// searching, so checks that come together search once.
     found: Mutex<Found>,
     sign_in: Mutex<SignInState>,
+    /// When the login shell was last asked for a `codex` the daemon
+    /// started without. Held while asking, so one search runs at a time.
+    codex_asked: Mutex<Option<Instant>>,
 }
 
 /// The `claude` found since the daemon started without one, and when the
@@ -106,6 +111,37 @@ impl ClaudeSetup {
         found.cli.clone()
     }
 
+    /// Looks for a `codex` the daemon started without, as it looks for
+    /// `claude` from the login shell, and whether it found one. Codex is
+    /// optional, so this runs only when something wants it: at most once
+    /// per [`LOGIN_SHELL_EVERY`], and never when the daemon doesn't search
+    /// the login shell, as in tests (ADR 0087).
+    async fn find_codex(&self) -> bool {
+        if self.search != ClaudeSearch::LoginShell {
+            return false;
+        }
+        let Ok(mut asked) = self.codex_asked.try_lock() else {
+            return false;
+        };
+        if asked.is_some_and(|at| at.elapsed() < LOGIN_SHELL_EVERY) {
+            return false;
+        }
+        *asked = Some(Instant::now());
+        match Codex::locate().await {
+            Ok(codex) => {
+                tracing::info!(
+                    program = %codex.program().display(),
+                    "found codex; the daemon restarts to use it once no Task is busy"
+                );
+                true
+            }
+            Err(error) => {
+                tracing::debug!(%error, "still no codex");
+                false
+            }
+        }
+    }
+
     /// Where the sign-in stands, taking in how it ended if it has. Once
     /// Claude Code is `logged_in`, by this sign-in or from a terminal, one
     /// still waiting is stopped, since finishing it later would sign in over
@@ -139,12 +175,32 @@ impl ClaudeSetup {
     }
 }
 
+impl Shared {
+    /// Looks for `codex` in the background when the daemon started without
+    /// one, and restarts once no Task is busy if it finds one, the way a
+    /// late `claude` is taken in (ADR 0050, ADR 0087).
+    pub(crate) fn look_for_codex(self: &Arc<Self>) {
+        if self.codex.is_some() {
+            return;
+        }
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            if shared.claude_setup.find_codex().await {
+                shared.restart.request(false);
+            }
+        });
+    }
+}
+
 impl Registry {
     /// Whether the user's `claude` is installed, recent enough and signed
     /// in, and how a sign-in the daemon started goes. It never fails: a
     /// `claude` that won't say is [`ClaudeStatus::Unknown`].
     pub(crate) async fn check_claude(&self) -> ClaudeCheck {
         let setup = &self.shared.claude_setup;
+        // Diagnostics and the setup screen check from time to time, so a
+        // Codex installed since the daemon started is found too.
+        self.shared.look_for_codex();
         let (cli, restarting) = match &self.shared.backend {
             Some(backend) => (Some(backend.cli().clone()), false),
             None => match setup.find().await {

@@ -89,6 +89,7 @@ mod diagnostics;
 mod files;
 mod folder;
 mod grants;
+mod harness;
 mod layout;
 mod leftovers;
 mod memory;

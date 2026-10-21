@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use zbus::connection::Builder;
@@ -35,6 +35,7 @@ fn notice() -> Notice {
     Notice {
         task: task(TASK),
         title: Some("Toy fighter jet".to_owned()),
+        harness: Harness::ClaudeCode,
         need: Need::Approval,
         action: "Bash: build the model".to_owned(),
     }

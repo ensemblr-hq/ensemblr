@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
+use concierge_codex::CodexBackend;
 use concierge_core::{
     AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
@@ -31,7 +32,7 @@ use crate::folder;
 use crate::grants;
 use crate::layout::Layout;
 use crate::notify::Notifier;
-use crate::options::Offered;
+use crate::options::{self, Offered};
 use crate::remembered;
 use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
@@ -50,6 +51,9 @@ pub(crate) struct Shared {
     pub(crate) store: StoreHandle,
     /// Runs `claude`, or `None` when it couldn't be found.
     pub(crate) backend: Option<CliBackend>,
+    /// Runs `codex app-server`, or `None` when the daemon found no `codex`
+    /// (ADR 0087).
+    pub(crate) codex: Option<CodexBackend>,
     /// Looking for a `claude` the daemon started without, and the sign-in
     /// it started (ADR 0050).
     pub(crate) claude_setup: ClaudeSetup,
@@ -84,6 +88,8 @@ pub(crate) struct Shared {
     pub(crate) restart: Restart,
     /// The models and slash commands the latest `claude` offered.
     pub(crate) offered: Offered,
+    /// The models the latest `codex` offered (ADR 0087).
+    pub(crate) codex_offered: Offered,
     /// Read while a Task or an Automation is recorded in a Project, and
     /// written while a Project's deletion is, so nothing lands in a Project
     /// after it's deleted.
@@ -126,11 +132,13 @@ impl Shared {
         webhook_port: u16,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        let offered = Offered::cached(store.clone());
+        let offered = Offered::cached(store.clone(), options::CACHE_KEY);
+        let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
         let account = Account::load(layout.account(), store.machine());
         Self {
             store,
             backend,
+            codex: None,
             claude_setup: ClaudeSetup::default(),
             layout,
             notifier,
@@ -146,6 +154,7 @@ impl Shared {
             admissions: Admissions::default(),
             restart: Restart::new(),
             offered,
+            codex_offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),
@@ -194,6 +203,12 @@ impl Shared {
             computer_use: broker,
             ..self
         }
+    }
+
+    /// This running Codex Tasks on `codex`, when there is one.
+    #[must_use]
+    pub(crate) fn with_codex(self, codex: Option<CodexBackend>) -> Self {
+        Self { codex, ..self }
     }
 
     /// This with a `claude` it started without looked for as `search` says.
@@ -290,33 +305,6 @@ impl Shared {
             )),
             _ => Ok(()),
         }
-    }
-
-    /// Whether this Machine has an install of `harness` to run a Task's
-    /// turns on (ADR 0087).
-    pub(crate) fn has_harness(&self, harness: Harness) -> bool {
-        match harness {
-            Harness::ClaudeCode => self.backend.is_some(),
-            // shortcut: no Codex backend is wired in yet, so no Machine has
-            // Codex; the Codex backend replaces this with a check for its
-            // `codex` and returns it from `installed_harnesses`.
-            Harness::Codex => false,
-        }
-    }
-
-    /// Whether a Task on `harness` is read-only here for want of it. Claude
-    /// Code is never: a Machine without `claude` takes the message and the
-    /// Task fails with the setup flow's answer (ADR 0050).
-    pub(crate) fn lacks_harness(&self, harness: Harness) -> bool {
-        harness != Harness::ClaudeCode && !self.has_harness(harness)
-    }
-
-    /// The Harnesses installed on this Machine, Claude Code first.
-    pub(crate) fn installed_harnesses(&self) -> Vec<Harness> {
-        Harness::ALL
-            .into_iter()
-            .filter(|harness| self.has_harness(*harness))
-            .collect()
     }
 
     /// How many Tasks are working or waiting for the user's answer: what a

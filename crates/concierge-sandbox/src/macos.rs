@@ -506,7 +506,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use concierge_core::AccessLevel;
+    use concierge_core::{AccessLevel, Harness};
 
     use super::{ancestors, profile, quote, regex_escape};
     use crate::config::{Config, ServerException};
@@ -516,6 +516,8 @@ mod tests {
     fn places(home: &Path) -> Places {
         Places {
             home: home.to_owned(),
+            harness: Harness::ClaudeCode,
+            codex_home: None,
             scratch: home.join("data/scratch/me"),
             project: None,
             folders: vec![home.join("Taxes")],

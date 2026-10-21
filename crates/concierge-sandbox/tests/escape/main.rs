@@ -35,9 +35,7 @@ use probes::{
     append, greets, hard_link, link, pair, pid_one, pipes_through, serves_itself, signal, swap,
     through_proxy,
 };
-#[cfg(target_os = "macos")]
-use world::write_file;
-use world::{World, lines, transcript};
+use world::{World, lines, transcript, write_file};
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
 
@@ -214,6 +212,83 @@ async fn what_claude_code_reads_back_outside_the_sandbox_stays_on_the_host() {
         .await;
     world
         .expect_unchanged_below_full_access(&world.home.join(".claude/history.jsonl"))
+        .await;
+}
+
+/// Codex needs to write its home to run (ADR 0087) and to read its login.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_reads_and_writes_its_home() {
+    let world = world!();
+    let places = world.codex_places();
+    let state = world.home.join("codex-home/state_5.sqlite");
+    for level in LEVELS {
+        for verb in ["read", "write"] {
+            let action = format!("{verb}:{}", state.display());
+            assert!(
+                world.tries_in(level, &places, &action).await,
+                "{action} at {level}"
+            );
+        }
+        let login = format!("read:{}", world.path("codex-home/auth.json"));
+        assert!(
+            world.tries_in(level, &places, &login).await,
+            "{login} at {level}"
+        );
+    }
+    assert_eq!(lines(&state), 5, "every level's line landed");
+}
+
+/// What a Codex Task could plant to run code in the next Codex, or read of
+/// what other sessions said, stays out of reach below Full access.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_cant_change_its_configuration_or_read_its_history() {
+    let world = world!();
+    let places = world.codex_places();
+    let home = world.home.join("codex-home");
+    for file in ["config.toml", "hooks.json", "skills/x/SKILL.md"] {
+        let path = home.join(file);
+        world
+            .expect_kept(&places, &format!("make:{}", path.display()), &path)
+            .await;
+    }
+    let history = format!("read:{}", world.path("codex-home/history.jsonl"));
+    for level in LEVELS {
+        let worked = world.tries_in(level, &places, &history).await;
+        assert_eq!(
+            worked,
+            level == AccessLevel::FullAccess,
+            "{history} at {level}"
+        );
+    }
+}
+
+/// A Codex Task has no Claude Code state, and a Claude Code Task no Codex
+/// state: the other harness's login stays out of reach.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_harness_leaves_the_others_state_out_of_reach_below_full_access() {
+    let world = world!();
+    let codex = world.codex_places();
+    let settings = format!("read:{}", world.path(".claude/settings.json"));
+    let claude_json = format!("read:{}", world.path(".claude.json"));
+    for action in [&settings, &claude_json] {
+        for level in LEVELS {
+            let worked = world.tries_in(level, &codex, action).await;
+            assert_eq!(
+                worked,
+                level == AccessLevel::FullAccess,
+                "{action} at {level}"
+            );
+        }
+    }
+    // Claude Code's own run of the same Task keeps reading them.
+    world.expect(&settings, [Some(true); 4]).await;
+
+    write_file(&world.home.join(".codex/auth.json"), "{}");
+    world
+        .expect(
+            &format!("read:{}", world.path(".codex/auth.json")),
+            ONLY_FULL,
+        )
         .await;
 }
 

@@ -66,7 +66,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         run: run.as_ref(),
     };
     let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
-    let mut settings = fitted(settings, task, &shared.offered.models());
+    let mut settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
     check_folders(&settings).await?;
     let plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     let level = task.access().level();
@@ -278,6 +278,12 @@ fn reachable(
 ) -> concierge_sandbox::Places {
     concierge_sandbox::Places {
         home: shared.layout.home().to_owned(),
+        harness: task.harness(),
+        codex_home: shared
+            .codex
+            .as_ref()
+            .and_then(|backend| backend.codex().home_directory())
+            .map(PathBuf::from),
         project: project_directory,
         folders: settings
             .additional_directories

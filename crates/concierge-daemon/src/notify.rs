@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
 
 /// A permission request or Questions that wait with no client subscribed
 /// to their Task.
@@ -18,6 +18,8 @@ pub struct Notice {
     pub task: TaskId,
     /// The Task's title, when it has one.
     pub title: Option<String>,
+    /// What the Task runs on, whose agent the headline names.
+    pub harness: Harness,
     /// What the Task waits for.
     pub need: Need,
     /// What Claude wants: the tool and the file it writes, or the question
@@ -38,13 +40,14 @@ impl Notice {
     /// The notification's headline.
     #[must_use]
     pub fn summary(&self) -> String {
+        let agent = self.harness.agent();
         let headline = match self.need {
-            Need::Approval => "Claude needs your approval",
-            Need::Answer => "Claude has a question",
+            Need::Approval => format!("{agent} needs your approval"),
+            Need::Answer => format!("{agent} has a question"),
         };
         match &self.title {
             Some(title) => format!("{headline} in “{title}”"),
-            None => headline.to_owned(),
+            None => headline,
         }
     }
 
@@ -107,7 +110,7 @@ mod desktop {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::TaskId;
+    use concierge_core::{Harness, TaskId};
 
     use super::{Need, Notice};
 
@@ -117,6 +120,7 @@ mod tests {
         let notice = Notice {
             task,
             title: Some("Tidy the invoices".to_owned()),
+            harness: Harness::ClaudeCode,
             need: Need::Approval,
             action: "Write /home/user/invoices/2026.csv".to_owned(),
         };
@@ -138,11 +142,12 @@ mod tests {
         let notice = Notice {
             task: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
             title: Some("Plan the trip".to_owned()),
+            harness: Harness::Codex,
             need: Need::Answer,
             action: "Which city first?".to_owned(),
         };
 
-        assert_eq!(notice.summary(), "Claude has a question in “Plan the trip”");
+        assert_eq!(notice.summary(), "Codex has a question in “Plan the trip”");
         assert!(notice.body().starts_with("Which city first?\n"));
     }
 }

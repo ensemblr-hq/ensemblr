@@ -11,7 +11,7 @@ use std::mem;
 use concierge_claude::{
     McpServer, McpServerState, McpServerStatus, PendingMcpStatus, Session as _, SessionError,
 };
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Harness};
 
 use super::{Actor, Slot, describe};
 use crate::connectors::{self, Failed};
@@ -106,9 +106,15 @@ impl Actor {
             McpStatus::Waiting { init, .. } => init,
             McpStatus::Unasked | McpStatus::Answered | McpStatus::TurnedDown => Vec::new(),
         };
+        // The catalog is built from what Claude Code reports (ADR 0056):
+        // another Harness reads its own configuration, whose servers aren't
+        // Claude Code's.
+        let builds_catalog = self.task.harness() == Harness::ClaudeCode;
         let failed = match answer {
             Ok(servers) => {
-                connectors::refresh(&self.shared, &servers, &self.connectors.reporter).await;
+                if builds_catalog {
+                    connectors::refresh(&self.shared, &servers, &self.connectors.reporter).await;
+                }
                 self.decide_new(&servers).await;
                 failed_in_report(&servers)
             }
@@ -124,7 +130,9 @@ impl Actor {
         };
         // Its servers have started by now, so the probe doesn't start them
         // beside it.
-        if let Some(directory) = self.connectors.probe.take() {
+        if let Some(directory) = self.connectors.probe.take()
+            && builds_catalog
+        {
             connectors::probe_after_launch(
                 &self.shared,
                 directory,

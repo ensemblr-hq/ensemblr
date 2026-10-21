@@ -1278,6 +1278,7 @@ dependencies = [
  "chrono",
  "concierge-claude",
  "concierge-client",
+ "concierge-codex",
  "concierge-computer-use",
  "concierge-core",
  "concierge-event",

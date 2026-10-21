@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Harness};
 use concierge_protocol::Failure;
 use concierge_sandbox::{Config, Reach};
 use tokio::time::timeout;
@@ -52,6 +52,8 @@ fn places() -> Places {
 fn kept(places: &Places, data: &Path) -> Kept {
     let reachable = concierge_sandbox::Places {
         home: places.home.clone(),
+        harness: Harness::ClaudeCode,
+        codex_home: None,
         scratch: places.scratch.clone(),
         project: None,
         folders: Vec::new(),
