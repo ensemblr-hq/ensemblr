@@ -72,13 +72,22 @@ impl StoredTaskEvent {
                 task: id,
                 choices: StoredConnectorChoices::from_choices(choices),
             },
-            TaskEvent::Archived { .. } => Self::Archived { task: id },
-            TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
-            TaskEvent::Deleted { .. } => Self::Deleted { task: id },
+            TaskEvent::Archived { .. }
+            | TaskEvent::Unarchived { .. }
+            | TaskEvent::Deleted { .. } => Self::from_lifecycle_event(event, id),
             TaskEvent::CollaboratorInvited { account, email, .. }
             | TaskEvent::CollaboratorRemoved { account, email, .. } => {
                 Self::from_sharing_event(event, id, *account, email)
             }
+        }
+    }
+
+    /// Archiving, unarchiving or deleting the Task `task`, as `event` says.
+    fn from_lifecycle_event(event: &TaskEvent, task: Uuid) -> Self {
+        match event {
+            TaskEvent::Archived { .. } => Self::Archived { task },
+            TaskEvent::Unarchived { .. } => Self::Unarchived { task },
+            _ => Self::Deleted { task },
         }
     }
 
