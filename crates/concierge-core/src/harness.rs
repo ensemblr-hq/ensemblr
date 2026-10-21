@@ -1,8 +1,8 @@
-//! The agent program a Task's turns run on (ADR 0087).
+//! The agent program a Task's turns run on (ADR 0087, ADR 0089).
 
 use std::fmt;
 
-/// The agent program a Task's turns run on: Claude Code or Codex.
+/// The agent program a Task's turns run on: Claude Code, Codex or Pi.
 ///
 /// It is chosen when the Task is created and stays for the Task's whole
 /// life, since one harness can't resume another's session. Each Machine
@@ -15,18 +15,22 @@ pub enum Harness {
     ClaudeCode,
     /// Codex, through the `codex` CLI's app-server (ADR 0087).
     Codex,
+    /// Pi, through `pi --mode rpc`, which brings every other model provider
+    /// (ADR 0089).
+    Pi,
 }
 
 impl Harness {
     /// Every harness, Claude Code first.
-    pub const ALL: [Self; 2] = [Self::ClaudeCode, Self::Codex];
+    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Pi];
 
-    /// The word the log and the wire use: `claude-code` or `codex`.
+    /// The word the log and the wire use: `claude-code`, `codex` or `pi`.
     #[must_use]
     pub const fn word(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude-code",
             Self::Codex => "codex",
+            Self::Pi => "pi",
         }
     }
 
@@ -36,22 +40,24 @@ impl Harness {
         Self::ALL.into_iter().find(|harness| harness.word() == word)
     }
 
-    /// The program the user installs: `claude` or `codex`.
+    /// The program the user installs: `claude`, `codex` or `pi`.
     #[must_use]
     pub const fn program(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude",
             Self::Codex => "codex",
+            Self::Pi => "pi",
         }
     }
 
     /// Who the user talks to in a Task on this harness, as the UIs and the
-    /// history name it: `Claude` or `Codex`.
+    /// history name it: `Claude`, `Codex` or `Pi`.
     #[must_use]
     pub const fn agent(self) -> &'static str {
         match self {
             Self::ClaudeCode => "Claude",
             Self::Codex => "Codex",
+            Self::Pi => "Pi",
         }
     }
 
@@ -61,6 +67,13 @@ impl Harness {
     pub const fn stops_one_subagent(self) -> bool {
         matches!(self, Self::ClaudeCode)
     }
+
+    /// Whether the harness runs Subagents at all. Pi has none, so a Pi
+    /// Task shows nothing of them (ADR 0089).
+    #[must_use]
+    pub const fn has_subagents(self) -> bool {
+        !matches!(self, Self::Pi)
+    }
 }
 
 impl fmt::Display for Harness {
@@ -68,6 +81,7 @@ impl fmt::Display for Harness {
         f.write_str(match self {
             Self::ClaudeCode => "Claude Code",
             Self::Codex => "Codex",
+            Self::Pi => "Pi",
         })
     }
 }
@@ -82,7 +96,7 @@ mod tests {
             assert_eq!(Harness::from_word(harness.word()), Some(harness));
         }
         assert_eq!(Harness::from_word("Codex"), None);
-        assert_eq!(Harness::from_word("pi"), None);
+        assert_eq!(Harness::from_word("vibe"), None);
     }
 
     #[test]
@@ -94,18 +108,27 @@ mod tests {
     fn harnesses_are_shown_by_the_names_people_know() {
         let shown: Vec<String> = Harness::ALL.iter().map(ToString::to_string).collect();
 
-        assert_eq!(shown, ["Claude Code", "Codex"]);
+        assert_eq!(shown, ["Claude Code", "Codex", "Pi"]);
     }
 
     #[test]
     fn the_agent_is_named_after_its_harness() {
         assert_eq!(Harness::ClaudeCode.agent(), "Claude");
         assert_eq!(Harness::Codex.agent(), "Codex");
+        assert_eq!(Harness::Pi.agent(), "Pi");
     }
 
     #[test]
     fn only_claude_code_stops_one_subagent() {
         assert!(Harness::ClaudeCode.stops_one_subagent());
         assert!(!Harness::Codex.stops_one_subagent());
+        assert!(!Harness::Pi.stops_one_subagent());
+    }
+
+    #[test]
+    fn only_pi_runs_no_subagents() {
+        assert!(Harness::ClaudeCode.has_subagents());
+        assert!(Harness::Codex.has_subagents());
+        assert!(!Harness::Pi.has_subagents());
     }
 }

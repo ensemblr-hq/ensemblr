@@ -4,8 +4,8 @@
 //!
 //! Every level reads the system's programs and configuration, the user's
 //! tools and settings, and writes caches, the Task's harness's own state
-//! (Claude Code's, or Codex's home, ADR 0087), the Scratch and the Project
-//! directory. Folder access adds the Task's
+//! (Claude Code's, or Codex's home, ADR 0087; Pi's login and session,
+//! ADR 0089), the Scratch and the Project directory. Folder access adds the Task's
 //! Folders, Home access the whole home directory. No level sees secrets,
 //! the daemon's own files, other Tasks' Scratch or other sessions'
 //! transcripts, and no level can change what runs outside the sandbox
@@ -22,64 +22,24 @@ use concierge_core::{AccessLevel, Grant, Grants, Harness};
 
 use crate::config::Config;
 use crate::lists::{
-    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, CLAUDE_STATE,
-    CODEX_CONFIGURATION, CODEX_DATABASES, CODEX_HISTORY, CODEX_HOME, CODEX_PROJECT_CONFIGURATION,
-    GIT, PLATFORM_CACHES, PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM,
-    PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, SQLITE, SQLITE_JOURNALS, STARTUP, SYSTEM,
-    TOOLS,
+    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY,
+    CODEX_PROJECT_CONFIGURATION, GIT, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES, PLATFORM_SECRETS,
+    PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS,
+    SECRETS, STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, claude_projects_entry, is_session_id};
 use crate::sandbox::PROXY_PORT;
 use crate::tree::{self, Entry, Rules};
 
-/// Hosts Claude Code itself needs at every level: the API, sign-in, and
-/// the connectors claude.ai provides.
-pub const CLAUDE_HOSTS: [&str; 6] = [
-    "anthropic.com",
-    "*.anthropic.com",
-    "claude.ai",
-    "*.claude.ai",
-    "claude.com",
-    "*.claude.com",
-];
+mod harnesses;
+mod hosts;
 
-/// Hosts Codex itself needs at every level: the API, its backend and the
-/// sign-in that refreshes its login (`api.openai.com`, `chatgpt.com` and
-/// `auth.openai.com`). Its own analytics go to `chatgpt.com` too, which it
-/// can't do without, so unlike [`CLAUDE_TELEMETRY_HOSTS`] there is
-/// no list of hosts to refuse quietly.
-pub const CODEX_HOSTS: [&str; 4] = ["openai.com", "*.openai.com", "chatgpt.com", "*.chatgpt.com"];
-
-/// Hosts Claude Code sends its own telemetry to. Every level below Home
-/// access refuses them and Claude Code carries on without (ADR 0017), so a
-/// Task isn't told about them as hosts its sandbox refused.
-pub const CLAUDE_TELEMETRY_HOSTS: [&str; 1] = ["*.datadoghq.com"];
-
-/// What Browser control reaches on top of the level's own hosts: the bridge
-/// Claude in Chrome talks to (ADR 0022).
-pub const BROWSER_CONTROL_HOSTS: [&str; 1] = ["bridge.claudeusercontent.com"];
-
-/// What Folder access may reach on top of the harness's hosts
-/// ([`CLAUDE_HOSTS`] or [`CODEX_HOSTS`]): package
-/// registries and GitHub, so a contained shell can install packages and
-/// fetch code.
-pub const FOLDER_ACCESS_HOSTS: [&str; 14] = [
-    "github.com",
-    "*.github.com",
-    "*.githubusercontent.com",
-    "registry.npmjs.org",
-    "registry.yarnpkg.com",
-    "pypi.org",
-    "files.pythonhosted.org",
-    "crates.io",
-    "*.crates.io",
-    "proxy.golang.org",
-    "sum.golang.org",
-    "rubygems.org",
-    "repo.maven.apache.org",
-    "jsr.io",
-];
+use hosts::network;
+pub use hosts::{
+    BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, CODEX_HOSTS, FOLDER_ACCESS_HOSTS,
+    PI_HOSTS,
+};
 
 /// How the sandbox shows a path and everything under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,19 +162,26 @@ impl Reach {
         builder.startup(level, places);
         builder.relative(SECRETS, Show::Omit);
         builder.relative(PLATFORM_SECRETS, Show::Omit);
-        if places.harness == Harness::Codex {
-            // After the secrets, which hold `~/.codex` out of a Claude Code
-            // Task's reach.
-            builder.codex_state(places);
+        // After the secrets, which hold `~/.codex` and `~/.pi` out of every
+        // other Task's reach.
+        match places.harness {
+            Harness::ClaudeCode => {}
+            Harness::Codex => builder.codex_state(places),
+            Harness::Pi => builder.pi_state(places),
+        }
+        if places.harness != Harness::Pi {
+            // Wherever `PI_CODING_AGENT_DIR` put it.
+            let pi = builder.pi_home(places);
+            builder.show(&pi, Show::Omit);
         }
         for private in &places.private {
             builder.show(private, Show::Omit);
         }
-        if places.harness == Harness::Codex
-            && let Some(state) = &places.codex_state
-        {
-            // In the daemon's data directory, like the Scratch.
-            builder.show(state, Show::Write);
+        // Each in the daemon's data directory, like the Scratch.
+        match (places.harness, &places.codex_state, &places.pi_extension) {
+            (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
+            (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
+            _ => {}
         }
         builder.workspace(level, places);
         builder.exceptions(config);
@@ -356,37 +323,6 @@ impl Reach {
     }
 }
 
-/// The hosts `level` may connect to for a Task on `harness`.
-fn network(level: AccessLevel, harness: Harness, config: &Config) -> NetworkPolicy {
-    let exceptions = config
-        .servers
-        .iter()
-        .flat_map(|server| server.hosts.iter().cloned());
-    let own: &[&str] = match harness {
-        Harness::ClaudeCode => &CLAUDE_HOSTS,
-        Harness::Codex => &CODEX_HOSTS,
-    };
-    let hosts = |extra: &[&str]| -> Vec<HostPattern> {
-        own.iter()
-            .chain(extra)
-            .filter_map(|host| host.parse().ok())
-            .collect()
-    };
-    match level {
-        AccessLevel::Sandboxed => {
-            NetworkPolicy::Allowlist(hosts(&[]).into_iter().chain(exceptions).collect())
-        }
-        AccessLevel::FolderAccess => NetworkPolicy::Allowlist(
-            hosts(&FOLDER_ACCESS_HOSTS)
-                .into_iter()
-                .chain(config.allow.iter().cloned())
-                .chain(exceptions)
-                .collect(),
-        ),
-        AccessLevel::HomeAccess | AccessLevel::FullAccess => NetworkPolicy::Open,
-    }
-}
-
 /// The ports MCP servers' exceptions in `config` forward, each once, in
 /// order. The same at every level: a server that needs one needs it there.
 fn forwarded_ports(config: &Config) -> Vec<u16> {
@@ -437,43 +373,6 @@ fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = 
         .into_iter()
         .filter(|root| root.kind != RootKind::Home)
         .map(|root| root.path)
-}
-
-/// The entries of `directory` whose names end as a SQLite database's or
-/// its journals' do ([`SQLITE`], [`SQLITE_JOURNALS`]).
-fn databases(directory: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            iter::once("")
-                .chain(SQLITE_JOURNALS.iter().copied())
-                .any(|journal| name.ends_with(&format!("{SQLITE}{journal}")))
-        })
-        .map(|entry| entry.path())
-        .collect()
-}
-
-/// `database`'s journals, there or not, if it's named as a database is.
-fn journals(database: &Path) -> Vec<PathBuf> {
-    let named = database
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().ends_with(SQLITE));
-    if !named {
-        return Vec::new();
-    }
-    SQLITE_JOURNALS
-        .iter()
-        .map(|journal| {
-            let mut path = database.as_os_str().to_owned();
-            path.push(journal);
-            PathBuf::from(path)
-        })
-        .collect()
 }
 
 /// Builds a [`Reach`] rule by rule. A later rule for the same path wins.
@@ -660,40 +559,6 @@ impl Builder {
         }
     }
 
-    /// Codex's home is writable, its configuration read-only: Codex keeps
-    /// its login, its threads' rollouts and its caches there, and the daemon
-    /// never opens any of it. Claude Code's state is out of reach, at Home
-    /// access too. The prompt history of every session is left out, as
-    /// Claude Code's is, and so are every session's databases and logs: a
-    /// sandboxed Codex keeps its own in [`Places::codex_state`].
-    ///
-    /// Every thread's rollout lies in `sessions`, so unlike Claude Code's
-    /// transcripts a Codex Task can read the others'; Codex finds the one it
-    /// resumes by its name, which no sandbox can give it alone.
-    fn codex_state(&mut self, places: &Places) {
-        self.relative(CLAUDE_STATE, Show::Omit);
-        let codex = places
-            .codex_home
-            .clone()
-            .filter(|path| path.is_absolute() && !self.holds_home(path))
-            .unwrap_or_else(|| self.home.join(CODEX_HOME));
-        self.show(&codex, Show::Write);
-        for name in CODEX_CONFIGURATION {
-            self.cover(&codex.join(name), Show::Read);
-        }
-        self.cover(&codex.join(CODEX_HISTORY), Show::Omit);
-        let known = CODEX_DATABASES.iter().map(|name| codex.join(name));
-        for database in known.chain(databases(&codex)) {
-            for path in journals(&database).into_iter().chain([database]) {
-                self.cover(&path, Show::Omit);
-            }
-        }
-        // Its file tools have no business there.
-        if let Some(real) = self.real(&codex) {
-            self.editable.set(real, false);
-        }
-    }
-
     /// `~/.claude/projects` is fresh, except for the working directory's
     /// own entry, and the Task's session wherever an earlier working
     /// directory left it: the Scratch, the Project directory, the home
@@ -743,22 +608,23 @@ impl Builder {
     }
 
     /// The entries at the top of a Project directory or a Scratch that
-    /// configure this harness's next run: Claude Code's, and Codex's too for
-    /// a Codex Task.
+    /// configure this harness's next run: Claude Code's, and Codex's or
+    /// Pi's too for a Task on either.
     fn project_configuration(&self) -> impl Iterator<Item = &'static str> + use<> {
         PROJECT_CONFIGURATION
             .iter()
-            .chain(self.codex_project_configuration())
+            .chain(self.harness_project_configuration())
             .copied()
     }
 
-    /// [`CODEX_PROJECT_CONFIGURATION`] for a Codex Task, and nothing for
-    /// any other.
-    fn codex_project_configuration(&self) -> &'static [&'static str] {
-        if self.harness == Harness::Codex {
-            CODEX_PROJECT_CONFIGURATION
-        } else {
-            &[]
+    /// [`CODEX_PROJECT_CONFIGURATION`] for a Codex Task,
+    /// [`PI_PROJECT_CONFIGURATION`] for a Pi Task, and nothing for a Claude
+    /// Code Task.
+    fn harness_project_configuration(&self) -> &'static [&'static str] {
+        match self.harness {
+            Harness::ClaudeCode => &[],
+            Harness::Codex => CODEX_PROJECT_CONFIGURATION,
+            Harness::Pi => PI_PROJECT_CONFIGURATION,
         }
     }
 
@@ -781,8 +647,8 @@ impl Builder {
 
     /// Protects the entries of [`PROTECTED`] at the top of each writable
     /// Folder and of the Project directory, a [`GIT`] there that's a file,
-    /// and the Scratch's own Claude Code settings (and Codex's, for a Codex
-    /// Task) and its [`ATTACHMENTS`], which the daemon makes before the
+    /// and the Scratch's own Claude Code settings (and Codex's or Pi's, for
+    /// a Task on either) and its [`ATTACHMENTS`], which the daemon makes before the
     /// sandbox starts.
     fn protect(&mut self, level: AccessLevel, places: &Places) {
         let folders = places.folders.iter().filter(|_| level.reaches_folders());
@@ -790,8 +656,8 @@ impl Builder {
             let Ok(root) = fs::canonicalize(root) else {
                 continue;
             };
-            let codex = self.codex_project_configuration();
-            for relative in PROTECTED.iter().chain(codex) {
+            let harness = self.harness_project_configuration();
+            for relative in PROTECTED.iter().chain(harness) {
                 self.protect_entry(root.join(relative));
             }
             let git = root.join(GIT);

@@ -23,6 +23,10 @@ pub(crate) const CACHE_KEY: &str = "offered_models";
 /// Claude Code's so neither Harness's list replaces the other's (ADR 0087).
 pub(crate) const CODEX_CACHE_KEY: &str = "offered_models_codex";
 
+/// The meta key of the models the latest `pi` offered, kept apart from the
+/// others' for the same reason (ADR 0089).
+pub(crate) const PI_CACHE_KEY: &str = "offered_models_pi";
+
 /// The latest options any `claude` reported, for Tasks whose own hasn't
 /// run yet.
 ///

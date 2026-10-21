@@ -30,6 +30,7 @@ impl Shared {
         match harness {
             Harness::ClaudeCode => &self.offered,
             Harness::Codex => &self.codex_offered,
+            Harness::Pi => &self.pi_offered,
         }
     }
 
@@ -39,6 +40,7 @@ impl Shared {
         match harness {
             Harness::ClaudeCode => self.backend.clone().map(HarnessBackend::ClaudeCode),
             Harness::Codex => self.codex.clone().map(HarnessBackend::Codex),
+            Harness::Pi => None,
         }
     }
 
@@ -48,6 +50,7 @@ impl Shared {
         match harness {
             Harness::ClaudeCode => self.backend.is_some(),
             Harness::Codex => self.codex.is_some(),
+            Harness::Pi => false,
         }
     }
 

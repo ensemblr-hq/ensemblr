@@ -105,6 +105,16 @@ fn place_in(layout: &Layout, codex_home: &Path, task: &Task) -> Place {
                 root: sessions,
             }
         }
+        Harness::Pi => {
+            let directory = layout
+                .home()
+                .join(".pi/agent/sessions")
+                .join(format!("concierge-{}", task.session()));
+            Place {
+                path: directory.join("session.jsonl"),
+                root: directory,
+            }
+        }
     }
 }
 

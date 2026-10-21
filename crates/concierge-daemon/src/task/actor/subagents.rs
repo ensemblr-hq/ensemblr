@@ -201,6 +201,11 @@ impl Actor {
     /// before the calls are recorded, so a client sees each one running as
     /// it sees the call.
     pub(super) fn subagents_called(&mut self, message: &AssistantMessage) {
+        // Pi has no Subagents (ADR 0089): a call named `Agent` is an
+        // extension's tool like any other.
+        if !self.task.harness().has_subagents() {
+            return;
+        }
         let parent = message.parent_tool_use_id.as_deref();
         let mut news = false;
         for block in &message.message.content {

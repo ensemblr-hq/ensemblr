@@ -1,0 +1,220 @@
+//! The user's `pi` binary and what it says about itself.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use concierge_harness::{CliError, CliVersion, LocateError, Located, Wrapper};
+use tokio::process::Command;
+
+/// The binary's name.
+const PROGRAM: &str = "pi";
+
+/// The variable that moves Pi's home away from `~/.pi/agent`.
+const HOME_VARIABLE: &str = "PI_CODING_AGENT_DIR";
+
+/// Pi's home under the user's home when [`HOME_VARIABLE`] doesn't move it.
+const DEFAULT_HOME: &str = ".pi/agent";
+
+/// The oldest Pi release Concierge supports: the first it was checked
+/// against.
+pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(1, 3, 0);
+
+/// The releases RPC mode was checked against: Pi 1.3.x. Move it when the
+/// fixtures and the live smoke test move to a newer Pi.
+pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
+    OLDEST_SUPPORTED..=CliVersion::new(1, 3, u32::MAX);
+
+/// The user's own `pi` CLI and the environment its processes run with:
+/// the login shell's, as for `claude` and `codex`.
+///
+/// The variables can be secrets, such as a provider's API key, so `Debug`
+/// prints only their names.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Pi {
+    program: PathBuf,
+    environment: Vec<(OsString, OsString)>,
+}
+
+impl fmt::Debug for Pi {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&OsString> = self.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("Pi")
+            .field("program", &self.program)
+            .field("environment", &names)
+            .finish()
+    }
+}
+
+impl Pi {
+    /// Finds `pi` the way the user's login shell would, as
+    /// `concierge-claude`'s `Cli::locate` finds `claude`.
+    ///
+    /// # Errors
+    ///
+    /// [`LocateError::NotFound`] when no directory searched has an
+    /// executable `pi`.
+    pub async fn locate() -> Result<Self, LocateError> {
+        let Located {
+            program,
+            environment,
+        } = concierge_harness::locate_program(PROGRAM).await?;
+        Ok(Self {
+            program,
+            environment,
+        })
+    }
+
+    /// A `pi` at a known path, run with this process's own environment.
+    #[must_use]
+    pub fn at(program: impl Into<PathBuf>) -> Self {
+        Self {
+            program: program.into(),
+            environment: Vec::new(),
+        }
+    }
+
+    /// The binary.
+    #[must_use]
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// Pi's home, where it keeps its settings, sign-ins, extensions and
+    /// sessions: the login shell's `PI_CODING_AGENT_DIR` when it sets an
+    /// absolute one, else `.pi/agent` under `user_home`.
+    #[must_use]
+    pub fn home_directory(&self, user_home: &Path) -> PathBuf {
+        self.environment
+            .iter()
+            .find(|(name, _)| name == HOME_VARIABLE)
+            .map(|(_, value)| PathBuf::from(value))
+            .filter(|home| home.is_absolute())
+            .unwrap_or_else(|| user_home.join(DEFAULT_HOME))
+    }
+
+    /// A command that runs the binary through `wrapper`, when there is one,
+    /// with the login shell's environment, `extra` on top of it, and the
+    /// wrapper's variables on top of both. Arguments added to it go to
+    /// `pi`.
+    pub(crate) fn command_through(
+        &self,
+        wrapper: Option<&Wrapper>,
+        extra: &[(OsString, OsString)],
+    ) -> Command {
+        let mut command = match wrapper {
+            Some(wrapper) => {
+                let mut command = Command::new(&wrapper.program);
+                command.args(&wrapper.arguments).arg(&self.program);
+                command
+            }
+            None => Command::new(&self.program),
+        };
+        command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+        command.envs(extra.iter().map(|(name, value)| (name, value)));
+        if let Some(wrapper) = wrapper {
+            command.envs(
+                wrapper
+                    .environment
+                    .iter()
+                    .map(|(name, value)| (name, value)),
+            );
+        }
+        command
+    }
+
+    /// The version `pi --version` reports, such as `1.3.0`.
+    ///
+    /// # Errors
+    ///
+    /// A [`CliError`] when the binary can't be run, takes too long, or
+    /// prints something that isn't a version.
+    pub async fn version(&self) -> Result<CliVersion, CliError> {
+        let output = self.probe(&["--version"]).await?;
+        parse_version(&String::from_utf8_lossy(&output.stdout))
+            .ok_or_else(|| CliError::unexpected(&self.program, &output))
+    }
+
+    /// The version, with a warning in the log when it's outside
+    /// [`TESTED_VERSIONS`].
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Pi::version`].
+    pub async fn check_version(&self) -> Result<CliVersion, CliError> {
+        let version = self.version().await?;
+        if !TESTED_VERSIONS.contains(&version) {
+            tracing::warn!(
+                %version,
+                tested_from = %TESTED_VERSIONS.start(),
+                "this Pi version hasn't been tested with Concierge",
+            );
+        }
+        Ok(version)
+    }
+
+    async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
+        let mut command = self.command_through(None, &[]);
+        command.args(arguments);
+        concierge_harness::probe(command, &self.program).await
+    }
+}
+
+/// The version in `pi --version`'s output: its last word.
+fn parse_version(text: &str) -> Option<CliVersion> {
+    text.split_whitespace().last()?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use concierge_harness::CliVersion;
+
+    use super::{Pi, TESTED_VERSIONS, parse_version};
+
+    #[test]
+    fn the_version_is_the_last_word_pi_prints() {
+        assert_eq!(parse_version("1.3.0\n"), Some(CliVersion::new(1, 3, 0)));
+        assert_eq!(parse_version("\n"), None);
+        assert!(TESTED_VERSIONS.contains(&CliVersion::new(1, 3, 7)));
+        assert!(!TESTED_VERSIONS.contains(&CliVersion::new(1, 4, 0)));
+    }
+
+    #[tokio::test]
+    async fn a_fake_pi_reports_its_version() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("pi");
+        fs::write(&path, "#!/bin/sh\necho 1.3.0\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let pi = Pi::at(path);
+
+        assert_eq!(pi.check_version().await.unwrap(), CliVersion::new(1, 3, 0));
+    }
+
+    #[test]
+    fn pis_home_is_the_shells_absolute_variable_or_under_the_users_home() {
+        let user = Path::new("/home/user");
+        let with = |value: &str| Pi {
+            program: PathBuf::from("/bin/pi"),
+            environment: vec![(OsString::from("PI_CODING_AGENT_DIR"), OsString::from(value))],
+        };
+
+        assert_eq!(
+            Pi::at("/bin/pi").home_directory(user),
+            Path::new("/home/user/.pi/agent")
+        );
+        assert_eq!(with("/srv/pi").home_directory(user), Path::new("/srv/pi"));
+        assert_eq!(
+            with("relative/pi").home_directory(user),
+            Path::new("/home/user/.pi/agent")
+        );
+    }
+}

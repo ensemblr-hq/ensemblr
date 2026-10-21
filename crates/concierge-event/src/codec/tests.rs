@@ -371,11 +371,21 @@ fn a_codex_task_is_written_with_its_harness_and_a_claude_code_task_without() {
 }
 
 #[test]
+fn a_pi_task_is_written_with_its_harness() {
+    let pi = Event::Task(TaskEvent::Created(task().with_harness(Harness::Pi)));
+
+    let written = serde_json::to_value(StoredEvent::from_event(&pi)).unwrap();
+
+    assert_eq!(written["task"]["harness"], "pi");
+    assert_eq!(round_trip(&pi), Some(pi));
+}
+
+#[test]
 fn a_task_recorded_before_harnesses_runs_on_claude_code_and_an_unknown_harness_is_corrupt() {
     let old = r#"{"group":"task","kind":"created","task":{"id":"00000000-0000-0000-0000-000000000001","claude_session":"00000000-0000-0000-0000-000000000002","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"auto"}}"#;
     let unknown = old.replace(
         r#""approval_mode":"auto""#,
-        r#""approval_mode":"auto","harness":"pi""#,
+        r#""approval_mode":"auto","harness":"vibe""#,
     );
 
     let Some(Event::Task(TaskEvent::Created(task))) =
@@ -432,7 +442,7 @@ fn a_harness_change_carries_the_model_it_starts_on_and_an_unknown_harness_is_cor
     );
     assert_eq!(round_trip(&to_codex), Some(to_codex));
     assert_eq!(round_trip(&to_claude), Some(to_claude));
-    let unknown = written.replace("codex", "pi");
+    let unknown = written.replace("codex", "vibe");
     assert!(
         from_json::<StoredEvent>(&unknown)
             .unwrap()

@@ -34,7 +34,7 @@ impl fmt::Display for CliVersion {
 
 /// Text that doesn't start with a version.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("not a Claude Code version: {0:?}")]
+#[error("not a version: {0:?}")]
 pub struct ParseVersionError(String);
 
 impl FromStr for CliVersion {

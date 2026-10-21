@@ -107,6 +107,8 @@ macro_rules! world {
     };
 }
 
+mod pi;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_keys_are_out_of_reach_below_full_access() {
     let world = world!();

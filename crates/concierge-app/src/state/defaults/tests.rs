@@ -366,7 +366,7 @@ fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) 
             "type": "new_task_defaults",
             "defaults": request["defaults"],
             "models": [],
-            "installed_harnesses": ["claude-code", "codex"],
+            "installed_harnesses": ["claude-code", "codex", "pi"],
         }}),
         _ => refused("unsupported", "not in this test"),
     });

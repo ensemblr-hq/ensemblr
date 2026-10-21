@@ -1,0 +1,211 @@
+//! What Pi offers, as Claude Code's shapes: its models from
+//! `get_available_models`, Anthropic's left out (ADR 0001, ADR 0089), and
+//! its slash commands from `get_commands`.
+
+use std::collections::HashMap;
+
+use concierge_harness::{ModelOption, SlashCommand};
+use serde_json::{Map, Value};
+
+/// Where [`ModelOption::thinking_levels`] reads a model's levels.
+const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
+
+/// The thinking levels a reasoning model offers. Pi takes more (`off`,
+/// `minimal`, `xhigh`, `max`) and clamps each to what the model can do;
+/// these three are the ones every reasoning model takes.
+const REASONING_LEVELS: [&str; 3] = ["low", "medium", "high"];
+
+/// The provider Pi signs in to Claude with.
+const ANTHROPIC: &str = "anthropic";
+
+/// The models Pi can run, as the user picks them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Models {
+    /// Every model left once Anthropic's are gone, in Pi's order.
+    pub(crate) options: Vec<ModelOption>,
+    /// Each model's context window, by [`value`].
+    pub(crate) windows: HashMap<String, u64>,
+}
+
+/// What names one of Pi's models: `<provider>/<id>`, which `--model` and
+/// [`split`] take back. `None` for a record that isn't a model.
+pub(crate) fn value(model: &Value) -> Option<String> {
+    let provider = text(model, "provider")?;
+    let id = text(model, "id")?;
+    Some(format!("{provider}/{id}"))
+}
+
+/// The provider and model id of a [`value`], split at its first `/`.
+pub(crate) fn split(value: &str) -> Option<(&str, &str)> {
+    value
+        .split_once('/')
+        .filter(|(provider, id)| !provider.is_empty() && !id.is_empty())
+}
+
+/// Whether `model` is one of Anthropic's: served by the `anthropic`
+/// provider, or a Claude model whoever serves it. Claude stays on `claude`
+/// (ADR 0001).
+pub(crate) fn is_anthropic(model: &Value) -> bool {
+    let claude =
+        |field| text(model, field).is_some_and(|name| name.to_lowercase().contains("claude"));
+    text(model, "provider").as_deref() == Some(ANTHROPIC) || claude("id") || claude("name")
+}
+
+/// A model's context window, when Pi says one.
+pub(crate) fn window(model: &Value) -> Option<u64> {
+    model
+        .get("contextWindow")
+        .and_then(Value::as_u64)
+        .filter(|window| *window > 0)
+}
+
+/// The models in `get_available_models`'s answer, Anthropic's left out.
+/// Pi lists only models whose provider it has credentials for.
+pub(crate) fn models(answer: &Value) -> Models {
+    let mut models = Models::default();
+    let listed = answer.get("models").and_then(Value::as_array);
+    for model in listed.into_iter().flatten() {
+        let Some(value) = value(model) else { continue };
+        if is_anthropic(model) {
+            continue;
+        }
+        if let Some(window) = window(model) {
+            models.windows.insert(value.clone(), window);
+        }
+        let reasoning = model.get("reasoning").and_then(Value::as_bool) == Some(true);
+        let levels: Vec<Value> = if reasoning {
+            REASONING_LEVELS.into_iter().map(Value::from).collect()
+        } else {
+            Vec::new()
+        };
+        let mut extra = Map::new();
+        extra.insert(EFFORT_LEVELS_KEY.to_owned(), Value::Array(levels));
+        for field in ["provider", "contextWindow"] {
+            if let Some(field_value) = model.get(field) {
+                extra.insert(field.to_owned(), field_value.clone());
+            }
+        }
+        models.options.push(ModelOption {
+            display_name: text(model, "name").unwrap_or_else(|| value.clone()),
+            description: text(model, "provider").unwrap_or_default(),
+            value,
+            extra,
+        });
+    }
+    models
+}
+
+/// The slash commands in `get_commands`'s answer: extensions' commands,
+/// prompt templates and skills (`skill:<name>`), each once.
+pub(crate) fn commands(answer: &Value) -> Vec<SlashCommand> {
+    let mut commands: Vec<SlashCommand> = Vec::new();
+    let listed = answer.get("commands").and_then(Value::as_array);
+    for command in listed.into_iter().flatten() {
+        let Some(name) = text(command, "name").filter(|name| !name.is_empty()) else {
+            continue;
+        };
+        if commands.iter().any(|known| known.name == name) {
+            continue;
+        }
+        commands.push(SlashCommand {
+            name,
+            description: text(command, "description").unwrap_or_default(),
+            argument_hint: String::new(),
+            terminal_only: false,
+        });
+    }
+    commands
+}
+
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_core::ThinkingLevel;
+    use serde_json::json;
+
+    use super::{commands, is_anthropic, models, split, value};
+
+    /// Trimmed from Pi 1.3.0's answer, with an Anthropic model and a
+    /// Claude model served elsewhere added.
+    fn listed() -> serde_json::Value {
+        json!({"models": [
+            {"id": "gpt-6-luna", "name": "GPT-6 Luna", "provider": "openai-codex",
+             "reasoning": true, "contextWindow": 272_000},
+            {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "provider": "anthropic",
+             "reasoning": true, "contextWindow": 1_000_000},
+            {"id": "anthropic/claude-opus-5", "name": "Opus via a router", "provider": "openrouter",
+             "reasoning": true},
+            {"id": "devstral-medium-latest", "name": "Devstral Medium", "provider": "mistral",
+             "reasoning": false, "contextWindow": 128_000},
+            {"name": "no id"},
+        ]})
+    }
+
+    #[test]
+    fn models_leave_out_anthropics_and_offer_three_levels_when_they_reason() {
+        let models = models(&listed());
+
+        let values: Vec<&str> = models.options.iter().map(|m| m.value.as_str()).collect();
+        assert_eq!(
+            values,
+            ["openai-codex/gpt-6-luna", "mistral/devstral-medium-latest"]
+        );
+        assert_eq!(models.options[0].display_name, "GPT-6 Luna");
+        assert_eq!(models.options[0].description, "openai-codex");
+        assert_eq!(
+            models.options[0].thinking_levels(),
+            Some(vec![
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+                ThinkingLevel::High
+            ])
+        );
+        assert_eq!(models.options[1].thinking_levels(), Some(Vec::new()));
+        assert_eq!(models.windows["mistral/devstral-medium-latest"], 128_000);
+        assert!(!models.windows.contains_key("anthropic/claude-sonnet-5"));
+    }
+
+    #[test]
+    fn a_model_is_anthropics_by_its_provider_or_its_name() {
+        assert!(is_anthropic(&json!({"provider": "anthropic", "id": "x"})));
+        assert!(is_anthropic(
+            &json!({"provider": "bedrock", "id": "us.anthropic.Claude-x"})
+        ));
+        assert!(is_anthropic(
+            &json!({"provider": "p", "id": "x", "name": "CLAUDE"})
+        ));
+        assert!(!is_anthropic(
+            &json!({"provider": "mistral", "id": "codestral"})
+        ));
+    }
+
+    #[test]
+    fn a_models_value_splits_back_at_its_first_slash() {
+        let model = json!({"provider": "openrouter", "id": "mistralai/devstral"});
+        let named = value(&model).unwrap();
+
+        assert_eq!(named, "openrouter/mistralai/devstral");
+        assert_eq!(split(&named), Some(("openrouter", "mistralai/devstral")));
+        assert_eq!(split("no-slash"), None);
+        assert_eq!(split("/id"), None);
+    }
+
+    #[test]
+    fn commands_are_listed_once_each() {
+        let answer = json!({"commands": [
+            {"name": "claude-bridge", "description": "Show what claude-bridge loaded", "source": "extension"},
+            {"name": "skill:code-review", "description": "Reviews code", "source": "skill"},
+            {"name": "claude-bridge", "source": "extension"},
+            {"name": "", "source": "prompt"},
+        ]});
+
+        let commands = commands(&answer);
+
+        let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["claude-bridge", "skill:code-review"]);
+        assert_eq!(commands[1].description, "Reviews code");
+    }
+}

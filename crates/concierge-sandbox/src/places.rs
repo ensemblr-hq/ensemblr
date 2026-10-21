@@ -11,8 +11,8 @@ pub struct Places {
     /// The user's home directory.
     pub home: PathBuf,
     /// The harness the Task runs on. The sandbox shows that harness's state
-    /// (Claude Code's `~/.claude`, or Codex's home) and lets its hosts
-    /// through, and nothing of the other's (ADR 0087).
+    /// (Claude Code's `~/.claude`, Codex's home or Pi's) and lets its hosts
+    /// through, and nothing of the others' (ADR 0087, ADR 0089).
     pub harness: Harness,
     /// Where Codex keeps its state: `CODEX_HOME`, as the user's login shell
     /// sets it. `None` means `~/.codex`. Only a Codex Task reads it; a
@@ -25,6 +25,22 @@ pub struct Places {
     /// the daemon makes it first, since a missing one isn't shown. Any
     /// other Task's ignores it.
     pub codex_state: Option<PathBuf>,
+    /// Where Pi keeps its state: `PI_CODING_AGENT_DIR`, as the user's login
+    /// shell sets it. `None` means `~/.pi/agent`. A relative path, or one
+    /// that holds the home directory, is ignored. A Pi Task's sandbox shows
+    /// it read-only; every other Task's hides it (ADR 0089).
+    pub pi_home: Option<PathBuf>,
+    /// The directory of the Task's own in Pi's `sessions` where a Pi Task
+    /// keeps its session (`--session-dir`). A Pi Task's sandbox can write
+    /// it and no other session; the daemon makes it first, since a missing
+    /// one isn't shown. One that is a link, or that isn't in Pi's
+    /// `sessions`, is ignored. Any other Task's ignores it.
+    pub pi_session: Option<PathBuf>,
+    /// Concierge's Pi extension, the approval gate a Pi Task loads with
+    /// `-e`. A Pi Task's sandbox can read it, even inside a
+    /// [`Places::private`] directory, and never write it. Any other Task's
+    /// ignores it.
+    pub pi_extension: Option<PathBuf>,
     /// The Task's Scratch. Every level can write it.
     pub scratch: PathBuf,
     /// The directory of the Task's Project, if it's in one. Every level can
@@ -49,7 +65,8 @@ pub struct Places {
     /// a Task whose level moved its working directory keeps its
     /// conversation. Anything but letters, digits, `-` and `_` is ignored.
     /// A Codex Task has no use for it: its `sessions` directory is writable
-    /// whole.
+    /// whole. Nor has a Pi Task, whose session is in
+    /// [`Places::pi_session`].
     pub session: Option<String>,
     /// Other directories the Task may have run in before: those of Projects
     /// it may have moved out of. Its session's transcript is writable in

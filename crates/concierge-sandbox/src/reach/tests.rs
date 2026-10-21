@@ -58,6 +58,9 @@ impl Fixture {
             harness: Harness::ClaudeCode,
             codex_home: None,
             codex_state: None,
+            pi_home: None,
+            pi_session: None,
+            pi_extension: None,
             scratch: self.home.join("scratch"),
             project: Some(self.project.clone()),
             folders,
@@ -736,3 +739,5 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
         assert_eq!(reach.ports(), [2587, 8080, 41_000], "{level}");
     }
 }
+
+mod pi;

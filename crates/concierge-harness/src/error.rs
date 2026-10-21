@@ -61,7 +61,7 @@ fn exit_summary(code: Option<i32>, stderr: &str) -> String {
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
     /// The process has exited or closed its pipes.
-    #[error("the claude process has exited")]
+    #[error("the harness process has exited")]
     Exited,
     /// Claude Code turned a control request down.
     #[error("claude turned the request down: {0}")]

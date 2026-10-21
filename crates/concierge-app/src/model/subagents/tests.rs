@@ -9,9 +9,11 @@ use std::sync::LazyLock;
 use concierge_client::{
     Author, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Harness, MachineId, TaskId};
 
-use super::{Brief, SubagentState, running_label, shown_steps, state, took, tool_calls};
+use super::{
+    Brief, SubagentState, running_label, shown_running, shown_steps, state, took, tool_calls,
+};
 use crate::model::quick::Answer;
 use crate::model::rows::{Fold, Row, activity, rows};
 use crate::model::timeline::{Item, Timeline};
@@ -96,7 +98,7 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
             approval_mode: ApprovalMode::Ask,
             model: None,
             thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
+            harness: Harness::ClaudeCode,
             harness_missing: false,
             can_change_harness: false,
             status,
@@ -486,4 +488,11 @@ fn the_quick_panel_answers_with_claudes_words_not_a_subagents() {
     let answer = Answer::to_question(&timeline, 1);
     assert_eq!(answer.text, "Here it is.");
     assert_eq!(answer.tools, 1);
+}
+
+#[test]
+fn a_pi_task_shows_no_subagents_running() {
+    assert_eq!(shown_running(Harness::ClaudeCode, 2), 2);
+    assert_eq!(shown_running(Harness::Codex, 2), 2);
+    assert_eq!(shown_running(Harness::Pi, 2), 0);
 }

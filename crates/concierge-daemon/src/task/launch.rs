@@ -295,6 +295,9 @@ fn reachable(
             .and_then(|backend| backend.codex().home_directory())
             .map(PathBuf::from),
         codex_state: settings.state_directory.clone(),
+        pi_home: None,
+        pi_session: None,
+        pi_extension: None,
         project: project_directory,
         folders: settings
             .additional_directories

@@ -19,6 +19,7 @@ concierge-daemon = { path = "crates/concierge-daemon" }
 concierge-dictation = { path = "crates/concierge-dictation" }
 concierge-event = { path = "crates/concierge-event" }
 concierge-harness = { path = "crates/concierge-harness" }
+concierge-pi = { path = "crates/concierge-pi" }
 concierge-protocol = { path = "crates/concierge-protocol" }
 concierge-sandbox = { path = "crates/concierge-sandbox" }
 concierge-server = { path = "crates/concierge-server" }

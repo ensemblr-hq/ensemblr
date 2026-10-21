@@ -11,6 +11,7 @@
 //! ```text
 //! CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-sandbox --test live_codex --no-capture
 //! ```
+#![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ use concierge_core::{AccessLevel, Harness};
 use concierge_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
@@ -45,6 +46,22 @@ fn state_in(state: &Path) -> [String; 4] {
         "-c".to_owned(),
         format!("log_dir={}", state.join("log").display()),
     ]
+}
+
+/// Stops `child` and returns what it wrote to its standard error.
+async fn stop(child: &mut Child) -> String {
+    child.start_kill().unwrap();
+    let mut text = String::new();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let _ = timeout(Duration::from_secs(2), async {
+        let mut line = String::new();
+        while stderr.read_line(&mut line).await.unwrap_or(0) > 0 {
+            text.push_str(&line);
+            line.clear();
+        }
+    })
+    .await;
+    text
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -77,6 +94,9 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
         harness: Harness::Codex,
         codex_home: env::var_os("CODEX_HOME").map(PathBuf::from),
         codex_state: Some(state.clone()),
+        pi_home: None,
+        pi_session: None,
+        pi_extension: None,
         scratch: scratch.clone(),
         project: None,
         folders: Vec::new(),
@@ -134,20 +154,7 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
     })
     .await;
 
-    let stderr = {
-        child.start_kill().unwrap();
-        let mut text = String::new();
-        let mut stderr = BufReader::new(child.stderr.take().unwrap());
-        let _ = timeout(Duration::from_secs(2), async {
-            let mut line = String::new();
-            while stderr.read_line(&mut line).await.unwrap_or(0) > 0 {
-                text.push_str(&line);
-                line.clear();
-            }
-        })
-        .await;
-        text
-    };
+    let stderr = stop(&mut child).await;
     assert!(
         matches!(models, Ok(Some(count)) if count > 0),
         "model/list answered {models:?}; stderr:\n{stderr}"

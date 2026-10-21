@@ -1350,6 +1350,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "concierge-pi"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "concierge-harness",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "concierge-protocol"
 version = "0.1.0"
 dependencies = [

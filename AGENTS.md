@@ -67,6 +67,7 @@ matter:
 | `just coverage` | Line coverage of `concierge-core`, `concierge-claude`, `concierge-store` and `concierge-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
 | `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just test-live-codex` | `concierge-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
+| `just test-live-pi` | `concierge-pi`'s smoke test against the installed `pi` with a provider set up. Uses that provider's account; CI never runs it. |
 | `just test-live-dictation` | Linux: `concierge-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |
@@ -129,6 +130,7 @@ crates/
   concierge-harness/       what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
   concierge-codex/         drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
+  concierge-pi/            drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
   concierge-event/         the log's events, their HLC and their JSON form (ADR 0011, 0070)
   concierge-sandbox/       OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
@@ -168,7 +170,11 @@ These come from the ADRs and are easy to break by accident:
   into `concierge-harness`'s `Event`s, so the daemon has one event model
   (ADR 0087). A Task's Harness can change only until its first message
   (ADR 0088).
-- Never read, store or proxy Claude or Codex credentials (ADR 0001, 0087).
+- Only `concierge-pi` reads Pi's RPC messages; it turns them into
+  `concierge-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
+  every other provider come through Pi; never add a Harness for one.
+- Never read, store or proxy Claude, Codex or Pi credentials (ADR 0001, 0087,
+  0089).
 - The UIs read Task history from the daemon's store, never from Claude Code's
   JSONL transcripts (ADR 0007).
 - `concierge-core` stays pure: no I/O, no async runtime, no platform `cfg`.

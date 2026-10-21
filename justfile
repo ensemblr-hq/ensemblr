@@ -185,6 +185,11 @@ test-live-claude:
 test-live-codex:
     CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-codex --locked --test live --no-capture
 
+# Uses the real API on your account, so `check` and CI never run it.
+# Smoke-test concierge-pi against the installed pi and its providers.
+test-live-pi:
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-pi --locked --test live --no-capture
+
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with whisper.cpp.
 [linux]

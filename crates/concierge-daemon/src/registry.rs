@@ -91,6 +91,8 @@ pub(crate) struct Shared {
     pub(crate) offered: Offered,
     /// The models the latest `codex` offered (ADR 0087).
     pub(crate) codex_offered: Offered,
+    /// The models the latest `pi` offered, Anthropic's left out (ADR 0089).
+    pub(crate) pi_offered: Offered,
     /// Read while a Task or an Automation is recorded in a Project, and
     /// written while a Project's deletion is, so nothing lands in a Project
     /// after it's deleted.
@@ -135,6 +137,7 @@ impl Shared {
     ) -> Self {
         let offered = Offered::cached(store.clone(), options::CACHE_KEY);
         let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
+        let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
         let account = Account::load(layout.account(), store.machine());
         Self {
             store,
@@ -156,6 +159,7 @@ impl Shared {
             restart: Restart::new(),
             offered,
             codex_offered,
+            pi_offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),
