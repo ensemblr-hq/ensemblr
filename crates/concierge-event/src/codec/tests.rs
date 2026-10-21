@@ -1,8 +1,8 @@
 //! How events read and write as JSON, and what old or newer records read as.
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, AutomationId, ClaudeSessionId, Folder, Grant, ProjectId,
-    Task, TaskId,
+    Access, AccessLevel, ApprovalMode, AutomationId, Folder, Grant, ProjectId, SessionId, Task,
+    TaskId,
 };
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ fn task() -> Task {
         .unwrap();
     Task::new(
         TaskId::from_uuid(Uuid::from_u128(1)),
-        ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        SessionId::from_uuid(Uuid::from_u128(2)),
         access,
         ApprovalMode::Auto,
     )
@@ -494,7 +494,7 @@ fn a_stored_scratch_names_each_file_and_what_became_of_it() {
 fn a_stored_session_part_names_its_blob() {
     let event = Event::Files(FilesEvent::SessionStored {
         task: TaskId::from_uuid(Uuid::from_u128(1)),
-        session: ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        session: SessionId::from_uuid(Uuid::from_u128(2)),
         part: 4,
         blob: abc(),
     });
@@ -646,7 +646,7 @@ fn a_files_event_belongs_to_its_task_but_is_never_activity() {
     });
     let session = Event::Files(FilesEvent::SessionStored {
         task,
-        session: ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        session: SessionId::from_uuid(Uuid::from_u128(2)),
         part: 0,
         blob: abc(),
     });

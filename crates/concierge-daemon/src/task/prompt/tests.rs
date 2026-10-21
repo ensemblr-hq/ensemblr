@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Folder, Grant,
-    MachineId, Name, Project, ProjectId, Run, RunCause, RunId, Schedule, Task, TaskDefinition,
-    TaskId, Trigger, TriggerKind, WebhookSecret,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, Grant, MachineId, Name,
+    Project, ProjectId, Run, RunCause, RunId, Schedule, SessionId, Task, TaskDefinition, TaskId,
+    Trigger, TriggerKind, WebhookSecret,
 };
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ const SECRET: &str = "k3Yq-9ZpL_x0AbCdEfGhIjKlMnOpQrSt";
 fn task(n: u128, level: AccessLevel) -> Task {
     Task::new(
         TaskId::from_uuid(Uuid::from_u128(n)),
-        ClaudeSessionId::from_uuid(Uuid::from_u128(0x100 + n)),
+        SessionId::from_uuid(Uuid::from_u128(0x100 + n)),
         Access::new(level),
         ApprovalMode::Ask,
     )

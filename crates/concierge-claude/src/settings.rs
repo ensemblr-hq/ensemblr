@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 
-use concierge_core::{ClaudeSessionId, ThinkingLevel};
+use concierge_core::{SessionId, ThinkingLevel};
 use uuid::Uuid;
 
 /// How a `claude` process starts, apart from which Claude Code session it
@@ -90,21 +90,21 @@ pub struct Wrapper {
 pub enum SessionStart {
     /// A new session under this id (`--session-id`), so the daemon knows the
     /// id before Claude Code writes anything.
-    New(ClaudeSessionId),
+    New(SessionId),
     /// An existing session to continue (`--resume`).
-    Resume(ClaudeSessionId),
+    Resume(SessionId),
 }
 
 impl SessionStart {
     /// A new session under a freshly generated id.
     #[must_use]
     pub fn new_session() -> Self {
-        Self::New(ClaudeSessionId::from_uuid(Uuid::new_v4()))
+        Self::New(SessionId::from_uuid(Uuid::new_v4()))
     }
 
     /// The id of the session, new or resumed.
     #[must_use]
-    pub const fn session_id(self) -> ClaudeSessionId {
+    pub const fn session_id(self) -> SessionId {
         match self {
             Self::New(id) | Self::Resume(id) => id,
         }
@@ -159,7 +159,7 @@ impl fmt::Display for PermissionMode {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::ClaudeSessionId;
+    use concierge_core::SessionId;
     use uuid::Uuid;
 
     use super::{SessionStart, SpawnSettings};
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn a_session_start_knows_its_session_id() {
-        let id = ClaudeSessionId::from_uuid(Uuid::from_u128(9));
+        let id = SessionId::from_uuid(Uuid::from_u128(9));
 
         assert_eq!(SessionStart::New(id).session_id(), id);
         assert_eq!(SessionStart::Resume(id).session_id(), id);

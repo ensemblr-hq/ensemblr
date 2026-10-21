@@ -126,7 +126,7 @@ fn flag(name: &str, value: &OsStr) -> OsString {
 mod tests {
     use std::ffi::OsString;
 
-    use concierge_core::{ClaudeSessionId, ThinkingLevel};
+    use concierge_core::{SessionId, ThinkingLevel};
     use uuid::Uuid;
 
     use super::arguments;
@@ -151,8 +151,8 @@ mod tests {
         "--restricted",
     ];
 
-    fn session() -> ClaudeSessionId {
-        ClaudeSessionId::from_uuid(Uuid::from_u128(1))
+    fn session() -> SessionId {
+        SessionId::from_uuid(Uuid::from_u128(1))
     }
 
     fn everything_set() -> SpawnSettings {

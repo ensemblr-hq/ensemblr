@@ -4,8 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Project, ProjectId, Task,
-    TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, Name, Project, ProjectId, SessionId, Task, TaskId,
 };
 use concierge_event::Clock;
 use concierge_store::Store;
@@ -108,7 +107,7 @@ pub(crate) fn project_id(n: u128) -> ProjectId {
 pub(crate) fn task(n: u128) -> Task {
     Task::new(
         task_id(n),
-        ClaudeSessionId::from_uuid(Uuid::from_u128(0x200 + n)),
+        SessionId::from_uuid(Uuid::from_u128(0x200 + n)),
         Access::new(AccessLevel::FolderAccess),
         ApprovalMode::Ask,
     )

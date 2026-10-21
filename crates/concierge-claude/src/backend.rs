@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use concierge_core::{ClaudeSessionId, ThinkingLevel};
+use concierge_core::{SessionId, ThinkingLevel};
 
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
@@ -40,7 +40,7 @@ pub trait Backend: Send + Sync {
 /// between it and its own commands. Dropping a session ends its process.
 pub trait Session: Send + Sized {
     /// The Claude Code session this process holds.
-    fn session_id(&self) -> ClaudeSessionId;
+    fn session_id(&self) -> SessionId;
 
     /// The next event, or `None` once the process has exited and everything
     /// it wrote has been read. Cancel safe.

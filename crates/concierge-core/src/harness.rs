@@ -1,0 +1,95 @@
+//! The agent program a Task's turns run on (ADR 0087).
+
+use std::fmt;
+
+/// The agent program a Task's turns run on: Claude Code or Codex.
+///
+/// It is chosen when the Task is created and stays for the Task's whole
+/// life, since one harness can't resume another's session. Each Machine
+/// runs a turn on its own install and login of it (ADR 0066), so a Machine
+/// without it can read the Task but not send in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Harness {
+    /// Anthropic's Claude Code, the `claude` CLI (ADR 0001).
+    #[default]
+    ClaudeCode,
+    /// OpenAI's Codex, through the `codex` CLI's app-server (ADR 0087).
+    Codex,
+}
+
+impl Harness {
+    /// Every harness, Claude Code first.
+    pub const ALL: [Self; 2] = [Self::ClaudeCode, Self::Codex];
+
+    /// The word the log and the wire use: `claude-code` or `codex`.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
+        }
+    }
+
+    /// The harness `word` names, or `None` for a word that names none.
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|harness| harness.word() == word)
+    }
+
+    /// The program the user installs: `claude` or `codex`.
+    #[must_use]
+    pub const fn program(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    /// Whether the harness can stop one Subagent while the turn goes on.
+    /// Codex's app-server can't: only stopping the turn stops them.
+    #[must_use]
+    pub const fn stops_one_subagent(self) -> bool {
+        matches!(self, Self::ClaudeCode)
+    }
+}
+
+impl fmt::Display for Harness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ClaudeCode => "Claude Code",
+            Self::Codex => "Codex",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Harness;
+
+    #[test]
+    fn every_harness_reads_back_from_its_word() {
+        for harness in Harness::ALL {
+            assert_eq!(Harness::from_word(harness.word()), Some(harness));
+        }
+        assert_eq!(Harness::from_word("Codex"), None);
+        assert_eq!(Harness::from_word("pi"), None);
+    }
+
+    #[test]
+    fn a_task_runs_on_claude_code_unless_it_says_otherwise() {
+        assert_eq!(Harness::default(), Harness::ClaudeCode);
+    }
+
+    #[test]
+    fn harnesses_are_shown_by_the_names_people_know() {
+        let shown: Vec<String> = Harness::ALL.iter().map(ToString::to_string).collect();
+
+        assert_eq!(shown, ["Claude Code", "Codex"]);
+    }
+
+    #[test]
+    fn only_claude_code_stops_one_subagent() {
+        assert!(Harness::ClaudeCode.stops_one_subagent());
+        assert!(!Harness::Codex.stops_one_subagent());
+    }
+}

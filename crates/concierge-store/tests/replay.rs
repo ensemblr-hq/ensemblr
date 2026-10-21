@@ -19,8 +19,8 @@ use std::path::PathBuf;
 
 use common::{Rng, TestClock, folder, name, project_id, task_id};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Grant, MachineId,
-    Model, Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, Task,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Grant, MachineId, Model, Output,
+    OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, SessionId, Task,
     TaskDefinition, ThinkingLevel, Trigger, TriggerKind, WebhookSecret,
 };
 use concierge_event::{
@@ -141,7 +141,7 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
         0 => {
             let created = Task::new(
                 task,
-                ClaudeSessionId::from_uuid(Uuid::from_u128(0x200 + n)),
+                SessionId::from_uuid(Uuid::from_u128(0x200 + n)),
                 access(rng),
                 approval_mode(rng),
             )

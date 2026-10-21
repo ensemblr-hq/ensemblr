@@ -36,7 +36,7 @@ impl Actor {
         };
         let shared = Arc::clone(&self.shared);
         let task = self.task.clone();
-        let session = self.task.claude_session();
+        let session = self.task.session();
         let (start, fallback) = if self.resume {
             (SessionStart::Resume(session), SessionStart::New(session))
         } else {

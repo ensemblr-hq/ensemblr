@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{ClaudeSessionId, MachineId, ProjectId, TaskId};
+use concierge_core::{MachineId, ProjectId, SessionId, TaskId};
 use concierge_event::codec::StoredEvent;
 use concierge_event::{
     BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ProjectFile, ProjectFileRoot,
@@ -40,7 +40,7 @@ pub struct ScratchEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionParts {
     /// The Claude Code session the transcript belongs to.
-    pub session: ClaudeSessionId,
+    pub session: SessionId,
     /// The transcript's parts, in order, from the part that started it.
     pub parts: Vec<BlobRef>,
 }
@@ -186,7 +186,7 @@ fn store_scratch_file(
 fn store_session_part(
     transaction: &Transaction<'_>,
     task: TaskId,
-    session: ClaudeSessionId,
+    session: SessionId,
     part: u32,
     blob: BlobRef,
 ) -> Result<(), StoreError> {
@@ -303,7 +303,7 @@ pub(crate) fn session_parts(
         params![key(task.uuid())],
         |row| {
             Ok((
-                ClaudeSessionId::from_uuid(Uuid::from_bytes(row.get(0)?)),
+                SessionId::from_uuid(Uuid::from_bytes(row.get(0)?)),
                 BlobRef {
                     hash: blob_hash(row.get(1)?)?,
                     size: from_sql(row.get(2)?)?,

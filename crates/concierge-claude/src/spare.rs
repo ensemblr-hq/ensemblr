@@ -232,7 +232,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use concierge_core::ClaudeSessionId;
+    use concierge_core::SessionId;
 
     use super::WarmSpare;
     use crate::backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
@@ -244,19 +244,19 @@ mod tests {
 
     #[derive(Debug, Default)]
     struct FakeBackend {
-        started: Mutex<Vec<ClaudeSessionId>>,
+        started: Mutex<Vec<SessionId>>,
         sessions_exit: AtomicBool,
     }
 
     impl FakeBackend {
-        fn started(&self) -> Vec<ClaudeSessionId> {
+        fn started(&self) -> Vec<SessionId> {
             self.started.lock().unwrap().clone()
         }
     }
 
     #[derive(Debug)]
     struct FakeSession {
-        id: ClaudeSessionId,
+        id: SessionId,
         exited: bool,
         options: SessionOptions,
     }
@@ -282,7 +282,7 @@ mod tests {
     }
 
     impl Session for FakeSession {
-        fn session_id(&self) -> ClaudeSessionId {
+        fn session_id(&self) -> SessionId {
             self.id
         }
 

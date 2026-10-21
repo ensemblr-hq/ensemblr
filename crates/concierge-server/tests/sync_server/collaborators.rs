@@ -7,9 +7,7 @@
 
 use std::fs;
 
-use concierge_core::{
-    Access, AccessLevel, AccountId, ApprovalMode, ClaudeSessionId, Name, Task, TaskId,
-};
+use concierge_core::{Access, AccessLevel, AccountId, ApprovalMode, Name, SessionId, Task, TaskId};
 use concierge_event::{
     BlobHash, BlobRef, Event, FileContent, FilesEvent, Hlc, ScratchFile, TaskEvent, encode_event,
 };
@@ -58,7 +56,7 @@ fn created(server: &TestServer, writer: u128, sequence: u64, id: TaskId) -> Wire
         id,
         &Event::Task(TaskEvent::Created(Task::new(
             id,
-            ClaudeSessionId::from_uuid(Uuid::from_u128(500 + u128::from(sequence))),
+            SessionId::from_uuid(Uuid::from_u128(500 + u128::from(sequence))),
             Access::new(AccessLevel::Sandboxed),
             ApprovalMode::Ask,
         ))),

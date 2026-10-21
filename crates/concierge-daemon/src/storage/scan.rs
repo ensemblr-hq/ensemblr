@@ -314,7 +314,7 @@ fn claude_items(known: &Known, layout: &Layout, shared: &[PathBuf]) -> Vec<Stora
         })
     };
     let own = claude_projects_entry(layout.home(), &layout.scratch(known.task.id()));
-    let session = known.task.claude_session().to_string();
+    let session = known.task.session().to_string();
     let mut items: Vec<StorageItem> = item(own).into_iter().collect();
     for entry in shared {
         items.extend(item(entry.join(format!("{session}.jsonl"))));

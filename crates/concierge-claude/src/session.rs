@@ -8,7 +8,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::{ClaudeSessionId, Model, ThinkingLevel};
+use concierge_core::{Model, SessionId, ThinkingLevel};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::Value;
 use tokio::process::Child;
@@ -191,7 +191,7 @@ async fn register(
 /// [`Session::stop`] lets it exit cleanly first.
 #[derive(Debug)]
 pub struct CliSession {
-    session_id: ClaudeSessionId,
+    session_id: SessionId,
     child: Child,
     /// Lines for the stdin writer. `None` once the session closed stdin.
     stdin: Option<mpsc::UnboundedSender<String>>,
@@ -212,7 +212,7 @@ pub struct CliSession {
 impl CliSession {
     /// Takes over a freshly spawned child, or gives `None` if its pipes
     /// weren't set up.
-    fn attach(mut child: Child, session_id: ClaudeSessionId) -> Option<Self> {
+    fn attach(mut child: Child, session_id: SessionId) -> Option<Self> {
         let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
         let stderr = child.stderr.take()?;
@@ -378,7 +378,7 @@ impl CliSession {
 }
 
 impl Session for CliSession {
-    fn session_id(&self) -> ClaudeSessionId {
+    fn session_id(&self) -> SessionId {
         self.session_id
     }
 

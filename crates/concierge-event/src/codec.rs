@@ -9,8 +9,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Model, Name, OutputChange,
-    Project, ProjectId, Task, TaskId, ThinkingLevel,
+    Access, AccessLevel, ApprovalMode, Folder, Grant, Model, Name, OutputChange, Project,
+    ProjectId, SessionId, Task, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -625,7 +625,7 @@ impl StoredTask {
     pub fn from_task(task: &Task) -> Self {
         Self {
             id: task.id().uuid(),
-            claude_session: task.claude_session().uuid(),
+            claude_session: task.session().uuid(),
             project: task.project().map(ProjectId::uuid),
             folders: folder_paths(task.own_folders()),
             access: StoredAccess::from_access(task.access()),
@@ -638,7 +638,7 @@ impl StoredTask {
     pub fn to_task(&self) -> Result<Task, Corrupt> {
         let task = Task::new(
             TaskId::from_uuid(self.id),
-            ClaudeSessionId::from_uuid(self.claude_session),
+            SessionId::from_uuid(self.claude_session),
             self.access.to_access()?,
             self.approval_mode.to_mode(),
         );

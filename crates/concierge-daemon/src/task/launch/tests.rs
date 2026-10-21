@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, MachineId, Name, Project,
-    ProjectId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, Grant, MachineId, Name, Project, ProjectId,
+    SessionId, Task, TaskId,
 };
 use uuid::Uuid;
 
@@ -25,7 +25,7 @@ fn places() -> Places<'static> {
 fn task_at(level: AccessLevel) -> Task {
     Task::new(
         TaskId::from_uuid(Uuid::from_u128(1)),
-        ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+        SessionId::from_uuid(Uuid::from_u128(2)),
         Access::new(level),
         ApprovalMode::Ask,
     )

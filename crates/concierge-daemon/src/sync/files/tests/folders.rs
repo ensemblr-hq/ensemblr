@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Output, OutputChange, Project,
-    ProjectId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, Output, OutputChange, Project, ProjectId, SessionId,
+    Task, TaskId,
 };
 use concierge_event::{Event, ProjectEvent, TaskActivity};
 use concierge_protocol::{FailureKind, FolderTarget, ProjectInfo};
@@ -179,7 +179,7 @@ async fn a_task_that_cant_reach_folders_has_none_to_map() {
     let studio = Machine::start(&server, "Studio").await;
     let sandboxed = Task::new(
         TaskId::from_uuid(Uuid::from_u128(33)),
-        ClaudeSessionId::from_uuid(Uuid::from_u128(34)),
+        SessionId::from_uuid(Uuid::from_u128(34)),
         Access::new(AccessLevel::Sandboxed),
         ApprovalMode::Ask,
     )

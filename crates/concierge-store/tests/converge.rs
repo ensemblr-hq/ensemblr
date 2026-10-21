@@ -22,9 +22,9 @@ use std::path::PathBuf;
 
 use common::{Rng, TestClock, deliver, folder, name, project_id, store, store_at, task_id};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, MachineId,
-    Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, RunOutcome, Task,
-    TaskDefinition, Trigger, TriggerKind,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Output, OutputChange,
+    Project, ProjectId, Run, RunCause, RunId, RunOutcome, SessionId, Task, TaskDefinition, Trigger,
+    TriggerKind,
 };
 use concierge_event::{
     Author, AutomationEvent, BlobHash, BlobRef, Event, EventId, FileContent, FilesEvent, Hlc,
@@ -121,7 +121,7 @@ fn task_event(rng: &mut Rng) -> TaskEvent {
         0 | 1 => {
             let created = Task::new(
                 task,
-                ClaudeSessionId::from_uuid(Uuid::from_u128(0x200 + n)),
+                SessionId::from_uuid(Uuid::from_u128(0x200 + n)),
                 Access::new(AccessLevel::FolderAccess),
                 ApprovalMode::Ask,
             );
@@ -278,7 +278,7 @@ fn files_event(rng: &mut Rng) -> FilesEvent {
         },
         2 | 3 => FilesEvent::SessionStored {
             task: task_id(n),
-            session: ClaudeSessionId::from_uuid(Uuid::from_u128(if rng.below(8) == 0 {
+            session: SessionId::from_uuid(Uuid::from_u128(if rng.below(8) == 0 {
                 0x999
             } else {
                 0x200 + n

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
 use concierge_core::{
-    AccessLevel, ApprovalMode, ClaudeSessionId, Grant, MachineId, ProjectId, RunId, Task, TaskId,
+    AccessLevel, ApprovalMode, Grant, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{
@@ -433,7 +433,7 @@ impl Registry {
             remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?;
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
-            ClaudeSessionId::from_uuid(Uuid::new_v4()),
+            SessionId::from_uuid(Uuid::new_v4()),
             access,
             approval_mode,
         )
@@ -855,7 +855,7 @@ pub(crate) fn explain(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::io;
 
-    use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+    use concierge_core::{Access, AccessLevel, ApprovalMode, SessionId, Task, TaskId};
     use concierge_event::{Event, TaskActivity, TaskEvent};
     use concierge_store::{MAX_PAGE, Store};
     use uuid::Uuid;
@@ -890,7 +890,7 @@ mod tests {
         let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            SessionId::from_uuid(Uuid::from_u128(2)),
             Access::new(AccessLevel::FullAccess),
             ApprovalMode::Auto,
         );

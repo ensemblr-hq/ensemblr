@@ -291,7 +291,7 @@ fn reachable(
         ],
         programs: sandbox::programs(shared),
         working_directory: settings.working_directory.clone(),
-        session: Some(task.claude_session().to_string()),
+        session: Some(task.session().to_string()),
         scratch,
         earlier: Vec::new(),
     }

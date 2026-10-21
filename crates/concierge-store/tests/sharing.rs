@@ -83,7 +83,7 @@ fn adas_shared_task(ada: &mut Store) {
         .with_grant(Grant::ComputerUse)
         .unwrap();
     let mine = task(1);
-    let task = Task::new(mine.id(), mine.claude_session(), full, ApprovalMode::Auto);
+    let task = Task::new(mine.id(), mine.session(), full, ApprovalMode::Auto);
     ada.append(Event::Task(TaskEvent::Created(task))).unwrap();
     ada.append(invited(task_id(1), BO)).unwrap();
 }

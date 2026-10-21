@@ -7,8 +7,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, EmailAddress, MachineId, Name, Project,
-    ProjectId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, EmailAddress, MachineId, Name, Project, ProjectId,
+    SessionId, Task, TaskId,
 };
 use concierge_event::{BlobHash, BlobRef, Event, ProjectEvent, Recorded, TaskEvent};
 use concierge_server::{ByteSize, Config, Mailer, RecordingMailer, RunningServer};
@@ -220,7 +220,7 @@ pub(super) fn write(path: &Path, text: &str) {
 pub(super) fn chat(n: u128) -> Task {
     Task::new(
         TaskId::from_uuid(Uuid::from_u128(n)),
-        ClaudeSessionId::from_uuid(Uuid::from_u128(n + 1000)),
+        SessionId::from_uuid(Uuid::from_u128(n + 1000)),
         Access::new(AccessLevel::FolderAccess),
         ApprovalMode::Ask,
     )

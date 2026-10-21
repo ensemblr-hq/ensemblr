@@ -151,7 +151,7 @@ fn open_calls(
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+    use concierge_core::{Access, AccessLevel, ApprovalMode, SessionId, Task, TaskId};
     use concierge_event::{Author, Event, TaskActivity, TaskEvent};
     use uuid::Uuid;
 
@@ -166,7 +166,7 @@ mod tests {
     fn create(store: &mut Store, n: u128) -> TaskId {
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(n)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(n + 100)),
+            SessionId::from_uuid(Uuid::from_u128(n + 100)),
             Access::new(AccessLevel::FullAccess),
             ApprovalMode::Auto,
         );

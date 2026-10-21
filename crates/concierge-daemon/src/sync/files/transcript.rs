@@ -60,7 +60,7 @@ pub(super) fn transcript_path(shared: &Shared, task: &Task) -> PathBuf {
     shared
         .layout
         .claude_entry(&directory)
-        .join(format!("{}.jsonl", task.claude_session()))
+        .join(format!("{}.jsonl", task.session()))
 }
 
 /// What this Machine says its file is made of, if it says.
@@ -270,7 +270,7 @@ pub(super) async fn upload(
     task: &Task,
 ) -> Result<(), FilesError> {
     let id = task.id();
-    let session = task.claude_session().to_string();
+    let session = task.session().to_string();
     let path = transcript_path(shared, task);
     let held = read_held(shared, id).await?;
     let log: Option<SessionParts> = shared
@@ -328,7 +328,7 @@ pub(super) async fn upload(
         .map(|(part, blob)| {
             Event::Files(FilesEvent::SessionStored {
                 task: id,
-                session: task.claude_session(),
+                session: task.session(),
                 part,
                 blob,
             })
@@ -463,8 +463,8 @@ pub(super) async fn prepare(
     else {
         return Ok(());
     };
-    let session = task.claude_session().to_string();
-    if log.session != task.claude_session() {
+    let session = task.session().to_string();
+    if log.session != task.session() {
         tracing::warn!(task = %id, "the transcript the log has isn't of the Task's session; leaving it");
         return Ok(());
     }

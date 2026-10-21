@@ -7,7 +7,8 @@ use std::fmt;
 use crate::access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 use crate::approval::ApprovalMode;
 use crate::folder::Folder;
-use crate::id::{ClaudeSessionId, ProjectId, TaskId};
+use crate::harness::Harness;
+use crate::id::{ProjectId, SessionId, TaskId};
 use crate::model::Model;
 use crate::project::Project;
 use crate::thinking::ThinkingLevel;
@@ -20,13 +21,14 @@ use crate::thinking::ThinkingLevel;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
     id: TaskId,
-    claude_session: ClaudeSessionId,
+    session: SessionId,
     project: Option<ProjectId>,
     folders: Vec<Folder>,
     access: Access,
     approval_mode: ApprovalMode,
     model: Option<Model>,
     thinking_level: Option<ThinkingLevel>,
+    harness: Harness,
 }
 
 /// Whether a Task works with Folders.
@@ -74,39 +76,41 @@ impl Task {
     #[must_use]
     pub const fn new(
         id: TaskId,
-        claude_session: ClaudeSessionId,
+        session: SessionId,
         access: Access,
         approval_mode: ApprovalMode,
     ) -> Self {
         Self {
             id,
-            claude_session,
+            session,
             project: None,
             folders: Vec::new(),
             access,
             approval_mode,
             model: None,
             thinking_level: None,
+            harness: Harness::ClaudeCode,
         }
     }
 
     /// This Task as a Collaborator's Machines start it, in a Task another
     /// Account invited theirs into (ADR 0066): Sandboxed with no Grants, in
-    /// Ask, outside every Project, on Claude Code's default model and
-    /// thinking level. It keeps its id, its Claude Code session and its
+    /// Ask, outside every Project, on its Harness's default model and
+    /// thinking level. It keeps its id, its Harness and session and its
     /// Folders, which a Collaborator's turn reaches only where their own
     /// Machine maps them. What the inviter chose never applies here.
     #[must_use]
     pub fn for_collaborator(&self) -> Self {
         Self {
             id: self.id,
-            claude_session: self.claude_session,
+            session: self.session,
             project: None,
             folders: self.folders.clone(),
             access: Access::new(AccessLevel::Sandboxed),
             approval_mode: ApprovalMode::Ask,
             model: None,
             thinking_level: None,
+            harness: self.harness,
         }
     }
 
@@ -171,6 +175,21 @@ impl Task {
         }
     }
 
+    /// This Task on `harness`. A Task's Harness is chosen when it's created
+    /// and never changes after: one harness can't resume another's session.
+    #[must_use]
+    pub fn with_harness(self, harness: Harness) -> Self {
+        Self { harness, ..self }
+    }
+
+    /// This Task with its harness session now `session`: the one Codex
+    /// picked when it started the Task's thread. Claude Code takes the id
+    /// the daemon chose, so its Tasks keep theirs.
+    #[must_use]
+    pub fn with_session(self, session: SessionId) -> Self {
+        Self { session, ..self }
+    }
+
     /// This Task with `grant` switched on. Like an Access level change, a
     /// Grant takes a restart, which the caller owns: it is fixed when
     /// `claude` starts.
@@ -201,11 +220,19 @@ impl Task {
         self.id
     }
 
-    /// The Claude Code session behind the Task. It stays the same for the
-    /// Task's whole life, through every restart.
+    /// The harness session behind the Task: Claude Code's session id, or
+    /// Codex's thread id. A Claude Code Task's stays the same for its whole
+    /// life, through every restart; a Codex Task's is replaced once, when
+    /// Codex starts its thread.
     #[must_use]
-    pub const fn claude_session(&self) -> ClaudeSessionId {
-        self.claude_session
+    pub const fn session(&self) -> SessionId {
+        self.session
+    }
+
+    /// The agent program the Task's turns run on.
+    #[must_use]
+    pub const fn harness(&self) -> Harness {
+        self.harness
     }
 
     /// The Project the Task belongs to, if any.
@@ -371,8 +398,8 @@ impl Restart {
 
     /// The Claude Code session to resume. It's the one the Task already had.
     #[must_use]
-    pub const fn resume(&self) -> ClaudeSessionId {
-        self.task.claude_session
+    pub const fn resume(&self) -> SessionId {
+        self.task.session
     }
 
     /// The Grants the new level switched off, so the UI can say so.
@@ -429,7 +456,8 @@ mod tests {
     use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
     use crate::folder::Folder;
-    use crate::id::{ClaudeSessionId, ProjectId, TaskId};
+    use crate::harness::Harness;
+    use crate::id::{ProjectId, SessionId, TaskId};
     use crate::name::Name;
     use crate::project::Project;
 
@@ -443,7 +471,7 @@ mod tests {
     fn task_at(level: AccessLevel) -> Task {
         Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            SessionId::from_uuid(Uuid::from_u128(2)),
             Access::new(level),
             ApprovalMode::Ask,
         )
@@ -639,7 +667,7 @@ mod tests {
                 let task = task_at(from);
                 let restart = restart(task.change_access_level(to));
 
-                assert_eq!(restart.resume(), task.claude_session(), "{from} to {to}");
+                assert_eq!(restart.resume(), task.session(), "{from} to {to}");
                 assert_eq!(restart.task().access().level(), to);
                 assert_eq!(restart.task().id(), task.id());
             }
@@ -653,7 +681,7 @@ mod tests {
             .unwrap();
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            SessionId::from_uuid(Uuid::from_u128(2)),
             access,
             ApprovalMode::Auto,
         );
@@ -751,24 +779,48 @@ mod tests {
             .unwrap();
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            SessionId::from_uuid(Uuid::from_u128(2)),
             full,
             ApprovalMode::Auto,
         )
         .in_project(ProjectId::from_uuid(Uuid::from_u128(3)))
         .with_folder(Folder::new("/home/ada/notes").unwrap())
         .with_model(Some(crate::Model::new("opus").unwrap()))
-        .with_thinking_level(Some(crate::ThinkingLevel::High));
+        .with_thinking_level(Some(crate::ThinkingLevel::High))
+        .with_harness(Harness::Codex);
 
         let theirs = task.for_collaborator();
 
         assert_eq!(theirs.id(), task.id());
-        assert_eq!(theirs.claude_session(), task.claude_session());
+        assert_eq!(theirs.session(), task.session());
+        assert_eq!(theirs.harness(), Harness::Codex);
         assert_eq!(theirs.own_folders(), task.own_folders());
         assert_eq!(theirs.access(), Access::new(AccessLevel::Sandboxed));
         assert_eq!(theirs.approval_mode(), ApprovalMode::Ask);
         assert_eq!(theirs.project(), None);
         assert_eq!(theirs.model(), None);
         assert_eq!(theirs.thinking_level(), None);
+    }
+
+    #[test]
+    fn a_task_runs_on_claude_code_until_it_is_given_a_harness() {
+        let task = task_at(AccessLevel::Sandboxed);
+        let codex = task.clone().with_harness(Harness::Codex);
+
+        assert_eq!(task.harness(), Harness::ClaudeCode);
+        assert_eq!(codex.harness(), Harness::Codex);
+        assert_eq!(codex.session(), task.session());
+    }
+
+    #[test]
+    fn a_codex_task_takes_the_thread_codex_started() {
+        let task = task_at(AccessLevel::Sandboxed).with_harness(Harness::Codex);
+        let thread = SessionId::from_uuid(Uuid::from_u128(77));
+
+        let started = task.clone().with_session(thread);
+
+        assert_eq!(started.session(), thread);
+        assert_eq!(started.id(), task.id());
+        assert_eq!(started.harness(), Harness::Codex);
     }
 }

@@ -5,9 +5,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId,
-    ConnectorChoices, EmailAddress, Folder, MachineId, Model, Name, Output, Project, ProjectId,
-    Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
+    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
+    EmailAddress, Folder, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
+    RunOutcome, SessionId, Task, TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -504,7 +504,7 @@ pub enum FilesEvent {
         /// The Task.
         task: TaskId,
         /// The Claude Code session the transcript belongs to.
-        session: ClaudeSessionId,
+        session: SessionId,
         /// Where the part sits in the transcript. Part 0 starts the
         /// transcript over; part n+1 is appended after part n.
         part: u32,

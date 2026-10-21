@@ -130,7 +130,7 @@ mod tests {
 
     use concierge_claude::SpawnSettings;
     use concierge_computer_use::FakeBackend;
-    use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Grant, Task, TaskId};
+    use concierge_core::{Access, AccessLevel, ApprovalMode, Grant, SessionId, Task, TaskId};
     use serde_json::Value;
     use uuid::Uuid;
 
@@ -153,7 +153,7 @@ mod tests {
     fn task(level: AccessLevel, grants: &[Grant]) -> Task {
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(7)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(8)),
+            SessionId::from_uuid(Uuid::from_u128(8)),
             Access::new(level),
             ApprovalMode::Ask,
         );

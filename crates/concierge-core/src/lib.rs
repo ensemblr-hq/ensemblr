@@ -42,6 +42,7 @@ mod approval;
 mod automation;
 mod connector;
 mod folder;
+mod harness;
 mod host;
 mod id;
 mod machine;
@@ -70,9 +71,10 @@ pub use connector::{
     MAX_CONNECTOR_NAME,
 };
 pub use folder::{Folder, RelativePath, Scratch};
+pub use harness::Harness;
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{
-    AccountId, AutomationId, ClaudeSessionId, MachineId, ParseIdError, ProjectId, RunId, TaskId,
+    AccountId, AutomationId, MachineId, ParseIdError, ProjectId, RunId, SessionId, TaskId,
 };
 pub use machine::Machine;
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};

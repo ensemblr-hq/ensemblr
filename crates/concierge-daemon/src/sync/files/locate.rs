@@ -137,7 +137,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Name, Project, ProjectId, Task,
+        Access, AccessLevel, ApprovalMode, Folder, Name, Project, ProjectId, SessionId, Task,
         TaskId,
     };
     use uuid::Uuid;
@@ -159,7 +159,7 @@ mod tests {
             .with_folder(Folder::new("/Users/bob/Taxes").unwrap());
         let task = Task::new(
             task_id,
-            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            SessionId::from_uuid(Uuid::from_u128(3)),
             Access::new(AccessLevel::FolderAccess),
             ApprovalMode::Ask,
         )

@@ -6,7 +6,7 @@
 //! [`Registry::trigger_automation`].
 
 use concierge_core::{
-    Automation, AutomationId, ClaudeSessionId, NotHomeMachine, RunCause, RunId, RunIds, RunOutcome,
+    Automation, AutomationId, NotHomeMachine, RunCause, RunId, RunIds, RunOutcome, SessionId,
     TaskId, TriggerKind,
 };
 use concierge_event::AutomationEvent;
@@ -210,7 +210,7 @@ impl Registry {
         let ids = RunIds {
             run: RunId::from_uuid(Uuid::now_v7()),
             task: TaskId::from_uuid(Uuid::now_v7()),
-            claude_session: ClaudeSessionId::from_uuid(Uuid::new_v4()),
+            session: SessionId::from_uuid(Uuid::new_v4()),
         };
         let machine = self.shared.store.machine();
         let started = match cause {
