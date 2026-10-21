@@ -123,12 +123,12 @@ pub(super) async fn start_requested(
 /// doesn't have the Automation, or doesn't run it, the log catches up first:
 /// the asking Machine may have made it, or picked this Machine for it, in
 /// events that haven't come down yet. Either way one start is tried, so a
-/// request never records two Runs.
+/// request never records two Runs. One that fails while the log couldn't
+/// catch up is left for the server to deliver again.
 async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
-    if !placed(registry, request.automation).await {
-        registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
-    }
+    let caught_up = placed(registry, request.automation).await
+        || registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
     let started = registry
         .start_run(request.automation, RunCause::RunNow, Vec::new())
         .await;
@@ -136,6 +136,11 @@ async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
         Ok(_) => {
             tracing::info!(automation = %request.automation, %asked_by, "started a Run another Machine asked for");
             true
+        }
+        // What would place it may still be on its way down.
+        Err(failure) if is_permanent(&failure) && !caught_up => {
+            tracing::warn!(automation = %request.automation, %asked_by, %failure, "a Run another Machine asked for can't start before the log catches up; the Sync server asks again");
+            false
         }
         Err(failure) if is_permanent(&failure) => {
             tracing::warn!(automation = %request.automation, %asked_by, %failure, "a Run another Machine asked for can't start; dropping the request");
