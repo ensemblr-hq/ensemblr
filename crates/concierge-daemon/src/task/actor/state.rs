@@ -70,11 +70,13 @@ impl Actor {
             if let Some(place) = recorded.event.place(recorded.at) {
                 self.place = place;
             }
+            // What another Account allowed is its own (ADR 0066).
             if let Event::Activity(TaskActivity::PermissionAsked {
                 deleter: Some(deleter),
                 outcome: PermissionOutcome::AllowedForTask,
                 ..
             }) = &recorded.event
+                && !self.company.senders.is_other(recorded.id.machine)
             {
                 self.allowed_for_task.insert(deleter.clone());
             }
@@ -84,6 +86,7 @@ impl Actor {
             }
             let before = accesses.get(index).copied().flatten();
             if let Some(entry) = record::entry(recorded, before, roots) {
+                let entry = self.company.senders.name(entry, recorded);
                 self.last_entry = Some(entry.id);
                 self.broadcast(&Update::Entry { entry });
             }
@@ -188,8 +191,8 @@ impl Actor {
             TaskStatus::AwaitingAnswer
         } else if self.is_working() {
             TaskStatus::Working
-        } else if let Some(machine) = self.shared.sync.remote_turn(self.task.id()) {
-            TaskStatus::Elsewhere { machine }
+        } else if let Some(elsewhere) = self.shared.elsewhere(self.task.id()) {
+            elsewhere
         } else {
             TaskStatus::Idle
         };
@@ -400,6 +403,8 @@ impl Actor {
             subagents: self.subagents.calls(),
             held: self.held_messages(),
             waiting: self.waiting(),
+            sharing: self.sharing(),
+            typing: self.typing(),
         }
     }
 }

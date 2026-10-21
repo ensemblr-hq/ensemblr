@@ -90,6 +90,26 @@ impl Task {
         }
     }
 
+    /// This Task as a Collaborator's Machines start it, in a Task another
+    /// Account invited theirs into (ADR 0066): Sandboxed with no Grants, in
+    /// Ask, outside every Project, on Claude Code's default model and
+    /// thinking level. It keeps its id, its Claude Code session and its
+    /// Folders, which a Collaborator's turn reaches only where their own
+    /// Machine maps them. What the inviter chose never applies here.
+    #[must_use]
+    pub fn for_collaborator(&self) -> Self {
+        Self {
+            id: self.id,
+            claude_session: self.claude_session,
+            project: None,
+            folders: self.folders.clone(),
+            access: Access::new(AccessLevel::Sandboxed),
+            approval_mode: ApprovalMode::Ask,
+            model: None,
+            thinking_level: None,
+        }
+    }
+
     /// This Task in `project`. It now runs in the Project's directory.
     #[must_use]
     pub fn in_project(self, project: ProjectId) -> Self {
@@ -722,5 +742,33 @@ mod tests {
         assert_eq!(task.thinking_level(), None);
         assert_eq!(thorough.thinking_level(), Some(crate::ThinkingLevel::Max));
         assert_eq!(thorough.with_thinking_level(None).thinking_level(), None);
+    }
+
+    #[test]
+    fn a_collaborator_starts_sandboxed_in_ask_outside_every_project_with_the_same_session() {
+        let full = Access::new(AccessLevel::FullAccess)
+            .with_grant(Grant::ComputerUse)
+            .unwrap();
+        let task = Task::new(
+            TaskId::from_uuid(Uuid::from_u128(1)),
+            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            full,
+            ApprovalMode::Auto,
+        )
+        .in_project(ProjectId::from_uuid(Uuid::from_u128(3)))
+        .with_folder(Folder::new("/home/ada/notes").unwrap())
+        .with_model(Some(crate::Model::new("opus").unwrap()))
+        .with_thinking_level(Some(crate::ThinkingLevel::High));
+
+        let theirs = task.for_collaborator();
+
+        assert_eq!(theirs.id(), task.id());
+        assert_eq!(theirs.claude_session(), task.claude_session());
+        assert_eq!(theirs.own_folders(), task.own_folders());
+        assert_eq!(theirs.access(), Access::new(AccessLevel::Sandboxed));
+        assert_eq!(theirs.approval_mode(), ApprovalMode::Ask);
+        assert_eq!(theirs.project(), None);
+        assert_eq!(theirs.model(), None);
+        assert_eq!(theirs.thinking_level(), None);
     }
 }

@@ -38,8 +38,8 @@ pub enum Response {
     },
     /// One Task.
     Task {
-        /// The Task.
-        task: TaskInfo,
+        /// The Task. Boxed: it is among the largest answers.
+        task: Box<TaskInfo>,
     },
     /// A page of history.
     History {

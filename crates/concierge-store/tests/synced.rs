@@ -648,8 +648,8 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
         ])
         .unwrap();
     drop(store);
-    // What schema 9 had: none of what schema 10 added, and projections folded
-    // the way fold 10 did.
+    // What schema 9 had: none of what schemas 10 and 11 added, and
+    // projections folded the way fold 10 did.
     let path = directory.path().join("concierge.db");
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -662,6 +662,10 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
              DROP TABLE session_parts;
              DROP TABLE project_files;
              DROP TABLE file_hashes;
+             DROP TABLE machine_accounts;
+             DROP TABLE collaborators;
+             ALTER TABLE tasks DROP COLUMN owner;
+             ALTER TABLE tasks DROP COLUMN owner_email;
              UPDATE meta SET value = '10' WHERE key = 'projections';
              PRAGMA user_version = 9;",
         )

@@ -154,7 +154,7 @@ pub(super) fn subagent_end(
     let body = message(
         view,
         item,
-        Author::Claude,
+        (Author::Claude, None),
         &result.output,
         Files::default(),
         false,

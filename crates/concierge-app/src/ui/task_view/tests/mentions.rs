@@ -23,6 +23,7 @@ fn a_users_message_shows_what_it_mentions_as_chips_after_its_attachments(cx: &mu
             text: "File this with @notes.md and @gone.csv".to_owned(),
             attachments: vec![receipt],
             mentions: vec![notes.clone(), gone.clone()],
+            sender: None,
         },
     )];
 

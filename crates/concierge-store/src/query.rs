@@ -472,6 +472,10 @@ pub(crate) fn history(
         statement.query(params![task, fetch])?
     };
 
+    let others = crate::sharing::other_machines(connection)?
+        .into_iter()
+        .map(|(machine, _)| machine)
+        .collect::<std::collections::HashSet<_>>();
     let mut entries = Vec::new();
     let mut read = 0;
     let mut last = None;
@@ -490,6 +494,11 @@ pub(crate) fn history(
         // Concierge, still takes its place in the paging, but there is
         // nothing to show for it (ADR 0011).
         let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
+        // What another Account sets for itself in a shared Task is its
+        // own, and isn't this Account's history (ADR 0086).
+        if others.contains(&id.machine) && !crate::sharing::belongs_to_the_task(&stored) {
+            continue;
+        }
         if let Ok(Some(event)) = stored.to_event() {
             entries.push(Recorded { id, at, event });
         }
@@ -511,6 +520,7 @@ pub(crate) fn access_before(
     let mut statement = connection.prepare_cached(
         "SELECT payload FROM events
          WHERE task = ?1 AND (hlc, machine, sequence) < (?2, ?3, ?4)
+           AND machine NOT IN (SELECT machine FROM machine_accounts)
            AND CASE WHEN json_valid(payload)
                THEN json_extract(payload, '$.group') = 'task'
                     AND json_extract(payload, '$.kind') IN ('created', 'access_changed')
@@ -542,6 +552,7 @@ pub(crate) fn allowed_for_task(
     let mut statement = connection.prepare_cached(
         "SELECT payload FROM events
          WHERE task = ?1
+           AND machine NOT IN (SELECT machine FROM machine_accounts)
            AND CASE WHEN json_valid(payload)
                THEN json_extract(payload, '$.group') = 'activity'
                     AND json_extract(payload, '$.kind') = 'permission_asked'

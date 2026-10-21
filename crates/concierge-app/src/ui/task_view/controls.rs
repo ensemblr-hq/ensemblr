@@ -26,7 +26,9 @@ pub(super) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
         TaskStatus::AwaitingApproval => needs("Needs you"),
         TaskStatus::AwaitingAnswer => needs("Needs your answer"),
         TaskStatus::Failed { .. } => Tag::danger().outline().child("Failed"),
-        TaskStatus::Elsewhere { machine } => return Some(elsewhere_mark(machine, cx)),
+        TaskStatus::Elsewhere { machine, by } => {
+            return Some(elsewhere_mark(machine, by.as_deref(), cx));
+        }
     };
     Some(tag.xsmall().rounded_full().into_any_element())
 }
@@ -34,7 +36,7 @@ pub(super) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
 /// Another Machine is at work on the Task: a quiet spinner, not the brand's
 /// orange that says Claude works here, and the Machine's name. This Machine
 /// holds the user's messages until it is done (ADR 0077).
-pub(super) fn elsewhere_mark(machine: &str, cx: &App) -> AnyElement {
+pub(super) fn elsewhere_mark(machine: &str, by: Option<&str>, cx: &App) -> AnyElement {
     h_flex()
         .id("elsewhere-mark")
         .debug_selector(|| "elsewhere-mark".to_owned())
@@ -46,14 +48,18 @@ pub(super) fn elsewhere_mark(machine: &str, cx: &App) -> AnyElement {
                 .outline()
                 .xsmall()
                 .rounded_full()
-                .child(elsewhere_label(machine)),
+                .child(elsewhere_label(machine, by)),
         )
         .into_any_element()
 }
 
-/// What the Task says while another Machine is at work on it.
-pub(crate) fn elsewhere_label(machine: &str) -> String {
-    format!("At work on {machine}")
+/// What the Task says while another Machine is at work on it: whose message
+/// it works on, when that is another Account's.
+pub(crate) fn elsewhere_label(machine: &str, by: Option<&str>) -> String {
+    match by {
+        Some(by) => format!("Working on {by}'s message on {machine}"),
+        None => format!("At work on {machine}"),
+    }
 }
 
 /// Claude is at work: the brand's orange spinner, or a dot that holds still.

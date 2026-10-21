@@ -20,6 +20,7 @@ mod history;
 mod messages;
 mod network;
 mod projects;
+mod sharing;
 mod storage;
 
 pub use access::DefaultsWithModels;

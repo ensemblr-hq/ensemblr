@@ -15,7 +15,7 @@
 //! | `POST` [`EVENTS_PATH`] | [`EventBatch`] | [`EventsStored`] |
 //! | `POST` [`PULL_PATH`] | [`PullRequest`] | [`Pulled`] |
 //! | `PUT` [`BLOBS_PATH`]`/{hash}` | the bytes | `204 No Content` |
-//! | `GET` [`BLOBS_PATH`]`/{hash}` | | the bytes |
+//! | `GET` [`BLOBS_PATH`]`/{hash}[?task=]` | | the bytes |
 //! | `POST` [`MISSING_BLOBS_PATH`] | [`BlobList`] | [`BlobList`] of the hashes the Account lacks |
 //! | `GET` [`TURNS_PATH`] | | [`Turns`] |
 //! | `POST` [`TURNS_PATH`]`/{task}` | | [`TurnClaim`] |
@@ -24,6 +24,8 @@
 //! | `POST` [`RUNS_PATH`] | [`RunRequest`] | [`RunRequested`] |
 //! | `GET` [`RUNS_PATH`] | | [`RunRequests`] |
 //! | `DELETE` [`RUNS_PATH`]`/{id}` | | `204 No Content` |
+//! | `POST` [`FIND_ACCOUNT_PATH`] | [`FindAccount`] | [`AccountInfo`] |
+//! | `POST` [`TYPING_PATH`]`/{task}` | [`Typing`] | `204 No Content` |
 //! | `GET` [`PUSH_PATH`], a WebSocket | | [`Push`] messages |
 //!
 //! Every request after the first three needs `Authorization: Bearer <token>`, with the
@@ -46,16 +48,20 @@ use serde::{Deserialize, Serialize};
 mod blobs;
 mod events;
 mod runs;
+mod sharing;
 mod turns;
 
-pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path};
+pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_path};
 pub use events::{
     EVENTS_PATH, EventBatch, EventsStored, Held, MAX_CLOCK_AHEAD, MAX_EVENTS_BODY, MAX_PULL_EVENTS,
-    NegativeHlc, PULL_PATH, PullRequest, Pulled, WireEvent,
+    NegativeHlc, PULL_PATH, PullRequest, Pulled, SharedEvent, WireEvent,
 };
 pub use runs::{
     RUNS_PATH, RunRequest, RunRequestId, RunRequestInfo, RunRequested, RunRequests,
     run_request_path,
+};
+pub use sharing::{
+    FIND_ACCOUNT_PATH, FindAccount, TYPING_EVERY, TYPING_EXPIRES, TYPING_PATH, Typing, typing_path,
 };
 pub use turns::{
     MachineRef, TURN_LEASE, TURN_RENEW_EVERY, TURNS_PATH, TurnClaim, TurnInfo, TurnRelease,
@@ -222,6 +228,22 @@ pub enum Push {
     RunRequested {
         /// The request, which the Machine acknowledges once it has seen it.
         request: RunRequestInfo,
+    },
+    /// Someone in another Account that shares the Task is typing in it, or
+    /// stopped (ADR 0086). Nothing keeps it: a Machine that hears nothing
+    /// more stops showing it after [`TYPING_EXPIRES`].
+    Typing {
+        /// The Task.
+        #[serde(with = "id")]
+        task: TaskId,
+        /// The Account of the person typing.
+        #[serde(with = "email")]
+        email: EmailAddress,
+        /// The Machine they type on.
+        #[serde(with = "id")]
+        machine: MachineId,
+        /// `true` while they type, `false` once they stopped or sent it.
+        typing: bool,
     },
     /// Something a newer server pushes that this crate doesn't know.
     /// Ignore it.
@@ -417,6 +439,34 @@ mod email {
     }
 }
 
+/// An optional [`EmailAddress`] as its text, or absent.
+mod opt_email {
+    use concierge_core::EmailAddress;
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` hands the value over by reference"
+    )]
+    pub(super) fn serialize<S: Serializer>(
+        address: &Option<EmailAddress>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match address {
+            Some(address) => serializer.serialize_str(address.as_str()),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<EmailAddress>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|address| EmailAddress::parse(&address).map_err(de::Error::custom))
+            .transpose()
+    }
+}
+
 /// A [`SignInCode`] as its six digits, checked when it is read.
 mod code {
     use concierge_core::SignInCode;
@@ -441,15 +491,15 @@ mod tests {
     use concierge_core::{EmailAddress, MachineId, SignInCode};
     use serde_json::json;
 
-    use concierge_core::{AutomationId, TaskId};
+    use concierge_core::{AccountId, AutomationId, TaskId};
     use concierge_event::{BlobHash, EventId, Hlc, Replicated};
 
     use super::{
-        BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored, Held, MachineRef,
-        MachineToken, NegativeHlc, PullRequest, Pulled, Push, RunRequest, RunRequestId,
-        RunRequestInfo, RunRequested, RunRequests, ServerInfo, SignInRequest, TurnClaim, TurnInfo,
-        TurnRelease, TurnRenewal, Turns, WireEvent, blob_path, machine_path, run_request_path,
-        turn_path,
+        BlobList, CodeRequest, ErrorBody, ErrorKind, EventBatch, EventsStored, FindAccount, Held,
+        MachineRef, MachineToken, NegativeHlc, PullRequest, Pulled, Push, RunRequest, RunRequestId,
+        RunRequestInfo, RunRequested, RunRequests, ServerInfo, SharedEvent, SignInRequest,
+        TurnClaim, TurnInfo, TurnRelease, TurnRenewal, Turns, WireEvent, blob_path, machine_path,
+        run_request_path, task_blob_path, turn_path, typing_path,
     };
 
     const MACHINE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
@@ -472,6 +522,7 @@ mod tests {
             machine: machine(),
             machine_name: "workstation".to_owned(),
             since: 1_700_000_000_000,
+            email: None,
         }
     }
 
@@ -693,6 +744,7 @@ mod tests {
                     machine: machine(),
                     sequence: 12,
                 }],
+                shared_applied: None,
             },
             &json!({ "holds": [{ "machine": MACHINE, "sequence": 12 }] }),
         );
@@ -701,8 +753,97 @@ mod tests {
                 events: Vec::new(),
                 more: true,
                 yours: 9,
+                shared: Vec::new(),
+                shared_through: None,
             },
             &json!({ "events": [], "more": true, "yours": 9 }),
+        );
+    }
+
+    #[test]
+    fn a_pull_carries_the_events_of_shared_tasks_with_their_account_and_a_cursor_to_send_back() {
+        let account: AccountId = "00000000-0000-0000-0000-0000000000a1".parse().unwrap();
+        let event = WireEvent {
+            machine: machine(),
+            sequence: 40,
+            hlc: 7,
+            task: Some(task()),
+            payload: "{}".to_owned(),
+        };
+        pins(
+            &PullRequest {
+                holds: Vec::new(),
+                shared_applied: Some(812),
+            },
+            &json!({ "holds": [], "shared_applied": 812 }),
+        );
+        pins(
+            &Pulled {
+                events: Vec::new(),
+                more: false,
+                yours: 0,
+                shared: vec![SharedEvent {
+                    event,
+                    account,
+                    email: EmailAddress::parse("bo@example.com").unwrap(),
+                }],
+                shared_through: Some(900),
+            },
+            &json!({
+                "events": [],
+                "more": false,
+                "yours": 0,
+                "shared": [{
+                    "event": {
+                        "machine": MACHINE,
+                        "sequence": 40,
+                        "hlc": 7,
+                        "task": TASK,
+                        "payload": "{}"
+                    },
+                    "account": "00000000-0000-0000-0000-0000000000a1",
+                    "email": "bo@example.com"
+                }],
+                "shared_through": 900
+            }),
+        );
+    }
+
+    #[test]
+    fn a_turn_in_a_shared_task_names_whose_it_is_and_one_without_reads_as_nobodys() {
+        let mut shared = turn();
+        shared.email = Some(EmailAddress::parse("bo@example.com").unwrap());
+        let json = serde_json::to_value(&shared).unwrap();
+        assert_eq!(json["email"], "bo@example.com");
+        assert_eq!(serde_json::from_value::<TurnInfo>(json).unwrap(), shared);
+        let without = serde_json::to_value(turn()).unwrap();
+        assert!(without.get("email").is_none());
+    }
+
+    #[test]
+    fn typing_is_pushed_with_the_task_the_person_and_their_machine() {
+        let push = Push::Typing {
+            task: task(),
+            email: EmailAddress::parse("bo@example.com").unwrap(),
+            machine: machine(),
+            typing: true,
+        };
+        pins(
+            &push,
+            &json!({
+                "type": "typing",
+                "task": TASK,
+                "email": "bo@example.com",
+                "machine": MACHINE,
+                "typing": true
+            }),
+        );
+        assert_eq!(typing_path(task()), format!("/v1/typing/{TASK}"));
+        pins(
+            &FindAccount {
+                email: EmailAddress::parse("bo@example.com").unwrap(),
+            },
+            &json!({ "email": "bo@example.com" }),
         );
     }
 
@@ -711,6 +852,10 @@ mod tests {
         let hash: BlobHash = ABC.parse().unwrap();
 
         assert_eq!(blob_path(&hash), format!("/v1/blobs/{ABC}"));
+        assert_eq!(
+            task_blob_path(&hash, task()),
+            format!("/v1/blobs/{ABC}?task={TASK}")
+        );
         pins(
             &BlobList { hashes: vec![hash] },
             &json!({ "hashes": [ABC] }),

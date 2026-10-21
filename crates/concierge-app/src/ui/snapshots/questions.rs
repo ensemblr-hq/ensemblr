@@ -218,6 +218,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                         subagents: Vec::new(),
                         held: Vec::new(),
                         waiting: Vec::new(),
+                        sharing: concierge_client::Sharing::default(),
+                        typing: Vec::new(),
                     }),
                 },
                 cx,
@@ -298,6 +300,7 @@ fn show_quick_panel(
                         text: text.to_owned(),
                         attachments: Vec::new(),
                         mentions: Vec::new(),
+                        sender: None,
                     },
                 )
             };
@@ -325,6 +328,8 @@ fn show_quick_panel(
                         subagents: Vec::new(),
                         held: Vec::new(),
                         waiting: Vec::new(),
+                        sharing: concierge_client::Sharing::default(),
+                        typing: Vec::new(),
                     }),
                 },
                 cx,

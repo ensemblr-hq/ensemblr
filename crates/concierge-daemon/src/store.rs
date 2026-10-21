@@ -11,7 +11,9 @@ use std::thread;
 
 use concierge_core::MachineId;
 use concierge_event::{Event, Recorded, Replicated};
-use concierge_store::{CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, Store, StoreError};
+use concierge_store::{
+    CatalogEntry, CatalogKey, Ingested, KnownHash, Reader, SharedEvent, Store, StoreError,
+};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::automation;
@@ -41,6 +43,12 @@ enum Message {
     /// Take in events other Machines wrote (ADR 0073).
     Ingest {
         events: Vec<Replicated>,
+        answer: oneshot::Sender<Result<Ingested, StoreError>>,
+    },
+    /// Take in events other Accounts' Machines wrote in Tasks they share
+    /// with this one (ADR 0066).
+    IngestShared {
+        events: Vec<SharedEvent>,
         answer: oneshot::Sender<Result<Ingested, StoreError>>,
     },
     /// Remember what this Machine read of each file in `hashes` (ADR 0074).
@@ -130,11 +138,30 @@ impl StoreHandle {
     /// Takes in `events` that other Machines wrote, in order with the
     /// appends before it. What they changed is what the answer says.
     pub(crate) async fn ingest(&self, events: Vec<Replicated>) -> Result<Ingested, StoreFailure> {
-        let (answer, ingested) = oneshot::channel();
+        self.ask(|answer| Message::Ingest { events, answer }).await
+    }
+
+    /// Takes in `events` that other Accounts' Machines wrote in Tasks they
+    /// share with this one, as [`StoreHandle::ingest`] does.
+    pub(crate) async fn ingest_shared(
+        &self,
+        events: Vec<SharedEvent>,
+    ) -> Result<Ingested, StoreFailure> {
+        self.ask(|answer| Message::IngestShared { events, answer })
+            .await
+    }
+
+    /// Sends the store's thread the message `message` makes around where
+    /// it answers, and waits for the answer.
+    async fn ask<T>(
+        &self,
+        message: impl FnOnce(oneshot::Sender<Result<T, StoreError>>) -> Message,
+    ) -> Result<T, StoreFailure> {
+        let (answer, answered) = oneshot::channel();
         self.appends
-            .send(Message::Ingest { events, answer })
+            .send(message(answer))
             .map_err(|_| StoreFailure::Stopped)?;
-        Ok(ingested.await.map_err(|_| StoreFailure::Stopped)??)
+        Ok(answered.await.map_err(|_| StoreFailure::Stopped)??)
     }
 
     /// Appends `events`, in order, all or none.
@@ -309,6 +336,14 @@ fn write(mut store: Store, mut messages: mpsc::UnboundedReceiver<Message>, writt
                 let ingested = store.ingest(events);
                 if let Err(error) = &ingested {
                     tracing::error!(%error, "couldn't take in events from another Machine");
+                }
+                // The caller may have gone; the events are in either way.
+                let _gone = answer.send(ingested);
+            }
+            Message::IngestShared { events, answer } => {
+                let ingested = store.ingest_shared(events);
+                if let Err(error) = &ingested {
+                    tracing::error!(%error, "couldn't take in events from another Account");
                 }
                 // The caller may have gone; the events are in either way.
                 let _gone = answer.send(ingested);

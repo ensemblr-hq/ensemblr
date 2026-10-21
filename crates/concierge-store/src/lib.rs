@@ -39,6 +39,7 @@ mod record;
 mod replication;
 mod schema;
 mod scope;
+mod sharing;
 mod store;
 
 pub use catalog::{
@@ -53,4 +54,5 @@ pub use query::{
     TaskSummary,
 };
 pub use reader::Reader;
-pub use store::{Ingested, Store};
+pub use sharing::{SharedWith, SharingAccount, TaskSharing};
+pub use store::{Ingested, SharedEvent, Store};

@@ -47,6 +47,7 @@ fn says(author: Author, text: &str) -> EntryKind {
         text: text.to_owned(),
         attachments: Vec::new(),
         mentions: Vec::new(),
+        sender: None,
     }
 }
 
@@ -110,6 +111,8 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
         subagents: subagents.iter().map(|&call| call.to_owned()).collect(),
         held: Vec::new(),
         waiting: Vec::new(),
+        sharing: concierge_client::Sharing::default(),
+        typing: Vec::new(),
     }
 }
 

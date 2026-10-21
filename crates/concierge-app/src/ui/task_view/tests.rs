@@ -119,6 +119,7 @@ fn history(files: &Path) -> Vec<Entry> {
                 text: "Make a chart like this".to_owned(),
                 attachments: vec![sent],
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
         entry(
@@ -145,6 +146,7 @@ fn history(files: &Path) -> Vec<Entry> {
                 text: "Here's the chart.".to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
         entry(
@@ -198,6 +200,8 @@ fn attach_asking(
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,
@@ -548,6 +552,7 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
                 text: "Read both".to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
         starts(2, "a1"),
@@ -623,4 +628,5 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
 }
 
 mod sending;
+mod sharing;
 mod sync;

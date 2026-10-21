@@ -21,6 +21,9 @@ use crate::sync::files::Located;
 pub(crate) mod access;
 pub(crate) mod permissions;
 pub(crate) mod questions;
+pub(crate) mod senders;
+
+pub(crate) use senders::Senders;
 
 /// The most characters of a title made from a first message, or taken
 /// from Claude Code.
@@ -253,6 +256,7 @@ pub(crate) fn page(
     accesses: &[Option<Access>],
     budget: usize,
     roots: &Roots,
+    senders: &Senders,
 ) -> HistoryPage {
     let mut entries = Vec::new();
     let mut used = 0;
@@ -260,6 +264,7 @@ pub(crate) fn page(
     for (index, recorded) in page.entries.iter().enumerate() {
         let before = accesses.get(index).copied().flatten();
         if let Some(entry) = entry(recorded, before, roots) {
+            let entry = senders.name(entry, recorded);
             let size = serde_json::to_vec(&entry).map_or(0, |encoded| encoded.len());
             if let Some(last) = kept
                 && !entries.is_empty()
@@ -344,6 +349,7 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
             text: capped(text),
             attachments: attachments.clone(),
             mentions: mentions.clone(),
+            sender: None,
         },
         TaskActivity::ToolCalled {
             call, tool, input, ..
@@ -525,8 +531,9 @@ mod tests {
     use serde_json::{Map, json};
 
     use super::{
-        FIELD_LIMIT, Roots, assistant_activities, capped, chosen_title, cursor_token, entry, page,
-        parse_cursor, prompt_input, sanitize, title_from, tool_output, user_activities,
+        FIELD_LIMIT, Roots, Senders, assistant_activities, capped, chosen_title, cursor_token,
+        entry, page, parse_cursor, prompt_input, sanitize, title_from, tool_output,
+        user_activities,
     };
 
     fn machine() -> MachineId {
@@ -878,7 +885,13 @@ mod tests {
                 .unwrap()
                 .len();
 
-        let cut = page(&store_page, &[], one * 2 + one / 2, &Roots::default());
+        let cut = page(
+            &store_page,
+            &[],
+            one * 2 + one / 2,
+            &Roots::default(),
+            &Senders::default(),
+        );
 
         assert_eq!(cut.entries.len(), 2);
         let older = parse_cursor(&cut.older.unwrap()).unwrap();
@@ -900,10 +913,18 @@ mod tests {
         };
 
         assert_eq!(
-            page(&store_page, &[], 1, &Roots::default()).entries.len(),
+            page(&store_page, &[], 1, &Roots::default(), &Senders::default())
+                .entries
+                .len(),
             1
         );
-        let whole = page(&store_page, &[], usize::MAX, &Roots::default());
+        let whole = page(
+            &store_page,
+            &[],
+            usize::MAX,
+            &Roots::default(),
+            &Senders::default(),
+        );
         assert_eq!(whole.entries.len(), 2);
         assert_eq!(whole.older, store_page.older.map(cursor_token));
     }

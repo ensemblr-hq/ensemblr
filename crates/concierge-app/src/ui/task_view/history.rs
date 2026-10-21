@@ -131,7 +131,7 @@ pub(super) fn render_row(view: &WeakEntity<TaskView>, index: usize, cx: &mut App
                 .into_any_element()
         }
         Row::Pending { id, .. } => pending_message(&view, id, cx),
-        Row::Elsewhere { machine } => elsewhere_row(&machine, cx),
+        Row::Elsewhere { machine, by } => elsewhere_row(&machine, by.as_deref(), cx),
         Row::Held { text, attachments } => held_message(
             &view,
             index,
@@ -189,12 +189,21 @@ fn item_row(view: &Entity<TaskView>, item: usize, answer: bool, cx: &mut App) ->
             text,
             attachments,
             mentions,
+            sender,
         }) => {
             let files = Files {
                 attachments: &attachments,
                 mentions: &mentions,
             };
-            message(view, item, author, &text, files, answer, cx)
+            message(
+                view,
+                item,
+                (author, sender.as_deref()),
+                &text,
+                files,
+                answer,
+                cx,
+            )
         }
         Some(Item::Notice { text, remedy }) => {
             let model = this.model.read(cx);
@@ -320,7 +329,7 @@ fn working_row(view: &Entity<TaskView>, cx: &App) -> AnyElement {
 
 /// The row under the history while another Machine runs a turn in the
 /// Task: it looks like the working row, quieter, and says whose turn it is.
-fn elsewhere_row(machine: &str, cx: &App) -> AnyElement {
+fn elsewhere_row(machine: &str, by: Option<&str>, cx: &App) -> AnyElement {
     no_text_selection(h_flex().id("elsewhere-row"))
         .debug_selector(|| "elsewhere-row".to_owned())
         .h(px(TOOL_ROW_HEIGHT))
@@ -332,7 +341,7 @@ fn elsewhere_row(machine: &str, cx: &App) -> AnyElement {
             div()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground)
-                .child(elsewhere_label(machine)),
+                .child(elsewhere_label(machine, by)),
         )
         .into_any_element()
 }

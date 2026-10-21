@@ -169,7 +169,13 @@ impl Probe {
     async fn holds(&self, text: &str) -> bool {
         let pulled = self
             .client
-            .pull(&self.token, &PullRequest { holds: Vec::new() })
+            .pull(
+                &self.token,
+                &PullRequest {
+                    holds: Vec::new(),
+                    shared_applied: None,
+                },
+            )
             .await
             .unwrap();
         pulled

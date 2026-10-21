@@ -19,7 +19,7 @@ use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemCl
 
 mod ingest;
 
-pub use ingest::Ingested;
+pub use ingest::{Ingested, SharedEvent};
 
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];

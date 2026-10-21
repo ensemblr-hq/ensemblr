@@ -6,13 +6,14 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use concierge_core::TaskId;
 use concierge_event::{BlobHash, BlobHasher};
 
 use super::{
     BLOB_TIMED_OUT, BLOB_TIMEOUT, Method, SyncClient, SyncError, bearer, encode, read_answer,
     succeeded, unreachable_in,
 };
-use crate::wire::{BlobList, MISSING_BLOBS_PATH, MachineToken, blob_path};
+use crate::wire::{BlobList, MISSING_BLOBS_PATH, MachineToken, blob_path, task_blob_path};
 
 /// How many bytes one read of a download takes.
 const CHUNK: usize = 64 * 1024;
@@ -62,7 +63,7 @@ impl SyncClient {
         file: &Path,
     ) -> Result<(), SyncError> {
         let file = file.to_owned();
-        self.on_blob(token, hash, move |agent, url, authorization| {
+        self.on_blob(token, &blob_path(hash), move |agent, url, authorization| {
             upload(agent, url, authorization, &file)
         })
         .await
@@ -85,22 +86,46 @@ impl SyncClient {
         destination: &Path,
     ) -> Result<(), SyncError> {
         let (named, destination) = (*hash, destination.to_owned());
-        self.on_blob(token, hash, move |agent, url, authorization| {
+        self.on_blob(token, &blob_path(hash), move |agent, url, authorization| {
             download(agent, url, authorization, &named, &destination)
         })
         .await
     }
 
-    /// Runs `work` on the blocking pool with the agent, the URL of the blob
-    /// `hash` and the `Authorization` header for `token`.
-    async fn on_blob(
+    /// Downloads the blob `hash` of a file in `task` to `destination`, as
+    /// [`get_blob`](Self::get_blob) does. When the Account doesn't hold the
+    /// blob, the server answers with the copy of another Account that
+    /// shares `task`, as long as one of the Task's `files` events names it
+    /// (ADR 0086).
+    ///
+    /// # Errors
+    ///
+    /// As [`get_blob`](Self::get_blob).
+    pub async fn get_task_blob(
         &self,
         token: &MachineToken,
         hash: &BlobHash,
+        task: TaskId,
+        destination: &Path,
+    ) -> Result<(), SyncError> {
+        let (named, destination) = (*hash, destination.to_owned());
+        let path = task_blob_path(hash, task);
+        self.on_blob(token, &path, move |agent, url, authorization| {
+            download(agent, url, authorization, &named, &destination)
+        })
+        .await
+    }
+
+    /// Runs `work` on the blocking pool with the agent, the URL of `path`
+    /// and the `Authorization` header for `token`.
+    async fn on_blob(
+        &self,
+        token: &MachineToken,
+        path: &str,
         work: impl FnOnce(&ureq::Agent, &str, &str) -> Result<(), SyncError> + Send + 'static,
     ) -> Result<(), SyncError> {
         let agent = self.agent.clone();
-        let url = self.address.url(&blob_path(hash));
+        let url = self.address.url(path);
         let authorization = bearer(token.as_str());
         tokio::task::spawn_blocking(move || work(&agent, &url, &authorization))
             .await

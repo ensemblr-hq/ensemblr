@@ -19,6 +19,7 @@ use gpui_component::{
 };
 
 use crate::model::previews::PreviewKind;
+use crate::model::sharing::sender_label;
 use crate::state::transcript::Shown;
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::file_menu::MenuHost;
@@ -35,12 +36,13 @@ pub(super) struct Files<'a> {
     pub(super) mentions: &'a [PathBuf],
 }
 
-/// A message, at `item` in the timeline; `answer` when it is Claude's answer
-/// to a turn that is over.
+/// A message, at `item` in the timeline, by `author` (and `sender`, the
+/// other Account that sent a user's message); `answer` when it is Claude's
+/// answer to a turn that is over.
 pub(super) fn message(
     view: &Entity<TaskView>,
     item: usize,
-    author: Author,
+    (author, sender): (Author, Option<&str>),
     text: &str,
     files: Files<'_>,
     answer: bool,
@@ -55,7 +57,7 @@ pub(super) fn message(
             } else {
                 MenuHost::Row(item)
             };
-            users(view, item, text, files, host, cx)
+            users(view, item, (text, sender), files, host, cx)
         }
         Author::Claude => {
             let messages = view.read(cx).messages.clone();
@@ -79,7 +81,7 @@ pub(super) fn message(
 fn users(
     view: &Entity<TaskView>,
     item: usize,
-    text: &str,
+    (text, sender): (&str, Option<&str>),
     Files {
         attachments,
         mentions,
@@ -91,6 +93,7 @@ fn users(
     let previews = this.previews.clone();
     let messages = this.messages.clone();
     let app = this.model.read(cx).app().clone();
+    let byline = sender_label(this.model.read(cx).sharing().is_shared(), sender);
     let (pictures, files): (Vec<&PathBuf>, Vec<&PathBuf>) = attachments
         .iter()
         .partition(|path| PreviewKind::of(path) == PreviewKind::Image);
@@ -145,6 +148,15 @@ fn users(
         .items_end()
         .gap_1p5()
         .pt_1()
+        .when_some(byline, |message, byline| {
+            message.child(
+                div()
+                    .debug_selector(move || format!("sender-{item}"))
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(byline),
+            )
+        })
         .when(!thumbnails.is_empty(), |message| {
             message.child(
                 h_flex()
@@ -208,7 +220,7 @@ pub(super) fn pending_message(view: &Entity<TaskView>, id: u64, cx: &mut App) ->
     let bubble = users(
         view,
         key,
-        &pending.text,
+        (&pending.text, None),
         // What it mentions is known once the daemon has it.
         Files {
             attachments: &pending.attachments,
@@ -244,7 +256,7 @@ pub(super) fn held_message(
         attachments,
         mentions: &[],
     };
-    let bubble = users(view, key, text, files, MenuHost::Own, cx);
+    let bubble = users(view, key, (text, None), files, MenuHost::Own, cx);
     v_flex()
         .items_end()
         .gap_1()

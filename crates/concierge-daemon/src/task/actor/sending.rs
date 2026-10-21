@@ -124,6 +124,7 @@ impl Actor {
                 "This Task is archived. Unarchive it to send it a message.",
             ));
         }
+        self.refuse_removed()?;
         message.text = message.text.trim().to_owned();
         if message.text.is_empty() && message.attachments.is_empty() {
             return Err(Failure::new(

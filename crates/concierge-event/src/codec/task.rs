@@ -8,7 +8,7 @@ use super::{
     to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
-use concierge_core::{Output, ProjectId, TaskId};
+use concierge_core::{AccountId, EmailAddress, Output, ProjectId, TaskId};
 use uuid::Uuid;
 
 impl StoredTaskEvent {
@@ -71,13 +71,69 @@ impl StoredTaskEvent {
             TaskEvent::Archived { .. } => Self::Archived { task: id },
             TaskEvent::Unarchived { .. } => Self::Unarchived { task: id },
             TaskEvent::Deleted { .. } => Self::Deleted { task: id },
+            TaskEvent::CollaboratorInvited { account, email, .. }
+            | TaskEvent::CollaboratorRemoved { account, email, .. } => {
+                Self::from_sharing_event(event, id, *account, email)
+            }
+        }
+    }
+
+    /// An invitation or a removal (ADR 0086), as `event` says, of `account`
+    /// known by `email`, in the Task `task`.
+    fn from_sharing_event(
+        event: &TaskEvent,
+        task: Uuid,
+        account: AccountId,
+        email: &EmailAddress,
+    ) -> Self {
+        let (account, email) = (account.uuid(), email.as_str().to_owned());
+        if matches!(event, TaskEvent::CollaboratorRemoved { .. }) {
+            Self::CollaboratorRemoved {
+                task,
+                account,
+                email,
+            }
+        } else {
+            Self::CollaboratorInvited {
+                task,
+                account,
+                email,
+            }
         }
     }
 
     pub(super) fn to_event(&self) -> Result<Option<TaskEvent>, Corrupt> {
         self.to_filing_event()
             .or_else(|| self.to_setting_event())
+            .or_else(|| self.to_sharing_event())
             .transpose()
+    }
+
+    /// The events about who shares the Task (ADR 0086).
+    fn to_sharing_event(&self) -> Option<Result<TaskEvent, Corrupt>> {
+        let task = |id: &Uuid| TaskId::from_uuid(*id);
+        let email = |email: &str| EmailAddress::parse(email).map_err(corrupt);
+        Some(match self {
+            Self::CollaboratorInvited {
+                task: id,
+                account,
+                email: address,
+            } => email(address).map(|email| TaskEvent::CollaboratorInvited {
+                task: task(id),
+                account: AccountId::from_uuid(*account),
+                email,
+            }),
+            Self::CollaboratorRemoved {
+                task: id,
+                account,
+                email: address,
+            } => email(address).map(|email| TaskEvent::CollaboratorRemoved {
+                task: task(id),
+                account: AccountId::from_uuid(*account),
+                email,
+            }),
+            _ => return None,
+        })
     }
 
     /// The events about where a Task is filed and whether it is kept.
@@ -173,6 +229,8 @@ impl StoredTaskEvent {
             | Self::Archived { .. }
             | Self::Unarchived { .. }
             | Self::Deleted { .. }
+            | Self::CollaboratorInvited { .. }
+            | Self::CollaboratorRemoved { .. }
             | Self::Unknown => return None,
         })
     }

@@ -35,6 +35,7 @@ fn quick_history() -> Vec<Entry> {
                 text: "What do I owe for March?".to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
         entry(
@@ -54,6 +55,7 @@ fn quick_history() -> Vec<Entry> {
                     .to_owned(),
                 attachments: Vec::new(),
                 mentions: Vec::new(),
+                sender: None,
             },
         ),
     ]
@@ -126,6 +128,8 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
                             subagents: Vec::new(),
                             held: Vec::new(),
                             waiting: Vec::new(),
+                            sharing: concierge_client::Sharing::default(),
+                            typing: Vec::new(),
                         }),
                     },
                     cx,

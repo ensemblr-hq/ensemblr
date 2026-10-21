@@ -69,8 +69,11 @@ impl Actor {
         } else {
             Roots::default()
         };
+        // Before the fold, which names who sent each message by it.
+        self.read_sharing_for(&recorded).await;
         let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
         self.fold_recorded(&recorded, &accesses, &roots, Origin::Elsewhere);
+        self.typing_sent(&recorded);
         let activity = recorded
             .iter()
             .any(|recorded| matches!(recorded.event, Event::Activity(_)));
@@ -148,6 +151,7 @@ impl Actor {
         self.last_entry = fresh.last_entry.or(self.last_entry);
         self.last_at = self.last_at.max(fresh.last_at);
         self.resume |= fresh.resume;
+        self.take_sharing(fresh.sharing, fresh.senders);
         if settings {
             self.mark_stale();
         }

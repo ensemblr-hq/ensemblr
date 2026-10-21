@@ -9,10 +9,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use concierge_client::{
-    Author, ClaudeOptions, CommandOption, ContextWindowUsage, Entry, EntryKind, FileMatch,
-    FolderPlace, HeldMessage, ModelOption, Place, TaskInfo, TaskState, TaskStatus,
+    Author, ClaudeOptions, Collaborator, CommandOption, ContextWindowUsage, Entry, EntryKind,
+    FileMatch, FolderPlace, HeldMessage, ModelOption, Place, Sharing, TaskInfo, TaskState,
+    TaskStatus,
 };
-use concierge_core::ThinkingLevel;
+use concierge_core::{AccountId, ThinkingLevel};
 use gpui::{
     AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div, px, size,
@@ -56,7 +57,15 @@ enum Scene {
     /// The Task has a Folder this Machine hasn't mapped: the strip above the
     /// Composer.
     Unmapped,
+    /// The Task is shared with another Account (ADR 0066): who sent each
+    /// message above its bubble, "Working on bo@example.com's message on
+    /// desktop" in the header and under the history, and who is typing
+    /// above the Composer.
+    Shared,
 }
+
+/// The other Account in the [`Scene::Shared`] scene.
+const COLLABORATOR: &str = "bo@example.com";
 
 /// The context window in the [`Scene::ContextWindow`] scenes.
 const ROOM_LEFT: ContextWindowUsage = ContextWindowUsage {
@@ -162,8 +171,25 @@ fn history_with_attachments() -> Vec<Entry> {
                 "/home/me/.local/share/concierge/scratch/attachments/linear-receipt.png".into(),
             ],
             mentions: Vec::new(),
+            sender: None,
         },
     ));
+    entries
+}
+
+/// The history `scene` shows: the sample one with a message the user sent
+/// with Attachments, which another Account sent in the [`Scene::Shared`]
+/// scene.
+fn scene_history(scene: Scene) -> Vec<Entry> {
+    let mut entries = history_with_attachments();
+    if matches!(scene, Scene::Shared)
+        && let Some(Entry {
+            kind: EntryKind::Message { sender, .. },
+            ..
+        }) = entries.last_mut()
+    {
+        *sender = Some(COLLABORATOR.to_owned());
+    }
     entries
 }
 
@@ -175,6 +201,13 @@ fn scene_task(scene: Scene) -> TaskInfo {
         Scene::Elsewhere => {
             info.status = TaskStatus::Elsewhere {
                 machine: "desktop".to_owned(),
+                by: None,
+            };
+        }
+        Scene::Shared => {
+            info.status = TaskStatus::Elsewhere {
+                machine: "desktop".to_owned(),
+                by: Some(COLLABORATOR.to_owned()),
             };
         }
         Scene::Unmapped => {
@@ -214,6 +247,24 @@ fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
             Vec::new()
         },
         waiting: Vec::new(),
+        sharing: if matches!(scene, Scene::Shared) {
+            Sharing {
+                collaborators: vec![Collaborator {
+                    account: "0190f0e2-6c1e-7b1a-9f00-0000000000cc"
+                        .parse::<AccountId>()
+                        .unwrap(),
+                    email: COLLABORATOR.to_owned(),
+                }],
+                ..Sharing::default()
+            }
+        } else {
+            Sharing::default()
+        },
+        typing: if matches!(scene, Scene::Shared) {
+            vec![COLLABORATOR.to_owned()]
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -287,6 +338,7 @@ fn stage(
         | Scene::ContextWindowFull
         | Scene::ContextWindowPanel
         | Scene::Elsewhere
+        | Scene::Shared
         | Scene::Unmapped => {}
     }
 }
@@ -328,7 +380,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         task.update(cx, |task, cx| {
             task.receive(
                 TaskFeed::Attached {
-                    history: history_with_attachments(),
+                    history: scene_history(scene),
                     state: Box::new(scene_state(scene, info)),
                 },
                 cx,
@@ -448,6 +500,7 @@ fn render_the_composer() {
         (Scene::ContextWindowFull, "composer-context-window-full"),
         (Scene::ContextWindowPanel, "composer-context-window-panel"),
         (Scene::Elsewhere, "task-elsewhere"),
+        (Scene::Shared, "task-shared"),
         (Scene::Unmapped, "composer-unmapped-folder"),
     ] {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {

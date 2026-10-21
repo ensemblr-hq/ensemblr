@@ -1,0 +1,158 @@
+//! A Task shared with other Accounts, on [`TaskModel`]: who is in it, who
+//! is typing, the invitations this Account sends, and telling the daemon
+//! when the user types (ADR 0066).
+
+use std::future::Future;
+
+use concierge_client::Sharing;
+use concierge_core::AccountId;
+use gpui::Context;
+
+use super::TaskModel;
+use crate::model::sharing::{can_write, tells_typing};
+use crate::state::now_ms;
+
+/// The invitation went through: its address field can be cleared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Invited;
+
+impl gpui::EventEmitter<Invited> for TaskModel {}
+
+impl TaskModel {
+    /// Who shares the Task with whom.
+    pub(crate) const fn sharing(&self) -> &Sharing {
+        &self.sharing
+    }
+
+    /// The email addresses of the people in other Accounts typing in the
+    /// Task now.
+    pub(crate) fn typing(&self) -> &[String] {
+        &self.typing
+    }
+
+    /// Whether the Task takes this Machine's messages: not once the Account
+    /// that started it removed this one.
+    pub(crate) const fn can_write(&self) -> bool {
+        can_write(&self.sharing)
+    }
+
+    /// Why the last invitation or removal failed, as the daemon said it,
+    /// until the next one.
+    pub(crate) fn sharing_error(&self) -> Option<&str> {
+        self.sharing_error.as_deref()
+    }
+
+    /// Whether an invitation or a removal is on its way.
+    pub(crate) const fn is_inviting(&self) -> bool {
+        self.inviting
+    }
+
+    /// Forgets the failure of the last invitation, as when the address
+    /// changes.
+    pub(crate) fn clear_sharing_error(&mut self, cx: &mut Context<'_, Self>) {
+        if self.sharing_error.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Invites the Account with the email address `email` into the Task.
+    pub(crate) fn invite(&mut self, email: &str, cx: &mut Context<'_, Self>) {
+        let email = email.trim().to_owned();
+        if email.is_empty() || self.inviting {
+            return;
+        }
+        let task = self.id;
+        self.share_with(
+            move |client| async move { client.invite_collaborator(task, email).await },
+            true,
+            cx,
+        );
+    }
+
+    /// Removes the Collaborator `account` from the Task.
+    pub(crate) fn remove_collaborator(&mut self, account: AccountId, cx: &mut Context<'_, Self>) {
+        if self.inviting {
+            return;
+        }
+        let task = self.id;
+        self.share_with(
+            move |client| async move { client.remove_collaborator(task, account).await },
+            false,
+            cx,
+        );
+    }
+
+    /// Runs a sharing request. Its failure is kept for the Collaborators
+    /// panel, not the footer, and `invited` says to tell the panel an
+    /// invitation went through.
+    fn share_with<F>(
+        &mut self,
+        call: impl FnOnce(concierge_client::Client) -> F,
+        invited: bool,
+        cx: &mut Context<'_, Self>,
+    ) where
+        F: Future<Output = Result<(), concierge_client::ClientError>> + Send + 'static,
+    {
+        let Some(client) = self.app.read(cx).client().cloned() else {
+            self.sharing_error = Some(crate::state::app::NOT_CONNECTED.to_owned());
+            cx.notify();
+            return;
+        };
+        self.sharing_error = None;
+        self.inviting = true;
+        let finished = self.app.read(cx).io().run(call(client));
+        cx.spawn(async move |this, cx| {
+            let finished = finished.await;
+            let _gone = this.update(cx, |this, cx| {
+                this.inviting = false;
+                match finished {
+                    Some(Ok(())) if invited => cx.emit(Invited),
+                    Some(Ok(())) | None => {}
+                    Some(Err(error)) => this.sharing_error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The text in the composer changed, and `empty` says whether any is
+    /// left. In a shared Task, tells the daemon the user is typing, at most
+    /// every few seconds, and that they stopped once the text is gone.
+    pub(crate) fn composing(&mut self, empty: bool, cx: &mut Context<'_, Self>) {
+        if !tells_typing(&self.sharing) {
+            return;
+        }
+        if let Some(typing) = self.typing_throttle.text_changed(now_ms(), empty) {
+            self.tell_typing(typing, cx);
+        }
+    }
+
+    /// The message went out: the user stopped typing.
+    pub(super) fn stop_typing(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(typing) = self.typing_throttle.stopped() {
+            self.tell_typing(typing, cx);
+        }
+    }
+
+    /// Tells the daemon whether the user is typing. A failure only means
+    /// the others don't see it, so it isn't shown.
+    fn tell_typing(&self, typing: bool, cx: &mut Context<'_, Self>) {
+        let Some(client) = self.app.read(cx).client().cloned() else {
+            return;
+        };
+        let task = self.id;
+        let finished = self
+            .app
+            .read(cx)
+            .io()
+            .run(async move { client.set_typing(task, typing).await });
+        cx.spawn(async move |_, _| {
+            if let Some(Err(error)) = finished.await {
+                tracing::debug!(%error, "the daemon didn't take the typing state");
+            }
+        })
+        .detach();
+    }
+}

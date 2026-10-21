@@ -40,6 +40,7 @@ fn a_context_window_change_carries_the_tokens_used_and_the_window() {
 fn another_machines_turn_is_a_status_that_is_not_busy() {
     let status = TaskStatus::Elsewhere {
         machine: "laptop".to_owned(),
+        by: None,
     };
 
     assert_eq!(
@@ -269,5 +270,107 @@ fn a_message_is_held_back_by_unmapped_folders_unless_it_says_otherwise() {
     assert_eq!(
         round_trip(&FailureKind::UnmappedFolders),
         json!("unmapped_folders")
+    );
+}
+
+#[test]
+fn a_collaborators_turn_names_whose_it_is() {
+    let status = TaskStatus::Elsewhere {
+        machine: "Bo's laptop".to_owned(),
+        by: Some("bo@example.com".to_owned()),
+    };
+
+    assert_eq!(
+        round_trip(&status),
+        json!({"state": "elsewhere", "machine": "Bo's laptop", "by": "bo@example.com"})
+    );
+    assert!(status.is_elsewhere());
+}
+
+#[test]
+fn inviting_removing_and_typing_are_task_requests() {
+    let account: concierge_core::AccountId =
+        "00000000-0000-0000-0000-0000000000a1".parse().unwrap();
+    assert_eq!(
+        round_trip(&Request::InviteCollaborator {
+            task: task(),
+            email: "bo@example.com".to_owned(),
+        }),
+        json!({"type": "invite_collaborator", "task": TASK, "email": "bo@example.com"})
+    );
+    assert_eq!(
+        round_trip(&Request::RemoveCollaborator {
+            task: task(),
+            account,
+        }),
+        json!({
+            "type": "remove_collaborator",
+            "task": TASK,
+            "account": "00000000-0000-0000-0000-0000000000a1",
+        })
+    );
+    assert_eq!(
+        round_trip(&Request::SetTyping {
+            task: task(),
+            typing: true,
+        }),
+        json!({"type": "set_typing", "task": TASK, "typing": true})
+    );
+}
+
+#[test]
+fn who_shares_a_task_and_who_types_in_it_are_updates_and_nobody_is_the_default() {
+    let sharing = crate::Sharing {
+        owner: Some("ada@example.com".to_owned()),
+        collaborators: vec![crate::Collaborator {
+            account: "00000000-0000-0000-0000-0000000000a1".parse().unwrap(),
+            email: "bo@example.com".to_owned(),
+        }],
+        removed: false,
+    };
+
+    assert_eq!(
+        round_trip(&Update::SharingChanged {
+            sharing: sharing.clone(),
+        }),
+        json!({"type": "sharing_changed", "sharing": {
+            "owner": "ada@example.com",
+            "collaborators": [{
+                "account": "00000000-0000-0000-0000-0000000000a1",
+                "email": "bo@example.com",
+            }],
+        }})
+    );
+    assert!(sharing.is_shared());
+    assert!(!sharing.is_owner());
+    assert_eq!(
+        round_trip(&Update::TypingChanged {
+            typing: vec!["bo@example.com".to_owned()],
+        }),
+        json!({"type": "typing_changed", "typing": ["bo@example.com"]})
+    );
+    let nobody = crate::Sharing::default();
+    assert!(!nobody.is_shared());
+    assert!(nobody.is_owner());
+    assert_eq!(round_trip(&nobody), json!({}));
+}
+
+#[test]
+fn a_message_from_another_account_names_its_sender_and_ones_own_leaves_it_out() {
+    let from = |sender: Option<&str>| crate::EntryKind::Message {
+        author: crate::Author::User,
+        sender: sender.map(str::to_owned),
+        text: "hi".to_owned(),
+        attachments: Vec::new(),
+        mentions: Vec::new(),
+    };
+
+    assert_eq!(
+        round_trip(&from(Some("bo@example.com"))),
+        json!({"type": "message", "author": "user", "sender": "bo@example.com", "text": "hi"})
+    );
+    assert_eq!(
+        round_trip(&from(None)),
+        json!({"type": "message", "author": "user", "text": "hi"})
     );
 }

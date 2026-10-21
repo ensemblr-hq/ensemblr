@@ -19,37 +19,37 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use concierge_client::{ConnectorScope, PermissionPrompt, TaskInfo, TaskStatus};
+use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
-    Task, UniformListScrollHandle, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled, Subscription, Task, UniformListScrollHandle, Window, div,
+    px,
 };
+use gpui_component::input::{InputEvent, InputState};
 use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::outputs::{self, OutputList, PanelRow};
 use crate::model::rows::{Fold, Row, changed, rows};
-use crate::model::subagents::running_label;
-use crate::model::{tasks, waiting};
+use crate::model::sharing::{removed_line, typing_line};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::presence::{Flipped, Presence};
 use crate::state::previews::Previews;
-use crate::state::task::{Sent, TaskModel};
+use crate::state::task::{Invited, Sent, TaskModel};
 use crate::state::transcript::Messages;
+use crate::ui::collaborators::INVITE_PLACEHOLDER;
 use crate::ui::composer::Composer;
-use crate::ui::conflicts::conflict_badge;
-use crate::ui::connectors::{ConnectorList, Place, connectors_popover};
-use crate::ui::folders::{attach_button, folder_strip, places_button};
-use crate::ui::outputs::{Outputs, outputs_toggle};
+use crate::ui::connectors::{ConnectorList, Place};
+use crate::ui::outputs::Outputs;
 use crate::ui::parts::{brand, no_text_selection};
 use crate::ui::question::{Placement, QuestionCard};
 
 mod answered;
 mod controls;
 mod deleted;
+mod header;
 mod history;
 mod menu;
 mod message;
@@ -65,9 +65,8 @@ mod transcript;
 pub(crate) use self::menu::transcript_items;
 
 pub(crate) use self::controls::elsewhere_label;
-use self::controls::{shortened, status_mark};
+use self::controls::shortened;
 use self::permission::permission_card;
-use self::reach::reach_picker;
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
@@ -103,6 +102,8 @@ struct LaidOut {
     revision: u64,
     /// How many times the files only on another Machine were read.
     elsewhere_reads: u64,
+    /// Whether other Accounts share the Task, which labels the messages.
+    shared: bool,
     /// Whether Claude is on a turn.
     live: bool,
     /// Whether the history ends with the row that says Claude is at work.
@@ -157,6 +158,10 @@ pub(crate) struct TaskView {
     connector_list: Entity<ConnectorList>,
     /// Whether the header's Connectors panel is open.
     connectors_open: bool,
+    /// The address field of the header's Collaborators panel.
+    invite: Entity<InputState>,
+    /// Whether the header's Collaborators panel is open.
+    collaborators_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -191,7 +196,27 @@ impl TaskView {
             )
         });
         let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
+        let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));
         let subscriptions = vec![
+            // A new address makes the last refusal stale, and Enter invites.
+            cx.subscribe_in(&invite, window, {
+                let model = model.clone();
+                move |_, field, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => model.update(cx, TaskModel::clear_sharing_error),
+                    InputEvent::PressEnter { .. } => {
+                        let email = field.read(cx).value().to_string();
+                        model.update(cx, |model, cx| model.invite(&email, cx));
+                    }
+                    InputEvent::Focus | InputEvent::Blur => {}
+                }
+            }),
+            // An invitation that went through leaves the field empty.
+            cx.subscribe_in(&model, window, |this, _, _: &Invited, window, cx| {
+                this.invite
+                    .update(cx, |field, cx| field.set_value("", window, cx));
+            }),
+            // The field and the Invite button follow each other.
+            cx.observe(&invite, |_, _, cx| cx.notify()),
             cx.observe(&connectors, |_, _, cx| cx.notify()),
             // A Computer use session starting or ending greys out or brings
             // back what widens this Task.
@@ -247,6 +272,8 @@ impl TaskView {
             connectors,
             connector_list,
             connectors_open: false,
+            invite,
+            collaborators_open: false,
             _subscriptions: subscriptions,
         };
         view.lay_out(cx);
@@ -265,13 +292,18 @@ impl TaskView {
         let laid_out = LaidOut {
             revision: model.timeline().revision(),
             elsewhere_reads: model.elsewhere_reads(),
+            shared: model.sharing().is_shared(),
             live: model.is_on_a_turn(),
             working: model.is_working(),
         };
-        if self.laid_out.replace(laid_out) == Some(laid_out) {
+        let before = self.laid_out.replace(laid_out);
+        if before == Some(laid_out) {
             self.remeasure_answer(cx);
             return;
         }
+        // The sender labels come and go with the sharing, which changes
+        // every message's height without changing its row.
+        let relabelled = before.is_some_and(|before| before.shared != laid_out.shared);
         let rebuilt = model.rebuilds() != self.rebuilds;
         self.rebuilds = model.rebuilds();
         // A history read again can lose notices only live updates bring, so
@@ -308,7 +340,7 @@ impl TaskView {
         let before = mem::replace(&mut self.shown, shown);
         let shown = &self.shown;
         self.rows.update(cx, |rows, cx| {
-            if rebuilt || rows.item_count() != before.len() {
+            if rebuilt || relabelled || rows.item_count() != before.len() {
                 rows.reset(shown.len(), cx);
             } else if let Some((replaced, count)) = changed(&before, shown) {
                 rows.splice(replaced, count, cx);
@@ -423,163 +455,10 @@ impl TaskView {
         cx.notify();
     }
 
-    fn header(
-        &self,
-        info: Option<&TaskInfo>,
-        outputs: Option<Outputs>,
-        cx: &Context<'_, Self>,
-    ) -> impl IntoElement {
-        let project = info
-            .and_then(|info| info.project)
-            .and_then(|id| self.model.read(cx).app().read(cx).projects().get(id));
-        no_text_selection(v_flex())
-            .flex_none()
-            .child(self.title_row(info, outputs, cx))
-            .children(self.waiting_line(cx).map(|line| waiting_strip(line, cx)))
-            .children(info.and_then(|info| folder_strip(&self.model, info, project, cx)))
-    }
-
-    /// What the header says about the changes that wait for the turn at
-    /// work to end, if any do (ADR 0083).
-    fn waiting_line(&self, cx: &Context<'_, Self>) -> Option<String> {
-        let model = self.model.read(cx);
-        let projects = model.app().read(cx).projects();
-        waiting::waiting_line(model.waiting(), |id| {
-            projects.get(id).map(|project| project.name.as_str())
-        })
-    }
-
-    /// The Task's title, its status, its buttons and pickers and, once it
-    /// has Outputs, the button that shows or hides their panel. When the
-    /// row is too narrow for them all, the title gives way first, down to
-    /// [`TITLE_ROOM`]; then the buttons scroll sideways, the mouse wheel
-    /// moving them too, rather than run past the view, over the Outputs
-    /// panel or out of reach.
-    fn title_row(
-        &self,
-        info: Option<&TaskInfo>,
-        outputs: Option<Outputs>,
-        cx: &Context<'_, Self>,
-    ) -> impl IntoElement {
-        let title = info.map_or(tasks::UNTITLED, tasks::title).to_owned();
-        h_flex()
-            .id("task-header")
-            .debug_selector(|| "task-header".to_owned())
-            .h(px(HEADER_HEIGHT))
-            .flex_none()
-            // Only a pane narrower than the title's room has anything to
-            // clip; the menus the buttons open draw outside it.
-            .overflow_hidden()
-            .gap_1()
-            .pl_4()
-            .pr_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                h_flex()
-                    .debug_selector(|| "task-title".to_owned())
-                    .flex_1()
-                    .min_w(px(TITLE_ROOM))
-                    .gap_2()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .children(info.and_then(|info| status_mark(&info.status, cx)))
-                    .children(self.subagents_running(cx))
-                    .children(self.project_conflicts(info, cx)),
-            )
-            // No scrollbar: one would lie over the buttons' lower edge and
-            // take their clicks (`docs/gpui.md`).
-            .child(
-                h_flex()
-                    .id("task-controls")
-                    .debug_selector(|| "task-controls".to_owned())
-                    .min_w_0()
-                    .h_full()
-                    .overflow_x_scroll()
-                    .child(
-                        h_flex()
-                            .debug_selector(|| "task-buttons".to_owned())
-                            .flex_none()
-                            .gap_1()
-                            .children(info.map(|info| places_button(&self.model, info, cx)))
-                            .child(attach_button(&self.model, cx))
-                            .children(info.map(|info| {
-                                reach_picker(
-                                    &self.model,
-                                    info,
-                                    self.model.read(cx).is_changing_access(),
-                                    cx,
-                                )
-                            }))
-                            .children(self.connectors_button(cx))
-                            .children(
-                                outputs.map(|outputs| outputs_toggle(cx.entity().downgrade(), outputs)),
-                            ),
-                    ),
-            )
-    }
-
-    /// How many Connectors the Task gets, opening the list where it can
-    /// choose otherwise, once the daemon has said.
-    fn connectors_button(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
-        let view = cx.entity().downgrade();
-        connectors_popover(
-            &self.connectors,
-            &self.connector_list,
-            self.connectors_open,
-            move |open, _, cx| {
-                let open = *open;
-                let _gone = view.update(cx, |view, cx| view.set_connectors_open(open, cx));
-            },
-            cx,
-        )
-    }
-
-    /// Opens or closes the header's Connectors panel.
-    pub(crate) fn set_connectors_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.connectors_open != open {
-            self.connectors_open = open;
-            cx.notify();
-        }
-    }
-
     /// The Connectors the Task gets.
     #[cfg(test)]
     pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
         &self.connectors
-    }
-
-    /// The badge beside the title while the Task's Project holds a Conflict
-    /// copy of its Instructions or Memory.
-    fn project_conflicts(
-        &self,
-        info: Option<&TaskInfo>,
-        cx: &Context<'_, Self>,
-    ) -> Option<AnyElement> {
-        let app = self.model.read(cx).app();
-        let project = info?
-            .project
-            .and_then(|id| app.read(cx).projects().get(id))?;
-        conflict_badge("task-project", project, app, cx)
-    }
-
-    /// How many Subagents are running, beside the status, while any are.
-    fn subagents_running(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
-        let running = self.model.read(cx).timeline().running().len();
-        (running > 0).then(|| {
-            div()
-                .flex_none()
-                .debug_selector(|| "subagents-running".to_owned())
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(running_label(running))
-        })
     }
 
     /// Claude's Questions, the permission requests, what went wrong, and
@@ -637,24 +516,34 @@ impl TaskView {
                         .child(div().flex_1().min_w_0().child(error)),
                 )
             }))
+            .children(self.sharing_line(cx).map(readable))
             .child(readable(self.composer.clone()).flex_none())
     }
-}
 
-/// The line under the title while changes that widen what the Task can do
-/// wait for the turn at work to end.
-fn waiting_strip(line: String, cx: &App) -> impl IntoElement {
-    h_flex()
-        .id("task-waiting")
-        .debug_selector(|| "task-waiting".to_owned())
-        .flex_none()
-        .px_4()
-        .py_1()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(line)
+    /// The line above the composer: that the starter removed this Account
+    /// from the Task, which takes no more of its messages, or who is typing
+    /// in it.
+    fn sharing_line(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let model = self.model.read(cx);
+        let sharing = model.sharing();
+        let (id, text, color) = if sharing.removed {
+            let owner = sharing.owner.as_deref().unwrap_or("The owner");
+            ("task-removed", removed_line(owner), cx.theme().danger)
+        } else {
+            let line = typing_line(model.typing())?;
+            ("task-typing", line, cx.theme().muted_foreground)
+        };
+        Some(
+            div()
+                .id(id)
+                .debug_selector(move || id.to_owned())
+                .w_full()
+                .text_xs()
+                .text_color(color)
+                .child(text)
+                .into_any_element(),
+        )
+    }
 }
 
 impl Render for TaskView {

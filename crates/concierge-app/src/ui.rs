@@ -8,6 +8,7 @@ pub(crate) mod assets;
 mod attachments;
 pub(crate) mod automation_view;
 mod background_blur;
+mod collaborators;
 mod composer;
 pub(crate) mod computer_use;
 pub(crate) mod conflicts;

@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
-use concierge_core::AccountId;
+use concierge_core::{AccountId, TaskId};
 use concierge_event::{BlobHash, BlobHasher};
 use concierge_sync::wire::{BlobList, ErrorKind};
 use futures_util::StreamExt as _;
+use serde::Deserialize;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::timeout;
@@ -194,19 +195,38 @@ async fn receive(
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct BlobQuery {
+    task: Option<String>,
+}
+
 /// `GET /v1/blobs/{hash}`: the bytes of a blob the Account holds.
 pub(super) async fn get_blob(
     State(state): State<AppState>,
     signed_in: Authenticated,
     Path(hash): Path<String>,
+    Query(query): Query<BlobQuery>,
 ) -> Result<Response, ApiError> {
     let hash: BlobHash = hash.parse().map_err(|_| invalid_hash())?;
     let account = signed_in.owner.account.id;
-    state
+    let holder = if state
         .store(move |store| store.blob_size(account, &hash))
         .await?
-        .ok_or_else(not_held)?;
-    let file = match File::open(state.0.blobs.path(account, &hash)).await {
+        .is_some()
+    {
+        account
+    } else if let Some(task) = query.task {
+        let task: TaskId = task
+            .parse()
+            .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+        state
+            .store(move |store| store.shared_blob_owner(account, task, &hash))
+            .await?
+            .ok_or_else(not_held)?
+    } else {
+        return Err(not_held());
+    };
+    let file = match File::open(state.0.blobs.path(holder, &hash)).await {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             tracing::warn!(%account, %hash, "a blob the database holds has no file");

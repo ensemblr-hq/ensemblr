@@ -97,6 +97,8 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,

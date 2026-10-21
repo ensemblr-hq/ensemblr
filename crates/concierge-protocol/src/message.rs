@@ -13,8 +13,8 @@ use crate::question::{QuestionPrompt, QuestionResolution};
 use crate::request::Request;
 use crate::response::Response;
 use crate::task::{
-    ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, TaskInfo, TaskStatus,
-    TurnOutcome, WaitingChange,
+    ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, Sharing, TaskInfo,
+    TaskStatus, TurnOutcome, WaitingChange,
 };
 use crate::wire;
 
@@ -170,6 +170,18 @@ pub enum Update {
     WaitingChanged {
         /// All of them now, oldest first.
         changes: Vec<WaitingChange>,
+    },
+    /// Who shares the Task changed: a Collaborator was invited or removed,
+    /// or this Machine's Account was removed from it (ADR 0086).
+    SharingChanged {
+        /// Who shares it now.
+        sharing: Sharing,
+    },
+    /// Who in the other Accounts that share the Task is typing in it
+    /// changed.
+    TypingChanged {
+        /// Their email addresses now, in the order they started typing.
+        typing: Vec<String>,
     },
     /// The Projects changed, here or on another Machine: a client showing
     /// them asks for them again. A Task list subscription gets this.

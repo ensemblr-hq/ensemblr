@@ -70,12 +70,12 @@ pub(super) async fn claim(
                     machine: old.id,
                     cut_off: true,
                 };
-                state.notify_others(account, machine, ended).await;
+                state.notify_turn(account, task, machine, ended).await;
             }
             if started {
                 tracing::debug!(%task, %machine, "a turn started");
                 let started = Push::TurnStarted { turn: lease.info() };
-                state.notify_others(account, machine, started).await;
+                state.notify_turn(account, task, machine, started).await;
             }
             Ok(Json(granted(lease.number, cut_off)))
         }
@@ -119,7 +119,7 @@ pub(super) async fn renew(
                     machine,
                     cut_off: true,
                 };
-                state.notify_others(account, machine, ended).await;
+                state.notify_turn(account, task, machine, ended).await;
             }
             Ok(Json(TurnClaim::Lost))
         }
@@ -140,19 +140,20 @@ pub(super) async fn release(
     let Query(release) = release.map_err(|_| {
         ApiError::invalid("letting go of a turn names its lease, as ?lease=<number>")
     })?;
-    let account = signed_in.owner.account.id;
     let machine = signed_in.owner.machine;
     let released = state
-        .store(move |store| store.release_turn(account, task, machine, release.lease))
+        .store(move |store| store.release_turn(task, machine, release.lease))
         .await?;
-    if released {
+    // Told as the Account the lease is kept under, which still shares the
+    // Task when the one releasing it no longer does.
+    if let Some(account) = released {
         tracing::debug!(%task, %machine, "a turn ended");
         let ended = Push::TurnEnded {
             task,
             machine,
             cut_off: false,
         };
-        state.notify_others(account, machine, ended).await;
+        state.notify_turn(account, task, machine, ended).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -166,7 +167,7 @@ pub(crate) async fn announce_cut_off(state: &AppState, ended: Vec<Ended>) {
             cut_off: true,
         };
         state
-            .notify_others(lease.account, lease.machine, push)
+            .notify_turn(lease.account, lease.task, lease.machine, push)
             .await;
     }
 }

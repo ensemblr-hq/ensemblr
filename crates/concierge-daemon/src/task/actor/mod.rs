@@ -29,6 +29,7 @@ mod model;
 mod remote;
 mod sending;
 mod session;
+mod sharing;
 mod state;
 mod subagents;
 mod thinking;
@@ -50,6 +51,7 @@ use concierge_event::Hlc;
 use concierge_protocol::{
     ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus, WaitingChange,
 };
+use concierge_store::TaskSharing;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -65,6 +67,7 @@ use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
+use crate::task::record::Senders;
 use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
@@ -74,6 +77,7 @@ use held::Held;
 use lease::{Parking, Uploads};
 use remote::Reload;
 use sending::Outgoing;
+use sharing::Company;
 use subagents::Subagents;
 
 /// Where a Task stands when its actor starts.
@@ -104,6 +108,10 @@ pub(crate) struct Initial {
     /// What the user allowed to delete for the rest of the Task, on any
     /// Machine (ADR 0084).
     pub(crate) allowed_for_task: BTreeSet<String>,
+    /// Who shares the Task with whom (ADR 0066).
+    pub(crate) sharing: TaskSharing,
+    /// Which Machines are another Account's.
+    pub(crate) senders: Senders,
 }
 
 /// A `claude` started ahead of its Task: the Task's session and where it
@@ -154,11 +162,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let offered = shared.offered.watch();
     // Another Machine may run a turn in the Task already.
     let status = shared
-        .sync
-        .remote_turn(initial.task.id())
-        .map_or(TaskStatus::Idle, |machine| TaskStatus::Elsewhere {
-            machine,
-        });
+        .elsewhere(initial.task.id())
+        .unwrap_or(TaskStatus::Idle);
     let actor = Actor {
         me: commands.downgrade(),
         lease: None,
@@ -207,6 +212,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         partial: String::new(),
         prompts: Vec::new(),
         allowed_for_task: initial.allowed_for_task,
+        company: Company::new(initial.sharing, initial.senders),
         refused: HashSet::new(),
         questions: Vec::new(),
         subscribers: Vec::new(),
@@ -516,6 +522,8 @@ struct Actor {
     /// What the user allowed to delete for the rest of the Task: deleting
     /// programs and MCP tools, by the names approval gives them.
     allowed_for_task: BTreeSet<String>,
+    /// The other Accounts that share the Task, and who of them types.
+    company: Company,
     /// The tool calls refused in answer to their permission request, until
     /// their results come: those record as refused, not failed.
     refused: HashSet<String>,
@@ -552,6 +560,7 @@ impl Actor {
                     None => break,
                 },
                 () = alarm(self.held_retry) => self.retry_held().await,
+                () = alarm(self.company.typing_expires()) => self.typing_expired(),
                 prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
                 () = alarm(self.unused_until) => self.release_unused().await,
                 () = alarm(self.turn.stop_by) => self.stop_overdue().await,
@@ -630,14 +639,10 @@ impl Actor {
             | Command::SetConnectors { .. }
             | Command::AttachFolder { .. }
             | Command::DetachFolder { .. }) => self.change_setting(setting).await,
-            Command::File { change, reply } => {
-                let _gone = reply.send(self.file(change).await);
-            }
-            Command::Archive { reply } => {
-                let _gone = reply.send(self.archive().await);
-            }
-            Command::Unarchive { reply } => {
-                let _gone = reply.send(self.unarchive().await);
+            filing @ (Command::File { .. }
+            | Command::Archive { .. }
+            | Command::Unarchive { .. }) => {
+                self.handle_filing(filing).await;
             }
             Command::ComputerUseStopped { notice, reply } => {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
@@ -654,6 +659,11 @@ impl Actor {
             Command::TurnsChanged => self.turns_changed().await,
             Command::LeaseLost { holder, epoch } => self.lease_lost(holder, epoch).await,
             Command::Leased { epoch, claim } => self.leased(epoch, claim),
+            sharing @ (Command::InviteCollaborator { .. }
+            | Command::Found { .. }
+            | Command::RemoveCollaborator { .. }
+            | Command::SetTyping { .. }
+            | Command::Typing { .. }) => self.handle_sharing(sharing).await,
             Command::Subscribe { subscriber, reply } => {
                 self.subscribers.push(subscriber);
                 let _gone = reply.send(Ok(self.state()));

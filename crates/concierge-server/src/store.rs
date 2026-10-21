@@ -9,6 +9,7 @@ mod blobs;
 mod events;
 mod runs;
 mod schema;
+mod sharing;
 mod turns;
 
 pub(crate) use blobs::Recorded;

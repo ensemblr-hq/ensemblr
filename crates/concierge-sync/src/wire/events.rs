@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use concierge_core::{MachineId, TaskId};
+use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
 use concierge_event::{EventId, Hlc, Replicated};
 use serde::{Deserialize, Serialize};
 
@@ -118,19 +118,54 @@ pub struct Held {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequest {
     /// What the asking Machine holds, one number per Machine. A Machine
-    /// left out holds none of its events.
+    /// left out holds none of its events. Only the Account's own Machines
+    /// count; another Account's are left to the server's cursors.
     pub holds: Vec<Held>,
+    /// The [`Pulled::shared_through`] of the last answer whose
+    /// [`Pulled::shared`] events this Machine stored, if it stored any since
+    /// it last said so. The server moves its cursors for this Machine up to
+    /// it (ADR 0086). A Machine that forgets it, as a daemon that restarts
+    /// does, is sent those events again, which it already holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_applied: Option<u64>,
 }
 
 /// Events the asking Machine lacks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pulled {
-    /// The events, at most [`MAX_PULL_EVENTS`], each Machine's in sequence
-    /// order.
+    /// The events of the Account's other Machines, each Machine's in
+    /// sequence order. With [`Pulled::shared`], at most
+    /// [`MAX_PULL_EVENTS`].
     pub events: Vec<WireEvent>,
     /// Whether the server holds more: ask again with what you hold now.
     pub more: bool,
     /// The highest sequence number of the asking Machine's own events the
     /// server holds.
     pub yours: u64,
+    /// Events another Account's Machines wrote in a Task shared with this
+    /// Account (ADR 0066, 0086), in the order the server took them. Each
+    /// Machine's numbers have gaps: it wrote other events, in Tasks this
+    /// Account doesn't share.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<SharedEvent>,
+    /// How far the server's cursors for this Machine may move once it has
+    /// stored [`Pulled::shared`]: send it back as
+    /// [`PullRequest::shared_applied`]. `None` when nothing is shared with
+    /// this Account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_through: Option<u64>,
+}
+
+/// An event another Account's Machine wrote in a Task this Account shares,
+/// with the Account that wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedEvent {
+    /// The event.
+    pub event: WireEvent,
+    /// The Account its Machine is signed in to.
+    #[serde(with = "super::id")]
+    pub account: AccountId,
+    /// That Account's email address.
+    #[serde(with = "super::email")]
+    pub email: EmailAddress,
 }

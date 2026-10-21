@@ -26,12 +26,13 @@ use crate::files;
 use crate::places::{self, Owner};
 use crate::query::{MATCH_END, MATCH_START};
 use crate::scope::{self, Entry};
+use crate::sharing;
 
 /// Which way of folding events built the projections. Bump it whenever
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 12;
+const FOLD_VERSION: i64 = 14;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -81,7 +82,8 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM folder_places;
          DELETE FROM scratch_files;
          DELETE FROM session_parts;
-         DELETE FROM project_files;",
+         DELETE FROM project_files;
+         DELETE FROM collaborators;",
     )?;
     let mut statement = transaction.prepare(
         "SELECT position, hlc, payload, machine, sequence FROM events
@@ -127,7 +129,8 @@ pub(crate) fn fold(
 }
 
 /// Folds the event at `position`, stamped `at` and recorded by `machine`,
-/// into the projections.
+/// into the projections. Of another Account's events, only what belongs to
+/// a Task it shares counts ([`sharing::admits`]).
 pub(crate) fn apply(
     transaction: &Transaction<'_>,
     position: i64,
@@ -135,6 +138,9 @@ pub(crate) fn apply(
     machine: Uuid,
     event: &StoredEvent,
 ) -> Result<(), StoreError> {
+    if !sharing::admits(transaction, machine, event)? {
+        return Ok(());
+    }
     match event {
         StoredEvent::Project(event) => apply_project(transaction, machine, event),
         StoredEvent::Task(event) => apply_task(transaction, at, machine, event),
@@ -221,10 +227,7 @@ fn apply_task(
     event: &StoredTaskEvent,
 ) -> Result<(), StoreError> {
     match event {
-        StoredTaskEvent::Created { task } => {
-            create_task(transaction, task, at)?;
-            places::created(transaction, Owner::Task(task.id), &task.folders, machine)
-        }
+        StoredTaskEvent::Created { task } => apply_task_created(transaction, at, machine, task),
         StoredTaskEvent::Renamed { task, title } => rename_task(transaction, *task, title),
         StoredTaskEvent::Pinned { task, rank } => set_pinned(transaction, *task, Some(*rank)),
         StoredTaskEvent::Unpinned { task } => set_pinned(transaction, *task, None),
@@ -240,6 +243,46 @@ fn apply_task(
         | StoredTaskEvent::FolderMapped { .. } => {
             apply_task_folders(transaction, at, machine, event)
         }
+        StoredTaskEvent::AccessChanged { .. }
+        | StoredTaskEvent::ApprovalModeChanged { .. }
+        | StoredTaskEvent::ModelChanged { .. }
+        | StoredTaskEvent::ThinkingLevelChanged { .. }
+        | StoredTaskEvent::ConnectorsChanged { .. } => apply_task_setting(transaction, at, event),
+        StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
+        StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
+        StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),
+        StoredTaskEvent::CollaboratorInvited { .. }
+        | StoredTaskEvent::CollaboratorRemoved { .. } => apply_task_sharing(transaction, at, event),
+        StoredTaskEvent::Unknown => Ok(()),
+    }
+}
+
+/// A Task's start: as recorded on this Account's Machines, or as a
+/// Collaborator's Task when another Account's Machine started it.
+fn apply_task_created(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    machine: Uuid,
+    task: &StoredTask,
+) -> Result<(), StoreError> {
+    match sharing::started_elsewhere(transaction, machine, task)? {
+        Some((theirs, owner, email)) => {
+            create_task(transaction, &theirs, at)?;
+            sharing::set_owner(transaction, task.id, owner, &email)?;
+        }
+        None => create_task(transaction, task, at)?,
+    }
+    places::created(transaction, Owner::Task(task.id), &task.folders, machine)
+}
+
+/// The events that change what a Task runs with: its Access level,
+/// Approval mode, model, thinking level and Connectors.
+fn apply_task_setting(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    event: &StoredTaskEvent,
+) -> Result<(), StoreError> {
+    match event {
         StoredTaskEvent::AccessChanged { task, access } => {
             change_task(transaction, *task, at, |stored| StoredTask {
                 access: *access,
@@ -269,10 +312,30 @@ fn apply_task(
             set_connectors(transaction, "tasks", *task, choices)?;
             touch(transaction, *task, at)
         }
-        StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
-        StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
-        StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),
-        StoredTaskEvent::Unknown => Ok(()),
+        _ => Ok(()),
+    }
+}
+
+/// The events that change who a Task's Collaborators are (ADR 0066).
+fn apply_task_sharing(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    event: &StoredTaskEvent,
+) -> Result<(), StoreError> {
+    match event {
+        StoredTaskEvent::CollaboratorInvited {
+            task,
+            account,
+            email,
+        } => {
+            sharing::invite(transaction, *task, *account, email)?;
+            touch(transaction, *task, at)
+        }
+        StoredTaskEvent::CollaboratorRemoved { task, account, .. } => {
+            sharing::remove(transaction, *task, *account)?;
+            touch(transaction, *task, at)
+        }
+        _ => Ok(()),
     }
 }
 

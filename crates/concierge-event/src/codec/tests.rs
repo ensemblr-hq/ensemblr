@@ -679,3 +679,40 @@ fn mapping_a_task_folder_is_not_activity() {
 
     assert!(!event.is_activity());
 }
+
+#[test]
+fn inviting_and_removing_a_collaborator_name_the_account_and_its_address() {
+    let account = concierge_core::AccountId::from_uuid(Uuid::from_u128(7));
+    let email = concierge_core::EmailAddress::parse("bo@example.com").unwrap();
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+    pins(
+        &Event::Task(TaskEvent::CollaboratorInvited {
+            task,
+            account,
+            email: email.clone(),
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"collaborator_invited","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::CollaboratorRemoved {
+            task,
+            account,
+            email,
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"collaborator_removed","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"bo@example.com"}}"#
+        ),
+    );
+}
+
+#[test]
+fn a_collaborator_with_an_address_that_is_not_one_is_corrupt() {
+    let json = format!(
+        r#"{{"group":"task","kind":"collaborator_invited","task":"{TASK_JSON}","account":"00000000-0000-0000-0000-000000000007","email":"nobody"}}"#
+    );
+    let back: StoredEvent = from_json(&json).unwrap();
+
+    assert!(back.to_event().is_err());
+}

@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, AskReason, Grant, MachineId, OutputChange, ProjectId, TaskId,
-    ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, AskReason, Grant, MachineId, OutputChange, ProjectId,
+    TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -82,11 +82,17 @@ pub enum TaskStatus {
     AwaitingApproval,
     /// Claude is waiting for the user to answer its Questions.
     AwaitingAnswer,
-    /// Another of the Account's Machines runs a turn in this Task. Messages
-    /// written here wait until it ends.
+    /// Another Machine runs a turn in this Task: another of the Account's,
+    /// or a Collaborator's. Messages written here wait until it ends.
     Elsewhere {
         /// The name of the Machine that runs it.
         machine: String,
+        /// The email address of the Account whose turn it is, when that
+        /// isn't this Machine's Account: a Collaborator's turn, or the turn
+        /// of the Account that started a Task shared with this one
+        /// (ADR 0086).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
     },
     /// Claude stopped unexpectedly or couldn't start. The next message
     /// starts it again.
@@ -169,6 +175,62 @@ pub struct TaskState {
     /// replace it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<WaitingChange>,
+    /// Who shares the Task. Later
+    /// [`Update::SharingChanged`](crate::Update::SharingChanged) updates
+    /// replace it.
+    #[serde(default)]
+    pub sharing: Sharing,
+    /// The email addresses of the people in other Accounts typing in the
+    /// Task at that moment. Later
+    /// [`Update::TypingChanged`](crate::Update::TypingChanged) updates
+    /// replace it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub typing: Vec<String>,
+}
+
+/// Who shares a Task with whom (ADR 0066, 0086). A Task nobody shares has
+/// the default: no other owner, no Collaborators.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sharing {
+    /// The email address of the Account that started the Task, when that
+    /// isn't this Machine's Account: another Account invited this one.
+    /// Only that Account invites and removes Collaborators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The Collaborators, in the order they were invited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collaborators: Vec<Collaborator>,
+    /// Whether the Account that started the Task removed this Machine's
+    /// Account from it. The Task stays as it was then and takes no more
+    /// messages.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+}
+
+impl Sharing {
+    /// Whether anyone else is in the Task: it has Collaborators, or
+    /// another Account started it.
+    #[must_use]
+    pub const fn is_shared(&self) -> bool {
+        self.owner.is_some() || !self.collaborators.is_empty()
+    }
+
+    /// Whether this Machine's Account started the Task, and so may invite
+    /// and remove Collaborators.
+    #[must_use]
+    pub const fn is_owner(&self) -> bool {
+        self.owner.is_none()
+    }
+}
+
+/// An Account invited into a Task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Collaborator {
+    /// The Account.
+    #[serde(with = "wire::id")]
+    pub account: AccountId,
+    /// Its email address.
+    pub email: String,
 }
 
 /// A change that widens what a Task can do, recorded while Claude worked
@@ -258,6 +320,12 @@ pub enum EntryKind {
     Message {
         /// Who wrote it.
         author: Author,
+        /// The email address of the Account that sent a user's message,
+        /// when that isn't this Machine's Account: a Collaborator, or the
+        /// Account that started a Task shared with this one (ADR 0086).
+        /// Left out for this Account's own messages and Claude's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<String>,
         /// What it says.
         text: String,
         /// The files the user attached, as copied into the Task's Scratch.

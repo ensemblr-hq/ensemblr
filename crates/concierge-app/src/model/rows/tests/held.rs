@@ -27,6 +27,7 @@ fn elsewhere(machine: &str) -> Update {
     Update::Status {
         status: TaskStatus::Elsewhere {
             machine: machine.to_owned(),
+            by: None,
         },
     }
 }
@@ -57,7 +58,8 @@ fn a_turn_on_another_machine_shows_whose_it_is_after_the_history() {
     assert_eq!(
         shown.last(),
         Some(&Row::Elsewhere {
-            machine: "desktop".to_owned()
+            machine: "desktop".to_owned(),
+            by: None,
         })
     );
     // This Machine is not at work, so no working row.
@@ -87,7 +89,8 @@ fn held_messages_follow_the_daemons_list_and_show_oldest_first_after_the_turn() 
         Some(
             [
                 Row::Elsewhere {
-                    machine: "desktop".to_owned()
+                    machine: "desktop".to_owned(),
+                    by: None,
                 },
                 Row::Held {
                     text: "First".to_owned(),
@@ -204,4 +207,27 @@ fn a_held_message_that_is_dropped_leaves_nothing_on_its_way_and_no_working_row()
             .any(|row| matches!(row, Row::Pending { .. } | Row::Held { .. }))
     );
     assert_ne!(activity(&timeline, false), Activity::Sending);
+}
+
+#[test]
+fn a_turn_elsewhere_says_whose_message_it_works_on() {
+    let mut timeline = timeline(vec![]);
+    timeline.apply(Update::Status {
+        status: TaskStatus::Elsewhere {
+            machine: "desktop".to_owned(),
+            by: Some("ana@example.com".to_owned()),
+        },
+    });
+
+    assert_eq!(timeline.elsewhere_by(), Some("ana@example.com"));
+    assert_eq!(
+        on_screen(&timeline, false).last(),
+        Some(&Row::Elsewhere {
+            machine: "desktop".to_owned(),
+            by: Some("ana@example.com".to_owned()),
+        })
+    );
+
+    timeline.apply(elsewhere("desktop"));
+    assert_eq!(timeline.elsewhere_by(), None);
 }

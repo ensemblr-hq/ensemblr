@@ -62,6 +62,7 @@ fn updates_survive_the_wire() {
                     text: "Hi".to_owned(),
                     attachments: Vec::new(),
                     mentions: Vec::new(),
+                    sender: None,
                 },
             ),
         },

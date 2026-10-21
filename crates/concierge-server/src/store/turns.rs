@@ -1,10 +1,11 @@
 //! Whose turn it is in each Task: the leases (ADR 0077).
 
-use concierge_core::{AccountId, MachineId, TaskId};
+use concierge_core::{AccountId, EmailAddress, MachineId, TaskId};
 use concierge_sync::wire::{MachineRef, TurnInfo};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
-use super::{Store, StoreError, parse_id};
+use super::sharing::owner_for;
+use super::{Store, StoreError, parse_email, parse_id};
 
 /// A lease on a Task's turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +13,7 @@ pub(crate) struct Lease {
     pub(crate) task: TaskId,
     pub(crate) machine: MachineId,
     pub(crate) machine_name: String,
+    pub(crate) email: Option<EmailAddress>,
     /// Names this grant and no other.
     pub(crate) number: u64,
     pub(crate) since: i64,
@@ -27,6 +29,7 @@ impl Lease {
             machine: self.machine,
             machine_name: self.machine_name.clone(),
             since: self.since,
+            email: self.email.clone(),
         }
     }
 
@@ -99,7 +102,8 @@ impl Store {
     ) -> Result<Claimed, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let claimed = match lease(&transaction, account, task)? {
+        let owner = owner_for(&transaction, account, task)?;
+        let claimed = match lease(&transaction, owner, task)? {
             Some(held) if held.is_live(&transaction, now)? => {
                 if held.machine == machine {
                     // A grant of its own: a lease this Machine holds from
@@ -110,7 +114,7 @@ impl Store {
                         expires,
                         ..held
                     };
-                    put(&transaction, account, &renewed)?;
+                    put(&transaction, owner, account, &renewed)?;
                     Claimed::Granted {
                         lease: renewed,
                         started: false,
@@ -122,8 +126,8 @@ impl Store {
                 }
             }
             previous => {
-                let granted = new_lease(&transaction, task, machine, now, expires)?;
-                put(&transaction, account, &granted)?;
+                let granted = new_lease(&transaction, task, machine, account, now, expires)?;
+                put(&transaction, owner, account, &granted)?;
                 let taken_from = previous.filter(|old| old.machine != machine);
                 Claimed::Granted {
                     lease: granted,
@@ -150,18 +154,19 @@ impl Store {
     ) -> Result<Renewed, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let renewed = match lease(&transaction, account, task)? {
+        let owner = owner_for(&transaction, account, task)?;
+        let renewed = match lease(&transaction, owner, task)? {
             Some(held) if held.machine == machine && held.number == number && !held.ended => {
                 if held.is_live(&transaction, now)? {
                     let renewed = Lease { expires, ..held };
-                    put(&transaction, account, &renewed)?;
+                    put(&transaction, owner, account, &renewed)?;
                     Renewed::Held(renewed)
                 } else {
                     let ended = Lease {
                         ended: true,
                         ..held
                     };
-                    put(&transaction, account, &ended)?;
+                    put(&transaction, owner, account, &ended)?;
                     Renewed::Lost { announce: true }
                 }
             }
@@ -173,31 +178,33 @@ impl Store {
 
     /// Removes `machine`'s lease on `task` if it is the grant `number`: a
     /// release from a lease replaced since leaves the one that replaced it.
-    /// Says whether there was one that hadn't ended already, which the other
-    /// Machines haven't heard the end of yet.
+    /// Lease numbers are never reused, so this finds the lease whoever's
+    /// Account it is kept under, even a Task's whose Collaborator was
+    /// removed mid-turn. Answers that Account if the lease hadn't ended
+    /// already, which the other Machines haven't heard the end of yet.
     pub(crate) fn release_turn(
         &self,
-        account: AccountId,
         task: TaskId,
         machine: MachineId,
         number: u64,
-    ) -> Result<bool, StoreError> {
-        let ended: Option<bool> = self
-            .lock()
+    ) -> Result<Option<AccountId>, StoreError> {
+        let connection = self.lock();
+        let released: Option<(String, bool)> = connection
             .query_row(
-                "DELETE FROM turns
-                 WHERE account = ?1 AND task = ?2 AND machine = ?3 AND lease = ?4
-                 RETURNING ended",
+                "DELETE FROM turns WHERE task = ?1 AND machine = ?2 AND lease = ?3
+                 RETURNING account, ended",
                 params![
-                    account.to_string(),
                     task.to_string(),
                     machine.to_string(),
                     i64::try_from(number).unwrap_or(i64::MAX)
                 ],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        Ok(ended == Some(false))
+        released
+            .filter(|(_, ended)| !ended)
+            .map(|(account, _)| parse_id(&account))
+            .transpose()
     }
 
     /// The leases `account` has running at `now`, the earliest started
@@ -209,10 +216,14 @@ impl Store {
     ) -> Result<Vec<Lease>, StoreError> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT task, machine, machine_name, lease, since, expires, ended FROM turns
-             WHERE account = ?1 AND ended = 0 AND expires > ?2
-               AND machine IN (SELECT id FROM machines)
-             ORDER BY since, task",
+            "SELECT t.task, t.machine, t.machine_name, t.lease, t.since, t.expires, t.ended, a.email
+             FROM turns t LEFT JOIN machines m ON m.id = t.machine
+             LEFT JOIN accounts a ON a.id = coalesce(t.holder_account, m.account)
+             WHERE (t.account = ?1 OR (EXISTS (SELECT 1 FROM collaborators c
+                     WHERE c.task = t.task AND c.account = ?1 AND c.removed IS NULL)
+                 AND t.account = (SELECT owner FROM shared_tasks WHERE task = t.task)))
+               AND t.ended = 0 AND t.expires > ?2 AND m.id IS NOT NULL
+             ORDER BY t.since, t.task",
         )?;
         let rows = statement
             .query_map(params![account.to_string(), now], read_lease)?
@@ -280,7 +291,7 @@ impl Store {
     }
 }
 
-type LeaseRow = (String, String, String, i64, i64, i64, bool);
+type LeaseRow = (String, String, String, i64, i64, i64, bool, Option<String>);
 
 fn read_lease(row: &rusqlite::Row<'_>) -> rusqlite::Result<LeaseRow> {
     Ok((
@@ -291,6 +302,7 @@ fn read_lease(row: &rusqlite::Row<'_>) -> rusqlite::Result<LeaseRow> {
         row.get(4)?,
         row.get(5)?,
         row.get(6)?,
+        row.get(7)?,
     ))
 }
 
@@ -298,12 +310,13 @@ impl TryFrom<LeaseRow> for Lease {
     type Error = StoreError;
 
     fn try_from(
-        (task, machine, machine_name, number, since, expires, ended): LeaseRow,
+        (task, machine, machine_name, number, since, expires, ended, email): LeaseRow,
     ) -> Result<Self, StoreError> {
         Ok(Self {
             task: parse_id(&task)?,
             machine: parse_id(&machine)?,
             machine_name,
+            email: email.as_deref().map(parse_email).transpose()?,
             number: u64::try_from(number).unwrap_or(0),
             since,
             expires,
@@ -319,8 +332,10 @@ fn lease(
 ) -> Result<Option<Lease>, StoreError> {
     transaction
         .query_row(
-            "SELECT task, machine, machine_name, lease, since, expires, ended FROM turns
-             WHERE account = ?1 AND task = ?2",
+            "SELECT t.task, t.machine, t.machine_name, t.lease, t.since, t.expires, t.ended, a.email
+             FROM turns t LEFT JOIN machines m ON m.id = t.machine
+             LEFT JOIN accounts a ON a.id = coalesce(t.holder_account, m.account)
+             WHERE t.account = ?1 AND t.task = ?2",
             [account.to_string(), task.to_string()],
             read_lease,
         )
@@ -334,6 +349,7 @@ fn new_lease(
     transaction: &Transaction<'_>,
     task: TaskId,
     machine: MachineId,
+    holder: AccountId,
     now: i64,
     expires: i64,
 ) -> Result<Lease, StoreError> {
@@ -341,6 +357,7 @@ fn new_lease(
         task,
         machine,
         machine_name: machine_name(transaction, machine)?,
+        email: Some(account_email(transaction, holder)?),
         number: next_number(transaction)?,
         since: now,
         expires,
@@ -360,14 +377,19 @@ fn next_number(transaction: &Transaction<'_>) -> Result<u64, StoreError> {
     Ok(u64::try_from(number).unwrap_or(0))
 }
 
-fn put(transaction: &Transaction<'_>, account: AccountId, lease: &Lease) -> Result<(), StoreError> {
+fn put(
+    transaction: &Transaction<'_>,
+    account: AccountId,
+    holder: AccountId,
+    lease: &Lease,
+) -> Result<(), StoreError> {
     transaction.execute(
-        "INSERT INTO turns (account, task, machine, machine_name, lease, since, expires, ended)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO turns (account, task, machine, machine_name, lease, since, expires, ended, holder_account)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (account, task) DO UPDATE
          SET machine = excluded.machine, machine_name = excluded.machine_name,
              lease = excluded.lease, since = excluded.since, expires = excluded.expires,
-             ended = excluded.ended",
+             ended = excluded.ended, holder_account = excluded.holder_account",
         params![
             account.to_string(),
             lease.task.to_string(),
@@ -376,10 +398,23 @@ fn put(transaction: &Transaction<'_>, account: AccountId, lease: &Lease) -> Resu
             i64::try_from(lease.number).unwrap_or(i64::MAX),
             lease.since,
             lease.expires,
-            lease.ended
+            lease.ended,
+            holder.to_string()
         ],
     )?;
     Ok(())
+}
+
+fn account_email(
+    connection: &rusqlite::Connection,
+    account: AccountId,
+) -> Result<EmailAddress, StoreError> {
+    let email: String = connection.query_row(
+        "SELECT email FROM accounts WHERE id = ?1",
+        [account.to_string()],
+        |row| row.get(0),
+    )?;
+    parse_email(&email)
 }
 
 fn is_signed_in(transaction: &Transaction<'_>, machine: MachineId) -> Result<bool, StoreError> {

@@ -47,6 +47,10 @@ pub(crate) enum Item {
         /// The files the user's message mentions with "@", as the daemon
         /// found them when it was sent.
         mentions: Vec<PathBuf>,
+        /// The email address of the other Account that sent it, in a Task
+        /// shared with other Accounts; `None` for this Account's own and
+        /// for Claude's.
+        sender: Option<String>,
     },
     /// A tool Claude called, with its result once it has one.
     Tool(ToolCall),
@@ -275,8 +279,10 @@ pub(crate) struct Timeline {
     /// The messages written here that wait for another Machine's turn in
     /// the Task to end, oldest first (ADR 0077).
     held: Vec<HeldMessage>,
-    /// The Machine that runs a turn in the Task, while it is not this one.
-    elsewhere: Option<String>,
+    /// The Machine that runs a turn in the Task, while it is not this one,
+    /// and the email address of the Account whose turn it is when that
+    /// isn't this Machine's Account.
+    elsewhere: Option<(String, Option<String>)>,
     /// Moves on with every change but Claude's answer growing as it streams
     /// in, which changes no row but its own. Every method that changes the
     /// timeline moves it on.
@@ -457,6 +463,8 @@ impl Timeline {
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }
             | Update::ConnectorsChanged
+            | Update::SharingChanged { .. }
+            | Update::TypingChanged { .. }
             // The Task list refreshes what another Machine changed.
             | Update::ProjectsChanged
             | Update::AutomationsChanged => {}
@@ -513,6 +521,7 @@ impl Timeline {
                 text,
                 attachments,
                 mentions,
+                sender,
             } => {
                 match author {
                     // Claude's finished message replaces what streamed in;
@@ -531,6 +540,7 @@ impl Timeline {
                         text,
                         attachments,
                         mentions,
+                        sender,
                     },
                     at,
                     owner,
@@ -778,10 +788,10 @@ fn notice_text(kind: EntryKind) -> Option<String> {
 }
 
 /// The Machine that runs a turn in a Task with `status`, when it isn't this
-/// one.
-fn elsewhere_of(status: &TaskStatus) -> Option<String> {
+/// one, and whose message it is working on.
+fn elsewhere_of(status: &TaskStatus) -> Option<(String, Option<String>)> {
     match status {
-        TaskStatus::Elsewhere { machine } => Some(machine.clone()),
+        TaskStatus::Elsewhere { machine, by } => Some((machine.clone(), by.clone())),
         _ => None,
     }
 }

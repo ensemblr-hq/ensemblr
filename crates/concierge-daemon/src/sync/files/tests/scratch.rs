@@ -318,6 +318,7 @@ async fn a_path_that_climbs_out_of_the_scratch_is_never_written() {
     for path in ["../escaped.md", "/etc/escaped.md", "a/../../escaped.md"] {
         let refused = scratch::fetch_file(
             &studio.server,
+            task.id(),
             &studio.scratch(task.id()),
             &PathBuf::from(path),
             &blob,

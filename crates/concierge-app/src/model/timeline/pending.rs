@@ -36,7 +36,13 @@ impl Timeline {
 
     /// The Machine that runs a turn in the Task, while it isn't this one.
     pub(crate) fn elsewhere(&self) -> Option<&str> {
-        self.elsewhere.as_deref()
+        self.elsewhere.as_ref().map(|(machine, _)| machine.as_str())
+    }
+
+    /// The email address of the Account whose message the other Machine is
+    /// working on, when it is not this Machine's Account.
+    pub(crate) fn elsewhere_by(&self) -> Option<&str> {
+        self.elsewhere.as_ref()?.1.as_deref()
     }
 
     /// Whether Claude has a message of the user's to get to: one on its way,

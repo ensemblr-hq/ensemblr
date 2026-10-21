@@ -3,9 +3,25 @@
 - Linear: [THE-286](https://linear.app/theswisscheese/issue/THE-286)
 - Milestone: M7 Sharing
 - Depends on: [phase 19](phase-19-sync-through-the-server.md)
-- ADRs: 0001, 0004, 0065, 0066
+- ADRs: 0001, 0004, 0065, 0066, 0086
 - Crates: `concierge-server`, `concierge-sync`, `concierge-daemon`,
-  `concierge-store`, `concierge-app`
+  `concierge-store`, `concierge-event`, `concierge-protocol`,
+  `concierge-client`, `concierge-core`, `concierge-app`, `concierge-cli`
+
+Built on 2026-10-21 as ADR 0086 records:
+
+- Who shares a Task is in its events, `CollaboratorInvited` and
+  `CollaboratorRemoved`, and the server derives it from them. The daemon
+  finds the invited Account on the server first.
+- The server passes a shared Task's events in each pull's `shared` list,
+  with a cursor per receiving Machine and Task that the next pull
+  acknowledges.
+- Each Machine's fold takes from another Account's events only what belongs
+  to the Task; a Task another Account started folds as Sandboxed with Ask.
+- One turn lease per shared Task, under the Account that started it.
+- Scope added on 2026-10-21: the Task reads like a group chat. The
+  composer says when someone types, through the server and never stored,
+  and a turn elsewhere shows whose message it is working on.
 
 ## Goal
 

@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, MachineId, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, AutomationId, Grant, MachineId, ProjectId, TaskId,
+    ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -483,6 +484,48 @@ pub enum Request {
         /// Its Project from now on.
         #[serde(default, with = "wire::optional_id")]
         project: Option<ProjectId>,
+    },
+    /// Invites the Account with the email address `email`, on this
+    /// Machine's Sync server, into a Task as a Collaborator (ADR 0066,
+    /// 0086). Only for a Task outside every Project that this Machine's
+    /// Account started. The daemon finds the Account on the server, then
+    /// records the invitation in the Task's history; the Collaborator's
+    /// Machines get the Task once the server has that event. Answered with
+    /// [`Response::Done`](crate::Response::Done), or a failure saying why:
+    /// not signed in, the server can't be reached, no Account has that
+    /// address, it is this Account's own, the Task is in a Project, or
+    /// another Account started it.
+    InviteCollaborator {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The address to invite, as the user typed it.
+        email: String,
+    },
+    /// Removes a Collaborator from a Task this Machine's Account started.
+    /// Their Machines get the Task's events up to the removal and none
+    /// after; what they already have stays there. Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    RemoveCollaborator {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Collaborator's Account.
+        #[serde(with = "wire::id")]
+        account: AccountId,
+    },
+    /// Says whether the user is typing a message in a Task, for the people
+    /// in the other Accounts that share it. A client sends `true` while the
+    /// text changes, at most every few seconds, and `false` once the
+    /// composer is empty or the message went. Answered with
+    /// [`Response::Done`](crate::Response::Done); in a Task nobody shares,
+    /// or on a Machine that isn't signed in, it does nothing.
+    SetTyping {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// Whether the user is typing.
+        typing: bool,
     },
     /// Archives a Task, stopping its `claude` if it runs.
     Archive {

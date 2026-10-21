@@ -99,6 +99,8 @@ fn picking_a_level_row_asks_for_that_rows_model_and_level(cx: &mut TestAppContex
                     subagents: Vec::new(),
                     held: Vec::new(),
                     waiting: Vec::new(),
+                    sharing: concierge_client::Sharing::default(),
+                    typing: Vec::new(),
                 }),
             },
             cx,

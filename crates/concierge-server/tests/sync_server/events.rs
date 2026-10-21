@@ -81,7 +81,13 @@ fn pull(server: &TestServer, token: &MachineToken, holds: &[(MachineId, u64)]) -
         })
         .collect();
     server
-        .run(server.client().pull(token, &PullRequest { holds }))
+        .run(server.client().pull(
+            token,
+            &PullRequest {
+                holds,
+                shared_applied: None,
+            },
+        ))
         .unwrap()
 }
 

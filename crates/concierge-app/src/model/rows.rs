@@ -107,6 +107,8 @@ pub(crate) enum Row {
     Elsewhere {
         /// The Machine.
         machine: String,
+        /// The Account whose message it works on, when not this one's.
+        by: Option<String>,
     },
     /// A message of the user's that waits for the Machine at work to finish
     /// (ADR 0077).
@@ -291,6 +293,7 @@ pub(crate) fn rows(timeline: &Timeline, fold: &Fold<'_>) -> Vec<Row> {
     }
     rows.extend(timeline.elsewhere().map(|machine| Row::Elsewhere {
         machine: machine.to_owned(),
+        by: timeline.elsewhere_by().map(str::to_owned),
     }));
     rows.extend(timeline.held().iter().map(|held| Row::Held {
         text: held.text.clone(),

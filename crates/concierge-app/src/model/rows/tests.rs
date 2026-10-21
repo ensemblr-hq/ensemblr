@@ -52,6 +52,7 @@ fn says(author: Author, text: &str) -> EntryKind {
         text: text.to_owned(),
         attachments: Vec::new(),
         mentions: Vec::new(),
+        sender: None,
     }
 }
 

@@ -5,9 +5,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId, ConnectorChoices,
-    Folder, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, Task,
-    TaskId, ThinkingLevel,
+    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId,
+    ConnectorChoices, EmailAddress, Folder, MachineId, Model, Name, Output, Project, ProjectId,
+    Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -238,6 +238,29 @@ pub enum TaskEvent {
     Deleted {
         /// The Task.
         task: TaskId,
+    },
+    /// The Account that started the Task invited another Account on its
+    /// Sync server into it as a Collaborator (ADR 0066, 0086). The Sync
+    /// server starts passing the Task to the Collaborator's Machines when
+    /// it stores this event.
+    CollaboratorInvited {
+        /// The Task.
+        task: TaskId,
+        /// The Account invited.
+        account: AccountId,
+        /// Its email address.
+        email: EmailAddress,
+    },
+    /// The Account that started the Task removed a Collaborator. The
+    /// Collaborator's Machines get the Task's events up to this one, and
+    /// none after it.
+    CollaboratorRemoved {
+        /// The Task.
+        task: TaskId,
+        /// The Account removed.
+        account: AccountId,
+        /// Its email address.
+        email: EmailAddress,
     },
 }
 
@@ -624,7 +647,9 @@ impl TaskEvent {
             | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task }
-            | Self::Deleted { task } => *task,
+            | Self::Deleted { task }
+            | Self::CollaboratorInvited { task, .. }
+            | Self::CollaboratorRemoved { task, .. } => *task,
         }
     }
 

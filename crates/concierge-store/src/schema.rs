@@ -238,6 +238,38 @@ const MIGRATIONS: &[&str] = &[
         hash BLOB NOT NULL
     ) STRICT, WITHOUT ROWID;
     ",
+    // 11: Tasks shared between Accounts (ADR 0066, 0086).
+    //
+    // `machine_accounts` is the Account of each of another Account's
+    // Machines whose events arrived because a Task is shared. This
+    // Account's own Machines are never in it. It fills as those events
+    // arrive and never rebuilds: the fold reads it to tell another
+    // Account's events from this one's.
+    //
+    // `collaborators` is who the Account that started a Task invited, in
+    // the order of `ordinal`, with `removed` 1 once it removed them.
+    // `tasks.owner` and `tasks.owner_email` are the Account that started a
+    // Task another Account shared with this one, NULL for this Account's
+    // own. Both are filled in when the projections rebuild.
+    r"
+    CREATE TABLE machine_accounts (
+        machine BLOB PRIMARY KEY,
+        account BLOB NOT NULL,
+        email TEXT NOT NULL
+    ) STRICT;
+
+    CREATE TABLE collaborators (
+        task BLOB NOT NULL,
+        account BLOB NOT NULL,
+        email TEXT NOT NULL,
+        removed INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        PRIMARY KEY (task, account)
+    ) STRICT, WITHOUT ROWID;
+
+    ALTER TABLE tasks ADD COLUMN owner BLOB;
+    ALTER TABLE tasks ADD COLUMN owner_email TEXT;
+    ",
 ];
 
 /// The schema version this build writes.

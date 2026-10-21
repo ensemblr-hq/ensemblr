@@ -5,9 +5,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use concierge_event::{Event, FilesEvent, Replicated};
-use concierge_store::{Reader, StoreError};
+use concierge_store::{Ingested, Reader, SharedEvent, StoreError};
 use concierge_sync::client::{ServerAddress, SyncClient, SyncError};
-use concierge_sync::wire::{ErrorKind, EventBatch, Held, MachineToken, PullRequest, WireEvent};
+use concierge_sync::wire::{
+    ErrorKind, EventBatch, Held, MachineToken, PullRequest, SharedEvent as WireShared, WireEvent,
+};
 
 use super::{apply, files};
 use crate::account::explain;
@@ -165,7 +167,9 @@ impl Failed {
 }
 
 /// Pulls until the server has nothing more for this Machine and returns how
-/// far it holds this Machine's own events.
+/// far it holds this Machine's own events. Events another Account shares
+/// with this one come with the Account's own, and go in after them; each
+/// pull tells the server how far the last one's were stored.
 async fn pull(
     registry: &Arc<Registry>,
     client: &SyncClient,
@@ -184,37 +188,91 @@ async fn pull(
                 .into_iter()
                 .map(|(machine, sequence)| Held { machine, sequence })
                 .collect(),
+            shared_applied: shared.sync.standing().shared_applied,
         };
         let pulled = client
             .pull(token, &request)
             .await
             .map_err(|error| failed(&error, server))?;
-        if pulled.events.is_empty() {
-            return Ok(pulled.yours);
+        let nothing = pulled.events.is_empty() && pulled.shared.is_empty();
+        if no_shared_cursor(pulled.shared.len(), pulled.shared_through) {
+            // Without one, the next pull would bring the same events again.
+            return Err(Failed::Problem(NO_SHARED_CURSOR.to_owned()));
         }
-        let events = pulled
-            .events
-            .into_iter()
-            .map(Replicated::try_from)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| {
-                Failed::Problem(format!("The Sync server sent a bad event: {error}."))
-            })?;
-        take_in(registry, events).await?;
-        if !pulled.more {
+        if !pulled.events.is_empty() {
+            let events = pulled
+                .events
+                .into_iter()
+                .map(Replicated::try_from)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(bad_event)?;
+            take_in(registry, Batch::Own(events)).await?;
+        }
+        if !pulled.shared.is_empty() {
+            let events = pulled
+                .shared
+                .into_iter()
+                .map(shared_event)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(bad_event)?;
+            take_in(registry, Batch::Shared(events)).await?;
+        }
+        if let Some(through) = pulled.shared_through {
+            shared
+                .sync
+                .set_standing(|standing| standing.shared_applied = Some(through));
+        }
+        if nothing {
             return Ok(pulled.yours);
         }
     }
+}
+
+/// What a server that sends shared events without saying how far they go
+/// says.
+const NO_SHARED_CURSOR: &str =
+    "The Sync server sent another Account's events without saying how far they go.";
+
+/// Whether an answer with `shared` events from other Accounts lacks the
+/// cursor that the next pull starts after.
+const fn no_shared_cursor(shared: usize, through: Option<u64>) -> bool {
+    shared > 0 && through.is_none()
+}
+
+/// What the server sent as bad.
+fn bad_event(error: impl std::fmt::Display) -> Failed {
+    Failed::Problem(format!("The Sync server sent a bad event: {error}."))
+}
+
+/// A shared event as the store takes it in.
+fn shared_event(shared: WireShared) -> Result<SharedEvent, concierge_sync::wire::NegativeHlc> {
+    Ok(SharedEvent::new(
+        Replicated::try_from(shared.event)?,
+        shared.account,
+        shared.email,
+    ))
+}
+
+/// Events a pull brought.
+enum Batch {
+    /// From the Account's other Machines.
+    Own(Vec<Replicated>),
+    /// From other Accounts' Machines, in Tasks they share with this one.
+    Shared(Vec<SharedEvent>),
 }
 
 /// Has the store take in `events` from other Machines and tells the UIs what
 /// they changed. Once the store has them, nothing cuts it short: a round
 /// that is abandoned, as when this Machine signs out, would otherwise leave
 /// events in the store that no UI ever heard of.
-async fn take_in(registry: &Arc<Registry>, events: Vec<Replicated>) -> Result<(), Failed> {
+async fn take_in(registry: &Arc<Registry>, events: Batch) -> Result<(), Failed> {
     let registry = Arc::clone(registry);
     let taken = tokio::spawn(async move {
-        let ingested = registry.shared.store.ingest(events).await?;
+        let store = &registry.shared.store;
+        let ingested: Ingested = match events {
+            Batch::Own(events) => store.ingest(events).await?,
+            Batch::Shared(events) => store.ingest_shared(events).await?,
+        };
         let project_files = ingested.recorded.iter().any(|recorded| {
             matches!(
                 recorded.event,
@@ -311,7 +369,7 @@ mod tests {
     use concierge_sync::client::{ServerAddress, SyncError};
     use concierge_sync::wire::{ErrorBody, ErrorKind};
 
-    use super::{Failed, failed, restored_from_a_backup};
+    use super::{Failed, failed, no_shared_cursor, restored_from_a_backup};
 
     fn refused(kind: ErrorKind) -> SyncError {
         SyncError::Refused(ErrorBody {
@@ -348,6 +406,13 @@ mod tests {
         assert!(restored_from_a_backup(12, 7));
         assert!(!restored_from_a_backup(7, 7));
         assert!(!restored_from_a_backup(3, 7));
+    }
+
+    #[test]
+    fn shared_events_without_a_cursor_are_refused_rather_than_pulled_again() {
+        assert!(no_shared_cursor(2, None));
+        assert!(!no_shared_cursor(2, Some(40)));
+        assert!(!no_shared_cursor(0, None));
     }
 
     #[test]

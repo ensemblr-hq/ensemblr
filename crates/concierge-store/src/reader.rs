@@ -21,6 +21,7 @@ use crate::query::{
     self, Cursor, DeletedTask, HistoryPage, RecordedOutput, RunSummary, SearchHit, TaskSummary,
 };
 use crate::replication;
+use crate::sharing::{self, SharingAccount, TaskSharing};
 use crate::store::RESERVED_META;
 
 /// A read-only view of the history database.
@@ -426,8 +427,9 @@ impl Reader {
 
     /// The Access level and Grants `task` had just before the event at
     /// `before`: what the newest of its creation and Access changes ordered
-    /// before that event set. `None` when the store holds neither, as when
-    /// another Machine's events arrived before the Task's creation.
+    /// before that event set, on this Account's Machines. `None` when the
+    /// store holds neither, as when another Machine's events arrived before
+    /// the Task's creation, or another Account started the Task.
     ///
     /// # Errors
     ///
@@ -440,15 +442,37 @@ impl Reader {
         query::access_before(&self.connection, task, before)
     }
 
-    /// What the user allowed to delete for the rest of `task`, on any
-    /// Machine: the deleter of every permission prompt answered "Allow for
-    /// the rest of this Task" (ADR 0084).
+    /// What the user allowed to delete for the rest of `task`, on any of
+    /// this Account's Machines: the deleter of every permission prompt
+    /// answered "Allow for the rest of this Task" (ADR 0084). A
+    /// Collaborator's answers are theirs (ADR 0086).
     ///
     /// # Errors
     ///
     /// [`StoreError::Database`].
     pub fn allowed_for_task(&self, task: TaskId) -> Result<BTreeSet<String>, StoreError> {
         query::allowed_for_task(&self.connection, task)
+    }
+
+    /// Who shares `task`: the Account that started it, when that is
+    /// another Account, and every Collaborator it invited, removed ones
+    /// included (ADR 0086).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn sharing(&self, task: TaskId) -> Result<TaskSharing, StoreError> {
+        sharing::of_task(&self.connection, task)
+    }
+
+    /// Every other Account's Machine whose events this log holds, because
+    /// a Task is shared, with its Account.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn other_accounts_machines(&self) -> Result<Vec<(MachineId, SharingAccount)>, StoreError> {
+        sharing::other_machines(&self.connection)
     }
 
     /// The messages and tool output that contain every word of `query`,
