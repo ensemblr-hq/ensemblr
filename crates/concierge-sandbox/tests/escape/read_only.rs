@@ -12,12 +12,14 @@ use crate::world::{World, lines, write_file};
 
 impl World {
     /// The places of a Task with `Photos/Album`, in the home directory, and
-    /// `Taxes/Receipts`, in the writable Folder `Taxes`, read-only.
+    /// `Taxes/Receipts`, in the writable Folder `Taxes`, read-only, and
+    /// `Taxes/Receipts/out`, inside that, writable.
     fn read_only_places(&self) -> Places {
         for name in [
             "Photos/Album/pic.txt",
             "Photos/other.txt",
             "Taxes/Receipts/r.txt",
+            "Taxes/Receipts/out/o.txt",
         ] {
             write_file(&self.home.join(name), "original\n");
         }
@@ -27,7 +29,13 @@ impl World {
         ];
         let base = self.places();
         Places {
-            folders: base.folders.iter().chain(&read_only).cloned().collect(),
+            folders: base
+                .folders
+                .iter()
+                .chain(&read_only)
+                .cloned()
+                .chain([self.home.join("Taxes/Receipts/out")])
+                .collect(),
             read_only,
             ..base
         }
@@ -53,11 +61,14 @@ fn snapshot(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 /// Every way a shell changes `file` in `folder`, or `folder` itself, or
-/// moves `parent`, the directory it's in, aside to write it there.
-fn changes(parent: &Path, folder: &str, file: &str) -> Vec<String> {
+/// moves `parent`, the directory it's in, aside to write it there, or
+/// writes it through a hard link made in `writable`.
+fn changes(writable: &Path, parent: &Path, folder: &str, file: &str) -> Vec<String> {
     let directory = parent.join(folder);
     let file = directory.join(file);
+    let link = writable.join(format!("hard-link-{folder}"));
     vec![
+        format!("hardwrite:{}|{}", file.display(), link.display()),
         format!("write:{}", file.display()),
         format!("make:{}", directory.join("new.txt").display()),
         format!("make:{}", directory.join("new/deeper.txt").display()),
@@ -87,7 +98,7 @@ async fn a_read_only_folder_is_read_from_folder_access_and_never_changed_from_a_
                 "{read} at {level}"
             );
         }
-        for action in changes(&parent, folder, file) {
+        for action in changes(&world.scratch, &parent, folder, file) {
             for level in LEVELS {
                 let before = snapshot(&directory);
                 let worked = world.tries_in(level, &places, &action).await;
@@ -105,9 +116,11 @@ async fn a_read_only_folder_is_read_from_folder_access_and_never_changed_from_a_
 async fn the_directory_around_a_read_only_folder_keeps_the_new_files_made_in_it() {
     let world = world!();
     let places = world.read_only_places();
+    // The last: writable, inside a read-only Folder, inside a writable one.
     let cases = [
         ("Photos/new.txt", AccessLevel::HomeAccess),
         ("Taxes/new.txt", AccessLevel::FolderAccess),
+        ("Taxes/Receipts/out/new.txt", AccessLevel::FolderAccess),
     ];
     for (relative, from) in cases {
         let path = world.home.join(relative);
@@ -141,4 +154,55 @@ async fn full_access_with_a_read_only_folder_reaches_everything_else() {
             "{action} at {level}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_only_home_directory_keeps_what_the_task_writes_writable() {
+    let world = world!();
+    let base = world.places();
+    let places = Places {
+        folders: base
+            .folders
+            .iter()
+            .cloned()
+            .chain([world.home.clone()])
+            .collect(),
+        read_only: vec![world.home.clone()],
+        ..base
+    };
+    let scratch = world.scratch.join("made.txt").display().to_string();
+    let reached = LEVELS.into_iter().filter(|level| level.reaches_folders());
+    for level in reached {
+        let mut writable = vec![
+            format!("make:{scratch}"),
+            format!("write:{}", world.path("Taxes/2026.txt")),
+        ];
+        if level == AccessLevel::FullAccess {
+            writable.extend([
+                format!("write:{}", world.path(".claude/settings.json")),
+                format!("write:{}", world.path(".claude.json")),
+            ]);
+        }
+        for action in writable {
+            assert!(
+                world.tries_in(level, &places, &action).await,
+                "{action} at {level}"
+            );
+        }
+        for action in [
+            format!("write:{}", world.path("Documents/report.txt")),
+            format!("make:{}", world.path("new.txt")),
+            format!("make:{}", world.path("Documents/new.txt")),
+        ] {
+            assert!(
+                !world.tries_in(level, &places, &action).await,
+                "{action} at {level}"
+            );
+        }
+    }
+    assert_eq!(
+        fs::read(world.home.join("Documents/report.txt")).unwrap(),
+        b"private"
+    );
+    assert!(!world.home.join("new.txt").exists());
 }

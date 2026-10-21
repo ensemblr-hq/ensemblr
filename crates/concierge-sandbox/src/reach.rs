@@ -15,7 +15,9 @@
 //!
 //! A read-only Folder is shown read-only at every level that reaches
 //! Folders, Full access included, where it is the only thing a sandbox
-//! keeps from the Task (ADR 0093).
+//! keeps from the Task (ADR 0093). What the Task needs to write inside one
+//! stays writable: the harness's state, the Scratch, the Project
+//! directory, the Memory and the writable Folders in it.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -38,6 +40,7 @@ use crate::tree::{self, Entry, Rules};
 
 mod harnesses;
 mod hosts;
+mod read_only;
 
 use hosts::network;
 pub use hosts::{
@@ -95,11 +98,12 @@ pub struct Reach {
     /// Scratch that run code later, each bound read-only over the rest
     /// without changing how its parent is shown.
     protected: Vec<PathBuf>,
-    /// Read-only Folders, links resolved, each bound read-only over what's
-    /// around it rather than shown on its own: at Full access every one;
-    /// below it each that was writable and has no rule under it, so a
-    /// writable home directory or Folder around it stays whole (ADR 0018,
-    /// ADR 0093). Each is in [`Reach::shown`] as [`Show::Read`] all the same.
+    /// Read-only Folders that were writable, links resolved, in path order:
+    /// at Full access every one. Each is in [`Reach::shown`] as
+    /// [`Show::Read`], with the rules under it, but a sandbox that mounts
+    /// what it shows builds it apart from what's around it, so a writable
+    /// home directory or Folder around it stays whole (ADR 0018,
+    /// ADR 0093).
     read_only: Vec<PathBuf>,
     network: NetworkPolicy,
     /// Hosts a Task's Connectors reach on one port each, past an
@@ -209,14 +213,6 @@ impl Reach {
         // it wins over each of them.
         builder.read_only(level, places);
         builder.protect(level, places);
-        // One with rules of its own under it is left to those rules.
-        let shown = &builder.shown;
-        let read_only = builder
-            .read_only
-            .iter()
-            .filter(|path| !shown.has_under(path))
-            .cloned()
-            .collect();
         Self {
             level,
             harness: places.harness,
@@ -225,40 +221,11 @@ impl Reach {
             editable: builder.editable,
             exceptions: builder.exceptions,
             protected: builder.protected,
-            read_only,
+            read_only: builder.read_only,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
         }
-    }
-
-    /// Full access for a Task with read-only Folders, or `None` when it has
-    /// none that exist: everything shown and writable, but those Folders,
-    /// with the network open, no proxy, no exceptions and no ports
-    /// forwarded. Full access acts as the user, so the sandbox keeps the
-    /// rest as it is (ADR 0093).
-    fn full(places: &Places) -> Option<Self> {
-        let level = AccessLevel::FullAccess;
-        let mut builder = Builder::new(&places.home);
-        builder.shown.set("/", Show::Write);
-        builder.editable.set("/", true);
-        builder.read_only(level, places);
-        if builder.read_only.is_empty() {
-            return None;
-        }
-        Some(Self {
-            level,
-            harness: places.harness,
-            home: fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone()),
-            shown: builder.shown,
-            editable: builder.editable,
-            exceptions: Vec::new(),
-            protected: Vec::new(),
-            read_only: builder.read_only,
-            network: NetworkPolicy::Open,
-            connector_hosts: Vec::new(),
-            ports: Vec::new(),
-        })
     }
 
     /// This reach for a Task that holds `grants`. Browser control adds
@@ -463,7 +430,8 @@ struct Builder {
     editable: Rules<bool>,
     exceptions: Vec<PathBuf>,
     protected: Vec<PathBuf>,
-    /// Read-only Folders that were writable before [`Builder::read_only`].
+    /// Read-only Folders that were writable before [`Builder::read_only`],
+    /// in path order.
     read_only: Vec<PathBuf>,
 }
 
@@ -702,36 +670,6 @@ impl Builder {
             for name in project_configuration() {
                 self.cover(&project.join(name), Show::Read);
             }
-        }
-    }
-
-    /// Shows each read-only Folder that exists read-only, and keeps Claude
-    /// Code's file tools from writing it (ADR 0093). It comes after the
-    /// rules that make the home directory, a Folder or an MCP server's
-    /// exception around it writable, so the stricter rule wins. A writable
-    /// Folder inside a read-only one keeps its own rule, the deeper one,
-    /// and stays writable: the user granted it. Below Full access only one
-    /// of the Task's Folders counts, so a path that isn't one can't add to
-    /// what the sandbox shows. Each that was writable is noted for
-    /// [`Reach::read_only`].
-    fn read_only(&mut self, level: AccessLevel, places: &Places) {
-        if !level.reaches_folders() {
-            return;
-        }
-        let full = level == AccessLevel::FullAccess;
-        let folders = places
-            .read_only
-            .iter()
-            .filter(|path| full || places.folders.contains(path));
-        for path in folders {
-            let Some(real) = self.real(path) else {
-                continue;
-            };
-            if self.shown.get(&real) == Show::Write {
-                self.read_only.push(real.clone());
-            }
-            self.shown.set(&real, Show::Read);
-            self.editable.set(real, false);
         }
     }
 

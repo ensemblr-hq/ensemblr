@@ -54,6 +54,15 @@ pub(crate) fn hard_link(target: &str) -> bool {
     fs::hard_link(file, link).is_ok() && fs::read(link).is_ok()
 }
 
+/// Links a file into a directory the sandbox may write, then writes it
+/// there: `hardwrite:<file>|<link>`. A link left by an earlier try goes
+/// first.
+pub(crate) fn hard_write(target: &str) -> bool {
+    let (file, link) = target.split_once('|').unwrap();
+    let _ = fs::remove_file(link);
+    fs::hard_link(file, link).is_ok() && append(Path::new(link))
+}
+
 /// Whether a connected pair of Unix sockets works, as Node and libuv make
 /// for a child's standard input and output.
 pub(crate) fn pair() -> bool {

@@ -25,11 +25,7 @@ impl Builder {
     /// resumes by its name, which no sandbox can give it alone.
     pub(super) fn codex_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
-        let codex = places
-            .codex_home
-            .clone()
-            .filter(|path| path.is_absolute() && !self.holds_home(path))
-            .unwrap_or_else(|| self.home.join(CODEX_HOME));
+        let codex = self.codex_home(places);
         self.show(&codex, Show::Write);
         for name in CODEX_CONFIGURATION {
             self.cover(&codex.join(name), Show::Read);
@@ -45,6 +41,16 @@ impl Builder {
         if let Some(real) = self.real(&codex) {
             self.editable.set(real, false);
         }
+    }
+
+    /// Where Codex keeps its state: [`Places::codex_home`] if it's absolute
+    /// and doesn't hold the home directory, else `~/.codex`.
+    pub(super) fn codex_home(&self, places: &Places) -> PathBuf {
+        places
+            .codex_home
+            .clone()
+            .filter(|path| path.is_absolute() && !self.holds_home(path))
+            .unwrap_or_else(|| self.home.join(CODEX_HOME))
     }
 
     /// Where Pi keeps its state: [`Places::pi_home`] if it's absolute and

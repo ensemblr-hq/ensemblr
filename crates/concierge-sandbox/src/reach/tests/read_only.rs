@@ -3,10 +3,10 @@
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Harness};
 
 use super::Fixture;
-use crate::config::Config;
+use crate::config::{Config, ServerException};
 use crate::network::NetworkPolicy;
 use crate::places::Places;
 use crate::reach::{Reach, Root, RootKind, Show};
@@ -117,8 +117,109 @@ fn a_writable_folder_inside_a_read_only_one_stays_writable() {
     assert!(!reach.editable().get(&home.folder.join("new.txt")));
     assert_eq!(home.shown(&reach, "folder/ref"), Show::Write);
     assert!(reach.editable().get(&inner.join("notes.txt")));
-    // The Folder inside has a rule of its own, so the walk shows it.
-    assert_eq!(reach.read_only(), &[] as &[PathBuf]);
+    // Built apart from what's around it all the same.
+    assert_eq!(reach.read_only(), std::slice::from_ref(&home.folder));
+}
+
+#[test]
+fn every_read_only_folder_that_was_writable_is_noted_in_path_order_whatever_order_it_came_in() {
+    let home = Fixture::new(&FILES);
+    let inner = home.folder.join("ref");
+    let reach = home
+        .read_only_reach(
+            AccessLevel::FolderAccess,
+            vec![home.folder.clone(), inner.clone()],
+            vec![inner.clone(), home.folder.clone()],
+        )
+        .unwrap();
+
+    assert_eq!(reach.read_only(), [home.folder.clone(), inner]);
+}
+
+#[test]
+fn an_mcp_servers_exception_inside_a_read_only_folder_only_reads_there() {
+    let home = Fixture::new(&FILES);
+    let inner = home.folder.join("ref");
+    let config = Config {
+        allow: Vec::new(),
+        servers: vec![ServerException {
+            name: "notes".to_owned(),
+            read: Vec::new(),
+            write: vec![inner.clone(), home.home.join("Photos")],
+            hosts: Vec::new(),
+            ports: Vec::new(),
+        }],
+    };
+    let places = home.read_only_places(vec![home.folder.clone()], vec![home.folder.clone()]);
+    let reach = Reach::new(AccessLevel::FolderAccess, &places, &config).unwrap();
+
+    assert_eq!(home.shown(&reach, "folder/ref/notes.txt"), Show::Read);
+    assert!(!reach.editable().get(&inner.join("notes.txt")));
+    // One outside it still writes.
+    assert_eq!(home.shown(&reach, "Photos/other.txt"), Show::Write);
+}
+
+#[test]
+fn full_access_keeps_what_the_task_writes_writable_inside_a_read_only_home_directory() {
+    let home = Fixture::new(&[".claude/settings.json", ".claude.json", "notes.txt"]);
+    let inner = home.folder.join("ref");
+    std::fs::create_dir_all(&inner).unwrap();
+    let reach = home
+        .read_only_reach(
+            AccessLevel::FullAccess,
+            vec![home.home.clone(), home.folder.clone(), inner.clone()],
+            vec![home.home.clone(), inner.clone()],
+        )
+        .unwrap();
+
+    for writable in [".claude", ".claude.json", "scratch", "project", "folder"] {
+        assert_eq!(home.shown(&reach, writable), Show::Write, "{writable}");
+        assert!(
+            reach.editable().get(&home.home.join(writable)),
+            "{writable}"
+        );
+    }
+    for read_only in ["notes.txt", "folder/ref"] {
+        assert_eq!(home.shown(&reach, read_only), Show::Read, "{read_only}");
+        assert!(
+            !reach.editable().get(&home.home.join(read_only)),
+            "{read_only}"
+        );
+    }
+    assert_eq!(reach.read_only(), [home.home.clone(), inner]);
+}
+
+#[test]
+fn full_access_keeps_codexs_and_pis_homes_writable_inside_a_read_only_home_directory() {
+    let home = Fixture::new(&[".codex/config.toml", ".pi/agent/settings.json", "notes.txt"]);
+    for harness in [Harness::Codex, Harness::Pi] {
+        let places = Places {
+            harness,
+            ..home.read_only_places(vec![home.home.clone()], vec![home.home.clone()])
+        };
+        let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+        let state = if harness == Harness::Codex {
+            ".codex"
+        } else {
+            ".pi/agent"
+        };
+        assert_eq!(home.shown(&reach, state), Show::Write, "{harness}");
+        assert_eq!(home.shown(&reach, "notes.txt"), Show::Read, "{harness}");
+        // Not another harness's.
+        assert_eq!(home.shown(&reach, ".claude"), Show::Read, "{harness}");
+    }
+}
+
+#[test]
+fn a_read_only_folder_that_is_the_harnesss_state_stays_read_only_at_full_access() {
+    let home = Fixture::new(&[".claude/settings.json"]);
+    let claude = home.home.join(".claude");
+    let reach = home
+        .read_only_reach(AccessLevel::FullAccess, vec![claude.clone()], vec![claude])
+        .unwrap();
+
+    assert_eq!(home.shown(&reach, ".claude/settings.json"), Show::Read);
 }
 
 #[test]

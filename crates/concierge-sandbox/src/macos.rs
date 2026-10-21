@@ -46,7 +46,7 @@ use tokio::time::timeout;
 use crate::network::NetworkPolicy;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{self, MCP_CONFIG, SETTINGS, Session};
+use crate::sandbox::{self, MCP_CONFIG, SETTINGS, SandboxError, Session};
 
 /// The program's name. Concierge runs the system's own, in `/usr/bin`.
 pub(crate) const PROGRAM: &str = "sandbox-exec";
@@ -225,7 +225,7 @@ pub(crate) fn entry(
     init: &Path,
     session: &Session<'_>,
     _working_directory: &Path,
-) -> sandbox::Entry {
+) -> Result<sandbox::Entry, SandboxError> {
     let port = match session.proxy {
         Endpoint::Loopback(address) => address.port(),
         // `start_proxy` listens on loopback; a socket would be unreachable.
@@ -235,8 +235,8 @@ pub(crate) fn entry(
     let directory =
         std::fs::canonicalize(session.directory).unwrap_or_else(|_| session.directory.to_owned());
     let temporary = directory.join(TEMPORARY);
-    let profile = profile(reach, &directory, port, &init_inside(init));
-    sandbox::Entry {
+    let profile = profile(reach, &directory, port, &init_inside(init))?;
+    Ok(sandbox::Entry {
         arguments: vec!["-p".into(), profile.into(), "--".into()],
         directories: vec![TEMPORARY],
         proxy: Some(format!("127.0.0.1:{port}")),
@@ -247,46 +247,63 @@ pub(crate) fn entry(
         .into_iter()
         .chain(codex_roots(reach))
         .collect(),
-    }
+    })
 }
 
 /// What starts a `claude` at Full access for a Task with read-only Folders
 /// ([`full_profile`]): no proxy, and nothing for the environment.
-pub(crate) fn full_entry(reach: &Reach, _working_directory: &Path) -> sandbox::Entry {
-    sandbox::Entry {
-        arguments: vec!["-p".into(), full_profile(reach).into(), "--".into()],
+pub(crate) fn full_entry(
+    reach: &Reach,
+    _working_directory: &Path,
+) -> Result<sandbox::Entry, SandboxError> {
+    Ok(sandbox::Entry {
+        arguments: vec!["-p".into(), full_profile(reach)?.into(), "--".into()],
         directories: Vec::new(),
         proxy: None,
         environment: Vec::new(),
-    }
+    })
 }
 
 /// The profile at Full access for a Task with read-only Folders
 /// (ADR 0093): everything allowed, as without a sandbox, but writing under
-/// each of [`Reach::read_only`]. No directory above one can be removed or
-/// made again, or renaming a parent would move the Folder out from under
-/// its rule, as with protected entries below Full access.
+/// each of [`Reach::read_only`], less what [`Reach`] keeps writable inside
+/// one: the harness's state, the Scratch, the Project directory, the Memory
+/// and the writable Folders. The rules go in path order, so the deepest
+/// that holds a path comes last and decides it. No directory above a
+/// read-only Folder can be removed or made again, or renaming a parent
+/// would move the Folder out from under its rule, as with protected
+/// entries below Full access.
 ///
 /// What Full access loses in here is little: it keeps the machine's
 /// network, processes and services, which is also why this is no boundary
 /// against a Task that means to write the Folders: any program outside the
 /// sandbox it can ask, through `launchd` or an app, can write them for it.
 /// It stops the writes Claude and its tools would make by accident.
-pub(crate) fn full_profile(reach: &Reach) -> String {
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when a read-only Folder, or a directory above
+/// one, can't be named in the profile.
+pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
     let mut profile = String::from("(version 1)\n(allow default)\n");
-    for path in reach.read_only() {
-        rule(&mut profile, "deny", "file-write*", "subpath", path);
+    let folders = reach.read_only();
+    let inside = |path: &Path| folders.iter().any(|folder| path.starts_with(folder));
+    for (path, show) in reach.shown().iter().filter(|(path, _)| inside(path)) {
+        if show == Show::Write {
+            allow(&mut profile, "file-write*", "subpath", path);
+        } else {
+            deny(&mut profile, "file-write*", "subpath", path)?;
+        }
     }
-    for directory in &ancestors(reach.read_only()) {
-        rule(
+    for directory in &ancestors(folders) {
+        deny(
             &mut profile,
-            "deny",
             "file-write-unlink file-write-create",
             "literal",
             directory,
-        );
+        )?;
     }
-    profile
+    Ok(profile)
 }
 
 /// The system's certificates as a file, which every sandbox reads under
@@ -313,7 +330,17 @@ fn trust_service(reach: &Reach) -> bool {
 /// directory is `session` and whose proxy listens on `proxy_port`. `init`,
 /// which a Connector's program on this computer is reached through
 /// (ADR 0056), can be read and so run, wherever it is, and not written.
-pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Path) -> String {
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when a path the profile denies can't be named
+/// in it. One it would allow is left out.
+pub(crate) fn profile(
+    reach: &Reach,
+    session: &Path,
+    proxy_port: u16,
+    init: &Path,
+) -> Result<String, SandboxError> {
     let mut profile = String::from("(version 1)\n(deny default)\n");
     profile.push_str(BASE);
     network(&mut profile, reach, proxy_port);
@@ -321,7 +348,7 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
     let mut decided: Vec<PathBuf> = Vec::new();
     let mut reached: Vec<PathBuf> = Vec::new();
     for (path, show) in reach.shown().iter() {
-        file_rule(&mut profile, path, show);
+        file_rule(&mut profile, path, show)?;
         decided.push(path.to_owned());
         if !matches!(show, Show::Omit | Show::Empty) {
             reached.push(path.to_owned());
@@ -330,50 +357,42 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
     let settings = session.join(SETTINGS);
     let servers = session.join(MCP_CONFIG);
     let temporary = session.join(TEMPORARY);
-    rule(&mut profile, "allow", "file-read*", "literal", &settings);
-    rule(&mut profile, "allow", "file-read*", "literal", &servers);
-    rule(
+    allow(&mut profile, "file-read*", "literal", &settings);
+    allow(&mut profile, "file-read*", "literal", &servers);
+    allow(
         &mut profile,
-        "allow",
         "file-read* file-write*",
         "subpath",
         &temporary,
     );
     // Read-only wherever it is, so no sandbox can swap the program another
     // Task's sandbox runs.
-    rule(&mut profile, "allow", "file-read*", "literal", init);
-    rule(&mut profile, "deny", "file-write*", "literal", init);
+    allow(&mut profile, "file-read*", "literal", init);
+    deny(&mut profile, "file-write*", "literal", init)?;
     let login = keychain(&mut profile, reach.home());
     reached.extend([settings, servers, temporary, login, init.to_owned()]);
     decided.extend(reached.iter().cloned());
     // Over the writable directories they're in, so those stay whole.
     for path in reach.protected() {
-        rule(&mut profile, "deny", "file-write*", "subpath", path);
+        deny(&mut profile, "file-write*", "subpath", path)?;
         decided.push(path.clone());
     }
     // A path can be looked up through every directory above what's shown,
     // though those directories can't be listed.
     for directory in &ancestors(&reached) {
-        rule(
-            &mut profile,
-            "allow",
-            "file-read-metadata",
-            "literal",
-            directory,
-        );
+        allow(&mut profile, "file-read-metadata", "literal", directory);
     }
     // None of the directories above what a rule decides can be moved aside
     // or replaced, so every path keeps the rule that holds it.
     for directory in &ancestors(&decided) {
-        rule(
+        deny(
             &mut profile,
-            "deny",
             "file-write-unlink file-write-create",
             "literal",
             directory,
-        );
+        )?;
     }
-    profile
+    Ok(profile)
 }
 
 /// The rules that let the `security` command read and update the login
@@ -382,7 +401,7 @@ pub(crate) fn profile(reach: &Reach, session: &Path, proxy_port: u16, init: &Pat
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     let keychains = home.join(KEYCHAINS);
     let login = keychains.join(LOGIN_KEYCHAIN);
-    rule(profile, "allow", "file-read*", "literal", &keychains);
+    allow(profile, "file-read*", "literal", &keychains);
     if let Some(text) = keychains.to_str().filter(|text| !text.contains('"')) {
         let directory = regex_escape(text);
         let name = regex_escape(LOGIN_KEYCHAIN);
@@ -436,32 +455,59 @@ fn network(profile: &mut String, reach: &Reach, proxy_port: u16) {
 /// The rule for `path` and everything under it shown as `show`. Seatbelt
 /// can't show a directory empty or under a layer, so an empty one is out of
 /// reach and a cache read-only.
-fn file_rule(profile: &mut String, path: &Path, show: Show) {
+fn file_rule(profile: &mut String, path: &Path, show: Show) -> Result<(), SandboxError> {
     match show {
-        Show::Write => rule(profile, "allow", "file-read* file-write*", "subpath", path),
+        Show::Write => {
+            allow(profile, "file-read* file-write*", "subpath", path);
+            Ok(())
+        }
         Show::Read | Show::Cache => {
-            rule(profile, "allow", "file-read*", "subpath", path);
-            rule(profile, "deny", "file-write*", "subpath", path);
+            allow(profile, "file-read*", "subpath", path);
+            deny(profile, "file-write*", "subpath", path)
         }
-        Show::Omit | Show::Empty => {
-            rule(profile, "deny", "file-read* file-write*", "subpath", path);
-        }
+        Show::Omit | Show::Empty => deny(profile, "file-read* file-write*", "subpath", path),
     }
 }
 
-/// Writes `(<action> <operations> (<filter> "<path>"))`. A path that isn't
+/// Writes `(allow <operations> (<filter> "<path>"))`. A path that isn't
 /// Unicode can't be written into a profile; APFS and HFS+ names always
-/// are, and what isn't named stays out of reach.
-fn rule(profile: &mut String, action: &str, operations: &str, filter: &str, path: &Path) {
-    if let Some(text) = path.to_str() {
-        let _ = writeln!(
-            profile,
-            "({action} {operations} ({filter} {}))",
-            quote(text)
-        );
-    } else {
+/// are, and what isn't allowed stays out of reach, so it's left out.
+fn allow(profile: &mut String, operations: &str, filter: &str, path: &Path) {
+    if rule(profile, "allow", operations, filter, path).is_none() {
         tracing::warn!(path = %path.display(), "a path that isn't Unicode can't go in a Seatbelt profile");
     }
+}
+
+/// Writes `(deny <operations> (<filter> "<path>"))`. A path that isn't
+/// Unicode can't be written into a profile, and leaving it out would let
+/// the sandbox reach it, so it fails instead (ADR 0093).
+fn deny(
+    profile: &mut String,
+    operations: &str,
+    filter: &str,
+    path: &Path,
+) -> Result<(), SandboxError> {
+    rule(profile, "deny", operations, filter, path).ok_or_else(|| SandboxError::Unnamed {
+        path: path.to_owned(),
+    })
+}
+
+/// Writes `(<action> <operations> (<filter> "<path>"))`, or `None` when
+/// `path` isn't Unicode.
+fn rule(
+    profile: &mut String,
+    action: &str,
+    operations: &str,
+    filter: &str,
+    path: &Path,
+) -> Option<()> {
+    let text = path.to_str()?;
+    let _ = writeln!(
+        profile,
+        "({action} {operations} ({filter} {}))",
+        quote(text)
+    );
+    Some(())
 }
 
 /// `text` as a profile's string: in double quotes, with backslashes, quotes
@@ -503,13 +549,7 @@ pub(crate) async fn try_sandbox(program: &Path, _init: &Path) -> Result<(), Stri
     let mut profile = String::from("(version 1)\n(deny default)\n");
     profile.push_str(BASE);
     for path in ["/System", "/usr", "/private/var/db/timezone"] {
-        rule(
-            &mut profile,
-            "allow",
-            "file-read*",
-            "subpath",
-            Path::new(path),
-        );
+        allow(&mut profile, "file-read*", "subpath", Path::new(path));
     }
     let mut command = Command::new(program);
     command

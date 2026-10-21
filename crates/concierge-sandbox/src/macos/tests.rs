@@ -55,7 +55,7 @@ fn a_profile_denies_everything_first_then_allows_in_path_order() {
     let (_root, home) = world();
     let reach = Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
 
-    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
 
     assert!(profile.starts_with("(version 1)\n(deny default)\n"));
     let home_text = home.display().to_string();
@@ -85,7 +85,7 @@ fn the_sandbox_connects_only_to_its_proxy_and_the_forwarded_ports() {
     };
     let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &config).unwrap();
 
-    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
     let outbound: Vec<&str> = profile
         .lines()
         .filter(|line| line.contains("network-outbound"))
@@ -108,7 +108,7 @@ fn only_an_open_network_reaches_the_trust_service() {
     let (_root, home) = world();
     let reach = Reach::new(AccessLevel::HomeAccess, &places(&home), &Config::default()).unwrap();
 
-    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
 
     assert!(profile.contains("com.apple.trustd.agent"));
 }
@@ -153,7 +153,7 @@ fn protected_entries_and_every_directory_above_them_stay_in_place() {
     )
     .unwrap();
 
-    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
 
     let git = home.join("Taxes/.git");
     let config = git.join("config").display().to_string();
@@ -185,7 +185,7 @@ fn the_session_gives_its_settings_to_read_and_its_temporary_directory_to_write()
     let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
     let session = home.join("data/sandbox/1");
 
-    let profile = profile(&reach, &session, 4000, Path::new("/init"));
+    let profile = profile(&reach, &session, 4000, Path::new("/init")).unwrap();
 
     let private = line_of(
         &profile,
@@ -251,7 +251,7 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
     fs::create_dir_all(home.join("Library/Keychains")).unwrap();
     let reach = Reach::new(AccessLevel::Sandboxed, &places(&home), &Config::default()).unwrap();
 
-    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
 
     let keychains = home.join("Library/Keychains");
     let hidden = line_of(
@@ -299,7 +299,7 @@ fn a_read_only_folder_in_the_writable_home_directory_is_denied_writes_and_kept_i
     )
     .unwrap();
 
-    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
 
     let home_text = home.display().to_string();
     let taxes = home.join("Taxes").display().to_string();
@@ -339,7 +339,7 @@ fn full_access_allows_everything_but_writing_a_read_only_folder() {
     )
     .unwrap();
 
-    let profile = full_profile(&reach);
+    let profile = full_profile(&reach).unwrap();
 
     assert!(profile.starts_with("(version 1)\n(allow default)\n"));
     assert!(!profile.contains("(deny default)"));
@@ -351,4 +351,79 @@ fn full_access_allows_everything_but_writing_a_read_only_folder() {
         assert!(pins(&profile, directory), "{}", directory.display());
     }
     assert!(!pins(&profile, &taxes), "the Folder itself is denied whole");
+}
+
+#[test]
+fn full_access_keeps_the_harnesss_state_and_the_writable_places_in_a_read_only_home() {
+    let (_root, home) = world();
+    fs::write(home.join(".claude.json"), "{}").unwrap();
+    let places = Places {
+        folders: vec![home.clone(), home.join("Taxes")],
+        read_only: vec![home.clone()],
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+    let profile = full_profile(&reach).unwrap();
+
+    let rule = |action: &str, relative: &str| {
+        let path = if relative.is_empty() {
+            home.clone()
+        } else {
+            home.join(relative)
+        };
+        line_of(
+            &profile,
+            &format!("({action} file-write* (subpath \"{}\"))", path.display()),
+        )
+    };
+    let denied = rule("deny", "");
+    for writable in [".claude", ".claude.json", "Taxes", "data/scratch/me"] {
+        assert!(denied < rule("allow", writable), "{writable}: {profile}");
+    }
+    assert!(!profile.contains(&format!("(subpath \"{}\"))", home.join(".ssh").display())));
+}
+
+#[test]
+fn a_read_only_folder_inside_a_writable_one_inside_a_read_only_one_stays_read_only() {
+    let (_root, home) = world();
+    fs::create_dir_all(home.join("Taxes/out/ref")).unwrap();
+    let places = Places {
+        folders: vec![
+            home.join("Taxes"),
+            home.join("Taxes/out"),
+            home.join("Taxes/out/ref"),
+        ],
+        read_only: vec![home.join("Taxes"), home.join("Taxes/out/ref")],
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+    let profile = full_profile(&reach).unwrap();
+
+    let rule = |action: &str, relative: &str| {
+        let path = home.join(relative).display().to_string();
+        line_of(
+            &profile,
+            &format!("({action} file-write* (subpath \"{path}\"))"),
+        )
+    };
+    assert!(rule("deny", "Taxes") < rule("allow", "Taxes/out"));
+    assert!(rule("allow", "Taxes/out") < rule("deny", "Taxes/out/ref"));
+}
+
+#[test]
+fn a_path_that_isnt_unicode_is_left_out_of_an_allow_and_fails_a_deny() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let path = Path::new(std::ffi::OsStr::from_bytes(b"/home/ada/\xff"));
+    let mut profile = String::new();
+
+    super::allow(&mut profile, "file-read*", "subpath", path);
+    let denied = super::deny(&mut profile, "file-write*", "subpath", path);
+
+    assert_eq!(profile, "");
+    assert!(
+        matches!(denied, Err(crate::sandbox::SandboxError::Unnamed { path: unnamed }) if unnamed == path)
+    );
 }

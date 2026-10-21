@@ -131,6 +131,17 @@ pub enum SandboxError {
     /// The proxy didn't start.
     #[error(transparent)]
     Proxy(#[from] ProxyError),
+    /// A path the sandbox has to keep from the Task can't be named in its
+    /// profile, so the sandbox doesn't start rather than let the Task reach
+    /// it (ADR 0093).
+    #[error(
+        "the sandbox can't keep {} from the Task: its profile takes only paths that are Unicode",
+        path.display()
+    )]
+    Unnamed {
+        /// The path.
+        path: PathBuf,
+    },
 }
 
 impl Sandbox {
@@ -296,6 +307,7 @@ impl Sandbox {
         })
         .await
         .map_err(|error| failed(io::Error::other(error)))?;
+        let entry = entry?;
         write_private(&session.join(SETTINGS), settings.as_bytes())
             .await
             .map_err(failed)?;

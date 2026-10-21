@@ -7,8 +7,9 @@
 //! needs unprivileged user namespaces (ADR 0016).
 //!
 //! At Full access a Task with read-only Folders runs in `bwrap` too, with
-//! the whole file system bound as it is and only those Folders read-only
-//! ([`full_arguments`], ADR 0093).
+//! the whole file system bound as it is and only those Folders read-only,
+//! less what the Task has to write inside them ([`full_arguments`],
+//! ADR 0093).
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -23,8 +24,8 @@ use tokio::time::timeout;
 
 use crate::proxy::{Proxy, ProxyError};
 use crate::reach::{Reach, Show};
-use crate::sandbox::{self, MCP_CONFIG, PROXY_PORT, PROXY_SOCKET, SETTINGS, Session};
-use crate::tree::{Entry, Node};
+use crate::sandbox::{self, MCP_CONFIG, PROXY_PORT, PROXY_SOCKET, SETTINGS, SandboxError, Session};
+use crate::tree::{Entry, Node, Rules};
 
 /// The program's name.
 pub(crate) const PROGRAM: &str = "bwrap";
@@ -92,30 +93,41 @@ pub(crate) fn inside(_session: &Path, name: &str) -> PathBuf {
 
 /// What starts a `claude` in bubblewrap: its arguments, and the proxy on
 /// the sandbox's own `127.0.0.1:3128`.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as Seatbelt's, whose profile can fail"
+)]
 pub(crate) fn entry(
     reach: &Reach,
     overlays: bool,
     init: &Path,
     session: &Session<'_>,
     working_directory: &Path,
-) -> sandbox::Entry {
-    sandbox::Entry {
+) -> Result<sandbox::Entry, SandboxError> {
+    Ok(sandbox::Entry {
         arguments: arguments(reach, overlays, init, session.directory, working_directory),
         directories: Vec::new(),
         proxy: Some(format!("127.0.0.1:{PROXY_PORT}")),
         environment: Vec::new(),
-    }
+    })
 }
 
 /// What starts a `claude` at Full access for a Task with read-only Folders
 /// ([`full_arguments`]): no proxy, and nothing for the environment.
-pub(crate) fn full_entry(reach: &Reach, working_directory: &Path) -> sandbox::Entry {
-    sandbox::Entry {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as Seatbelt's, whose profile can fail"
+)]
+pub(crate) fn full_entry(
+    reach: &Reach,
+    working_directory: &Path,
+) -> Result<sandbox::Entry, SandboxError> {
+    Ok(sandbox::Entry {
         arguments: full_arguments(reach, working_directory),
         directories: Vec::new(),
         proxy: None,
         environment: Vec::new(),
-    }
+    })
 }
 
 /// How long a probe gets.
@@ -161,32 +173,156 @@ pub(crate) enum Mount {
     Overlay(PathBuf),
     /// A link, made again.
     Link { path: PathBuf, target: PathBuf },
+    /// A directory the sandbox made, inside a read-only Folder, made
+    /// read-only once what goes in it is in. Only it: what's mounted in it
+    /// keeps its own.
+    Seal(PathBuf),
 }
 
 /// What the sandbox mounts for `reach`, in order: a directory before what
 /// goes in it. Without `overlays`, a cache is an empty directory instead.
 ///
-/// The read-only Folders [`Reach::read_only`] names are walked as the
-/// writable directories they were and bound read-only over them later, so
-/// the home directory or Folder around one isn't split into a tmpfs that
-/// would lose the new files made in it (ADR 0018, ADR 0093).
+/// The walk shows each read-only Folder [`Reach::read_only`] names as the
+/// writable directory it was, with nothing under it, so the home directory
+/// or Folder around it isn't split into a tmpfs that would lose the new
+/// files made in it (ADR 0018, ADR 0093). Each is then built on its own
+/// ([`layers`]), and the protected entries go read-only over the rest.
 pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
-    let mut shown = reach.shown().clone();
-    for folder in reach.read_only() {
-        shown.set(folder.clone(), Show::Write);
-    }
     let mut mounts = Vec::new();
-    shown.walk(|node| match node {
+    folded(reach.shown(), Path::new("/"), reach.read_only())
+        .walk(|node| mounts.extend(step(node, overlays).map(|(mount, _)| mount)));
+    let (layered, seals) = layered(reach, &mounts, overlays);
+    mounts.extend(layered);
+    // Over the writable binds they sit in, so those stay whole.
+    mounts.extend(reach.protected().iter().map(|path| Mount::Bind {
+        path: path.clone(),
+        writable: false,
+    }));
+    mounts.extend(seals);
+    mounts
+}
+
+/// What the sandbox mounts over the whole file system at Full access: each
+/// read-only Folder's layer, with what it needs kept writable inside it,
+/// then the seals.
+fn full_mounts(reach: &Reach) -> Vec<Mount> {
+    let (mut mounts, seals) = layered(reach, &[], false);
+    mounts.extend(seals);
+    mounts
+}
+
+/// The read-only Folders' layers, in path order, and the pins that keep
+/// each Folder and each protected entry at its path, after `around`, what
+/// the sandbox mounted first. A pin above a Folder comes before the
+/// Folder's layer, which would cover it, and one inside a layer after it.
+/// Then the seals, which go after everything else is mounted in the
+/// directories they seal.
+fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<Mount>) {
+    let layers = layers(reach, overlays);
+    let made: Vec<Mount> = around
+        .iter()
+        .chain(layers.iter().flat_map(|layer| &layer.mounts))
+        .cloned()
+        .collect();
+    let bound: Vec<PathBuf> = reach
+        .read_only()
+        .iter()
+        .chain(reach.protected())
+        .cloned()
+        .collect();
+    let seals = layers
+        .iter()
+        .flat_map(|layer| layer.made.iter().cloned().map(Mount::Seal))
+        .collect();
+    let pins = pins(&made, &bound).into_iter().map(|path| Layer {
+        mounts: vec![Mount::Bind {
+            path: path.clone(),
+            writable: true,
+        }],
+        folder: path,
+        made: Vec::new(),
+    });
+    // Stable, so a pin goes before a layer at the same path.
+    let mut steps: Vec<Layer> = pins.chain(layers).collect();
+    steps.sort_by(|one, other| one.folder.cmp(&other.folder));
+    let mounts = steps.into_iter().flat_map(|step| step.mounts).collect();
+    (mounts, seals)
+}
+
+/// What the sandbox mounts for one read-only Folder, after what's around
+/// it.
+struct Layer {
+    /// The Folder.
+    folder: PathBuf,
+    /// What goes in it, in order.
+    mounts: Vec<Mount>,
+    /// The directories the sandbox makes in it to hold what's under them
+    /// that it seals.
+    made: Vec<PathBuf>,
+}
+
+/// Each read-only Folder of [`Reach::read_only`] built on its own, in path
+/// order, from its part of the walk, where each read-only Folder inside it
+/// is the writable directory it was, as around it. A Folder decided alike
+/// throughout is bound read-only whole. One with something under it shown
+/// otherwise, such as a writable Folder or the harness's state, is built
+/// entry by entry; each directory made for that which isn't writable
+/// itself is sealed read-only once everything is in it, so a write there
+/// fails rather than vanish with the sandbox.
+fn layers(reach: &Reach, overlays: bool) -> Vec<Layer> {
+    reach
+        .read_only()
+        .iter()
+        .map(|folder| {
+            let mut layer = Layer {
+                folder: folder.clone(),
+                mounts: Vec::new(),
+                made: Vec::new(),
+            };
+            let rules = folded(reach.shown(), folder, reach.read_only());
+            rules.walk_from(folder, |node| {
+                if let Some((mount, mixed)) = step(node, overlays) {
+                    if let (true, Mount::Empty(path)) = (mixed, &mount)
+                        && matches!(rules.get(path), Show::Read | Show::Omit)
+                    {
+                        layer.made.push(path.clone());
+                    }
+                    layer.mounts.push(mount);
+                }
+            });
+            layer
+        })
+        .collect()
+}
+
+/// `shown` with each of `folders` under `root`, but `root` itself, shown as
+/// the writable directory it was and nothing under it, so a walk leaves it
+/// whole to be built on its own.
+fn folded(shown: &Rules<Show>, root: &Path, folders: &[PathBuf]) -> Rules<Show> {
+    let mut rules = shown.clone();
+    for folder in folders
+        .iter()
+        .filter(|folder| *folder != root && folder.starts_with(root))
+    {
+        rules.clear_under(folder);
+        rules.set(folder.clone(), Show::Write);
+    }
+    rules
+}
+
+/// What the sandbox mounts for one step of the walk, and whether it's a
+/// directory made to hold what's under it.
+fn step(node: Node<Show>, overlays: bool) -> Option<(Mount, bool)> {
+    match node {
         // `bwrap` starts from an empty root of its own.
-        Node::Mixed { path } if path != Path::new("/") => mounts.push(Mount::Empty(path)),
+        Node::Mixed { path } if path != Path::new("/") => Some((Mount::Empty(path), true)),
         Node::Uniform {
             path,
             value,
             kind: Some(kind),
-        } => mounts.extend(mount(path, value, kind, overlays)),
-        Node::Mixed { .. } | Node::Uniform { kind: None, .. } => {}
-    });
-    mounts
+        } => mount(path, value, kind, overlays).map(|mount| (mount, false)),
+        Node::Mixed { .. } | Node::Uniform { kind: None, .. } => None,
+    }
 }
 
 fn mount(path: PathBuf, show: Show, kind: Entry, overlays: bool) -> Option<Mount> {
@@ -208,8 +344,8 @@ fn mount(path: PathBuf, show: Show, kind: Entry, overlays: bool) -> Option<Mount
 
 /// The directories to bind over themselves, writable, before the read-only
 /// Folders and the protected entries go read-only over them: every
-/// directory from the nearest one
-/// the sandbox made down to each entry's parent. A mount point can't be
+/// directory from the nearest one the sandbox made down to each entry's
+/// parent. A mount point can't be
 /// renamed, so a sandbox can't move a protected entry's directory, or one
 /// above it, aside and make another with its own entry in it. In path
 /// order, a directory before what's in it.
@@ -247,39 +383,8 @@ pub(crate) fn arguments(
     // Its own session, so nothing in it can push input into a terminal.
     arguments.push("--new-session".into());
     push(&mut arguments, &["--proc", "/proc", "--dev", "/dev"]);
-    let mounts = mounts(reach, overlays);
-    for mount in &mounts {
-        match mount {
-            Mount::Empty(path) => push_path(&mut arguments, "--tmpfs", &[path]),
-            Mount::Bind { path, writable } => {
-                let flag = if *writable { "--bind" } else { "--ro-bind" };
-                push_path(&mut arguments, flag, &[path, path]);
-            }
-            Mount::Overlay(path) => {
-                push_path(&mut arguments, "--overlay-src", &[path]);
-                push_path(&mut arguments, "--tmp-overlay", &[path]);
-            }
-            Mount::Link { path, target } => {
-                push_path(&mut arguments, "--symlink", &[target, path]);
-            }
-        }
-    }
-    // Read-only Folders, then protected entries, all read-only.
-    let bound: Vec<PathBuf> = reach
-        .read_only()
-        .iter()
-        .chain(reach.protected())
-        .cloned()
-        .collect();
-    // A bind moves with its directory, so a read-only Folder needs no pins
-    // to stay read-only; they keep it at its path, as Seatbelt does, so no
-    // sandbox can move it aside and leave a writable one in its place.
-    for path in pins(&mounts, &bound) {
-        push_path(&mut arguments, "--bind", &[&path, &path]);
-    }
-    // Over the writable binds they sit in, so those stay whole.
-    for path in &bound {
-        push_path(&mut arguments, "--ro-bind", &[path, path]);
+    for mount in &mounts(reach, overlays) {
+        push_mount(&mut arguments, mount);
     }
     push_path(&mut arguments, "--ro-bind", &[init, Path::new(INIT)]);
     // Read-only, so nothing inside can touch the settings. Connecting to a
@@ -301,11 +406,12 @@ pub(crate) fn arguments(
 /// go after them, with no init: Full access acts as the user, so the
 /// sandbox shows the whole file system as it is, writable, devices
 /// included, shares the machine's network, processes and IPC, and filters
-/// nothing. Only each of [`Reach::read_only`] is bound read-only over it;
-/// `bwrap` makes the mounts under a read-only bind read-only too. Every
-/// directory above one is bound over itself first, so none can be moved
-/// and leave a writable directory at the Folder's path. The session
-/// directory is where it is.
+/// nothing. Only each of [`Reach::read_only`] is mounted read-only over
+/// it, less what stays writable inside it ([`full_mounts`]); `bwrap` makes
+/// the mounts under a read-only bind read-only too. Every directory above
+/// one is bound over itself first, so none can be moved and leave a
+/// writable directory at the Folder's path. The session directory is where
+/// it is.
 ///
 /// What Full access loses in here: it runs in a user namespace of its
 /// own, so setuid programs such as `sudo` don't work, and files of other
@@ -317,12 +423,8 @@ pub(crate) fn arguments(
 pub(crate) fn full_arguments(reach: &Reach, working_directory: &Path) -> Vec<OsString> {
     let mut arguments = Vec::new();
     push(&mut arguments, &["--unshare-user", "--dev-bind", "/", "/"]);
-    // As below Full access: no directory above a Folder can be moved.
-    for path in pins(&[], reach.read_only()) {
-        push_path(&mut arguments, "--bind", &[&path, &path]);
-    }
-    for path in reach.read_only() {
-        push_path(&mut arguments, "--ro-bind", &[path, path]);
+    for mount in &full_mounts(reach) {
+        push_mount(&mut arguments, mount);
     }
     arguments.push("--die-with-parent".into());
     push_path(&mut arguments, "--chdir", &[working_directory]);
@@ -338,6 +440,22 @@ fn init_ports(forwarded: &[u16]) -> String {
         .map(|port| port.to_string())
         .collect::<Vec<_>>()
         .join(",")
+}
+
+fn push_mount(arguments: &mut Vec<OsString>, mount: &Mount) {
+    match mount {
+        Mount::Empty(path) => push_path(arguments, "--tmpfs", &[path]),
+        Mount::Bind { path, writable } => {
+            let flag = if *writable { "--bind" } else { "--ro-bind" };
+            push_path(arguments, flag, &[path, path]);
+        }
+        Mount::Overlay(path) => {
+            push_path(arguments, "--overlay-src", &[path]);
+            push_path(arguments, "--tmp-overlay", &[path]);
+        }
+        Mount::Link { path, target } => push_path(arguments, "--symlink", &[target, path]),
+        Mount::Seal(path) => push_path(arguments, "--remount-ro", &[path]),
+    }
 }
 
 fn push(arguments: &mut Vec<OsString>, words: &[&str]) {
@@ -437,168 +555,4 @@ pub(crate) fn fix(found: bool, failure: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
-    use concierge_core::{AccessLevel, Harness};
-
-    use super::{Mount, arguments, full_arguments, init_ports, mount, mounts, pins};
-    use crate::config::Config;
-    use crate::places::Places;
-    use crate::reach::{Reach, Show};
-    use crate::tree::Entry;
-
-    /// A home directory with a writable Folder, `work`, and a read-only
-    /// Folder inside it, `work/ref`.
-    fn world() -> (tempfile::TempDir, PathBuf) {
-        let root = tempfile::tempdir().unwrap();
-        let home = fs::canonicalize(root.path()).unwrap().join("home");
-        for directory in ["work/ref", "scratch"] {
-            fs::create_dir_all(home.join(directory)).unwrap();
-        }
-        (root, home)
-    }
-
-    fn places(home: &Path) -> Places {
-        Places {
-            home: home.to_owned(),
-            harness: Harness::ClaudeCode,
-            codex_home: None,
-            codex_state: None,
-            pi_home: None,
-            pi_session: None,
-            pi_extension: None,
-            memory: None,
-            skills: None,
-            scratch: home.join("scratch"),
-            project: None,
-            folders: vec![home.join("work"), home.join("work/ref")],
-            read_only: vec![home.join("work/ref")],
-            private: Vec::new(),
-            programs: Vec::new(),
-            working_directory: home.join("work"),
-            session: None,
-            earlier: Vec::new(),
-        }
-    }
-
-    fn words(words: &[&str]) -> Vec<OsString> {
-        words.iter().map(OsString::from).collect()
-    }
-
-    /// Where `needle`, a run of arguments, starts in `arguments`.
-    fn position(arguments: &[OsString], needle: &[OsString]) -> usize {
-        arguments
-            .windows(needle.len())
-            .position(|window| window == needle)
-            .unwrap_or_else(|| panic!("no {needle:?} in {arguments:?}"))
-    }
-
-    #[test]
-    fn full_access_binds_everything_as_it_is_and_only_read_only_folders_read_only() {
-        let (_root, home) = world();
-        let reach =
-            Reach::new(AccessLevel::FullAccess, &places(&home), &Config::default()).unwrap();
-        let text = |relative: &str| home.join(relative).display().to_string();
-        let ancestors: Vec<String> = home
-            .join("work")
-            .ancestors()
-            .filter(|path| *path != Path::new("/"))
-            .map(|path| path.display().to_string())
-            .collect();
-
-        let found = full_arguments(&reach, &home.join("work"));
-
-        let mut expected = words(&["--unshare-user", "--dev-bind", "/", "/"]);
-        for directory in ancestors.iter().rev() {
-            expected.extend(words(&["--bind", directory, directory]));
-        }
-        expected.extend(words(&["--ro-bind", &text("work/ref"), &text("work/ref")]));
-        expected.extend(words(&[
-            "--die-with-parent",
-            "--chdir",
-            &text("work"),
-            "--",
-        ]));
-        assert_eq!(found, expected);
-    }
-
-    #[test]
-    fn a_read_only_folder_is_bound_over_the_writable_folder_around_it_which_stays_whole() {
-        let (_root, home) = world();
-        let reach = Reach::new(
-            AccessLevel::FolderAccess,
-            &places(&home),
-            &Config::default(),
-        )
-        .unwrap();
-        let work = home.join("work");
-        let folder = home.join("work/ref");
-
-        let mounts = mounts(&reach, false);
-        let found = arguments(&reach, false, Path::new("/init"), Path::new("/s"), &work);
-
-        assert!(mounts.contains(&Mount::Bind {
-            path: work.clone(),
-            writable: true
-        }));
-        assert!(!mounts.contains(&Mount::Empty(work.clone())), "{mounts:?}");
-        let text = |path: &Path| path.display().to_string();
-        let writable = position(&found, &words(&["--bind", &text(&work), &text(&work)]));
-        let read_only = position(
-            &found,
-            &words(&["--ro-bind", &text(&folder), &text(&folder)]),
-        );
-        assert!(writable < read_only, "{found:?}");
-    }
-
-    #[test]
-    fn the_init_gets_the_proxys_port_then_the_forwarded_ones() {
-        assert_eq!(init_ports(&[]), "3128");
-        assert_eq!(init_ports(&[2587, 8080]), "3128,2587,8080");
-    }
-
-    #[test]
-    fn every_directory_below_the_nearest_made_one_is_pinned_in_path_order() {
-        let mounts = [
-            Mount::Empty("/home/ada".into()),
-            Mount::Bind {
-                path: "/home/ada/code".into(),
-                writable: true,
-            },
-        ];
-        let protected = [
-            PathBuf::from("/home/ada/code/app/.git/hooks"),
-            PathBuf::from("/home/ada/code/app/.git/config"),
-            PathBuf::from("/home/ada/.mcp.json"),
-        ];
-
-        let pinned: Vec<PathBuf> = pins(&mounts, &protected).into_iter().collect();
-
-        assert_eq!(
-            pinned,
-            [
-                "/home/ada/code",
-                "/home/ada/code/app",
-                "/home/ada/code/app/.git"
-            ]
-            .map(PathBuf::from)
-        );
-    }
-
-    #[test]
-    fn a_cache_is_an_overlay_or_else_empty() {
-        let cache = || PathBuf::from("/home/ada/.cache");
-        assert_eq!(
-            mount(cache(), Show::Cache, Entry::Directory, true),
-            Some(Mount::Overlay(cache()))
-        );
-        assert_eq!(
-            mount(cache(), Show::Cache, Entry::Directory, false),
-            Some(Mount::Empty(cache()))
-        );
-        assert_eq!(mount(cache(), Show::Cache, Entry::Other, false), None);
-    }
-}
+mod tests;
