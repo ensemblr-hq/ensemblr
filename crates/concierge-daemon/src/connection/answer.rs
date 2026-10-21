@@ -2,6 +2,7 @@
 //! per family of requests.
 
 use super::projects::answer_project;
+use super::skills::answer_skills;
 use super::{ConnectionId, misrouted};
 use crate::automation::RunNow;
 use crate::registry::Registry;
@@ -70,6 +71,11 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
                 .await?;
             Response::Done
         }
+        skills @ (Request::ListSkills
+        | Request::ReadSkill { .. }
+        | Request::SaveSkill { .. }
+        | Request::SetSkillEnabled { .. }
+        | Request::DeleteSkill { .. }) => return answer_skills(&registry, skills).await,
         automation => return answer_automation(&registry, automation).await,
     })
 }

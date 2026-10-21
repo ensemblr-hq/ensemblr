@@ -460,7 +460,7 @@ pub(crate) async fn forget_task(shared: &Shared, task: TaskId) {
 /// Memory, which are gone.
 pub(crate) async fn forget_project(shared: &Shared, project: &Project) {
     let directory = shared.layout.project_directory(project);
-    let memory = shared.layout.memory_directory(&directory);
+    let memory = shared.layout.memory_directory(project.id());
     for gone in [directory, memory] {
         if let Err(error) = shared.store.forget_hashes_under(gone).await {
             tracing::warn!(project = %project.id(), %error, "couldn't forget the hashes of a deleted Project's files");

@@ -29,6 +29,7 @@ pub(crate) mod project;
 pub(crate) mod quick;
 pub(crate) mod share;
 pub(crate) mod shortcuts;
+pub(crate) mod skills;
 pub(crate) mod storage;
 pub(crate) mod task;
 pub(crate) mod transcript;

@@ -83,7 +83,7 @@ pub(super) struct Places {
 impl Places {
     pub(super) fn of(shared: &Shared, project: &Project) -> Self {
         let directory = shared.layout.project_directory(project);
-        let memory = shared.layout.memory_directory(&directory);
+        let memory = shared.layout.memory_directory(project.id());
         Self { directory, memory }
     }
 
@@ -208,6 +208,12 @@ fn top_files(directory: &Path) -> Listed {
 /// writing isn't one.
 fn memory_files(memory: &Path) -> Listed {
     let mut listed = Listed::start();
+    // A link in the Memory's place, which a Task could leave, says nothing
+    // about the Memory and is never looked through (ADR 0090).
+    if fs::symlink_metadata(memory).is_ok_and(|metadata| !metadata.is_dir()) {
+        listed.whole = false;
+        return listed;
+    }
     let mut directories = vec![memory.to_owned()];
     while let Some(directory) = directories.pop() {
         let entries = match fs::read_dir(&directory) {

@@ -41,6 +41,7 @@ mod question;
 mod request;
 mod response;
 mod search;
+mod skill;
 mod socket;
 mod storage;
 mod task;
@@ -77,6 +78,7 @@ pub use question::{
 pub use request::Request;
 pub use response::Response;
 pub use search::{SearchHit, SnippetPart};
+pub use skill::{ConciergeSkill, HarnessSkill, HarnessSkills, SkillsList};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
 pub use storage::{
     StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,

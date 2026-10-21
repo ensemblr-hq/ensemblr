@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::model::skills::is_skill_file;
+
 /// What a file's menu says when the file is gone (THE-267 keeps the
 /// record of a file Storage deleted).
 pub(crate) const MISSING: &str = "This file is no longer on disk";
@@ -32,6 +34,8 @@ pub(crate) enum FileItem {
     CopyPath,
     /// Puts the picture itself on the clipboard.
     CopyImage,
+    /// Opens Settings' Skills with the file in the editor as a new Skill.
+    AddToSkills,
 }
 
 impl FileItem {
@@ -43,6 +47,7 @@ impl FileItem {
             Self::OpenWith => "Open with…",
             Self::CopyPath => "Copy path",
             Self::CopyImage => "Copy image",
+            Self::AddToSkills => "Add to Skills…",
         }
     }
 }
@@ -54,14 +59,17 @@ pub(crate) struct FileMenu {
     pub(crate) opening: Vec<FileItem>,
     /// The items that copy it, in order, under a separator.
     pub(crate) copying: Vec<FileItem>,
+    /// The items that take it somewhere else in the app, under a separator
+    /// of their own: a `SKILL.md` can become a Skill.
+    pub(crate) adding: Vec<FileItem>,
     /// Whether the file is gone: every item is greyed out and the menu
     /// says [`MISSING`].
     pub(crate) missing: bool,
 }
 
-/// The menu of a file: `picture` when it shows as a picture, which copies
-/// as one too, and `exists` when it is still on disk.
-pub(crate) fn file_menu(picture: bool, exists: bool) -> FileMenu {
+/// The menu of the file at `path`: `picture` when it shows as a picture,
+/// which copies as one too, and `exists` when it is still on disk.
+pub(crate) fn file_menu(path: &Path, picture: bool, exists: bool) -> FileMenu {
     let mut copying = vec![FileItem::CopyPath];
     if picture {
         copying.push(FileItem::CopyImage);
@@ -69,6 +77,11 @@ pub(crate) fn file_menu(picture: bool, exists: bool) -> FileMenu {
     FileMenu {
         opening: vec![FileItem::Open, FileItem::ShowInFolder, FileItem::OpenWith],
         copying,
+        adding: if is_skill_file(path) {
+            vec![FileItem::AddToSkills]
+        } else {
+            Vec::new()
+        },
         missing: !exists,
     }
 }
@@ -129,13 +142,13 @@ pub(crate) fn tool_file(tool: &str, input: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::{FileItem, TaskPlace, file_menu, task_places, tool_file};
 
     #[test]
     fn every_file_opens_shows_and_copies_its_path_and_a_picture_copies_itself() {
-        let document = file_menu(false, true);
+        let document = file_menu(Path::new("/s/notes.md"), false, true);
         assert_eq!(
             document.opening,
             [FileItem::Open, FileItem::ShowInFolder, FileItem::OpenWith]
@@ -143,13 +156,23 @@ mod tests {
         assert_eq!(document.copying, [FileItem::CopyPath]);
         assert!(!document.missing);
 
-        let picture = file_menu(true, true);
+        let picture = file_menu(Path::new("/s/chart.png"), true, true);
         assert_eq!(picture.copying, [FileItem::CopyPath, FileItem::CopyImage]);
     }
 
     #[test]
     fn a_missing_files_menu_says_it_is_gone() {
-        assert!(file_menu(true, false).missing);
+        assert!(file_menu(Path::new("/s/chart.png"), true, false).missing);
+    }
+
+    #[test]
+    fn only_a_skill_md_offers_to_become_a_skill() {
+        let skill = file_menu(Path::new("/s/skill.md"), false, true);
+        assert_eq!(skill.adding, [FileItem::AddToSkills]);
+        assert_eq!(FileItem::AddToSkills.label(), "Add to Skills…");
+
+        let notes = file_menu(Path::new("/s/notes.md"), false, true);
+        assert_eq!(notes.adding, Vec::<FileItem>::new());
     }
 
     #[test]

@@ -661,6 +661,7 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
              ALTER TABLE tasks DROP COLUMN owner;
              ALTER TABLE tasks DROP COLUMN owner_email;
              ALTER TABLE tasks DROP COLUMN conversation_started;
+             DROP TABLE skills;
              UPDATE meta SET value = '10' WHERE key = 'projections';
              PRAGMA user_version = 9;",
         )

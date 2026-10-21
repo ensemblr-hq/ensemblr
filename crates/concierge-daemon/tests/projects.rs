@@ -583,15 +583,11 @@ async fn a_projects_instructions_preview_is_empty_until_there_are_some_and_makes
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_projects_memory_is_what_claude_code_keeps_for_its_directory() {
+async fn a_projects_memory_is_the_directory_the_daemon_keeps_for_every_harness() {
     let harness = Harness::start("");
     let client = harness.client().await;
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
-    let memory_directory = concierge_sandbox::claude_projects_entry(
-        &harness.home(),
-        &harness.project_directory(project.id),
-    )
-    .join("memory");
+    let memory_directory = harness.data().join("memory").join(project.id.to_string());
 
     let empty = client.project_memory(project.id).await.unwrap();
     assert_eq!(empty.directory, memory_directory);
@@ -620,6 +616,88 @@ async fn a_projects_memory_is_what_claude_code_keeps_for_its_directory() {
         listed,
         [("MEMORY.md", None), ("tone.md", Some("Keep it short"))]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_codes_earlier_memory_comes_in_once_and_a_memory_deleted_since_stays_deleted() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let old = concierge_sandbox::claude_projects_entry(
+        &harness.home(),
+        &harness.project_directory(project.id),
+    )
+    .join("memory");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("MEMORY.md"), "- [tone](tone.md)\n").unwrap();
+    fs::write(old.join("tone.md"), "Keep it short.\n").unwrap();
+
+    let imported = client.project_memory(project.id).await.unwrap();
+
+    assert_eq!(imported.files.len(), 2, "{imported:?}");
+    assert_eq!(
+        client
+            .read_memory_file(project.id, "tone.md")
+            .await
+            .unwrap(),
+        "Keep it short.\n"
+    );
+    fs::remove_dir_all(&imported.directory).unwrap();
+    let after = client.project_memory(project.id).await.unwrap();
+    assert_eq!(after.files.len(), 0, "the import doesn't run again");
+    assert!(old.join("tone.md").exists(), "Claude Code's copy stays");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_user_writes_reads_and_deletes_a_memory_file_and_the_index_forgets_it() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+
+    client
+        .write_memory_file(
+            project.id,
+            "MEMORY.md",
+            "- [Tone](tone.md)\n- [Units](units.md)\n",
+        )
+        .await
+        .unwrap();
+    let written = client
+        .write_memory_file(project.id, "tone.md", "---\ndescription: Short\n---\n")
+        .await
+        .unwrap();
+    assert_eq!(written.files.len(), 2);
+    assert_eq!(written.files[1].description.as_deref(), Some("Short"));
+
+    let left = client
+        .delete_memory_file(project.id, "tone.md")
+        .await
+        .unwrap();
+
+    assert_eq!(left.files.len(), 1);
+    assert_eq!(
+        client
+            .read_memory_file(project.id, "MEMORY.md")
+            .await
+            .unwrap(),
+        "- [Units](units.md)\n"
+    );
+    for error in [
+        client
+            .read_memory_file(project.id, "tone.md")
+            .await
+            .unwrap_err(),
+        client
+            .write_memory_file(project.id, "../up.md", "x")
+            .await
+            .unwrap_err(),
+        client
+            .delete_memory_file(project.id, "notes.txt")
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(refused_as(&error, FailureKind::InvalidRequest), "{error:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

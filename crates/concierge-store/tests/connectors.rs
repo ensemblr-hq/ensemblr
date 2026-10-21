@@ -162,6 +162,7 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
              ALTER TABLE tasks DROP COLUMN owner;
              ALTER TABLE tasks DROP COLUMN owner_email;
              ALTER TABLE tasks DROP COLUMN conversation_started;
+             DROP TABLE skills;
              PRAGMA user_version = 8;",
         )
         .unwrap();

@@ -10,6 +10,8 @@
 //! - `features.default_mode_request_user_input` on, so Codex can ask the
 //!   user Questions (ADR 0038). Codex 0.163 has it under development and
 //!   off by default.
+//! - `project_doc_fallback_filenames`: `CLAUDE.md`, so a Task in a Project
+//!   reads the Project's Instructions where no `AGENTS.md` is (ADR 0090).
 //! - `mcp_servers`: the servers of each `--mcp-config` the settings name,
 //!   such as Computer use's (ADR 0022). Codex 0.163 adds them to the
 //!   user's own `[mcp_servers]`, which stay (checked live).
@@ -60,6 +62,12 @@ pub(crate) fn thread_params(
     config.insert(
         "features".to_owned(),
         json!({"apps": false, "default_mode_request_user_input": true}),
+    );
+    // A Project's Instructions are its `CLAUDE.md`, which Codex reads
+    // where a directory has no `AGENTS.md` (ADR 0090).
+    config.insert(
+        "project_doc_fallback_filenames".to_owned(),
+        json!([concierge_core::Instructions::FILE_NAME]),
     );
     config.insert("mcp_servers".to_owned(), Value::Object(mcp_servers));
     params.insert("config".to_owned(), Value::Object(config));
@@ -150,6 +158,7 @@ mod tests {
                 "model": "gpt-6-luna",
                 "config": {
                     "features": {"apps": false, "default_mode_request_user_input": true},
+                    "project_doc_fallback_filenames": ["CLAUDE.md"],
                     "mcp_servers": {},
                 },
                 "threadId": "01a15d9d-9385-7c73-9d4b-e17628db38e0",

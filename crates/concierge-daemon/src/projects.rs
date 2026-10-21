@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use concierge_core::{Instructions, Name, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent};
 use concierge_protocol::{
-    Failure, FailureKind, FolderTarget, InstructionsPreview, ProjectInfo, ProjectMemory,
-    ProjectOutput, TaskDirectories,
+    Failure, FailureKind, FolderTarget, InstructionsPreview, ProjectInfo, ProjectOutput,
+    TaskDirectories,
 };
 use concierge_store::Reader;
 use uuid::Uuid;
@@ -196,21 +196,6 @@ impl Registry {
         })
     }
 
-    /// `project`'s Memory: what Claude Code has saved for its directory.
-    pub(crate) async fn project_memory(
-        &self,
-        project: ProjectId,
-    ) -> Result<ProjectMemory, Failure> {
-        let project = self.project(project).await?;
-        let layout = self.shared.layout.clone();
-        let directory = layout.project_directory(&project);
-        // Finding the entry canonicalizes the path, which touches the disk.
-        blocking("The Project's Memory didn't answer in time.", move || {
-            memory::read(&layout.memory_directory(&directory))
-        })
-        .await
-    }
-
     /// The Outputs of every Task in `project`, archived ones too, newest
     /// first, each with the Task that made it. Work files stay out
     /// (ADR 0057), and so does a file deleted since. An Output another
@@ -364,12 +349,19 @@ impl Registry {
         // A pass over its files finishes first, and none that starts after
         // reads it as still there, so none makes the directory again.
         let _files = self.shared.files.lock_project(project).await;
-        let directory = self.shared.layout.project_directory(&current);
-        match tokio::fs::remove_dir_all(&directory).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(project = %project, directory = %directory.display(), %error, "couldn't remove a deleted Project's directory");
+        // Its Memory goes with it (ADR 0090). The note that it was imported
+        // stays, so Claude Code's earlier copy never comes back.
+        let layout = &self.shared.layout;
+        for directory in [
+            layout.project_directory(&current),
+            layout.memory_directory(project),
+        ] {
+            match tokio::fs::remove_dir_all(&directory).await {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(project = %project, directory = %directory.display(), %error, "couldn't remove a deleted Project's directory");
+                }
             }
         }
         files::forget_project(&self.shared, &current).await;

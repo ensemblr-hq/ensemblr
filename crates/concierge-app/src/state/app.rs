@@ -17,6 +17,7 @@ mod restart;
 mod selection;
 mod settings;
 mod setup;
+mod skills;
 mod supervise;
 
 use std::collections::{HashMap, HashSet};
@@ -164,6 +165,9 @@ pub(crate) struct AppState {
     /// The Connectors a Task's notice named, from the notice the user last
     /// followed to Settings' Connectors section, for it to point out.
     pointed_connectors: Vec<String>,
+    /// The text of a `SKILL.md` the user chose to add to the Skills from an
+    /// Output, until Settings' Skills section takes it as a new Skill.
+    skill_draft: Option<String>,
     /// How many times the daemon said the Connectors changed, so whatever
     /// shows them asks again.
     connectors_revision: u64,
@@ -276,6 +280,7 @@ impl AppState {
             renaming_projects: HashSet::new(),
             refused_hosts: Vec::new(),
             pointed_connectors: Vec::new(),
+            skill_draft: None,
             connectors_revision: 0,
             #[cfg(test)]
             desktop_asked: Vec::new(),

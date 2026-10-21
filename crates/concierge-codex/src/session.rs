@@ -250,6 +250,17 @@ async fn open_thread(
         SessionStart::New(_) => "thread/start",
         SessionStart::Resume(_) => "thread/resume",
     };
+    // Concierge Skills, beside the user's own, for this process's threads
+    // (ADR 0090). A Codex that can't take them still runs the Task.
+    if let Some(root) = settings.skill_root() {
+        let roots = json!({"extraRoots": [root.to_string_lossy()]});
+        if let Err(error) = session
+            .call("skills/extraRoots/set", roots, REQUEST_TIMEOUT)
+            .await
+        {
+            tracing::warn!(%error, "Codex didn't take Concierge's Skills; going ahead without them");
+        }
+    }
     let params = config::thread_params(settings, start, mcp_servers);
     let answer = match session.call(method, params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,

@@ -22,9 +22,13 @@ pub(super) async fn answer_project(
                 path: registry.open_instructions(project).await?,
             });
         }
-        read @ (Request::ProjectOutputs { .. }
-        | Request::PreviewInstructions { .. }
-        | Request::ProjectMemory { .. }) => return answer_project_read(registry, read).await,
+        read @ (Request::ProjectOutputs { .. } | Request::PreviewInstructions { .. }) => {
+            return answer_project_read(registry, read).await;
+        }
+        memory @ (Request::ProjectMemory { .. }
+        | Request::ReadMemoryFile { .. }
+        | Request::WriteMemoryFile { .. }
+        | Request::DeleteMemoryFile { .. }) => return answer_memory(registry, memory).await,
         Request::DeleteProject { project } => {
             registry.delete_project(project).await?;
             return Ok(Response::Done);
@@ -42,8 +46,8 @@ pub(super) async fn answer_project(
     Ok(Response::Project { project })
 }
 
-/// Answers a request that reads what a Project holds: its Outputs, its
-/// Instructions and its Memory.
+/// Answers a request that reads what a Project holds: its Outputs and its
+/// Instructions.
 async fn answer_project_read(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::ProjectOutputs { project } => Response::ProjectOutputs {
@@ -52,8 +56,29 @@ async fn answer_project_read(registry: &Registry, request: Request) -> Result<Re
         Request::PreviewInstructions { project } => Response::InstructionsPreview {
             preview: registry.preview_instructions(project).await?,
         },
+        other => return Err(misrouted(&other)),
+    })
+}
+
+/// Answers a request about a Project's Memory: its files, one file's text,
+/// and writing or deleting one (ADR 0090).
+async fn answer_memory(registry: &Registry, request: Request) -> Result<Response, Failure> {
+    Ok(match request {
         Request::ProjectMemory { project } => Response::Memory {
             memory: registry.project_memory(project).await?,
+        },
+        Request::ReadMemoryFile { project, name } => Response::MemoryText {
+            text: registry.read_memory_file(project, name).await?,
+        },
+        Request::WriteMemoryFile {
+            project,
+            name,
+            text,
+        } => Response::Memory {
+            memory: registry.write_memory_file(project, name, text).await?,
+        },
+        Request::DeleteMemoryFile { project, name } => Response::Memory {
+            memory: registry.delete_memory_file(project, name).await?,
         },
         other => return Err(misrouted(&other)),
     })

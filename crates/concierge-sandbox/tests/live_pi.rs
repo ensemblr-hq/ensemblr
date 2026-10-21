@@ -121,6 +121,8 @@ fn places(root: &Path, id: &str) -> Places {
         pi_home,
         pi_session: Some(session),
         pi_extension: Some(extension),
+        memory: None,
+        skills: None,
         scratch: scratch.clone(),
         project: None,
         folders: Vec::new(),

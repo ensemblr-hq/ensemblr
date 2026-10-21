@@ -103,6 +103,7 @@ mod projects;
 mod registry;
 mod remembered;
 mod restart;
+mod skills;
 mod socket;
 mod spare;
 mod storage;

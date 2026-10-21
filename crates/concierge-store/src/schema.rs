@@ -276,6 +276,17 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE tasks ADD COLUMN conversation_started INTEGER NOT NULL DEFAULT 0;
     ",
+    // 13: Concierge Skills (ADR 0090). `id` is `scope::skill_id` of the name,
+    // which keeps the event scopes and the rows apart by one key; `kind` 4 of
+    // `event_scopes` is a Skill. Filled in when the projections rebuild.
+    r"
+    CREATE TABLE skills (
+        id BLOB PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        text TEXT NOT NULL,
+        enabled INTEGER NOT NULL
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this build writes.

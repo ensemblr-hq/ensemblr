@@ -45,6 +45,8 @@ pub(crate) enum SettingsSection {
     Account,
     /// Every MCP server Claude Code loads, and what Tasks may do with each.
     Connectors,
+    /// Concierge Skills, which every agent gets, beside each agent's own.
+    Skills,
     /// The hosts a sandbox may reach below Home access.
     Network,
     /// What Concierge and its Tasks keep on disk, deleted Tasks included.
@@ -57,12 +59,13 @@ pub(crate) enum SettingsSection {
 
 impl SettingsSection {
     /// Every section, in the list's order.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::General,
         Self::Hotkeys,
         Self::Defaults,
         Self::Account,
         Self::Connectors,
+        Self::Skills,
         Self::Network,
         Self::Storage,
         Self::Diagnostics,
@@ -77,6 +80,7 @@ impl SettingsSection {
             Self::Defaults => "Defaults for new Tasks",
             Self::Account => "Account",
             Self::Connectors => "Connectors",
+            Self::Skills => "Skills",
             Self::Network => "Network",
             Self::Storage => "Storage",
             Self::Diagnostics => "Diagnostics",
@@ -92,6 +96,7 @@ impl SettingsSection {
             Self::Defaults => "settings-defaults",
             Self::Account => "settings-account",
             Self::Connectors => "settings-connectors",
+            Self::Skills => "settings-skills",
             Self::Network => "settings-network",
             Self::Storage => "settings-storage",
             Self::Diagnostics => "settings-diagnostics",

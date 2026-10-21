@@ -58,6 +58,8 @@ fn kept(places: &Places, data: &Path) -> Kept {
         pi_home: None,
         pi_session: None,
         pi_extension: None,
+        memory: None,
+        skills: None,
         scratch: places.scratch.clone(),
         project: None,
         folders: Vec::new(),

@@ -72,6 +72,6 @@ pub use process::{HarnessProcess, Lines};
 pub use question::{
     Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };
-pub use settings::{PermissionMode, SessionStart, SpawnSettings, Wrapper};
+pub use settings::{PermissionMode, SKILLS_DIRECTORY, SessionStart, SpawnSettings, Wrapper};
 pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};
 pub use version::{CliVersion, ParseVersionError};

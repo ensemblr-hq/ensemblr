@@ -150,6 +150,8 @@ impl World {
             pi_home: None,
             pi_session: None,
             pi_extension: None,
+            memory: None,
+            skills: None,
             scratch: self.scratch.clone(),
             project: Some(self.project.clone()),
             folders: vec![self.home.join("Taxes"), self.home.join("Worktree")],

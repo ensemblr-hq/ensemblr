@@ -1,11 +1,12 @@
 //! [`ProjectModel`]: what the Project screen reads from the daemon on top
 //! of what the app already knows about the Project: the Outputs of its
-//! Tasks, the start of its Instructions and the files in its Memory, and
-//! its Connectors. Each is read when the screen opens, when the daemon
+//! Tasks, the start of its Instructions and the files in its Memory (which
+//! the user can delete from there), and its Connectors. Each is read when the screen opens, when the daemon
 //! comes back, and on [`ProjectModel::refresh`], which the Main window
 //! calls when it comes back to the front: the user may have edited the
 //! Instructions in their editor meanwhile.
 
+use std::collections::HashSet;
 use std::future::Future;
 
 use concierge_client::{
@@ -14,7 +15,7 @@ use concierge_client::{
 use concierge_core::ProjectId;
 use gpui::{AppContext as _, Context, Entity, Subscription, Task};
 
-use crate::state::app::AppState;
+use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::connectors::{ConnectorsModel, Target};
 
 /// Something the screen reads from the daemon.
@@ -53,6 +54,10 @@ pub(crate) struct ProjectModel {
     outputs: Read<Vec<ProjectOutput>>,
     instructions: Read<InstructionsPreview>,
     memory: Read<ProjectMemory>,
+    /// The Memory files whose deletion is on its way, by name.
+    deleting_memory: HashSet<String>,
+    /// Why the daemon refused the last deletion.
+    memory_refusal: Option<String>,
     /// What the Project's Tasks get, inline on the Connectors tab.
     connectors: Entity<ConnectorsModel>,
     /// Whether the Tasks tab lists the archived Tasks too.
@@ -86,6 +91,8 @@ impl ProjectModel {
             outputs: Read::Loading,
             instructions: Read::Loading,
             memory: Read::Loading,
+            deleting_memory: HashSet::new(),
+            memory_refusal: None,
             connectors,
             show_archived: false,
             generation: 0,
@@ -118,6 +125,16 @@ impl ProjectModel {
         &self.memory
     }
 
+    /// Why the daemon refused the last deletion of a Memory file.
+    pub(crate) fn memory_refusal(&self) -> Option<&str> {
+        self.memory_refusal.as_deref()
+    }
+
+    /// Whether the deletion of the Memory file `name` is on its way.
+    pub(crate) fn is_deleting_memory(&self, name: &str) -> bool {
+        self.deleting_memory.contains(name)
+    }
+
     /// The Project's Connectors.
     pub(crate) const fn connectors(&self) -> &Entity<ConnectorsModel> {
         &self.connectors
@@ -141,6 +158,7 @@ impl ProjectModel {
     /// read fails; a read that had failed shows as loading again.
     pub(crate) fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         self.generation = self.app.read(cx).generation();
+        self.memory_refusal = None;
         if self.app.read(cx).client().is_some() {
             self.outputs.retry();
             self.instructions.retry();
@@ -177,6 +195,50 @@ impl ProjectModel {
             |this, read| this.memory.take(read),
             cx,
         );
+    }
+
+    /// Deletes the file `name` of the Memory, and the index lines that link
+    /// to it, unless that is on its way already. The Memory the daemon
+    /// answers with takes the list's place; a refusal shows above it.
+    pub(crate) fn delete_memory_file(&mut self, name: &str, cx: &mut Context<'_, Self>) {
+        if !self.deleting_memory.insert(name.to_owned()) {
+            return;
+        }
+        self.memory_refusal = None;
+        // A read still on its way holds the list as it was before: its
+        // answer must not bring the deleted row back.
+        self.reading_memory = None;
+        let (project, file) = (self.project, name.to_owned());
+        let Some(client) = self.app.read(cx).client().cloned() else {
+            self.deleting_memory.remove(name);
+            self.memory_refusal = Some(NOT_CONNECTED.to_owned());
+            cx.notify();
+            return;
+        };
+        let answer = self
+            .app
+            .read(cx)
+            .io()
+            .run(async move { client.delete_memory_file(project, file).await });
+        let name = name.to_owned();
+        cx.spawn(async move |this, cx| {
+            let Some(answer) = answer.await else {
+                return;
+            };
+            let _gone = this.update(cx, |this, cx| {
+                this.deleting_memory.remove(&name);
+                match answer {
+                    Ok(memory) => this.memory = Read::Loaded(memory),
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't delete a Memory file");
+                        this.memory_refusal = Some(format!("Couldn't delete {name}: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Asks the daemon with `ask` and hands its answer to `keep`. Nothing

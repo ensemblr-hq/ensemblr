@@ -16,12 +16,14 @@ mod daemon;
 mod defaults;
 mod diagnostics;
 mod follow;
+mod memory;
 mod network;
 mod never_ask;
 mod project;
 mod questions;
 mod render;
 mod share;
+mod skill;
 mod storage;
 mod task_ref;
 
@@ -39,8 +41,10 @@ use crate::connectors::ConnectorsArgs;
 use crate::daemon::DaemonCommand;
 use crate::defaults::DefaultsCommand;
 use crate::follow::{Follow, Until};
+use crate::memory::MemoryCommand;
 use crate::network::NetworkCommand;
 use crate::project::{FolderCommand, ProjectCommand, ProjectRef};
+use crate::skill::SkillCommand;
 use crate::storage::{Show as StorageShow, StorageCommand};
 use crate::task_ref::TaskRef;
 
@@ -279,6 +283,18 @@ enum Command {
         #[command(subcommand)]
         command: FolderCommand,
     },
+    /// List, read, write or delete the files of a Project's Memory, which
+    /// every Task in it reads and adds to, whichever Harness it runs on.
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommand,
+    },
+    /// List, read, save, turn on or off, or delete Concierge Skills, which
+    /// new Tasks get on every Harness, next to the Harness's own.
+    Skill {
+        #[command(subcommand)]
+        command: SkillCommand,
+    },
     /// Make, change, list or run Automations, and see their Runs.
     Automation {
         #[command(subcommand)]
@@ -437,6 +453,8 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
         | Command::Automation { .. }) => followed(&client, command).await,
         command @ (Command::Project { .. }
         | Command::Folder { .. }
+        | Command::Memory { .. }
+        | Command::Skill { .. }
         | Command::Grant { .. }
         | Command::ComputerUse { .. }
         | Command::Daemon { .. }) => {
@@ -535,12 +553,14 @@ fn named_grants(grants: Vec<GrantName>, no_grants: bool) -> Option<Vec<Grant>> {
     }
 }
 
-/// Carries out a command that changes Projects, Folders, Grants, Computer
-/// use or the daemon.
+/// Carries out a command that changes Projects, Folders, Memory, Skills,
+/// Grants, Computer use or the daemon.
 async fn manage(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Project { command } => project::project(client, command).await?,
         Command::Folder { command } => project::folder(client, command).await?,
+        Command::Memory { command } => memory::memory(client, command).await?,
+        Command::Skill { command } => skill::skill(client, command).await?,
         Command::Grant { task, grant, state } => {
             switch_grant(client, &task, grant.into(), matches!(state, Switch::On)).await?;
         }

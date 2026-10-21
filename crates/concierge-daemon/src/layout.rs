@@ -9,6 +9,8 @@
 //! concierge.db             the history (ADR 0007)
 //! account.json             the Account this Machine is signed in to, and its token (ADR 0065)
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
+//! memory/<project-id>/     a Project's Memory, which every Harness reads and adds to (ADR 0090)
+//! skills/                  the enabled Concierge Skills, as every Harness loads them (ADR 0090)
 //! scratch/<task-id>/       a Task's Scratch, with its work folder `.work/` (ADR 0057)
 //! codex/<task-id>/         a sandboxed Codex Task's own databases and logs (ADR 0087)
 //! pi/concierge.ts           Concierge's Pi extension, Pi Tasks' approval gate (ADR 0089)
@@ -16,8 +18,7 @@
 //! ```
 //!
 //! Directories are named by id, so renaming a Project never moves its
-//! directory and Claude Code's Memory for it stays attached. Every one is
-//! private to the user.
+//! directory or its Memory. Every one is private to the user.
 
 use std::ffi::OsString;
 use std::io;
@@ -60,8 +61,13 @@ const CLAUDE_STATE: &str = ".claude.json";
 const CLAUDE_DIRECTORY: &str = ".claude";
 
 /// What Claude Code calls the folder of a directory's entry that holds its
-/// auto-memory (ADR 0075).
+/// auto-memory, where a Project's Memory was before ADR 0090; and the
+/// directory under the data directory that holds every Project's Memory
+/// since.
 const MEMORY: &str = "memory";
+
+/// The directory the enabled Concierge Skills are written to (ADR 0090).
+const SKILLS: &str = "skills";
 
 /// What Concierge calls its own directories under the user's config and
 /// runtime directories.
@@ -124,6 +130,8 @@ impl Layout {
             data.join(SCRATCH),
             data.join(CODEX_STATE),
             data.join(PI),
+            data.join(MEMORY),
+            data.join(SKILLS),
         ];
         if cfg!(target_os = "macos") {
             // The sockets and the settings are files in the data directory,
@@ -243,10 +251,28 @@ impl Layout {
         claude_projects_entry(&self.home, directory)
     }
 
-    /// Where Claude Code keeps the Memory of the Project whose directory is
-    /// `project_directory` (ADR 0075).
-    pub(crate) fn memory_directory(&self, project_directory: &Path) -> PathBuf {
+    /// Where the daemon keeps the Memory of the Project with this id,
+    /// whether it exists yet or not (ADR 0090). Claude Code writes there
+    /// through `autoMemoryDirectory`, and Codex and Pi are told where it is.
+    pub(crate) fn memory_directory(&self, project: ProjectId) -> PathBuf {
+        self.data.join(MEMORY).join(project.to_string())
+    }
+
+    /// The directory that holds every Project's Memory.
+    pub(crate) fn memories(&self) -> PathBuf {
+        self.data.join(MEMORY)
+    }
+
+    /// Where Claude Code kept the Memory of the Project whose directory is
+    /// `project_directory` before ADR 0090, which the daemon imports once.
+    pub(crate) fn claude_memory_directory(&self, project_directory: &Path) -> PathBuf {
         self.claude_entry(project_directory).join(MEMORY)
+    }
+
+    /// Where the enabled Concierge Skills are written, as a Claude Code
+    /// plugin whose `skills` directory Codex and Pi load too (ADR 0090).
+    pub(crate) fn skills(&self) -> PathBuf {
+        self.data.join(SKILLS)
     }
 
     /// `task`'s Scratch, whether it exists yet or not.

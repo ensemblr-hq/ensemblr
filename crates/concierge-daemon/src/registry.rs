@@ -127,6 +127,9 @@ pub(crate) struct Shared {
     /// What the sync of Scratches, transcripts, Instructions and Memory
     /// keeps while the daemon runs (ADR 0074, 0075).
     pub(crate) files: FileSync,
+    /// Concierge Skills as the daemon writes them for every Harness
+    /// (ADR 0090).
+    pub(crate) skills: crate::skills::Written,
 }
 
 impl Shared {
@@ -174,6 +177,7 @@ impl Shared {
             account,
             sync: Hub::default(),
             files: FileSync::default(),
+            skills: crate::skills::Written::default(),
         }
     }
 

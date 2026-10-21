@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use concierge_core::{
     Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
     EmailAddress, Folder, Harness, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
-    RunOutcome, SessionId, Task, TaskId, ThinkingLevel,
+    RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -47,6 +47,8 @@ pub enum Event {
     Activity(TaskActivity),
     /// An Automation changed or started a Run.
     Automation(AutomationEvent),
+    /// A Concierge Skill changed (ADR 0090).
+    Skill(SkillEvent),
     /// A Machine stored files on the Sync server for the others to fetch.
     Files(FilesEvent),
 }
@@ -511,6 +513,26 @@ pub enum AutomationEvent {
     },
 }
 
+/// A change to a Concierge Skill (ADR 0090).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SkillEvent {
+    /// The Skill was made, or replaced by a new version of its text.
+    Saved(Skill),
+    /// The Skill was turned on or off for new Tasks.
+    Enabled {
+        /// The Skill.
+        skill: SkillName,
+        /// Whether new Tasks get it from now on.
+        enabled: bool,
+    },
+    /// The Skill was deleted.
+    Deleted {
+        /// The Skill.
+        skill: SkillName,
+    },
+}
+
 /// What a Machine stored on the Sync server for the others to fetch (ADR
 /// 0065). The files themselves are blobs, named by their hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -605,7 +627,7 @@ impl Event {
             Self::Files(
                 FilesEvent::ScratchStored { task, .. } | FilesEvent::SessionStored { task, .. },
             ) => Some(*task),
-            Self::Project(_) | Self::Automation(_) | Self::Files(_) => None,
+            Self::Project(_) | Self::Automation(_) | Self::Skill(_) | Self::Files(_) => None,
         }
     }
 
@@ -631,7 +653,7 @@ impl Event {
                     | TaskEvent::Unarchived { .. }
                     | TaskEvent::Deleted { .. }
             ),
-            Self::Project(_) | Self::Automation(_) | Self::Files(_) => false,
+            Self::Project(_) | Self::Automation(_) | Self::Skill(_) | Self::Files(_) => false,
         }
     }
 
@@ -732,6 +754,12 @@ impl From<TaskActivity> for Event {
 impl From<AutomationEvent> for Event {
     fn from(event: AutomationEvent) -> Self {
         Self::Automation(event)
+    }
+}
+
+impl From<SkillEvent> for Event {
+    fn from(event: SkillEvent) -> Self {
+        Self::Skill(event)
     }
 }
 

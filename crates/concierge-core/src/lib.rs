@@ -14,7 +14,9 @@
 //! | Folder | [`Folder`], [`AccessLevel::reaches_folders`] |
 //! | Project | [`Project`], identified by [`ProjectId`] |
 //! | Instructions | [`Instructions`] |
-//! | Memory | [`Project::directory_name`], which keeps it attached |
+//! | Memory | [`MemoryFileName`], its index [`MEMORY_INDEX`], kept tidy by [`index_without`] |
+//! | Skill | [`Skill`], named by [`SkillName`] |
+//! | Front matter of a Memory file or a Skill | [`front_matter_value`] |
 //! | Scratch | [`Scratch`], and [`WorkingDirectory::Scratch`] |
 //! | Output | [`Output`] |
 //! | What Open does with a file a Task shows | [`Opening`] |
@@ -42,10 +44,12 @@ mod approval;
 mod automation;
 mod connector;
 mod folder;
+mod front_matter;
 mod harness;
 mod host;
 mod id;
 mod machine;
+mod memory;
 mod model;
 mod name;
 mod opening;
@@ -53,6 +57,7 @@ mod output;
 mod project;
 mod schedule;
 mod share;
+mod skill;
 mod slug;
 mod task;
 mod thinking;
@@ -71,12 +76,16 @@ pub use connector::{
     MAX_CONNECTOR_NAME,
 };
 pub use folder::{Folder, RelativePath, Scratch};
+pub use front_matter::front_matter_value;
 pub use harness::Harness;
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{
     AccountId, AutomationId, MachineId, ParseIdError, ProjectId, RunId, SessionId, TaskId,
 };
 pub use machine::Machine;
+pub use memory::{
+    InvalidMemoryFileName, MAX_MEMORY_FILE_NAME, MEMORY_INDEX, MemoryFileName, index_without,
+};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use name::{BlankName, Name};
 pub use opening::Opening;
@@ -86,6 +95,10 @@ pub use schedule::{InvalidSchedule, ParsedSchedule};
 pub use share::{
     LeftOut, MAX_LINK_LENGTH, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT,
     MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,
+};
+pub use skill::{
+    InvalidSkill, InvalidSkillName, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME, MAX_SKILL_TEXT, Skill,
+    SkillName,
 };
 pub use slug::{InvalidSlug, Slug};
 pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};

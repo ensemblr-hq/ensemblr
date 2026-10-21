@@ -153,7 +153,7 @@ fn transcript(harness: &Harness, session: &str) -> PathBuf {
 
 /// The Memory folder of `project` on `harness`.
 fn memory(harness: &Harness, project: ProjectId) -> PathBuf {
-    claude_projects_entry(&harness.home(), &harness.project_directory(project)).join("memory")
+    harness.data().join("memory").join(project.to_string())
 }
 
 /// The Conflict copies `client`'s Project shows once it shows any.

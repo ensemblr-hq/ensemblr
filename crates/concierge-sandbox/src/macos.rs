@@ -548,6 +548,8 @@ mod tests {
             pi_home: None,
             pi_session: None,
             pi_extension: None,
+            memory: None,
+            skills: None,
             scratch: home.join("data/scratch/me"),
             project: None,
             folders: vec![home.join("Taxes")],

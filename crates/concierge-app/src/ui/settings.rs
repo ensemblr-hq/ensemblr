@@ -2,6 +2,7 @@
 //! list of sections, and each section has a pane. `general` holds whether
 //! the app opens at login (ADR 0081); `hotkeys` the global shortcuts, the send key and the in-app shortcuts; `defaults` what
 //! new Tasks start with; `account` this Machine's Account on a Sync server;
+//! `skills` the Concierge Skills every agent gets, beside each agent's own;
 //! `network` the hosts a sandbox may reach; `storage` what Concierge and its
 //! Tasks keep on disk; `diagnostics` what Concierge, Claude Code and this
 //! machine report; `about` the version and who made it. `parts` are the rows
@@ -17,6 +18,7 @@ mod general;
 pub(crate) mod hotkeys;
 mod network;
 pub(crate) mod parts;
+mod skills;
 mod storage;
 mod view;
 

@@ -8,7 +8,7 @@
 //! The daemon turns what `claude` says into `Event`s and appends them to
 //! the [`Store`]. The events, their hybrid logical clock and their JSON form
 //! live in `concierge-event` (ADR 0011), which the Sync server uses without
-//! this store. Tasks, Projects, Automations, Runs and Outputs are
+//! this store. Tasks, Projects, Automations, Skills, Runs and Outputs are
 //! projections of the log, and [`Store::rebuild_projections`] recreates them
 //! from it. A [`Reader`] reads them, and history and search, on a connection
 //! of its own.
@@ -50,8 +50,8 @@ pub use files::{ProjectFileEntry, ScratchEntry, SessionParts};
 pub use hashes::KnownHash;
 pub use places::FolderPlace;
 pub use query::{
-    Cursor, DeletedTask, HistoryPage, MAX_PAGE, RecordedOutput, RunSummary, SearchHit, SnippetPart,
-    TaskSummary,
+    Cursor, DeletedTask, HistoryPage, MAX_PAGE, RecordedOutput, RunSummary, SearchHit, SkillEntry,
+    SnippetPart, TaskSummary,
 };
 pub use reader::Reader;
 pub use sharing::{SharedWith, SharingAccount, TaskSharing};

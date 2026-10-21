@@ -1,6 +1,7 @@
 //! The last three tabs: the Instructions, previewed with Edit in editor;
-//! the files in the Project's Memory; and its Connectors, inline rather
-//! than in the sidebar menu's dialog.
+//! the files in the Project's Memory, which open in the user's editor and
+//! can be deleted; and its Connectors, inline rather than in the sidebar
+//! menu's dialog.
 
 use std::path::Path;
 
@@ -8,21 +9,22 @@ use concierge_client::{InstructionsPreview, MemoryFile};
 use gpui::assets::IconName as Lucide;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{TextView, TextViewStyle};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
+use super::memory::confirm_delete;
 use super::{ProjectView, clickable, failed, loading};
 use crate::model::connectors::PROJECT_LINE;
-use crate::model::projects::screen::memory_name;
+use crate::model::projects::screen::{MEMORY_EMPTY, MEMORY_LINE, is_memory_index, memory_name};
 use crate::state::project::Read;
 use crate::ui::conflicts::{self, conflict_badge};
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element};
 use crate::ui::markdown;
 use crate::ui::parts::{file_icon, muted};
-use crate::ui::settings::parts::{group, note, section};
+use crate::ui::settings::parts::{alert, group, note, section};
 
 /// Whether `copy` is a Conflict copy of the Instructions, which sit
 /// beside `CLAUDE.md`, rather than of a file in the Memory.
@@ -42,7 +44,7 @@ impl ProjectView {
                 cx,
             ),
             Read::Loaded(preview) if preview.text.trim().is_empty() => muted(
-                "No Instructions yet. Write down how Claude should work in this Project: who \
+                "No Instructions yet. Write down how the agent should work in this Project: who \
                  it's for, what to keep in mind, what to avoid.",
                 cx,
             )
@@ -57,8 +59,8 @@ impl ProjectView {
         section(
             "Instructions",
             Some(
-                "Claude follows these in every Task of this Project. They're the Project's \
-                 CLAUDE.md.",
+                "Every agent follows these in every Task of this Project: Claude Code, Codex and \
+                 Pi. They're the Project's CLAUDE.md.",
             ),
             body,
             cx,
@@ -87,12 +89,9 @@ impl ProjectView {
         let body = match self.model.read(cx).memory() {
             Read::Loading => loading(),
             Read::Failed(_) => failed("retry-project-memory", "the Memory", &self.model, cx),
-            Read::Loaded(memory) if memory.files.is_empty() => muted(
-                "Nothing yet. Claude saves what it learns here as it works in this Project's \
-                 Tasks.",
-                cx,
-            )
-            .into_any_element(),
+            Read::Loaded(memory) if memory.files.is_empty() => {
+                muted(MEMORY_EMPTY, cx).into_any_element()
+            }
             Read::Loaded(memory) => group(
                 memory
                     .files
@@ -103,17 +102,20 @@ impl ProjectView {
             )
             .into_any_element(),
         };
+        let refusal = self.model.read(cx).memory_refusal().map(|refusal| {
+            alert(
+                IconName::CircleAlert,
+                cx.theme().danger,
+                refusal.to_owned(),
+                cx,
+            )
+        });
         let body = v_flex()
             .gap_3()
             .children(self.conflicts_row("memory-conflicts", false, cx))
+            .children(refusal)
             .child(body);
-        section(
-            "Memory",
-            Some("What Claude has learned and keeps across this Project's Tasks."),
-            body,
-            cx,
-        )
-        .into_any_element()
+        section("Memory", Some(MEMORY_LINE), body, cx).into_any_element()
     }
 
     /// The badge that lists the Conflict copies of the Instructions, or of
@@ -143,10 +145,17 @@ impl ProjectView {
         )
     }
 
-    /// One file of the Memory: its name and what it is about. A click
-    /// opens it, and a right click opens the menu files have everywhere.
+    /// One file of the Memory: its name and what it is about, and Delete…
+    /// for every file but the index. A click opens it in the user's
+    /// editor, and a right click opens the menu files have everywhere.
     fn memory_row(&self, file: &MemoryFile, cx: &Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
+        let file_name = file
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let delete = (!is_memory_index(&file.path)).then(|| self.delete_button(&file_name, cx));
         let row = h_flex()
             .id(SharedString::from(format!(
                 "project-memory-{}",
@@ -171,13 +180,39 @@ impl ProjectView {
                             .clone()
                             .map(|description| note(description, cx)),
                     ),
-            );
+            )
+            .children(delete);
         file_element(
             clickable(row, cx),
             FileTarget::file(&file.path),
             MenuHost::Own,
             &self.app,
         )
+    }
+
+    /// Delete… for the Memory file `file_name`: asks first. It sits in a box
+    /// that takes the click, so the row doesn't open the file as well.
+    fn delete_button(&self, file_name: &str, cx: &Context<'_, Self>) -> AnyElement {
+        let (name, model) = (file_name.to_owned(), self.model.clone());
+        let deleting = model.read(cx).is_deleting_memory(file_name);
+        let selector = format!("delete-memory-{file_name}");
+        div()
+            .id(SharedString::from(format!("delete-memory-box-{file_name}")))
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new(SharedString::from(format!("delete-memory-{file_name}")))
+                    .small()
+                    .ghost()
+                    .icon(Lucide::Trash)
+                    .tooltip("Delete…")
+                    .disabled(deleting)
+                    .on_click(move |_, window, cx| {
+                        confirm_delete(name.clone(), model.clone(), window, cx);
+                    }),
+            )
+            .into_any_element()
     }
 
     pub(super) fn connectors_section(&self, cx: &Context<'_, Self>) -> AnyElement {

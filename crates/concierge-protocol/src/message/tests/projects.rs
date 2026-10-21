@@ -10,6 +10,7 @@ use crate::project::{
 };
 use crate::request::Request;
 use crate::response::Response;
+use crate::skill::{ConciergeSkill, HarnessSkill, HarnessSkills, SkillsList};
 use crate::task::EntryKind;
 
 #[test]
@@ -77,6 +78,38 @@ fn a_projects_outputs_memory_and_instructions_survive_the_wire() {
         },
     });
     assert_eq!(memory["memory"]["files"][0]["description"], Value::Null);
+    round_trip(&Response::MemoryText {
+        text: "- [Tone](tone.md)\n".to_owned(),
+    });
+    let skills = round_trip(&Response::Skills {
+        skills: SkillsList {
+            concierge: vec![ConciergeSkill {
+                name: "weekly-report".to_owned(),
+                description: "Writes the weekly report".to_owned(),
+                enabled: true,
+            }],
+            directory: "/data/skills".into(),
+            harnesses: vec![HarnessSkills {
+                harness: concierge_core::Harness::Pi,
+                directories: vec!["/home/ada/.pi/agent/skills".into()],
+                skills: vec![HarnessSkill {
+                    name: "pdf".to_owned(),
+                    description: None,
+                    path: "/home/ada/.pi/agent/skills/pdf/SKILL.md".into(),
+                }],
+            }],
+        },
+    });
+    assert_eq!(skills["skills"]["harnesses"][0]["harness"], json!("pi"));
+    round_trip(&Response::SkillText {
+        text: "---\nname: pdf\n---\n".to_owned(),
+    });
+    let without_description: HarnessSkill = serde_json::from_value(json!({
+        "name": "pdf",
+        "path": "/p/SKILL.md",
+    }))
+    .unwrap();
+    assert_eq!(without_description.description, None);
     round_trip(&Response::InstructionsPreview {
         preview: InstructionsPreview {
             text: "Answer in German.".to_owned(),

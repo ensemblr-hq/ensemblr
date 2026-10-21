@@ -19,6 +19,7 @@ use crate::project::{
     InstructionsPreview, OutputInfo, ProjectInfo, ProjectMemory, ProjectOutput, TaskDirectories,
 };
 use crate::search::SearchHit;
+use crate::skill::SkillsList;
 use crate::storage::{StorageReport, TaskStorage, TrashOutcome};
 use crate::task::{HistoryPage, TaskInfo, TaskState};
 use crate::wire;
@@ -207,6 +208,21 @@ pub enum Response {
     Memory {
         /// The Memory.
         memory: ProjectMemory,
+    },
+    /// What one file of a Project's Memory holds.
+    MemoryText {
+        /// The text, as UTF-8 with anything else replaced.
+        text: String,
+    },
+    /// Concierge Skills and each installed Harness's own.
+    Skills {
+        /// The Skills.
+        skills: SkillsList,
+    },
+    /// The whole `SKILL.md` of a Concierge Skill.
+    SkillText {
+        /// The text.
+        text: String,
     },
     /// The Outputs of a Project's Tasks, the most recently changed first.
     ProjectOutputs {

@@ -130,12 +130,12 @@ pub struct InstructionsPreview {
     pub truncated: bool,
 }
 
-/// A Project's Memory: the files Claude Code keeps for the Project's
-/// directory, which every Task in it shares (ADR 0006).
+/// A Project's Memory: the files every Task in it reads and adds to,
+/// whichever Harness it runs on (ADR 0090).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectMemory {
-    /// The directory Claude Code keeps them in. It doesn't exist until
-    /// Claude first saves something there.
+    /// The directory the daemon keeps them in. It doesn't exist until a
+    /// Task first saves something there.
     pub directory: PathBuf,
     /// Its files: the index, `MEMORY.md`, first, then the rest by name.
     pub files: Vec<MemoryFile>,
@@ -146,8 +146,8 @@ pub struct ProjectMemory {
 pub struct MemoryFile {
     /// Where it is.
     pub path: PathBuf,
-    /// What it is about, from the `description:` line Claude Code writes at
-    /// its top, when it has one.
+    /// What it is about, from the `description:` in its front matter,
+    /// when it has one.
     #[serde(default)]
     pub description: Option<String>,
     /// When it last changed, in milliseconds since the Unix epoch, or

@@ -2,7 +2,7 @@
 
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, AutomationId, Folder, Grant, Harness, ProjectId, SessionId,
-    Task, TaskId,
+    Skill, SkillName, Task, TaskId,
 };
 use uuid::Uuid;
 
@@ -10,7 +10,7 @@ use super::{StoredEvent, from_json, to_json};
 use crate::blob::{BlobHash, BlobRef};
 use crate::event::{
     AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy, ProjectEvent, ProjectFile,
-    ProjectFileRoot, ScratchFile, TaskActivity, TaskEvent,
+    ProjectFileRoot, ScratchFile, SkillEvent, TaskActivity, TaskEvent,
 };
 
 fn task() -> Task {
@@ -167,6 +167,93 @@ fn a_run_outcome_from_a_newer_version_reads_as_unknown() {
     let back: StoredEvent = from_json(json).unwrap();
 
     assert_eq!(back.to_event().unwrap(), None);
+}
+
+const SKILL_TEXT: &str = "---\nname: pdf-forms\ndescription: Fill in PDF forms\n---\nUse it.\n";
+
+fn skill() -> Skill {
+    Skill::parse(SKILL_TEXT).unwrap()
+}
+
+fn skill_name() -> SkillName {
+    SkillName::new("pdf-forms").unwrap()
+}
+
+#[test]
+fn every_kind_of_skill_event_survives_a_round_trip_through_json() {
+    for event in [
+        SkillEvent::Saved(skill()),
+        SkillEvent::Enabled {
+            skill: skill_name(),
+            enabled: false,
+        },
+        SkillEvent::Deleted {
+            skill: skill_name(),
+        },
+    ] {
+        let event = Event::Skill(event);
+
+        assert_eq!(round_trip(&event), Some(event));
+    }
+}
+
+#[test]
+fn a_skill_event_is_written_as_the_skill_group_with_a_name() {
+    let json = |event| to_json(&StoredEvent::from_event(&Event::Skill(event))).unwrap();
+
+    assert_eq!(
+        json(SkillEvent::Saved(skill())),
+        r#"{"group":"skill","kind":"saved","name":"pdf-forms","text":"---\nname: pdf-forms\ndescription: Fill in PDF forms\n---\nUse it.\n"}"#
+    );
+    assert_eq!(
+        json(SkillEvent::Enabled {
+            skill: skill_name(),
+            enabled: true,
+        }),
+        r#"{"group":"skill","kind":"enabled","name":"pdf-forms","enabled":true}"#
+    );
+    assert_eq!(
+        json(SkillEvent::Deleted {
+            skill: skill_name(),
+        }),
+        r#"{"group":"skill","kind":"deleted","name":"pdf-forms"}"#
+    );
+}
+
+#[test]
+fn a_skill_whose_name_differs_from_its_text_or_breaks_the_rules_is_corrupt() {
+    let decode = |json: &str| from_json::<StoredEvent>(json).unwrap().to_event();
+
+    assert!(
+        decode(
+            r#"{"group":"skill","kind":"saved","name":"other","text":"---\nname: pdf-forms\ndescription: d\n---\n"}"#
+        )
+        .is_err()
+    );
+    assert!(
+        decode(r#"{"group":"skill","kind":"saved","name":"pdf-forms","text":"no front matter"}"#)
+            .is_err()
+    );
+    assert!(
+        decode(r#"{"group":"skill","kind":"enabled","name":"Bad Name","enabled":true}"#).is_err()
+    );
+    assert!(decode(r#"{"group":"skill","kind":"deleted","name":"-x"}"#).is_err());
+}
+
+#[test]
+fn a_skill_kind_from_a_newer_version_reads_as_unknown() {
+    let json = r#"{"group":"skill","kind":"renamed","name":"pdf-forms","to":"forms"}"#;
+    let back: StoredEvent = from_json(json).unwrap();
+
+    assert_eq!(back.to_event().unwrap(), None);
+}
+
+#[test]
+fn a_skill_event_belongs_to_no_task_and_is_no_activity() {
+    let event = Event::Skill(SkillEvent::Saved(skill()));
+
+    assert_eq!(event.task(), None);
+    assert!(!event.is_activity());
 }
 
 #[test]

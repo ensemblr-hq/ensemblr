@@ -140,7 +140,7 @@ pub(crate) fn file_items(
     app: &Entity<AppState>,
     cx: &App,
 ) -> PopupMenu {
-    let plan = file_menu(target.copies_image, target.path.exists());
+    let plan = file_menu(&target.path, target.copies_image, target.path.exists());
     let item = |item: FileItem| {
         let (path, app) = (target.path.clone(), app.clone());
         PopupMenuItem::new(item.label())
@@ -157,9 +157,16 @@ pub(crate) fn file_items(
         .opening
         .iter()
         .fold(menu, |menu, opening| menu.item(item(*opening)));
-    plan.copying
+    let menu = plan
+        .copying
         .iter()
-        .fold(menu.separator(), |menu, copying| menu.item(item(*copying)))
+        .fold(menu.separator(), |menu, copying| menu.item(item(*copying)));
+    if plan.adding.is_empty() {
+        return menu;
+    }
+    plan.adding
+        .iter()
+        .fold(menu.separator(), |menu, adding| menu.item(item(*adding)))
 }
 
 /// The line that says the file is gone. Nothing to click, but it reads as
@@ -177,6 +184,7 @@ fn icon(item: FileItem) -> Icon {
         FileItem::OpenWith => Icon::new(Lucide::AppWindow),
         FileItem::CopyPath => Icon::new(IconName::Copy),
         FileItem::CopyImage => Icon::new(Lucide::Image),
+        FileItem::AddToSkills => Icon::new(IconName::Plus),
     }
 }
 
@@ -191,6 +199,10 @@ fn run(item: FileItem, path: &Path, app: &Entity<AppState>, window: &Window, cx:
             cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
         }
         FileItem::CopyImage => copy_image(path, app, cx),
+        FileItem::AddToSkills => {
+            let path = path.to_path_buf();
+            app.update(cx, |_, cx| AppState::add_to_skills(path, cx));
+        }
         FileItem::Open | FileItem::ShowInFolder | FileItem::OpenWith => {}
     }
 }
@@ -203,7 +215,7 @@ fn desktop_action(item: FileItem, path: &Path) -> Option<Action> {
         FileItem::Open => Some(Action::Open(path)),
         FileItem::ShowInFolder => Some(Action::ShowInFolder(path)),
         FileItem::OpenWith => Some(Action::OpenWith(path)),
-        FileItem::CopyPath | FileItem::CopyImage => None,
+        FileItem::CopyPath | FileItem::CopyImage | FileItem::AddToSkills => None,
     }
 }
 
