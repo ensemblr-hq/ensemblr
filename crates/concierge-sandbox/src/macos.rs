@@ -272,7 +272,8 @@ pub(crate) fn full_entry(
 /// that holds a path comes last and decides it. No directory above a
 /// read-only Folder can be removed or made again, or renaming a parent
 /// would move the Folder out from under its rule, as with protected
-/// entries below Full access.
+/// entries below Full access, and nothing kept writable in one can be moved
+/// out of it or removed ([`pin_writable`]).
 ///
 /// What Full access loses in here is little: it keeps the machine's
 /// network, processes and services, which is also why this is no boundary
@@ -303,7 +304,33 @@ pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
             directory,
         )?;
     }
+    pin_writable(&mut profile, reach)?;
     Ok(profile)
+}
+
+/// Keeps in place what stays writable right inside a read-only Folder, or
+/// inside something in one that isn't writable: a writable Folder, the
+/// Scratch, the harness's state. Its own rule would let it be moved out or
+/// removed, which changes the read-only Folder (ADR 0093). What's under it
+/// stays writable.
+fn pin_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError> {
+    let folders = reach.read_only();
+    let shown = reach.shown();
+    for (path, show) in shown.iter() {
+        let inside = folders.iter().any(|folder| path.starts_with(folder));
+        let in_writable = path
+            .parent()
+            .is_some_and(|parent| shown.get(parent) == Show::Write);
+        if show == Show::Write && inside && !in_writable {
+            deny(
+                profile,
+                "file-write-unlink file-write-create",
+                "literal",
+                path,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The system's certificates as a file, which every sandbox reads under
@@ -383,7 +410,8 @@ pub(crate) fn profile(
         allow(&mut profile, "file-read-metadata", "literal", directory);
     }
     // None of the directories above what a rule decides can be moved aside
-    // or replaced, so every path keeps the rule that holds it.
+    // or replaced, so every path keeps the rule that holds it. Nor can what
+    // is writable inside a read-only Folder.
     for directory in &ancestors(&decided) {
         deny(
             &mut profile,
@@ -392,6 +420,7 @@ pub(crate) fn profile(
             directory,
         )?;
     }
+    pin_writable(&mut profile, reach)?;
     Ok(profile)
 }
 

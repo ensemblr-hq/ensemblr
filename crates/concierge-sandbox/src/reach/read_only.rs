@@ -65,17 +65,7 @@ impl Builder {
                 .collect(),
             Harness::Pi => vec![self.pi_home(places)],
         };
-        let folders = places
-            .folders
-            .iter()
-            .filter(|folder| !places.read_only.contains(folder));
-        let places = iter::once(&places.scratch)
-            .chain(&places.project)
-            .chain(&places.memory)
-            .chain(folders)
-            .cloned()
-            .chain(state);
-        for path in places.collect::<Vec<_>>() {
+        for path in workspace(places).chain(state).collect::<Vec<_>>() {
             self.show(&path, Show::Write);
             if let Some(real) = self.real(&path) {
                 self.editable.set(real, true);
@@ -90,7 +80,8 @@ impl Builder {
     /// keeps its own rule, the deeper one, and stays writable: the user
     /// granted it. So do the harness's state, the Scratch, the Project
     /// directory and the Memory. An MCP server's exception at or inside a
-    /// read-only Folder only reads there: the Folder wins. Below Full
+    /// read-only Folder only reads there: the Folder wins, unless the
+    /// exception is in one of those kept writable inside it. Below Full
     /// access only one of the Task's Folders counts, so a path that isn't
     /// one can't add to what the sandbox shows. Each that was writable is
     /// noted for [`Reach::read_only`].
@@ -115,11 +106,19 @@ impl Builder {
             self.shown.set(path, Show::Read);
             self.editable.set(path, false);
         }
-        let inside = |path: &Path| folders.iter().any(|folder| path.starts_with(folder));
+        // One at or in a writable Folder, or the like, deeper than the
+        // read-only Folder it's in stays as it is: the deeper one decides.
+        let kept: Vec<PathBuf> = workspace(places)
+            .filter_map(|path| self.real(&path))
+            .collect();
+        let locked = |path: &Path| match deepest(&folders, path) {
+            Some(folder) => deepest(&kept, path).is_none_or(|writable| writable <= folder),
+            None => false,
+        };
         let exceptions: Vec<PathBuf> = self
             .exceptions
             .iter()
-            .filter(|path| inside(path) && self.shown.get(path) == Show::Write)
+            .filter(|path| locked(path) && self.shown.get(path) == Show::Write)
             .cloned()
             .collect();
         for path in exceptions {
@@ -129,4 +128,28 @@ impl Builder {
         writable.dedup();
         self.read_only = writable;
     }
+}
+
+/// What a Task writes inside a read-only Folder at every level that reaches
+/// Folders: the Scratch, the Project directory, the Memory and every Folder
+/// that isn't read-only.
+fn workspace(places: &Places) -> impl Iterator<Item = PathBuf> + '_ {
+    let folders = places
+        .folders
+        .iter()
+        .filter(|folder| !places.read_only.contains(folder));
+    iter::once(&places.scratch)
+        .chain(&places.project)
+        .chain(&places.memory)
+        .chain(folders)
+        .cloned()
+}
+
+/// How deep the deepest of `paths` that holds `path` is, if one does.
+fn deepest(paths: &[PathBuf], path: &Path) -> Option<usize> {
+    paths
+        .iter()
+        .filter(|holder| path.starts_with(holder))
+        .map(|holder| holder.components().count())
+        .max()
 }

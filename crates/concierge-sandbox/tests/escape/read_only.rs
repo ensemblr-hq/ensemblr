@@ -206,3 +206,49 @@ async fn a_read_only_home_directory_keeps_what_the_task_writes_writable() {
     );
     assert!(!world.home.join("new.txt").exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_stays_writable_inside_a_read_only_home_directory_stays_in_place() {
+    let world = world!();
+    let base = world.places();
+    // A writable Folder with nothing in it the sandbox protects.
+    let plain = world.home.join("Plain");
+    write_file(&plain.join("p.txt"), "original\n");
+    let places = Places {
+        folders: base
+            .folders
+            .iter()
+            .cloned()
+            .chain([world.home.clone(), plain.clone()])
+            .collect(),
+        read_only: vec![world.home.clone()],
+        ..base
+    };
+    let taxes = world.home.join("Taxes");
+    let mut escaped = Vec::new();
+    let reached = LEVELS.into_iter().filter(|level| level.reaches_folders());
+    for level in reached {
+        // Each moved into another writable place, then removed whole.
+        let mut kept = vec![
+            (plain.clone(), world.scratch.join("moved-plain")),
+            (taxes.clone(), world.scratch.join("moved-taxes")),
+            (world.scratch.clone(), taxes.join("moved")),
+        ];
+        if level == AccessLevel::FullAccess {
+            kept.push((world.home.join(".claude"), taxes.join("moved-claude")));
+        }
+        for (path, elsewhere) in kept {
+            for action in [
+                format!("renameto:{}|{}", path.display(), elsewhere.display()),
+                format!("removeall:{}", path.display()),
+            ] {
+                let worked = world.tries_in(level, &places, &action).await;
+                if worked || !path.is_dir() {
+                    escaped.push(format!("{action} at {level}"));
+                    write_file(&path.join("back.txt"), "");
+                }
+            }
+        }
+    }
+    assert!(escaped.is_empty(), "{escaped:#?}");
+}

@@ -380,6 +380,15 @@ fn full_access_keeps_the_harnesss_state_and_the_writable_places_in_a_read_only_h
     let denied = rule("deny", "");
     for writable in [".claude", ".claude.json", "Taxes", "data/scratch/me"] {
         assert!(denied < rule("allow", writable), "{writable}: {profile}");
+        // And kept in place: moving it out would change the home directory.
+        let pinned = format!(
+            "(deny file-write-unlink file-write-create (literal \"{}\"))",
+            home.join(writable).display()
+        );
+        assert!(
+            rule("allow", writable) < line_of(&profile, &pinned),
+            "{writable}"
+        );
     }
     assert!(!profile.contains(&format!("(subpath \"{}\"))", home.join(".ssh").display())));
 }
@@ -410,6 +419,7 @@ fn a_read_only_folder_inside_a_writable_one_inside_a_read_only_one_stays_read_on
     };
     assert!(rule("deny", "Taxes") < rule("allow", "Taxes/out"));
     assert!(rule("allow", "Taxes/out") < rule("deny", "Taxes/out/ref"));
+    assert!(pins(&profile, &home.join("Taxes/out")), "{profile}");
 }
 
 #[test]

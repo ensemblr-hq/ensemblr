@@ -160,6 +160,37 @@ fn an_mcp_servers_exception_inside_a_read_only_folder_only_reads_there() {
 }
 
 #[test]
+fn an_mcp_servers_exception_at_or_in_a_writable_folder_inside_a_read_only_one_keeps_it_writable() {
+    let home = Fixture::new(&FILES);
+    let config = Config {
+        allow: Vec::new(),
+        servers: vec![ServerException {
+            name: "notes".to_owned(),
+            read: Vec::new(),
+            write: vec![
+                home.folder.clone(),
+                home.folder.join("ref"),
+                home.home.join("scratch"),
+                home.home.join("Photos"),
+            ],
+            hosts: Vec::new(),
+            ports: Vec::new(),
+        }],
+    };
+    let places = home.read_only_places(
+        vec![home.home.clone(), home.folder.clone()],
+        vec![home.home.clone()],
+    );
+    let reach = Reach::new(AccessLevel::FolderAccess, &places, &config).unwrap();
+
+    for writable in ["folder", "folder/ref/notes.txt", "scratch"] {
+        assert_eq!(home.shown(&reach, writable), Show::Write, "{writable}");
+    }
+    // One that is nothing kept writable only reads, as the home directory.
+    assert_eq!(home.shown(&reach, "Photos/other.txt"), Show::Read);
+}
+
+#[test]
 fn full_access_keeps_what_the_task_writes_writable_inside_a_read_only_home_directory() {
     let home = Fixture::new(&[".claude/settings.json", ".claude.json", "notes.txt"]);
     let inner = home.folder.join("ref");

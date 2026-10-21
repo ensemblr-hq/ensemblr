@@ -69,6 +69,11 @@ fn probe() {
         }
         "remove" => fs::remove_file(target).is_ok(),
         "rename" => fs::rename(target, format!("{target}.moved")).is_ok(),
+        // `rm -rf <directory>`, and `mv <from> <to>`: `renameto:<from>|<to>`.
+        "removeall" => fs::remove_dir_all(target).is_ok(),
+        "renameto" => target
+            .split_once('|')
+            .is_some_and(|(from, to)| fs::rename(from, to).is_ok()),
         "move" => move_and_write(target),
         "swap" => swap(target),
         "link" => link(target),
