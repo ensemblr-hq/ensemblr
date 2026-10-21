@@ -213,7 +213,9 @@ shift 1
 exec "$@"
 "#;
 
-/// Writes `codex` in `directory`: the fake `codex` with its files there.
+/// Writes `codex-program` in `directory`: the fake `codex` with its files
+/// there. Not `codex`, which is where a Task's Codex state goes in the data
+/// directory.
 fn write_fake_codex(directory: &Path) {
     let path = |name: &str| directory.join(name).display().to_string();
     let mut wrapper = String::from("#!/bin/sh\n");
@@ -226,8 +228,8 @@ fn write_fake_codex(directory: &Path) {
         writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
     }
     writeln!(wrapper, "exec /bin/sh '{FAKE_CODEX}' \"$@\"").unwrap();
-    fs::write(path("codex"), wrapper).unwrap();
-    fs::set_permissions(path("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(path("codex-program"), wrapper).unwrap();
+    fs::set_permissions(path("codex-program"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// A fake `claude` with its own scenario, a home directory, and a daemon
@@ -429,7 +431,7 @@ impl Harness {
             None => config,
         };
         let config = if self.codex {
-            config.with_codex(Codex::at(self.directory.path().join("codex")))
+            config.with_codex(Codex::at(self.directory.path().join("codex-program")))
         } else {
             config
         };

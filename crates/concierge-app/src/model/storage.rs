@@ -20,7 +20,7 @@ pub(crate) const INTRO: &str = "Everything Concierge and its Tasks keep on this 
      Tasks included. What you remove here goes to the trash.";
 
 /// What "Clean up deleted Tasks" takes, and what it leaves.
-pub(crate) const CLEANUP_LINE: &str = "Their Scratch and Claude Code session files. Files they \
+pub(crate) const CLEANUP_LINE: &str = "Their Scratch, Claude Code and Codex session files. Files they \
      made in your Folders or home directory stay: remove those one by one under Tasks.";
 
 /// What the list of Tasks is.
@@ -230,7 +230,7 @@ pub(crate) struct Share {
 }
 
 /// Each kind of file in `totals`, in the order the pane shows them.
-pub(crate) const fn shares(totals: &StorageTotals) -> [Share; 6] {
+pub(crate) const fn shares(totals: &StorageTotals) -> [Share; 7] {
     [
         Share {
             label: "Scratch",
@@ -247,6 +247,10 @@ pub(crate) const fn shares(totals: &StorageTotals) -> [Share; 6] {
         Share {
             label: "Claude Code sessions",
             bytes: totals.claude_sessions,
+        },
+        Share {
+            label: "Codex sessions",
+            bytes: totals.codex_sessions,
         },
         Share {
             label: "Speech models",
@@ -286,6 +290,7 @@ pub(crate) const fn kind_label(item: &StorageItem) -> &'static str {
         } => "Changed",
         StorageItemKind::WorkFolder => "Work folder",
         StorageItemKind::ClaudeCode => "Claude Code",
+        StorageItemKind::Codex => "Codex",
         StorageItemKind::SpeechModel => "Speech model",
     }
 }
@@ -336,6 +341,7 @@ pub(crate) const fn trash_button(item: &StorageItem) -> Option<TrashButton> {
         StorageItemKind::Scratch { .. }
         | StorageItemKind::WorkFolder
         | StorageItemKind::ClaudeCode
+        | StorageItemKind::Codex
         | StorageItemKind::SpeechModel => IN_USE,
     }))
 }

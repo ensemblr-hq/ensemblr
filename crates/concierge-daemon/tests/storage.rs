@@ -17,10 +17,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use concierge_client::{StorageItem, StorageItemKind, StorageReport, TaskStorage};
-use concierge_core::{AccessLevel, ApprovalMode, OutputChange, TaskId};
+use concierge_client::{Client, StorageItem, StorageItemKind, StorageReport, TaskStorage};
+use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, OutputChange, TaskId};
 use concierge_sandbox::claude_projects_entry;
-use support::{HANDSHAKE, Harness, turn_finished, updates_until};
+use support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
 
 /// A turn whose `claude` writes `report.md` in the Scratch and
 /// `summary.md` beside `notes`, and adds a line to `notes`, through its
@@ -463,4 +463,206 @@ async fn a_tasks_work_folder_is_listed_on_its_own_and_its_work_files_are_not() {
         after.items.iter().all(|item| item.path != work),
         "{after:?}"
     );
+}
+
+/// A daemon with the fake `codex`, and a Codex Task that has run a turn, so
+/// Codex gave it a thread.
+async fn codex_task(harness: &Harness, client: &Client) -> (TaskId, String) {
+    let task = client
+        .create_task_on(
+            Some(TaskHarness::Codex),
+            Some(AccessLevel::FullAccess),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            Some(Vec::new()),
+        )
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    (task.id, harness.codex_threads().remove(0))
+}
+
+fn with_codex() -> Harness {
+    Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        codex: true,
+        ..Fake::default()
+    })
+}
+
+/// What a Codex Task leaves: its state directory, and its rollout under
+/// Codex's home. Also a state directory and a rollout of other Tasks, which
+/// must never be touched.
+struct CodexFiles {
+    state: PathBuf,
+    rollout: PathBuf,
+    other_state: PathBuf,
+    other_rollout: PathBuf,
+}
+
+fn codex_files(harness: &Harness, task: TaskId, thread: &str) -> CodexFiles {
+    let sessions = harness.home().join(".codex/sessions/2026/01/02");
+    let write = |path: PathBuf, text: &str| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    };
+    let rollout_name = |thread: &str| format!("rollout-2026-01-02T03-04-05-{thread}.jsonl");
+    CodexFiles {
+        state: write(
+            harness
+                .data()
+                .join("codex")
+                .join(task.to_string())
+                .join("state_5.sqlite"),
+            "state",
+        )
+        .parent()
+        .unwrap()
+        .to_owned(),
+        rollout: write(sessions.join(rollout_name(thread)), "{}\n{}\n"),
+        other_state: write(
+            harness.data().join("codex/someone-else/state_5.sqlite"),
+            "state",
+        ),
+        other_rollout: write(
+            sessions.join(rollout_name("00000000-0000-7000-8000-000000000000")),
+            "{}\n",
+        ),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_lists_its_state_directory_and_rollout_and_deleting_it_moves_both_to_the_trash()
+ {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let (task, thread) = codex_task(&harness, &client).await;
+    let files = codex_files(&harness, task, &thread);
+
+    let live = client.storage().await.unwrap();
+    let listed_live = listed(&live, task);
+    for path in [&files.state, &files.rollout] {
+        let found = item(listed_live, path);
+        assert_eq!(found.kind, StorageItemKind::Codex);
+        assert!(found.exists && found.size > 0);
+        assert!(!found.removable && !found.cleanup, "{found:?}");
+    }
+    assert!(
+        listed_live
+            .items
+            .iter()
+            .all(|item| item.path != files.other_state && item.path != files.other_rollout),
+        "{listed_live:?}"
+    );
+    assert!(live.totals.codex_sessions > 0);
+    assert_eq!(live.totals.claude_sessions, 0);
+    let refused = client
+        .trash_files(vec![files.rollout.clone()])
+        .await
+        .unwrap();
+    assert_eq!(refused.trashed, Vec::<PathBuf>::new());
+    assert!(files.rollout.exists());
+
+    client.delete_task(task).await.unwrap();
+
+    assert!(!files.state.exists() && !files.rollout.exists());
+    assert!(files.other_state.exists() && files.other_rollout.exists());
+    let in_trash = trashed(&harness);
+    for name in [
+        "state_5.sqlite".to_owned(),
+        files
+            .rollout
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+    ] {
+        let found = in_trash.contains(&name) || in_trash.contains(&task.to_string());
+        assert!(found, "{name} not in {in_trash:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_codex_task_with_only_its_codex_files_left_is_listed_and_they_go_to_the_trash_from_their_roots()
+ {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let (task, thread) = codex_task(&harness, &client).await;
+    client.delete_task(task).await.unwrap();
+    // What a deletion before Storage listed these left behind.
+    let files = codex_files(&harness, task, &thread);
+
+    let before = client.storage().await.unwrap();
+
+    let deleted = listed(&before, task);
+    assert!(deleted.deleted.is_some());
+    assert_eq!(before.hidden_deleted_tasks, 0, "{before:?}");
+    for path in [&files.state, &files.rollout] {
+        let found = item(deleted, path);
+        assert!(
+            found.exists && found.removable && found.cleanup,
+            "{found:?}"
+        );
+    }
+
+    let outcome = client
+        .trash_files(vec![
+            files.state.clone(),
+            files.rollout.clone(),
+            files.other_state.clone(),
+            files.other_rollout.clone(),
+        ])
+        .await
+        .unwrap();
+
+    let mut moved = outcome.trashed.clone();
+    moved.sort();
+    let mut expected = vec![files.state.clone(), files.rollout.clone()];
+    expected.sort();
+    assert_eq!(moved, expected, "{outcome:?}");
+    assert_eq!(outcome.refused.len(), 2, "{outcome:?}");
+    assert!(files.other_state.exists() && files.other_rollout.exists());
+    assert_eq!(outcome.report.hidden_deleted_tasks, 1, "{outcome:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_task_lists_no_codex_files_and_counts_none() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let task = client
+        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    let entry = scratch_entry(&harness, task.id);
+    // Files where a Codex Task's would be belong to no Claude Code Task.
+    fs::create_dir_all(harness.data().join("codex").join(task.id.to_string())).unwrap();
+    fs::write(
+        harness
+            .data()
+            .join("codex")
+            .join(task.id.to_string())
+            .join("x"),
+        "x",
+    )
+    .unwrap();
+
+    let report = client.storage().await.unwrap();
+
+    let found = listed(&report, task.id);
+    assert_eq!(item(found, &entry).kind, StorageItemKind::ClaudeCode);
+    assert!(
+        found
+            .items
+            .iter()
+            .all(|item| item.kind != StorageItemKind::Codex)
+    );
+    assert_eq!(report.totals.codex_sessions, 0);
+    assert!(report.totals.claude_sessions > 0);
 }

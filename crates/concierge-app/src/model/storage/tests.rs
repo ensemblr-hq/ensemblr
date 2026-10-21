@@ -187,6 +187,7 @@ fn the_shares_follow_the_totals_and_add_up_to_their_sum() {
         attachments: 2,
         outputs_elsewhere: 4,
         claude_sessions: 8,
+        codex_sessions: 64,
         speech_models: 16,
         database: 32,
     };
@@ -197,6 +198,7 @@ fn the_shares_follow_the_totals_and_add_up_to_their_sum() {
         totals.sum()
     );
     assert_eq!(shares[3].label, "Claude Code sessions");
+    assert_eq!(shares[4].label, "Codex sessions");
     assert!((fraction(16, 64) - 0.25).abs() < f32::EPSILON);
     assert!(fraction(5, 0).abs() < f32::EPSILON);
 }

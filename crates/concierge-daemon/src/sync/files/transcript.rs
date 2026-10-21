@@ -69,6 +69,11 @@ struct Place {
     root: PathBuf,
 }
 
+/// The directory under `codex_home` where Codex keeps its rollouts.
+pub(crate) fn codex_sessions(codex_home: &Path) -> PathBuf {
+    codex_home.join(SESSIONS)
+}
+
 /// Where `task`'s transcript is on this Machine: for Claude Code, in the
 /// entry of the directory its `claude` runs in; for Codex, its thread's
 /// rollout.
@@ -94,7 +99,7 @@ fn place_in(layout: &Layout, codex_home: &Path, task: &Task) -> Place {
             }
         }
         Harness::Codex => {
-            let sessions = codex_home.join(SESSIONS);
+            let sessions = codex_sessions(codex_home);
             Place {
                 path: rollout_path(&sessions, task.session()),
                 root: sessions,
@@ -105,7 +110,7 @@ fn place_in(layout: &Layout, codex_home: &Path, task: &Task) -> Place {
 
 /// Codex's home directory: the `CODEX_HOME` the sandbox is given, or
 /// `~/.codex`.
-fn codex_home(shared: &Shared) -> PathBuf {
+pub(crate) fn codex_home(shared: &Shared) -> PathBuf {
     shared
         .codex
         .as_ref()
@@ -122,7 +127,7 @@ fn rollout_path(sessions: &Path, session: SessionId) -> PathBuf {
 
 /// The rollout in `sessions/<year>/<month>/<day>` whose name ends with
 /// `-<thread>.jsonl`. Links aren't looked through.
-fn find_rollout(sessions: &Path, thread: &str) -> Option<PathBuf> {
+pub(crate) fn find_rollout(sessions: &Path, thread: &str) -> Option<PathBuf> {
     let suffix = format!("-{thread}.jsonl");
     let directories = |parent: &Path| -> Vec<PathBuf> {
         fs::read_dir(parent)

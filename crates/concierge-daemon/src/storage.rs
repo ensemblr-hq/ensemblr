@@ -30,6 +30,7 @@ use tokio::task::spawn_blocking;
 use crate::describe::describe;
 use crate::layout::Layout;
 use crate::registry::{Registry, internal, unknown_task};
+use crate::sync::files;
 use inventory::Inventory;
 use scan::Scan;
 
@@ -81,7 +82,7 @@ pub(crate) async fn trash(
 }
 
 /// Moves what goes with the deleted Task `task` to the trash: its Scratch
-/// and its Claude Code files, and those of `outputs` that are files it
+/// and its Claude Code or Codex files, and those of `outputs` that are files it
 /// created outside the Scratch. A file it only changed was the user's
 /// before, so it never goes this way. What can't be moved stays, listed in
 /// Storage.
@@ -142,6 +143,7 @@ async fn inventory(registry: &Registry, only: Option<TaskId>) -> Result<Inventor
         .await
         .map_err(|error| internal(&error))?;
     inventory.reserved = registry.reserved_tasks();
+    inventory.codex_home = files::codex_home(&registry.shared);
     Ok(inventory)
 }
 

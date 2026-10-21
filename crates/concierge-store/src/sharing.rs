@@ -133,22 +133,31 @@ pub(crate) fn admits(
     machine: Uuid,
     event: &StoredEvent,
 ) -> Result<bool, StoreError> {
-    let owners_only = |event: &StoredTaskEvent| match event {
-        StoredTaskEvent::CollaboratorInvited { task, .. }
-        | StoredTaskEvent::CollaboratorRemoved { task, .. }
-        | StoredTaskEvent::FolderAttached { task, .. }
-        | StoredTaskEvent::FolderDetached { task, .. } => Some(*task),
-        _ => None,
-    };
-    let Some(account) = account_of(transaction, machine)? else {
-        return Ok(match event {
-            StoredEvent::Task(event) => match owners_only(event) {
-                Some(task) => owner(transaction, task)?.is_none(),
-                None => true,
-            },
-            _ => true,
-        });
-    };
+    match account_of(transaction, machine)? {
+        Some(account) => admits_from(transaction, account, event),
+        None => admits_own(transaction, event),
+    }
+}
+
+/// Whether the fold takes this Account's own `event`: all of them, but an
+/// invitation, a removal or a change to the Folders in a Task another
+/// Account started.
+fn admits_own(transaction: &Transaction<'_>, event: &StoredEvent) -> Result<bool, StoreError> {
+    Ok(match event {
+        StoredEvent::Task(event) => match owners_only(event) {
+            Some(task) => owner(transaction, task)?.is_none(),
+            None => true,
+        },
+        _ => true,
+    })
+}
+
+/// Whether the fold takes `event` from another Account, `account`.
+fn admits_from(
+    transaction: &Transaction<'_>,
+    account: Uuid,
+    event: &StoredEvent,
+) -> Result<bool, StoreError> {
     if !belongs_to_the_task(event) {
         return Ok(false);
     }
@@ -164,6 +173,18 @@ pub(crate) fn admits(
         },
         _ => true,
     })
+}
+
+/// The Task of an event only the Account that started the Task may write:
+/// an invitation, a removal, or a change to its Folders.
+const fn owners_only(event: &StoredTaskEvent) -> Option<Uuid> {
+    match event {
+        StoredTaskEvent::CollaboratorInvited { task, .. }
+        | StoredTaskEvent::CollaboratorRemoved { task, .. }
+        | StoredTaskEvent::FolderAttached { task, .. }
+        | StoredTaskEvent::FolderDetached { task, .. } => Some(*task),
+        _ => None,
+    }
 }
 
 /// Whether this Machine knows `task`, deleted or not.
