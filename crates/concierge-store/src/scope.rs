@@ -105,6 +105,7 @@ fn task_of(event: &StoredTaskEvent) -> Option<Uuid> {
         | StoredTaskEvent::ApprovalModeChanged { task, .. }
         | StoredTaskEvent::ModelChanged { task, .. }
         | StoredTaskEvent::ThinkingLevelChanged { task, .. }
+        | StoredTaskEvent::HarnessChanged { task, .. }
         | StoredTaskEvent::SessionStarted { task, .. }
         | StoredTaskEvent::ConnectorsChanged { task, .. }
         | StoredTaskEvent::Archived { task }

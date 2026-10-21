@@ -104,6 +104,7 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
                 | StoredTaskEvent::FolderAttached { .. }
                 | StoredTaskEvent::FolderDetached { .. }
                 | StoredTaskEvent::FolderMapped { .. }
+                | StoredTaskEvent::HarnessChanged { .. }
                 | StoredTaskEvent::SessionStarted { .. }
                 | StoredTaskEvent::CollaboratorInvited { .. }
                 | StoredTaskEvent::CollaboratorRemoved { .. }
@@ -176,13 +177,15 @@ fn admits_from(
 }
 
 /// The Task of an event only the Account that started the Task may write:
-/// an invitation, a removal, or a change to its Folders.
+/// an invitation, a removal, a change to its Folders, or a change of its
+/// Harness (ADR 0088).
 const fn owners_only(event: &StoredTaskEvent) -> Option<Uuid> {
     match event {
         StoredTaskEvent::CollaboratorInvited { task, .. }
         | StoredTaskEvent::CollaboratorRemoved { task, .. }
         | StoredTaskEvent::FolderAttached { task, .. }
-        | StoredTaskEvent::FolderDetached { task, .. } => Some(*task),
+        | StoredTaskEvent::FolderDetached { task, .. }
+        | StoredTaskEvent::HarnessChanged { task, .. } => Some(*task),
         _ => None,
     }
 }

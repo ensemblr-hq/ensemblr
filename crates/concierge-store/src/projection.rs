@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
+use concierge_core::Harness;
 use concierge_event::codec::{
     StoredActivity, StoredAnsweredQuestion, StoredAuthor, StoredAutomation, StoredAutomationEvent,
     StoredConnectorChoices, StoredEvent, StoredOutputChange, StoredProject, StoredProjectEvent,
@@ -32,7 +33,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 15;
+const FOLD_VERSION: i64 = 16;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -252,8 +253,10 @@ fn apply_task(
             rewrite_task(transaction, *task, |stored| StoredTask {
                 claude_session: *session,
                 ..stored
-            })
+            })?;
+            start_conversation(transaction, *task)
         }
+        StoredTaskEvent::HarnessChanged { .. } => change_harness(transaction, at, machine, event),
         StoredTaskEvent::Archived { task } => set_archived(transaction, *task, true),
         StoredTaskEvent::Unarchived { task } => set_archived(transaction, *task, false),
         StoredTaskEvent::Deleted { task } => delete_task(transaction, *task, at),
@@ -320,6 +323,57 @@ fn apply_task_setting(
         }
         _ => Ok(()),
     }
+}
+
+/// Moves the Task to another Harness, unless its conversation has
+/// started: then its Harness is fixed, on every Machine alike (ADR 0088).
+/// It starts on the model and thinking level the event names when this
+/// Account's `machine` wrote it, and on the Harness's defaults in a
+/// Collaborator's copy, whose model is its own.
+fn change_harness(
+    transaction: &Transaction<'_>,
+    at: Hlc,
+    machine: Uuid,
+    event: &StoredTaskEvent,
+) -> Result<(), StoreError> {
+    let StoredTaskEvent::HarnessChanged {
+        task,
+        harness,
+        model,
+        level,
+    } = event
+    else {
+        return Ok(());
+    };
+    let started: Option<bool> = transaction
+        .prepare_cached("SELECT conversation_started FROM tasks WHERE id = ?1")?
+        .query_row(params![key(*task)], |row| row.get(0))
+        .optional()?;
+    if started != Some(false) {
+        return Ok(());
+    }
+    let (model, level) = if sharing::account_of(transaction, machine)?.is_some() {
+        (None, None)
+    } else {
+        (model.clone(), level.clone())
+    };
+    // Claude Code is written as no word, as a Task created on it is.
+    let harness = (harness != Harness::ClaudeCode.word()).then(|| harness.clone());
+    change_task(transaction, *task, at, |stored| StoredTask {
+        harness,
+        model,
+        thinking_level: level,
+        ..stored
+    })
+}
+
+/// Marks the Task's conversation as started: it had a message from the
+/// user, or its Harness started a session.
+fn start_conversation(transaction: &Transaction<'_>, task: Uuid) -> Result<(), StoreError> {
+    transaction
+        .prepare_cached("UPDATE tasks SET conversation_started = 1 WHERE id = ?1")?
+        .execute(params![key(task)])?;
+    Ok(())
 }
 
 /// The events that change who a Task's Collaborators are (ADR 0066).
@@ -390,9 +444,11 @@ fn apply_activity(
         StoredActivity::Message {
             task, author, text, ..
         } => {
-            // The user writing in a Task brings it to the top of its list.
+            // The user writing in a Task brings it to the top of its list,
+            // and fixes its Harness (ADR 0088).
             if *author == StoredAuthor::User {
                 set_place(transaction, *task, at.to_packed())?;
+                start_conversation(transaction, *task)?;
             }
             (task, Some(Cow::Borrowed(text.as_str())))
         }

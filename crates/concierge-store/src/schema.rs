@@ -270,6 +270,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tasks ADD COLUMN owner BLOB;
     ALTER TABLE tasks ADD COLUMN owner_email TEXT;
     ",
+    // 12: `tasks.conversation_started` is 1 once the Task had a message
+    // from the user or its Harness started a session, which fixes its
+    // Harness (ADR 0088). Filled in when the projections rebuild.
+    r"
+    ALTER TABLE tasks ADD COLUMN conversation_started INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// The schema version this build writes.

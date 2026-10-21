@@ -41,6 +41,13 @@ pub struct TaskSummary {
     /// first: when it started or when the user last wrote in it, or where
     /// the user dragged it since, whichever came last.
     pub place: i64,
+    /// Whether its conversation has started: it had a message from the
+    /// user, or its Harness started a session. Its Harness is fixed from
+    /// then on (ADR 0088).
+    pub conversation_started: bool,
+    /// Whether another Account started it and shares it with this one
+    /// (ADR 0086).
+    pub shared_with_this_account: bool,
 }
 
 /// A Task the user deleted, as Storage lists it (ADR 0051).
@@ -219,7 +226,8 @@ pub(crate) fn project(
 pub(crate) fn tasks(connection: &Connection) -> Result<Vec<TaskSummary>, StoreError> {
     collect(
         connection,
-        "SELECT record, title, archived, created, last_activity, pinned, place FROM tasks
+        "SELECT record, title, archived, created, last_activity, pinned, place,
+                conversation_started, owner IS NOT NULL FROM tasks
          ORDER BY last_activity DESC, id",
         [],
         task_summary,
@@ -231,7 +239,8 @@ pub(crate) fn task(
     task: TaskId,
 ) -> Result<Option<TaskSummary>, StoreError> {
     let mut statement = connection.prepare_cached(
-        "SELECT record, title, archived, created, last_activity, pinned, place FROM tasks
+        "SELECT record, title, archived, created, last_activity, pinned, place,
+                conversation_started, owner IS NOT NULL FROM tasks
          WHERE id = ?1",
     )?;
     let mut rows = statement.query(params![key(task.uuid())])?;
@@ -279,6 +288,8 @@ fn task_summary(row: &Row<'_>) -> Result<TaskSummary, StoreError> {
         last_activity: hlc(row.get(4)?)?,
         pinned: row.get(5)?,
         place: row.get(6)?,
+        conversation_started: row.get(7)?,
+        shared_with_this_account: row.get(8)?,
     })
 }
 
