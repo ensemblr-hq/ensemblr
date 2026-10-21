@@ -46,6 +46,7 @@ mod mcp;
 mod options;
 mod outgoing;
 mod permission;
+mod process;
 mod question;
 mod session;
 mod settings;
@@ -55,7 +56,7 @@ mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
 pub use backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
-pub use cli::{Build, Cli, LoginStatus};
+pub use cli::{Build, Cli, LoginStatus, probe};
 pub use context_window::{Compaction, context_window};
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
@@ -65,9 +66,11 @@ pub use event::{
     UserContent, UserMessage, starts_subagent,
 };
 pub use ledger::{GroupLedger, Registration};
+pub use locate::{Located, locate_program};
 pub use mcp::{McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix};
 pub use options::{ModelOption, SessionOptions, SlashCommand};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
+pub use process::{HarnessProcess, Lines};
 pub use question::{
     Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };

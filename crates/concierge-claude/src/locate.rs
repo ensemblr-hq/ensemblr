@@ -10,6 +10,7 @@
 
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -50,6 +51,45 @@ const DEFAULT_SHELL: &str = "/bin/zsh";
 const DEFAULT_SHELL: &str = "/bin/sh";
 
 pub(crate) async fn locate() -> Result<Cli, LocateError> {
+    let Located {
+        program,
+        environment,
+    } = locate_program(PROGRAM).await?;
+    Ok(Cli::with_environment(program, environment))
+}
+
+/// A program found the way the user's login shell would find it, and the
+/// environment its processes run with: the login shell's, with the
+/// program's own directory on its `PATH`.
+///
+/// The variables can be secrets, so `Debug` prints only their names.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Located {
+    /// The program.
+    pub program: PathBuf,
+    /// The variables its processes get on top of this process's own.
+    pub environment: Vec<(OsString, OsString)>,
+}
+
+impl fmt::Debug for Located {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&OsString> = self.environment.iter().map(|(name, _)| name).collect();
+        formatter
+            .debug_struct("Located")
+            .field("program", &self.program)
+            .field("environment", &names)
+            .finish()
+    }
+}
+
+/// Finds the program `name` the way [`Cli::locate`] finds `claude`: on the
+/// login shell's `PATH`, then this process's, then where installers, Nix
+/// and the usual package managers put programs.
+///
+/// # Errors
+///
+/// [`LocateError::NotFound`] when none of those has an executable `name`.
+pub async fn locate_program(name: &str) -> Result<Located, LocateError> {
     let shell = env::var_os("SHELL")
         .filter(|shell| !shell.is_empty())
         .map_or_else(|| PathBuf::from(DEFAULT_SHELL), PathBuf::from);
@@ -80,15 +120,21 @@ pub(crate) async fn locate() -> Result<Cli, LocateError> {
         }
     }
 
-    let Some(program) = find_executable(PROGRAM, &searched).await else {
-        return Err(LocateError::NotFound { searched });
+    let Some(program) = find_executable(name, &searched).await else {
+        return Err(LocateError::NotFound {
+            program: name.to_owned(),
+            searched,
+        });
     };
-    tracing::debug!(program = %program.display(), "found claude");
+    tracing::debug!(program = %program.display(), "found {name}");
     // No login shell PATH: give the processes everything searched instead.
     let path = login_path
         .or_else(|| env::join_paths(&searched).ok())
         .map(|path| with_directory_of(&program, path));
-    Ok(Cli::with_environment(program, with_path(environment, path)))
+    Ok(Located {
+        program,
+        environment: with_path(environment, path),
+    })
 }
 
 /// Where `claude` is, looking only at this process's `PATH` and where the

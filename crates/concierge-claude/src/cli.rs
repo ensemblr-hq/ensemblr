@@ -274,30 +274,50 @@ impl Cli {
 
     async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
         let mut command = self.command();
-        command
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        match time::timeout(PROBE_TIMEOUT, command.output()).await {
-            Ok(Ok(output)) => Ok(output),
-            Ok(Err(source)) => Err(CliError::Run {
-                program: self.program.clone(),
-                source,
-            }),
-            Err(_) => Err(CliError::Timeout {
-                program: self.program.clone(),
-                after: PROBE_TIMEOUT,
-            }),
-        }
+        command.args(arguments);
+        probe(command, &self.program).await
     }
 
     fn unexpected(&self, output: &Output) -> CliError {
+        CliError::unexpected(&self.program, output)
+    }
+}
+
+/// Runs `command`, a Harness's CLI `program` asked about itself such as
+/// its version, without stdin and for at most 30 seconds, and returns what
+/// it printed.
+///
+/// # Errors
+///
+/// [`CliError::Run`] when it can't be run, [`CliError::Timeout`] when it
+/// takes too long.
+pub async fn probe(mut command: Command, program: &Path) -> Result<Output, CliError> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    match time::timeout(PROBE_TIMEOUT, command.output()).await {
+        Ok(Ok(output)) => Ok(output),
+        Ok(Err(source)) => Err(CliError::Run {
+            program: program.to_owned(),
+            source,
+        }),
+        Err(_) => Err(CliError::Timeout {
+            program: program.to_owned(),
+            after: PROBE_TIMEOUT,
+        }),
+    }
+}
+
+impl CliError {
+    /// `program` printed `output`, which isn't what was asked for.
+    #[must_use]
+    pub fn unexpected(program: &Path, output: &Output) -> Self {
         let mut printed = String::from_utf8_lossy(&output.stdout).into_owned();
         printed.push_str(&String::from_utf8_lossy(&output.stderr));
-        CliError::Unexpected {
-            program: self.program.clone(),
+        Self::Unexpected {
+            program: program.to_owned(),
             output: printed.trim().to_owned(),
         }
     }

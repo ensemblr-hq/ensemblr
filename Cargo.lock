@@ -1224,6 +1224,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "concierge-codex"
+version = "0.1.0"
+dependencies = [
+ "concierge-claude",
+ "concierge-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "concierge-computer-use"
 version = "0.1.0"
 dependencies = [

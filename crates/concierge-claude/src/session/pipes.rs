@@ -4,21 +4,17 @@
 //! stdout reader never waits on stdin to keep reading.
 
 use std::collections::HashMap;
-use std::io::ErrorKind;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
+use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::control::{ControlRequest, ControlResponse};
 use crate::event::{self, Event, Incoming};
 use crate::outgoing::{self, AskedPermission};
 use crate::permission::PermissionRequestId;
-
-/// How much of the end of stderr a session keeps for error reports.
-const STDERR_TAIL: usize = 16 * 1024;
+use crate::process::Lines;
 
 /// What the session waits on, shared with the stdout reader.
 #[derive(Debug, Default)]
@@ -30,24 +26,6 @@ pub(super) struct Pending {
     pub(super) permissions: HashMap<PermissionRequestId, AskedPermission>,
     /// Whether stdout has ended, after which nothing gets answered.
     pub(super) closed: bool,
-}
-
-/// Writes each line it's sent to stdin. When every sender is gone it drops
-/// stdin, which closes it.
-pub(super) async fn write_stdin(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<String>) {
-    while let Some(mut line) = lines.recv().await {
-        line.push('\n');
-        let written = async {
-            stdin.write_all(line.as_bytes()).await?;
-            stdin.flush().await
-        };
-        if let Err(error) = written.await {
-            if error.kind() != ErrorKind::BrokenPipe {
-                tracing::warn!(%error, "couldn't write to claude");
-            }
-            return;
-        }
-    }
 }
 
 /// Reads stdout to the end: answers to the session's control requests go
@@ -148,53 +126,4 @@ fn turn_down(stdin: &mpsc::WeakUnboundedSender<String>, request: ControlRequest)
     Event::Unknown(request.raw)
 }
 
-/// Keeps the end of stderr for error reports and logs every line.
-pub(super) async fn read_stderr(stderr: ChildStderr, tail: Arc<Mutex<String>>) {
-    let mut lines = Lines::new(stderr);
-    while let Some(line) = lines.next_line().await {
-        tracing::debug!(line = %line.trim_end(), "claude stderr");
-        let mut tail = lock(&tail);
-        tail.push_str(&line);
-        if tail.len() > STDERR_TAIL {
-            let excess = tail.len() - STDERR_TAIL;
-            let cut = (excess..tail.len())
-                .find(|&index| tail.is_char_boundary(index))
-                .unwrap_or(tail.len());
-            tail.drain(..cut);
-        }
-    }
-}
-
-/// Lines of a pipe, with invalid UTF-8 replaced instead of ending the
-/// stream. Each line keeps its newline.
-struct Lines<R> {
-    reader: BufReader<R>,
-    buffer: Vec<u8>,
-}
-
-impl<R: AsyncRead + Unpin> Lines<R> {
-    fn new(pipe: R) -> Self {
-        Self {
-            reader: BufReader::new(pipe),
-            buffer: Vec::new(),
-        }
-    }
-
-    /// The next line, or `None` at the end of the stream or on a read
-    /// error.
-    async fn next_line(&mut self) -> Option<String> {
-        self.buffer.clear();
-        match self.reader.read_until(b'\n', &mut self.buffer).await {
-            Ok(0) => None,
-            Ok(_) => Some(String::from_utf8_lossy(&self.buffer).into_owned()),
-            Err(error) => {
-                tracing::warn!(%error, "couldn't read from claude");
-                None
-            }
-        }
-    }
-}
-
-pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub(super) use crate::process::lock;
