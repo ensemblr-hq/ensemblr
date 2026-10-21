@@ -18,6 +18,7 @@ fn spec() -> AutomationSpec {
         prompt: "Sort the new receipts".to_owned(),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FolderAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,

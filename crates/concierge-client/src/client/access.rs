@@ -113,6 +113,7 @@ impl Client {
                 approval_mode,
                 project,
                 folders,
+                read_only: Vec::new(),
                 grants,
                 harness,
             })
