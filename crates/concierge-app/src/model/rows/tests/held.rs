@@ -77,6 +77,36 @@ fn a_turn_on_another_machine_shows_whose_it_is_after_the_history() {
 }
 
 #[test]
+fn a_turn_on_another_machine_shows_only_its_own_row_not_the_working_one() {
+    let mut timeline = timeline(vec![]);
+    add(&mut timeline, 1, says(Author::User, "Start"));
+    add(&mut timeline, 2, says(Author::Claude, "Done"));
+    timeline.apply(elsewhere("desktop"));
+    // The message the other Machine works on syncs in after its turn began,
+    // and one written here is on its way to be held.
+    add(&mut timeline, 3, says(Author::User, "Really?"));
+    timeline.post("Next one", Vec::new(), 100);
+
+    let shown = on_screen(&timeline, false);
+
+    assert!(!timeline.awaits_claude());
+    assert!(!shown.contains(&Row::Working), "{shown:?}");
+    assert_eq!(
+        shown
+            .iter()
+            .filter(|row| matches!(row, Row::Elsewhere { .. }))
+            .count(),
+        1
+    );
+
+    // Its turn over, the message on its way waits for Claude here.
+    timeline.apply(Update::Status {
+        status: TaskStatus::Idle,
+    });
+    assert!(timeline.awaits_claude());
+}
+
+#[test]
 fn held_messages_follow_the_daemons_list_and_show_oldest_first_after_the_turn() {
     let mut timeline = timeline(vec![]);
     timeline.apply(elsewhere("desktop"));

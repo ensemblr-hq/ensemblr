@@ -47,9 +47,11 @@ impl Timeline {
 
     /// Whether Claude has a message of the user's to get to: one on its way,
     /// or one in the history it hasn't finished answering. From Send until
-    /// the daemon says the Task works, this is what says so.
+    /// the daemon says the Task works, this is what says so. Never while
+    /// another Machine runs a turn: that turn has its own row, its message
+    /// is answered there, and one sent here waits for it to end.
     pub(crate) fn awaits_claude(&self) -> bool {
-        self.is_posting() || self.asked > self.answered
+        self.elsewhere.is_none() && (self.is_posting() || self.asked > self.answered)
     }
 
     /// Shows the user's message `text`, with `attachments`, at the end of
