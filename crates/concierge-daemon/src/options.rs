@@ -5,8 +5,8 @@
 //! then it shows the latest any `claude` reported, which the warm spare's
 //! handshake usually supplies before the first message.
 
-use concierge_claude::{ModelOption as SessionModel, SessionOptions};
 use concierge_core::Model;
+use concierge_harness::{ModelOption as SessionModel, SessionOptions};
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -303,7 +303,7 @@ fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::{ModelOption as SessionModel, SessionOptions};
+    use concierge_harness::{ModelOption as SessionModel, SessionOptions};
     use concierge_protocol::FailureKind;
     use serde_json::Map;
 

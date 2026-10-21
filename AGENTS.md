@@ -126,6 +126,7 @@ Xcode installed.
 Cargo.toml                 virtual workspace: shared package fields, deps, lints
 crates/
   concierge-core/          domain model from GLOSSARY.md; no I/O, no platform code
+  concierge-harness/       what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
   concierge-claude/        drives the user's `claude` CLI over stream-json (ADR 0001)
   concierge-codex/         drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
   concierge-event/         the log's events, their HLC and their JSON form (ADR 0011, 0070)
@@ -164,7 +165,7 @@ These come from the ADRs and are easy to break by accident:
 - Only `concierge-claude` parses `claude` stream-json. Never pass `--bare` or
   anything else that narrows where Claude Code reads settings (ADR 0001).
 - Only `concierge-codex` reads Codex's app-server messages; it turns them
-  into `concierge-claude`'s `Event`s, so the daemon has one event model
+  into `concierge-harness`'s `Event`s, so the daemon has one event model
   (ADR 0087). A Task's Harness can change only until its first message
   (ADR 0088).
 - Never read, store or proxy Claude or Codex credentials (ADR 0001, 0087).

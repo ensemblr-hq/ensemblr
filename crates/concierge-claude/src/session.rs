@@ -9,24 +9,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::{Model, SessionId, ThinkingLevel};
+use concierge_harness::{
+    Backend, Event, Exit, GroupLedger, HarnessProcess, LoginStatus, PendingMcpStatus, PendingTitle,
+    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
+    SessionStart, SpawnSettings, StartError,
+};
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
 
-use crate::backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
-use crate::cli::{Cli, LoginStatus, OptionalFlags};
+use crate::cli::{Cli, OptionalFlags};
 use crate::command;
-use crate::error::{SessionError, StartError};
-use crate::event::Event;
-use crate::ledger::GroupLedger;
-use crate::mcp;
-use crate::options::{SessionOptions, Tracker};
+use crate::mcp_status;
 use crate::outgoing::{self, Request};
-use crate::permission::{PermissionDecision, PermissionRequestId};
-use crate::process::HarnessProcess;
-use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+use crate::tracker::Tracker;
 use pipes::{Pending, lock};
 
 /// How long a new process gets to answer the `initialize` handshake. Its
@@ -360,7 +358,7 @@ impl Session for CliSession {
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
         let answer = self.send_control(Request::McpStatus, CONTROL_TIMEOUT)?;
         Ok(Box::pin(async move {
-            answer.await.map(|payload| mcp::servers(&payload))
+            answer.await.map(|payload| mcp_status::servers(&payload))
         }))
     }
 

@@ -44,11 +44,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use concierge_claude::{
-    CliSession, Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session,
-};
+use concierge_claude::CliSession;
 use concierge_core::{RunId, Task, ThinkingLevel};
 use concierge_event::Hlc;
+use concierge_harness::{Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session};
 use concierge_protocol::{
     ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus, WaitingChange,
 };

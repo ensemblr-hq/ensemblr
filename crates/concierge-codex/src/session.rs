@@ -11,12 +11,12 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_claude::{
+use concierge_core::{Model, SessionId, ThinkingLevel};
+use concierge_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
     SessionStart, SpawnSettings, StartError,
 };
-use concierge_core::{Model, SessionId, ThinkingLevel};
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
@@ -614,8 +614,8 @@ impl Drop for Forget {
 mod tests {
     use std::path::Path;
 
-    use concierge_claude::{SessionError, SessionStart, StartError};
     use concierge_core::SessionId;
+    use concierge_harness::{SessionError, SessionStart, StartError};
 
     use super::{Step, exited_with, state_arguments, thread_not_found, thread_refused};
 

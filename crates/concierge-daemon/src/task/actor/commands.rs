@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use concierge_claude::{PermissionDecision, Reply, Session, SessionError};
 use concierge_core::{AccessLevel, Grants};
+use concierge_harness::{PermissionDecision, Reply, Session, SessionError};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TurnOutcome,

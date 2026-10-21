@@ -1,8 +1,8 @@
 //! Claude's Questions between `claude`, the store and clients (ADR 0038).
 
-use concierge_claude::{QuestionRequest, Reply};
 use concierge_core::TaskId;
 use concierge_event::{AnsweredQuestion as StoredQuestion, TaskActivity};
+use concierge_harness::{QuestionRequest, Reply};
 use concierge_protocol::{
     AnsweredQuestion, EntryKind, Question, QuestionOption, QuestionPrompt, QuestionReply,
     plain_label,

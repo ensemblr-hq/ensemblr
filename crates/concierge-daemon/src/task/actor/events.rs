@@ -2,11 +2,11 @@
 
 use std::mem;
 
-use concierge_claude::{
+use concierge_event::TaskActivity;
+use concierge_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
     PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
 };
-use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 
 use super::{Actor, Asking, Conversation};

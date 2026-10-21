@@ -1,4 +1,4 @@
-//! What can go wrong driving `claude`.
+//! What can go wrong driving a Harness's program.
 
 use std::io;
 use std::path::PathBuf;
@@ -85,7 +85,7 @@ pub enum SessionError {
     InvalidModel(String),
 }
 
-/// Why [`Cli::locate`](crate::Cli::locate) found no `claude`, or
+/// Why a Harness's CLI, such as `claude`, couldn't be found, or
 /// [`locate_program`](crate::locate_program) no program of the name it was
 /// given.
 #[derive(Debug, thiserror::Error)]

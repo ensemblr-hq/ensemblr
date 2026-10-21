@@ -14,6 +14,7 @@ concierge-claude.workspace = true
 concierge-codex.workspace = true
 concierge-computer-use.workspace = true
 concierge-core.workspace = true
+concierge-harness.workspace = true
 concierge-protocol.workspace = true
 concierge-sandbox.workspace = true
 concierge-event.workspace = true

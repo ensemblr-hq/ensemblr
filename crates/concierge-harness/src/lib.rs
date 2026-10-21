@@ -1,0 +1,67 @@
+//! What every Harness shares (ADR 0087, ADR 0089).
+//!
+//! A Task runs on a Harness: Claude Code, Codex, or whichever the daemon
+//! learns next. Each has a crate of its own that drives the Harness's
+//! program in its own protocol (`concierge-claude`, `concierge-codex`), and
+//! each hands the daemon the same things, which live here so that no
+//! Harness's crate depends on another's:
+//!
+//! - [`Event`], the one event model: what a session says, as typed values
+//!   ([`Init`], [`AssistantMessage`], [`UserMessage`], [`PartialMessage`],
+//!   [`TurnResult`], [`Background`] work such as Subagents, and the rest).
+//!   [`context_window`], [`AssistantMessage::context_window_used`],
+//!   [`TurnResult::context_window`] and [`SystemMessage::compaction`] say
+//!   how full a session's context window is.
+//! - [`Backend`] starts a [`Session`]. A session reads [`Event`]s, answers
+//!   [`PermissionRequest`]s and [`QuestionRequest`]s, switches
+//!   [`PermissionMode`]s and models, interrupts and stops, and says which
+//!   models and slash commands it offers ([`SessionOptions`]) and which MCP
+//!   servers it loaded ([`McpServerStatus`]). [`SessionError`] and
+//!   [`StartError`] say what went wrong.
+//! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
+//!   and a [`Wrapper`] such as an OS sandbox can start it; nothing in them
+//!   can narrow the user's own setup.
+//! - [`HarnessProcess`] is the process itself, in a group of its own, and
+//!   [`Lines`] reads its stdout. A [`GroupLedger`] hears of every group
+//!   started, so a daemon that dies can't leave one behind for good.
+//! - [`locate_program`] finds a Harness's program the way the user's login
+//!   shell would, [`probe`] asks it about itself ([`CliVersion`],
+//!   [`LoginStatus`]), and [`CliError`] and [`LocateError`] say why that
+//!   failed.
+
+mod backend;
+mod context_window;
+mod error;
+mod event;
+mod ledger;
+mod locate;
+mod mcp;
+mod options;
+mod permission;
+mod probe;
+mod process;
+mod question;
+mod settings;
+mod version;
+
+pub use backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
+pub use context_window::{Compaction, context_window};
+pub use error::{CliError, LocateError, SessionError, StartError};
+pub use event::{
+    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundOutcome,
+    BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, Init, McpServer, Message,
+    MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
+    UserContent, UserMessage, starts_subagent,
+};
+pub use ledger::{GroupLedger, Registration};
+pub use locate::{Located, find_quickly, locate_program};
+pub use mcp::{McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix};
+pub use options::{ModelOption, SessionOptions, SlashCommand};
+pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
+pub use probe::{LoginStatus, probe};
+pub use process::{HarnessProcess, Lines};
+pub use question::{
+    Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
+};
+pub use settings::{PermissionMode, SessionStart, SpawnSettings, Wrapper};
+pub use version::{CliVersion, ParseVersionError};

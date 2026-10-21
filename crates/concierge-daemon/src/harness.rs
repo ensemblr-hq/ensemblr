@@ -4,20 +4,21 @@
 //! as `dyn`. The Task actor holds a [`HarnessSession`] instead, an enum over
 //! Claude Code's and Codex's sessions that implements [`Session`] by
 //! handing every call to the one it holds. Both send the same
-//! [`Event`](concierge_claude::Event)s, so nothing else in the actor knows
+//! [`Event`](concierge_harness::Event)s, so nothing else in the actor knows
 //! which runs.
 //!
 //! [`Shared`] says which Harnesses this Machine has, starts sessions on
 //! each through a [`HarnessBackend`], and keeps what each one's models are
 //! apart.
 
-use concierge_claude::{
-    Backend, CliBackend, CliSession, Event, Exit, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError,
-};
+use concierge_claude::{CliBackend, CliSession};
 use concierge_codex::{CodexBackend, CodexSession, thread_not_found};
 use concierge_core::{Harness, SessionId, ThinkingLevel};
+use concierge_harness::{
+    Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
+    PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
+    StartError,
+};
 
 use crate::describe::describe;
 use crate::options::Offered;

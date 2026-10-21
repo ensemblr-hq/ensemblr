@@ -19,12 +19,12 @@ mod probe;
 
 use std::path::{Path, PathBuf};
 
-use concierge_claude::{McpServerStatus, mcp_tool_prefix};
 use concierge_core::{
     AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Task,
     WorkingDirectory,
 };
 use concierge_event::{AutomationEvent, Event, ProjectEvent};
+use concierge_harness::{McpServerStatus, mcp_tool_prefix};
 use concierge_protocol::{
     ConnectorChangeSpec, ConnectorScope, ConnectorsReport, Failure, FailureKind,
     NamedConnectorSetting,
@@ -600,7 +600,7 @@ mod tests {
 
     #[test]
     fn a_server_new_to_a_claude_follows_its_tasks_layers() {
-        use concierge_claude::{McpServerConfig, McpServerState, McpServerStatus};
+        use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus};
 
         let reported = |text: &str| McpServerStatus {
             name: text.to_owned(),

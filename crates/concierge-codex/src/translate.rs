@@ -31,10 +31,10 @@ mod tests;
 use std::collections::HashMap;
 use std::mem;
 
-use concierge_claude::{
+use concierge_core::ThinkingLevel;
+use concierge_harness::{
     AssistantMessage, Event, PermissionDecision, PermissionRequestId, SessionError,
 };
-use concierge_core::ThinkingLevel;
 use serde_json::{Value, json};
 
 use crate::wire::{self, Incoming};

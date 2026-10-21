@@ -17,8 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use concierge_claude::{
-    Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, CliVersion, OLDEST_SUPPORTED, SignIn,
-    SignInEnd, SignInMethod as CliSignInMethod,
+    Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, OLDEST_SUPPORTED, SignIn, SignInEnd,
+    SignInMethod as CliSignInMethod, is_outdated,
 };
 use concierge_codex::Codex;
 use concierge_protocol::{
@@ -237,7 +237,7 @@ impl Registry {
                 None,
             ),
         };
-        let outdated = version.is_some_and(CliVersion::is_outdated);
+        let outdated = version.is_some_and(is_outdated);
         // The probe after the daemon started skips a Claude Code that isn't
         // signed in; the first check that finds it ready runs it (ADR 0056).
         if status == ClaudeStatus::Ready && !outdated && !restarting {

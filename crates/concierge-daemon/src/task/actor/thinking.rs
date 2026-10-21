@@ -1,9 +1,9 @@
 //! The thinking level a Task runs at, Claude Code's effort (ADR 0040,
 //! ADR 0041).
 
-use concierge_claude::Session;
 use concierge_core::ThinkingLevel;
 use concierge_event::TaskEvent;
+use concierge_harness::Session;
 use concierge_protocol::Failure;
 use tokio::time::timeout;
 

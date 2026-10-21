@@ -2,9 +2,9 @@
 //! asks the user and says why. History keeps each prompt once it ends
 //! (ADR 0084).
 
-use concierge_claude::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
 use concierge_core::{ApprovalMode, AskReason, Decision};
 use concierge_event::TaskActivity;
+use concierge_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
 use concierge_protocol::{Failure, FailureKind, Resolution, Update};
 use serde_json::Value;
 
@@ -212,7 +212,7 @@ impl Actor {
         if let Err(error) = session.answer_permission(&waiting.id, decision).await {
             self.prompt_ended(waiting, Resolution::Withdrawn).await;
             return Err(match error {
-                concierge_claude::SessionError::UnknownPermissionRequest(_) => unknown(),
+                concierge_harness::SessionError::UnknownPermissionRequest(_) => unknown(),
                 other => Failure::new(
                     FailureKind::Internal,
                     format!(

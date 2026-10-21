@@ -11,11 +11,11 @@
 use std::mem;
 use std::time::Duration;
 
-use concierge_claude::{
+use concierge_event::TaskActivity;
+use concierge_harness::{
     AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Session,
     UserMessage, starts_subagent,
 };
-use concierge_event::TaskActivity;
 use concierge_protocol::Update;
 use tokio::time::{Instant, timeout_at};
 
@@ -409,7 +409,7 @@ impl Actor {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::BackgroundStarted;
+    use concierge_harness::BackgroundStarted;
     use serde_json::json;
 
     use super::Subagents;

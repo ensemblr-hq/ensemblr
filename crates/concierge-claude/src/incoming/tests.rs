@@ -3,12 +3,13 @@
 
 use std::collections::BTreeSet;
 
+use concierge_harness::{
+    AssistantError, Background, BackgroundOutcome, CommandOutput, ContentBlock, Delta, Event,
+    ResultSubtype, StreamEvent, starts_subagent,
+};
 use serde_json::{Map, Value, json};
 
-use super::{
-    AssistantError, Background, BackgroundOutcome, ContentBlock, Delta, Event, Incoming,
-    ResultSubtype, StreamEvent, parse_line, starts_subagent,
-};
+use super::{Incoming, parse_line};
 
 /// A Claude Code 2.1.292 session: a Write approved, a long answer
 /// interrupted, a Write refused, and a Write still waiting for permission
@@ -740,7 +741,7 @@ fn a_local_command_output_system_message_is_its_output() {
 
     assert_eq!(
         event,
-        Event::CommandOutput(super::CommandOutput {
+        Event::CommandOutput(CommandOutput {
             command: None,
             text: "Usage: 12%".to_owned(),
         })
@@ -990,5 +991,3 @@ fn only_the_known_error_subtypes_are_errors() {
         );
     }
 }
-
-mod refusals;

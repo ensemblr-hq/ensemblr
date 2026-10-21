@@ -8,10 +8,10 @@ use std::fmt;
 use std::future::pending;
 use std::mem;
 
-use concierge_claude::{
+use concierge_core::{AccessLevel, Harness};
+use concierge_harness::{
     McpServer, McpServerState, McpServerStatus, PendingMcpStatus, Session as _, SessionError,
 };
-use concierge_core::{AccessLevel, Harness};
 
 use super::{Actor, Slot, describe};
 use crate::connectors::{self, Failed};

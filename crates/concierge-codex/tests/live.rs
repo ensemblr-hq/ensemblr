@@ -12,12 +12,12 @@
 
 use std::time::Duration;
 
-use concierge_claude::{
+use concierge_codex::{Codex, CodexBackend, CodexSession, TESTED_VERSIONS};
+use concierge_core::{SessionId, ThinkingLevel};
+use concierge_harness::{
     Backend, ContentBlock, Event, LoginStatus, PermissionDecision, PermissionRequest, Session,
     SessionStart, SpawnSettings, StartError, TurnResult,
 };
-use concierge_codex::{Codex, CodexBackend, CodexSession, TESTED_VERSIONS};
-use concierge_core::{SessionId, ThinkingLevel};
 use tokio::time::timeout;
 
 /// How long one turn may take before the test gives up on it.

@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_claude::{
-    Backend, Cli, CliBackend, CliSession, CliVersion, Event, GroupLedger, LoginStatus,
-    McpServerConfig, McpServerState, PermissionDecision, PermissionMode, Registration, Reply,
-    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
+use concierge_claude::{Cli, CliBackend, CliSession, is_tested};
+use concierge_harness::{
+    Backend, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig, McpServerState,
+    PermissionDecision, PermissionMode, Registration, Reply, Session, SessionError, SessionStart,
+    SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -903,7 +904,7 @@ async fn the_cli_reports_its_version_and_login() {
     let version = cli.check_version().await.unwrap();
 
     assert_eq!(version, CliVersion::new(2, 0, 1));
-    assert!(!version.is_tested());
+    assert!(!is_tested(version));
     assert_eq!(cli.login_status().await.unwrap(), LoginStatus::LoggedIn);
     let logged_out = Fake::with_environment("", &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
     assert_eq!(

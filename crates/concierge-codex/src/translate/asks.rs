@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use concierge_claude::{
+use concierge_harness::{
     Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     SessionError, mcp_tool_prefix,
 };

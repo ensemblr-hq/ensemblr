@@ -17,7 +17,7 @@
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.
 
-use concierge_claude::{SessionStart, SpawnSettings};
+use concierge_harness::{SessionStart, SpawnSettings};
 use serde_json::{Map, Value, json};
 
 /// The `sandboxPolicy` each turn runs with. Below Full access the daemon's
@@ -130,8 +130,8 @@ fn codex_server(server: &Value) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::{SessionStart, SpawnSettings, Wrapper};
     use concierge_core::SessionId;
+    use concierge_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
     use super::{mcp_servers, sandbox_policy, thread_params};

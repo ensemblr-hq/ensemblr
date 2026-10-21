@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use concierge_claude::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper};
+use concierge_harness::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper};
 use tokio::process::Command;
 
 /// The binary's name.
@@ -22,7 +22,7 @@ pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
     OLDEST_SUPPORTED..=CliVersion::new(0, 163, u32::MAX);
 
 /// The user's own `codex` CLI and the environment its processes run with:
-/// the login shell's, as for `claude` (see [`concierge_claude::Cli`]).
+/// the login shell's, as for `claude` (see `concierge-claude`'s `Cli`).
 ///
 /// The variables can be secrets, so `Debug` prints only their names.
 #[derive(Clone, PartialEq, Eq)]
@@ -44,7 +44,7 @@ impl fmt::Debug for Codex {
 
 impl Codex {
     /// Finds `codex` the way the user's login shell would, as
-    /// [`Cli::locate`](concierge_claude::Cli::locate) finds `claude`.
+    /// `concierge-claude`'s `Cli::locate` finds `claude`.
     ///
     /// # Errors
     ///
@@ -54,7 +54,7 @@ impl Codex {
         let Located {
             program,
             environment,
-        } = concierge_claude::locate_program(PROGRAM).await?;
+        } = concierge_harness::locate_program(PROGRAM).await?;
         Ok(Self {
             program,
             environment,
@@ -160,7 +160,7 @@ impl Codex {
     async fn probe(&self, arguments: &[&str]) -> Result<Output, CliError> {
         let mut command = self.command_through(None);
         command.args(arguments);
-        concierge_claude::probe(command, &self.program).await
+        concierge_harness::probe(command, &self.program).await
     }
 
     fn unexpected(&self, output: &Output) -> CliError {
@@ -179,7 +179,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use concierge_claude::{CliVersion, LoginStatus};
+    use concierge_harness::{CliVersion, LoginStatus};
 
     use super::{Codex, TESTED_VERSIONS, parse_version};
 

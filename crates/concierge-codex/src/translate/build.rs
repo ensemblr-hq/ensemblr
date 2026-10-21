@@ -1,7 +1,7 @@
 //! The [`Event`]s a Claude Code session would send, built from what Codex
 //! said instead.
 
-use concierge_claude::{
+use concierge_harness::{
     AssistantError, AssistantMessage, ContentBlock, Event, Init, McpServer, Message,
     PartialMessage, ResultSubtype, StreamEvent, TurnResult, UserContent, UserMessage,
 };

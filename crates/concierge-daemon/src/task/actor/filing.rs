@@ -11,9 +11,9 @@ use std::future::pending;
 use std::mem;
 use std::sync::Arc;
 
-use concierge_claude::{PendingTitle, Session, SessionError};
 use concierge_core::{Name, ProjectId};
 use concierge_event::TaskEvent;
+use concierge_harness::{PendingTitle, Session, SessionError};
 use concierge_protocol::{Failure, WaitingChange};
 
 use super::{Actor, Slot, describe};

@@ -6,9 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use concierge_claude::{PermissionMode, SpawnSettings};
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{AccessLevel, ConnectorName, Grant, Harness, Project, Task, WorkingDirectory};
+use concierge_harness::{PermissionMode, SpawnSettings};
 use concierge_protocol::ModelOption;
 use concierge_sandbox::HostedPrograms;
 use concierge_store::Reader;

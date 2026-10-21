@@ -6,12 +6,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use concierge_claude::{CliBackend, Session as _};
+use concierge_claude::CliBackend;
 use concierge_codex::CodexBackend;
 use concierge_core::{
     AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
+use concierge_harness::Session as _;
 use concierge_protocol::{
     Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };

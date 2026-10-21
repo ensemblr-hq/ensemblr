@@ -1,0 +1,85 @@
+//! A Harness CLI's version, as `<program> --version` prints it.
+
+use std::fmt;
+use std::str::FromStr;
+
+/// A Harness CLI's version, as `claude --version` prints it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CliVersion {
+    /// The major version.
+    pub major: u32,
+    /// The minor version.
+    pub minor: u32,
+    /// The patch version.
+    pub patch: u32,
+}
+
+impl CliVersion {
+    /// The version `major.minor.patch`.
+    #[must_use]
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+        Self {
+            major,
+            minor,
+            patch,
+        }
+    }
+}
+
+impl fmt::Display for CliVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
+/// Text that doesn't start with a version.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("not a Claude Code version: {0:?}")]
+pub struct ParseVersionError(String);
+
+impl FromStr for CliVersion {
+    type Err = ParseVersionError;
+
+    /// Reads `2.1.292 (Claude Code)`, or just `2.1.292`. A pre-release or
+    /// build suffix after the patch number is ignored.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let error = || ParseVersionError(text.to_owned());
+        let word = text.split_whitespace().next().ok_or_else(error)?;
+        let core = word.split(['-', '+']).next().ok_or_else(error)?;
+        let mut parts = core.split('.').map(str::parse::<u32>);
+        match (parts.next(), parts.next(), parts.next(), parts.next()) {
+            (Some(Ok(major)), Some(Ok(minor)), Some(Ok(patch)), None) => {
+                Ok(Self::new(major, minor, patch))
+            }
+            _ => Err(error()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CliVersion;
+
+    #[test]
+    fn the_version_line_of_the_cli_parses() {
+        let version: CliVersion = "2.1.292 (Claude Code)\n".parse().unwrap();
+
+        assert_eq!(version, CliVersion::new(2, 1, 292));
+        assert_eq!(version.to_string(), "2.1.292");
+    }
+
+    #[test]
+    fn a_pre_release_suffix_is_ignored() {
+        assert_eq!(
+            "2.2.0-beta.1".parse::<CliVersion>().unwrap(),
+            CliVersion::new(2, 2, 0)
+        );
+    }
+
+    #[test]
+    fn text_that_is_not_a_version_does_not_parse() {
+        for text in ["", "Claude Code", "2.1", "2.1.x", "2.1.292.4"] {
+            assert!(text.parse::<CliVersion>().is_err(), "{text:?}");
+        }
+    }
+}

@@ -1,10 +1,10 @@
 //! The recorded turns in `tests/fixtures/` through the translator, checked
 //! against the event order the daemon's Task actor relies on.
 
-use concierge_claude::{
+use concierge_core::ThinkingLevel;
+use concierge_harness::{
     ContentBlock, Delta, Event, PermissionDecision, Reply, StreamEvent, UserMessage,
 };
-use concierge_core::ThinkingLevel;
 use serde_json::{Value, json};
 
 use super::{Output, Translator};

@@ -4,20 +4,20 @@
 //! One long-lived `codex app-server` child per Task, spoken to in JSON-RPC
 //! lines over stdio. App-server is marked experimental and drifts between
 //! Codex releases, so nothing outside this crate reads its messages: a
-//! [`CodexSession`] implements [`concierge_claude::Session`] and turns
-//! Codex's threads, turns and items into the [`concierge_claude::Event`]s a
+//! [`CodexSession`] implements [`concierge_harness::Session`] and turns
+//! Codex's threads, turns and items into the [`concierge_harness::Event`]s a
 //! Claude Code session sends for the same thing. The daemon's Task actor
 //! drives both alike.
 //!
 //! - [`Codex`] finds the user's `codex` the way their login shell would,
 //!   reads its version and whether they're signed in.
 //! - [`CodexBackend`] starts a [`CodexSession`] through the same
-//!   [`Wrapper`](concierge_claude::Wrapper), such as the OS sandbox, and
+//!   [`Wrapper`](concierge_harness::Wrapper), such as the OS sandbox, and
 //!   reports its process groups to the same
-//!   [`GroupLedger`](concierge_claude::GroupLedger) as `claude`'s.
+//!   [`GroupLedger`](concierge_harness::GroupLedger) as `claude`'s.
 //! - Commands arrive as `Bash` calls, file changes as one `Write`, `Edit`
 //!   or deleting `Bash` call per file, MCP tools under
-//!   [`mcp_tool_prefix`](concierge_claude::mcp_tool_prefix), Subagents as
+//!   [`mcp_tool_prefix`](concierge_harness::mcp_tool_prefix), Subagents as
 //!   `Agent` calls, and `request_user_input` as Questions, so approval,
 //!   Outputs and Subagents work on the names they already know.
 //!

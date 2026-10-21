@@ -4,17 +4,16 @@
 //! stdout reader never waits on stdin to keep reading.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use concierge_harness::{Event, Lines, PermissionRequestId};
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::control::{ControlRequest, ControlResponse};
-use crate::event::{self, Event, Incoming};
+use crate::incoming::{self, Incoming};
 use crate::outgoing::{self, AskedPermission};
-use crate::permission::PermissionRequestId;
-use crate::process::Lines;
 
 /// What the session waits on, shared with the stdout reader.
 #[derive(Debug, Default)]
@@ -43,7 +42,7 @@ pub(super) async fn read_stdout(
         if line.is_empty() {
             continue;
         }
-        let event = match event::parse_line(line) {
+        let event = match incoming::parse_line(line) {
             Ok(Incoming::Event(event)) => {
                 track_permissions(&pending, &event);
                 *event
@@ -126,4 +125,7 @@ fn turn_down(stdin: &mpsc::WeakUnboundedSender<String>, request: ControlRequest)
     Event::Unknown(request.raw)
 }
 
-pub(super) use crate::process::lock;
+/// Locks `mutex`, taking its data back from a holder that panicked.
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
