@@ -188,7 +188,7 @@ async fn declining_tells_claude_the_user_declined_and_history_says_so() {
 
     let response = &the_answer_to(&harness, "perm-1")["response"]["response"];
     assert_eq!(response["behavior"], "deny");
-    assert_eq!(response["message"], concierge_claude::DECLINED);
+    assert_eq!(response["message"], concierge_harness::DECLINED);
     assert!(matches!(
         questions_entry(&updates),
         EntryKind::Questions { declined: true, questions, .. }

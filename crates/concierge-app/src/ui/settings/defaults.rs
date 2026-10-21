@@ -24,7 +24,7 @@ use crate::model::defaults::{
     APPLIES_TO, APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
 };
 use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
-use crate::model::harness::pick_detail;
+use crate::model::harness::{chosen_among, pick_detail};
 use crate::model::status::Connection;
 use crate::state::defaults::DefaultsModel;
 
@@ -283,10 +283,7 @@ impl DefaultsPane {
         if installed.len() < 2 {
             return None;
         }
-        let current = defaults
-            .harness
-            .filter(|harness| installed.contains(harness));
-        let current = current.unwrap_or(Harness::ClaudeCode);
+        let current = chosen_among(defaults.harness, &installed)?;
         let picks = installed
             .iter()
             .map(|harness| Pick {

@@ -6,20 +6,20 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
+use concierge_harness::{
+    CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, find_quickly, locate_program,
+    probe,
+};
 use tokio::process::Command;
-use tokio::time;
 
 use crate::auth::{AuthStatus, parse_auth_status};
-use crate::error::{CliError, LocateError};
-use crate::locate;
-use crate::settings::Wrapper;
 use crate::sign_in::{SignIn, SignInMethod};
-use crate::version::{CliVersion, TESTED_VERSIONS};
+use crate::version::TESTED_VERSIONS;
 
-/// How long `claude --version` and `claude auth status` get.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The binary's name.
+const PROGRAM: &str = "claude";
 
 /// The user's own `claude` CLI and the environment its processes run with.
 ///
@@ -48,16 +48,6 @@ impl fmt::Debug for Cli {
     }
 }
 
-/// Whether the user is logged in to Claude Code, by any method it supports:
-/// a claude.ai login, an API key, or a cloud provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LoginStatus {
-    /// Claude Code can make requests.
-    LoggedIn,
-    /// The user needs to sign in.
-    LoggedOut,
-}
-
 impl Cli {
     /// Finds `claude` the way the user's login shell would.
     ///
@@ -72,7 +62,11 @@ impl Cli {
     /// [`LocateError::NotFound`] when none of those has an executable
     /// `claude`.
     pub async fn locate() -> Result<Self, LocateError> {
-        locate::locate().await
+        let Located {
+            program,
+            environment,
+        } = locate_program(PROGRAM).await?;
+        Ok(Self::with_environment(program, environment))
     }
 
     /// Where `claude` is, looking only at this process's `PATH` and where
@@ -80,7 +74,7 @@ impl Cli {
     /// shell, so it is cheap enough to repeat every few seconds, and it
     /// misses a `claude` that only the login shell's `PATH` has.
     pub async fn find_without_login_shell() -> Option<PathBuf> {
-        locate::find_quickly().await
+        find_quickly(PROGRAM).await
     }
 
     /// A `claude` at a known path, run with this process's own environment.
@@ -176,16 +170,7 @@ impl Cli {
     ///
     /// The same as [`Cli::version`].
     pub async fn check_version(&self) -> Result<CliVersion, CliError> {
-        let version = self.version().await?;
-        if !version.is_tested() {
-            tracing::warn!(
-                %version,
-                tested_from = %TESTED_VERSIONS.start(),
-                tested_to = %TESTED_VERSIONS.end(),
-                "this Claude Code version hasn't been tested with Concierge",
-            );
-        }
-        Ok(version)
+        concierge_harness::check_version(self.version(), &TESTED_VERSIONS, "Claude Code").await
     }
 
     /// Whether the user is logged in, from `claude auth status --json`.
@@ -283,46 +268,6 @@ impl Cli {
     }
 }
 
-/// Runs `command`, a Harness's CLI `program` asked about itself such as
-/// its version, without stdin and for at most 30 seconds, and returns what
-/// it printed.
-///
-/// # Errors
-///
-/// [`CliError::Run`] when it can't be run, [`CliError::Timeout`] when it
-/// takes too long.
-pub async fn probe(mut command: Command, program: &Path) -> Result<Output, CliError> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    match time::timeout(PROBE_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) => Ok(output),
-        Ok(Err(source)) => Err(CliError::Run {
-            program: program.to_owned(),
-            source,
-        }),
-        Err(_) => Err(CliError::Timeout {
-            program: program.to_owned(),
-            after: PROBE_TIMEOUT,
-        }),
-    }
-}
-
-impl CliError {
-    /// `program` printed `output`, which isn't what was asked for.
-    #[must_use]
-    pub fn unexpected(program: &Path, output: &Output) -> Self {
-        let mut printed = String::from_utf8_lossy(&output.stdout).into_owned();
-        printed.push_str(&String::from_utf8_lossy(&output.stderr));
-        Self::Unexpected {
-            program: program.to_owned(),
-            output: printed.trim().to_owned(),
-        }
-    }
-}
-
 /// Which build of the `claude` binary a [`Cli`] runs, as [`Cli::build`]
 /// reads it: where it really is, and its size and modification time, which
 /// an update changes.
@@ -412,8 +357,9 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
+    use concierge_harness::Wrapper;
+
     use super::{Cli, OptionalFlags};
-    use crate::settings::Wrapper;
 
     fn cli_with(variables: &[(&str, &str)]) -> Cli {
         let environment = variables

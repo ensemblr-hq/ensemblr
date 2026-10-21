@@ -58,6 +58,9 @@ impl Fixture {
             harness: Harness::ClaudeCode,
             codex_home: None,
             codex_state: None,
+            pi_home: None,
+            pi_session: None,
+            pi_extension: None,
             scratch: self.home.join("scratch"),
             project: Some(self.project.clone()),
             folders,
@@ -376,9 +379,15 @@ fn a_codex_task_cannot_gain_project_configuration_either() {
             .contains(&home.home.join("scratch/.codex"))
     );
 
+    // A Claude Code Task can't plant what a later Codex Task loads either.
     let claude = home.reach(AccessLevel::FolderAccess, None);
-    assert_eq!(home.shown(&claude, "project/.codex"), Show::Write);
-    assert!(!claude.protected().contains(&home.folder.join(".codex")));
+    assert_eq!(home.shown(&claude, "project/.codex"), Show::Read);
+    assert!(claude.protected().contains(&home.folder.join(".codex")));
+    assert!(
+        claude
+            .protected()
+            .contains(&home.home.join("scratch/.codex"))
+    );
 }
 
 #[test]
@@ -736,3 +745,5 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
         assert_eq!(reach.ports(), [2587, 8080, 41_000], "{level}");
     }
 }
+
+mod pi;

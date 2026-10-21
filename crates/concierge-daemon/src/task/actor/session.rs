@@ -4,9 +4,9 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_claude::{Event as ClaudeEvent, Exit, Session, SessionStart};
 use concierge_core::{Harness, Model, SessionId};
 use concierge_event::TaskEvent;
+use concierge_harness::{Event as ClaudeEvent, Exit, Session, SessionStart};
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -149,10 +149,10 @@ impl Actor {
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
                 self.failed_servers.clear();
-                self.connectors = if self.task.harness() == Harness::ClaudeCode {
-                    connectors
-                } else {
-                    connectors.refusing_denied()
+                self.connectors = match self.task.harness() {
+                    Harness::ClaudeCode => connectors,
+                    Harness::Codex => connectors.refusing_denied(),
+                    Harness::Pi => connectors.refusing_denied().naming_tools_as_pi(),
                 };
                 self.mcp_status = McpStatus::default();
                 for text in mem::take(&mut self.queued) {
@@ -229,10 +229,10 @@ impl Actor {
         }
         match session.send_user_message(text).await {
             Ok(()) => {
-                // Codex keeps a thread only once it takes a message, which
-                // its replay says (`Actor::on_user`); a thread it never
-                // kept can't be resumed, and a Codex Task never falls back
-                // to a new one.
+                // Codex keeps a thread, and Pi writes its session file,
+                // only once it takes a message, which its replay says
+                // (`Actor::on_user`); one never kept can't be resumed, and
+                // a Codex or Pi Task never falls back to a new one.
                 if self.task.harness() == Harness::ClaudeCode {
                     self.conversation_reached(Conversation::Resumable);
                 }

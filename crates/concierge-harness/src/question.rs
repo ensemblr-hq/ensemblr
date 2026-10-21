@@ -16,9 +16,6 @@ use serde_json::{Map, Value};
 
 use crate::permission::{PermissionDecision, PermissionRequestId};
 
-/// The tool's name.
-pub(crate) const TOOL: &str = "AskUserQuestion";
-
 /// What Claude is told when the user declines to answer.
 pub const DECLINED: &str = "The user declined to answer these questions. Carry on without \
                             their answers, or ask in plain words if you can't.";
@@ -37,7 +34,7 @@ pub struct QuestionRequest {
     /// The id of the tool call in the conversation.
     pub tool_use_id: Option<String>,
     /// The tool's input as Claude wrote it; the answer repeats it.
-    pub(crate) input: Map<String, Value>,
+    pub input: Map<String, Value>,
 }
 
 /// One Question with the options Claude offers for it.

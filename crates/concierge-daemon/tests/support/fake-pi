@@ -1,0 +1,159 @@
+#!/bin/sh
+# A stand-in for `pi` in the daemon's tests: just enough of `pi --mode rpc`
+# for a Task to start a session, run a turn that answers with
+# FAKE_PI_REPLY ("hi" by default), and resume the session from its file
+# later.
+#
+# `--version` says 1.3.0. Under `--mode rpc` it appends its arguments to
+# FAKE_PI_ARGS, one start a line, reads commands from stdin, appends each
+# to FAKE_PI_STDIN, and answers them as Pi does:
+#
+#   get_state             the session on model `fake/pi-fake`
+#   get_available_models  that one model, with a 1000-token window; none
+#                         while the file FAKE_PI_NO_MODELS names exists
+#   get_commands          no commands
+#   prompt                the turn: the session's file is written in
+#                         `--session-dir` once it takes the message, as
+#                         Pi's is; then the reply and `agent_settled`.
+#                         While the file FAKE_PI_ASK names exists, the
+#                         turn first runs `rm -rf /tmp/concierge-x`
+#                         through Concierge's permission dialog, waits
+#                         for the answer, and appends `allow` or `deny`
+#                         to FAKE_PI_DECISIONS. While a file `pi-refuse`
+#                         exists beside FAKE_PI_ASK's, the prompt is
+#                         refused as Pi refuses one it has no API key
+#                         for: an error, and no session file.
+#   anything else         an empty success
+#
+# `--session <file>` resumes the session in that file; `--session-id`
+# starts a new one. A command's text is JSON-escaped, so its own `"id":"`
+# and `"type":"` are the only unescaped ones on the line, which is all the
+# parsing here relies on.
+
+case "$1" in
+--version)
+	echo '1.3.0'
+	exit 0
+	;;
+--mode) ;;
+*)
+	echo "fake pi: unexpected arguments: $*" >&2
+	exit 2
+	;;
+esac
+
+if [ -n "$FAKE_PI_ARGS" ]; then
+	printf '%s\n' "$*" | tr '\n' ' ' >>"$FAKE_PI_ARGS"
+	echo >>"$FAKE_PI_ARGS"
+fi
+
+directory=
+session=
+file=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--session-dir)
+		directory=$2
+		shift
+		;;
+	--session-id)
+		session=$2
+		shift
+		;;
+	--session)
+		file=$2
+		shift
+		;;
+	esac
+	shift
+done
+if [ -n "$file" ]; then
+	if [ ! -f "$file" ]; then
+		echo "fake pi: no session file $file" >&2
+		exit 1
+	fi
+	session=$(basename "$file" .jsonl | sed 's/^.*_//')
+else
+	file="$directory/2026-10-21T12-00-00-000Z_$session.jsonl"
+fi
+
+reply=${FAKE_PI_REPLY:-hi}
+model='{"provider":"fake","id":"pi-fake","name":"Fake","contextWindow":1000,"reasoning":false}'
+usage='{"input":100,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":105}'
+
+answer() {
+	printf '{"id":"%s","type":"response","command":"%s","success":true,"data":%s}\n' "$1" "$2" "$3"
+}
+
+# Asks through Concierge's permission dialog before a command runs, as the
+# extension does, and runs it or not as the answer says.
+ask() {
+	command='rm -rf /tmp/concierge-x'
+	call='call-1'
+	printf '{"type":"tool_execution_start","toolCallId":"%s","toolName":"bash","args":{"command":"%s"}}\n' "$call" "$command"
+	printf '{"type":"extension_ui_request","id":"ask-1","method":"input","title":"concierge:permission","placeholder":"{\\"toolCallId\\":\\"%s\\",\\"toolName\\":\\"bash\\",\\"input\\":{\\"command\\":\\"%s\\"}}"}\n' "$call" "$command"
+	while IFS= read -r line; do
+		[ -n "$FAKE_PI_STDIN" ] && printf '%s\n' "$line" >>"$FAKE_PI_STDIN"
+		case "$line" in
+		*'"type":"extension_ui_response"'*) break ;;
+		esac
+	done
+	case "$line" in
+	*'\"behavior\":\"allow\"'*)
+		decision=allow
+		result='{"content":[{"type":"text","text":"done"}],"details":{}},"isError":false'
+		;;
+	*)
+		decision=deny
+		result='{"content":[{"type":"text","text":"refused"}],"details":{}},"isError":true'
+		;;
+	esac
+	[ -n "$FAKE_PI_DECISIONS" ] && echo "$decision" >>"$FAKE_PI_DECISIONS"
+	printf '{"type":"tool_execution_end","toolCallId":"%s","toolName":"bash","result":%s}\n' "$call" "$result"
+}
+
+while IFS= read -r line; do
+	[ -n "$FAKE_PI_STDIN" ] && printf '%s\n' "$line" >>"$FAKE_PI_STDIN"
+	id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+	[ -n "$id" ] || continue
+	kind=$(printf '%s' "$line" | sed -n 's/.*"type":"\([^"]*\)".*/\1/p')
+	case "$kind" in
+	get_state)
+		answer "$id" "$kind" "{\"model\":$model,\"sessionId\":\"$session\"}"
+		;;
+	get_available_models)
+		if [ -n "$FAKE_PI_NO_MODELS" ] && [ -e "$FAKE_PI_NO_MODELS" ]; then
+			answer "$id" "$kind" '{"models":[]}'
+		else
+			answer "$id" "$kind" "{\"models\":[$model]}"
+		fi
+		;;
+	get_commands)
+		answer "$id" "$kind" '{"commands":[]}'
+		;;
+	prompt)
+		if [ -n "$FAKE_PI_ASK" ] && [ -e "${FAKE_PI_ASK%/*}/pi-refuse" ]; then
+			printf '{"id":"%s","type":"response","command":"prompt","success":false,"error":"No API key found for fake."}\n' "$id"
+			continue
+		fi
+		answer "$id" "$kind" '{"disposition":"started"}'
+		if [ ! -f "$file" ]; then
+			mkdir -p "$(dirname "$file")"
+			printf '{"type":"session","version":3,"id":"%s","timestamp":"2026-10-21T12:00:00.000Z","cwd":"%s"}\n' "$session" "$PWD" >"$file"
+		fi
+		printf '%s\n' "$line" >>"$file"
+		echo '{"type":"agent_start"}'
+		echo '{"type":"message_end","message":{"role":"user","content":[]}}'
+		if [ -n "$FAKE_PI_ASK" ] && [ -e "$FAKE_PI_ASK" ]; then
+			ask
+		fi
+		echo '{"type":"message_start","message":{"role":"assistant","content":[],"provider":"fake","model":"pi-fake"}}'
+		printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}],"provider":"fake","model":"pi-fake","usage":%s,"stopReason":"stop"}}\n' "$reply" "$usage"
+		echo '{"type":"agent_end","messages":[],"willRetry":false}'
+		echo '{"type":"agent_settled","aborted":false}'
+		;;
+	*)
+		answer "$id" "$kind" '{}'
+		;;
+	esac
+done

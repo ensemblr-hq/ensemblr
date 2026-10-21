@@ -31,26 +31,16 @@ mod tests;
 use std::collections::HashMap;
 use std::mem;
 
-use concierge_claude::{
-    AssistantMessage, Event, PermissionDecision, PermissionRequestId, SessionError,
-};
 use concierge_core::ThinkingLevel;
+use concierge_harness::{
+    AssistantMessage, Event, PermissionDecision, PermissionRequestId, RequestIds, SessionError,
+    Turns, collect, try_collect,
+};
 use serde_json::{Value, json};
 
-use crate::wire::{self, Incoming};
+pub(crate) use concierge_harness::Output;
 
-/// What a translated message comes to.
-#[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "an output lives only until the session hands it on, and most are events"
-)]
-pub(crate) enum Output {
-    /// An event for whoever drives the session.
-    Event(Event),
-    /// A line to write to Codex.
-    Send(Value),
-}
+use crate::wire::{self, Incoming};
 
 /// Codex's protocol state for one thread, and what it says as events.
 #[derive(Debug)]
@@ -63,8 +53,8 @@ pub(crate) struct Translator {
     effort: Option<ThinkingLevel>,
     /// The `sandboxPolicy` every turn starts with.
     sandbox: Value,
-    /// The id of the next request this side sends.
-    next_id: u64,
+    /// The ids of the requests this side sends.
+    ids: RequestIds,
     turn: Turn,
     /// Messages sent while a turn runs, for the next turn.
     waiting: Vec<String>,
@@ -132,7 +122,7 @@ impl Translator {
             model: String::new(),
             effort,
             sandbox,
-            next_id: 1,
+            ids: RequestIds::new(),
             turn: Turn::Idle,
             waiting: Vec::new(),
             interrupt_wanted: false,
@@ -163,8 +153,7 @@ impl Translator {
 
     /// A request for Codex under a fresh id.
     pub(crate) fn request(&mut self, method: &str, params: Value) -> (u64, Value) {
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.issue();
         (id, wire::request(id, method, params))
     }
 
@@ -176,18 +165,6 @@ impl Translator {
     /// The reasoning effort the next turn runs at.
     pub(crate) const fn set_effort(&mut self, effort: ThinkingLevel) {
         self.effort = Some(effort);
-    }
-
-    /// The user sent `text`: it starts a turn, or waits for the one that
-    /// runs.
-    pub(crate) fn user_message(&mut self, text: &str) -> Vec<Output> {
-        let mut out = Vec::new();
-        if matches!(self.turn, Turn::Idle) {
-            self.start_turn(text.to_owned(), &mut out);
-        } else {
-            self.waiting.push(text.to_owned());
-        }
-        out
     }
 
     /// The request that interrupts the turn that runs, if Codex has said
@@ -240,10 +217,10 @@ impl Translator {
         id: &PermissionRequestId,
         decision: &PermissionDecision,
     ) -> Result<Vec<Output>, SessionError> {
-        let mut out = Vec::new();
-        self.flush(&mut out);
-        self.answer_ask(id, decision, &mut out)?;
-        Ok(out)
+        try_collect(|out| {
+            self.flush(out);
+            self.answer_ask(id, decision, out)
+        })
     }
 
     fn is_main(&self, params: &Value) -> bool {
@@ -311,10 +288,10 @@ impl Translator {
     /// Codex's output ended: the held answer goes on, and the calls still
     /// open fail, so the history keeps what Codex said last.
     pub(crate) fn ended(&mut self) -> Vec<Output> {
-        let mut out = Vec::new();
-        self.flush(&mut out);
-        self.close_open("Codex stopped before this call finished.", &mut out);
-        out
+        collect(|out| {
+            self.flush(out);
+            self.close_open("Codex stopped before this call finished.", out);
+        })
     }
 
     /// Hands on the held answer.
@@ -341,39 +318,6 @@ impl Translator {
         }
     }
 
-    fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
-        let mut params = json!({
-            "threadId": self.thread,
-            "input": [{"type": "text", "text": text, "text_elements": []}],
-            "approvalPolicy": "untrusted",
-            "sandboxPolicy": self.sandbox,
-        });
-        if let Some(params) = params.as_object_mut() {
-            // Each overrides the thread's own from this turn on.
-            if !self.model.is_empty() {
-                params.insert("model".to_owned(), self.model.clone().into());
-            }
-            if let Some(effort) = self.effort {
-                params.insert("effort".to_owned(), effort.word().into());
-            }
-        }
-        let (request, message) = self.request("turn/start", params);
-        self.turn = Turn::Starting {
-            request,
-            text,
-            id: None,
-        };
-        out.push(Output::Send(message));
-    }
-
-    /// Starts a turn on every message that waited, one per line.
-    fn start_waiting(&mut self, out: &mut Vec<Output>) {
-        if !self.waiting.is_empty() {
-            let text = mem::take(&mut self.waiting).join("\n");
-            self.start_turn(text, out);
-        }
-    }
-
     fn response(&mut self, id: &Value, outcome: Result<Value, String>, out: &mut Vec<Output>) {
         let Turn::Starting { request, .. } = &self.turn else {
             return;
@@ -395,8 +339,9 @@ impl Translator {
                     return;
                 };
                 // The replay says the message was taken, so it doesn't wait
-                // for a turn that never comes.
-                out.push(Output::Event(build::replay(&self.thread, &text)));
+                // for a turn that never comes; Codex never kept it, so it
+                // proves no thread to resume.
+                out.push(Output::Event(build::untaken_replay(&self.thread, &text)));
                 out.push(Output::Event(build::result(
                     &self.thread,
                     build::Ending {
@@ -491,6 +436,41 @@ impl Translator {
                 vec![build::tool_result(&open.call, why.into(), true)],
             )));
         }
+    }
+}
+
+impl Turns for Translator {
+    fn is_idle(&self) -> bool {
+        matches!(self.turn, Turn::Idle)
+    }
+
+    fn waiting(&mut self) -> &mut Vec<String> {
+        &mut self.waiting
+    }
+
+    fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
+        let mut params = json!({
+            "threadId": self.thread,
+            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "approvalPolicy": "untrusted",
+            "sandboxPolicy": self.sandbox,
+        });
+        if let Some(params) = params.as_object_mut() {
+            // Each overrides the thread's own from this turn on.
+            if !self.model.is_empty() {
+                params.insert("model".to_owned(), self.model.clone().into());
+            }
+            if let Some(effort) = self.effort {
+                params.insert("effort".to_owned(), effort.word().into());
+            }
+        }
+        let (request, message) = self.request("turn/start", params);
+        self.turn = Turn::Starting {
+            request,
+            text,
+            id: None,
+        };
+        out.push(Output::Send(message));
     }
 }
 

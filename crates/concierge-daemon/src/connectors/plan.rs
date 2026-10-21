@@ -15,11 +15,11 @@
 
 use std::path::Path;
 
-use concierge_claude::mcp_tool_prefix;
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{
     AccessLevel, ConnectorAddress, ConnectorChoices, ConnectorName, ConnectorSetting, HostPattern,
 };
+use concierge_harness::mcp_tool_prefix;
 use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
 use serde_json::{Map, Value, json};
 

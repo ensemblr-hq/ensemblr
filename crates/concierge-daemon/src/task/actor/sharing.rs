@@ -230,7 +230,7 @@ impl Actor {
             return Ok(());
         }
         // Installed since the daemon started, it is taken in by a restart.
-        self.shared.look_for_codex();
+        self.shared.look_for(harness);
         Err(Failure::new(
             FailureKind::InvalidRequest,
             format!(

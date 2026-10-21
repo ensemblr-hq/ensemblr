@@ -1183,7 +1183,7 @@ name = "concierge-claude"
 version = "0.1.0"
 dependencies = [
  "concierge-core",
- "rustix",
+ "concierge-harness",
  "serde",
  "serde_json",
  "tempfile",
@@ -1227,8 +1227,8 @@ dependencies = [
 name = "concierge-codex"
 version = "0.1.0"
 dependencies = [
- "concierge-claude",
  "concierge-core",
+ "concierge-harness",
  "serde_json",
  "tempfile",
  "tokio",
@@ -1282,6 +1282,8 @@ dependencies = [
  "concierge-computer-use",
  "concierge-core",
  "concierge-event",
+ "concierge-harness",
+ "concierge-pi",
  "concierge-protocol",
  "concierge-sandbox",
  "concierge-server",
@@ -1331,6 +1333,33 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "concierge-harness"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "concierge-pi"
+version = "0.1.0"
+dependencies = [
+ "concierge-core",
+ "concierge-harness",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

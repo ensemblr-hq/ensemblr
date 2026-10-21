@@ -7,6 +7,7 @@
 //! timeline.
 
 use concierge_client::Author;
+use concierge_core::Harness;
 
 use crate::model::timeline::{Item, Timeline, ToolCall, is_subagent_tool};
 
@@ -140,6 +141,12 @@ pub(crate) fn running_label(running: usize) -> String {
     } else {
         format!("{running} Subagents running")
     }
+}
+
+/// How many of a Task's `running` Subagents the view shows: all of them,
+/// except in a Task on a Harness that has none (ADR 0089).
+pub(crate) const fn shown_running(harness: Harness, running: usize) -> usize {
+    if harness.has_subagents() { running } else { 0 }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! What can go wrong driving `claude`.
+//! What can go wrong driving a Harness's program.
 
 use std::io;
 use std::path::PathBuf;
@@ -17,6 +17,17 @@ pub enum StartError {
     /// The working directory is missing or isn't a directory.
     #[error("can't run claude in {}", path.display())]
     WorkingDirectory {
+        /// The directory.
+        path: PathBuf,
+        /// What was wrong with it.
+        #[source]
+        source: io::Error,
+    },
+    /// The directory the Harness keeps the session in can't be used: it is
+    /// a link or a file, such as one a sandboxed Task left in its place, or
+    /// it couldn't be made.
+    #[error("can't keep the session in {}", path.display())]
+    SessionDirectory {
         /// The directory.
         path: PathBuf,
         /// What was wrong with it.
@@ -61,7 +72,7 @@ fn exit_summary(code: Option<i32>, stderr: &str) -> String {
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
     /// The process has exited or closed its pipes.
-    #[error("the claude process has exited")]
+    #[error("the harness process has exited")]
     Exited,
     /// Claude Code turned a control request down.
     #[error("claude turned the request down: {0}")]
@@ -85,7 +96,7 @@ pub enum SessionError {
     InvalidModel(String),
 }
 
-/// Why [`Cli::locate`](crate::Cli::locate) found no `claude`, or
+/// Why a Harness's CLI, such as `claude`, couldn't be found, or
 /// [`locate_program`](crate::locate_program) no program of the name it was
 /// given.
 #[derive(Debug, thiserror::Error)]

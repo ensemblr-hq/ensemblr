@@ -5,8 +5,8 @@
 //! then it shows the latest any `claude` reported, which the warm spare's
 //! handshake usually supplies before the first message.
 
-use concierge_claude::{ModelOption as SessionModel, SessionOptions};
 use concierge_core::Model;
+use concierge_harness::{ModelOption as SessionModel, SessionOptions};
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -22,6 +22,10 @@ pub(crate) const CACHE_KEY: &str = "offered_models";
 /// The meta key of the models the latest `codex` offered, kept apart from
 /// Claude Code's so neither Harness's list replaces the other's (ADR 0087).
 pub(crate) const CODEX_CACHE_KEY: &str = "offered_models_codex";
+
+/// The meta key of the models the latest `pi` offered, kept apart from the
+/// others' for the same reason (ADR 0089).
+pub(crate) const PI_CACHE_KEY: &str = "offered_models_pi";
 
 /// The latest options any `claude` reported, for Tasks whose own hasn't
 /// run yet.
@@ -303,7 +307,7 @@ fn family_and_version(name: &str) -> Option<(String, Vec<u32>)> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::{ModelOption as SessionModel, SessionOptions};
+    use concierge_harness::{ModelOption as SessionModel, SessionOptions};
     use concierge_protocol::FailureKind;
     use serde_json::Map;
 

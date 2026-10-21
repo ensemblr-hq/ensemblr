@@ -11,6 +11,7 @@
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
 //! scratch/<task-id>/       a Task's Scratch, with its work folder `.work/` (ADR 0057)
 //! codex/<task-id>/         a sandboxed Codex Task's own databases and logs (ADR 0087)
+//! pi/concierge.ts           Concierge's Pi extension, Pi Tasks' approval gate (ADR 0089)
 //! models/                  the speech models the Linux UI's dictation downloads (ADR 0027)
 //! ```
 //!
@@ -43,6 +44,9 @@ const SCRATCH: &str = "scratch";
 /// The directory that holds every sandboxed Codex Task's own databases
 /// and logs.
 const CODEX_STATE: &str = "codex";
+
+/// The directory that holds Concierge's Pi extension (ADR 0089).
+const PI: &str = "pi";
 
 /// The directory dictation keeps its speech models in, as
 /// `concierge-dictation` names it under the same data directory.
@@ -119,6 +123,7 @@ impl Layout {
             data.join(PROJECTS),
             data.join(SCRATCH),
             data.join(CODEX_STATE),
+            data.join(PI),
         ];
         if cfg!(target_os = "macos") {
             // The sockets and the settings are files in the data directory,
@@ -266,6 +271,54 @@ impl Layout {
     /// returns it.
     pub(crate) async fn prepare_codex_state(&self, task: TaskId) -> io::Result<PathBuf> {
         prepared(self.codex_state(task)).await
+    }
+
+    /// Where Concierge's Pi extension is written, which every Pi Task
+    /// loads with `-e` (ADR 0089).
+    pub(crate) fn pi_extension(&self) -> PathBuf {
+        self.data.join(PI).join(concierge_pi::EXTENSION_FILE)
+    }
+
+    /// Writes Concierge's Pi extension at [`Layout::pi_extension`] unless
+    /// it holds exactly that already, and returns its path. It is the
+    /// approval gate of every Pi Task, so one that changed is replaced
+    /// before each Pi starts. The new content goes to a file of its own that
+    /// is renamed into place, so a Pi starting meanwhile never reads half
+    /// of it.
+    pub(crate) async fn prepare_pi_extension(&self) -> io::Result<PathBuf> {
+        let path = self.pi_extension();
+        let directory = self.data.join(PI);
+        private_directory(&directory).await?;
+        let wanted = concierge_pi::EXTENSION.as_bytes();
+        // A link there is replaced, never followed.
+        let is_file = tokio::fs::symlink_metadata(&path)
+            .await
+            .is_ok_and(|metadata| metadata.is_file());
+        if is_file
+            && tokio::fs::read(&path)
+                .await
+                .is_ok_and(|held| held == wanted)
+        {
+            return Ok(path);
+        }
+        let temporary = directory.join(format!(".{}.{}", PI, uuid::Uuid::new_v4()));
+        let written = async {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temporary)
+                .await?;
+            tokio::io::AsyncWriteExt::write_all(&mut file, wanted).await?;
+            file.sync_all().await?;
+            tokio::fs::rename(&temporary, &path).await
+        }
+        .await;
+        if written.is_err() {
+            // Nothing to do if it isn't there.
+            let _ = tokio::fs::remove_file(&temporary).await;
+        }
+        written.map(|()| path)
     }
 
     /// The directory every Project's directory is in.
@@ -434,6 +487,7 @@ mod tests {
             "/data/projects/p/CLAUDE.md",
             "/data/scratch/t/out.txt",
             "/data/codex/t/state_5.sqlite",
+            "/data/pi/concierge.ts",
             "/home/ada/.claude/projects/x/session.jsonl",
             "/home/ada/.claude/settings.json",
             "/home/ada/.claude.json",
@@ -475,6 +529,7 @@ mod tests {
             "/data/sandbox/session/proxy.sock",
             "/data/scratch/t/out.txt",
             "/data/codex/t/state_5.sqlite",
+            "/data/pi/concierge.ts",
             "/Users/ada/.claude/settings.json",
             "/Users/ada/.claude.json",
             "/opt/claude-config/history.jsonl",

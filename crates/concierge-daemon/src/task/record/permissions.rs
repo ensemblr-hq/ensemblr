@@ -1,9 +1,9 @@
 //! Permission prompts between the actor, the store and clients: what
 //! history keeps of each prompt that ended (ADR 0084).
 
-use concierge_claude::PermissionRequest;
 use concierge_core::AskReason;
 use concierge_event::PermissionOutcome;
+use concierge_harness::PermissionRequest;
 use concierge_protocol::{EntryKind, PermissionPrompt, Resolution};
 
 use super::{capped, prompt_input, sanitize};

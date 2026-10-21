@@ -1,11 +1,13 @@
-//! What a `claude` process writes on stdout, as typed values.
+//! What a Harness's process says, as typed values: the one event model the
+//! daemon reads, whichever Harness runs the Task (ADR 0087).
 //!
-//! Shapes checked against Claude Code 2.1.292 (the recordings in
-//! `tests/fixtures/`) and the TypeScript Agent SDK 0.3.293, which was built
-//! against 2.1.293.
+//! The shapes are Claude Code's stream-json, which the other Harnesses'
+//! crates translate their own protocols into. The recordings they were
+//! checked against (Claude Code 2.1.292, and the TypeScript Agent SDK 0.3.293
+//! built against 2.1.293) live in `concierge-claude`, which reads them.
 //!
-//! The protocol drifts between CLI releases, so nothing here fails on
-//! something new. A message type this crate doesn't know, or a known one in
+//! The protocols drift between releases, so nothing here fails on
+//! something new. A message a Harness's crate doesn't know, or a known one in
 //! a shape it doesn't expect, arrives as [`Event::Unknown`] with its JSON
 //! intact. Fields a known message gains land in the `extra` map of the
 //! message, block or delta that carries them, and so do the many fields the
@@ -19,7 +21,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-use crate::control::{self, ControlRequest, ControlResponse};
 use crate::permission::{PermissionRequest, PermissionRequestId};
 use crate::question::QuestionRequest;
 
@@ -243,7 +244,21 @@ impl UserMessage {
     pub fn is_replay(&self) -> bool {
         self.extra.get("isReplay") == Some(&Value::Bool(true))
     }
+
+    /// Whether the Harness kept the message this replays in its session.
+    /// False only for a replay a translator made up so the daemon stops
+    /// waiting for a message the Harness refused or never put in its
+    /// conversation, such as a prompt Pi had no API key for
+    /// ([`build::untaken_replay`](crate::build::untaken_replay)): it ends
+    /// the wait, but proves no session to resume.
+    #[must_use]
+    pub fn was_kept(&self) -> bool {
+        self.extra.get(UNTAKEN) != Some(&Value::Bool(true))
+    }
 }
+
+/// The key that marks a replay of a message the Harness never kept.
+pub(crate) const UNTAKEN: &str = "conciergeUntaken";
 
 /// A piece of an assistant message still being written.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -314,36 +329,9 @@ pub struct CommandOutput {
     pub text: String,
 }
 
-/// Where an assistant message names the local slash command it answers.
-const LOCAL_COMMAND_RUN: &str = "local_command_run";
-
 /// The status of a tool result that says its work goes on in the
 /// background.
 const ASYNC_LAUNCHED: &str = "async_launched";
-
-impl CommandOutput {
-    /// The output carried by `message`, an assistant message Claude Code
-    /// wrote for a local slash command.
-    fn from_assistant(message: AssistantMessage) -> Self {
-        let command = message
-            .extra
-            .get(LOCAL_COMMAND_RUN)
-            .and_then(|run| run.get("command"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let text = message
-            .message
-            .content
-            .into_iter()
-            .filter_map(|block| match block {
-                ContentBlock::Text { text, .. } => Some(text),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        Self { command, text }
-    }
-}
 
 /// How a turn ended.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -385,132 +373,6 @@ impl From<String> for ResultSubtype {
             _ => Self::Other(name),
         }
     }
-}
-
-/// A line from stdout, sorted by who handles it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Incoming {
-    /// For whoever drives the session. Boxed: an event is many times the
-    /// size of the other variants.
-    Event(Box<Event>),
-    /// The answer to a control request the session sent.
-    ControlResponse(ControlResponse),
-    /// A control request the session doesn't support and answers with an
-    /// error.
-    ControlRequest(ControlRequest),
-}
-
-impl Incoming {
-    /// `event`, for whoever drives the session.
-    pub(crate) fn event(event: Event) -> Self {
-        Self::Event(Box::new(event))
-    }
-}
-
-/// A line of stdout that isn't a JSON object.
-#[derive(Debug, thiserror::Error)]
-#[error("claude wrote a line that isn't a JSON object")]
-pub(crate) struct NotJson(#[source] Option<serde_json::Error>);
-
-/// Sorts one line of `claude` stdout.
-pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
-    let value: Value = serde_json::from_str(line).map_err(|error| NotJson(Some(error)))?;
-    let Value::Object(mut object) = value else {
-        return Err(NotJson(None));
-    };
-    let kind = object
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    Ok(match kind.as_str() {
-        "system" if object.get("subtype").and_then(Value::as_str) == Some("init") => {
-            // `subtype` names the variant here; it isn't a field of Init.
-            let subtype = object.remove("subtype");
-            typed_event::<Init>(object, Event::Init, subtype)
-        }
-        "system"
-            if object.get("subtype").and_then(Value::as_str) == Some("local_command_output") =>
-        {
-            local_command_output(object)
-        }
-        "system" if object.get("subtype").and_then(Value::as_str) == Some("task_started") => {
-            background(object, Background::Started)
-        }
-        "system" if object.get("subtype").and_then(Value::as_str) == Some("task_notification") => {
-            background(object, Background::Ended)
-        }
-        "system" => typed_event(object, Event::System, None),
-        "assistant" if object.get(LOCAL_COMMAND_RUN).is_some_and(Value::is_object) => {
-            typed_event(object, command_output_event, None)
-        }
-        "assistant" => typed_event(object, Event::Assistant, None),
-        "user" => typed_event(object, Event::User, None),
-        "stream_event" => typed_event(object, Event::Partial, None),
-        "result" => typed_event(object, Event::Result, None),
-        "control_request" => control::parse_request(Value::Object(object)),
-        "control_response" => control::parse_response(Value::Object(object)),
-        "control_cancel_request" => control::parse_cancel(Value::Object(object)),
-        _ => Incoming::event(Event::Unknown(Value::Object(object))),
-    })
-}
-
-/// A `task_started` or `task_notification` system message as
-/// [`Event::Background`], or as any other system message when it lacks
-/// what one needs, such as the tool call that started the work.
-fn background<T: DeserializeOwned>(
-    object: Map<String, Value>,
-    wrap: fn(T) -> Background,
-) -> Incoming {
-    let mut fields = object.clone();
-    // They name the message; neither is a field of the payload.
-    fields.remove("type");
-    fields.remove("subtype");
-    match T::deserialize(&Value::Object(fields)) {
-        Ok(typed) => Incoming::event(Event::Background(wrap(typed))),
-        Err(_) => typed_event(object, Event::System, None),
-    }
-}
-
-fn command_output_event(message: AssistantMessage) -> Event {
-    Event::CommandOutput(CommandOutput::from_assistant(message))
-}
-
-/// A `local_command_output` system message as [`Event::CommandOutput`], or
-/// as any other system message if it carries no text.
-fn local_command_output(object: Map<String, Value>) -> Incoming {
-    if let Some(text) = object.get("content").and_then(Value::as_str) {
-        return Incoming::event(Event::CommandOutput(CommandOutput {
-            command: None,
-            text: text.to_owned(),
-        }));
-    }
-    tracing::warn!("claude sent a local command's output without its text");
-    typed_event(object, Event::System, None)
-}
-
-/// Reads `object` as `T`, or keeps it raw if it doesn't fit. `restore` is a
-/// field the caller took out before reading, put back for the raw copy.
-fn typed_event<T: DeserializeOwned>(
-    mut object: Map<String, Value>,
-    wrap: fn(T) -> Event,
-    restore: Option<Value>,
-) -> Incoming {
-    // `type` names the variant; it isn't a field of the payload.
-    let kind = object.remove("type");
-    let value = Value::Object(object);
-    Incoming::event(match T::deserialize(&value) {
-        Ok(typed) => wrap(typed),
-        Err(error) => {
-            tracing::warn!(%error, "claude sent a message in an unexpected shape; keeping it raw");
-            let mut raw = value;
-            if let Some(map) = raw.as_object_mut() {
-                map.extend(kind.map(|kind| ("type".to_owned(), kind)));
-                map.extend(restore.map(|subtype| ("subtype".to_owned(), subtype)));
-            }
-            Event::Unknown(raw)
-        }
-    })
 }
 
 /// Reads `value` as the known shape `K`, or hands it to `raw` unchanged.

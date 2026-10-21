@@ -35,13 +35,19 @@ impl NewTaskHarness {
     /// else the first installed. `None` until the daemon has said which are
     /// installed.
     pub(crate) fn chosen(&self) -> Option<Harness> {
-        let installed = |harness: &Harness| self.installed.contains(harness);
-        self.default
-            .into_iter()
-            .chain([Harness::ClaudeCode])
-            .find(installed)
-            .or_else(|| self.installed.first().copied())
+        chosen_among(self.default, &self.installed)
     }
+}
+
+/// The Harness a new Task starts on, given the `default` and the
+/// `installed` ones: the default, else Claude Code, else the first
+/// installed. Settings shows the same one as the default.
+pub(crate) fn chosen_among(default: Option<Harness>, installed: &[Harness]) -> Option<Harness> {
+    default
+        .into_iter()
+        .chain([Harness::ClaudeCode])
+        .find(|harness| installed.contains(harness))
+        .or_else(|| installed.first().copied())
 }
 
 /// Whether the composer shows the Harness picker: the Task has had no
@@ -155,6 +161,8 @@ mod tests {
         assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
         harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
         assert_eq!(harness.chosen(), Some(Harness::Codex));
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Pi));
+        assert_eq!(harness.chosen(), Some(Harness::Pi));
     }
 
     #[test]
@@ -163,6 +171,25 @@ mod tests {
         harness.set(vec![Harness::ClaudeCode], Some(Harness::Codex));
         assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
         assert_eq!(harness.offered(), []);
+        harness.set(vec![Harness::ClaudeCode, Harness::Codex], Some(Harness::Pi));
+        assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
+        assert_eq!(harness.offered(), [Harness::ClaudeCode, Harness::Codex]);
+    }
+
+    #[test]
+    fn settings_shows_the_harness_a_new_task_starts_on() {
+        let without_claude = [Harness::Codex, Harness::Pi];
+        assert_eq!(chosen_among(None, &without_claude), Some(Harness::Codex));
+        assert_eq!(
+            chosen_among(Some(Harness::ClaudeCode), &without_claude),
+            Some(Harness::Codex)
+        );
+        assert_eq!(
+            chosen_among(Some(Harness::Pi), &without_claude),
+            Some(Harness::Pi)
+        );
+        assert_eq!(chosen_among(None, &Harness::ALL), Some(Harness::ClaudeCode));
+        assert_eq!(chosen_among(None, &[]), None);
     }
 
     #[test]
@@ -178,7 +205,8 @@ mod tests {
     fn the_quick_panels_picker_moves_round_the_installed_harnesses() {
         let both = &Harness::ALL[..];
         assert_eq!(next_harness(Harness::ClaudeCode, both), Harness::Codex);
-        assert_eq!(next_harness(Harness::Codex, both), Harness::ClaudeCode);
+        assert_eq!(next_harness(Harness::Codex, both), Harness::Pi);
+        assert_eq!(next_harness(Harness::Pi, both), Harness::ClaudeCode);
         assert_eq!(
             next_harness(Harness::Codex, &[Harness::ClaudeCode]),
             Harness::ClaudeCode
@@ -234,11 +262,31 @@ mod tests {
             "This Task runs on Codex, which isn't installed on this computer. \
              Install Codex to continue it here."
         );
+        assert_eq!(
+            missing_line(Harness::Pi),
+            "This Task runs on Pi, which isn't installed on this computer. \
+             Install Pi to continue it here."
+        );
     }
 
     #[test]
     fn the_default_model_is_named_after_the_tasks_harness() {
         assert_eq!(default_name(Harness::ClaudeCode), "Claude Code's default");
         assert_eq!(default_name(Harness::Codex), "Codex's default");
+        assert_eq!(default_name(Harness::Pi), "Pi's default");
+    }
+
+    #[test]
+    fn pi_is_named_in_the_composer_and_the_picker() {
+        assert_eq!(ask_anything(Harness::Pi), "Ask Pi anything…");
+        assert_eq!(note_placeholder(Harness::Pi), "Add a note for Pi");
+        assert_eq!(
+            welcome_question(Some(Harness::Pi)),
+            "What should Pi work on?"
+        );
+        assert_eq!(
+            pick_detail(Harness::Pi),
+            "Runs the pi command on this computer."
+        );
     }
 }

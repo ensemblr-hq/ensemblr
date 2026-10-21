@@ -5,10 +5,8 @@
 //! and which the live smoke test sends.
 
 use concierge_core::ThinkingLevel;
+use concierge_harness::{PermissionDecision, PermissionMode};
 use serde_json::{Map, Value, json};
-
-use crate::permission::PermissionDecision;
-use crate::settings::PermissionMode;
 
 /// A control request the session sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,11 +144,10 @@ pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
+    use concierge_harness::{PermissionDecision, PermissionMode};
     use serde_json::Value;
 
     use super::{AskedPermission, Request, control_request, permission_answer, user_message};
-    use crate::permission::PermissionDecision;
-    use crate::settings::PermissionMode;
 
     /// Everything a live session with Claude Code 2.1.292 was sent: the
     /// handshake, four prompts, an approved and a refused tool call, two

@@ -4,9 +4,9 @@
 
 use std::path::PathBuf;
 
-use concierge_claude::Session;
 use concierge_core::Task;
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
+use concierge_harness::Session;
 use concierge_protocol::{Failure, FailureKind};
 
 use super::filing::Titling;

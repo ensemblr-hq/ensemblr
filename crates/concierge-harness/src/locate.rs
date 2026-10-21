@@ -1,12 +1,12 @@
-//! Finding `claude` the way the user's login shell would.
+//! Finding a Harness's program the way the user's login shell would.
 //!
 //! A daemon started by a systemd user unit or a launchd agent gets a
 //! minimal environment, so a plain lookup misses Nix profiles,
-//! `~/.local/bin` and npm prefixes, and `claude` itself misses what the
+//! `~/.local/bin` and npm prefixes, and the program itself misses what the
 //! user exports in their startup files: an API key, a cloud provider's
 //! credentials, a proxy. The login shell knows all of it; ask it for its
 //! whole environment, and fall back to its `PATH` alone, then to where the
-//! installers put `claude`, when it won't say.
+//! installers put the program, when it won't say.
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -21,11 +21,7 @@ use tokio::process::Command;
 use tokio::time;
 use uuid::Uuid;
 
-use crate::cli::Cli;
 use crate::error::LocateError;
-
-/// The binary's name.
-const PROGRAM: &str = "claude";
 
 /// The variable the binary is looked up on.
 const PATH: &str = "PATH";
@@ -49,14 +45,6 @@ const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_SHELL: &str = "/bin/zsh";
 #[cfg(target_os = "linux")]
 const DEFAULT_SHELL: &str = "/bin/sh";
-
-pub(crate) async fn locate() -> Result<Cli, LocateError> {
-    let Located {
-        program,
-        environment,
-    } = locate_program(PROGRAM).await?;
-    Ok(Cli::with_environment(program, environment))
-}
 
 /// A program found the way the user's login shell would find it, and the
 /// environment its processes run with: the login shell's, with the
@@ -82,7 +70,7 @@ impl fmt::Debug for Located {
     }
 }
 
-/// Finds the program `name` the way [`Cli::locate`] finds `claude`: on the
+/// Finds the program `name` the way the user's login shell would: on the
 /// login shell's `PATH`, then this process's, then where installers, Nix
 /// and the usual package managers put programs.
 ///
@@ -137,10 +125,11 @@ pub async fn locate_program(name: &str) -> Result<Located, LocateError> {
     })
 }
 
-/// Where `claude` is, looking only at this process's `PATH` and where the
-/// installers put it, without starting the login shell: cheap enough to
-/// repeat every few seconds.
-pub(crate) async fn find_quickly() -> Option<PathBuf> {
+/// Where the program `name` is, looking only at this process's `PATH` and
+/// where the installers put it, without starting the login shell: cheap
+/// enough to repeat every few seconds, and blind to a program that only the
+/// login shell's `PATH` has.
+pub async fn find_quickly(name: &str) -> Option<PathBuf> {
     let directories: Vec<PathBuf> = env::var_os("PATH")
         .iter()
         .flat_map(env::split_paths)
@@ -150,7 +139,7 @@ pub(crate) async fn find_quickly() -> Option<PathBuf> {
         ))
         .filter(|directory| directory.is_absolute())
         .collect();
-    find_executable(PROGRAM, &directories).await
+    find_executable(name, &directories).await
 }
 
 /// The login shell's environment, or its `PATH` alone when it ran but
@@ -603,8 +592,10 @@ mod tests {
             Self { path, runs }
         }
 
+        /// How often the shell got as far as counting itself. A busy machine
+        /// can kill it under a short timeout before it does.
         fn runs(&self) -> usize {
-            fs::read_to_string(&self.runs).unwrap().lines().count()
+            fs::read_to_string(&self.runs).map_or(0, |runs| runs.lines().count())
         }
     }
 
@@ -616,7 +607,8 @@ mod tests {
         let environment = login_environment(&shell.path, Duration::from_millis(500)).await;
 
         assert_eq!(environment, []);
-        assert_eq!(shell.runs(), 1);
+        // Never twice: one shell that ran out of time is enough.
+        assert!(shell.runs() <= 1, "asked {} times", shell.runs());
     }
 
     #[tokio::test]

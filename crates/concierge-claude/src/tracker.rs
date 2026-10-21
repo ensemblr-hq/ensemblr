@@ -1,5 +1,5 @@
-//! What a `claude` offers the user: the models it can switch to and the
-//! slash commands it runs.
+//! What a `claude` offers the user, as Claude Code reports it: the models
+//! it can switch to and the slash commands it runs.
 //!
 //! Claude Code lists both in its answer to the `initialize` handshake, with
 //! a description for each. The turn's [`Init`] names the slash commands
@@ -7,94 +7,11 @@
 //! handshake leaves out; a `commands_changed` system message replaces the
 //! handshake's list when plugins or skills change. Shapes checked against
 //! Claude Code 2.1.292 (`tests/fixtures/session.jsonl`). Nothing here fails
-//! on a missing or unknown field: an entry without a name is skipped, a
-//! text field that is `null` reads as empty, and fields this crate doesn't
-//! read land in `extra`.
+//! on a missing or unknown field: an entry without a name is skipped.
 
-use concierge_core::ThinkingLevel;
-use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value};
-
-use crate::event::{Event, Init};
-
-/// The models and slash commands a session offers.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SessionOptions {
-    /// The models the user can switch to, in Claude Code's order. The first
-    /// is usually `default`, Claude Code's own pick.
-    pub models: Vec<ModelOption>,
-    /// The slash commands and skills the user can run, each once. Those
-    /// only the turn's [`Init`] names come last, without a description.
-    pub commands: Vec<SlashCommand>,
-}
-
-/// A model the user can pick.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ModelOption {
-    /// What to pass to `--model` or `set_model`: an alias such as `opus`,
-    /// or `default`.
-    pub value: String,
-    /// The name to show.
-    #[serde(default, rename = "displayName", deserialize_with = "text")]
-    pub display_name: String,
-    /// A line about what it's for.
-    #[serde(default, deserialize_with = "text")]
-    pub description: String,
-    /// Everything else Claude Code says about it, such as the model the
-    /// alias resolves to and the effort levels it supports.
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
-}
-
-/// Where Claude Code lists a model's effort levels in the handshake.
-const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
-/// Where Claude Code says whether a model takes an effort level at all.
-const SUPPORTS_EFFORT_KEY: &str = "supportsEffort";
-
-impl ModelOption {
-    /// The thinking levels the model offers, the quickest first: none when
-    /// the handshake's `supportsEffort` is `false`, else those its
-    /// `supportedEffortLevels` lists, leaving out a level this crate
-    /// doesn't know. `None` when Claude Code said neither.
-    #[must_use]
-    pub fn thinking_levels(&self) -> Option<Vec<ThinkingLevel>> {
-        if self.extra.get(SUPPORTS_EFFORT_KEY) == Some(&Value::Bool(false)) {
-            return Some(Vec::new());
-        }
-        let listed: Vec<ThinkingLevel> = self
-            .extra
-            .get(EFFORT_LEVELS_KEY)?
-            .as_array()?
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(ThinkingLevel::from_word)
-            .collect();
-        Some(
-            ThinkingLevel::ALL
-                .into_iter()
-                .filter(|level| listed.contains(level))
-                .collect(),
-        )
-    }
-}
-
-/// A slash command or skill the user can run.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct SlashCommand {
-    /// Its name, without the slash.
-    pub name: String,
-    /// What it does. Empty when Claude Code didn't say.
-    #[serde(default, deserialize_with = "text")]
-    pub description: String,
-    /// What to type after it, such as `<file>`. Empty when it takes nothing
-    /// or Claude Code didn't say.
-    #[serde(default, rename = "argumentHint", deserialize_with = "text")]
-    pub argument_hint: String,
-    /// Whether it only works in Claude Code's interactive terminal, as the
-    /// turn's [`Init`] says in `terminal_slash_commands`.
-    #[serde(skip)]
-    pub terminal_only: bool,
-}
+use concierge_harness::{Event, Init, ModelOption, SessionOptions, SlashCommand};
+use serde::Deserialize;
+use serde_json::Value;
 
 /// Where the turn's [`Init`] names the commands whose UX is bound to the
 /// local terminal. Claude Code 2.1.296 sends it there and nowhere else.
@@ -194,11 +111,6 @@ fn terminal_commands(init: &Init) -> Vec<String> {
         .collect()
 }
 
-/// A text field that may be `null`, which reads as empty.
-fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
-}
-
 /// The entries of a JSON array that read as `T`; anything else, and every
 /// entry that doesn't read, is left out.
 fn entries<T: for<'de> Deserialize<'de>>(list: Option<&Value>) -> Vec<T> {
@@ -212,10 +124,11 @@ fn entries<T: for<'de> Deserialize<'de>>(list: Option<&Value>) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use concierge_core::ThinkingLevel;
+    use concierge_harness::{Event, SlashCommand};
     use serde_json::{Value, json};
 
-    use super::{SlashCommand, Tracker};
-    use crate::event::{self, Event, Incoming};
+    use super::Tracker;
+    use crate::incoming::{self, Incoming};
 
     const RECORDED: &str = include_str!("../tests/fixtures/session.jsonl");
 
@@ -233,7 +146,7 @@ mod tests {
         RECORDED
             .lines()
             .filter(|line| line.contains(&format!("\"subtype\":\"{subtype}\"")))
-            .filter_map(|line| match event::parse_line(line).unwrap() {
+            .filter_map(|line| match incoming::parse_line(line).unwrap() {
                 Incoming::Event(event) => Some(*event),
                 _ => None,
             })
@@ -382,9 +295,10 @@ mod tests {
     #[test]
     fn commands_changed_without_a_list_keeps_the_commands() {
         let mut tracker = Tracker::from_handshake(&handshake());
-        let without_list =
-            event::parse_line(r#"{"type":"system","subtype":"commands_changed","session_id":"s"}"#)
-                .unwrap();
+        let without_list = incoming::parse_line(
+            r#"{"type":"system","subtype":"commands_changed","session_id":"s"}"#,
+        )
+        .unwrap();
         let Incoming::Event(without_list) = without_list else {
             panic!("not an event: {without_list:?}");
         };
@@ -399,7 +313,7 @@ mod tests {
         let mut tracker = Tracker::from_handshake(&json!({
             "commands": [{"name": "review", "description": "Reviews a change"}],
         }));
-        let init = event::parse_line(
+        let init = incoming::parse_line(
             r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["review","doctor","color","mcp"],"terminal_slash_commands":["doctor","color","focus","reload-plugins"]}"#,
         )
         .unwrap();

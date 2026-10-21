@@ -14,6 +14,9 @@ concierge-claude.workspace = true
 concierge-codex.workspace = true
 concierge-computer-use.workspace = true
 concierge-core.workspace = true
+concierge-harness.workspace = true
+# Runs Pi Tasks through the user's `pi --mode rpc` (ADR 0089).
+concierge-pi.workspace = true
 concierge-protocol.workspace = true
 concierge-sandbox.workspace = true
 concierge-event.workspace = true

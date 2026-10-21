@@ -511,3 +511,78 @@ async fn a_link_in_the_way_to_a_codex_rollout_is_refused() {
     assert!(parts(&laptop, &other).await.is_none());
     assert_eq!(fs::read_to_string(&target).unwrap(), "precious\n");
 }
+
+/// The directory Pi keeps `task`'s session in on `machine` (ADR 0089).
+fn pi_directory(machine: &Machine, task: &Task) -> PathBuf {
+    concierge_pi::session_directory(
+        &machine.shared.layout.home().join(".pi/agent"),
+        task.session(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_session_goes_up_and_comes_down_into_its_own_directory_under_the_name_it_was_made_with()
+ {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(26).with_harness(Harness::Pi);
+    let session = task.session();
+    laptop.make(&task, None).await;
+    let header = format!(
+        "{{\"type\":\"session\",\"version\":3,\"id\":\"{session}\",\"timestamp\":\"2026-08-04T07:53:33.205Z\"}}\n"
+    );
+    let made =
+        pi_directory(&laptop, &task).join(format!("2026-08-04T07-53-33-205Z_{session}.jsonl"));
+    write(&made, &header);
+    assert_eq!(path(&laptop, &task), made);
+
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&made, "{\"b\":2}\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+
+    let restored =
+        pi_directory(&studio, &task).join(format!("2026-08-04T07-53-33-205Z_{session}.jsonl"));
+    assert_eq!(path(&studio, &task), restored);
+    assert_eq!(
+        fs::read_to_string(&restored).unwrap(),
+        format!("{header}{{\"b\":2}}\n")
+    );
+    // Once it is there, that is the file: the Studio's turn appends to it.
+    append(&restored, "{\"c\":3}\n");
+    upload(&studio.shared, &studio.server, &task).await.unwrap();
+    assert_eq!(parts(&studio, &task).await.unwrap().parts.len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_session_whose_header_has_no_usable_time_comes_down_under_the_epoch() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(27).with_harness(Harness::Pi);
+    let session = task.session();
+    laptop.make(&task, None).await;
+    write(
+        &pi_directory(&laptop, &task).join(format!("2026-01-02T03-04-05-000Z_{session}.jsonl")),
+        "{\"type\":\"session\",\"timestamp\":\"../../escape\"}\n",
+    );
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        path(&studio, &task),
+        pi_directory(&studio, &task).join(format!("1970-01-01T00-00-00-000Z_{session}.jsonl"))
+    );
+}

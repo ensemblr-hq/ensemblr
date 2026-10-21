@@ -10,8 +10,8 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
 
-use concierge_claude::GroupLedger as _;
 use concierge_core::ConnectorName;
+use concierge_harness::GroupLedger as _;
 use concierge_sandbox::{HostedProgram, HostedPrograms, OnStarted};
 
 use super::Plan;

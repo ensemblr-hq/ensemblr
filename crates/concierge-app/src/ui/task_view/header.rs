@@ -13,7 +13,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use super::controls::status_mark;
 use super::reach::reach_picker;
 use super::{HEADER_HEIGHT, TITLE_ROOM, TaskView};
-use crate::model::subagents::running_label;
+use crate::model::subagents::{running_label, shown_running};
 use crate::model::{tasks, waiting};
 use crate::ui::collaborators::collaborators_button;
 use crate::ui::conflicts::conflict_badge;
@@ -192,7 +192,8 @@ impl TaskView {
 
     /// How many Subagents are running, beside the status, while any are.
     fn subagents_running(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
-        let running = self.model.read(cx).timeline().running().len();
+        let model = self.model.read(cx);
+        let running = shown_running(model.harness(), model.timeline().running().len());
         (running > 0).then(|| {
             div()
                 .flex_none()

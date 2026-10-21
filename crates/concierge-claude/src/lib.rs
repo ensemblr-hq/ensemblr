@@ -8,23 +8,17 @@
 //! - [`Cli`] finds the user's `claude` the way their login shell would,
 //!   reads its version and whether they're logged in ([`AuthStatus`]), and
 //!   starts `claude auth login` for them ([`SignIn`]).
-//! - [`Backend`] starts a [`Session`]; [`CliBackend`] is the one
-//!   implementation, over the CLI. A session reads [`Event`]s, answers
-//!   [`PermissionRequest`]s and Claude's [`QuestionRequest`]s, switches
-//!   [`PermissionMode`]s and models, interrupts and stops, and says which
-//!   models and slash commands it offers ([`SessionOptions`]), and which
-//!   MCP servers it loaded ([`McpServerStatus`]).
-//! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
-//!   and a [`Wrapper`] such as an OS sandbox can start it;
-//!   nothing in them can narrow the user's own Claude Code setup.
-//! - A [`GroupLedger`] hears of every `claude` process group a
-//!   [`CliBackend`] starts, so a daemon that dies can't leave one behind
-//!   for good.
+//! - [`CliBackend`] is the [`Backend`](concierge_harness::Backend) over the
+//!   CLI, and [`CliSession`] its [`Session`](concierge_harness::Session).
+//!   A session writes the control protocol's requests, reads `claude`'s
+//!   stdout into [`Event`](concierge_harness::Event)s, and follows the
+//!   models, slash commands and MCP servers Claude Code reports.
 //! - [`WarmSpare`] keeps one process started ahead of time for the next
 //!   Chat.
-//! - [`context_window`], [`AssistantMessage::context_window_used`],
-//!   [`TurnResult::context_window`] and [`SystemMessage::compaction`] say how
-//!   full a session's context window is.
+//!
+//! The event model, the backend and session traits, the settings a process
+//! starts with and the process plumbing are not Claude Code's alone, so they
+//! live in `concierge-harness`, which `concierge-codex` and `concierge-pi` share.
 //!
 //! Message shapes were checked against Claude Code 2.1.292 in live
 //! recordings (`tests/fixtures/`), the TypeScript Agent SDK 0.3.293 (built
@@ -33,49 +27,21 @@
 //! the installed CLI with `CONCIERGE_LIVE_CLAUDE=1`; see `tests/live.rs`.
 
 mod auth;
-mod backend;
 mod cli;
 mod command;
-mod context_window;
 mod control;
-mod error;
-mod event;
-mod ledger;
-mod locate;
-mod mcp;
-mod options;
+mod incoming;
+mod mcp_status;
 mod outgoing;
-mod permission;
-mod process;
-mod question;
 mod session;
-mod settings;
 mod sign_in;
 mod spare;
+mod tracker;
 mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
-pub use backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
-pub use cli::{Build, Cli, LoginStatus, probe};
-pub use context_window::{Compaction, context_window};
-pub use error::{CliError, LocateError, SessionError, StartError};
-pub use event::{
-    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundOutcome,
-    BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, Init, McpServer, Message,
-    MessageDelta, PartialMessage, ResultSubtype, StreamEvent, SystemMessage, TurnResult,
-    UserContent, UserMessage, starts_subagent,
-};
-pub use ledger::{GroupLedger, Registration};
-pub use locate::{Located, locate_program};
-pub use mcp::{McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix};
-pub use options::{ModelOption, SessionOptions, SlashCommand};
-pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
-pub use process::{HarnessProcess, Lines};
-pub use question::{
-    Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
-};
+pub use cli::{Build, Cli};
 pub use session::{CliBackend, CliSession};
-pub use settings::{PermissionMode, SessionStart, SpawnSettings, Wrapper};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod};
 pub use spare::WarmSpare;
-pub use version::{CliVersion, OLDEST_SUPPORTED, ParseVersionError, TESTED_VERSIONS};
+pub use version::{OLDEST_SUPPORTED, TESTED_VERSIONS, is_outdated, is_tested};

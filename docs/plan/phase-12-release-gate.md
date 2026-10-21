@@ -45,9 +45,9 @@ automated checks below again on the commit that gets released.
 - Crash recovery: `kill -9` the UI, the daemon and a `claude` child, and
   check what comes back. On macOS, check that launchd brings the daemon
   back.
-- At least 80% line coverage on `concierge-core`, `concierge-claude`,
-  `concierge-store` and `concierge-sandbox`, each from its own tests.
-  `just coverage` measures it.
+- At least 80% line coverage on `concierge-core`, `concierge-harness`,
+  `concierge-claude`, `concierge-store` and `concierge-sandbox`, each from
+  its own tests. `just coverage` measures it.
 - Two weeks of daily use by us on both platforms, then a bug bash.
 - User docs: install on Linux and on macOS, the Claude Code prerequisite
   (the welcome screen from

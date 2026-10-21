@@ -1,8 +1,8 @@
 //! The small backend trait the daemon drives Tasks through (ADR 0001).
 //!
-//! [`CliBackend`](crate::CliBackend) is the one implementation, over the
-//! user's `claude` CLI. The traits leave room for another backend without
-//! the daemon knowing which one runs.
+//! One implementation drives the user's `claude` CLI (`concierge-claude`),
+//! another their `codex app-server` (`concierge-codex`). The traits leave
+//! room for another backend without the daemon knowing which one runs.
 
 use std::future::Future;
 use std::pin::Pin;

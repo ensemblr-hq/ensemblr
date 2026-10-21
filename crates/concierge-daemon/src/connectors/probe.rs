@@ -25,11 +25,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use concierge_claude::{
-    AuthStatus, Backend as _, CliVersion, McpServerState, McpServerStatus, Session as _,
-    SessionError, SessionStart, SpawnSettings, StartError,
-};
+use concierge_claude::{AuthStatus, is_outdated};
 use concierge_core::ConnectorName;
+use concierge_harness::{
+    Backend as _, McpServerState, McpServerStatus, Session as _, SessionError, SessionStart,
+    SpawnSettings, StartError,
+};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::{Plan, Reporter, for_defaults, refresh};
@@ -164,9 +165,7 @@ pub(crate) fn probe_after_start(shared: &Arc<Shared>) {
     tokio::spawn(async move {
         let cli = backend.cli();
         let (version, auth) = tokio::join!(cli.version(), cli.auth_status());
-        let ready = version
-            .as_ref()
-            .is_ok_and(|version| !CliVersion::is_outdated(*version))
+        let ready = version.as_ref().is_ok_and(|version| !is_outdated(*version))
             && matches!(auth, Ok(AuthStatus::LoggedIn(_)));
         if !ready {
             tracing::info!(
@@ -337,7 +336,7 @@ fn settings(directory: &Path, denied: &[ConnectorName]) -> SpawnSettings {
 
 /// The servers `session` reports once none is still starting, or as they
 /// are when [`SETTLE_PATIENCE`] runs out.
-async fn settled<S: concierge_claude::Session>(
+async fn settled<S: concierge_harness::Session>(
     session: &mut S,
 ) -> Result<Vec<McpServerStatus>, SessionError> {
     let deadline = Instant::now() + SETTLE_PATIENCE;

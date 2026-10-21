@@ -62,7 +62,7 @@ impl Scan {
 }
 
 /// Whether `task` is live, or deleted with something it made still on
-/// disk: its Scratch, its work folder, a Claude Code or Codex file or an
+/// disk: its Scratch, its work folder, a Claude Code, Codex or Pi file or an
 /// Output.
 fn has_anything_on_disk(task: &TaskStorage) -> bool {
     task.deleted.is_none() || task.items.iter().any(|item| item.exists)
@@ -126,7 +126,7 @@ fn date(task: &TaskStorage) -> u64 {
     task.deleted.unwrap_or(task.last_activity)
 }
 
-/// `known`'s Scratch, Outputs and Claude Code or Codex files.
+/// `known`'s Scratch, Outputs and Claude Code, Codex or Pi files.
 fn task(
     known: &Known,
     inventory: &Inventory,
@@ -163,6 +163,7 @@ fn task(
     }
     items.extend(claude_items(known, layout, shared));
     items.extend(codex_items(known, layout, &inventory.codex_home));
+    items.extend(pi_item(known, &inventory.pi_home));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
             StorageItemKind::Output { .. } => roots.clone(),
@@ -173,6 +174,7 @@ fn task(
                 vec![layout.codex_states()]
             }
             StorageItemKind::Codex => vec![files::codex_sessions(&inventory.codex_home)],
+            StorageItemKind::Pi => vec![inventory.pi_home.join("sessions")],
             StorageItemKind::SpeechModel => vec![layout.data().to_owned()],
         };
         let size = item.size;
@@ -360,6 +362,26 @@ fn codex_items(known: &Known, layout: &Layout, codex_home: &Path) -> Vec<Storage
         .collect()
 }
 
+/// `known`'s Pi session directory, for a Pi Task, when it is there
+/// (ADR 0089).
+fn pi_item(known: &Known, pi_home: &Path) -> Option<StorageItem> {
+    if known.task.harness() != Harness::Pi {
+        return None;
+    }
+    let deleted = known.deleted.is_some();
+    let path = concierge_pi::session_directory(pi_home, known.task.session());
+    let metadata = fs::symlink_metadata(&path).ok()?;
+    Some(StorageItem {
+        size: size_of(&path),
+        directory: metadata.is_dir(),
+        path,
+        kind: StorageItemKind::Pi,
+        exists: true,
+        removable: deleted,
+        cleanup: deleted,
+    })
+}
+
 /// The entries a Task's transcript can be in besides its Scratch's, which
 /// other Tasks and the user's own `claude` share: the home directory's and
 /// every Project's, deleted ones included, each once.
@@ -527,6 +549,9 @@ fn totals(
             }
             StorageItemKind::Codex => {
                 totals.codex_sessions = totals.codex_sessions.saturating_add(item.size);
+            }
+            StorageItemKind::Pi => {
+                totals.pi_sessions = totals.pi_sessions.saturating_add(item.size);
             }
             // The Scratch it is in counts it.
             StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}

@@ -84,7 +84,8 @@ id! {
     /// Identifies the harness session behind a Task. For Claude Code, the
     /// id the daemon passes to `claude --session-id` when the Task starts
     /// and to `--resume` every time after; for Codex, the id of the thread
-    /// Codex started for it (ADR 0087).
+    /// Codex started for it (ADR 0087); for Pi, the id the daemon passes to
+    /// `--session-id`, which names its session directory (ADR 0089).
     SessionId
 }
 

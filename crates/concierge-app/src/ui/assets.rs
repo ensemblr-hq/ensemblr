@@ -1,7 +1,8 @@
 //! The icons the views draw: gpui-kit's default bundle, plus the Lucide
 //! file and panel icons it leaves out (ISC licence,
-//! `assets/icons/LICENSE-LUCIDE`), and the Claude and Codex marks from Lobe
-//! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`).
+//! `assets/icons/LICENSE-LUCIDE`), the Claude and Codex marks from Lobe
+//! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), and Pi's mark
+//! from pi.dev.
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
 //! icons; the app needs thirty more than the default bundle has.
@@ -12,7 +13,7 @@ use gpui::{AssetSource, Result, SharedString};
 
 /// The icons beyond gpui-kit's default bundle, by the path an `Icon` asks
 /// for.
-const EXTRA: [(&str, &[u8]); 31] = [
+const EXTRA: [(&str, &[u8]); 32] = [
     (
         "icons/claude.svg",
         include_bytes!("../../assets/icons/claude.svg"),
@@ -21,6 +22,7 @@ const EXTRA: [(&str, &[u8]); 31] = [
         "icons/codex.svg",
         include_bytes!("../../assets/icons/codex.svg"),
     ),
+    ("icons/pi.svg", include_bytes!("../../assets/icons/pi.svg")),
     (
         "icons/file-archive.svg",
         include_bytes!("../../assets/icons/file-archive.svg"),

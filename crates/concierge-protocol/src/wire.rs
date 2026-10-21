@@ -422,8 +422,8 @@ pub(crate) mod optional_thinking_level {
     }
 }
 
-/// A [`Harness`](concierge_core::Harness) as its word: `claude-code` or
-/// `codex`.
+/// A [`Harness`](concierge_core::Harness) as its word: `claude-code`,
+/// `codex` or `pi`.
 pub(crate) mod harness {
     use concierge_core::Harness;
     use serde::de::Error;

@@ -6,12 +6,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use concierge_claude::{CliBackend, Session as _};
+use concierge_claude::CliBackend;
 use concierge_codex::CodexBackend;
 use concierge_core::{
     AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
+use concierge_harness::Session as _;
+use concierge_pi::PiBackend;
 use concierge_protocol::{
     Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
@@ -54,6 +56,9 @@ pub(crate) struct Shared {
     /// Runs `codex app-server`, or `None` when the daemon found no `codex`
     /// (ADR 0087).
     pub(crate) codex: Option<CodexBackend>,
+    /// Runs `pi --mode rpc`, or `None` when the daemon found no `pi`
+    /// (ADR 0089).
+    pub(crate) pi: Option<PiBackend>,
     /// Looking for a `claude` the daemon started without, and the sign-in
     /// it started (ADR 0050).
     pub(crate) claude_setup: ClaudeSetup,
@@ -90,6 +95,8 @@ pub(crate) struct Shared {
     pub(crate) offered: Offered,
     /// The models the latest `codex` offered (ADR 0087).
     pub(crate) codex_offered: Offered,
+    /// The models the latest `pi` offered, Anthropic's left out (ADR 0089).
+    pub(crate) pi_offered: Offered,
     /// Read while a Task or an Automation is recorded in a Project, and
     /// written while a Project's deletion is, so nothing lands in a Project
     /// after it's deleted.
@@ -134,11 +141,13 @@ impl Shared {
     ) -> Self {
         let offered = Offered::cached(store.clone(), options::CACHE_KEY);
         let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
+        let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
         let account = Account::load(layout.account(), store.machine());
         Self {
             store,
             backend,
             codex: None,
+            pi: None,
             claude_setup: ClaudeSetup::default(),
             layout,
             notifier,
@@ -155,6 +164,7 @@ impl Shared {
             restart: Restart::new(),
             offered,
             codex_offered,
+            pi_offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),
@@ -209,6 +219,12 @@ impl Shared {
     #[must_use]
     pub(crate) fn with_codex(self, codex: Option<CodexBackend>) -> Self {
         Self { codex, ..self }
+    }
+
+    /// This running Pi Tasks on `pi`, when there is one.
+    #[must_use]
+    pub(crate) fn with_pi(self, pi: Option<PiBackend>) -> Self {
+        Self { pi, ..self }
     }
 
     /// This with a `claude` it started without looked for as `search` says.

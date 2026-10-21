@@ -8,9 +8,9 @@
 
 use std::path::PathBuf;
 
-use concierge_claude::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::ConnectorName;
+use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, CatalogTransport};
 
 use super::applies::{self, same_directory};
@@ -295,8 +295,8 @@ fn tool(tool: &McpTool) -> CatalogTool {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_claude::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
     use concierge_core::ConnectorName;
+    use concierge_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
     use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTransport};
 
     use super::{Reporter, fold};

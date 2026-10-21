@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use concierge_claude::{GroupLedger, Registration};
+use concierge_harness::{GroupLedger, Registration};
 use rustix::io::Errno;
 use rustix::process::{
     Pid, Signal, getpgrp, kill_process_group, test_kill_process, test_kill_process_group,

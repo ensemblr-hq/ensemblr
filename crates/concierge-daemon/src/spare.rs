@@ -19,10 +19,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use concierge_claude::{Build, CliBackend, SpawnSettings, WarmSpare};
+use concierge_claude::{Build, CliBackend, WarmSpare};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Model, SessionId, Task, TaskId, ThinkingLevel, WORK_FOLDER,
 };
+use concierge_harness::SpawnSettings;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
@@ -602,7 +603,7 @@ enum PrepareError {
     #[error("couldn't read the Connectors a new Chat starts with")]
     Connectors,
     #[error("claude didn't start")]
-    Start(#[source] concierge_claude::StartError),
+    Start(#[source] concierge_harness::StartError),
 }
 
 /// Keeps the spare ready until the daemon stops.

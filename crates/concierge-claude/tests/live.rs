@@ -12,12 +12,13 @@
 
 use std::time::Duration;
 
-use concierge_claude::{
-    Backend, Cli, CliBackend, CliSession, ContentBlock, Delta, Event, LoginStatus,
-    PermissionDecision, PermissionMode, PermissionRequest, Reply, ResultSubtype, Session,
-    SessionStart, SpawnSettings, StreamEvent, TESTED_VERSIONS, TurnResult,
-};
+use concierge_claude::{Cli, CliBackend, CliSession, TESTED_VERSIONS, is_tested};
 use concierge_core::ThinkingLevel;
+use concierge_harness::{
+    Backend, ContentBlock, Delta, Event, LoginStatus, PermissionDecision, PermissionMode,
+    PermissionRequest, Reply, ResultSubtype, Session, SessionStart, SpawnSettings, StreamEvent,
+    TurnResult,
+};
 use tokio::time::timeout;
 
 /// How long one turn may take before the test gives up on it.
@@ -72,7 +73,7 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     let cli = Cli::locate().await.expect("claude is installed");
     let version = cli.check_version().await.unwrap();
     assert!(
-        version.is_tested(),
+        is_tested(version),
         "Claude Code {version} is outside {TESTED_VERSIONS:?}"
     );
     assert_eq!(

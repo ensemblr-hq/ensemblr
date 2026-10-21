@@ -1,10 +1,10 @@
 //! What Codex offers and reports, as Claude Code's shapes: its models from
 //! `model/list`, and its MCP servers from `mcpServerStatus/list`.
 
-use concierge_claude::{
+use concierge_core::ThinkingLevel;
+use concierge_harness::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, ModelOption, SessionOptions,
 };
-use concierge_core::ThinkingLevel;
 use serde_json::{Map, Value};
 
 /// Where [`ModelOption::thinking_levels`] reads a model's levels.
@@ -130,8 +130,8 @@ fn text(value: &Value, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::{McpServerConfig, McpServerState};
     use concierge_core::ThinkingLevel;
+    use concierge_harness::{McpServerConfig, McpServerState};
     use serde_json::json;
 
     use super::{mcp_status, models};

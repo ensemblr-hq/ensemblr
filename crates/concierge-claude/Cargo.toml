@@ -9,18 +9,17 @@ publish.workspace = true
 
 [dependencies]
 concierge-core.workspace = true
-rustix.workspace = true
+concierge-harness.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 tracing.workspace = true
-# v4: a warm spare picks its own Claude Code session id before any Task exists.
-uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

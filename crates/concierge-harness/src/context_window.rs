@@ -182,6 +182,3 @@ impl SystemMessage {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;

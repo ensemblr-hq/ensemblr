@@ -1,12 +1,8 @@
-//! Claude asking before it uses a tool, and the user's answer.
+//! A Harness asking before it uses a tool, and the user's answer.
 
 use std::fmt;
 
-use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
-
-use crate::event::Event;
-use crate::question::{self, QuestionRequest};
 
 /// Identifies one permission request within its session. Claude Code picks
 /// it; it means nothing outside the process that asked.
@@ -63,70 +59,6 @@ pub struct PermissionRequest {
     /// Everything else in the request, such as Claude Code's suggested
     /// permission rules.
     pub extra: Map<String, Value>,
-}
-
-/// The fields of a `can_use_tool` request as they're written; its id lives
-/// one level up, on the control request.
-///
-/// Only `tool_name` has to be there. The optional strings are read
-/// leniently: one that turns into something else in a later CLI becomes
-/// `None` instead of making the whole request unreadable.
-#[derive(Deserialize)]
-pub(crate) struct CanUseTool {
-    tool_name: String,
-    #[serde(default)]
-    input: Value,
-    #[serde(default, deserialize_with = "string_or_none")]
-    tool_use_id: Option<String>,
-    #[serde(default, deserialize_with = "string_or_none")]
-    display_name: Option<String>,
-    #[serde(default, deserialize_with = "string_or_none")]
-    description: Option<String>,
-    #[serde(default, deserialize_with = "string_or_none")]
-    decision_reason: Option<String>,
-    #[serde(default, deserialize_with = "string_or_none")]
-    blocked_path: Option<String>,
-    #[serde(default, deserialize_with = "string_or_none")]
-    agent_id: Option<String>,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-fn string_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
-    Ok(match Value::deserialize(deserializer)? {
-        Value::String(text) => Some(text),
-        _ => None,
-    })
-}
-
-impl CanUseTool {
-    /// The event the request is: Questions when Claude calls
-    /// `AskUserQuestion` with Questions this crate can read, a permission
-    /// request otherwise.
-    pub(crate) fn into_event(self, id: PermissionRequestId) -> Event {
-        if self.tool_name == question::TOOL
-            && let Some(request) =
-                QuestionRequest::read(id.clone(), &self.input, self.tool_use_id.clone())
-        {
-            return Event::Question(request);
-        }
-        Event::PermissionRequest(self.into_request(id))
-    }
-
-    fn into_request(self, id: PermissionRequestId) -> PermissionRequest {
-        PermissionRequest {
-            id,
-            tool_name: self.tool_name,
-            input: self.input,
-            tool_use_id: self.tool_use_id,
-            display_name: self.display_name,
-            description: self.description,
-            decision_reason: self.decision_reason,
-            blocked_path: self.blocked_path,
-            agent_id: self.agent_id,
-            extra: self.extra,
-        }
-    }
 }
 
 /// The user's answer to a [`PermissionRequest`].

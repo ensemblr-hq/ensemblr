@@ -143,7 +143,7 @@ mod tests {
         let request: Request =
             serde_json::from_value(json!({"type": "create_task", "harness": "codex"})).unwrap();
         let unknown =
-            serde_json::from_value::<Request>(json!({"type": "create_task", "harness": "pi"}));
+            serde_json::from_value::<Request>(json!({"type": "create_task", "harness": "vibe"}));
 
         assert!(matches!(
             request,
@@ -156,6 +156,28 @@ mod tests {
     }
 
     #[test]
+    fn pi_is_named_by_its_word_on_the_wire() {
+        let request: Request =
+            serde_json::from_value(json!({"type": "create_task", "harness": "pi"})).unwrap();
+
+        assert!(matches!(
+            request,
+            Request::CreateTask {
+                harness: Some(Harness::Pi),
+                ..
+            }
+        ));
+        assert_eq!(
+            serde_json::to_value(Request::SetHarness {
+                task: "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b".parse().unwrap(),
+                harness: Harness::Pi,
+            })
+            .unwrap()["harness"],
+            "pi"
+        );
+    }
+
+    #[test]
     fn set_harness_names_the_harness_by_its_word() {
         let task = "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b";
         let request = Request::SetHarness {
@@ -165,7 +187,7 @@ mod tests {
 
         let json = serde_json::to_value(&request).unwrap();
         let unknown = serde_json::from_value::<Request>(
-            json!({"type": "set_harness", "task": task, "harness": "pi"}),
+            json!({"type": "set_harness", "task": task, "harness": "vibe"}),
         );
 
         assert_eq!(
@@ -186,7 +208,7 @@ mod tests {
         let newer: Response = serde_json::from_value(json!({
             "type": "new_task_defaults",
             "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
-            "installed_harnesses": ["codex", "pi"],
+            "installed_harnesses": ["codex", "vibe", "pi"],
         }))
         .unwrap();
 
@@ -197,7 +219,7 @@ mod tests {
         assert!(matches!(
             newer,
             Response::NewTaskDefaults { ref installed_harnesses, .. }
-                if installed_harnesses == &[Harness::Codex]
+                if installed_harnesses == &[Harness::Codex, Harness::Pi]
         ));
     }
 

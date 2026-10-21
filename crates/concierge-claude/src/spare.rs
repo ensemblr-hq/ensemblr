@@ -4,12 +4,10 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use concierge_harness::{
+    Backend, Exit, Session, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError,
+};
 use tokio::task::JoinHandle;
-
-use crate::backend::{Backend, Exit, Session};
-use crate::error::{SessionError, StartError};
-use crate::options::SessionOptions;
-use crate::settings::{SessionStart, SpawnSettings};
 
 /// One session started ahead of time, for the next new Task whose
 /// [`SpawnSettings`] are equal to its own.
@@ -233,14 +231,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use concierge_core::SessionId;
+    use concierge_harness::{
+        Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
+        PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
+        StartError,
+    };
 
     use super::WarmSpare;
-    use crate::backend::{Backend, Exit, PendingMcpStatus, PendingTitle, Session};
-    use crate::error::{SessionError, StartError};
-    use crate::event::Event;
-    use crate::options::SessionOptions;
-    use crate::permission::{PermissionDecision, PermissionRequestId};
-    use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 
     #[derive(Debug, Default)]
     struct FakeBackend {

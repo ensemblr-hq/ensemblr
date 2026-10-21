@@ -429,8 +429,12 @@ mod tests {
             parse_harness("codex"),
             Some(Chosen(Some(concierge_core::Harness::Codex)))
         );
+        assert_eq!(
+            parse_harness("pi"),
+            Some(Chosen(Some(concierge_core::Harness::Pi)))
+        );
         assert_eq!(parse_harness(""), Some(Chosen(None)));
-        assert_eq!(parse_harness("pi"), None);
+        assert_eq!(parse_harness("vibe"), None);
     }
 
     #[test]

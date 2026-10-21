@@ -160,7 +160,8 @@ pub(crate) const CLAUDE_FRESH: &[&str] = &[
 pub(crate) const CLAUDE_HISTORY: &str = "history.jsonl";
 
 /// Claude Code's state under the home directory: its home, its settings and
-/// login file, and its installs. A Codex Task's sandbox shows none of it.
+/// login file, and its installs. A Codex or Pi Task's sandbox shows none of
+/// it.
 pub(crate) const CLAUDE_STATE: &[&str] = &[".claude", ".claude.json", ".local/share/claude"];
 
 /// Entries of Codex's home that configure Codex rather than record its
@@ -223,13 +224,42 @@ pub(crate) const SQLITE_JOURNALS: &[&str] = &["-wal", "-shm", "-journal"];
 /// `CODEX_HOME` says otherwise.
 pub(crate) const CODEX_HOME: &str = ".codex";
 
+/// Where Pi keeps its state under the home directory, unless
+/// `PI_CODING_AGENT_DIR` says otherwise. Every Task but a Pi Task's has it
+/// among the secrets, under [`PI_ROOT`].
+pub(crate) const PI_HOME: &str = ".pi/agent";
+
+/// Pi's own directory under the home directory, which holds [`PI_HOME`]
+/// and the caches of Pi's packages. Its login and API keys are in there, so
+/// it's among the [`SECRETS`].
+pub(crate) const PI_ROOT: &str = ".pi";
+
+/// The entry of Pi's home where Pi keeps every session the user ran with
+/// it. A Pi Task's sandbox shows none of it but the Task's own session's
+/// directory ([`Places::pi_session`](crate::Places::pi_session)).
+pub(crate) const PI_SESSIONS: &str = "sessions";
+
+/// The locks Pi takes before it reads its login or its settings: a
+/// directory beside each file, made and removed each time
+/// (`proper-lockfile`). Pi can't read a provider's key, or ignores its
+/// settings, without its lock, so they're writable, there or not. The files
+/// themselves aren't: an API key written as `!command` in `auth.json` is a
+/// command every later Pi runs.
+pub(crate) const PI_LOCKS: &[&str] = &["auth.json.lock", "settings.json.lock"];
+
+/// What [`PROJECT_CONFIGURATION`] is for Pi: the directory it reads a
+/// project's settings, extensions, skills and prompts from. Protected for a
+/// Task on any harness.
+pub(crate) const PI_PROJECT_CONFIGURATION: &[&str] = &[".pi"];
+
 /// Entries at the top of the Project directory that configure the
 /// `claude` of every Task in it, Full access included, and at the top of a
 /// Scratch, those of the Task's later sessions.
 pub(crate) const PROJECT_CONFIGURATION: &[&str] = &[".claude", ".mcp.json"];
 
-/// What [`PROJECT_CONFIGURATION`] is for a Codex Task: the directory Codex
-/// reads project settings, hooks and skills from.
+/// What [`PROJECT_CONFIGURATION`] is for Codex: the directory it reads
+/// project settings, hooks and skills from. Protected for a Task on any
+/// harness.
 pub(crate) const CODEX_PROJECT_CONFIGURATION: &[&str] = &[".codex"];
 
 /// The directory at the top of a Scratch the daemon copies the user's
@@ -298,6 +328,7 @@ pub(crate) const SECRETS: &[&str] = &[
     ".terraform.d/credentials.tfrc.json",
     ".vault-token",
     ".codex",
+    PI_ROOT,
     ".gemini",
     ".electrum",
     ".1password",

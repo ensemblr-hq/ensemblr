@@ -590,6 +590,60 @@ async fn a_codex_task_lists_its_state_directory_and_rollout_and_deleting_it_move
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_pi_task_lists_its_session_directory_and_deleting_it_moves_that_to_the_trash() {
+    let harness = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        pi: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let task = client
+        .create_task_on(
+            Some(TaskHarness::Pi),
+            Some(AccessLevel::FullAccess),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            Some(Vec::new()),
+        )
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    let sessions = harness.home().join(".pi/agent/sessions");
+    let mut own: Vec<PathBuf> = fs::read_dir(&sessions)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(own.len(), 1, "{own:?}");
+    let own = own.remove(0);
+    // Another session of the user's own, which must never be touched.
+    let other = sessions.join("--home--/2026-01-02T03-04-05-000Z_other.jsonl");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    fs::write(&other, "{}\n").unwrap();
+
+    let live = client.storage().await.unwrap();
+    let found = item(listed(&live, task.id), &own);
+
+    assert_eq!(found.kind, StorageItemKind::Pi);
+    assert!(found.exists && found.directory && found.size > 0);
+    assert!(!found.removable && !found.cleanup, "{found:?}");
+    assert!(live.totals.pi_sessions > 0);
+    assert_eq!(live.totals.claude_sessions, 0);
+
+    client.delete_task(task.id).await.unwrap();
+
+    assert!(!own.exists());
+    assert!(other.exists());
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(trashed(&harness).contains(&name), "{:?}", trashed(&harness));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_codex_task_with_only_its_codex_files_left_is_listed_and_they_go_to_the_trash_from_their_roots()
  {
     let harness = with_codex();

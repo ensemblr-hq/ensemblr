@@ -11,8 +11,8 @@ use std::env;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use concierge_claude::{SpawnSettings, Wrapper};
 use concierge_core::{AccessLevel, Grants};
+use concierge_harness::{SpawnSettings, Wrapper};
 use concierge_sandbox::{
     ATTACHMENTS, Config, HostedPrograms, Places, Prepared, Reach, Sandbox, Unavailable,
     claude_projects_entry,

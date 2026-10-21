@@ -355,11 +355,12 @@ impl From<Level> for AccessLevel {
     }
 }
 
-/// A Harness as `--harness` takes it: `claude-code` or `codex`.
+/// A Harness as `--harness` takes it: `claude-code`, `codex` or `pi`.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum HarnessName {
     ClaudeCode,
     Codex,
+    Pi,
 }
 
 impl From<HarnessName> for Harness {
@@ -367,6 +368,7 @@ impl From<HarnessName> for Harness {
         match name {
             HarnessName::ClaudeCode => Self::ClaudeCode,
             HarnessName::Codex => Self::Codex,
+            HarnessName::Pi => Self::Pi,
         }
     }
 }

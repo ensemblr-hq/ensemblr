@@ -2,11 +2,11 @@
 
 use std::mem;
 
-use concierge_claude::{
+use concierge_event::TaskActivity;
+use concierge_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
     PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
 };
-use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 
 use super::{Actor, Asking, Conversation};
@@ -93,8 +93,11 @@ impl Actor {
             if message.parent_tool_use_id.is_none() {
                 self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
-                // Taken, so the next start resumes the session.
-                self.conversation_reached(Conversation::Resumable);
+                // Taken, so the next start resumes the session; unless
+                // the Harness refused it, and may keep no session yet.
+                if message.was_kept() {
+                    self.conversation_reached(Conversation::Resumable);
+                }
                 self.settle_status();
             }
             return;

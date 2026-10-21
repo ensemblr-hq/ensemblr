@@ -17,7 +17,7 @@
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.
 
-use concierge_claude::{SessionStart, SpawnSettings};
+use concierge_harness::{SessionStart, SpawnSettings};
 use serde_json::{Map, Value, json};
 
 /// The `sandboxPolicy` each turn runs with. Below Full access the daemon's
@@ -69,44 +69,9 @@ pub(crate) fn thread_params(
     Value::Object(params)
 }
 
-/// The MCP servers of `configs`, each Claude Code's `--mcp-config`: the
-/// JSON `{"mcpServers": {...}}` itself, or the path of a file holding it.
-/// Codex takes a program's `command`, `args` and `env`, and an HTTP
-/// server's `url` and `http_headers`. One it can't take, or a file that
-/// can't be read, is left out with a warning.
-pub(crate) async fn mcp_servers(configs: &[String]) -> Map<String, Value> {
-    let mut servers = Map::new();
-    for config in configs {
-        let text = if config.trim_start().starts_with('{') {
-            config.clone()
-        } else {
-            match tokio::fs::read_to_string(config).await {
-                Ok(text) => text,
-                Err(error) => {
-                    tracing::warn!(%error, path = config, "couldn't read an MCP configuration");
-                    continue;
-                }
-            }
-        };
-        let Ok(parsed) = serde_json::from_str::<Value>(&text) else {
-            tracing::warn!("an MCP configuration isn't JSON; leaving it out");
-            continue;
-        };
-        let listed = parsed.get("mcpServers").and_then(Value::as_object);
-        for (name, server) in listed.into_iter().flatten() {
-            if let Some(server) = codex_server(server) {
-                servers.insert(name.clone(), server);
-            } else {
-                tracing::warn!(name, "Codex can't reach this MCP server; leaving it out");
-            }
-        }
-    }
-    servers
-}
-
 /// One server of a `--mcp-config` as Codex's `mcp_servers` takes it: a
 /// program, or a server reached over streamable HTTP.
-fn codex_server(server: &Value) -> Option<Value> {
+pub(crate) fn codex_server(server: &Value) -> Option<Value> {
     let kind = server.get("type").and_then(Value::as_str);
     let fields: &[(&str, &str)] = match kind {
         None | Some("stdio") if server.get("command").is_some() => {
@@ -130,11 +95,11 @@ fn codex_server(server: &Value) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::{SessionStart, SpawnSettings, Wrapper};
     use concierge_core::SessionId;
+    use concierge_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
-    use super::{mcp_servers, sandbox_policy, thread_params};
+    use super::{codex_server, sandbox_policy, thread_params};
 
     #[tokio::test]
     async fn mcp_configurations_become_codex_servers_from_json_or_a_file() {
@@ -153,7 +118,7 @@ mod tests {
             "/nowhere/mcp.json".to_owned(),
         ];
 
-        let servers = mcp_servers(&configs).await;
+        let servers = concierge_harness::mcp_servers(&configs, "Codex", codex_server).await;
 
         assert_eq!(
             serde_json::Value::Object(servers),

@@ -1,10 +1,12 @@
 //! Reading the context window's fill from the recordings in
 //! `tests/fixtures/` and from a compaction recorded live.
 
+use concierge_harness::{
+    AssistantMessage, Compaction, Event, SystemMessage, TurnResult, context_window,
+};
 use serde_json::{Value, json};
 
-use super::{Compaction, context_window};
-use crate::event::{AssistantMessage, Event, Incoming, SystemMessage, TurnResult, parse_line};
+use super::{Incoming, parse_line};
 
 const SESSION: &str = include_str!("../../tests/fixtures/session.jsonl");
 

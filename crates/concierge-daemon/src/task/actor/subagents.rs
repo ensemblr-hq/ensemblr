@@ -11,11 +11,11 @@
 use std::mem;
 use std::time::Duration;
 
-use concierge_claude::{
+use concierge_event::TaskActivity;
+use concierge_harness::{
     AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Session,
     UserMessage, starts_subagent,
 };
-use concierge_event::TaskActivity;
 use concierge_protocol::Update;
 use tokio::time::{Instant, timeout_at};
 
@@ -201,6 +201,11 @@ impl Actor {
     /// before the calls are recorded, so a client sees each one running as
     /// it sees the call.
     pub(super) fn subagents_called(&mut self, message: &AssistantMessage) {
+        // Pi has no Subagents (ADR 0089): a call named `Agent` is an
+        // extension's tool like any other.
+        if !self.task.harness().has_subagents() {
+            return;
+        }
         let parent = message.parent_tool_use_id.as_deref();
         let mut news = false;
         for block in &message.message.content {
@@ -409,7 +414,7 @@ impl Actor {
 
 #[cfg(test)]
 mod tests {
-    use concierge_claude::BackgroundStarted;
+    use concierge_harness::BackgroundStarted;
     use serde_json::json;
 
     use super::Subagents;

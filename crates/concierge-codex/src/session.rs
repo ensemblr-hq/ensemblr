@@ -11,12 +11,12 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_claude::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError,
-};
 use concierge_core::{Model, SessionId, ThinkingLevel};
+use concierge_harness::{
+    Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
+    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
+    SessionStart, SpawnSettings, StartError, Turns,
+};
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
@@ -24,7 +24,7 @@ use tokio::task::JoinHandle;
 use tokio::time;
 
 use crate::codex::Codex;
-use crate::translate::{Output, Translator};
+use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
 use pipes::{Waiting, lock};
@@ -110,7 +110,8 @@ async fn start_session(
         path: directory.clone(),
         source,
     })?;
-    let mcp_servers = config::mcp_servers(&settings.mcp_configs).await;
+    let mcp_servers =
+        concierge_harness::mcp_servers(&settings.mcp_configs, "Codex", config::codex_server).await;
     let mut session = spawn(codex, ledger, settings, start).await?;
     let started = match handshake(&mut session).await {
         Ok(()) => open_thread(&mut session, settings, start, mcp_servers).await,
@@ -370,31 +371,6 @@ impl CodexSession {
         }
     }
 
-    /// Queues `message` for stdin.
-    fn send_value(&self, message: &Value) -> Result<(), SessionError> {
-        if lock(&self.waiting).is_none() {
-            return Err(SessionError::Exited);
-        }
-        self.process.send(message.to_string())
-    }
-
-    /// Hands on what the translator made: events to the next
-    /// [`Session::next_event`], lines to Codex.
-    fn deliver(&mut self, outputs: Vec<Output>) -> Result<(), SessionError> {
-        let mut sent = Ok(());
-        for output in outputs {
-            match output {
-                Output::Event(event) => self.ready.push_back(event),
-                Output::Send(message) => {
-                    if let Err(error) = self.send_value(&message) {
-                        sent = Err(error);
-                    }
-                }
-            }
-        }
-        sent
-    }
-
     /// Sends a request and returns the wait for its answer, up to
     /// `timeout`. The wait doesn't borrow the session.
     fn request(
@@ -443,6 +419,19 @@ impl CodexSession {
         timeout: Duration,
     ) -> Result<Value, SessionError> {
         self.request(method, params, timeout)?.await
+    }
+}
+
+impl Outbox for CodexSession {
+    fn ready(&mut self) -> &mut VecDeque<Event> {
+        &mut self.ready
+    }
+
+    fn send_value(&self, message: &Value) -> Result<(), SessionError> {
+        if lock(&self.waiting).is_none() {
+            return Err(SessionError::Exited);
+        }
+        self.process.send(message.to_string())
     }
 }
 
@@ -614,8 +603,8 @@ impl Drop for Forget {
 mod tests {
     use std::path::Path;
 
-    use concierge_claude::{SessionError, SessionStart, StartError};
     use concierge_core::SessionId;
+    use concierge_harness::{SessionError, SessionStart, StartError};
 
     use super::{Step, exited_with, state_arguments, thread_not_found, thread_refused};
 

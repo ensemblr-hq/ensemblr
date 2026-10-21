@@ -1,6 +1,7 @@
-//! The marks of the programs a Task runs on (ADR 0087): Claude's and
-//! Codex's, from Lobe Icons (`assets/icons/LICENSE-LOBE-ICONS`), each drawn
-//! in its brand's colour.
+//! The marks of the programs a Task runs on (ADR 0087, ADR 0089): Claude's
+//! and Codex's, from Lobe Icons (`assets/icons/LICENSE-LOBE-ICONS`), each
+//! drawn in its brand's colour, and Pi's, the black-and-white mark pi.dev
+//! uses as its icon, drawn in the text colour around it.
 
 use concierge_core::Harness;
 use gpui::{Hsla, Styled as _, rgb};
@@ -17,18 +18,22 @@ const fn mark_path(harness: Harness) -> &'static str {
     match harness {
         Harness::ClaudeCode => "icons/claude.svg",
         Harness::Codex => "icons/codex.svg",
+        Harness::Pi => "icons/pi.svg",
     }
 }
 
 /// `harness`'s mark, in its brand's colour.
 pub(crate) fn harness_mark(harness: Harness) -> Icon {
     let colour = match harness {
-        Harness::ClaudeCode => CLAUDE,
-        Harness::Codex => CODEX,
+        Harness::ClaudeCode => Some(CLAUDE),
+        Harness::Codex => Some(CODEX),
+        Harness::Pi => None,
     };
-    Icon::empty()
-        .path(mark_path(harness))
-        .text_color(Hsla::from(rgb(colour)))
+    let mark = Icon::empty().path(mark_path(harness));
+    match colour {
+        Some(colour) => mark.text_color(Hsla::from(rgb(colour))),
+        None => mark,
+    }
 }
 
 #[cfg(test)]
