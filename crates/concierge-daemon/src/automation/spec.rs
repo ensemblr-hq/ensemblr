@@ -2,9 +2,11 @@
 //! an Automation made back into what clients see.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use concierge_core::{
-    Automation, AutomationId, Name, RunMachines, Schedule, TaskDefinition, Trigger, WebhookSecret,
+    Automation, AutomationId, Folder, Name, RunMachines, Schedule, TaskDefinition, Trigger,
+    WebhookSecret,
 };
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, Failure, FailureKind, RunMachinesSpec, TriggerSpec, WebhookInfo,
@@ -44,8 +46,9 @@ impl Registry {
             self.project(project).await?;
             definition = definition.in_project(project);
         }
+        let known = previous.map_or(&[][..], |previous| previous.definition().folders());
         for path in &spec.folders {
-            definition = definition.with_folder(folder::resolve(path).await?);
+            definition = definition.with_folder(folder_at(path, known).await?);
         }
         let trigger = build_trigger(spec.trigger, previous).await?;
         let enabled = previous.is_none_or(Automation::enabled);
@@ -115,6 +118,17 @@ fn run_machines(
     })
 }
 
+/// The Folder at `path`: one of `known`, the Folders the Automation has
+/// already, as it is, or else the directory there on this Machine. So an
+/// edit on a Run machine without that path keeps the Folders it didn't
+/// touch (ADR 0092).
+async fn folder_at(path: &Path, known: &[Folder]) -> Result<Folder, Failure> {
+    match known.iter().find(|folder| folder.path() == path) {
+        Some(folder) => Ok(folder.clone()),
+        None => folder::resolve(path).await,
+    }
+}
+
 /// The Trigger `spec` describes. A webhook keeps the secret `previous` had,
 /// and otherwise gets a new one.
 async fn build_trigger(
@@ -129,7 +143,11 @@ async fn build_trigger(
             Trigger::Schedule(Schedule::new(cron))
         }
         TriggerSpec::WatchedFolder { path } => {
-            Trigger::WatchedFolder(folder::resolve(&path).await?)
+            let known = match previous.map(Automation::trigger) {
+                Some(Trigger::WatchedFolder(folder)) => std::slice::from_ref(folder),
+                _ => &[],
+            };
+            Trigger::WatchedFolder(folder_at(&path, known).await?)
         }
         TriggerSpec::LocalWebhook => {
             Trigger::LocalWebhook(match previous.map(Automation::trigger) {

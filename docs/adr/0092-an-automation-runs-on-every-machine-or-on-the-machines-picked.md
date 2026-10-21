@@ -6,7 +6,7 @@ Partly supersedes ADR 0078, which gave each Automation one Home machine: the Mac
 
 **An Automation runs on every Machine of the Account, or only on the Machines the user picked.** Every Machine includes the ones that sign in later. A pick names at least one Machine. A new Automation runs on the Machine it was made on, as before, and an edit on another Machine keeps the Run machines unless it picks others. Any Machine can change them, in the editor's Settings tab or with `concierge automation edit --machine` and `--every-machine`.
 
-**Each Run machine fires the Trigger on its own.** A schedule on two Machines starts two Runs, and each Machine keeps its own checkpoint. A watched Folder is a path, so a Run machine that doesn't have that path shows it as the Trigger's problem. Each Run machine serves the webhook on its own loopback, with the same secret. `concierge run` starts a Run on a Run machine and is refused on any other.
+**Each Run machine fires the Trigger on its own.** A schedule on two Machines starts two Runs, and each Machine keeps its own checkpoint. A schedule that another Machine turns on, picks this Machine for, or rewrites counts from then on this Machine too, as a save here does, so it doesn't catch up on what it matched meanwhile (ADR 0034). A Trigger that fires while this Machine's own previous Run is at work starts nothing; another Machine's Run doesn't hold it. A watched Folder is a path, so a Run machine that doesn't have that path shows it as the Trigger's problem. An edit keeps the Folders it doesn't change as they are, so a Machine without them can still rename the Automation or pick its Machines. Each Run machine serves the webhook on its own loopback, with the same secret. `concierge run` starts a Run on a Run machine and is refused on any other.
 
 **"Run now" on a Run machine starts the Run there. On any other Machine it asks each Run machine through `/v1/runs`, one request per Machine.** The server is unchanged: a request still names one Machine. Before it asks, the daemon catches its log up with the server, so an Automation saved a moment ago reaches the server before the requests do. A Run machine that gets a request for an Automation it doesn't have, or doesn't run, catches up once and tries again before it drops the request. That covers "Run now" straight after picking another Machine.
 
@@ -21,6 +21,6 @@ Partly supersedes ADR 0078, which gave each Automation one Home machine: the Mac
 ## Consequences
 
 - An Automation on two Machines does its work twice. That is what the user asked for, but an Automation that writes to one shared place, such as a Project's Memory, belongs on one Machine.
-- A Machine still on an older Concierge runs an Automation only when it is the first Machine picked, and never one on every Machine, until it is updated.
+- A Machine still on an older Concierge runs an Automation only when it is the first Machine picked, and never one on every Machine, until it is updated. When it saves the Automation again, it drops `machines`: a pick of several Machines shrinks to the first, and an Automation on every Machine stays on every Machine, as the nil id says.
 - A Machine that signs out of the Account stays among the Machines picked, and the editor lists it so the user can switch it off.
 - The daemon and its clients speak protocol 35.

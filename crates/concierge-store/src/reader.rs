@@ -290,6 +290,21 @@ impl Reader {
         query::run_history(&self.connection, automation, limit)
     }
 
+    /// The newest Run of `automation` that `machine` started, ended or not.
+    /// Each of an Automation's Run machines asks this about its own Runs
+    /// before a Trigger starts another (ADR 0092).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn newest_run_on(
+        &self,
+        automation: AutomationId,
+        machine: MachineId,
+    ) -> Result<Option<Run>, StoreError> {
+        query::newest_run_on(&self.connection, automation, machine)
+    }
+
     /// Every Run, of any Automation, that `machine` started and nothing has
     /// recorded the end of yet, oldest first. The daemon marks the ones whose
     /// Task isn't running as interrupted when it starts. A Run another

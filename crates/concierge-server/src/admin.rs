@@ -87,8 +87,8 @@ impl Admin {
         self.store.machines(email)
     }
 
-    /// Signs `machine` out. Its events stay, and the run requests it was
-    /// Home machine for go. A running server ends its turns at its next
+    /// Signs `machine` out. Its events stay, and the run requests waiting
+    /// for it go. A running server ends its turns at its next
     /// sweep. Says whether it was signed in.
     ///
     /// # Errors

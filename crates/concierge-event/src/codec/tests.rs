@@ -164,9 +164,24 @@ fn an_automation_saved_before_run_machines_runs_on_its_home_machine_alone() {
 
 #[test]
 fn run_machines_a_newer_concierge_wrote_read_as_the_home_machine() {
-    let automation = saved_automation(&saved_with_machines(r#","machines":{"kind":"nearest"}"#));
+    for machines in [
+        r#","machines":{"kind":"nearest"}"#,
+        r#","machines":{"kind":"nearest","within":3}"#,
+    ] {
+        let automation = saved_automation(&saved_with_machines(machines));
 
-    assert_eq!(automation.machines(), &RunMachines::one(MACHINE_2));
+        assert_eq!(automation.machines(), &RunMachines::one(MACHINE_2));
+    }
+}
+
+#[test]
+fn an_automation_on_every_machine_saved_again_by_an_older_concierge_stays_on_every_machine() {
+    let json = saved_with_machines("").replace(
+        "00000000-0000-0000-0000-000000000002",
+        "00000000-0000-0000-0000-000000000000",
+    );
+
+    assert_eq!(saved_automation(&json).machines(), &RunMachines::EVERY);
 }
 
 #[test]

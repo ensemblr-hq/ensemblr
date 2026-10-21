@@ -1,4 +1,4 @@
-//! Runs a Machine asks an Automation's Home machine to start (ADR 0078).
+//! Runs a Machine asks an Automation's Run machines to start (ADR 0078, 0092).
 
 use concierge_core::AutomationId;
 use concierge_sync::wire::{ErrorKind, RunRequest, RunRequestId};

@@ -1,4 +1,4 @@
-//! `/v1/runs`: Runs a Machine asks an Automation's Home machine to start
+//! `/v1/runs`: Runs a Machine asks an Automation's Run machines to start
 //! (ADR 0078).
 
 use axum::Json;
@@ -11,7 +11,7 @@ use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::secret::random_id_bytes;
 
-/// `POST /v1/runs`: keeps a request for the Home machine.
+/// `POST /v1/runs`: keeps a request for the Run machine it names.
 pub(super) async fn request_run(
     State(state): State<AppState>,
     signed_in: Authenticated,
@@ -52,7 +52,7 @@ pub(super) async fn run_requests(
     Ok(Json(RunRequests { requests }))
 }
 
-/// `DELETE /v1/runs/{id}`: the Home machine saw the request.
+/// `DELETE /v1/runs/{id}`: the Run machine saw the request.
 pub(super) async fn acknowledge(
     State(state): State<AppState>,
     signed_in: Authenticated,

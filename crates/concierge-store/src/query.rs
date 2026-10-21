@@ -410,6 +410,20 @@ pub(crate) fn unfinished_runs(
     )
 }
 
+pub(crate) fn newest_run_on(
+    connection: &Connection,
+    automation: AutomationId,
+    machine: MachineId,
+) -> Result<Option<Run>, StoreError> {
+    first(
+        connection,
+        "SELECT record FROM runs WHERE automation = ?1 AND machine = ?2
+         ORDER BY started DESC, id LIMIT 1",
+        params![key(automation.uuid()), key(machine.uuid())],
+        |row| Ok(record::<StoredRun>(row)?.to_run()),
+    )
+}
+
 /// What `run_history` and `run_summary_of_task` select, so both read a row
 /// the same way. Whether the Task is gone comes from the `tasks` table at
 /// query time (ADR 0047).

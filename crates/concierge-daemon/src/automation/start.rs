@@ -6,7 +6,8 @@
 //! [`Registry::trigger_automation`].
 
 use concierge_core::{
-    Automation, AutomationId, RunCause, RunId, RunIds, RunOutcome, SessionId, TaskId, TriggerKind,
+    Automation, AutomationId, Run, RunCause, RunId, RunIds, RunOutcome, SessionId, TaskId,
+    TriggerKind,
 };
 use concierge_event::AutomationEvent;
 use concierge_protocol::{Failure, FailureKind, RunInfo};
@@ -184,17 +185,19 @@ impl Registry {
         }
     }
 
-    /// The Task of the Automation's newest Run if it is still at work.
+    /// The Task of the newest Run of the Automation that this Machine
+    /// started, if it is still at work. Another Run machine's Runs don't
+    /// hold this one's Trigger: each fires on its own (ADR 0092).
     async fn running_task(&self, automation: AutomationId) -> Result<Option<TaskId>, Failure> {
+        let machine = self.shared.store.machine();
         let newest = self
             .shared
             .store
-            .read(move |reader| reader.run_history(automation, 1))
+            .read(move |reader| reader.newest_run_on(automation, machine))
             .await
             .map_err(|error| internal(&error))?;
         Ok(newest
-            .first()
-            .map(|summary| summary.run.task())
+            .map(Run::task)
             .filter(|task| self.shared.status(*task).is_busy()))
     }
 

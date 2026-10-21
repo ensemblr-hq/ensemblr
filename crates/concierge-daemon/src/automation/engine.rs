@@ -101,6 +101,8 @@ struct Scheduled {
     cron: Result<ParsedSchedule, String>,
     /// When the schedule was last checked: it fires for what matched after.
     checked: DateTime<Utc>,
+    /// The cron expression as the Automation writes it.
+    written: String,
 }
 
 /// What the engine waits on besides itself.
@@ -162,6 +164,7 @@ pub(crate) fn spawn(
         next_tick: Instant::now() + triggers.tick,
         kinds: HashMap::new(),
         schedules: HashMap::new(),
+        loaded: false,
         login_or_wake: Vec::new(),
         watching,
         fires: JoinSet::new(),
@@ -215,6 +218,8 @@ struct Engine {
     /// The Trigger kind of every Automation the engine follows.
     kinds: HashMap<AutomationId, TriggerKind>,
     schedules: HashMap<AutomationId, Scheduled>,
+    /// Whether the Automations were read once since the daemon started.
+    loaded: bool,
     login_or_wake: Vec<AutomationId>,
     watching: Watching,
     /// The Runs being started.
@@ -368,9 +373,24 @@ impl Engine {
             kinds.insert(id, automation.trigger().kind());
             match automation.trigger() {
                 Trigger::Schedule(cron) => {
-                    let checked = self.checkpoint(id, now, saved == Some(id)).await;
-                    let cron = schedule::parse_cron(cron.cron());
-                    schedules.insert(id, Scheduled { cron, checked });
+                    let written = cron.cron().to_owned();
+                    let known = self.schedules.get(&id);
+                    let checked =
+                        if taken_up_elsewhere(known, &written, self.loaded, saved == Some(id)) {
+                            self.write(vec![checkpoint(id, now)]).await;
+                            now
+                        } else {
+                            self.checkpoint(id, now, saved == Some(id)).await
+                        };
+                    let cron = schedule::parse_cron(&written);
+                    schedules.insert(
+                        id,
+                        Scheduled {
+                            cron,
+                            checked,
+                            written,
+                        },
+                    );
                 }
                 Trigger::WatchedFolder(folder) => {
                     folders.insert(id, folder.path().to_owned());
@@ -381,6 +401,7 @@ impl Engine {
         }
         self.kinds = kinds;
         self.schedules = schedules;
+        self.loaded = true;
         self.login_or_wake = login_or_wake;
         let settling = self.watching.set(folders);
         self.plan();
@@ -678,6 +699,7 @@ impl Engine {
                 Some(Scheduled {
                     cron: Ok(cron),
                     checked,
+                    ..
                 }) => TriggerState {
                     armed: true,
                     problem: self.trust.is_unsynced().then(|| {
@@ -823,6 +845,22 @@ async fn called(registry: &Registry, automation: AutomationId, token: Option<Str
     start(registry, automation, TriggerKind::LocalWebhook, Vec::new()).await
 }
 
+/// Whether another Machine's change just gave this one a schedule, as
+/// `written`, to follow: turned it on, picked this Machine for it, or
+/// rewrote it. `known` is how this Machine followed it until now. Like a
+/// save here, that counts the schedule from now, so it doesn't catch up on
+/// what it matched meanwhile (ADR 0034, 0092). Not on the first read since
+/// the daemon started, which catches up on what was missed while it was
+/// stopped, and not for a save here, which wrote its own checkpoint.
+fn taken_up_elsewhere(
+    known: Option<&Scheduled>,
+    written: &str,
+    loaded: bool,
+    saved_here: bool,
+) -> bool {
+    loaded && !saved_here && known.is_none_or(|known| known.written != written)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -835,6 +873,34 @@ mod tests {
         assert!(is_newer_checkpoint(&key, "200", Some("100")));
         assert!(!is_newer_checkpoint(&key, "100", Some("200")));
         assert!(!is_newer_checkpoint(&key, "200", Some("200")));
+    }
+
+    #[test]
+    fn a_schedule_another_machine_hands_this_one_counts_from_now() {
+        let followed = Scheduled {
+            cron: Err(String::new()),
+            checked: Utc::now(),
+            written: "0 9 * * *".to_owned(),
+        };
+
+        // Turned on, or this Machine picked, elsewhere.
+        assert!(taken_up_elsewhere(None, "0 9 * * *", true, false));
+        // Rewritten elsewhere.
+        assert!(taken_up_elsewhere(
+            Some(&followed),
+            "0 10 * * *",
+            true,
+            false
+        ));
+        // Unchanged, saved here, or read as the daemon starts.
+        assert!(!taken_up_elsewhere(
+            Some(&followed),
+            "0 9 * * *",
+            true,
+            false
+        ));
+        assert!(!taken_up_elsewhere(None, "0 9 * * *", true, true));
+        assert!(!taken_up_elsewhere(None, "0 9 * * *", false, false));
     }
 
     #[test]

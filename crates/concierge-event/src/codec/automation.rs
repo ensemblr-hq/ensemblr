@@ -63,8 +63,9 @@ pub struct StoredAutomation {
     /// written so a Concierge from before Run machines reads the event, and
     /// runs the Automation there alone (ADR 0092).
     home_machine: Uuid,
-    /// Absent in an Automation saved before it had Run machines, which runs
-    /// on `home_machine` alone.
+    /// Absent in an Automation saved before it had Run machines, or saved
+    /// again by a Concierge from before them. It runs on `home_machine`
+    /// alone, or on every Machine when that is the nil id.
     #[serde(default)]
     machines: Option<StoredRunMachines>,
     /// Absent in an Automation saved before it could be turned off.
@@ -278,6 +279,12 @@ impl StoredAutomation {
 impl StoredAutomation {
     fn run_machines(&self) -> Result<RunMachines, Corrupt> {
         Ok(match &self.machines {
+            // Only an Automation on every Machine writes the nil id, so an
+            // older Concierge that saved it again, dropping `machines`,
+            // still means every Machine.
+            None | Some(StoredRunMachines::Unknown) if self.home_machine.is_nil() => {
+                RunMachines::EVERY
+            }
             None | Some(StoredRunMachines::Unknown) => {
                 RunMachines::one(MachineId::from_uuid(self.home_machine))
             }

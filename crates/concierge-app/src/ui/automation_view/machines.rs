@@ -1,6 +1,7 @@
-//! Where each Run happens: a switch for every Machine at once, and one for
-//! each Machine of the Account (ADR 0092). Shown while this Machine is
-//! signed in to an Account, as there is nothing to pick from otherwise.
+//! Where each Run happens: a switch for every Machine at once and, while
+//! it is off, one for each Machine of the Account (ADR 0092). Shown while
+//! this Machine is signed in to an Account, as there is nothing to pick from
+//! otherwise.
 
 use std::iter;
 
@@ -11,12 +12,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, v_flex};
 use super::{AutomationView, field_error};
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::Field;
-use crate::model::automations::machines::machine_rows;
-use crate::ui::settings::parts::{dimmable_row, group, row, section};
-
-/// What the switch for every Machine says under it.
-const EVERY_NOTE: &str = "Each Machine signed in to the Account runs it, those that sign in \
-                          later too. Each one fires the Trigger on its own.";
+use crate::model::automations::machines::{every_note, machine_rows};
+use crate::ui::settings::parts::{group, row, section};
 
 impl AutomationView {
     /// The Machines its Runs happen on, or `None` while there is no
@@ -48,34 +45,36 @@ impl AutomationView {
         };
         let every_row = row(
             "Every Machine",
-            Some(EVERY_NOTE.into()),
+            Some(every_note(every, account).into()),
             every_switch.into_any_element(),
             None,
             cx,
         );
-        let switches =
+        // Every Machine already says which run it, so the switches for
+        // single Machines show only while they decide something.
+        let picks = if every {
+            Vec::new()
+        } else {
             machine_rows(draft, account)
-                .into_iter()
-                .enumerate()
-                .map(|(index, machine)| {
-                    let model = self.model.clone();
-                    let id = machine.id;
-                    let switch = Switch::new(("automation-machine", index))
-                        .checked(machine.on)
-                        .disabled(!editable || every)
-                        .on_click(move |on, _, cx| {
-                            let on = *on;
-                            model.update(cx, |model, cx| model.switch_machine(id, on, cx));
-                        });
-                    dimmable_row(
-                        machine.name,
-                        machine.note.map(Into::into),
-                        switch.into_any_element(),
-                        None,
-                        !every,
-                        cx,
-                    )
+        };
+        let switches = picks.into_iter().enumerate().map(|(index, machine)| {
+            let model = self.model.clone();
+            let id = machine.id;
+            let switch = Switch::new(("automation-machine", index))
+                .checked(machine.on)
+                .disabled(!editable)
+                .on_click(move |on, _, cx| {
+                    let on = *on;
+                    model.update(cx, |model, cx| model.switch_machine(id, on, cx));
                 });
+            row(
+                machine.name,
+                machine.note.map(Into::into),
+                switch.into_any_element(),
+                None,
+                cx,
+            )
+        });
         let rows = iter::once(every_row).chain(switches).collect();
         let body = v_flex().gap_1p5().child(group(rows, cx)).children(error);
         Some(

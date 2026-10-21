@@ -2,7 +2,7 @@
 //! Account, or the ones picked (ADR 0092). Plain data; the Settings tab
 //! draws a switch for each row.
 
-use concierge_client::{AccountMachine, RunMachinesSpec};
+use concierge_client::{AccountMachine, RunMachinesSpec, list_names};
 use concierge_core::MachineId;
 
 use super::AutomationDraft;
@@ -74,6 +74,21 @@ impl AutomationDraft {
     }
 }
 
+/// What the switch for every Machine says under it. Switched on, it names
+/// the Machines that run the Automation, so the user sees what it does;
+/// off, the Machines are picked below it.
+pub(crate) fn every_note(every: bool, account: &[AccountMachine]) -> String {
+    if !every {
+        return "Or only on the Machines switched on below. Each fires the Trigger on its own."
+            .to_owned();
+    }
+    let names: Vec<String> = account.iter().map(|machine| machine.name.clone()).collect();
+    format!(
+        "Runs on {}, and on any Machine that signs in later. Each fires the Trigger on its own.",
+        list_names(&names)
+    )
+}
+
 /// The Machine the app runs on, among the Account's.
 pub(crate) fn this_machine(account: &[AccountMachine]) -> Option<MachineId> {
     account
@@ -111,7 +126,7 @@ mod tests {
     use concierge_client::{AccountMachine, RunMachinesSpec};
     use concierge_core::MachineId;
 
-    use super::{MachineRow, machine_rows, this_machine};
+    use super::{MachineRow, every_note, machine_rows, this_machine};
     use crate::model::automations::{AutomationDraft, DraftError};
 
     fn id(n: u8) -> MachineId {
@@ -179,6 +194,16 @@ mod tests {
             on(&machine_rows(&draft, &account())),
             [("desktop", true), ("laptop", false)]
         );
+    }
+
+    #[test]
+    fn every_machine_names_the_machines_it_runs_on() {
+        assert_eq!(
+            every_note(true, &account()),
+            "Runs on desktop and laptop, and on any Machine that signs in later. Each fires the \
+             Trigger on its own."
+        );
+        assert!(every_note(false, &account()).contains("switched on below"));
     }
 
     #[test]

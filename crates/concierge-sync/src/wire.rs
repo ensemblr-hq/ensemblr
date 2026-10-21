@@ -223,7 +223,7 @@ pub enum Push {
         /// instead of releasing it.
         cut_off: bool,
     },
-    /// Another Machine asks this one, the Home machine of an Automation, to
+    /// Another Machine asks this one, a Run machine of an Automation, to
     /// start a Run.
     RunRequested {
         /// The request, which the Machine acknowledges once it has seen it.

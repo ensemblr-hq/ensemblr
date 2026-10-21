@@ -549,7 +549,7 @@ fn the_keys_the_store_keeps_for_itself_cant_be_set_as_meta() {
 }
 
 #[test]
-fn unfinished_runs_are_only_the_ones_this_machine_started() {
+fn unfinished_and_newest_runs_are_only_the_ones_each_machine_started() {
     let (directory, mut store, clock) = store();
     let inbox = automation(1, store.machine(), Trigger::LoginOrWake);
     let (mine, theirs) = (run(1, &inbox), run(2, &inbox));
@@ -585,6 +585,19 @@ fn unfinished_runs_are_only_the_ones_this_machine_started() {
     };
     assert_eq!(ids(machine), [mine.id()]);
     assert_eq!(ids(MachineId::from_uuid(Uuid::from_u128(7))), [theirs.id()]);
+    // Theirs is newer, but each Machine's newest Run is its own.
+    let newest = |machine| {
+        reader
+            .newest_run_on(inbox.id(), machine)
+            .unwrap()
+            .map(Run::id)
+    };
+    assert_eq!(newest(machine), Some(mine.id()));
+    assert_eq!(
+        newest(MachineId::from_uuid(Uuid::from_u128(7))),
+        Some(theirs.id())
+    );
+    assert_eq!(newest(MachineId::from_uuid(Uuid::from_u128(8))), None);
 }
 
 #[test]

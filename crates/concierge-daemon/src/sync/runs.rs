@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_core::{Automation, RunCause};
+use concierge_core::{Automation, AutomationId, RunCause};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_sync::client::SyncClient;
 use concierge_sync::wire::{MachineToken, RunRequest, RunRequestInfo};
@@ -127,12 +127,13 @@ async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
     let start = || registry.start_run(request.automation, RunCause::RunNow, Vec::new());
     let first = start().await;
-    let started = if first.as_ref().is_err_and(is_permanent) {
-        registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
-        start().await
-    } else {
-        first
-    };
+    let started =
+        if first.as_ref().is_err_and(is_permanent) && !placed(registry, request.automation).await {
+            registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+            start().await
+        } else {
+            first
+        };
     match started {
         Ok(_) => {
             tracing::info!(automation = %request.automation, %asked_by, "started a Run another Machine asked for");
@@ -147,6 +148,16 @@ async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
             false
         }
     }
+}
+
+/// Whether this Machine has `automation` and is one of its Run machines. A
+/// request that fails for another reason isn't worth waiting on the log for.
+async fn placed(registry: &Registry, automation: AutomationId) -> bool {
+    let here = registry.shared.store.machine();
+    registry
+        .automation(automation)
+        .await
+        .is_ok_and(|automation| automation.runs_on(here))
 }
 
 /// Whether a request that failed with `failure` fails again however often it

@@ -2,7 +2,7 @@
 //! sync through one Sync server on loopback (ADR 0073, 0077, 0078): what
 //! one writes reaches the other, each continues the other's Tasks, a
 //! message written while the other runs a turn waits, and "Run now" goes to
-//! the Home machine.
+//! the Automation's Run machines (ADR 0092).
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::TimeDelta;
 use concierge_client::{
     AccountStatus, AutomationInfo, AutomationSpec, Client, Entry, EntryKind, HeldMessage, RunCause,
     RunMachinesSpec, SendOutcome, SignedInAccount, TaskEvent, TaskListEvent, TaskStatus,
@@ -1104,6 +1105,59 @@ async fn run_now_right_after_picking_another_machine_starts_the_run_there() {
     })
     .await;
     assert_eq!(pair.a.started(), Vec::<u32>::new());
+}
+
+/// The Automation `id` as B lists it, once `wanted` holds for it.
+async fn on_b_once(
+    pair: &Pair,
+    id: AutomationId,
+    wanted: impl Fn(&AutomationInfo) -> bool,
+) -> AutomationInfo {
+    until("the Automation on B", || async {
+        pair.bc
+            .list_automations()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|known| known.id == id && wanted(known))
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_turned_back_on_from_another_machine_catches_nothing_up() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let every_minute_on_b = AutomationSpec {
+        trigger: TriggerSpec::Schedule {
+            cron: "* * * * *".to_owned(),
+        },
+        machines: Some(RunMachinesSpec::Only {
+            machines: vec![pair.b_id],
+        }),
+        ..spec("Tidy up")
+    };
+    let automation = pair.ac.create_automation(every_minute_on_b).await.unwrap();
+    on_b_once(&pair, automation.id, |known| known.armed).await;
+
+    pair.ac
+        .set_automation_enabled(automation.id, false)
+        .await
+        .unwrap();
+    on_b_once(&pair, automation.id, |known| !known.enabled).await;
+    pair.b.clock.advance(TimeDelta::minutes(10));
+    pair.ac
+        .set_automation_enabled(automation.id, true)
+        .await
+        .unwrap();
+    on_b_once(&pair, automation.id, |known| known.enabled && known.armed).await;
+    // Long enough for B's engine to look at the clock many times over.
+    sleep(Duration::from_secs(1)).await;
+
+    assert_eq!(
+        pair.bc.automation_runs(automation.id, 10).await.unwrap(),
+        Vec::new()
+    );
+    assert_eq!(pair.b.started(), Vec::<u32>::new());
 }
 
 /// A Task A made a note in, which has come down to B's Scratch.
