@@ -6,7 +6,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use concierge_client::{ClientError, TaskInfo};
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
 use gpui::{App, Context};
 
 use super::{ALREADY_STARTING, AppState, NOT_CONNECTED, ask_unwatched, setup};
@@ -19,9 +19,11 @@ impl AppState {
     /// never in this call, and says whether anybody took the answer. When
     /// nobody did, because the panel closed while the Chat was being made,
     /// the Chat gets `question` and its `attachments` anyway, so the sidebar
-    /// doesn't list an empty Chat the user asked something of.
+    /// doesn't list an empty Chat the user asked something of. `harness` is
+    /// the one the user picked, else the default for new Tasks.
     pub(crate) fn create_chat_detached(
         &mut self,
+        harness: Option<Harness>,
         question: String,
         attachments: Vec<PathBuf>,
         deliver: impl FnOnce(Result<TaskId, String>, &mut App) -> bool + 'static,
@@ -34,9 +36,12 @@ impl AppState {
             Some(_) if self.creating_detached => Err(ALREADY_STARTING.to_owned()),
             Some(client) => {
                 self.creating_detached = true;
-                Ok(self
-                    .io
-                    .run(async move { client.create_task_with_defaults(None, Vec::new()).await }))
+                let harness = harness.or_else(|| self.new_task_harness.chosen());
+                Ok(self.io.run(async move {
+                    client
+                        .create_task_on(harness, None, None, None, Vec::new(), None)
+                        .await
+                }))
             }
         };
         Self::finish_detached_chat(started, question, attachments, deliver, cx);

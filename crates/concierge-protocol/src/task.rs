@@ -71,6 +71,12 @@ pub struct TaskInfo {
     /// (ADR 0050).
     #[serde(default)]
     pub harness_missing: bool,
+    /// Whether [`Request::SetHarness`](crate::Request::SetHarness) can
+    /// still move it to another Harness: its conversation hasn't started,
+    /// and this Account started it (ADR 0088). `false` when absent, as from
+    /// a daemon from before the Harness could change.
+    #[serde(default)]
+    pub can_change_harness: bool,
     /// What it's doing now.
     pub status: TaskStatus,
     /// When it started, in milliseconds since the Unix epoch.

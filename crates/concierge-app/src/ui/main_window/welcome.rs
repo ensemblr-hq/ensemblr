@@ -2,19 +2,16 @@
 //! the buttons that start a Chat or a Cowork task.
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
-};
+use gpui::{Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
 use super::MainWindow;
 use crate::model::grants::HELD_BACK;
-use crate::model::harness::{pick_detail, welcome_question};
+use crate::model::harness::welcome_question;
 use crate::model::status::Connection;
 use crate::state::app::AppState;
 use crate::ui::parts::{brand_mark, muted};
-use crate::ui::settings::choices::{Pick, picker};
 
 /// How wide the welcome line runs before it wraps, centred.
 const WELCOME_TEXT_WIDTH: f32 = 420.;
@@ -53,9 +50,6 @@ impl MainWindow {
                             )),
                     ),
             )
-            // Before the buttons, so the keyboard reaches the choice of
-            // Harness before it reaches what starts a Task on it.
-            .children(self.harness_picker(blocked, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -83,43 +77,5 @@ impl MainWindow {
                             })),
                     ),
             )
-    }
-
-    /// "Runs on" and a picker of the installed Harnesses, for the next new
-    /// Task; none unless more than one is installed.
-    fn harness_picker(&self, blocked: bool, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        let new_task = self.app.read(cx).new_task_harness();
-        let offered = new_task.offered().to_vec();
-        let chosen = new_task.chosen()?;
-        if offered.is_empty() {
-            return None;
-        }
-        let picks = offered
-            .iter()
-            .map(|harness| Pick {
-                label: harness.to_string().into(),
-                detail: pick_detail(*harness).into(),
-                checked: *harness == chosen,
-            })
-            .collect();
-        let app = self.app.downgrade();
-        Some(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(muted("Runs on", cx))
-                .child(picker(
-                    "welcome-harness",
-                    chosen.to_string(),
-                    blocked,
-                    picks,
-                    move |index, _, cx| {
-                        if let Some(harness) = offered.get(index).copied() {
-                            let _gone = app.update(cx, |app, cx| app.pick_harness(harness, cx));
-                        }
-                    },
-                ))
-                .into_any_element(),
-        )
     }
 }

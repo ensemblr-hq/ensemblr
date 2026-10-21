@@ -98,6 +98,7 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
             thinking_level: None,
             harness: concierge_core::Harness::ClaudeCode,
             harness_missing: false,
+            can_change_harness: false,
             status,
             created: 0,
             last_activity: 0,

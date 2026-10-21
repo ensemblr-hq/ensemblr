@@ -23,6 +23,7 @@ mod cut_off;
 mod events;
 mod filing;
 mod folders;
+mod harness;
 mod held;
 mod lease;
 mod model;
@@ -98,9 +99,8 @@ pub(crate) struct Initial {
     /// The reading of the history's clock at its newest event. Work the
     /// actor marks before it records anything began after it.
     pub(crate) last_at: Hlc,
-    /// Whether its Claude Code session has had a message, so the next
-    /// `claude` resumes it instead of starting it.
-    pub(crate) resume: bool,
+    /// How far its conversation has got.
+    pub(crate) conversation: Conversation,
     /// The Run the Task is, until its first turn ends.
     pub(crate) run: Option<RunId>,
     /// A `claude` that was already running when the Task was created, in
@@ -113,6 +113,21 @@ pub(crate) struct Initial {
     pub(crate) sharing: TaskSharing,
     /// Which Machines are another Account's.
     pub(crate) senders: Senders,
+}
+
+/// How far a Task's conversation has got, in the order it gets there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Conversation {
+    /// Nothing went into it yet, so its Harness can still change
+    /// (ADR 0088).
+    NotStarted,
+    /// A message went into it, or its Harness started a session, which
+    /// fixes its Harness. The Harness hasn't kept a session to resume yet.
+    Started,
+    /// Its Harness kept the session: Claude Code from the first message
+    /// written to it, Codex once it takes one (ADR 0087). The next session
+    /// resumes it instead of starting it.
+    Resumable,
 }
 
 /// A `claude` started ahead of its Task: the Task's session and where it
@@ -191,7 +206,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         created: initial.created,
         last_activity: initial.last_activity,
         last_entry: initial.last_entry,
-        resume: initial.resume,
+        conversation: initial.conversation,
         run: initial.run,
         status,
         session,
@@ -474,7 +489,9 @@ struct Actor {
     created: u64,
     last_activity: u64,
     last_entry: Option<EntryId>,
-    resume: bool,
+    /// How far the conversation has got: whether the Harness can still
+    /// change, and whether the next session resumes.
+    conversation: Conversation,
     /// The Run this Task is, until its first turn ends and the Run's
     /// outcome is recorded.
     run: Option<RunId>,
@@ -635,6 +652,7 @@ impl Actor {
             setting @ (Command::SetApprovalMode { .. }
             | Command::SetModel { .. }
             | Command::SetThinkingLevel { .. }
+            | Command::SetHarness { .. }
             | Command::SetAccessLevel { .. }
             | Command::SetGrant { .. }
             | Command::SetConnectors { .. }
@@ -694,6 +712,9 @@ impl Actor {
             }
             Command::SetThinkingLevel { level, reply } => {
                 let _gone = reply.send(self.set_thinking_level(level).await);
+            }
+            Command::SetHarness { harness, reply } => {
+                let _gone = reply.send(self.set_harness(harness).await);
             }
             Command::SetAccessLevel { level, reply } => {
                 let _gone = reply.send(self.set_access_level(level).await);

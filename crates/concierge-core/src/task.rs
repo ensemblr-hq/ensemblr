@@ -175,8 +175,9 @@ impl Task {
         }
     }
 
-    /// This Task on `harness`. A Task's Harness is chosen when it's created
-    /// and never changes after: one harness can't resume another's session.
+    /// This Task on `harness`. A Task's Harness can change until its first
+    /// message and never after: one harness can't resume another's session
+    /// (ADR 0088).
     #[must_use]
     pub fn with_harness(self, harness: Harness) -> Self {
         Self { harness, ..self }

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use concierge_client::{
     ClaudeOptions, CommandOption, ModelOption, TaskInfo, TaskState, TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, TaskId, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -70,8 +70,9 @@ fn info() -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
+        harness: Harness::ClaudeCode,
         harness_missing: false,
+        can_change_harness: false,
         status: TaskStatus::Idle,
         created: 0,
         last_activity: 0,
@@ -657,6 +658,52 @@ fn picking_a_model_asks_the_daemon_once(cx: &mut TestAppContext) {
         fake.requests("set_model"),
         [json!({"type": "set_model", "task": TASK, "model": "opus"})]
     );
+}
+
+#[gpui::test]
+fn picking_a_harness_asks_the_daemon_once(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_harness") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| {
+        // What the Task already runs on: nothing to ask.
+        composer.set_harness(Harness::ClaudeCode, cx);
+        composer.set_harness(Harness::Codex, cx);
+        composer.set_harness(Harness::Codex, cx);
+    });
+    task.read_with(cx, |task, _| assert!(task.is_changing_harness()));
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_harness())
+    });
+
+    task.read_with(cx, |task, _| assert_eq!(task.error(), None));
+    assert_eq!(
+        fake.requests("set_harness"),
+        [json!({"type": "set_harness", "task": TASK, "harness": "codex"})]
+    );
+}
+
+#[gpui::test]
+fn a_harness_the_daemon_refuses_says_why(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("failed", "the first message went"));
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    composer.update(cx, |composer, cx| composer.set_harness(Harness::Codex, cx));
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_harness())
+    });
+
+    task.read_with(cx, |task, _| {
+        assert!(
+            task.error()
+                .is_some_and(|error| error.starts_with("Couldn't change the program"))
+        );
+    });
 }
 
 #[gpui::test]

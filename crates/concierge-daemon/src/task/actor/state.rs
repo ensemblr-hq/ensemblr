@@ -383,6 +383,7 @@ impl Actor {
             thinking_level: self.task.thinking_level(),
             harness: self.task.harness(),
             harness_missing: self.shared.lacks_harness(self.task.harness()),
+            can_change_harness: self.can_change_harness(),
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,

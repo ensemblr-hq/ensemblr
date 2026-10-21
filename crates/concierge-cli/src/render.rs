@@ -677,6 +677,7 @@ mod tests {
             thinking_level: None,
             harness: concierge_core::Harness::ClaudeCode,
             harness_missing: false,
+            can_change_harness: false,
             status: TaskStatus::AwaitingApproval,
             created: 0,
             last_activity: 1_000,

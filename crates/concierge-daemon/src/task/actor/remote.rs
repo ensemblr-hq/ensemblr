@@ -19,9 +19,10 @@ use concierge_event::{Event, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, TaskStatus, Update};
 
 use super::state::{Origin, accesses_before, roots};
-use super::{Actor, Initial, Slot};
+use super::{Actor, Conversation, Initial, Slot};
 use crate::registry::{self, Shared, unknown_task};
 use crate::task::outputs::Roots;
+use crate::task::record;
 
 /// What the actor reads again from the store.
 #[derive(Debug, Default, Clone, Copy)]
@@ -69,6 +70,14 @@ impl Actor {
         } else {
             Roots::default()
         };
+        // A first message elsewhere fixes the Harness here at once, before
+        // the Task is read again.
+        if recorded
+            .iter()
+            .any(|recorded| record::starts_conversation(&recorded.event))
+        {
+            self.conversation_reached(Conversation::Started);
+        }
         // Before the fold, which names who sent each message by it.
         self.read_sharing_for(&recorded).await;
         let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
@@ -137,6 +146,7 @@ impl Actor {
             self.stop_session().await;
         }
         let settings = fresh.task != self.task;
+        let switched = fresh.task.harness() != self.task.harness();
         let moved = fresh.title != self.title
             || fresh.archived != self.archived
             || fresh.pinned != self.pinned
@@ -150,8 +160,14 @@ impl Actor {
         self.last_activity = fresh.last_activity;
         self.last_entry = fresh.last_entry.or(self.last_entry);
         self.last_at = self.last_at.max(fresh.last_at);
-        self.resume |= fresh.resume;
+        self.conversation = self.conversation.max(fresh.conversation);
         self.take_sharing(fresh.sharing, fresh.senders);
+        // Another Machine moved the Task to another Harness before its
+        // first message (ADR 0088).
+        if switched {
+            self.harness_switched().await;
+            return;
+        }
         if settings {
             self.mark_stale();
         }

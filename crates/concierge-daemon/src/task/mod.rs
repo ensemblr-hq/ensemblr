@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{
-    AccessLevel, AccountId, ApprovalMode, ConnectorChange, Folder, Grant, MachineId, Model, Name,
-    ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountId, ApprovalMode, ConnectorChange, Folder, Grant, Harness, MachineId,
+    Model, Name, ProjectId, TaskId, ThinkingLevel,
 };
 use concierge_event::Recorded;
 use concierge_protocol::{
@@ -36,7 +36,7 @@ use crate::connection::{ConnectionId, Subscriber};
 use crate::registry::unknown_task;
 use crate::sync::turns::{Claim, Holder};
 
-pub(crate) use actor::{Initial, Warm, spawn};
+pub(crate) use actor::{Conversation, Initial, Warm, spawn};
 pub(crate) use sandbox::{Sandboxed, Sandboxing};
 
 /// Where a command's answer goes.
@@ -87,6 +87,10 @@ enum Command {
     },
     SetThinkingLevel {
         level: Option<ThinkingLevel>,
+        reply: Reply<()>,
+    },
+    SetHarness {
+        harness: Harness,
         reply: Reply<()>,
     },
     SetAccessLevel {
@@ -309,6 +313,11 @@ impl TaskHandle {
     /// Code's default with `None`.
     pub(crate) fn set_thinking_level(&self, level: Option<ThinkingLevel>) -> Pending<()> {
         self.enqueue(|reply| Command::SetThinkingLevel { level, reply })
+    }
+
+    /// Moves the Task to `harness` before its first message (ADR 0088).
+    pub(crate) fn set_harness(&self, harness: Harness) -> Pending<()> {
+        self.enqueue(|reply| Command::SetHarness { harness, reply })
     }
 
     /// Changes the Access level. The Task's `claude` stops and starts again

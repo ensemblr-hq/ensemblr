@@ -6,6 +6,7 @@
 //! with the next question. The user's send key says which Enter asks, as in
 //! the Main window's composer.
 
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FontWeight,
@@ -13,7 +14,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
     canvas, div, px, size,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, Paste, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
@@ -21,11 +22,13 @@ use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::composer::position_of;
+use crate::model::harness::{ask_anything, next_harness};
 use crate::model::quick::Phase;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
+use crate::ui::harness_mark::harness_mark;
 use crate::ui::markdown;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark, muted};
@@ -42,6 +45,10 @@ const MARK_TOP: f32 = 6.;
 /// Attachments sit in, to line up with the text.
 const MARK_SIZE: f32 = 24.;
 const MARK_GAP: f32 = 8.;
+
+/// How far the Harness picker sits below the top of the field, so it
+/// lines up with the field's first line of text.
+const PICKER_TOP: f32 = 4.;
 
 /// The panel's width.
 pub(crate) const WIDTH: f32 = 680.;
@@ -105,6 +112,8 @@ pub(crate) struct QuickPanel {
     measured: Measured,
     /// Whether it points to the Setup screen, as last drawn.
     needs_setup: bool,
+    /// The Harness the placeholder names.
+    harness: Harness,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -133,23 +142,29 @@ impl QuickPanel {
         let needs_setup = app.read(cx).setup().is_some();
         // Claude Code being set up, or no longer, changes the line that
         // points to the Setup screen.
+        // So do the Harnesses the daemon says are installed, which the
+        // picker and the placeholder follow.
         let setup_changed = cx.observe_in(&app, window, |this, app, window, cx| {
             let needs_setup = app.read(cx).setup().is_some();
             if needs_setup != this.needs_setup {
                 this.needs_setup = needs_setup;
                 this.fit(window, cx);
             }
+            this.follow_harness(window, cx);
+            cx.notify();
         });
         let state = cx.new(|_| QuickPanelState::new(app));
+        let harness = state.read(cx).harness(cx).unwrap_or(Harness::ClaudeCode);
         // Every Enter the panel doesn't take adds a new line.
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Ask Claude anything…")
+                .placeholder(ask_anything(harness))
                 .submit_on_enter(false)
         });
         let mut subscriptions = vec![
             setup_changed,
             cx.observe_in(&state, window, |this, _, window, cx| {
+                this.follow_harness(window, cx);
                 this.follow_chat(window, cx);
                 this.fit(window, cx);
             }),
@@ -193,6 +208,7 @@ impl QuickPanel {
             watching_card: None,
             measured: Measured::default(),
             needs_setup,
+            harness,
             _subscriptions: subscriptions,
         }
     }
@@ -207,6 +223,48 @@ impl QuickPanel {
     #[cfg(test)]
     pub(crate) const fn fitted_height(&self) -> Pixels {
         self.height
+    }
+
+    /// Words the box's placeholder for the Harness the Chat starts on, or
+    /// runs on, when it changes.
+    fn follow_harness(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(harness) = self.state.read(cx).harness(cx) else {
+            return;
+        };
+        if self.harness != harness {
+            self.harness = harness;
+            self.composer.update(cx, |composer, cx| {
+                composer.set_placeholder(ask_anything(harness), window, cx);
+            });
+        }
+    }
+
+    /// The Harness picker, until the first question makes the Chat: none
+    /// unless more than one is installed.
+    fn harness_picker(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
+        let state = self.state.read(cx);
+        let offered = state.offered_harnesses(cx);
+        let current = state.harness(cx)?;
+        if offered.is_empty() {
+            return None;
+        }
+        // A click moves to the next Harness rather than opening a menu: the
+        // panel's window is too short for one, and GPUI clips a menu to its
+        // window.
+        let next = next_harness(current, &offered);
+        let panel = self.state.clone();
+        Some(
+            div().pt(px(PICKER_TOP)).child(
+                Button::new("quick-harness")
+                    .small()
+                    .ghost()
+                    .icon(harness_mark(current))
+                    .label(current.to_string())
+                    .on_click(move |_, _, cx| {
+                        panel.update(cx, |state, cx| state.pick_harness(next, cx));
+                    }),
+            ),
+        )
     }
 
     /// Makes the card for the Chat's Questions once the Chat exists.
@@ -468,6 +526,7 @@ impl Render for QuickPanel {
         let attachments = self.attachments(cx);
         let needs_setup = self.needs_setup && !expanded;
         let paste = self.paste.clone();
+        let harness_picker = self.harness_picker(cx);
         // The mark lines up with the text's first line, not with the middle
         // of the taller field, and sits close to the text.
         let above = h_flex()
@@ -486,7 +545,8 @@ impl Render for QuickPanel {
             )
             .when(has_chat, |row| {
                 row.child(pop_out_button("quick-pop-out", cx))
-            });
+            })
+            .children(harness_picker);
         v_flex()
             .id("quick-panel")
             .size_full()

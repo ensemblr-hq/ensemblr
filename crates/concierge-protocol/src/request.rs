@@ -351,6 +351,22 @@ pub enum Request {
         #[serde(default, with = "wire::optional_thinking_level")]
         level: Option<ThinkingLevel>,
     },
+    /// Moves a Task to another Harness before its first message
+    /// (ADR 0088), on the model and thinking level a new Task on that
+    /// Harness starts with. Answered with [`Response::Done`](crate::Response::Done).
+    ///
+    /// Refused with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest)
+    /// once [`TaskInfo::can_change_harness`](crate::TaskInfo::can_change_harness)
+    /// is `false`, for a Harness that isn't installed, and in a Task another
+    /// Account started.
+    SetHarness {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The Harness's word: `claude-code` or `codex`.
+        #[serde(with = "wire::harness")]
+        harness: Harness,
+    },
     /// The files a Task reaches whose path matches `query`, for "@".
     /// Answered with [`Response::Files`](crate::Response::Files).
     ///

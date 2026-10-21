@@ -92,6 +92,10 @@ fn every_request_survives_the_wire() {
             task: task(),
             model: None,
         },
+        Request::SetHarness {
+            task: task(),
+            harness: concierge_core::Harness::Codex,
+        },
         Request::FindFiles {
             task: task(),
             query: "rec".to_owned(),

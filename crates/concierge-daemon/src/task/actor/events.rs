@@ -9,7 +9,7 @@ use concierge_claude::{
 use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 
-use super::{Actor, Asking};
+use super::{Actor, Asking, Conversation};
 use crate::task::record;
 
 impl Actor {
@@ -94,7 +94,7 @@ impl Actor {
                 self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
                 // Taken, so the next start resumes the session.
-                self.resume = true;
+                self.conversation_reached(Conversation::Resumable);
                 self.settle_status();
             }
             return;

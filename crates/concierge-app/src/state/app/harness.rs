@@ -1,5 +1,5 @@
 //! What [`AppState`] knows about the Harness a new Task starts on: which
-//! are installed here, the default, and the user's pick (ADR 0087).
+//! are installed here, and the default (ADR 0087).
 
 use concierge_core::Harness;
 use gpui::Context;
@@ -27,7 +27,7 @@ impl AppState {
     }
 
     /// Takes in the installed Harnesses and the default, as the daemon
-    /// last said. Settings calls it after a save, so the welcome picker
+    /// last said. Settings calls it after a save, so the next new Task
     /// follows a changed default without a focus event.
     pub(crate) fn take_in_harnesses(
         &mut self,
@@ -42,11 +42,5 @@ impl AppState {
     /// The Harness choice for the next new Task.
     pub(crate) const fn new_task_harness(&self) -> &NewTaskHarness {
         &self.new_task_harness
-    }
-
-    /// Picks the Harness the next new Task runs on.
-    pub(crate) fn pick_harness(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
-        self.new_task_harness.pick(harness);
-        cx.notify();
     }
 }

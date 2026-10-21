@@ -156,6 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn set_harness_names_the_harness_by_its_word() {
+        let task = "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b";
+        let request = Request::SetHarness {
+            task: task.parse().unwrap(),
+            harness: Harness::Codex,
+        };
+
+        let json = serde_json::to_value(&request).unwrap();
+        let unknown = serde_json::from_value::<Request>(
+            json!({"type": "set_harness", "task": task, "harness": "pi"}),
+        );
+
+        assert_eq!(
+            json,
+            json!({"type": "set_harness", "task": task, "harness": "codex"})
+        );
+        assert_eq!(serde_json::from_value::<Request>(json).unwrap(), request);
+        assert!(unknown.is_err());
+    }
+
+    #[test]
     fn an_answer_from_before_harnesses_lists_none_installed() {
         let answer: Response = serde_json::from_value(json!({
             "type": "new_task_defaults",

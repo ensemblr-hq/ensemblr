@@ -5,41 +5,20 @@
 
 use concierge_core::Harness;
 
-/// The Harnesses this Machine has, the default for new Tasks, and the one
-/// the user picked since: what the new-Task picker offers and starts on.
+/// The Harnesses this Machine has and the default for new Tasks: what a
+/// new Task starts on, and what its composer offers until its first message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NewTaskHarness {
     installed: Vec<Harness>,
     default: Option<Harness>,
-    picked: Option<Harness>,
 }
 
 impl NewTaskHarness {
     /// Takes in what the daemon said: the installed Harnesses, Claude Code
-    /// first, and the default. A pick of a Harness that is gone is dropped.
+    /// first, and the default.
     pub(crate) fn set(&mut self, installed: Vec<Harness>, default: Option<Harness>) {
         self.installed = installed;
         self.default = default;
-        if self
-            .picked
-            .is_some_and(|picked| !self.installed.contains(&picked))
-        {
-            self.picked = None;
-        }
-    }
-
-    /// Forgets the pick once a Task has started on it: it was for that
-    /// one Task, and a Task started elsewhere takes the default.
-    pub(crate) fn forget_pick(&mut self) {
-        self.picked = None;
-    }
-
-    /// Picks `harness` for the next new Task. Ignored for one that isn't
-    /// installed.
-    pub(crate) fn pick(&mut self, harness: Harness) {
-        if self.installed.contains(&harness) {
-            self.picked = Some(harness);
-        }
     }
 
     /// The Harnesses the picker offers: none unless there is a choice, that
@@ -52,18 +31,37 @@ impl NewTaskHarness {
         }
     }
 
-    /// The Harness a new Task starts on: the pick, else the default, else
-    /// Claude Code, else the first installed. `None` until the daemon has
-    /// said which are installed.
+    /// The Harness a new Task starts on: the default, else Claude Code,
+    /// else the first installed. `None` until the daemon has said which are
+    /// installed.
     pub(crate) fn chosen(&self) -> Option<Harness> {
         let installed = |harness: &Harness| self.installed.contains(harness);
-        self.picked
+        self.default
             .into_iter()
-            .chain(self.default)
             .chain([Harness::ClaudeCode])
             .find(installed)
             .or_else(|| self.installed.first().copied())
     }
+}
+
+/// Whether the composer shows the Harness picker: the Task has had no
+/// message, this Account may write to it, and there is a choice.
+pub(crate) fn offers_harness(can_change: bool, can_write: bool, offered: &[Harness]) -> bool {
+    can_change && can_write && !offered.is_empty()
+}
+
+/// The Harness after `current` among `offered`, round to the first: what
+/// the Quick panel's picker moves to on a click. `current` when nothing is
+/// offered.
+pub(crate) fn next_harness(current: Harness, offered: &[Harness]) -> Harness {
+    offered
+        .iter()
+        .position(|harness| *harness == current)
+        .map_or_else(
+            || offered.first().copied(),
+            |at| offered.get((at + 1) % offered.len()).copied(),
+        )
+        .unwrap_or(current)
 }
 
 /// What a Task view says above the composer when this Machine doesn't have
@@ -160,31 +158,32 @@ mod tests {
     }
 
     #[test]
-    fn a_pick_beats_the_default_until_its_harness_goes() {
-        let mut harness = both();
-        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
-        harness.pick(Harness::ClaudeCode);
-        assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
-        harness.set(vec![Harness::Codex], Some(Harness::Codex));
-        assert_eq!(harness.chosen(), Some(Harness::Codex));
-    }
-
-    #[test]
-    fn a_forgotten_pick_leaves_the_default_for_the_next_task() {
-        let mut harness = both();
-        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
-        harness.pick(Harness::ClaudeCode);
-        harness.forget_pick();
-        assert_eq!(harness.chosen(), Some(Harness::Codex));
-    }
-
-    #[test]
-    fn a_harness_that_isnt_installed_is_not_offered_or_picked_or_started_on() {
+    fn a_harness_that_isnt_installed_is_not_offered_or_started_on() {
         let mut harness = NewTaskHarness::default();
         harness.set(vec![Harness::ClaudeCode], Some(Harness::Codex));
-        harness.pick(Harness::Codex);
         assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
         assert_eq!(harness.offered(), []);
+    }
+
+    #[test]
+    fn the_composer_offers_the_harness_only_before_the_first_message_with_a_choice() {
+        let both = &Harness::ALL[..];
+        assert!(offers_harness(true, true, both));
+        assert!(!offers_harness(false, true, both), "the first message went");
+        assert!(!offers_harness(true, false, both), "read only");
+        assert!(!offers_harness(true, true, &[]), "one installed");
+    }
+
+    #[test]
+    fn the_quick_panels_picker_moves_round_the_installed_harnesses() {
+        let both = &Harness::ALL[..];
+        assert_eq!(next_harness(Harness::ClaudeCode, both), Harness::Codex);
+        assert_eq!(next_harness(Harness::Codex, both), Harness::ClaudeCode);
+        assert_eq!(
+            next_harness(Harness::Codex, &[Harness::ClaudeCode]),
+            Harness::ClaudeCode
+        );
+        assert_eq!(next_harness(Harness::Codex, &[]), Harness::Codex);
     }
 
     #[test]

@@ -510,6 +510,12 @@ impl Actor {
         Ok((me, email))
     }
 
+    /// Whether another Account started the Task and shares it with this
+    /// one.
+    pub(super) const fn is_anothers(&self) -> bool {
+        self.company.sharing.owner.is_some()
+    }
+
     /// Refuses `what` ("invite people to it") unless this Account started
     /// the Task.
     pub(super) fn refuse_not_owner(&self, what: &str) -> Result<(), Failure> {

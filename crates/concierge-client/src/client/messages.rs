@@ -1,10 +1,10 @@
-//! Talking to a Task: messages, the model and thinking level, files to
-//! mention, permission
+//! Talking to a Task: messages, the Harness, the model and thinking level,
+//! files to mention, permission
 //! and Question answers and the archive.
 
 use std::path::PathBuf;
 
-use concierge_core::{ApprovalMode, TaskId, ThinkingLevel};
+use concierge_core::{ApprovalMode, Harness, TaskId, ThinkingLevel};
 use concierge_protocol::{FileMatch, PermissionAnswer, QuestionAnswer, Request, Response};
 
 use super::Client;
@@ -85,6 +85,20 @@ impl Client {
     /// example because the name can't be a model.
     pub async fn set_model(&self, task: TaskId, model: Option<String>) -> Result<(), ClientError> {
         self.done(Request::SetModel { task, model }).await
+    }
+
+    /// Moves `task` to `harness` before its first message (ADR 0088), on
+    /// the model and thinking level a new Task on it starts with. Offered
+    /// only while [`TaskInfo::can_change_harness`](crate::TaskInfo::can_change_harness)
+    /// says so.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: the
+    /// Task's conversation has started, `harness` isn't installed, or
+    /// another Account started the Task.
+    pub async fn set_harness(&self, task: TaskId, harness: Harness) -> Result<(), ClientError> {
+        self.done(Request::SetHarness { task, harness }).await
     }
 
     /// Picks the thinking level `task` runs at from its next turn, or

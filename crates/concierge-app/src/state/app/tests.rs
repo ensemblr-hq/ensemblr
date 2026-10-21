@@ -38,6 +38,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         thinking_level: None,
         harness: concierge_core::Harness::ClaudeCode,
         harness_missing: false,
+        can_change_harness: false,
         status: TaskStatus::Idle,
         created: 0,
         last_activity,
@@ -168,6 +169,7 @@ fn ask_for_chat(
     let sink = Rc::clone(&delivered);
     app.update(cx, |app, cx| {
         app.create_chat_detached(
+            None,
             "What's on my calendar?".to_owned(),
             Vec::new(),
             move |created, _| {
@@ -520,47 +522,35 @@ fn daemon_with_both_harnesses() -> FakeDaemon {
 }
 
 #[gpui::test]
-fn a_new_task_starts_on_the_default_harness_unless_the_user_picks_another(cx: &mut TestAppContext) {
+fn a_new_task_starts_on_the_default_harness(cx: &mut TestAppContext) {
     let fake = daemon_with_both_harnesses();
     let (app, _runtime) = connected(&fake, cx);
     crate::state::fake_daemon::wait_until(cx, |cx| {
         app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
     });
 
-    app.update(cx, AppState::new_chat);
-    crate::state::fake_daemon::wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
-    app.update(cx, |app, cx| {
-        app.pick_harness(concierge_core::Harness::ClaudeCode, cx);
-    });
     app.update(cx, AppState::new_chat);
     crate::state::fake_daemon::wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
 
     let started = fake.requests("create_task");
     let harnesses: Vec<&serde_json::Value> = started.iter().map(|sent| &sent["harness"]).collect();
-    assert_eq!(
-        harnesses,
-        [
-            &serde_json::json!("codex"),
-            &serde_json::json!("claude-code")
-        ]
-    );
+    assert_eq!(harnesses, [&serde_json::json!("codex")]);
 }
 
 #[gpui::test]
-fn a_pick_serves_one_new_task_and_the_next_starts_on_the_default(cx: &mut TestAppContext) {
+fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &mut TestAppContext) {
     let fake = daemon_with_both_harnesses();
     let (app, _runtime) = connected(&fake, cx);
     crate::state::fake_daemon::wait_until(cx, |cx| {
         app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
     });
 
-    app.update(cx, |app, cx| {
-        app.pick_harness(concierge_core::Harness::ClaudeCode, cx);
-    });
-    for _ in 0..2 {
-        app.update(cx, AppState::new_chat);
+    for harness in [Some(concierge_core::Harness::ClaudeCode), None] {
+        app.update(cx, |app, cx| {
+            app.create_chat_detached(harness, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
+        });
         crate::state::fake_daemon::wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| !app.is_creating())
+            app.read_with(cx, |app, _| !app.is_creating_detached())
         });
     }
 

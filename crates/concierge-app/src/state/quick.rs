@@ -16,7 +16,7 @@
 use std::path::PathBuf;
 
 use concierge_client::Author;
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription};
 
 use crate::model::attachments::Attachments;
@@ -78,6 +78,9 @@ pub(crate) struct QuickPanelState {
     error: Option<String>,
     /// The first question is waiting for its Chat to be made.
     creating: bool,
+    /// The Harness the user picked for the Chat the first question makes;
+    /// the default for new Tasks until then.
+    picked: Option<Harness>,
     /// What the box holds, and where its cursor is as a byte offset.
     text: String,
     cursor: usize,
@@ -101,6 +104,7 @@ impl QuickPanelState {
             answer: Answer::default(),
             error: None,
             creating: false,
+            picked: None,
             text: String::new(),
             cursor: 0,
             busy: false,
@@ -190,6 +194,7 @@ impl QuickPanelState {
             // first, the app sends the question itself.
             self.app.update(cx, |app, cx| {
                 app.create_chat_detached(
+                    self.picked,
                     text.to_owned(),
                     self.asked_with.clone(),
                     move |created, cx| {
@@ -217,6 +222,7 @@ impl QuickPanelState {
                     chat
                 });
                 self.chat = Some(Chat::watch(model.clone(), cx));
+                self.picked = None;
                 self.send(&model, cx);
             }
             Err(message) => {
@@ -357,6 +363,37 @@ impl QuickPanelState {
         self.app.read(cx).setup().is_some()
     }
 
+    /// The Harnesses the panel offers for its Chat: none once the Chat
+    /// exists or is being made, since its conversation has started, and none
+    /// unless more than one is installed.
+    pub(crate) fn offered_harnesses(&self, cx: &gpui::App) -> Vec<Harness> {
+        if self.chat.is_some() || self.creating {
+            return Vec::new();
+        }
+        self.app.read(cx).new_task_harness().offered().to_vec()
+    }
+
+    /// The Harness the Chat starts on, or runs on once it exists: the pick,
+    /// else the default for new Tasks. `None` until the daemon has said
+    /// which are installed.
+    pub(crate) fn harness(&self, cx: &gpui::App) -> Option<Harness> {
+        if let Some(chat) = &self.chat {
+            return Some(chat.model.read(cx).harness());
+        }
+        let new_task = self.app.read(cx).new_task_harness();
+        self.picked
+            .filter(|picked| new_task.offered().contains(picked))
+            .or_else(|| new_task.chosen())
+    }
+
+    /// Picks the Harness the first question's Chat starts on.
+    pub(crate) fn pick_harness(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        if self.chat.is_none() && !self.creating {
+            self.picked = Some(harness);
+            cx.notify();
+        }
+    }
+
     /// The Chat's model, once it exists.
     pub(crate) fn chat(&self) -> Option<&Entity<TaskModel>> {
         self.chat.as_ref().map(|chat| &chat.model)
@@ -398,7 +435,7 @@ fn questions(timeline: &Timeline) -> usize {
 mod tests {
     use std::path::PathBuf;
 
-    use concierge_core::TaskId;
+    use concierge_core::{Harness, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
     use serde_json::json;
     use tempfile::TempDir;
@@ -575,6 +612,83 @@ mod tests {
             let draft = app.composer_draft(DraftFor::Task(chat_id())).unwrap();
             assert_eq!(draft.text(), "And the weekend?");
             assert_eq!(app.composer_draft(DraftFor::NewChat), None);
+        });
+    }
+
+    /// A panel whose app reached `fake`, with both Harnesses installed and
+    /// Claude Code the default.
+    fn connected_panel(
+        fake: &FakeDaemon,
+        cx: &mut TestAppContext,
+    ) -> (Entity<QuickPanelState>, Runtime) {
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+            app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
+        });
+        let panel = cx.new(|_| QuickPanelState::new(app));
+        (panel, runtime)
+    }
+
+    #[gpui::test]
+    fn the_first_question_makes_its_chat_on_the_harness_picked_for_it(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+        let (panel, _runtime) = connected_panel(&fake, cx);
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.offered_harnesses(cx), Harness::ALL);
+            assert_eq!(panel.harness(cx), Some(Harness::ClaudeCode));
+        });
+
+        panel.update(cx, |panel, cx| panel.pick_harness(Harness::Codex, cx));
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.harness(cx), Some(Harness::Codex));
+        });
+        panel.update(cx, |panel, cx| panel.submit("Plan my week", cx));
+        wait_until(cx, |cx| panel.read_with(cx, |panel, cx| !panel.is_busy(cx)));
+
+        let started = fake.requests("create_task");
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0]["harness"], json!("codex"));
+        // The daemon refused the Chat, so the pick stays for the next try.
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.harness(cx), Some(Harness::Codex));
+        });
+    }
+
+    #[gpui::test]
+    fn without_a_pick_the_chat_starts_on_the_default_harness(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+        let (panel, _runtime) = connected_panel(&fake, cx);
+
+        panel.update(cx, |panel, cx| panel.submit("Plan my week", cx));
+        wait_until(cx, |cx| panel.read_with(cx, |panel, cx| !panel.is_busy(cx)));
+
+        assert_eq!(
+            fake.requests("create_task")[0]["harness"],
+            json!("claude-code")
+        );
+    }
+
+    #[gpui::test]
+    fn no_harness_is_offered_once_the_chat_exists(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+        let (panel, _runtime) = connected_panel(&fake, cx);
+
+        panel.update(cx, |panel, cx| {
+            panel.question = Some("Plan my week".to_owned());
+            panel.created(Ok(chat_id()), cx);
+        });
+
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.offered_harnesses(cx), []);
         });
     }
 

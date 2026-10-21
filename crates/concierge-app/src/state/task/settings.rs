@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_client::ClientError;
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use gpui::Context;
 
 use super::TaskModel;
@@ -18,6 +18,7 @@ use crate::state::folder_chooser::choose_folder;
 
 const MODEL_FAILED: &str = "Couldn't change the model";
 const LEVEL_FAILED: &str = "Couldn't change the thinking level";
+const HARNESS_FAILED: &str = "Couldn't change the program this Task runs on";
 
 /// A step of a change that failed, and why: the error reads "`step`: why",
 /// so the message names the call that failed rather than the first one.
@@ -70,6 +71,25 @@ impl TaskModel {
             cx,
             move |client| async move { client.set_approval_mode(task, approval_mode).await },
             |_, _, _| {},
+        );
+    }
+
+    /// Moves the Task, which has had no message yet, to `harness`. The
+    /// daemon resets its model and thinking level to the new Harness's and
+    /// reports the Task and its options again; after the first message it
+    /// refuses, and the refusal shows under the history.
+    pub(crate) fn set_harness(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        let current = self.info.as_ref().map(|info| info.harness);
+        if self.changing_harness || current == Some(harness) {
+            return;
+        }
+        self.changing_harness = true;
+        let task = self.id;
+        self.request_failing_with(
+            cx,
+            HARNESS_FAILED,
+            move |client| async move { client.set_harness(task, harness).await },
+            |this, _, _| this.changing_harness = false,
         );
     }
 
