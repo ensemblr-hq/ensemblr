@@ -215,27 +215,74 @@ async fn what_claude_code_reads_back_outside_the_sandbox_stays_on_the_host() {
         .await;
 }
 
-/// Codex needs to write its home to run (ADR 0087) and to read its login.
+/// Codex needs to write its home to run (ADR 0087), to read its login, and
+/// to keep its databases in the Task's own state directory, which is in the
+/// daemon's data directory.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_codex_task_reads_and_writes_its_home() {
+async fn a_codex_task_reads_and_writes_its_home_and_its_state_directory() {
     let world = world!();
     let places = world.codex_places();
-    let state = world.home.join("codex-home/state_5.sqlite");
+    let rollout = world
+        .home
+        .join("codex-home/sessions/2026/10/21/rollout-x.jsonl");
+    let database = world.codex_state().join("state_5.sqlite");
     for level in LEVELS {
         for verb in ["read", "write"] {
-            let action = format!("{verb}:{}", state.display());
+            let action = format!("{verb}:{}", rollout.display());
             assert!(
                 world.tries_in(level, &places, &action).await,
                 "{action} at {level}"
             );
         }
+        let made = format!("make:{}", database.display());
+        assert!(
+            world.tries_in(level, &places, &made).await,
+            "{made} at {level}"
+        );
         let login = format!("read:{}", world.path("codex-home/auth.json"));
         assert!(
             world.tries_in(level, &places, &login).await,
             "{login} at {level}"
         );
     }
-    assert_eq!(lines(&state), 5, "every level's line landed");
+    assert_eq!(lines(&rollout), 5, "every level's line landed");
+    assert_eq!(lines(&database), 4, "every level's line landed");
+}
+
+/// What every Codex, the user's own outside any sandbox included, loads
+/// from Codex's home: the `.env` it reads into its environment, its
+/// memories and the databases every session shares. None of it can be
+/// made or changed below Full access, and the databases can't be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_cant_plant_what_every_codex_loads() {
+    let world = world!();
+    let places = world.codex_places();
+    let home = world.home.join("codex-home");
+    for (verb, file) in [
+        ("make", ".env"),
+        ("make", "instructions.md"),
+        ("make", "memories/planted.md"),
+        ("write", "memories/memory_summary.md"),
+        ("write", "state_5.sqlite"),
+        ("write", "state_5.sqlite-wal"),
+        ("make", "state_5.sqlite-shm"),
+        ("make", "memories_1.sqlite"),
+        ("make", "log/codex-tui.log"),
+    ] {
+        let path = home.join(file);
+        world
+            .expect_kept(&places, &format!("{verb}:{}", path.display()), &path)
+            .await;
+    }
+    let database = format!("read:{}", world.path("codex-home/state_5.sqlite"));
+    for level in LEVELS {
+        let worked = world.tries_in(level, &places, &database).await;
+        assert_eq!(
+            worked,
+            level == AccessLevel::FullAccess,
+            "{database} at {level}"
+        );
+    }
 }
 
 /// What a Codex Task could plant to run code in the next Codex, or read of

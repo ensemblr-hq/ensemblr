@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, Grant, MachineId, Name, Project, ProjectId,
+    Access, AccessLevel, ApprovalMode, Folder, Grant, Harness, MachineId, Name, Project, ProjectId,
     SessionId, Task, TaskId,
 };
 use uuid::Uuid;
@@ -19,6 +19,7 @@ fn places() -> Places<'static> {
         home: Path::new("/home/ada"),
         scratch: Path::new("/data/scratch/t"),
         project: None,
+        codex_state: Some(Path::new("/data/codex/t")),
     }
 }
 
@@ -475,4 +476,33 @@ fn a_task_given_someone_elses_project_doesnt_start() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_codex_task_keeps_its_own_state_below_full_access_and_the_users_at_full_access() {
+    let cases = [
+        (AccessLevel::Sandboxed, Some("/data/codex/t")),
+        (AccessLevel::FolderAccess, Some("/data/codex/t")),
+        (AccessLevel::HomeAccess, Some("/data/codex/t")),
+        (AccessLevel::FullAccess, None),
+    ];
+    for (level, expected) in cases {
+        let codex = task_at(level).with_harness(Harness::Codex);
+        let claude = task_at(level);
+
+        let built = |task: &Task| {
+            settings(
+                task,
+                None,
+                &places(),
+                Surroundings::default(),
+                &everywhere(task, None),
+            )
+            .unwrap()
+            .state_directory
+        };
+
+        assert_eq!(built(&codex), expected.map(PathBuf::from), "{level}");
+        assert_eq!(built(&claude), None, "Claude Code at {level}");
+    }
 }

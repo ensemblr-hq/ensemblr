@@ -18,6 +18,13 @@ pub struct Places {
     /// sets it. `None` means `~/.codex`. Only a Codex Task reads it; a
     /// relative path, or one that holds the home directory, is ignored.
     pub codex_home: Option<PathBuf>,
+    /// The directory of the Task's own where a Codex Task keeps its
+    /// databases and logs (`sqlite_home` and `log_dir`) in place of those
+    /// in Codex's home, which its sandbox doesn't show. A Codex Task's
+    /// sandbox can write it, even inside a [`Places::private`] directory;
+    /// the daemon makes it first, since a missing one isn't shown. Any
+    /// other Task's ignores it.
+    pub codex_state: Option<PathBuf>,
     /// The Task's Scratch. Every level can write it.
     pub scratch: PathBuf,
     /// The directory of the Task's Project, if it's in one. Every level can

@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use concierge_core::Harness;
 use tokio::process::Command;
 use tokio::time::timeout;
 
@@ -217,8 +218,8 @@ pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
 /// What starts a `claude` under Seatbelt: the profile for `reach`, the
 /// proxy's port, and a temporary directory of the sandbox's own in place of
 /// `/tmp`, for every tool and for Claude Code, which would otherwise use
-/// `/tmp/claude-<uid>` (`CLAUDE_CODE_TMPDIR`). Behind an allowlist, Codex
-/// also gets the certificates it trusts as a file ([`codex_roots`]).
+/// `/tmp/claude-<uid>` (`CLAUDE_CODE_TMPDIR`). Behind an allowlist, a Codex
+/// Task's also gets the certificates it trusts as a file ([`codex_roots`]).
 pub(crate) fn entry(
     reach: &Reach,
     _overlays: bool,
@@ -254,12 +255,13 @@ pub(crate) fn entry(
 /// `/etc`.
 const CERTIFICATES: &str = "/etc/ssl/cert.pem";
 
-/// Where the trust service is out of reach, points Codex at
+/// Where the trust service is out of reach, points a Codex Task's Codex at
 /// [`CERTIFICATES`]. Its HTTP client otherwise asks that service about every
 /// certificate and, denied, fails every request; given a file it checks
-/// them itself.
+/// them itself. Any other Task's sandbox is left as it was.
 fn codex_roots(reach: &Reach) -> Option<(&'static str, OsString)> {
-    (!trust_service(reach)).then(|| ("CODEX_CA_CERTIFICATE", OsString::from(CERTIFICATES)))
+    (reach.harness() == Harness::Codex && !trust_service(reach))
+        .then(|| ("CODEX_CA_CERTIFICATE", OsString::from(CERTIFICATES)))
 }
 
 /// Whether the sandbox may ask the system's trust service about
@@ -542,6 +544,7 @@ mod tests {
             home: home.to_owned(),
             harness: Harness::ClaudeCode,
             codex_home: None,
+            codex_state: None,
             scratch: home.join("data/scratch/me"),
             project: None,
             folders: vec![home.join("Taxes")],
@@ -652,6 +655,16 @@ mod tests {
         // Seatbelt decides by the path without links: `/private/etc`.
         assert!(sandboxed.shows(&fs::canonicalize(CERTIFICATES).unwrap()));
         assert_eq!(codex_roots(&open), None, "trustd is reachable there");
+    }
+
+    #[test]
+    fn a_claude_code_task_behind_an_allowlist_gets_no_codex_certificate_file() {
+        let (_root, home) = world();
+        for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
+            let reach = Reach::new(level, &places(&home), &Config::default()).unwrap();
+
+            assert_eq!(codex_roots(&reach), None, "{level}");
+        }
     }
 
     #[test]

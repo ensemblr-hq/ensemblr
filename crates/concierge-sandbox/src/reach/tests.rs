@@ -57,6 +57,7 @@ impl Fixture {
             home: self.home.clone(),
             harness: Harness::ClaudeCode,
             codex_home: None,
+            codex_state: None,
             scratch: self.home.join("scratch"),
             project: Some(self.project.clone()),
             folders,
@@ -139,10 +140,11 @@ fn a_codex_task_writes_its_home_and_reads_its_configuration() {
     let reach = home.codex_reach(AccessLevel::Sandboxed, None);
 
     let cases = [
-        // Its login, state databases and threads' rollouts.
+        // Its login and threads' rollouts.
         (".codex/auth.json", Show::Write),
-        (".codex/state_5.sqlite", Show::Write),
         (".codex/sessions/2026/10/21/rollout-x.jsonl", Show::Write),
+        // Every session's databases, which it keeps elsewhere.
+        (".codex/state_5.sqlite", Show::Omit),
         // What configures the next Codex, there or not.
         (".codex/config.toml", Show::Read),
         (".codex/skills", Show::Read),
@@ -160,11 +162,105 @@ fn a_codex_task_writes_its_home_and_reads_its_configuration() {
     for (path, show) in cases {
         assert_eq!(home.shown(&reach, path), show, "{path}");
     }
-    assert!(
-        !reach
-            .editable()
-            .get(&home.home.join(".codex/state_5.sqlite"))
+    assert!(!reach.editable().get(&home.home.join(".codex/auth.json")));
+}
+
+/// What Codex loads at its next start, outside any sandbox too.
+#[test]
+fn a_codex_task_cant_plant_what_the_next_codex_loads() {
+    let home = Fixture::new(&[
+        ".codex/.env",
+        ".codex/instructions.md",
+        ".codex/memories/memory_summary.md",
+    ]);
+    let missing = Fixture::new(&[".codex/auth.json"]);
+    for level in [AccessLevel::Sandboxed, AccessLevel::HomeAccess] {
+        let reach = home.codex_reach(level, None);
+        for path in [
+            ".codex/.env",
+            ".codex/instructions.md",
+            ".codex/memories",
+            ".codex/memories/memory_summary.md",
+        ] {
+            assert_eq!(home.shown(&reach, path), Show::Read, "{path} at {level}");
+        }
+        // Missing, so made in the sandbox's own tmpfs, or not at all.
+        let reach = missing.codex_reach(level, None);
+        for path in [".codex/.env", ".codex/instructions.md", ".codex/memories"] {
+            assert_eq!(missing.shown(&reach, path), Show::Omit, "{path} at {level}");
+        }
+    }
+}
+
+#[test]
+fn a_codex_task_sees_none_of_the_databases_and_logs_in_codexs_home() {
+    let home = Fixture::new(&[
+        ".codex/auth.json",
+        ".codex/state_5.sqlite",
+        ".codex/state_5.sqlite-wal",
+        ".codex/state_5.sqlite-shm",
+        ".codex/state_9.sqlite",
+        ".codex/logs_2.sqlite",
+        ".codex/sqlite/x.sqlite",
+        ".codex/log/codex-tui.log",
+        ".codex/notes.sqlite.txt",
+    ]);
+    for level in [AccessLevel::Sandboxed, AccessLevel::HomeAccess] {
+        let reach = home.codex_reach(level, None);
+        for path in [
+            ".codex/state_5.sqlite",
+            ".codex/state_5.sqlite-wal",
+            ".codex/state_5.sqlite-shm",
+            // A release not known yet.
+            ".codex/state_9.sqlite",
+            ".codex/logs_2.sqlite",
+            ".codex/sqlite",
+            ".codex/sqlite/x.sqlite",
+            ".codex/log",
+            ".codex/log/codex-tui.log",
+            // Missing: a sandbox can't make one the next Codex opens, or
+            // a journal it replays into one.
+            ".codex/memories_1.sqlite",
+            ".codex/goals_1.sqlite",
+            ".codex/logs_2.sqlite-wal",
+            ".codex/state_9.sqlite-wal",
+            ".codex/state_9.sqlite-journal",
+        ] {
+            assert_eq!(home.shown(&reach, path), Show::Omit, "{path} at {level}");
+        }
+        assert_eq!(home.shown(&reach, ".codex/auth.json"), Show::Write);
+        assert_eq!(home.shown(&reach, ".codex/notes.sqlite.txt"), Show::Write);
+    }
+}
+
+#[test]
+fn a_codex_task_writes_its_own_state_directory_inside_the_private_one() {
+    let home = Fixture::new(&["data/codex/t/state_5.sqlite", "data/secret"]);
+    let places = Places {
+        harness: Harness::Codex,
+        codex_state: Some(home.home.join("data/codex/t")),
+        private: vec![home.home.join("data")],
+        ..home.places(None, Vec::new())
+    };
+    let codex = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+    let claude = Reach::new(
+        AccessLevel::Sandboxed,
+        &Places {
+            harness: Harness::ClaudeCode,
+            ..places.clone()
+        },
+        &Config::default(),
+    )
+    .unwrap();
+
+    assert_eq!(home.shown(&codex, "data/codex/t"), Show::Write);
+    assert_eq!(
+        home.shown(&codex, "data/codex/t/state_5.sqlite"),
+        Show::Write
     );
+    assert_eq!(home.shown(&codex, "data/secret"), Show::Omit);
+    assert!(!codex.editable().get(&home.home.join("data/codex/t")));
+    assert_eq!(home.shown(&claude, "data/codex/t"), Show::Omit);
 }
 
 #[test]
@@ -176,11 +272,8 @@ fn a_codex_task_at_home_access_still_cant_reach_claude_codes_state() {
     assert_eq!(home.shown(&reach, ".codex/config.toml"), Show::Read);
     assert_eq!(home.shown(&reach, ".claude/settings.json"), Show::Omit);
     assert_eq!(home.shown(&reach, ".claude.json"), Show::Omit);
-    assert!(
-        !reach
-            .editable()
-            .get(&home.home.join(".codex/state_5.sqlite"))
-    );
+    assert_eq!(home.shown(&reach, ".codex/state_5.sqlite"), Show::Omit);
+    assert!(!reach.editable().get(&home.home.join(".codex/auth.json")));
     assert!(reach.editable().get(&home.home.join("Documents/x")));
 }
 

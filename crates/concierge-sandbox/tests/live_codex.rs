@@ -1,6 +1,7 @@
 //! A real `codex app-server` starts inside a Sandboxed Codex Task's sandbox
 //! and answers `model/list`: the proof that the reach it is given (ADR 0087)
-//! is enough for Codex to open its state databases, read its login and
+//! is enough for Codex to keep its databases and logs in the Task's own
+//! state directory, as the daemon starts it, read its login and
 //! configuration and reach `OpenAI`.
 //!
 //! It uses the installed, signed-in `codex` and the real home directory, so
@@ -12,7 +13,7 @@
 //! ```
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -33,6 +34,17 @@ fn found(program: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|directory| directory.join(program))
         .find(|path| path.is_file())
+}
+
+/// The overrides that have Codex keep its databases and logs in `state`,
+/// as the daemon starts it below Full access.
+fn state_in(state: &Path) -> [String; 4] {
+    [
+        "-c".to_owned(),
+        format!("sqlite_home={}", state.display()),
+        "-c".to_owned(),
+        format!("log_dir={}", state.join("log").display()),
+    ]
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -58,10 +70,13 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
     let root = tempfile::tempdir().unwrap();
     let scratch = std::fs::canonicalize(root.path()).unwrap().join("scratch");
     std::fs::create_dir_all(&scratch).unwrap();
+    let state = std::fs::canonicalize(root.path()).unwrap().join("state");
+    std::fs::create_dir_all(&state).unwrap();
     let places = Places {
         home,
         harness: Harness::Codex,
         codex_home: env::var_os("CODEX_HOME").map(PathBuf::from),
+        codex_state: Some(state.clone()),
         scratch: scratch.clone(),
         project: None,
         folders: Vec::new(),
@@ -81,6 +96,7 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
         .args(prepared.arguments())
         .arg(&codex)
         .arg("app-server")
+        .args(state_in(&state))
         .envs(prepared.environment().iter().map(|(n, v)| (n, v)))
         .current_dir(&scratch)
         .stdin(Stdio::piped())

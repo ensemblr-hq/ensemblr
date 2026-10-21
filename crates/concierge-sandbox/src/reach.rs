@@ -23,9 +23,10 @@ use concierge_core::{AccessLevel, Grant, Grants, Harness};
 use crate::config::Config;
 use crate::lists::{
     ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, CLAUDE_STATE,
-    CODEX_CONFIGURATION, CODEX_HISTORY, CODEX_HOME, CODEX_PROJECT_CONFIGURATION, GIT,
-    PLATFORM_CACHES, PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM,
-    PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
+    CODEX_CONFIGURATION, CODEX_DATABASES, CODEX_HISTORY, CODEX_HOME, CODEX_PROJECT_CONFIGURATION,
+    GIT, PLATFORM_CACHES, PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM,
+    PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS, SECRETS, SQLITE, SQLITE_JOURNALS, STARTUP, SYSTEM,
+    TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, claude_projects_entry, is_session_id};
@@ -112,6 +113,8 @@ impl Show {
 #[derive(Debug, Clone)]
 pub struct Reach {
     level: AccessLevel,
+    /// The harness the Task runs on.
+    harness: Harness,
     /// The user's home directory, links resolved.
     home: PathBuf,
     /// How the OS sandbox shows each path.
@@ -207,11 +210,18 @@ impl Reach {
         for private in &places.private {
             builder.show(private, Show::Omit);
         }
+        if places.harness == Harness::Codex
+            && let Some(state) = &places.codex_state
+        {
+            // In the daemon's data directory, like the Scratch.
+            builder.show(state, Show::Write);
+        }
         builder.workspace(level, places);
         builder.exceptions(config);
         builder.protect(level, places);
         Self {
             level,
+            harness: places.harness,
             home: fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone()),
             shown: builder.shown,
             editable: builder.editable,
@@ -289,6 +299,15 @@ impl Reach {
     )]
     pub(crate) fn home(&self) -> &Path {
         &self.home
+    }
+
+    /// The harness the Task runs on.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only Seatbelt hands Codex a certificate file")
+    )]
+    pub(crate) const fn harness(&self) -> Harness {
+        self.harness
     }
 
     /// The Access level.
@@ -418,6 +437,43 @@ fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = 
         .into_iter()
         .filter(|root| root.kind != RootKind::Home)
         .map(|root| root.path)
+}
+
+/// The entries of `directory` whose names end as a SQLite database's or
+/// its journals' do ([`SQLITE`], [`SQLITE_JOURNALS`]).
+fn databases(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            iter::once("")
+                .chain(SQLITE_JOURNALS.iter().copied())
+                .any(|journal| name.ends_with(&format!("{SQLITE}{journal}")))
+        })
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// `database`'s journals, there or not, if it's named as a database is.
+fn journals(database: &Path) -> Vec<PathBuf> {
+    let named = database
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().ends_with(SQLITE));
+    if !named {
+        return Vec::new();
+    }
+    SQLITE_JOURNALS
+        .iter()
+        .map(|journal| {
+            let mut path = database.as_os_str().to_owned();
+            path.push(journal);
+            PathBuf::from(path)
+        })
+        .collect()
 }
 
 /// Builds a [`Reach`] rule by rule. A later rule for the same path wins.
@@ -605,10 +661,11 @@ impl Builder {
     }
 
     /// Codex's home is writable, its configuration read-only: Codex keeps
-    /// its login, its state databases, its threads' rollouts and its caches
-    /// there, and the daemon never opens any of it. Claude Code's state is
-    /// out of reach, at Home access too. The prompt history of every
-    /// session is left out, as Claude Code's is.
+    /// its login, its threads' rollouts and its caches there, and the daemon
+    /// never opens any of it. Claude Code's state is out of reach, at Home
+    /// access too. The prompt history of every session is left out, as
+    /// Claude Code's is, and so are every session's databases and logs: a
+    /// sandboxed Codex keeps its own in [`Places::codex_state`].
     ///
     /// Every thread's rollout lies in `sessions`, so unlike Claude Code's
     /// transcripts a Codex Task can read the others'; Codex finds the one it
@@ -625,6 +682,12 @@ impl Builder {
             self.cover(&codex.join(name), Show::Read);
         }
         self.cover(&codex.join(CODEX_HISTORY), Show::Omit);
+        let known = CODEX_DATABASES.iter().map(|name| codex.join(name));
+        for database in known.chain(databases(&codex)) {
+            for path in journals(&database).into_iter().chain([database]) {
+                self.cover(&path, Show::Omit);
+            }
+        }
         // Its file tools have no business there.
         if let Some(real) = self.real(&codex) {
             self.editable.set(real, false);

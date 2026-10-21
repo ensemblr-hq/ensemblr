@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use concierge_claude::{PermissionMode, SpawnSettings};
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{AccessLevel, ConnectorName, Grant, Project, Task, WorkingDirectory};
+use concierge_core::{AccessLevel, ConnectorName, Grant, Harness, Project, Task, WorkingDirectory};
 use concierge_protocol::ModelOption;
 use concierge_sandbox::HostedPrograms;
 use concierge_store::Reader;
@@ -56,10 +56,12 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         Some(project) => Some(prepare_project(shared, project).await?),
         None => None,
     };
+    let codex_state = shared.layout.codex_state(task.id());
     let places = Places {
         home: shared.layout.home(),
         scratch: &scratch,
         project: project_directory.as_deref(),
+        codex_state: Some(&codex_state),
     };
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
@@ -72,6 +74,14 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let level = task.access().level();
     if level == AccessLevel::FullAccess {
         return unsandboxed(shared, task, settings, &plan);
+    }
+    // Bubblewrap shows only what exists.
+    if settings.state_directory.is_some() {
+        shared
+            .layout
+            .prepare_codex_state(task.id())
+            .await
+            .map_err(|error| format!("Couldn't make the directory for Codex's state: {error}"))?;
     }
     // A Scratch holds nothing of the user's configuration: what loads
     // there is what loads in the home directory.
@@ -284,6 +294,7 @@ fn reachable(
             .as_ref()
             .and_then(|backend| backend.codex().home_directory())
             .map(PathBuf::from),
+        codex_state: settings.state_directory.clone(),
         project: project_directory,
         folders: settings
             .additional_directories
@@ -333,10 +344,12 @@ pub(crate) async fn reachable_places(
     let folders = read_folders(shared, task).await?;
     let scratch = shared.layout.scratch(task.id());
     let project_directory = project.map(|project| shared.layout.project_directory(project));
+    let codex_state = shared.layout.codex_state(task.id());
     let places = Places {
         home: shared.layout.home(),
         scratch: &scratch,
         project: project_directory.as_deref(),
+        codex_state: Some(&codex_state),
     };
     // What `claude` is told changes nothing it reaches.
     let settings = settings(task, project, &places, Surroundings::default(), &folders)?;
@@ -375,6 +388,8 @@ struct Places<'a> {
     scratch: &'a Path,
     /// The Project's directory, for a Task in a Project.
     project: Option<&'a Path>,
+    /// Where a Codex Task keeps its databases and logs below Full access.
+    codex_state: Option<&'a Path>,
 }
 
 /// What `task`'s `claude` starts with, once its places are known.
@@ -388,6 +403,9 @@ struct Places<'a> {
 ///   and may do, and names the Scratch, so the files Claude makes land
 ///   where the daemon looks for Outputs. `surroundings` adds the terminal
 ///   client and the Run.
+/// - A Codex Task below Full access keeps its databases and logs in a
+///   directory of its own, since its sandbox doesn't show those in Codex's
+///   home; at Full access it uses the user's (ADR 0087).
 fn settings(
     task: &Task,
     project: Option<&Project>,
@@ -430,6 +448,12 @@ fn settings(
         // it stays a value whatever it holds.
         model: task.model().map(ToString::to_string),
         effort: task.thinking_level(),
+        state_directory: places
+            .codex_state
+            .filter(|_| {
+                task.harness() == Harness::Codex && task.access().level() != AccessLevel::FullAccess
+            })
+            .map(Path::to_owned),
         ..SpawnSettings::new(working_directory)
     })
 }
@@ -475,6 +499,7 @@ pub(crate) fn plain_chat_settings(
         home,
         scratch,
         project: None,
+        codex_state: None,
     };
     let surroundings = Surroundings {
         terminal_client,

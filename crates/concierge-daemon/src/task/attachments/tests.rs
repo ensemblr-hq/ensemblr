@@ -54,6 +54,7 @@ fn kept(places: &Places, data: &Path) -> Kept {
         home: places.home.clone(),
         harness: Harness::ClaudeCode,
         codex_home: None,
+        codex_state: None,
         scratch: places.scratch.clone(),
         project: None,
         folders: Vec::new(),
