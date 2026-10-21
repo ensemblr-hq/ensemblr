@@ -90,6 +90,8 @@ fn info(status: TaskStatus) -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
+        harness: concierge_core::Harness::ClaudeCode,
+        harness_missing: false,
         status,
         created: 0,
         last_activity: 0,
@@ -526,6 +528,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 }
 
 mod copying;
+mod harness;
 mod mentions;
 mod narrow;
 mod outputs;

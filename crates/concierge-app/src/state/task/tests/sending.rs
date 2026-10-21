@@ -9,11 +9,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use concierge_client::{Author, Entry, EntryId, EntryKind, TaskStatus, Update};
+use concierge_client::{Author, Entry, EntryId, EntryKind, TaskInfo, TaskStatus, Update};
 use concierge_core::MachineId;
 use gpui::{Entity, TestAppContext};
 
-use super::{MACHINE, attached, connected};
+use super::{MACHINE, attached, connected, info};
 use crate::model::attachments::MAX_ATTACHMENTS;
 use crate::model::draft::{Draft, DraftFor};
 use crate::model::timeline::Item;
@@ -149,6 +149,27 @@ fn a_refused_message_stays_saying_why_and_goes_again_on_retry(cx: &mut TestAppCo
     let sent = fake.requests("send_message");
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[1]["text"], "Plan my week");
+}
+
+#[gpui::test]
+fn a_refused_message_is_not_sent_again_when_the_task_cant_be_written(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+    send(&model, "Hello", Refused::StaysInHistory, cx);
+    let id = first_pending(&model, cx);
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::TaskChanged {
+                task: TaskInfo {
+                    harness_missing: true,
+                    ..info(TaskStatus::Idle)
+                },
+            }),
+            cx,
+        );
+    });
+
+    assert!(!model.update(cx, |model, cx| model.resend(id, cx)));
+    assert!(!is_sending(&model, cx));
 }
 
 #[gpui::test]

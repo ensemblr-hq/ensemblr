@@ -89,6 +89,20 @@ impl Launched {
         }
     }
 
+    /// This, refusing the calls to the Connectors it was told to leave out.
+    /// Claude Code's settings leave them out; another Harness reads its own
+    /// configuration, so its calls to them are refused instead (ADR 0087).
+    #[must_use]
+    pub(crate) fn refusing_denied(self) -> Self {
+        let denied = self
+            .reporter
+            .denied
+            .iter()
+            .map(|name| (mcp_tool_prefix(name.as_str()), name.clone()));
+        let turned_off = self.turned_off.iter().cloned().chain(denied).collect();
+        Self { turned_off, ..self }
+    }
+
     /// The Connector `tool` belongs to, when it is one set to Ask first:
     /// every call to it asks the user, whatever the Approval mode.
     pub(crate) fn asks_first(&self, tool: &str) -> Option<&ConnectorName> {

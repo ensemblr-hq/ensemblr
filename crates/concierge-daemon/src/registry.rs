@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use concierge_claude::{CliBackend, Session as _};
+use concierge_codex::CodexBackend;
 use concierge_core::{
-    AccessLevel, ApprovalMode, ClaudeSessionId, Grant, MachineId, ProjectId, RunId, Task, TaskId,
+    AccessLevel, ApprovalMode, Grant, Harness, MachineId, ProjectId, RunId, SessionId, Task, TaskId,
 };
-use concierge_event::{Event, Hlc, Recorded, TaskEvent};
+use concierge_event::{Author, Event, Hlc, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     EntryId, Failure, FailureKind, GrantStatus, OutputInfo, RequestId, TaskInfo, TaskStatus, Update,
 };
@@ -31,7 +32,7 @@ use crate::folder;
 use crate::grants;
 use crate::layout::Layout;
 use crate::notify::Notifier;
-use crate::options::Offered;
+use crate::options::{self, Offered};
 use crate::remembered;
 use crate::restart::Restart;
 use crate::spare::{Adoption, Reserve};
@@ -50,6 +51,9 @@ pub(crate) struct Shared {
     pub(crate) store: StoreHandle,
     /// Runs `claude`, or `None` when it couldn't be found.
     pub(crate) backend: Option<CliBackend>,
+    /// Runs `codex app-server`, or `None` when the daemon found no `codex`
+    /// (ADR 0087).
+    pub(crate) codex: Option<CodexBackend>,
     /// Looking for a `claude` the daemon started without, and the sign-in
     /// it started (ADR 0050).
     pub(crate) claude_setup: ClaudeSetup,
@@ -84,6 +88,8 @@ pub(crate) struct Shared {
     pub(crate) restart: Restart,
     /// The models and slash commands the latest `claude` offered.
     pub(crate) offered: Offered,
+    /// The models the latest `codex` offered (ADR 0087).
+    pub(crate) codex_offered: Offered,
     /// Read while a Task or an Automation is recorded in a Project, and
     /// written while a Project's deletion is, so nothing lands in a Project
     /// after it's deleted.
@@ -126,11 +132,13 @@ impl Shared {
         webhook_port: u16,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        let offered = Offered::cached(store.clone());
+        let offered = Offered::cached(store.clone(), options::CACHE_KEY);
+        let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
         let account = Account::load(layout.account(), store.machine());
         Self {
             store,
             backend,
+            codex: None,
             claude_setup: ClaudeSetup::default(),
             layout,
             notifier,
@@ -146,6 +154,7 @@ impl Shared {
             admissions: Admissions::default(),
             restart: Restart::new(),
             offered,
+            codex_offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),
@@ -194,6 +203,12 @@ impl Shared {
             computer_use: broker,
             ..self
         }
+    }
+
+    /// This running Codex Tasks on `codex`, when there is one.
+    #[must_use]
+    pub(crate) fn with_codex(self, codex: Option<CodexBackend>) -> Self {
+        Self { codex, ..self }
     }
 
     /// This with a `claude` it started without looked for as `search` says.
@@ -404,7 +419,13 @@ impl Registry {
         let infos = summaries
             .iter()
             .filter(|summary| archived || !summary.archived)
-            .map(|summary| record::task_info(summary, self.shared.status(summary.task.id())))
+            .map(|summary| {
+                record::task_info(
+                    summary,
+                    self.shared.status(summary.task.id()),
+                    self.shared.lacks_harness(summary.task.harness()),
+                )
+            })
             .collect();
         Ok(files::with_task_places(&self.shared, infos).await)
     }
@@ -413,7 +434,10 @@ impl Registry {
     /// `folders` attached. An Access level or Approval mode left `None` is
     /// the default for new Tasks: what the user set in Settings, or last
     /// chose (ADR 0032, ADR 0040). The model and thinking level are always
-    /// the defaults, fitted to what the latest `claude` offers. Grants left
+    /// the defaults, fitted to what the latest `claude` offers, and only on
+    /// Claude Code: they name its models. `harness` left `None` is the
+    /// default for new Tasks, or Claude Code where that isn't installed; one
+    /// named that isn't installed is refused (ADR 0087). Grants left
     /// `None` are the default Grants its level permits; `Some`, even an
     /// empty list, are exactly those. A default level this machine can't
     /// sandbox fails like an explicit one: it is never widened.
@@ -424,19 +448,32 @@ impl Registry {
         project: Option<ProjectId>,
         folders: Vec<PathBuf>,
         grants: Option<Vec<Grant>>,
+        harness: Option<Harness>,
     ) -> Result<TaskInfo, Failure> {
+        let harness = remembered::harness_for_new_task(
+            &self.shared.store,
+            harness,
+            &self.shared.installed_harnesses(),
+        )
+        .await?;
         let (access, approval_mode, grants) =
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
         let access = grants::access_with(access, &grants)?;
         self.shared.require_sandbox(access.level())?;
-        let (model, thinking_level) =
-            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?;
+        // The defaults name Claude Code's models; another Harness starts
+        // on its own default.
+        let (model, thinking_level) = if harness == Harness::ClaudeCode {
+            remembered::model::for_new_task(&self.shared.store, &self.shared.offered).await?
+        } else {
+            (None, None)
+        };
         let mut task = Task::new(
             TaskId::from_uuid(Uuid::now_v7()),
-            ClaudeSessionId::from_uuid(Uuid::new_v4()),
+            SessionId::from_uuid(Uuid::new_v4()),
             access,
             approval_mode,
         )
+        .with_harness(harness)
         .with_model(model)
         .with_thinking_level(thinking_level);
         if let Some(project) = project {
@@ -447,8 +484,13 @@ impl Registry {
             task = task.with_folder(folder::resolve(&path).await?);
         }
         // A plain Chat takes the `claude` started for it, with the ids and
-        // the Scratch it was started with (ADR 0023).
-        let adoption = self.reserve.adopt(&task).await;
+        // the Scratch it was started with (ADR 0023). Only a Claude Code
+        // Task: the spare is a `claude`.
+        let adoption = if harness == Harness::ClaudeCode {
+            self.reserve.adopt(&task).await
+        } else {
+            None
+        };
         let Some(Adoption {
             task: reserved,
             scratch,
@@ -542,6 +584,8 @@ impl Registry {
             approval_mode: task.approval_mode(),
             model: task.model().map(ToString::to_string),
             thinking_level: task.thinking_level(),
+            harness: task.harness(),
+            harness_missing: self.shared.lacks_harness(task.harness()),
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
@@ -726,7 +770,7 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         last_entry,
         last_at,
         resume,
-    } = history_facts(reader, task)?;
+    } = history_facts(reader, task, summary.task.harness())?;
     Ok(Some(Initial {
         title: summary.title.as_ref().map(ToString::to_string),
         archived: summary.archived,
@@ -776,13 +820,17 @@ struct HistoryFacts {
     last_entry: Option<EntryId>,
     /// The reading of the history's clock at its newest event.
     last_at: Hlc,
-    /// Whether Claude ever worked on the Task, which means its Claude Code
+    /// Whether the Task's harness ever worked on it, which means its
     /// session exists to resume.
     resume: bool,
 }
 
 /// What `task`'s actor starts with from its history.
-fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreError> {
+fn history_facts(
+    reader: &Reader,
+    task: TaskId,
+    harness: Harness,
+) -> Result<HistoryFacts, StoreError> {
     let mut facts = HistoryFacts {
         last_entry: None,
         last_at: Hlc::ZERO,
@@ -796,7 +844,7 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreErr
             if facts.last_entry.is_none() {
                 facts.last_entry = record::shown_id(recorded);
             }
-            if matches!(recorded.event, Event::Activity(_)) {
+            if counts_as_work(&recorded.event, harness) {
                 // The newest entry comes no later than the newest activity.
                 facts.resume = true;
                 return Ok(facts);
@@ -806,6 +854,21 @@ fn history_facts(reader: &Reader, task: TaskId) -> Result<HistoryFacts, StoreErr
             Some(older) => before = Some(older),
             None => return Ok(facts),
         }
+    }
+}
+
+/// Whether `event` says the Task's harness worked on it, so that its session
+/// exists to resume. Claude Code keeps its session from the first message
+/// written to it. Codex keeps a thread only once it takes a message, which
+/// the user's message alone doesn't show (ADR 0087).
+fn counts_as_work(event: &Event, harness: Harness) -> bool {
+    match event {
+        Event::Activity(TaskActivity::Message {
+            author: Author::User,
+            ..
+        }) => harness == Harness::ClaudeCode,
+        Event::Activity(_) => true,
+        _ => false,
     }
 }
 
@@ -855,7 +918,7 @@ pub(crate) fn explain(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::io;
 
-    use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+    use concierge_core::{Access, AccessLevel, ApprovalMode, SessionId, Task, TaskId};
     use concierge_event::{Event, TaskActivity, TaskEvent};
     use concierge_store::{MAX_PAGE, Store};
     use uuid::Uuid;
@@ -890,7 +953,7 @@ mod tests {
         let mut store = Store::open(directory.path().join("concierge.db")).unwrap();
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(2)),
+            SessionId::from_uuid(Uuid::from_u128(2)),
             Access::new(AccessLevel::FullAccess),
             ApprovalMode::Auto,
         );

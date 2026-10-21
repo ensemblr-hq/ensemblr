@@ -18,6 +18,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
+use crate::model::computer_use::{consent_body, consent_question, overlay_line};
 use crate::state::app::AppState;
 use crate::state::computer_use::ComputerUseHost;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
@@ -212,6 +213,7 @@ impl Render for ConsentPrompt {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let host = self.host.read(cx);
         let title = host.task_title(self.task, cx);
+        let harness = host.task_harness(self.task, cx);
         let answering = host.model().is_answering(&self.request);
         let kill_switch = host.model().kill_switch().to_owned();
         let error = host.model().error(self.task).map(str::to_owned);
@@ -239,13 +241,10 @@ impl Render for ConsentPrompt {
                         div()
                             .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Let Claude use your computer?"),
+                            .child(consent_question(harness)),
                     ),
             )
-            .child(div().text_sm().child(format!(
-                "“{title}” wants Computer use. Until this turn ends, Claude sees your screen \
-                 and moves the pointer, clicks and types in your apps."
-            )))
+            .child(div().text_sm().child(consent_body(&title, harness)))
             .child(muted(
                 format!(
                     "A bar stays at the top of the screen the whole time. Its Stop button ends \
@@ -312,6 +311,7 @@ impl Render for ComputerUseOverlay {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let host = self.host.read(cx);
         let title = host.task_title(self.task, cx);
+        let harness = host.task_harness(self.task, cx);
         let stopping = host.model().is_stopping(self.task);
         let kill_switch = host.model().kill_switch().to_owned();
         let error = host.model().error(self.task).map(str::to_owned);
@@ -343,7 +343,7 @@ impl Render for ComputerUseOverlay {
                             .truncate()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("Claude is using your computer for “{title}”")),
+                            .child(overlay_line(&title, harness)),
                     )
                     .child(hint.truncate().text_xs()),
             )

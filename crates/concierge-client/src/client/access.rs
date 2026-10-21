@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ProjectId, TaskId};
 use concierge_protocol::{GrantStatus, ModelOption, NewTaskDefaults, Request, Response, TaskInfo};
 
 use super::Client;
@@ -17,6 +17,9 @@ pub struct DefaultsWithModels {
     /// The models the latest `claude` offered, as the composer lists them.
     /// Empty until a `claude` has started.
     pub models: Vec<ModelOption>,
+    /// The Harnesses installed on this Machine, so a picker can disable the
+    /// others (ADR 0087).
+    pub installed_harnesses: Vec<Harness>,
 }
 
 // Choosing a Task's Access level.
@@ -84,6 +87,26 @@ impl Client {
         folders: Vec<PathBuf>,
         grants: Option<Vec<Grant>>,
     ) -> Result<TaskInfo, ClientError> {
+        self.create_task_on(None, access, approval_mode, project, folders, grants)
+            .await
+    }
+
+    /// Starts a new Task like [`Client::create_task_holding`], on
+    /// `harness`. `None` is the Harness the user last picked for a new
+    /// Task, or Claude Code (ADR 0087).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::create_task_holding`].
+    pub async fn create_task_on(
+        &self,
+        harness: Option<Harness>,
+        access: Option<AccessLevel>,
+        approval_mode: Option<ApprovalMode>,
+        project: Option<ProjectId>,
+        folders: Vec<PathBuf>,
+        grants: Option<Vec<Grant>>,
+    ) -> Result<TaskInfo, ClientError> {
         match self
             .request(Request::CreateTask {
                 access,
@@ -91,6 +114,7 @@ impl Client {
                 project,
                 folders,
                 grants,
+                harness,
             })
             .await?
         {
@@ -143,9 +167,15 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn new_task_defaults(&self) -> Result<DefaultsWithModels, ClientError> {
         match self.request(Request::NewTaskDefaults).await? {
-            Response::NewTaskDefaults { defaults, models } => {
-                Ok(DefaultsWithModels { defaults, models })
-            }
+            Response::NewTaskDefaults {
+                defaults,
+                models,
+                installed_harnesses,
+            } => Ok(DefaultsWithModels {
+                defaults,
+                models,
+                installed_harnesses,
+            }),
             _ => Err(ClientError::Unexpected),
         }
     }
@@ -171,9 +201,15 @@ impl Client {
             .request(Request::SetNewTaskDefaults { defaults })
             .await?
         {
-            Response::NewTaskDefaults { defaults, models } => {
-                Ok(DefaultsWithModels { defaults, models })
-            }
+            Response::NewTaskDefaults {
+                defaults,
+                models,
+                installed_harnesses,
+            } => Ok(DefaultsWithModels {
+                defaults,
+                models,
+                installed_harnesses,
+            }),
             _ => Err(ClientError::Unexpected),
         }
     }

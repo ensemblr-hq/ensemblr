@@ -3,11 +3,28 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use concierge_core::Harness;
+
 /// The paths a Task's sandbox is built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
     /// The user's home directory.
     pub home: PathBuf,
+    /// The harness the Task runs on. The sandbox shows that harness's state
+    /// (Claude Code's `~/.claude`, or Codex's home) and lets its hosts
+    /// through, and nothing of the other's (ADR 0087).
+    pub harness: Harness,
+    /// Where Codex keeps its state: `CODEX_HOME`, as the user's login shell
+    /// sets it. `None` means `~/.codex`. Only a Codex Task reads it; a
+    /// relative path, or one that holds the home directory, is ignored.
+    pub codex_home: Option<PathBuf>,
+    /// The directory of the Task's own where a Codex Task keeps its
+    /// databases and logs (`sqlite_home` and `log_dir`) in place of those
+    /// in Codex's home, which its sandbox doesn't show. A Codex Task's
+    /// sandbox can write it, even inside a [`Places::private`] directory;
+    /// the daemon makes it first, since a missing one isn't shown. Any
+    /// other Task's ignores it.
+    pub codex_state: Option<PathBuf>,
     /// The Task's Scratch. Every level can write it.
     pub scratch: PathBuf,
     /// The directory of the Task's Project, if it's in one. Every level can
@@ -23,14 +40,16 @@ pub struct Places {
     /// Where the user's programs are: the directories of the login shell's
     /// `PATH` and the one `claude` itself is in. Every level can read them.
     pub programs: Vec<PathBuf>,
-    /// Where `claude` runs. Its entry in `~/.claude/projects`, the one
-    /// [`claude_projects_entry`] names, is writable; the daemon makes it
-    /// first, since a missing one isn't shown.
+    /// Where the harness runs. For Claude Code, its entry in
+    /// `~/.claude/projects`, the one [`claude_projects_entry`] names, is
+    /// writable; the daemon makes it first, since a missing one isn't shown.
     pub working_directory: PathBuf,
     /// The Claude Code session the Task resumes, if it has one. Its
     /// transcript is writable where an earlier working directory left it, so
     /// a Task whose level moved its working directory keeps its
     /// conversation. Anything but letters, digits, `-` and `_` is ignored.
+    /// A Codex Task has no use for it: its `sessions` directory is writable
+    /// whole.
     pub session: Option<String>,
     /// Other directories the Task may have run in before: those of Projects
     /// it may have moved out of. Its session's transcript is writable in

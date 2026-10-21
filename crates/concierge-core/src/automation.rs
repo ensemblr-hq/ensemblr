@@ -6,7 +6,7 @@ use std::fmt;
 use crate::access::{Access, AccessLevel};
 use crate::approval::ApprovalMode;
 use crate::folder::Folder;
-use crate::id::{AutomationId, ClaudeSessionId, MachineId, ProjectId, RunId, TaskId};
+use crate::id::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 use crate::name::Name;
 use crate::slug::Slug;
 use crate::task::Task;
@@ -102,8 +102,8 @@ impl TaskDefinition {
 
     /// A Task set up from this definition.
     #[must_use]
-    pub fn to_task(&self, id: TaskId, claude_session: ClaudeSessionId) -> Task {
-        let task = Task::new(id, claude_session, self.access, self.approval_mode);
+    pub fn to_task(&self, id: TaskId, session: SessionId) -> Task {
+        let task = Task::new(id, session, self.access, self.approval_mode);
         let task = match self.project {
             Some(project) => task.in_project(project),
             None => task,
@@ -332,7 +332,7 @@ pub struct RunIds {
     /// The id of the Task the Run is.
     pub task: TaskId,
     /// The Claude Code session the Task starts.
-    pub claude_session: ClaudeSessionId,
+    pub session: SessionId,
 }
 
 impl Automation {
@@ -453,7 +453,7 @@ impl Automation {
             });
         }
         let run = Run::new(ids.run, self.id, ids.task, cause);
-        Ok((run, self.definition.to_task(ids.task, ids.claude_session)))
+        Ok((run, self.definition.to_task(ids.task, ids.session)))
     }
 }
 
@@ -500,7 +500,7 @@ mod tests {
     use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
     use crate::folder::Folder;
-    use crate::id::{AutomationId, ClaudeSessionId, MachineId, ProjectId, RunId, TaskId};
+    use crate::id::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
     use crate::name::Name;
 
     const HOME: MachineId = MachineId::from_uuid(Uuid::from_u128(100));
@@ -510,7 +510,7 @@ mod tests {
         RunIds {
             run: RunId::from_uuid(Uuid::from_u128(1)),
             task: TaskId::from_uuid(Uuid::from_u128(2)),
-            claude_session: ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            session: SessionId::from_uuid(Uuid::from_u128(3)),
         }
     }
 
@@ -575,7 +575,7 @@ mod tests {
         let (run, task) = automation.fire(HOME, ids()).unwrap();
 
         assert_eq!(run.task(), task.id());
-        assert_eq!(task.claude_session(), ids().claude_session);
+        assert_eq!(task.session(), ids().session);
         assert_eq!(task.project(), automation.definition().project());
         assert_eq!(task.own_folders(), automation.definition().folders());
         assert_eq!(task.access(), automation.definition().access());

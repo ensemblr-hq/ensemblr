@@ -4,7 +4,7 @@
 //! after Claude Code's own default.
 
 use concierge_client::{ModelOption, NewTaskDefaults};
-use concierge_core::ThinkingLevel;
+use concierge_core::{Harness, ThinkingLevel};
 
 use crate::model::composer::shown_name;
 
@@ -173,6 +173,21 @@ pub(crate) struct LevelRow {
     pub(crate) detail: &'static str,
 }
 
+impl LevelRow {
+    /// The row's name and detail as `harness` words them: only the
+    /// default row names the Harness, since it is the Harness that decides.
+    pub(crate) fn texts_for(&self, harness: Harness) -> (String, String) {
+        if self.level.is_none() {
+            (
+                format!("{harness} default"),
+                format!("{harness} decides how long to think."),
+            )
+        } else {
+            (self.label.to_owned(), self.detail.to_owned())
+        }
+    }
+}
+
 /// Claude Code's default, then every level from the quickest.
 pub(crate) const THINKING_ROWS: [LevelRow; 6] = [
     LevelRow {
@@ -217,7 +232,7 @@ pub(crate) fn chosen_level(defaults: &NewTaskDefaults) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use concierge_client::{ModelOption, NewTaskDefaults};
-    use concierge_core::{AccessLevel, ApprovalMode, ThinkingLevel};
+    use concierge_core::{AccessLevel, ApprovalMode, Harness, ThinkingLevel};
 
     use super::{
         CLAUDE_CODE_DEFAULT, MODELS_UNKNOWN, THINKING_ROWS, chosen_level, model_choices, model_name,
@@ -231,6 +246,7 @@ mod tests {
             follow_last_choice: true,
             model: model.map(str::to_owned),
             thinking_level: None,
+            harness: None,
         }
     }
 
@@ -256,6 +272,26 @@ mod tests {
 
     fn labels(rows: &[super::ModelRow]) -> Vec<&str> {
         rows.iter().map(|row| row.label.as_str()).collect()
+    }
+
+    #[test]
+    fn the_default_thinking_row_names_the_tasks_harness() {
+        let default = &THINKING_ROWS[0];
+        assert_eq!(
+            default.texts_for(Harness::ClaudeCode),
+            (CLAUDE_CODE_DEFAULT.to_owned(), default.detail.to_owned())
+        );
+        assert_eq!(
+            default.texts_for(Harness::Codex),
+            (
+                "Codex default".to_owned(),
+                "Codex decides how long to think.".to_owned()
+            )
+        );
+        assert_eq!(
+            THINKING_ROWS[1].texts_for(Harness::Codex).0,
+            THINKING_ROWS[1].label
+        );
     }
 
     #[test]

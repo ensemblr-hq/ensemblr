@@ -341,7 +341,10 @@ impl Actor {
     /// Tells the user Claude's Questions wait, unless the daemon is
     /// stopping and they're about to be withdrawn.
     pub(super) fn notify_question(&self, prompt: &QuestionPrompt) {
-        self.raise(Need::Answer, record::questions::summary(prompt));
+        self.raise(
+            Need::Answer,
+            record::questions::summary(prompt, self.task.harness().agent()),
+        );
     }
 
     fn raise(&self, need: Need, action: String) {
@@ -351,6 +354,7 @@ impl Actor {
         self.shared.notifier.user_needed(Notice {
             task: self.task.id(),
             title: self.title.clone(),
+            harness: self.task.harness(),
             need,
             action,
         });
@@ -377,6 +381,8 @@ impl Actor {
             approval_mode: self.task.approval_mode(),
             model: self.task.model().map(ToString::to_string),
             thinking_level: self.task.thinking_level(),
+            harness: self.task.harness(),
+            harness_missing: self.shared.lacks_harness(self.task.harness()),
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,

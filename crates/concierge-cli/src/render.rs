@@ -675,6 +675,8 @@ mod tests {
             approval_mode: ApprovalMode::Auto,
             model: None,
             thinking_level: None,
+            harness: concierge_core::Harness::ClaudeCode,
+            harness_missing: false,
             status: TaskStatus::AwaitingApproval,
             created: 0,
             last_activity: 1_000,

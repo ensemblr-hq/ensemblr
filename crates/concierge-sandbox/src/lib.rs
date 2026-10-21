@@ -51,8 +51,8 @@ pub use places::{Places, claude_projects_entry};
 pub use programs::{HostedProgram, HostedPrograms, OnStarted};
 pub use proxy::{Endpoint, Proxy, ProxyError};
 pub use reach::{
-    BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, FOLDER_ACCESS_HOSTS, Reach, Root,
-    RootKind,
+    BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, CODEX_HOSTS, FOLDER_ACCESS_HOSTS,
+    Reach, Root, RootKind,
 };
 pub use sandbox::{PROXY_PORT, Prepared, Sandbox, SandboxError, Unavailable, candidates};
 pub use settings_file::{EditError, HostsEdit, SettingsFile, replace_hosts};

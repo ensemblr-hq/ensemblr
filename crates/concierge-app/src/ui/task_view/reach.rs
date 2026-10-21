@@ -15,7 +15,7 @@ use crate::model::approval::is_warning;
 use crate::ui::never_ask::confirm_never_ask;
 
 use crate::model::grants::{
-    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, HELD_BACK, access_items, access_row, approval_row,
+    HELD_BACK, access_change_note, access_items, access_row, approval_row, grant_change_note,
     grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
 };
 use crate::state::task::TaskModel;
@@ -122,7 +122,7 @@ fn access_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
         menu,
         SUBMENU_WIDTH,
         items,
-        Some(ACCESS_CHANGE_NOTE),
+        Some(access_change_note(task.harness()).into()),
         busy,
         move |level, cx| {
             model.update(cx, |model, cx| model.set_access_level(level, cx));
@@ -174,6 +174,7 @@ fn grants_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
         info.access,
         &info.grants,
         task.app().read(cx).grant_statuses(),
+        task.harness(),
     );
     if task.held_back(cx) {
         items = hold_back_grants(items);
@@ -187,7 +188,7 @@ fn grants_submenu(menu: PopupMenu, model: &Entity<TaskModel>, cx: &App) -> Popup
         menu,
         SUBMENU_WIDTH,
         items,
-        Some(GRANT_CHANGE_NOTE),
+        Some(grant_change_note(task.harness()).into()),
         move |grant| switching.contains(&grant),
         move |grant, on, cx| model.update(cx, |model, cx| model.set_grant(grant, on, cx)),
     )

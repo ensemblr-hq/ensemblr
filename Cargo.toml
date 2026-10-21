@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 concierge-claude = { path = "crates/concierge-claude" }
 concierge-client = { path = "crates/concierge-client" }
+concierge-codex = { path = "crates/concierge-codex" }
 concierge-computer-use = { path = "crates/concierge-computer-use" }
 concierge-core = { path = "crates/concierge-core" }
 concierge-daemon = { path = "crates/concierge-daemon" }

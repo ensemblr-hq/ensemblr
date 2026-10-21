@@ -9,6 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use concierge_claude::{Cli, CliBackend};
+use concierge_codex::CodexBackend;
 use concierge_store::StoreError;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
@@ -133,6 +134,9 @@ impl Daemon {
             WebhookListener::Off
         };
         let webhook_address = webhook.address();
+        let codex = config
+            .codex
+            .map(|codex| CodexBackend::new(codex).with_ledger(Arc::clone(&ledger) as _));
         let shared = Shared::new(
             store,
             config
@@ -145,6 +149,7 @@ impl Daemon {
             webhook_address.map_or(config.webhook_port, |address| address.port()),
             Arc::clone(&config.triggers.clock),
         )
+        .with_codex(codex)
         .with_computer_use(broker)
         .with_terminal_client(config.terminal_client)
         .with_claude_search(config.claude_search)

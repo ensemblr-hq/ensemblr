@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use concierge_core::{ClaudeSessionId, ProjectId, TaskId};
+use concierge_core::{ProjectId, SessionId, TaskId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -143,7 +143,7 @@ impl StoredFilesEvent {
                 blob,
             } => FilesEvent::SessionStored {
                 task: TaskId::from_uuid(*task),
-                session: ClaudeSessionId::from_uuid(*session),
+                session: SessionId::from_uuid(*session),
                 part: *part,
                 blob: blob.to_blob()?,
             },

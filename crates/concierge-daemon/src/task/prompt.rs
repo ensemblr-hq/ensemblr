@@ -41,7 +41,7 @@ pub(crate) fn system_prompt(
     surroundings: Surroundings<'_>,
 ) -> String {
     let level = task.access().level();
-    let mut paragraphs = vec![CONCIERGE.to_owned()];
+    let mut paragraphs = vec![concierge(task.harness().agent())];
     paragraphs.push(match usable_client(level, surroundings.terminal_client) {
         Some(client) => terminal_client(&shell_word(client)),
         None => UNREACHABLE.to_owned(),
@@ -51,12 +51,16 @@ pub(crate) fn system_prompt(
     paragraphs.join("\n\n")
 }
 
-/// What Concierge is, in the terms the user sees.
-const CONCIERGE: &str = "You are working in a Task in Concierge, a desktop app that gives Claude \
-     work outside code repositories. A Project groups Tasks that share Folders, Instructions and \
-     Memory. An Automation is a saved Task that its Trigger (a schedule, a change in a watched \
-     Folder, a local webhook, the user logging in or the machine waking, or a terminal command) \
-     starts as a Run.";
+/// What Concierge is, in the terms the user sees, told to `agent`.
+fn concierge(agent: &str) -> String {
+    format!(
+        "You are working in a Task in Concierge, a desktop app that gives {agent} work outside \
+         code repositories. A Project groups Tasks that share Folders, Instructions and Memory. \
+         An Automation is a saved Task that its Trigger (a schedule, a change in a watched \
+         Folder, a local webhook, the user logging in or the machine waking, or a terminal \
+         command) starts as a Run."
+    )
+}
 
 /// What a Task is told instead of the terminal client when it can't use
 /// one: below Full access, or with no client to offer.

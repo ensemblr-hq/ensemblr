@@ -1,0 +1,245 @@
+//! Which Harness a new Task starts on, and what the UI says about a Task's
+//! own Harness (ADR 0087): the choice offered when more than one is
+//! installed, the line for a Task whose Harness this Machine lacks, and the
+//! names of the Harness's default model.
+
+use concierge_core::Harness;
+
+/// The Harnesses this Machine has, the default for new Tasks, and the one
+/// the user picked since: what the new-Task picker offers and starts on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NewTaskHarness {
+    installed: Vec<Harness>,
+    default: Option<Harness>,
+    picked: Option<Harness>,
+}
+
+impl NewTaskHarness {
+    /// Takes in what the daemon said: the installed Harnesses, Claude Code
+    /// first, and the default. A pick of a Harness that is gone is dropped.
+    pub(crate) fn set(&mut self, installed: Vec<Harness>, default: Option<Harness>) {
+        self.installed = installed;
+        self.default = default;
+        if self
+            .picked
+            .is_some_and(|picked| !self.installed.contains(&picked))
+        {
+            self.picked = None;
+        }
+    }
+
+    /// Forgets the pick once a Task has started on it: it was for that
+    /// one Task, and a Task started elsewhere takes the default.
+    pub(crate) fn forget_pick(&mut self) {
+        self.picked = None;
+    }
+
+    /// Picks `harness` for the next new Task. Ignored for one that isn't
+    /// installed.
+    pub(crate) fn pick(&mut self, harness: Harness) {
+        if self.installed.contains(&harness) {
+            self.picked = Some(harness);
+        }
+    }
+
+    /// The Harnesses the picker offers: none unless there is a choice, that
+    /// is, unless more than one is installed.
+    pub(crate) fn offered(&self) -> &[Harness] {
+        if self.installed.len() > 1 {
+            &self.installed
+        } else {
+            &[]
+        }
+    }
+
+    /// The Harness a new Task starts on: the pick, else the default, else
+    /// Claude Code, else the first installed. `None` until the daemon has
+    /// said which are installed.
+    pub(crate) fn chosen(&self) -> Option<Harness> {
+        let installed = |harness: &Harness| self.installed.contains(harness);
+        self.picked
+            .into_iter()
+            .chain(self.default)
+            .chain([Harness::ClaudeCode])
+            .find(installed)
+            .or_else(|| self.installed.first().copied())
+    }
+}
+
+/// What a Task view says above the composer when this Machine doesn't have
+/// the Task's Harness: the history reads, but nothing can be sent.
+pub(crate) fn missing_line(harness: Harness) -> String {
+    format!(
+        "This Task runs on {harness}, which isn't installed on this computer. \
+         Install {harness} to continue it here."
+    )
+}
+
+/// The line under a Harness in a picker.
+pub(crate) fn pick_detail(harness: Harness) -> String {
+    format!("Runs the {} command on this computer.", harness.program())
+}
+
+/// How the history names a Harness's own pick of a model or thinking
+/// level: "Codex's default".
+pub(crate) fn default_name(harness: Harness) -> String {
+    format!("{harness}'s default")
+}
+
+/// The composer's placeholder: "Ask Codex anything…".
+pub(crate) fn ask_anything(harness: Harness) -> String {
+    format!("Ask {} anything…", harness.agent())
+}
+
+/// The question card's note field: "Add a note for Codex".
+pub(crate) fn note_placeholder(harness: Harness) -> String {
+    format!("Add a note for {}", harness.agent())
+}
+
+/// The welcome line, for the Harness a new Task would start on, Claude
+/// until the daemon has said.
+pub(crate) fn welcome_question(harness: Option<Harness>) -> String {
+    format!(
+        "What should {} work on?",
+        harness.unwrap_or(Harness::ClaudeCode).agent()
+    )
+}
+
+/// The Connectors button's tooltip: "2 Connectors this Task's Codex can use".
+pub(crate) fn connectors_tooltip(count: &str, harness: Harness) -> String {
+    format!("{count} this Task's {} can use", harness.agent())
+}
+
+/// The Outputs panel's Work files heading tooltip.
+pub(crate) fn work_files_tooltip(harness: Harness) -> String {
+    format!(
+        "Files {} kept for itself, such as snapshots and logs",
+        harness.agent()
+    )
+}
+
+/// The tooltip of "Send without it" in the Composer's strip.
+pub(crate) fn wont_reach_folder(harness: Harness) -> String {
+    format!("{} won't reach the Folder in this message", harness.agent())
+}
+
+/// The tooltip of "Send without it" under a message the daemon refused.
+pub(crate) fn wont_reach_unmapped(harness: Harness) -> String {
+    format!(
+        "{} won't reach the Folders this Machine hasn't mapped",
+        harness.agent()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn both() -> NewTaskHarness {
+        let mut harness = NewTaskHarness::default();
+        harness.set(Harness::ALL.to_vec(), None);
+        harness
+    }
+
+    #[test]
+    fn the_picker_is_offered_only_when_more_than_one_harness_is_installed() {
+        let mut harness = NewTaskHarness::default();
+        assert_eq!(harness.offered(), []);
+        harness.set(vec![Harness::Codex], None);
+        assert_eq!(harness.offered(), []);
+        harness.set(Harness::ALL.to_vec(), None);
+        assert_eq!(harness.offered(), Harness::ALL);
+    }
+
+    #[test]
+    fn a_new_task_starts_on_the_default_harness_else_claude_code() {
+        let mut harness = both();
+        assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+    }
+
+    #[test]
+    fn a_pick_beats_the_default_until_its_harness_goes() {
+        let mut harness = both();
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
+        harness.pick(Harness::ClaudeCode);
+        assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
+        harness.set(vec![Harness::Codex], Some(Harness::Codex));
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+    }
+
+    #[test]
+    fn a_forgotten_pick_leaves_the_default_for_the_next_task() {
+        let mut harness = both();
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
+        harness.pick(Harness::ClaudeCode);
+        harness.forget_pick();
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+    }
+
+    #[test]
+    fn a_harness_that_isnt_installed_is_not_offered_or_picked_or_started_on() {
+        let mut harness = NewTaskHarness::default();
+        harness.set(vec![Harness::ClaudeCode], Some(Harness::Codex));
+        harness.pick(Harness::Codex);
+        assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
+        assert_eq!(harness.offered(), []);
+    }
+
+    #[test]
+    fn nothing_is_chosen_before_the_daemon_says_what_is_installed() {
+        assert_eq!(NewTaskHarness::default().chosen(), None);
+    }
+
+    #[test]
+    fn a_task_view_names_the_agent_of_the_tasks_harness() {
+        assert_eq!(ask_anything(Harness::ClaudeCode), "Ask Claude anything…");
+        assert_eq!(ask_anything(Harness::Codex), "Ask Codex anything…");
+        assert_eq!(note_placeholder(Harness::Codex), "Add a note for Codex");
+        assert_eq!(welcome_question(None), "What should Claude work on?");
+        assert_eq!(
+            welcome_question(Some(Harness::Codex)),
+            "What should Codex work on?"
+        );
+        assert_eq!(
+            connectors_tooltip("2 Connectors", Harness::ClaudeCode),
+            "2 Connectors this Task's Claude can use"
+        );
+        assert_eq!(
+            connectors_tooltip("2 Connectors", Harness::Codex),
+            "2 Connectors this Task's Codex can use"
+        );
+        assert_eq!(
+            work_files_tooltip(Harness::ClaudeCode),
+            "Files Claude kept for itself, such as snapshots and logs"
+        );
+        assert_eq!(
+            work_files_tooltip(Harness::Codex),
+            "Files Codex kept for itself, such as snapshots and logs"
+        );
+        assert_eq!(
+            wont_reach_folder(Harness::Codex),
+            "Codex won't reach the Folder in this message"
+        );
+        assert_eq!(
+            wont_reach_unmapped(Harness::ClaudeCode),
+            "Claude won't reach the Folders this Machine hasn't mapped"
+        );
+    }
+
+    #[test]
+    fn a_task_without_its_harness_says_which_to_install() {
+        assert_eq!(
+            missing_line(Harness::Codex),
+            "This Task runs on Codex, which isn't installed on this computer. \
+             Install Codex to continue it here."
+        );
+    }
+
+    #[test]
+    fn the_default_model_is_named_after_the_tasks_harness() {
+        assert_eq!(default_name(Harness::ClaudeCode), "Claude Code's default");
+        assert_eq!(default_name(Harness::Codex), "Codex's default");
+    }
+}

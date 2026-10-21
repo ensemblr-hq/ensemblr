@@ -85,12 +85,16 @@ pub enum SessionError {
     InvalidModel(String),
 }
 
-/// Why [`Cli::locate`](crate::Cli::locate) found no `claude`.
+/// Why [`Cli::locate`](crate::Cli::locate) found no `claude`, or
+/// [`locate_program`](crate::locate_program) no program of the name it was
+/// given.
 #[derive(Debug, thiserror::Error)]
 pub enum LocateError {
-    /// No executable `claude` in any directory searched.
-    #[error("couldn't find claude in {} directories", searched.len())]
+    /// No executable of the name in any directory searched.
+    #[error("couldn't find {program} in {} directories", searched.len())]
     NotFound {
+        /// The program's name, such as `claude`.
+        program: String,
         /// Every directory searched, in order.
         searched: Vec<PathBuf>,
     },

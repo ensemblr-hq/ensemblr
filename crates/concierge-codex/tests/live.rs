@@ -1,0 +1,196 @@
+//! A smoke test against the `codex` the user has installed and signed in.
+//!
+//! It talks to the real API on the user's own account, so it's skipped
+//! unless `CONCIERGE_LIVE_CODEX=1` and CI never runs it: `just
+//! test-live-codex` does. `CONCIERGE_LIVE_CODEX_MODEL` picks the model,
+//! `gpt-6-luna` by default, at the lowest effort.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "the helpers outside the #[test] function fail the test when codex misbehaves"
+)]
+
+use std::time::Duration;
+
+use concierge_claude::{
+    Backend, ContentBlock, Event, LoginStatus, PermissionDecision, PermissionRequest, Session,
+    SessionStart, SpawnSettings, StartError, TurnResult,
+};
+use concierge_codex::{Codex, CodexBackend, CodexSession, TESTED_VERSIONS};
+use concierge_core::{SessionId, ThinkingLevel};
+use tokio::time::timeout;
+
+/// How long one turn may take before the test gives up on it.
+const TURN_TIMEOUT: Duration = Duration::from_secs(300);
+
+fn enabled() -> bool {
+    std::env::var("CONCIERGE_LIVE_CODEX").is_ok_and(|value| value == "1")
+}
+
+fn model() -> String {
+    std::env::var("CONCIERGE_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned())
+}
+
+/// What one turn came to.
+#[derive(Default)]
+struct Turn {
+    asked: Vec<String>,
+    replayed: Vec<String>,
+    inits: usize,
+    used: Option<u64>,
+    failed_calls: usize,
+    result: Option<TurnResult>,
+}
+
+/// Reads events to the end of the turn, answering permission requests with
+/// `decide`.
+async fn finish_turn(
+    session: &mut CodexSession,
+    mut decide: impl FnMut(&PermissionRequest) -> PermissionDecision,
+) -> Turn {
+    let mut turn = Turn::default();
+    loop {
+        let event = timeout(TURN_TIMEOUT, session.next_event())
+            .await
+            .expect("codex answers in time")
+            .expect("codex is still running");
+        match event {
+            Event::Init(_) => turn.inits += 1,
+            Event::PermissionRequest(request) => {
+                turn.asked.push(request.tool_name.clone());
+                let decision = decide(&request);
+                session
+                    .answer_permission(&request.id, decision)
+                    .await
+                    .unwrap();
+            }
+            Event::User(message) if message.is_replay() => {
+                for block in message.message.content {
+                    if let ContentBlock::Text { text, .. } = block {
+                        turn.replayed.push(text);
+                    }
+                }
+            }
+            Event::User(message) => {
+                turn.failed_calls += message
+                    .message
+                    .content
+                    .iter()
+                    .filter(|block| {
+                        matches!(block, ContentBlock::ToolResult { is_error: true, .. })
+                    })
+                    .count();
+            }
+            Event::Assistant(message) => {
+                turn.used = message.context_window_used().or(turn.used);
+            }
+            Event::Result(result) => {
+                turn.result = Some(result);
+                return turn;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_thread_runs_an_approved_command_takes_a_refusal_and_resumes_by_id() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_CODEX=1 to run against the installed codex");
+        return;
+    }
+    let codex = Codex::locate().await.expect("codex is installed");
+    let version = codex.check_version().await.unwrap();
+    assert!(
+        TESTED_VERSIONS.contains(&version),
+        "Codex {version} is outside {TESTED_VERSIONS:?}"
+    );
+    assert_eq!(
+        codex.login_status().await.unwrap(),
+        LoginStatus::LoggedIn,
+        "run `codex login` first"
+    );
+    let backend = CodexBackend::new(codex);
+    let directory = tempfile::tempdir().unwrap();
+    let settings = SpawnSettings {
+        model: Some(model()),
+        effort: Some(ThinkingLevel::Low),
+        append_system_prompt: Some("You run inside Concierge. Keep every answer short.".to_owned()),
+        ..SpawnSettings::new(directory.path())
+    };
+
+    // A thread to resume that Codex doesn't have fails the way a missing
+    // Claude Code session does, so the daemon starts a new one instead.
+    let missing: SessionId = "00000000-0000-7000-8000-000000000001".parse().unwrap();
+    let error = backend
+        .start(&settings, SessionStart::Resume(missing))
+        .await
+        .expect_err("no such thread");
+    assert!(matches!(error, StartError::Exited { .. }), "{error:?}");
+
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    assert_ne!(session.options().models, []);
+    let mcp = session.request_mcp_status().unwrap();
+    let servers = timeout(TURN_TIMEOUT, mcp).await.unwrap().unwrap();
+    assert!(
+        servers.iter().all(|server| server.name != "codex_apps"),
+        "{servers:?}"
+    );
+
+    // A command that needs approval, approved.
+    let first = "Run exactly this shell command and nothing else: printf hello > note.txt \
+                 Then reply with exactly: done";
+    session.send_user_message(first).await.unwrap();
+    let turn = finish_turn(&mut session, |_| PermissionDecision::allow()).await;
+    let result = turn.result.unwrap();
+    assert!(!result.is_error, "{result:?}");
+    assert_eq!(turn.inits, 1);
+    assert_eq!(turn.replayed, [first]);
+    assert_eq!(turn.asked, ["Bash"]);
+    let note = std::fs::read_to_string(directory.path().join("note.txt")).unwrap();
+    assert_eq!(note.trim(), "hello");
+    assert!(turn.used.is_some_and(|used| used > 0));
+    assert!(
+        result
+            .context_window(&model())
+            .is_some_and(|window| window > 0)
+    );
+
+    // A refusal: the call fails and the turn goes on without it.
+    let second = "Run the shell command `ls -la` once. If it is refused, don't retry; \
+                  reply with exactly: refused";
+    session.send_user_message(second).await.unwrap();
+    let turn = finish_turn(&mut session, |_| {
+        PermissionDecision::deny("The user doesn't want ls run.")
+    })
+    .await;
+    let result = turn.result.unwrap();
+    assert!(!result.is_error, "{result:?}");
+    assert_ne!(turn.asked, Vec::<String>::new());
+    assert!(turn.failed_calls > 0);
+    let id = session.session_id();
+    session.stop().await.unwrap();
+
+    // The same thread, resumed in a new process.
+    let mut session = backend
+        .start(&settings, SessionStart::Resume(id))
+        .await
+        .unwrap();
+    assert_eq!(session.session_id(), id);
+    let third = "Which file did you create earlier? Reply with only its name.";
+    session.send_user_message(third).await.unwrap();
+    let turn = finish_turn(&mut session, |_| PermissionDecision::deny("No tools now.")).await;
+    let result = turn.result.unwrap();
+    assert!(!result.is_error, "{result:?}");
+    assert!(
+        result
+            .result
+            .as_deref()
+            .is_some_and(|text| text.contains("note.txt")),
+        "{result:?}"
+    );
+    session.stop().await.unwrap();
+}

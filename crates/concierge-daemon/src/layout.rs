@@ -10,6 +10,7 @@
 //! account.json             the Account this Machine is signed in to, and its token (ADR 0065)
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
 //! scratch/<task-id>/       a Task's Scratch, with its work folder `.work/` (ADR 0057)
+//! codex/<task-id>/         a sandboxed Codex Task's own databases and logs (ADR 0087)
 //! models/                  the speech models the Linux UI's dictation downloads (ADR 0027)
 //! ```
 //!
@@ -38,6 +39,10 @@ const PROJECTS: &str = "projects";
 
 /// The directory that holds every Task's Scratch.
 const SCRATCH: &str = "scratch";
+
+/// The directory that holds every sandboxed Codex Task's own databases
+/// and logs.
+const CODEX_STATE: &str = "codex";
 
 /// The directory dictation keeps its speech models in, as
 /// `concierge-dictation` names it under the same data directory.
@@ -113,6 +118,7 @@ impl Layout {
             home.join(CLAUDE_DIRECTORY),
             data.join(PROJECTS),
             data.join(SCRATCH),
+            data.join(CODEX_STATE),
         ];
         if cfg!(target_os = "macos") {
             // The sockets and the settings are files in the data directory,
@@ -243,6 +249,25 @@ impl Layout {
         self.data.join(SCRATCH).join(task.to_string())
     }
 
+    /// Where `task`'s Codex keeps its databases and logs below Full access,
+    /// in place of those in Codex's home, whether it exists yet or not
+    /// (ADR 0087).
+    pub(crate) fn codex_state(&self, task: TaskId) -> PathBuf {
+        self.codex_states().join(task.to_string())
+    }
+
+    /// The directory every sandboxed Codex Task's [`Layout::codex_state`]
+    /// is in.
+    pub(crate) fn codex_states(&self) -> PathBuf {
+        self.data.join(CODEX_STATE)
+    }
+
+    /// Makes `task`'s [`Layout::codex_state`] if it isn't there, and
+    /// returns it.
+    pub(crate) async fn prepare_codex_state(&self, task: TaskId) -> io::Result<PathBuf> {
+        prepared(self.codex_state(task)).await
+    }
+
     /// The directory every Project's directory is in.
     pub(crate) fn projects(&self) -> PathBuf {
         self.data.join(PROJECTS)
@@ -271,9 +296,7 @@ impl Layout {
 
     /// Makes `project`'s directory if it isn't there, and returns it.
     pub(crate) async fn prepare_project(&self, project: &Project) -> io::Result<PathBuf> {
-        let directory = self.project_directory(project);
-        private_directory(&directory).await?;
-        Ok(directory)
+        prepared(self.project_directory(project)).await
     }
 
     /// The work folder in `task`'s Scratch, whether it exists yet or not:
@@ -318,6 +341,12 @@ async fn private_directory(directory: &Path) -> io::Result<()> {
         .mode(0o700)
         .create(directory)
         .await
+}
+
+/// [`private_directory`], then `directory` itself.
+async fn prepared(directory: PathBuf) -> io::Result<PathBuf> {
+    private_directory(&directory).await?;
+    Ok(directory)
 }
 
 /// `path` with its symlinks resolved, as far as it exists: a directory not
@@ -388,6 +417,10 @@ mod tests {
             layout.scratch(task),
             std::path::Path::new("/data/scratch").join(task.to_string())
         );
+        assert_eq!(
+            layout.codex_state(task),
+            std::path::Path::new("/data/codex").join(task.to_string())
+        );
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -400,6 +433,7 @@ mod tests {
             "/data/concierge.db-wal",
             "/data/projects/p/CLAUDE.md",
             "/data/scratch/t/out.txt",
+            "/data/codex/t/state_5.sqlite",
             "/home/ada/.claude/projects/x/session.jsonl",
             "/home/ada/.claude/settings.json",
             "/home/ada/.claude.json",
@@ -440,6 +474,7 @@ mod tests {
             "/data/sandbox.json",
             "/data/sandbox/session/proxy.sock",
             "/data/scratch/t/out.txt",
+            "/data/codex/t/state_5.sqlite",
             "/Users/ada/.claude/settings.json",
             "/Users/ada/.claude.json",
             "/opt/claude-config/history.jsonl",

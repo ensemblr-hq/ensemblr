@@ -17,7 +17,11 @@ use crate::store::StoreHandle;
 /// The meta key of the models the latest `claude` offered. They are a
 /// cache for the next start, not history, so they live in the store's meta
 /// table like the defaults (ADR 0040).
-const CACHE_KEY: &str = "offered_models";
+pub(crate) const CACHE_KEY: &str = "offered_models";
+
+/// The meta key of the models the latest `codex` offered, kept apart from
+/// Claude Code's so neither Harness's list replaces the other's (ADR 0087).
+pub(crate) const CODEX_CACHE_KEY: &str = "offered_models_codex";
 
 /// The latest options any `claude` reported, for Tasks whose own hasn't
 /// run yet.
@@ -47,6 +51,8 @@ struct Cached {
 #[derive(Debug)]
 struct Cache {
     store: StoreHandle,
+    /// The meta key it lives under.
+    key: &'static str,
     /// The latest copy, as JSON.
     latest: Mutex<String>,
     /// The copy last written, held while one is being written.
@@ -64,10 +70,11 @@ impl Default for Offered {
 }
 
 impl Offered {
-    /// An `Offered` that starts from what the store holds, if it can read
-    /// it, and keeps the store current. An unreadable copy is ignored.
-    pub(crate) fn cached(store: StoreHandle) -> Self {
-        let seed = match store.meta_now(CACHE_KEY) {
+    /// An `Offered` that starts from what the store holds under `key`, if
+    /// it can read it, and keeps the store current. An unreadable copy is
+    /// ignored.
+    pub(crate) fn cached(store: StoreHandle, key: &'static str) -> Self {
+        let seed = match store.meta_now(key) {
             Ok(Some(json)) => serde_json::from_str::<Cached>(&json)
                 .inspect_err(|error| {
                     tracing::warn!(%error, "ignoring the cached list of offered models: it can't be read");
@@ -89,6 +96,7 @@ impl Offered {
             values: Mutex::new(seed.values),
             cache: Some(Arc::new(Cache {
                 store,
+                key,
                 latest: Mutex::new(json.clone()),
                 written: tokio::sync::Mutex::new(json),
             })),
@@ -149,7 +157,7 @@ impl Offered {
             }
             match cache
                 .store
-                .append_with_meta(Vec::new(), vec![(CACHE_KEY.to_owned(), json.clone())])
+                .append_with_meta(Vec::new(), vec![(cache.key.to_owned(), json.clone())])
                 .await
             {
                 Ok(_) => *written = json,
@@ -426,7 +434,7 @@ mod tests {
     #[tokio::test]
     async fn what_was_reported_is_kept_for_the_next_start() {
         let (_directory, store, _thread) = store();
-        let offered = Offered::cached(store.clone());
+        let offered = Offered::cached(store.clone(), CACHE_KEY);
         assert_eq!(offered.models(), []);
 
         offered.report(&session_with(&[
@@ -438,7 +446,7 @@ mod tests {
             tokio::task::yield_now().await;
         }
 
-        let restarted = Offered::cached(store);
+        let restarted = Offered::cached(store, CACHE_KEY);
         let shown: Vec<String> = restarted.models().into_iter().map(|m| m.value).collect();
         assert_eq!(shown, ["default", "opus"]);
         assert_eq!(restarted.values(), ["default", "opus", "claude-opus-4-6"]);
@@ -455,7 +463,7 @@ mod tests {
             .await
             .unwrap();
 
-        let offered = Offered::cached(store);
+        let offered = Offered::cached(store, CACHE_KEY);
 
         assert_eq!(offered.models(), []);
         assert_eq!(offered.values(), Vec::<String>::new());

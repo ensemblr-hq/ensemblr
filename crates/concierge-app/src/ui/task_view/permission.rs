@@ -32,6 +32,7 @@ pub(super) fn permission_card(
         .clone()
         .unwrap_or_else(|| prompt.tool.clone());
     let why = PromptWhy::of(prompt);
+    let agent = model.read(cx).harness().agent();
     let request = prompt.request.clone();
     attention_card(cx)
         .debug_selector(move || format!("permission-{request}"))
@@ -56,7 +57,7 @@ pub(super) fn permission_card(
                             div()
                                 .min_w_0()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Claude wants to use {tool}")),
+                                .child(format!("{agent} wants to use {tool}")),
                         ),
                 )
                 .child(answers(model, prompt, &why, answering, held_back)),

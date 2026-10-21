@@ -14,13 +14,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use concierge_core::{OutputChange, ProjectId, TaskId};
+use concierge_core::{Harness, OutputChange, ProjectId, TaskId};
 use concierge_protocol::{StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage};
 use concierge_sandbox::{ATTACHMENTS, claude_projects_entry};
 
 use super::inventory::{Inventory, Known};
 use super::measure::{measure, measure_database};
 use crate::layout::Layout;
+use crate::sync::files;
 use crate::task::outputs::Roots;
 
 /// How long one measurement may take before its size is left at 0.
@@ -61,7 +62,8 @@ impl Scan {
 }
 
 /// Whether `task` is live, or deleted with something it made still on
-/// disk: its Scratch, its work folder, a Claude Code file or an Output.
+/// disk: its Scratch, its work folder, a Claude Code or Codex file or an
+/// Output.
 fn has_anything_on_disk(task: &TaskStorage) -> bool {
     task.deleted.is_none() || task.items.iter().any(|item| item.exists)
 }
@@ -124,7 +126,7 @@ fn date(task: &TaskStorage) -> u64 {
     task.deleted.unwrap_or(task.last_activity)
 }
 
-/// `known`'s Scratch, Outputs and Claude Code files.
+/// `known`'s Scratch, Outputs and Claude Code or Codex files.
 fn task(
     known: &Known,
     inventory: &Inventory,
@@ -160,12 +162,17 @@ fn task(
         ));
     }
     items.extend(claude_items(known, layout, shared));
+    items.extend(codex_items(known, layout, &inventory.codex_home));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
             StorageItemKind::Output { .. } => roots.clone(),
             StorageItemKind::Scratch { .. } => vec![layout.scratches()],
             StorageItemKind::WorkFolder => vec![scratch.clone()],
             StorageItemKind::ClaudeCode => vec![layout.claude_projects()],
+            StorageItemKind::Codex if item.path.starts_with(layout.codex_states()) => {
+                vec![layout.codex_states()]
+            }
+            StorageItemKind::Codex => vec![files::codex_sessions(&inventory.codex_home)],
             StorageItemKind::SpeechModel => vec![layout.data().to_owned()],
         };
         let size = item.size;
@@ -314,13 +321,43 @@ fn claude_items(known: &Known, layout: &Layout, shared: &[PathBuf]) -> Vec<Stora
         })
     };
     let own = claude_projects_entry(layout.home(), &layout.scratch(known.task.id()));
-    let session = known.task.claude_session().to_string();
+    let session = known.task.session().to_string();
     let mut items: Vec<StorageItem> = item(own).into_iter().collect();
     for entry in shared {
         items.extend(item(entry.join(format!("{session}.jsonl"))));
         items.extend(item(entry.join(&session)));
     }
     items
+}
+
+/// `known`'s Codex files, for a Codex Task: its state directory and its
+/// thread's rollout under Codex's `sessions`, each only when it is there
+/// (ADR 0087).
+fn codex_items(known: &Known, layout: &Layout, codex_home: &Path) -> Vec<StorageItem> {
+    if known.task.harness() != Harness::Codex {
+        return Vec::new();
+    }
+    let deleted = known.deleted.is_some();
+    let rollout = files::find_rollout(
+        &files::codex_sessions(codex_home),
+        &known.task.session().to_string(),
+    );
+    [Some(layout.codex_state(known.task.id())), rollout]
+        .into_iter()
+        .flatten()
+        .filter_map(|path| {
+            let metadata = fs::symlink_metadata(&path).ok()?;
+            Some(StorageItem {
+                size: size_of(&path),
+                directory: metadata.is_dir(),
+                path,
+                kind: StorageItemKind::Codex,
+                exists: true,
+                removable: deleted,
+                cleanup: deleted,
+            })
+        })
+        .collect()
 }
 
 /// The entries a Task's transcript can be in besides its Scratch's, which
@@ -487,6 +524,9 @@ fn totals(
             }
             StorageItemKind::ClaudeCode => {
                 totals.claude_sessions = totals.claude_sessions.saturating_add(item.size);
+            }
+            StorageItemKind::Codex => {
+                totals.codex_sessions = totals.codex_sessions.saturating_add(item.size);
             }
             // The Scratch it is in counts it.
             StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}

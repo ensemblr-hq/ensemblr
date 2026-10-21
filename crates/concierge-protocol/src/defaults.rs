@@ -1,7 +1,7 @@
 //! What a new Task starts with when its request leaves it out (ADR 0032,
 //! ADR 0040).
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -38,11 +38,16 @@ pub struct NewTaskDefaults {
     /// does.
     #[serde(default, with = "wire::optional_thinking_level")]
     pub thinking_level: Option<ThinkingLevel>,
+    /// The Harness a new Task runs on, or `None` for Claude Code. One this
+    /// Machine doesn't have installed is kept, and new Tasks start on
+    /// Claude Code until it is.
+    #[serde(default, with = "wire::optional_harness")]
+    pub harness: Option<Harness>,
 }
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
     use serde_json::json;
 
     use super::NewTaskDefaults;
@@ -59,6 +64,7 @@ mod tests {
             follow_last_choice: false,
             model: Some("opus".to_owned()),
             thinking_level: Some(ThinkingLevel::Xhigh),
+            harness: Some(Harness::Codex),
         }
     }
 
@@ -73,6 +79,7 @@ mod tests {
                 "follow_last_choice": false,
                 "model": "opus",
                 "thinking_level": "xhigh",
+                "harness": "codex",
             })
         );
     }
@@ -86,7 +93,10 @@ mod tests {
         }))
         .unwrap();
 
-        assert_eq!((read.model, read.thinking_level), (None, None));
+        assert_eq!(
+            (read.model, read.thinking_level, read.harness),
+            (None, None, None)
+        );
         let unknown = serde_json::from_value::<NewTaskDefaults>(json!({
             "access": "full_access",
             "approval_mode": "ask",
@@ -120,11 +130,54 @@ mod tests {
                 description: String::new(),
                 thinking_levels: Some(vec![ThinkingLevel::Low, ThinkingLevel::Max]),
             }],
+            installed_harnesses: vec![Harness::ClaudeCode],
         };
         let json = serde_json::to_value(&answer).unwrap();
         assert_eq!(json["type"], json!("new_task_defaults"));
         let back: Response = serde_json::from_value(json).unwrap();
         assert_eq!(back, answer);
+    }
+
+    #[test]
+    fn a_new_task_names_its_harness_by_its_word() {
+        let request: Request =
+            serde_json::from_value(json!({"type": "create_task", "harness": "codex"})).unwrap();
+        let unknown =
+            serde_json::from_value::<Request>(json!({"type": "create_task", "harness": "pi"}));
+
+        assert!(matches!(
+            request,
+            Request::CreateTask {
+                harness: Some(Harness::Codex),
+                ..
+            }
+        ));
+        assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn an_answer_from_before_harnesses_lists_none_installed() {
+        let answer: Response = serde_json::from_value(json!({
+            "type": "new_task_defaults",
+            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
+        }))
+        .unwrap();
+        let newer: Response = serde_json::from_value(json!({
+            "type": "new_task_defaults",
+            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
+            "installed_harnesses": ["codex", "pi"],
+        }))
+        .unwrap();
+
+        assert!(matches!(
+            answer,
+            Response::NewTaskDefaults { ref installed_harnesses, .. } if installed_harnesses.is_empty()
+        ));
+        assert!(matches!(
+            newer,
+            Response::NewTaskDefaults { ref installed_harnesses, .. }
+                if installed_harnesses == &[Harness::Codex]
+        ));
     }
 
     #[test]
@@ -138,6 +191,7 @@ mod tests {
                 project: None,
                 folders: Vec::new(),
                 grants: None,
+                harness: None,
             }
         );
         let none: Request =

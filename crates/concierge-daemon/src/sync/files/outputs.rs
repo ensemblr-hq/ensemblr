@@ -222,8 +222,8 @@ mod tests {
     use std::path::PathBuf;
 
     use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, MachineId, Name, Output,
-        OutputChange, Project, ProjectId, Task, TaskId,
+        Access, AccessLevel, ApprovalMode, Folder, MachineId, Name, Output, OutputChange, Project,
+        ProjectId, SessionId, Task, TaskId,
     };
     use concierge_event::{FileContent, Hlc};
     use concierge_store::{RecordedOutput, ScratchEntry};
@@ -252,7 +252,7 @@ mod tests {
             .with_folder(Folder::new("/Users/bob/Bank").unwrap());
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(4)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            SessionId::from_uuid(Uuid::from_u128(3)),
             Access::new(AccessLevel::FolderAccess),
             ApprovalMode::Ask,
         )

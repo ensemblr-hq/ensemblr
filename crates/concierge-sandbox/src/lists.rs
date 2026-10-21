@@ -159,10 +159,78 @@ pub(crate) const CLAUDE_FRESH: &[&str] = &[
 /// The prompt history of every session, in `~/.claude`.
 pub(crate) const CLAUDE_HISTORY: &str = "history.jsonl";
 
+/// Claude Code's state under the home directory: its home, its settings and
+/// login file, and its installs. A Codex Task's sandbox shows none of it.
+pub(crate) const CLAUDE_STATE: &[&str] = &[".claude", ".claude.json", ".local/share/claude"];
+
+/// Entries of Codex's home that configure Codex rather than record its
+/// state: its settings, which can name a `notify` program and MCP servers,
+/// the `.env` it loads into its environment at startup, its hooks,
+/// instructions (`instructions.md` is the old name of `AGENTS.md`), rules,
+/// skills, prompts, plugins, agents and the memories every later session
+/// reads. A sandbox that could write them could have the next Codex,
+/// outside the sandbox, run its code or follow its words.
+pub(crate) const CODEX_CONFIGURATION: &[&str] = &[
+    ".env",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "agents",
+    "config.toml",
+    "hooks.json",
+    "instructions.md",
+    "managed_config.toml",
+    "memories",
+    "plugins",
+    "prompts",
+    "requirements.toml",
+    "rules",
+    "skills",
+];
+
+/// The prompt history of every session, in Codex's home.
+pub(crate) const CODEX_HISTORY: &str = "history.jsonl";
+
+/// Entries of Codex's home that hold every Codex session's databases and
+/// logs: the `sqlite` and `log` directories, and the databases of the
+/// releases known so far. A sandboxed Codex keeps its own in a directory of
+/// the Task's (`sqlite_home` and `log_dir`, ADR 0087), so a sandbox shows
+/// none of these, there or not: written from one, they would feed every
+/// other Codex, and on Linux a journal made in the sandbox's copy of the
+/// directory would corrupt the database the host's Codex uses.
+pub(crate) const CODEX_DATABASES: &[&str] = &[
+    "goals_1.sqlite",
+    "log",
+    "logs_2.sqlite",
+    "memories_1.sqlite",
+    "queue_1.sqlite",
+    "sqlite",
+    "state_5.sqlite",
+    "thread_history_1.sqlite",
+];
+
+/// The ending of a SQLite database's file name. Any entry of Codex's home
+/// that ends so, or so and then one of [`SQLITE_JOURNALS`], is treated as
+/// [`CODEX_DATABASES`] are: the version in their names changes between
+/// Codex releases.
+pub(crate) const SQLITE: &str = ".sqlite";
+
+/// What SQLite appends to a database's name for its journals. Each is
+/// covered beside every database, there or not: SQLite replays a write-ahead
+/// log it finds beside one.
+pub(crate) const SQLITE_JOURNALS: &[&str] = &["-wal", "-shm", "-journal"];
+
+/// Where Codex keeps its state under the home directory, unless
+/// `CODEX_HOME` says otherwise.
+pub(crate) const CODEX_HOME: &str = ".codex";
+
 /// Entries at the top of the Project directory that configure the
 /// `claude` of every Task in it, Full access included, and at the top of a
 /// Scratch, those of the Task's later sessions.
 pub(crate) const PROJECT_CONFIGURATION: &[&str] = &[".claude", ".mcp.json"];
+
+/// What [`PROJECT_CONFIGURATION`] is for a Codex Task: the directory Codex
+/// reads project settings, hooks and skills from.
+pub(crate) const CODEX_PROJECT_CONFIGURATION: &[&str] = &[".codex"];
 
 /// The directory at the top of a Scratch the daemon copies the user's
 /// Attachments into (ADR 0026). It is read-only below Full access: a

@@ -9,8 +9,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, Grant, Model, Name, OutputChange,
-    Project, ProjectId, Task, TaskId, ThinkingLevel,
+    Access, AccessLevel, ApprovalMode, Folder, Grant, Harness, Model, Name, OutputChange, Project,
+    ProjectId, SessionId, Task, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -172,6 +172,12 @@ pub enum StoredTaskEvent {
         #[serde(default)]
         level: Option<String>,
     },
+    SessionStarted {
+        task: Uuid,
+        /// The Harness's session, in the field the Task's own record calls
+        /// `claude_session`.
+        session: Uuid,
+    },
     ConnectorsChanged {
         task: Uuid,
         #[serde(default)]
@@ -309,6 +315,10 @@ pub struct StoredTask {
     /// could be set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
+    /// The Harness's word, `codex`. Absent from a Task on Claude Code, and
+    /// from every Task recorded before Tasks could run on another Harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -567,6 +577,12 @@ fn to_thinking_level(word: Option<&str>) -> Result<Option<ThinkingLevel>, Corrup
     .transpose()
 }
 
+fn to_harness(word: Option<&str>) -> Result<Harness, Corrupt> {
+    word.map_or(Ok(Harness::ClaudeCode), |word| {
+        Harness::from_word(word).ok_or_else(|| Corrupt(format!("{word:?} isn't a harness")))
+    })
+}
+
 fn to_folder(path: &Path) -> Result<Folder, Corrupt> {
     Folder::new(path).map_err(corrupt)
 }
@@ -625,20 +641,23 @@ impl StoredTask {
     pub fn from_task(task: &Task) -> Self {
         Self {
             id: task.id().uuid(),
-            claude_session: task.claude_session().uuid(),
+            claude_session: task.session().uuid(),
             project: task.project().map(ProjectId::uuid),
             folders: folder_paths(task.own_folders()),
             access: StoredAccess::from_access(task.access()),
             approval_mode: StoredApprovalMode::from_mode(task.approval_mode()),
             model: task.model().map(|model| model.as_str().to_owned()),
             thinking_level: task.thinking_level().map(|level| level.word().to_owned()),
+            harness: Some(task.harness())
+                .filter(|harness| *harness != Harness::ClaudeCode)
+                .map(|harness| harness.word().to_owned()),
         }
     }
 
     pub fn to_task(&self) -> Result<Task, Corrupt> {
         let task = Task::new(
             TaskId::from_uuid(self.id),
-            ClaudeSessionId::from_uuid(self.claude_session),
+            SessionId::from_uuid(self.claude_session),
             self.access.to_access()?,
             self.approval_mode.to_mode(),
         );
@@ -647,7 +666,8 @@ impl StoredTask {
             None => task,
         }
         .with_model(to_model(self.model.as_deref())?)
-        .with_thinking_level(to_thinking_level(self.thinking_level.as_deref())?);
+        .with_thinking_level(to_thinking_level(self.thinking_level.as_deref())?)
+        .with_harness(to_harness(self.harness.as_deref())?);
         Ok(to_folders(&self.folders)?
             .into_iter()
             .fold(task, Task::with_folder))

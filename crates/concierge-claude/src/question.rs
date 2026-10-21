@@ -124,7 +124,11 @@ impl QuestionRequest {
     /// Reads an `AskUserQuestion` call's input. `None` when it isn't an
     /// object with at least one readable Question, so the call goes to the
     /// user as an ordinary permission request instead.
-    pub(crate) fn read(
+    ///
+    /// Another backend, such as Codex's, builds its Questions by writing
+    /// them in this input's shape.
+    #[must_use]
+    pub fn read(
         id: PermissionRequestId,
         input: &Value,
         tool_use_id: Option<String>,

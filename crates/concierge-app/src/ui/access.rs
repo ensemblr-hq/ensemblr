@@ -78,7 +78,7 @@ pub(crate) fn choice(
 
 /// A line of small print under the items of a menu `width` wide, wrapped to
 /// it and lined up with the items' text.
-fn note_item(width: f32, note: &'static str) -> PopupMenuItem {
+fn note_item(width: f32, note: SharedString) -> PopupMenuItem {
     let text = text_width(width);
     PopupMenuItem::element(move |_, cx| {
         div()
@@ -86,7 +86,7 @@ fn note_item(width: f32, note: &'static str) -> PopupMenuItem {
             .w(px(text))
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .child(note)
+            .child(note.clone())
     })
     .disabled(true)
 }
@@ -97,7 +97,7 @@ pub(crate) fn access_menu(
     menu: PopupMenu,
     width: f32,
     items: Vec<AccessItem>,
-    note: Option<&'static str>,
+    note: Option<SharedString>,
     disabled: bool,
     choose: impl Fn(AccessLevel, &mut App) + Clone + 'static,
 ) -> PopupMenu {
@@ -129,7 +129,7 @@ pub(crate) fn grant_menu(
     menu: PopupMenu,
     width: f32,
     items: Vec<GrantItem>,
-    note: Option<&'static str>,
+    note: Option<SharedString>,
     switching: impl Fn(Grant) -> bool,
     toggle: impl Fn(Grant, bool, &mut App) + Clone + 'static,
 ) -> PopupMenu {

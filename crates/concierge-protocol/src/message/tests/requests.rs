@@ -45,6 +45,7 @@ fn every_request_survives_the_wire() {
             project: Some(project()),
             folders: vec!["/home/ada/Taxes".into()],
             grants: None,
+            harness: None,
         },
         Request::AttachFolder {
             task: task(),

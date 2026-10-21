@@ -95,6 +95,7 @@ mod tests {
             project: None,
             folders: Vec::new(),
             grants: Some(vec![Grant::BrowserControl, Grant::ComputerUse]),
+            harness: None,
         };
 
         let json = round_trip(&request);

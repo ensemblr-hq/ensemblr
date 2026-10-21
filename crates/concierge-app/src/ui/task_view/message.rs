@@ -18,6 +18,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
+use crate::model::harness::wont_reach_unmapped;
 use crate::model::previews::PreviewKind;
 use crate::model::sharing::sender_label;
 use crate::state::transcript::Shown;
@@ -293,6 +294,7 @@ fn not_sent(
     cx: &App,
 ) -> AnyElement {
     let model = view.read(cx).model.clone();
+    let harness = model.read(cx).harness();
     let resend = model.clone();
     let without = model.clone();
     let buttons = h_flex()
@@ -314,7 +316,7 @@ fn not_sent(
                     .ghost()
                     .xsmall()
                     .label("Send without it")
-                    .tooltip("Claude won't reach the Folders this Machine hasn't mapped")
+                    .tooltip(wont_reach_unmapped(harness))
                     .disabled(sending)
                     .on_click(move |_, _, cx| {
                         without.update(cx, |model, cx| model.resend_without_unmapped(id, cx));

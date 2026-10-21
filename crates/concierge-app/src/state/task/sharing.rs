@@ -5,7 +5,7 @@
 use std::future::Future;
 
 use concierge_client::Sharing;
-use concierge_core::AccountId;
+use concierge_core::{AccountId, Harness};
 use gpui::Context;
 
 use super::TaskModel;
@@ -31,9 +31,23 @@ impl TaskModel {
     }
 
     /// Whether the Task takes this Machine's messages: not once the Account
-    /// that started it removed this one.
-    pub(crate) const fn can_write(&self) -> bool {
-        can_write(&self.sharing)
+    /// that started it removed this one, nor while this Machine lacks the
+    /// Harness the Task runs on.
+    pub(crate) fn can_write(&self) -> bool {
+        can_write(&self.sharing) && !self.harness_missing()
+    }
+
+    /// The Harness the Task runs on: Claude Code until the Task is known.
+    pub(crate) fn harness(&self) -> Harness {
+        self.info
+            .as_ref()
+            .map_or(Harness::ClaudeCode, |info| info.harness)
+    }
+
+    /// Whether this Machine has no install of the Task's Harness, so the
+    /// daemon refuses its messages (ADR 0087).
+    pub(crate) fn harness_missing(&self) -> bool {
+        self.info.as_ref().is_some_and(|info| info.harness_missing)
     }
 
     /// Why the last invitation or removal failed, as the daemon said it,

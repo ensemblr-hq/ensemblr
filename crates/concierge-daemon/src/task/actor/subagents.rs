@@ -314,7 +314,9 @@ impl Actor {
             return;
         }
         let deadline = Instant::now() + WIND_DOWN;
-        let ids = if self.turn.is_running() {
+        // A Harness that can't stop one Subagent stops them all with the
+        // turn, whose end closes their calls (ADR 0087).
+        let ids = if self.turn.is_running() || !self.task.harness().stops_one_subagent() {
             Vec::new()
         } else {
             self.subagents.ids()

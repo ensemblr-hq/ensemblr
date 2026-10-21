@@ -63,6 +63,7 @@ use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
 use crate::describe::describe;
+use crate::harness::HarnessSession;
 use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
@@ -150,7 +151,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
         match initial.warm {
             Some(warm) => (
-                Slot::Running(Box::new(warm.session)),
+                Slot::Running(Box::new(warm.session.into())),
                 Some(warm.working_directory),
                 Some(Instant::now() + warm.unused_after),
                 warm.model,
@@ -159,7 +160,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
             ),
             None => (Slot::Stopped, None, None, None, None, Launched::default()),
         };
-    let offered = shared.offered.watch();
+    let offered = shared.offered_by(initial.task.harness()).watch();
     // Another Machine may run a turn in the Task already.
     let status = shared
         .elsewhere(initial.task.id())
@@ -233,7 +234,7 @@ enum Slot {
     Starting(Starting),
     /// One runs. Boxed: a session is large and a Task spends most of its
     /// life without one.
-    Running(Box<CliSession>),
+    Running(Box<HarnessSession>),
 }
 
 /// A `claude` that is starting in the background.
@@ -263,7 +264,7 @@ enum Signal {
 #[derive(Debug)]
 struct Started {
     /// Boxed, as [`Slot::Running`] keeps it.
-    session: Box<CliSession>,
+    session: Box<HarnessSession>,
     working_directory: PathBuf,
     sandbox: Option<Sandboxed>,
     computer_use: Option<Registration>,

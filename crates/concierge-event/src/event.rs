@@ -5,9 +5,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use concierge_core::{
-    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ClaudeSessionId,
-    ConnectorChoices, EmailAddress, Folder, MachineId, Model, Name, Output, Project, ProjectId,
-    Run, RunId, RunOutcome, Task, TaskId, ThinkingLevel,
+    Access, AccountId, ApprovalMode, AskReason, Automation, AutomationId, ConnectorChoices,
+    EmailAddress, Folder, MachineId, Model, Name, Output, Project, ProjectId, Run, RunId,
+    RunOutcome, SessionId, Task, TaskId, ThinkingLevel,
 };
 
 use crate::blob::{BlobHash, BlobRef};
@@ -213,6 +213,14 @@ pub enum TaskEvent {
         /// Its thinking level from now on, or `None` for Claude Code's
         /// default.
         level: Option<ThinkingLevel>,
+    },
+    /// The Task's Harness started a new session for it: Codex picked the
+    /// thread the Task's turns run in (ADR 0087). Not activity.
+    SessionStarted {
+        /// The Task.
+        task: TaskId,
+        /// The Harness's session, which the Task resumes from now on.
+        session: SessionId,
     },
     /// What the Task says about Connectors changed (ADR 0056). It runs
     /// with them from its next `claude` on.
@@ -504,7 +512,7 @@ pub enum FilesEvent {
         /// The Task.
         task: TaskId,
         /// The Claude Code session the transcript belongs to.
-        session: ClaudeSessionId,
+        session: SessionId,
         /// Where the part sits in the transcript. Part 0 starts the
         /// transcript over; part n+1 is appended after part n.
         part: u32,
@@ -601,6 +609,7 @@ impl Event {
                     | TaskEvent::Placed { .. }
                     | TaskEvent::Moved { .. }
                     | TaskEvent::FolderMapped { .. }
+                    | TaskEvent::SessionStarted { .. }
                     | TaskEvent::Archived { .. }
                     | TaskEvent::Unarchived { .. }
                     | TaskEvent::Deleted { .. }
@@ -644,6 +653,7 @@ impl TaskEvent {
             | Self::ApprovalModeChanged { task, .. }
             | Self::ModelChanged { task, .. }
             | Self::ThinkingLevelChanged { task, .. }
+            | Self::SessionStarted { task, .. }
             | Self::ConnectorsChanged { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task }

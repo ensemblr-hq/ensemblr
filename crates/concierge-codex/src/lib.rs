@@ -1,0 +1,38 @@
+//! Drives the user's own `codex` through `codex app-server`, so a Task can
+//! run on Codex as well as on Claude Code (THE-292).
+//!
+//! One long-lived `codex app-server` child per Task, spoken to in JSON-RPC
+//! lines over stdio. App-server is marked experimental and drifts between
+//! Codex releases, so nothing outside this crate reads its messages: a
+//! [`CodexSession`] implements [`concierge_claude::Session`] and turns
+//! Codex's threads, turns and items into the [`concierge_claude::Event`]s a
+//! Claude Code session sends for the same thing. The daemon's Task actor
+//! drives both alike.
+//!
+//! - [`Codex`] finds the user's `codex` the way their login shell would,
+//!   reads its version and whether they're signed in.
+//! - [`CodexBackend`] starts a [`CodexSession`] through the same
+//!   [`Wrapper`](concierge_claude::Wrapper), such as the OS sandbox, and
+//!   reports its process groups to the same
+//!   [`GroupLedger`](concierge_claude::GroupLedger) as `claude`'s.
+//! - Commands arrive as `Bash` calls, file changes as one `Write`, `Edit`
+//!   or deleting `Bash` call per file, MCP tools under
+//!   [`mcp_tool_prefix`](concierge_claude::mcp_tool_prefix), Subagents as
+//!   `Agent` calls, and `request_user_input` as Questions, so approval,
+//!   Outputs and Subagents work on the names they already know.
+//!
+//! Shapes were checked against codex-cli 0.163.0 in live recordings
+//! (`tests/fixtures/`, redacted) and `codex app-server
+//! generate-json-schema`. [`TESTED_VERSIONS`] is the range the daemon warns
+//! outside of. A live smoke test runs against the installed `codex` with
+//! `CONCIERGE_LIVE_CODEX=1`; see `tests/live.rs`.
+
+mod codex;
+mod config;
+mod options;
+mod session;
+mod translate;
+mod wire;
+
+pub use codex::{Codex, OLDEST_SUPPORTED, TESTED_VERSIONS};
+pub use session::{CodexBackend, CodexSession, thread_not_found};

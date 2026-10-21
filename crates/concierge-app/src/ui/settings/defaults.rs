@@ -1,10 +1,11 @@
 //! The "Defaults for new Tasks" pane of Settings: the Access level,
-//! Approval mode, Grants, model and thinking level a new Task starts with,
-//! and whether switching a Task's level or mode makes it the default
-//! (ADR 0040). Each change saves at once; one that widens what every new
-//! Task can do asks first.
+//! Approval mode, Grants, Harness, model and thinking level a new Task
+//! starts with, and whether switching a Task's level or mode makes it the
+//! default (ADR 0040). Each change saves at once; one that widens what
+//! every new Task can do asks first.
 
 use concierge_client::NewTaskDefaults;
+use concierge_core::Harness;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, WeakEntity, Window,
@@ -23,6 +24,7 @@ use crate::model::defaults::{
     APPLIES_TO, APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
 };
 use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
+use crate::model::harness::pick_detail;
 use crate::model::status::Connection;
 use crate::state::defaults::DefaultsModel;
 
@@ -32,6 +34,9 @@ const WAITING: Waiting = Waiting {
     failed: "Couldn't read the defaults",
     loading: "Reading the defaults…",
 };
+
+/// What the Harness row says under its label.
+const HARNESS_LINE: &str = "The agent a new Task runs on. A Task keeps its Harness.";
 
 /// The pane.
 pub(crate) struct DefaultsPane {
@@ -158,7 +163,12 @@ impl DefaultsPane {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let statuses = self.model.read(cx).app().read(cx).grant_statuses();
-        let items = grant_items(defaults.access, &defaults.grants, statuses);
+        let items = grant_items(
+            defaults.access,
+            &defaults.grants,
+            statuses,
+            Harness::ClaudeCode,
+        );
         let rows = items
             .into_iter()
             .enumerate()
@@ -228,18 +238,22 @@ impl DefaultsPane {
                 }
             },
         );
-        let rows = vec![
-            row(
-                "Model",
-                Some(line.into()),
-                model_picker.into_any_element(),
-                choices
-                    .waiting
-                    .map(|waiting| note(waiting, cx).into_any_element()),
-                cx,
-            ),
-            Self::thinking_row(defaults, locked, cx),
-        ];
+        let rows: Vec<AnyElement> = self
+            .harness_row(defaults, locked, cx)
+            .into_iter()
+            .chain([
+                row(
+                    "Model",
+                    Some(line.into()),
+                    model_picker.into_any_element(),
+                    choices
+                        .waiting
+                        .map(|waiting| note(waiting, cx).into_any_element()),
+                    cx,
+                ),
+                Self::thinking_row(defaults, locked, cx),
+            ])
+            .collect();
         let body = v_flex()
             .gap_3()
             .children(
@@ -254,6 +268,51 @@ impl DefaultsPane {
             body,
             cx,
         )
+    }
+
+    /// The Harness a new Task runs on, a row with a picker of the installed
+    /// ones; none unless there is a choice.
+    fn harness_row(
+        &self,
+        defaults: &NewTaskDefaults,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let installed = self.model.read(cx).installed_harnesses().to_vec();
+        if installed.len() < 2 {
+            return None;
+        }
+        let current = defaults
+            .harness
+            .filter(|harness| installed.contains(harness));
+        let current = current.unwrap_or(Harness::ClaudeCode);
+        let picks = installed
+            .iter()
+            .map(|harness| Pick {
+                label: harness.to_string().into(),
+                detail: pick_detail(*harness).into(),
+                checked: *harness == current,
+            })
+            .collect();
+        let pane = cx.entity().downgrade();
+        let harness_picker = picker(
+            "default-harness",
+            current.to_string(),
+            locked,
+            picks,
+            move |index, window, cx| {
+                if let Some(harness) = installed.get(index).copied() {
+                    choose(&pane, DefaultsChange::Harness(harness), window, cx);
+                }
+            },
+        );
+        Some(row(
+            "Harness",
+            Some(HARNESS_LINE.into()),
+            harness_picker.into_any_element(),
+            None,
+            cx,
+        ))
     }
 
     fn thinking_row(

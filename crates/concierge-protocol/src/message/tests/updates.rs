@@ -32,6 +32,8 @@ pub(super) fn failed_task_info() -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: Some("opus".to_owned()),
         thinking_level: Some(concierge_core::ThinkingLevel::High),
+        harness: concierge_core::Harness::Codex,
+        harness_missing: true,
         status: TaskStatus::Failed {
             message: "claude exited".to_owned(),
         },
@@ -39,6 +41,21 @@ pub(super) fn failed_task_info() -> TaskInfo {
         last_activity: 2,
         place: 7,
     }
+}
+
+#[test]
+fn a_task_from_before_harnesses_runs_on_claude_code_and_is_not_missing_its_harness() {
+    let mut json = serde_json::to_value(failed_task_info()).unwrap();
+    assert_eq!(json["harness"], "codex");
+    assert_eq!(json["harness_missing"], true);
+    let fields = json.as_object_mut().unwrap();
+    fields.remove("harness");
+    fields.remove("harness_missing");
+
+    let read: TaskInfo = serde_json::from_value(json).unwrap();
+
+    assert_eq!(read.harness, concierge_core::Harness::ClaudeCode);
+    assert!(!read.harness_missing);
 }
 
 #[test]

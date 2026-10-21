@@ -18,6 +18,7 @@ pub(crate) mod file_menu;
 pub(crate) mod files;
 pub(crate) mod folders;
 pub(crate) mod grants;
+pub(crate) mod harness;
 #[cfg(target_os = "linux")]
 pub(crate) mod motion;
 pub(crate) mod network;

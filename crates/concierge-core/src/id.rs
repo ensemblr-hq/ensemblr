@@ -81,10 +81,11 @@ id! {
 }
 
 id! {
-    /// Identifies the Claude Code session behind a Task: the id the daemon
-    /// passes to `claude --session-id` when the Task starts and to
-    /// `--resume` every time after.
-    ClaudeSessionId
+    /// Identifies the harness session behind a Task. For Claude Code, the
+    /// id the daemon passes to `claude --session-id` when the Task starts
+    /// and to `--resume` every time after; for Codex, the id of the thread
+    /// Codex started for it (ADR 0087).
+    SessionId
 }
 
 /// A string that isn't a valid id.
@@ -110,7 +111,7 @@ impl Error for ParseIdError {
 mod tests {
     use uuid::Uuid;
 
-    use super::{ClaudeSessionId, TaskId};
+    use super::{SessionId, TaskId};
 
     const SAMPLE: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
 
@@ -131,9 +132,9 @@ mod tests {
 
     #[test]
     fn parsing_rejects_a_string_that_is_not_a_uuid() {
-        let error = "not-an-id".parse::<ClaudeSessionId>().unwrap_err();
+        let error = "not-an-id".parse::<SessionId>().unwrap_err();
 
-        assert_eq!(error.to_string(), "not a valid ClaudeSessionId");
+        assert_eq!(error.to_string(), "not a valid SessionId");
         assert!(std::error::Error::source(&error).is_some());
     }
 }

@@ -25,9 +25,9 @@ pub(super) fn same_kind(earlier: WaitingChange, later: WaitingChange) -> bool {
 }
 
 /// What the history says when a change that narrows what the Task can do
-/// stopped Claude at work: `reason` says what changed.
-fn stopped_notice(reason: &str) -> String {
-    format!("Claude stopped because {reason}.")
+/// stopped `agent` at work: `reason` says what changed.
+fn stopped_notice(agent: &str, reason: &str) -> String {
+    format!("{agent} stopped because {reason}.")
 }
 
 impl Actor {
@@ -55,8 +55,11 @@ impl Actor {
             return;
         }
         if stopped {
-            self.notice_with(stopped_notice(reason), Some(NoticeRemedy::Continue))
-                .await;
+            self.notice_with(
+                stopped_notice(self.task.harness().agent(), reason),
+                Some(NoticeRemedy::Continue),
+            )
+            .await;
         }
     }
 
@@ -146,7 +149,7 @@ mod tests {
     #[test]
     fn the_notice_says_why_claude_stopped() {
         assert_eq!(
-            stopped_notice("the Task moved out of its Project"),
+            stopped_notice("Claude", "the Task moved out of its Project"),
             "Claude stopped because the Task moved out of its Project."
         );
     }

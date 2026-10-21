@@ -19,15 +19,15 @@ const ICON_SIZE: f32 = 14.;
 const ICON_GAP: f32 = 8.;
 
 /// The Questions and their answers as one compact block.
-pub(super) fn answered_questions(asked: &AnsweredQuestions, cx: &App) -> AnyElement {
+pub(super) fn answered_questions(asked: &AnsweredQuestions, agent: &str, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let count = asked.questions.len();
     let title = match (asked.declined, count) {
-        (true, 1) => "You declined to answer Claude's question".to_owned(),
-        (true, _) => "You declined to answer Claude's questions".to_owned(),
-        (false, 1) => "Claude asked a question".to_owned(),
-        (false, count) => format!("Claude asked {count} questions"),
+        (true, 1) => format!("You declined to answer {agent}'s question"),
+        (true, _) => format!("You declined to answer {agent}'s questions"),
+        (false, 1) => format!("{agent} asked a question"),
+        (false, count) => format!("{agent} asked {count} questions"),
     };
     let rows = asked.questions.iter().map(|question| {
         let answer = match (&question.answer, asked.declined) {

@@ -4,14 +4,13 @@ mod pipes;
 
 use std::future::{Future, ready};
 use std::io::{self, ErrorKind};
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use concierge_core::{ClaudeSessionId, Model, ThinkingLevel};
-use rustix::process::{Pid, Signal, kill_process_group};
+use concierge_core::{Model, SessionId, ThinkingLevel};
 use serde_json::Value;
-use tokio::process::Child;
+use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
@@ -21,11 +20,12 @@ use crate::cli::{Cli, LoginStatus, OptionalFlags};
 use crate::command;
 use crate::error::{SessionError, StartError};
 use crate::event::Event;
-use crate::ledger::{GroupLedger, Registration};
+use crate::ledger::GroupLedger;
 use crate::mcp;
 use crate::options::{SessionOptions, Tracker};
 use crate::outgoing::{self, Request};
 use crate::permission::{PermissionDecision, PermissionRequestId};
+use crate::process::HarnessProcess;
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 use pipes::{Pending, lock};
 
@@ -43,12 +43,6 @@ const TITLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// The most characters of a description a title request sends: as much of
 /// the first prompt as Claude Code reads when it titles its own sessions.
 const TITLE_DESCRIPTION: usize = 1000;
-
-/// How long a stopping process gets to exit by itself before it's killed.
-const STOP_GRACE: Duration = Duration::from_secs(5);
-
-/// How long a terminated process group gets to exit before it's killed.
-const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 
 /// The [`Backend`] over the user's `claude` CLI: one long-lived process per
 /// session, spoken to in stream-json.
@@ -138,12 +132,10 @@ async fn start_session(
         source,
     };
     let child = command.spawn().map_err(spawn_error)?;
-    // Before anything can go wrong: a daemon that dies from here on leaves
-    // the group on the ledger for the next one.
-    let registration = register(ledger, child.id()).await;
-    let mut session = CliSession::attach(child, start.session_id())
+    let (process, stdout, stdin) = HarnessProcess::attach(child, "claude", ledger)
+        .await
         .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
-    session.registration = registration;
+    let mut session = CliSession::attach(process, stdout, stdin, start.session_id());
 
     let (login, handshake) = tokio::join!(
         cli.login_status(),
@@ -169,78 +161,48 @@ async fn start_session(
     }
 }
 
-/// Tells `ledger` of the group `group` leads, off the async threads: a
-/// ledger writes a file and may ask the system about the process.
-async fn register(
-    ledger: Option<Arc<dyn GroupLedger>>,
-    group: Option<u32>,
-) -> Option<Registration> {
-    let (ledger, group) = ledger.zip(group)?;
-    match tokio::task::spawn_blocking(move || ledger.started(group)).await {
-        Ok(registration) => Some(registration),
-        Err(error) => {
-            tracing::warn!(%error, "couldn't record claude's process group");
-            None
-        }
-    }
-}
-
 /// A running `claude` process and the Claude Code session it holds.
 ///
 /// Dropping it kills the process and everything it started;
 /// [`Session::stop`] lets it exit cleanly first.
 #[derive(Debug)]
 pub struct CliSession {
-    session_id: ClaudeSessionId,
-    child: Child,
-    /// Lines for the stdin writer. `None` once the session closed stdin.
-    stdin: Option<mpsc::UnboundedSender<String>>,
+    session_id: SessionId,
+    process: HarnessProcess,
     events: mpsc::UnboundedReceiver<Event>,
     pending: Arc<Mutex<Pending>>,
-    stderr: Arc<Mutex<String>>,
-    stdin_writer: JoinHandle<()>,
     stdout_reader: JoinHandle<()>,
-    stderr_reader: JoinHandle<()>,
     requests_sent: u64,
     /// The models and slash commands it offers.
     options: Tracker,
-    /// Its process group's entry on the daemon's ledger, if there is one.
-    /// Dropped when the child is reaped, or with the session.
-    registration: Option<Registration>,
 }
 
 impl CliSession {
-    /// Takes over a freshly spawned child, or gives `None` if its pipes
-    /// weren't set up.
-    fn attach(mut child: Child, session_id: ClaudeSessionId) -> Option<Self> {
-        let stdin = child.stdin.take()?;
-        let stdout = child.stdout.take()?;
-        let stderr = child.stderr.take()?;
+    /// Takes over a freshly attached process and reads its `stdout`.
+    fn attach(
+        process: HarnessProcess,
+        stdout: ChildStdout,
+        stdin: mpsc::WeakUnboundedSender<String>,
+        session_id: SessionId,
+    ) -> Self {
         let pending = Arc::default();
-        let tail = Arc::default();
-        let (lines, unwritten) = mpsc::unbounded_channel();
         let (events, received) = mpsc::unbounded_channel();
-        Some(Self {
+        Self {
             session_id,
-            stdin_writer: tokio::spawn(pipes::write_stdin(stdin, unwritten)),
+            process,
             // The reader only holds on weakly, so stdin closes when the
             // session lets go of it.
             stdout_reader: tokio::spawn(pipes::read_stdout(
                 stdout,
                 events,
                 Arc::clone(&pending),
-                lines.downgrade(),
+                stdin,
             )),
-            stderr_reader: tokio::spawn(pipes::read_stderr(stderr, Arc::clone(&tail))),
-            child,
-            stdin: Some(lines),
             events: received,
             pending,
-            stderr: tail,
             requests_sent: 0,
             options: Tracker::default(),
-            registration: None,
-        })
+        }
     }
 
     /// Queues a line for stdin.
@@ -248,8 +210,7 @@ impl CliSession {
         if lock(&self.pending).closed {
             return Err(SessionError::Exited);
         }
-        let stdin = self.stdin.as_ref().ok_or(SessionError::Exited)?;
-        stdin.send(line).map_err(|_| SessionError::Exited)
+        self.process.send(line)
     }
 
     /// Sends a control request and waits up to `timeout` for its answer.
@@ -319,66 +280,10 @@ impl CliSession {
             &asked,
         ))
     }
-
-    /// Kills the process group, or the process alone if that fails.
-    fn kill(&mut self) {
-        let killed = self.signal_group(Signal::KILL);
-        if !killed && let Err(error) = self.child.start_kill() {
-            tracing::debug!(%error, "couldn't kill claude");
-        }
-    }
-
-    /// Sends `signal` to the process group, and says whether it went.
-    ///
-    /// Only while the child isn't reaped: until then its pid, and with it
-    /// the group's id, can't belong to anything else. That holds as long as
-    /// nothing else in the daemon reaps children behind tokio's back. Once
-    /// Claude Code has exited by itself, what it left running is its own
-    /// business.
-    fn signal_group(&self, signal: Signal) -> bool {
-        self.child
-            .id()
-            .and_then(|pid| i32::try_from(pid).ok())
-            .filter(|&pid| pid > 1)
-            .and_then(Pid::from_raw)
-            .is_some_and(|group| kill_process_group(group, signal).is_ok())
-    }
-
-    /// Reaps the child after `wait`, or kills its group and reaps it if it
-    /// hasn't exited by the end of `grace`.
-    async fn reap(&mut self, grace: Duration) -> Result<ExitStatus, SessionError> {
-        let status = if let Ok(status) = time::timeout(grace, self.child.wait()).await {
-            status
-        } else {
-            self.kill();
-            self.child.wait().await
-        };
-        // Gone, or at least reaped: the group is nobody's to clean up.
-        self.registration = None;
-        status.map_err(SessionError::Wait)
-    }
-
-    /// How the reaped process ended, with the end of its stderr.
-    async fn exit(&mut self, status: ExitStatus) -> Exit {
-        // stderr ends with the process; let its reader drain it. Something
-        // claude left running that still holds the pipe doesn't get to
-        // block the stop.
-        if time::timeout(STOP_GRACE, &mut self.stderr_reader)
-            .await
-            .is_err()
-        {
-            self.stderr_reader.abort();
-        }
-        let stderr = std::mem::take(&mut *lock(&self.stderr));
-        Exit {
-            code: status.code(),
-            stderr,
-        }
-    }
 }
 
 impl Session for CliSession {
-    fn session_id(&self) -> ClaudeSessionId {
+    fn session_id(&self) -> SessionId {
         self.session_id
     }
 
@@ -469,15 +374,13 @@ impl Session for CliSession {
     }
 
     fn has_exited(&mut self) -> bool {
-        !matches!(self.child.try_wait(), Ok(None))
+        self.process.has_exited()
     }
 
+    /// A print-mode session ends when its stdin does: the writer sends
+    /// what's queued, closes stdin, and Claude Code finishes and exits.
     async fn stop(mut self) -> Result<Exit, SessionError> {
-        // A print-mode session ends when its stdin does: the writer sends
-        // what's queued, closes stdin, and Claude Code finishes and exits.
-        self.stdin = None;
-        let status = self.reap(STOP_GRACE).await?;
-        Ok(self.exit(status).await)
+        self.process.stop().await
     }
 
     /// Terminates the whole group, never the process alone: under a
@@ -486,21 +389,14 @@ impl Session for CliSession {
     /// if it has, what it left running is its own business, as after
     /// `stop`.
     async fn terminate(mut self) -> Result<Exit, SessionError> {
-        if !self.signal_group(Signal::TERM) {
-            tracing::debug!("couldn't terminate claude's process group");
-        }
-        let status = self.reap(TERMINATE_GRACE).await?;
-        Ok(self.exit(status).await)
+        self.process.terminate().await
     }
 }
 
 impl Drop for CliSession {
     fn drop(&mut self) {
-        // Does nothing after `stop`, which reaped the child.
-        self.kill();
-        self.stdin_writer.abort();
+        // The process itself goes with `process`.
         self.stdout_reader.abort();
-        self.stderr_reader.abort();
         // The reader may not have reached the end of stdout yet: the
         // process can be reaped first, or something it left running can
         // hold the pipe. A request still waiting would otherwise wait out

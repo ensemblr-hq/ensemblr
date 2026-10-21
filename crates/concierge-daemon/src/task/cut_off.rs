@@ -17,9 +17,11 @@ use concierge_store::{Cursor, MAX_PAGE, Reader, Store, StoreError};
 /// What a call the dying daemon left without a result returns.
 const CUT_OFF_RESULT: &str = "The Concierge daemon stopped before this call finished.";
 
-/// What the history says about a turn the dying daemon left unfinished.
-const CUT_OFF_NOTICE: &str =
-    "The turn was cut off: the Concierge daemon stopped while Claude worked on it.";
+/// What the history says about a turn the dying daemon left unfinished,
+/// while `agent` worked on it.
+fn cut_off_notice(agent: &str) -> String {
+    format!("The turn was cut off: the Concierge daemon stopped while {agent} worked on it.")
+}
 
 /// How many pages of a Task's history are searched for the calls its
 /// cut-off turn left open, at most.
@@ -56,10 +58,14 @@ pub(crate) fn recover_turns(store: &mut Store) -> Result<(), StoreError> {
             .strip_prefix(MARK_PREFIX)
             .and_then(|task| task.parse::<TaskId>().ok());
         let events = match task {
-            Some(task) if reader.task(task)?.is_some() => {
-                count += 1;
-                cut_off(&reader, task, began(&mark))?
-            }
+            Some(task) => match reader.task(task)? {
+                Some(summary) => {
+                    count += 1;
+                    let agent = summary.task.harness().agent();
+                    cut_off(&reader, task, began(&mark), agent)?
+                }
+                None => Vec::new(),
+            },
             _ => Vec::new(),
         };
         store.append_with_meta(events, &[(key.as_str(), "")])?;
@@ -85,7 +91,12 @@ fn began(mark: &str) -> Hlc {
 /// What `task`'s history gets for the work that began after `since` and
 /// that the dying daemon cut off: a failed result for each call it left open, in
 /// the order they were made, then the notice.
-fn cut_off(reader: &Reader, task: TaskId, since: Hlc) -> Result<Vec<Event>, StoreError> {
+fn cut_off(
+    reader: &Reader,
+    task: TaskId,
+    since: Hlc,
+    agent: &str,
+) -> Result<Vec<Event>, StoreError> {
     let open = open_calls(reader, task, since)?;
     let results = open
         .into_iter()
@@ -99,7 +110,7 @@ fn cut_off(reader: &Reader, task: TaskId, since: Hlc) -> Result<Vec<Event>, Stor
         });
     let notice = TaskActivity::Notice {
         task,
-        text: CUT_OFF_NOTICE.to_owned(),
+        text: cut_off_notice(agent),
         remedy: None,
     };
     Ok(results.chain([notice]).map(Event::from).collect())
@@ -151,7 +162,7 @@ fn open_calls(
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{Access, AccessLevel, ApprovalMode, ClaudeSessionId, Task, TaskId};
+    use concierge_core::{Access, AccessLevel, ApprovalMode, SessionId, Task, TaskId};
     use concierge_event::{Author, Event, TaskActivity, TaskEvent};
     use uuid::Uuid;
 
@@ -166,7 +177,7 @@ mod tests {
     fn create(store: &mut Store, n: u128) -> TaskId {
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(n)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(n + 100)),
+            SessionId::from_uuid(Uuid::from_u128(n + 100)),
             Access::new(AccessLevel::FullAccess),
             ApprovalMode::Auto,
         );
@@ -251,7 +262,7 @@ mod tests {
     fn notice(task: TaskId) -> TaskActivity {
         TaskActivity::Notice {
             task,
-            text: CUT_OFF_NOTICE.to_owned(),
+            text: cut_off_notice("Claude"),
             remedy: None,
         }
     }

@@ -329,6 +329,8 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
+        harness: concierge_core::Harness::ClaudeCode,
+        harness_missing: false,
         status,
         created: 0,
         last_activity,

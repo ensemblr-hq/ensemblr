@@ -2,6 +2,7 @@
 //! count on a button that opens the list, where each can follow the
 //! default or get its own setting for this Task alone.
 
+use concierge_core::Harness;
 use gpui::{
     Anchor, App, Entity, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _,
     Window, div, px,
@@ -13,6 +14,7 @@ use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{CONNECTORS_GLYPH, ConnectorList};
 use crate::model::connectors::{TASK_NOTE, allowed_count, count_label};
+use crate::model::harness::connectors_tooltip;
 use crate::model::selection::SettingsSection;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::settings::parts::note;
@@ -29,6 +31,7 @@ const LIST_HEIGHT: f32 = 420.;
 pub(crate) fn connectors_popover(
     model: &Entity<ConnectorsModel>,
     list: &Entity<ConnectorList>,
+    harness: Harness,
     open: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
     cx: &App,
@@ -49,7 +52,7 @@ pub(crate) fn connectors_popover(
                     .ghost()
                     .icon(CONNECTORS_GLYPH)
                     .label(count.to_string())
-                    .tooltip(format!("{} this Task's Claude can use", count_label(count))),
+                    .tooltip(connectors_tooltip(&count_label(count), harness)),
             )
             .content(move |_, _, cx| {
                 let app = app.clone();

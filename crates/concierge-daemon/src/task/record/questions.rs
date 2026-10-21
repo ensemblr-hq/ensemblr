@@ -122,11 +122,11 @@ pub(crate) fn entry_kind(
     }
 }
 
-/// One line on what Claude asks, for a notification: the first question,
-/// and how many more there are.
-pub(crate) fn summary(prompt: &QuestionPrompt) -> String {
+/// One line on what `agent` asks, for a notification: the first
+/// question, and how many more there are.
+pub(crate) fn summary(prompt: &QuestionPrompt, agent: &str) -> String {
     let Some(first) = prompt.questions.first() else {
-        return "Claude has a question.".to_owned();
+        return format!("{agent} has a question.");
     };
     let question = super::sanitize(&first.question);
     match prompt.questions.len() {

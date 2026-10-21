@@ -1,0 +1,299 @@
+//! A Harness's running process: `claude`, or another Harness's program
+//! such as `codex app-server`, in a process group of its own.
+//!
+//! Every Harness runs the same way: one long-lived child, lines in on
+//! stdin, lines out on stdout, stderr kept for error reports, the group on
+//! the daemon's [`GroupLedger`]. [`HarnessProcess`] owns all of it but
+//! stdout, which each Harness reads in its own protocol.
+
+use std::fmt::{self, Debug};
+use std::io::ErrorKind;
+use std::process::ExitStatus;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use rustix::process::{Pid, Signal, kill_process_group};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time;
+
+use crate::backend::Exit;
+use crate::error::SessionError;
+use crate::ledger::{GroupLedger, Registration};
+
+/// How much of the end of stderr a process keeps for error reports.
+const STDERR_TAIL: usize = 16 * 1024;
+
+/// How long a stopping process gets to exit by itself before it's killed.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// How long a terminated process group gets to exit before it's killed.
+const TERMINATE_GRACE: Duration = Duration::from_secs(2);
+
+/// A Harness's process, in a group of its own, with a writer that owns its
+/// stdin and a reader that keeps the end of its stderr.
+///
+/// Dropping it kills the group; [`HarnessProcess::stop`] lets the process
+/// exit cleanly first.
+pub struct HarnessProcess {
+    /// The program's name, for the log.
+    name: &'static str,
+    child: Child,
+    /// Lines for the stdin writer. `None` once stdin is closed.
+    stdin: Option<mpsc::UnboundedSender<String>>,
+    stdin_writer: JoinHandle<()>,
+    stderr: Arc<Mutex<String>>,
+    stderr_reader: JoinHandle<()>,
+    /// Its group's entry on the daemon's ledger, if there is one. Dropped
+    /// when the child is reaped, or with the process.
+    registration: Option<Registration>,
+}
+
+impl Debug for HarnessProcess {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("HarnessProcess")
+            .field("name", &self.name)
+            .field("child", &self.child)
+            .field("registration", &self.registration)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HarnessProcess {
+    /// Takes over a freshly spawned `child` named `name` in the log, with
+    /// its stdin, stdout and stderr piped: tells `ledger` of its group,
+    /// then writes stdin and reads stderr from here on. Returns its stdout
+    /// for the caller's reader, with a weak handle on stdin that lets the
+    /// reader answer the process without keeping stdin open. `None` when
+    /// its pipes weren't set up.
+    pub async fn attach(
+        mut child: Child,
+        name: &'static str,
+        ledger: Option<Arc<dyn GroupLedger>>,
+    ) -> Option<(Self, ChildStdout, mpsc::WeakUnboundedSender<String>)> {
+        // Before anything can go wrong: a daemon that dies from here on
+        // leaves the group on the ledger for the next one.
+        let registration = register(ledger, child.id(), name).await;
+        let stdin = child.stdin.take()?;
+        let stdout = child.stdout.take()?;
+        let stderr = child.stderr.take()?;
+        let tail = Arc::default();
+        let (lines, unwritten) = mpsc::unbounded_channel();
+        let weak = lines.downgrade();
+        let process = Self {
+            name,
+            stdin_writer: tokio::spawn(write_stdin(stdin, unwritten, name)),
+            stderr_reader: tokio::spawn(read_stderr(stderr, Arc::clone(&tail), name)),
+            child,
+            stdin: Some(lines),
+            stderr: tail,
+            registration,
+        };
+        Some((process, stdout, weak))
+    }
+
+    /// Queues `line` for stdin; the writer adds the newline.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Exited`] once stdin is closed.
+    pub fn send(&self, line: String) -> Result<(), SessionError> {
+        let stdin = self.stdin.as_ref().ok_or(SessionError::Exited)?;
+        stdin.send(line).map_err(|_| SessionError::Exited)
+    }
+
+    /// Whether the process has already exited.
+    pub fn has_exited(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Closes stdin, which ends a Harness that reads it, and reaps the
+    /// process, killing its group if it hasn't exited within a short grace.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Wait`] when waiting for it fails.
+    pub async fn stop(&mut self) -> Result<Exit, SessionError> {
+        self.stdin = None;
+        let status = self.reap(STOP_GRACE).await?;
+        Ok(self.exit(status).await)
+    }
+
+    /// Terminates the whole group, never the process alone: under a
+    /// sandbox or a wrapper the process is not the Harness itself. If the
+    /// process hasn't exited once the grace is over, the group is killed;
+    /// if it has, what it left running is its own business, as after
+    /// [`HarnessProcess::stop`].
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Wait`] when waiting for it fails.
+    pub async fn terminate(&mut self) -> Result<Exit, SessionError> {
+        if !self.signal_group(Signal::TERM) {
+            tracing::debug!(program = self.name, "couldn't terminate the process group");
+        }
+        let status = self.reap(TERMINATE_GRACE).await?;
+        Ok(self.exit(status).await)
+    }
+
+    /// Kills the process group, or the process alone if that fails.
+    fn kill(&mut self) {
+        let killed = self.signal_group(Signal::KILL);
+        if !killed && let Err(error) = self.child.start_kill() {
+            tracing::debug!(%error, program = self.name, "couldn't kill the process");
+        }
+    }
+
+    /// Sends `signal` to the process group, and says whether it went.
+    ///
+    /// Only while the child isn't reaped: until then its pid, and with it
+    /// the group's id, can't belong to anything else. That holds as long as
+    /// nothing else in the daemon reaps children behind tokio's back. Once
+    /// the Harness has exited by itself, what it left running is its own
+    /// business.
+    fn signal_group(&self, signal: Signal) -> bool {
+        self.child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .filter(|&pid| pid > 1)
+            .and_then(Pid::from_raw)
+            .is_some_and(|group| kill_process_group(group, signal).is_ok())
+    }
+
+    /// Reaps the child after `wait`, or kills its group and reaps it if it
+    /// hasn't exited by the end of `grace`.
+    async fn reap(&mut self, grace: Duration) -> Result<ExitStatus, SessionError> {
+        let status = if let Ok(status) = time::timeout(grace, self.child.wait()).await {
+            status
+        } else {
+            self.kill();
+            self.child.wait().await
+        };
+        // Gone, or at least reaped: the group is nobody's to clean up.
+        self.registration = None;
+        status.map_err(SessionError::Wait)
+    }
+
+    /// How the reaped process ended, with the end of its stderr.
+    async fn exit(&mut self, status: ExitStatus) -> Exit {
+        // stderr ends with the process; let its reader drain it. Something
+        // the Harness left running that still holds the pipe doesn't get to
+        // block the stop.
+        if time::timeout(STOP_GRACE, &mut self.stderr_reader)
+            .await
+            .is_err()
+        {
+            self.stderr_reader.abort();
+        }
+        let stderr = std::mem::take(&mut *lock(&self.stderr));
+        Exit {
+            code: status.code(),
+            stderr,
+        }
+    }
+}
+
+impl Drop for HarnessProcess {
+    fn drop(&mut self) {
+        // Does nothing after `stop`, which reaped the child.
+        self.kill();
+        self.stdin_writer.abort();
+        self.stderr_reader.abort();
+    }
+}
+
+/// Tells `ledger` of the group `group` leads, off the async threads: a
+/// ledger writes a file and may ask the system about the process.
+async fn register(
+    ledger: Option<Arc<dyn GroupLedger>>,
+    group: Option<u32>,
+    name: &'static str,
+) -> Option<Registration> {
+    let (ledger, group) = ledger.zip(group)?;
+    match tokio::task::spawn_blocking(move || ledger.started(group)).await {
+        Ok(registration) => Some(registration),
+        Err(error) => {
+            tracing::warn!(%error, program = name, "couldn't record the process group");
+            None
+        }
+    }
+}
+
+/// Writes each line it's sent to stdin. When every sender is gone it drops
+/// stdin, which closes it. Only it touches stdin, so a line is never half
+/// written.
+async fn write_stdin(
+    mut stdin: ChildStdin,
+    mut lines: mpsc::UnboundedReceiver<String>,
+    name: &'static str,
+) {
+    while let Some(mut line) = lines.recv().await {
+        line.push('\n');
+        let written = async {
+            stdin.write_all(line.as_bytes()).await?;
+            stdin.flush().await
+        };
+        if let Err(error) = written.await {
+            if error.kind() != ErrorKind::BrokenPipe {
+                tracing::warn!(%error, program = name, "couldn't write to the process");
+            }
+            return;
+        }
+    }
+}
+
+/// Keeps the end of stderr for error reports and logs every line.
+async fn read_stderr(stderr: ChildStderr, tail: Arc<Mutex<String>>, name: &'static str) {
+    let mut lines = Lines::new(stderr);
+    while let Some(line) = lines.next_line().await {
+        tracing::debug!(line = %line.trim_end(), program = name, "stderr");
+        let mut tail = lock(&tail);
+        tail.push_str(&line);
+        if tail.len() > STDERR_TAIL {
+            let excess = tail.len() - STDERR_TAIL;
+            let cut = (excess..tail.len())
+                .find(|&index| tail.is_char_boundary(index))
+                .unwrap_or(tail.len());
+            tail.drain(..cut);
+        }
+    }
+}
+
+/// Lines of a pipe, with invalid UTF-8 replaced instead of ending the
+/// stream. Each line keeps its newline.
+#[derive(Debug)]
+pub struct Lines<R> {
+    reader: BufReader<R>,
+    buffer: Vec<u8>,
+}
+
+impl<R: AsyncRead + Unpin> Lines<R> {
+    /// The lines of `pipe`.
+    pub fn new(pipe: R) -> Self {
+        Self {
+            reader: BufReader::new(pipe),
+            buffer: Vec::new(),
+        }
+    }
+
+    /// The next line, or `None` at the end of the stream or on a read
+    /// error.
+    pub async fn next_line(&mut self) -> Option<String> {
+        self.buffer.clear();
+        match self.reader.read_until(b'\n', &mut self.buffer).await {
+            Ok(0) => None,
+            Ok(_) => Some(String::from_utf8_lossy(&self.buffer).into_owned()),
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read from a pipe");
+                None
+            }
+        }
+    }
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

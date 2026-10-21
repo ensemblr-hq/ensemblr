@@ -215,7 +215,11 @@ impl Actor {
                 concierge_claude::SessionError::UnknownPermissionRequest(_) => unknown(),
                 other => Failure::new(
                     FailureKind::Internal,
-                    format!("Couldn't pass the answer to Claude: {}", describe(&other)),
+                    format!(
+                        "Couldn't pass the answer to {}: {}",
+                        self.task.harness().agent(),
+                        describe(&other)
+                    ),
                 ),
             });
         }

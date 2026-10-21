@@ -34,8 +34,8 @@ pub(crate) fn recover_runs(store: &mut Store) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use concierge_core::{
-        Access, AccessLevel, ApprovalMode, Automation, AutomationId, ClaudeSessionId, Name, RunId,
-        RunIds, TaskDefinition, TaskId, Trigger,
+        Access, AccessLevel, ApprovalMode, Automation, AutomationId, Name, RunId, RunIds,
+        SessionId, TaskDefinition, TaskId, Trigger,
     };
     use concierge_event::{Event, TaskEvent};
     use uuid::Uuid;
@@ -46,7 +46,7 @@ mod tests {
         let ids = RunIds {
             run: RunId::from_uuid(Uuid::from_u128(n)),
             task: TaskId::from_uuid(Uuid::from_u128(n + 100)),
-            claude_session: ClaudeSessionId::from_uuid(Uuid::from_u128(n + 200)),
+            session: SessionId::from_uuid(Uuid::from_u128(n + 200)),
         };
         let (run, task) = automation.fire(store.machine(), ids).unwrap();
         store

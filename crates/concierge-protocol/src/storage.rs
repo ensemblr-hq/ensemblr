@@ -84,6 +84,10 @@ pub struct StorageTotals {
     pub outputs_elsewhere: u64,
     /// Claude Code's session files for Tasks, orphans included.
     pub claude_sessions: u64,
+    /// Codex's files for Tasks: each one's rollout and its state
+    /// directory.
+    #[serde(default)]
+    pub codex_sessions: u64,
     /// The speech models dictation downloaded.
     pub speech_models: u64,
     /// The history database with its journals.
@@ -98,6 +102,7 @@ impl StorageTotals {
             .saturating_add(self.attachments)
             .saturating_add(self.outputs_elsewhere)
             .saturating_add(self.claude_sessions)
+            .saturating_add(self.codex_sessions)
             .saturating_add(self.speech_models)
             .saturating_add(self.database)
     }
@@ -192,6 +197,10 @@ pub enum StorageItemKind {
     /// transcript, the folder beside it, or the whole entry of a Scratch,
     /// which no other Task shares.
     ClaudeCode,
+    /// A Codex Task's files (ADR 0087): its rollout under Codex's
+    /// `sessions` directory, and the state directory of its own databases
+    /// and logs.
+    Codex,
     /// The folder of speech models dictation downloaded (ADR 0027). It
     /// downloads one again the next time it is used.
     SpeechModel,
@@ -259,17 +268,32 @@ mod tests {
     }
 
     #[test]
+    fn a_codex_item_is_tagged_codex_and_a_total_without_codex_reads_as_zero() {
+        assert_eq!(
+            serde_json::to_value(StorageItemKind::Codex).unwrap(),
+            json!({"type": "codex"})
+        );
+        let totals: StorageTotals = serde_json::from_value(json!({
+            "scratch": 0, "attachments": 0, "outputs_elsewhere": 0,
+            "claude_sessions": 0, "speech_models": 0, "database": 0,
+        }))
+        .unwrap();
+        assert_eq!(totals.codex_sessions, 0);
+    }
+
+    #[test]
     fn the_totals_add_up_every_kind() {
         let totals = StorageTotals {
             scratch: 1,
             attachments: 2,
             outputs_elsewhere: 4,
             claude_sessions: 8,
+            codex_sessions: 64,
             speech_models: 16,
             database: 32,
         };
 
-        assert_eq!(totals.sum(), 63);
+        assert_eq!(totals.sum(), 127);
     }
 
     #[test]

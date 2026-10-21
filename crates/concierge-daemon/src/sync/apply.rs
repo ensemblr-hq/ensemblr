@@ -156,7 +156,11 @@ impl Registry {
             .await
         {
             Ok(Some(summary)) => {
-                shared.publish(&record::task_info(&summary, shared.status(task)));
+                shared.publish(&record::task_info(
+                    &summary,
+                    shared.status(task),
+                    shared.lacks_harness(summary.task.harness()),
+                ));
             }
             Ok(None) => shared.publish_deleted(task),
             Err(error) => {

@@ -50,6 +50,7 @@ pub(crate) use outputs::Listing;
 pub(crate) use places::Placed;
 pub(crate) use places::{FolderMap, project_places, task_places_now, with_task_places};
 pub(crate) use project::conflicts;
+pub(crate) use transcript::{codex_home, codex_sessions, find_rollout};
 
 /// What the sentence says when a turn starts without the Task's files from
 /// the Sync server, because it couldn't be used (ADR 0074, 0077).
@@ -229,13 +230,13 @@ async fn bring_down_for_turn(
     shared: &Shared,
     server: &ServerSession,
     task: &Task,
-) -> Result<(), (&'static str, FilesError)> {
+) -> Result<(), (String, FilesError)> {
     scratch::sync(shared, server, task.id(), true)
         .await
-        .map_err(|error| ("the Task's files", error))?;
+        .map_err(|error| ("the Task's files".to_owned(), error))?;
     transcript::prepare(shared, server, task)
         .await
-        .map_err(|error| ("the Task's Claude Code session", error))
+        .map_err(|error| (format!("the Task's {} session", task.harness()), error))
 }
 
 /// Starts fetching the files that events from another Machine name, in the

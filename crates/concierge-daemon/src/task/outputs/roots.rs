@@ -97,8 +97,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use concierge_core::{
-        Access, AccessLevel, ApprovalMode, ClaudeSessionId, Folder, MachineId, Name, Project,
-        ProjectId, Task, TaskId,
+        Access, AccessLevel, ApprovalMode, Folder, MachineId, Name, Project, ProjectId, SessionId,
+        Task, TaskId,
     };
     use uuid::Uuid;
 
@@ -115,7 +115,7 @@ mod tests {
         .with_folder(Folder::new("/home/ada/Receipts").unwrap());
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            SessionId::from_uuid(Uuid::from_u128(3)),
             Access::new(AccessLevel::FolderAccess),
             ApprovalMode::Ask,
         )
@@ -167,7 +167,7 @@ mod tests {
         let layout = Layout::new("/data".into(), "/home/ada".into());
         let task = Task::new(
             TaskId::from_uuid(Uuid::from_u128(1)),
-            ClaudeSessionId::from_uuid(Uuid::from_u128(3)),
+            SessionId::from_uuid(Uuid::from_u128(3)),
             Access::new(AccessLevel::FolderAccess),
             ApprovalMode::Ask,
         )

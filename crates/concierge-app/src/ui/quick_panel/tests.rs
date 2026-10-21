@@ -60,6 +60,8 @@ fn asking_chat(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Tas
                         approval_mode: ApprovalMode::Ask,
                         model: None,
                         thinking_level: None,
+                        harness: concierge_core::Harness::ClaudeCode,
+                        harness_missing: false,
                         status: TaskStatus::AwaitingAnswer,
                         created: 0,
                         last_activity: 0,

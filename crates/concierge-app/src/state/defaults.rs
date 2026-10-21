@@ -8,6 +8,7 @@
 use concierge_client::{
     ClientError, DefaultsWithModels, FailureKind, ModelOption, NewTaskDefaults,
 };
+use concierge_core::Harness;
 use gpui::{Context, Entity, Subscription, Task};
 
 use crate::model::defaults::{
@@ -22,6 +23,8 @@ pub(crate) struct DefaultsModel {
     stored: Option<NewTaskDefaults>,
     /// The models the latest `claude` offered, as the daemon last said.
     models: Vec<ModelOption>,
+    /// The Harnesses installed on this Machine, as the daemon last said.
+    installed_harnesses: Vec<Harness>,
     /// What the user asked for, until the daemon answers.
     asked: Option<NewTaskDefaults>,
     /// Why the defaults couldn't be read.
@@ -59,6 +62,7 @@ impl DefaultsModel {
             app,
             stored: None,
             models: Vec::new(),
+            installed_harnesses: Vec::new(),
             asked: None,
             load_failed: None,
             refusal: None,
@@ -92,9 +96,14 @@ impl DefaultsModel {
             let _gone = this.update(cx, |this, cx| {
                 this.loading = None;
                 match read {
-                    Ok(DefaultsWithModels { defaults, models }) => {
+                    Ok(DefaultsWithModels {
+                        defaults,
+                        models,
+                        installed_harnesses,
+                    }) => {
                         this.stored = Some(defaults);
                         this.models = models;
+                        this.installed_harnesses = installed_harnesses;
                         this.load_failed = None;
                     }
                     Err(error) => {
@@ -117,6 +126,11 @@ impl DefaultsModel {
     /// The models the latest `claude` offered: empty until one started.
     pub(crate) fn models(&self) -> &[ModelOption] {
         &self.models
+    }
+
+    /// The Harnesses installed on this Machine: empty until the daemon said.
+    pub(crate) fn installed_harnesses(&self) -> &[Harness] {
+        &self.installed_harnesses
     }
 
     /// The question `change` asks before it is saved, or `None` after
@@ -195,9 +209,18 @@ impl DefaultsModel {
         cx: &mut Context<'_, Self>,
     ) {
         self.in_flight = false;
-        if let Ok(DefaultsWithModels { defaults, models }) = &saved {
+        if let Ok(DefaultsWithModels {
+            defaults,
+            models,
+            installed_harnesses,
+        }) = &saved
+        {
             self.stored = Some(defaults.clone());
             self.models.clone_from(models);
+            self.installed_harnesses.clone_from(installed_harnesses);
+            let (installed, default) = (installed_harnesses.clone(), defaults.harness);
+            self.app
+                .update(cx, |app, cx| app.take_in_harnesses(installed, default, cx));
         }
         if let Err(error) = &saved {
             if let ClientError::Daemon(failure) = error

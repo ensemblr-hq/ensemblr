@@ -3,6 +3,7 @@
 //! Read from the store in one go, before anything on disk is looked at.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use concierge_core::{Output, Project, ProjectId, Task, TaskId};
 use concierge_store::{Reader, StoreError};
@@ -37,6 +38,8 @@ pub(crate) struct Inventory {
     /// The Tasks the warm spare holds a Scratch for, which no Chat has
     /// recorded yet (ADR 0023). Their Scratch is no orphan.
     pub(crate) reserved: Vec<TaskId>,
+    /// Codex's home directory, where the rollouts of its Tasks are.
+    pub(crate) codex_home: PathBuf,
 }
 
 impl Inventory {
@@ -82,6 +85,7 @@ impl Inventory {
             tasks,
             projects: reader.every_project()?,
             reserved: Vec::new(),
+            codex_home: PathBuf::new(),
         })
     }
 

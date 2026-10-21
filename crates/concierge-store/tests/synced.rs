@@ -15,7 +15,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{deliver, folder, project, project_id, store_at, task, task_id};
-use concierge_core::{ClaudeSessionId, MachineId, Output, OutputChange};
+use concierge_core::{MachineId, Output, OutputChange, SessionId};
 use concierge_event::{
     BlobHash, BlobRef, Event, EventId, FileContent, FilesEvent, Hlc, ProjectEvent, ProjectFile,
     ProjectFileRoot, Replicated, ScratchFile, TaskActivity, TaskEvent,
@@ -46,7 +46,7 @@ fn scratch(n: u128, files: &[(&str, FileContent)]) -> Event {
 fn session_part(n: u128, session: u128, part: u32, content: &str) -> Event {
     Event::Files(FilesEvent::SessionStored {
         task: task_id(n),
-        session: ClaudeSessionId::from_uuid(Uuid::from_u128(session)),
+        session: SessionId::from_uuid(Uuid::from_u128(session)),
         part,
         blob: blob(content),
     })
@@ -377,10 +377,7 @@ fn a_transcript_is_the_parts_that_follow_each_other() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(
-        parts.session,
-        ClaudeSessionId::from_uuid(Uuid::from_u128(0x200))
-    );
+    assert_eq!(parts.session, SessionId::from_uuid(Uuid::from_u128(0x200)));
     assert_eq!(parts.parts, [blob("zero"), blob("one"), blob("two")]);
 }
 
@@ -425,10 +422,7 @@ fn part_zero_starts_the_transcript_over() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(
-        parts.session,
-        ClaudeSessionId::from_uuid(Uuid::from_u128(0x777))
-    );
+    assert_eq!(parts.session, SessionId::from_uuid(Uuid::from_u128(0x777)));
     assert_eq!(parts.parts, [blob("again"), blob("next")]);
 }
 

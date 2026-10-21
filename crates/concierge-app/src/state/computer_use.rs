@@ -8,7 +8,7 @@
 //! `ui::computer_use`.
 
 use concierge_client::{Client, ComputerUseEvent, ComputerUseState, Update};
-use concierge_core::TaskId;
+use concierge_core::{Harness, TaskId};
 use gpui::{App, Context, Entity, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -208,6 +208,15 @@ impl ComputerUseHost {
     /// The consent questions and overlays.
     pub(crate) const fn model(&self) -> &ComputerUse {
         &self.model
+    }
+
+    /// The Harness `task` runs on: Claude Code until the list has it.
+    pub(crate) fn task_harness(&self, task: TaskId, cx: &App) -> Harness {
+        self.app
+            .read(cx)
+            .tasks()
+            .get(task)
+            .map_or(Harness::ClaudeCode, |info| info.harness)
     }
 
     /// `task`'s title, as the sidebar shows it.

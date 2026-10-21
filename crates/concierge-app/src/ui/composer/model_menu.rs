@@ -3,7 +3,7 @@
 //! model without levels is picked as it is.
 
 use concierge_client::ModelOption;
-use concierge_core::ThinkingLevel;
+use concierge_core::{Harness, ThinkingLevel};
 use gpui::{Context, Entity, ParentElement as _, SharedString, Styled as _, Window, div, px};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName};
@@ -23,7 +23,7 @@ const MODELS_WIDTH: f32 = 240.;
 /// and the gap after it. The note lines up with the names.
 const NAME_INDENT: f32 = 20.;
 
-/// The thinking level the Task runs at, `None` inside for Claude Code's
+/// The thinking level the Task runs at, `None` inside for its Harness's
 /// default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Running(pub(crate) Option<ThinkingLevel>);
@@ -31,9 +31,9 @@ pub(crate) struct Running(pub(crate) Option<ThinkingLevel>);
 /// What the Task runs on now, as the menu checks it.
 #[derive(Debug, Clone, Default)]
 struct Current {
-    /// The Task's model, `None` for Claude Code's default.
+    /// The Task's model, `None` for its Harness's default.
     model: Option<String>,
-    /// The Task's thinking level, `None` for Claude Code's default.
+    /// The Task's thinking level, `None` for its Harness's default.
     level: Option<ThinkingLevel>,
 }
 
@@ -49,6 +49,7 @@ pub(crate) fn model_menu(
         model: info.model.clone(),
         level: info.thinking_level,
     });
+    let harness = task.info().map_or(Harness::ClaudeCode, |info| info.harness);
     let models = task.options().models.clone();
     // The level each row is checked at: the Task's, as it runs on the
     // current model.
@@ -69,7 +70,13 @@ pub(crate) fn model_menu(
             let name = shown_name(&model).to_owned();
             let state = state.clone();
             menu.submenu_with_icon(Some(icon), name, window, cx, move |menu, _, _| {
-                level_menu(menu, &model, checked.then_some(Running(running)), &state)
+                level_menu(
+                    menu,
+                    &model,
+                    harness,
+                    checked.then_some(Running(running)),
+                    &state,
+                )
             })
         },
     )
@@ -94,13 +101,14 @@ fn model_item(model: &ModelOption, checked: bool, state: &Entity<ComposerState>)
     })
 }
 
-/// What `model` says about itself, then Claude Code's default and the
+/// What `model` says about itself, then `harness`'s default and the
 /// levels `model` offers, as Settings words them. `running` is the level
 /// the Task runs at when `model` is its model; picking a row picks the
 /// model and the level together.
 pub(crate) fn level_menu(
     menu: PopupMenu,
     model: &ModelOption,
+    harness: Harness,
     running: Option<Running>,
     state: &Entity<ComposerState>,
 ) -> PopupMenu {
@@ -120,18 +128,17 @@ pub(crate) fn level_menu(
             let picked = model_choice(model);
             let level = row.level;
             let state = state.clone();
-            menu.item(
-                choice(MENU_WIDTH, row.label, row.detail, checked, false).on_click(
-                    move |_, _, cx| {
-                        if !checked {
-                            let picked = picked.clone();
-                            state.update(cx, |state, cx| {
-                                state.set_model_and_level(picked, level, cx);
-                            });
-                        }
-                    },
-                ),
-            )
+            let (label, detail) = row.texts_for(harness);
+            menu.item(choice(MENU_WIDTH, label, detail, checked, false).on_click(
+                move |_, _, cx| {
+                    if !checked {
+                        let picked = picked.clone();
+                        state.update(cx, |state, cx| {
+                            state.set_model_and_level(picked, level, cx);
+                        });
+                    }
+                },
+            ))
         })
 }
 

@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use concierge_core::Harness;
 use tokio::process::Command;
 use tokio::time::timeout;
 
@@ -217,7 +218,8 @@ pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
 /// What starts a `claude` under Seatbelt: the profile for `reach`, the
 /// proxy's port, and a temporary directory of the sandbox's own in place of
 /// `/tmp`, for every tool and for Claude Code, which would otherwise use
-/// `/tmp/claude-<uid>` (`CLAUDE_CODE_TMPDIR`).
+/// `/tmp/claude-<uid>` (`CLAUDE_CODE_TMPDIR`). Behind an allowlist, a Codex
+/// Task's also gets the certificates it trusts as a file ([`codex_roots`]).
 pub(crate) fn entry(
     reach: &Reach,
     _overlays: bool,
@@ -239,11 +241,34 @@ pub(crate) fn entry(
         arguments: vec!["-p".into(), profile.into(), "--".into()],
         directories: vec![TEMPORARY],
         proxy: format!("127.0.0.1:{port}"),
-        environment: vec![
+        environment: [
             ("TMPDIR", OsString::from(&temporary)),
             ("CLAUDE_CODE_TMPDIR", OsString::from(&temporary)),
-        ],
+        ]
+        .into_iter()
+        .chain(codex_roots(reach))
+        .collect(),
     }
+}
+
+/// The system's certificates as a file, which every sandbox reads under
+/// `/etc`.
+const CERTIFICATES: &str = "/etc/ssl/cert.pem";
+
+/// Where the trust service is out of reach, points a Codex Task's Codex at
+/// [`CERTIFICATES`]. Its HTTP client otherwise asks that service about every
+/// certificate and, denied, fails every request; given a file it checks
+/// them itself. Any other Task's sandbox is left as it was.
+fn codex_roots(reach: &Reach) -> Option<(&'static str, OsString)> {
+    (reach.harness() == Harness::Codex && !trust_service(reach))
+        .then(|| ("CODEX_CA_CERTIFICATE", OsString::from(CERTIFICATES)))
+}
+
+/// Whether the sandbox may ask the system's trust service about
+/// certificates: only where the network is open, since it fetches what a
+/// certificate points at past the proxy.
+fn trust_service(reach: &Reach) -> bool {
+    matches!(reach.network(), NetworkPolicy::Open)
 }
 
 /// The Seatbelt profile for a sandbox that reaches `reach`, whose session
@@ -352,8 +377,9 @@ fn regex_escape(text: &str) -> String {
 
 /// The rules that let the sandbox reach its proxy and its forwarded ports,
 /// and listen on `127.0.0.1`. Where the level's network is open, Go's and
-/// Swift's TLS can ask the system's trust service about certificates; an
-/// allowlist keeps it out, since it fetches what a certificate points at.
+/// Swift's TLS, and Codex's, can ask the system's trust service about
+/// certificates; an allowlist keeps it out, since it fetches what a
+/// certificate points at.
 fn network(profile: &mut String, reach: &Reach, proxy_port: u16) {
     let ports = std::iter::once(proxy_port).chain(reach.ports().iter().copied());
     for port in ports {
@@ -364,7 +390,7 @@ fn network(profile: &mut String, reach: &Reach, proxy_port: u16) {
     }
     profile.push_str("(allow network-bind (local ip \"localhost:*\"))\n");
     profile.push_str("(allow network-inbound (local ip \"localhost:*\"))\n");
-    if matches!(reach.network(), NetworkPolicy::Open) {
+    if trust_service(reach) {
         profile.push_str("(allow mach-lookup (global-name \"com.apple.trustd.agent\"))\n");
     }
 }
@@ -506,9 +532,9 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use concierge_core::AccessLevel;
+    use concierge_core::{AccessLevel, Harness};
 
-    use super::{ancestors, profile, quote, regex_escape};
+    use super::{CERTIFICATES, ancestors, codex_roots, profile, quote, regex_escape};
     use crate::config::{Config, ServerException};
     use crate::places::Places;
     use crate::reach::Reach;
@@ -516,6 +542,9 @@ mod tests {
     fn places(home: &Path) -> Places {
         Places {
             home: home.to_owned(),
+            harness: Harness::ClaudeCode,
+            codex_home: None,
+            codex_state: None,
             scratch: home.join("data/scratch/me"),
             project: None,
             folders: vec![home.join("Taxes")],
@@ -607,6 +636,35 @@ mod tests {
         let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init"));
 
         assert!(profile.contains("com.apple.trustd.agent"));
+    }
+
+    #[test]
+    fn behind_an_allowlist_codex_trusts_the_systems_certificate_file_it_can_read() {
+        let (_root, home) = world();
+        let places = Places {
+            harness: Harness::Codex,
+            ..places(&home)
+        };
+        let sandboxed = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+        let open = Reach::new(AccessLevel::HomeAccess, &places, &Config::default()).unwrap();
+
+        let (name, file) = codex_roots(&sandboxed).expect("a certificate file");
+
+        assert_eq!(name, "CODEX_CA_CERTIFICATE");
+        assert_eq!(file, CERTIFICATES);
+        // Seatbelt decides by the path without links: `/private/etc`.
+        assert!(sandboxed.shows(&fs::canonicalize(CERTIFICATES).unwrap()));
+        assert_eq!(codex_roots(&open), None, "trustd is reachable there");
+    }
+
+    #[test]
+    fn a_claude_code_task_behind_an_allowlist_gets_no_codex_certificate_file() {
+        let (_root, home) = world();
+        for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
+            let reach = Reach::new(level, &places(&home), &Config::default()).unwrap();
+
+            assert_eq!(codex_roots(&reach), None, "{level}");
+        }
     }
 
     #[test]

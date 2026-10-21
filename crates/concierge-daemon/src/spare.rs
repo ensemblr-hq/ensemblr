@@ -21,8 +21,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use concierge_claude::{Build, CliBackend, SpawnSettings, WarmSpare};
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, ClaudeSessionId, Model, Task, TaskId, ThinkingLevel,
-    WORK_FOLDER,
+    Access, AccessLevel, ApprovalMode, Model, SessionId, Task, TaskId, ThinkingLevel, WORK_FOLDER,
 };
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -287,7 +286,7 @@ impl Inner {
     ) -> Option<concierge_claude::CliSession> {
         let task = Task::new(
             reservation.task,
-            request.claude_session(),
+            request.session(),
             request.access(),
             request.approval_mode(),
         )
@@ -408,7 +407,7 @@ impl Inner {
             .map_err(PrepareError::Scratch)?;
         let candidate = Task::new(
             task,
-            ClaudeSessionId::from_uuid(Uuid::new_v4()),
+            SessionId::from_uuid(Uuid::new_v4()),
             Access::new(AccessLevel::FullAccess),
             start.approval_mode,
         )

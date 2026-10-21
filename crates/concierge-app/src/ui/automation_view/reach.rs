@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use concierge_client::ProjectInfo;
-use concierge_core::{AccessLevel, ProjectId};
+use concierge_core::{AccessLevel, Harness, ProjectId};
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, px,
@@ -109,6 +109,7 @@ impl AutomationView {
             draft.access,
             &draft.grants,
             self.app.read(cx).grant_statuses(),
+            Harness::ClaudeCode,
         );
         let rows = items
             .into_iter()

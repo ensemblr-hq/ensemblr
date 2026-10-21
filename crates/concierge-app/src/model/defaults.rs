@@ -8,7 +8,7 @@
 //! why, and still shows its refusal when it does.
 
 use concierge_client::NewTaskDefaults;
-use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 
 use crate::model::approval::{NEVER_ASK_DETAIL, USE_NEVER_ASK, ask_before};
 use crate::model::grants::{LEVELS, describe_level, widens_approval};
@@ -38,6 +38,8 @@ pub(crate) enum DefaultsChange {
     Model(Option<String>),
     /// New Tasks think at this level, or at Claude Code's default.
     Thinking(Option<ThinkingLevel>),
+    /// New Tasks run on this Harness.
+    Harness(Harness),
 }
 
 /// The defaults `change` turns `from` into. A level that doesn't permit a
@@ -83,6 +85,10 @@ pub(crate) fn apply(from: &NewTaskDefaults, change: DefaultsChange) -> NewTaskDe
             thinking_level,
             ..from.clone()
         },
+        DefaultsChange::Harness(harness) => NewTaskDefaults {
+            harness: Some(harness),
+            ..from.clone()
+        },
     }
 }
 
@@ -120,7 +126,8 @@ pub(crate) struct Confirmation {
 
 /// The question `change` asks first, when it widens what every new Task
 /// can do: Full access, Auto, or a Grant switched on. Lowering never asks,
-/// and neither does a model or thinking level, which reach nothing new.
+/// and neither does a model, thinking level or Harness, which reach nothing
+/// new.
 pub(crate) fn confirmation(
     from: &NewTaskDefaults,
     change: &DefaultsChange,
@@ -170,7 +177,8 @@ pub(crate) fn confirmation(
         | DefaultsChange::Grant(..)
         | DefaultsChange::Follow(_)
         | DefaultsChange::Model(_)
-        | DefaultsChange::Thinking(_) => None,
+        | DefaultsChange::Thinking(_)
+        | DefaultsChange::Harness(_) => None,
     }
 }
 
@@ -244,7 +252,7 @@ pub(crate) const APPROVAL_MODES: [(ApprovalMode, &str); 3] = [
 #[cfg(test)]
 mod tests {
     use concierge_client::NewTaskDefaults;
-    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 
     use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
 
@@ -256,7 +264,21 @@ mod tests {
             follow_last_choice: true,
             model: None,
             thinking_level: None,
+            harness: None,
         }
+    }
+
+    #[test]
+    fn picking_a_harness_sets_it_for_new_tasks_and_asks_nothing() {
+        let from = defaults(AccessLevel::FolderAccess, vec![]);
+
+        let to = apply(&from, DefaultsChange::Harness(Harness::Codex));
+
+        assert_eq!(to.harness, Some(Harness::Codex));
+        assert_eq!(
+            confirmation(&from, &DefaultsChange::Harness(Harness::Codex)),
+            None
+        );
     }
 
     #[test]

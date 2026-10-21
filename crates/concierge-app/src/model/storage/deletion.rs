@@ -18,6 +18,9 @@ pub(crate) struct Deletion {
     pub(crate) scratch: Option<u64>,
     /// The bytes its Claude Code files take, when there are any.
     pub(crate) session: Option<u64>,
+    /// The bytes its Codex rollout and state directory take, when there
+    /// are any.
+    pub(crate) codex: Option<u64>,
     /// The files it created outside its Scratch that are still there and
     /// may go to the trash, by path. Files it changed, such as a
     /// `~/.bashrc` Claude edited, are never offered: they were the user's
@@ -38,6 +41,7 @@ impl Deletion {
         Self {
             scratch: added(|item| matches!(item.kind, StorageItemKind::Scratch { .. })),
             session: added(|item| matches!(item.kind, StorageItemKind::ClaudeCode)),
+            codex: added(|item| matches!(item.kind, StorageItemKind::Codex)),
             elsewhere: there()
                 .filter(|item| {
                     item.removable
@@ -72,6 +76,9 @@ pub(crate) fn description(deletion: Option<&Deletion>, note: Option<&str>) -> St
                 deletion
                     .session
                     .map(|bytes| format!("its Claude Code session ({})", size(bytes))),
+                deletion
+                    .codex
+                    .map(|bytes| format!("its Codex session ({})", size(bytes))),
             ]
             .into_iter()
             .flatten()
@@ -215,6 +222,27 @@ mod tests {
             description(Some(&deletion), None),
             "Its conversation goes, and its Scratch (2.1 KB) and its Claude Code session \
              (48 KB) move to the trash."
+        );
+    }
+
+    #[test]
+    fn a_codex_tasks_files_are_named_as_its_codex_session() {
+        let deletion = Deletion::of(&task(vec![
+            item(
+                "/s",
+                StorageItemKind::Scratch { attachments: 0 },
+                true,
+                2_100,
+            ),
+            item("/r.jsonl", StorageItemKind::Codex, true, 48_000),
+            item("/state", StorageItemKind::Codex, true, 2_000),
+        ]));
+
+        assert_eq!(deletion.session, None);
+        assert_eq!(
+            description(Some(&deletion), None),
+            "Its conversation goes, and its Scratch (2.1 KB) and its Codex session \
+             (50 KB) move to the trash."
         );
     }
 

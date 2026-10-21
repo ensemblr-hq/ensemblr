@@ -12,6 +12,7 @@
 //! pictures on the clipboard (`ui::paste`).
 
 use concierge_client::TaskStatus;
+use concierge_core::Harness;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
@@ -30,6 +31,7 @@ use gpui_component::{
 use crate::model::composer::{Edit, picker_label, position_of, spaced_insert};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
+use crate::model::harness::ask_anything;
 use crate::state::app::{DraftReturned, DraftWaiting};
 use crate::state::composer::{ComposerState, Popup};
 use crate::state::dictation::{self, Dictated, DictationModel};
@@ -64,6 +66,8 @@ pub(crate) struct Composer {
     /// Attachments.
     paste: PasteCatcher,
     dictation: Option<Entity<DictationModel>>,
+    /// The Harness the placeholder names: the Task's, once it is known.
+    harness: Harness,
     /// Keeps the popup's selected item in view.
     popup_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -77,16 +81,21 @@ impl Composer {
     ) -> Self {
         // Every Enter the composer doesn't take adds a new line: which one
         // sends is the user's choice, decided in `on_enter`.
+        let harness = task.read(cx).harness();
+        let placeholder = ask_anything(harness);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Ask Claude anything…")
+                .placeholder(placeholder)
                 .submit_on_enter(false)
         });
         let state = cx.new(|cx| ComposerState::new(task.clone(), cx));
         let dictation = dictation::dictation(cx);
         let mut subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.observe(&task, |_, _, cx| cx.notify()),
+            cx.observe_in(&task, window, |this, task, window, cx| {
+                this.follow_harness(task.read(cx).harness(), window, cx);
+                cx.notify();
+            }),
             // Every change to the text or the cursor, for the popup.
             cx.observe(&input, |this, _, cx| this.sync(cx)),
             // The box clears the moment the message shows in the history,
@@ -148,12 +157,29 @@ impl Composer {
             input,
             paste,
             dictation,
+            harness,
             popup_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.restore(window, cx);
         this.take_draft(window, cx);
         this
+    }
+
+    /// Words the placeholder for `harness` when the Task turns out to run
+    /// on another than the one it was opened with.
+    fn follow_harness(
+        &mut self,
+        harness: Harness,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.harness != harness {
+            self.harness = harness;
+            self.input.update(cx, |input, cx| {
+                input.set_placeholder(ask_anything(harness), window, cx);
+            });
+        }
     }
 
     /// Puts the draft the composer left when last open back in the field,
@@ -478,7 +504,7 @@ impl Composer {
                     .gap_1()
                     .children(
                         task.context_window()
-                            .map(|usage| context_window_meter::meter(usage, cx)),
+                            .map(|usage| context_window_meter::meter(usage, task.harness(), cx)),
                     )
                     .children(
                         self.dictation
@@ -530,9 +556,12 @@ impl Composer {
             .loading(task.is_changing_model())
             .disabled(empty)
             .tooltip(if empty {
-                "The models show up once Claude has started"
+                format!(
+                    "The models show up once {} has started",
+                    task.harness().agent()
+                )
             } else {
-                "The model and thinking level this Task runs on, from its next message"
+                "The model and thinking level this Task runs on, from its next message".to_owned()
             })
             .dropdown_menu(move |menu, window, cx| model_menu::model_menu(menu, &state, window, cx))
     }

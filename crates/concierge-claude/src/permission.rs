@@ -14,7 +14,10 @@ use crate::question::{self, QuestionRequest};
 pub struct PermissionRequestId(String);
 
 impl PermissionRequestId {
-    pub(crate) const fn new(id: String) -> Self {
+    /// The id `id`, as the backend that asks picks it. Another backend,
+    /// such as Codex's, makes its own ids this way.
+    #[must_use]
+    pub const fn new(id: String) -> Self {
         Self(id)
     }
 

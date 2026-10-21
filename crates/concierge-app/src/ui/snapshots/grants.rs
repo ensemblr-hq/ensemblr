@@ -1,7 +1,7 @@
 //! The snapshots of Computer use's consent prompt and overlay, and of the Access level and Grant menus.
 
 use crate::model::grants::{
-    ACCESS_CHANGE_NOTE, GRANT_CHANGE_NOTE, GrantStatuses, access_items, grant_items,
+    GrantStatuses, access_change_note, access_items, grant_change_note, grant_items,
     hold_back_grants, hold_back_levels,
 };
 use crate::state::computer_use::{ComputerUseHost, HostFeed};
@@ -12,7 +12,7 @@ use crate::ui::computer_use::{
 use concierge_client::{
     ComputerUseState, ConsentRequest, GrantAvailability, GrantStatus, OverlayInfo,
 };
-use concierge_core::{AccessLevel, Grant};
+use concierge_core::{AccessLevel, Grant, Harness};
 use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Window, px, size};
 use gpui_component::menu::PopupMenu;
 use gpui_component::{Theme, ThemeMode};
@@ -117,7 +117,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                     } else {
                         access_items(AccessLevel::HomeAccess, &held)
                     },
-                    Some(ACCESS_CHANGE_NOTE),
+                    Some(access_change_note(Harness::ClaudeCode).into()),
                     false,
                     |_, _| {},
                 )
@@ -127,11 +127,21 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                     menu,
                     SUBMENU_WIDTH,
                     if during_session {
-                        hold_back_grants(grant_items(AccessLevel::HomeAccess, &held, &statuses))
+                        hold_back_grants(grant_items(
+                            AccessLevel::HomeAccess,
+                            &held,
+                            &statuses,
+                            Harness::ClaudeCode,
+                        ))
                     } else {
-                        grant_items(AccessLevel::HomeAccess, &held, &statuses)
+                        grant_items(
+                            AccessLevel::HomeAccess,
+                            &held,
+                            &statuses,
+                            Harness::ClaudeCode,
+                        )
                     },
-                    Some(GRANT_CHANGE_NOTE),
+                    Some(grant_change_note(Harness::ClaudeCode).into()),
                     |_| false,
                     |_, _, _| {},
                 )

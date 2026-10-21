@@ -222,6 +222,23 @@ impl Actor {
         ))
     }
 
+    /// Refuses a message in a Task whose Harness this Machine doesn't have:
+    /// it can read the Task but not run its turns (ADR 0087).
+    pub(super) fn refuse_missing_harness(&self) -> Result<(), Failure> {
+        let harness = self.task.harness();
+        if !self.shared.lacks_harness(harness) {
+            return Ok(());
+        }
+        // Installed since the daemon started, it is taken in by a restart.
+        self.shared.look_for_codex();
+        Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!(
+                "This Task runs on {harness}, which isn't installed on this computer. Install it to continue the Task here."
+            ),
+        ))
+    }
+
     /// Refuses to move a Task other Accounts share into a Project
     /// (ADR 0066).
     pub(super) fn refuse_shared_into_project(&self) -> Result<(), Failure> {

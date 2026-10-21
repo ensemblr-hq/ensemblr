@@ -31,7 +31,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use concierge_client::{Client, ClientError, FailureKind, SendOutcome, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, TaskId};
 
 use crate::account::AccountCommand;
 use crate::automation::{AutomationCommand, AutomationRef, GrantName};
@@ -81,6 +81,11 @@ enum Command {
         /// a Task to, or Full access if neither.
         #[arg(long, value_enum, conflicts_with = "task")]
         access: Option<Level>,
+        /// The Harness the new Task runs on, for its whole life. Without
+        /// it, the default for new Tasks: Claude Code unless you set
+        /// another.
+        #[arg(long, value_enum, conflicts_with = "task")]
+        harness: Option<HarnessName>,
         /// Switch a Grant on for the new Task. Repeat it for more. The
         /// Access level must permit it: Browser control needs Folder access
         /// or higher, Computer use needs Full access. Without it or
@@ -350,6 +355,22 @@ impl From<Level> for AccessLevel {
     }
 }
 
+/// A Harness as `--harness` takes it: `claude-code` or `codex`.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum HarnessName {
+    ClaudeCode,
+    Codex,
+}
+
+impl From<HarnessName> for Harness {
+    fn from(name: HarnessName) -> Self {
+        match name {
+            HarnessName::ClaudeCode => Self::ClaudeCode,
+            HarnessName::Codex => Self::Codex,
+        }
+    }
+}
+
 /// Why a command failed.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum CliError {
@@ -452,6 +473,7 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
             project,
             folders,
             access,
+            harness,
             grants,
             no_grants,
             auto,
@@ -470,6 +492,7 @@ async fn followed(client: &Client, command: Command) -> Result<ExitCode, CliErro
                 project,
                 folders,
                 access: access.map(AccessLevel::from),
+                harness: harness.map(Harness::from),
                 grants: named_grants(grants, no_grants),
                 approval_mode,
             };
@@ -679,6 +702,7 @@ struct NewTask {
     project: Option<ProjectRef>,
     folders: Vec<PathBuf>,
     access: Option<AccessLevel>,
+    harness: Option<Harness>,
     grants: Option<Vec<Grant>>,
     approval_mode: Option<ApprovalMode>,
 }
@@ -698,7 +722,8 @@ async fn chat(
             None => None,
         };
         let task = client
-            .create_task_holding(
+            .create_task_on(
+                new.harness,
                 new.access,
                 new.approval_mode,
                 project,

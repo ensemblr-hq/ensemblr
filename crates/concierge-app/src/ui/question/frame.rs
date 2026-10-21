@@ -25,9 +25,13 @@ const REVIEW_TEXT_ROOM: f32 = 140.;
 /// How thick the line under the step the card is on is.
 const STEP_MARK: f32 = 2.;
 
-/// The card's header. One Question: that Claude has a question. More: a
+/// The card's header. One Question: that `agent` has a question. More: a
 /// step for each and the review, and how far the answers have got.
-pub(super) fn header(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) -> AnyElement {
+pub(super) fn header(
+    form: &QuestionForm,
+    agent: &str,
+    cx: &mut Context<'_, QuestionCard>,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let icon = Icon::new(Lucide::MessageCircleQuestionMark)
         .size(px(15.))
@@ -41,7 +45,7 @@ pub(super) fn header(form: &QuestionForm, cx: &mut Context<'_, QuestionCard>) ->
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
-                    .child("Claude has a question"),
+                    .child(format!("{agent} has a question")),
             )
             .into_any_element();
     }

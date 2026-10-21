@@ -147,6 +147,7 @@ impl Changes {
             thinking_level: self
                 .thinking
                 .map_or(current.thinking_level, Thinking::level),
+            harness: current.harness,
         }
     }
 }
@@ -257,6 +258,7 @@ mod tests {
             follow_last_choice: true,
             model: None,
             thinking_level: None,
+            harness: None,
         }
     }
 

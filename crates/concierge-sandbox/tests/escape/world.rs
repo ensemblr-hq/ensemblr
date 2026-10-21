@@ -8,7 +8,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use concierge_core::AccessLevel;
+use concierge_core::{AccessLevel, Harness};
 use concierge_sandbox::{
     Config, Places, Prepared, Reach, Sandbox, ServerException, candidates, claude_projects_entry,
 };
@@ -144,6 +144,9 @@ impl World {
         let tests = env::current_exe().unwrap().parent().unwrap().to_owned();
         Places {
             home: self.home.clone(),
+            harness: Harness::ClaudeCode,
+            codex_home: None,
+            codex_state: None,
             scratch: self.scratch.clone(),
             project: Some(self.project.clone()),
             folders: vec![self.home.join("Taxes"), self.home.join("Worktree")],
@@ -153,6 +156,40 @@ impl World {
             session: Some(SESSION.to_owned()),
             earlier: Vec::new(),
         }
+    }
+
+    /// The places of a Codex Task whose `CODEX_HOME` is `codex-home` in the
+    /// home directory, which holds a login, a configuration, a thread's
+    /// rollout, the state database and its journal every Codex shares, a
+    /// memory and a prompt history. The Task's own state directory is in the
+    /// daemon's data directory, made as the daemon makes it.
+    pub(crate) fn codex_places(&self) -> Places {
+        let codex_home = self.home.join("codex-home");
+        for (name, contents) in [
+            ("auth.json", "{\"tokens\":{}}"),
+            ("config.toml", "model = \"gpt\"\n"),
+            ("sessions/2026/10/21/rollout-x.jsonl", "{}\n"),
+            ("state_5.sqlite", "database\n"),
+            ("state_5.sqlite-wal", "journal\n"),
+            ("memories/memory_summary.md", "the user likes tea\n"),
+            ("history.jsonl", "{\"text\":\"secret prompt\"}\n"),
+        ] {
+            write_file(&codex_home.join(name), contents);
+        }
+        let state = self.codex_state();
+        fs::create_dir_all(&state).unwrap();
+        Places {
+            harness: Harness::Codex,
+            codex_home: Some(codex_home),
+            codex_state: Some(state),
+            ..self.places()
+        }
+    }
+
+    /// Where the Codex Task of [`World::codex_places`] keeps its databases
+    /// and logs.
+    pub(crate) fn codex_state(&self) -> PathBuf {
+        self.data.join("codex/me")
     }
 
     pub(crate) fn config(&self) -> Config {

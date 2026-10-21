@@ -1,0 +1,100 @@
+#!/bin/sh
+# A stand-in for `codex` in the daemon's tests: just enough of
+# `codex app-server` for a Task to start a thread, run a turn that answers
+# with FAKE_CODEX_REPLY ("hi" by default), and resume the thread later.
+#
+# `--version` says codex-cli 0.163.0 and `login status` exits 0. Under
+# `app-server` it reads JSON-RPC lines from stdin, appends each to
+# FAKE_CODEX_STDIN, and answers the requests the daemon sends:
+#
+#   initialize, account/read, model/list   a Codex with no models, signed
+#                  in unless the file FAKE_CODEX_LOGGED_OUT names exists
+#   thread/start   a new thread, numbered from FAKE_CODEX_THREADS, the
+#                  file that lists every thread it made
+#   thread/resume  the thread asked for if FAKE_CODEX_THREADS lists it;
+#                  an error, like Codex's for a missing rollout, if not
+#   turn/start     the turn, then its notifications and its end; but while
+#                  the file FAKE_CODEX_DIES names exists, it removes that
+#                  file, forgets the thread, as Codex does a thread it
+#                  never wrote down, and exits before taking the message
+#   anything else  an empty result
+#
+# The daemon writes requests as `{"id":N,"method":"...",...}`, keys in
+# that order, which is all the parsing here relies on.
+
+case "$1" in
+--version)
+	echo 'codex-cli 0.163.0'
+	exit 0
+	;;
+login)
+	exit 0
+	;;
+app-server) ;;
+*)
+	echo "fake codex: unexpected arguments: $*" >&2
+	exit 2
+	;;
+esac
+
+reply=${FAKE_CODEX_REPLY:-hi}
+threads=${FAKE_CODEX_THREADS:-/dev/null}
+thread=
+turns=0
+
+answer() {
+	printf '{"id":%s,"result":%s}\n' "$1" "$2"
+}
+
+while IFS= read -r line; do
+	if [ -n "$FAKE_CODEX_STDIN" ]; then
+		printf '%s\n' "$line" >>"$FAKE_CODEX_STDIN"
+	fi
+	id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
+	[ -n "$id" ] || continue
+	method=$(printf '%s' "$line" | sed -n 's/^{"id":[0-9]*,"method":"\([^"]*\)".*/\1/p')
+	case "$method" in
+	account/read)
+		if [ -n "$FAKE_CODEX_LOGGED_OUT" ] && [ -e "$FAKE_CODEX_LOGGED_OUT" ]; then
+			answer "$id" '{"account":null}'
+		else
+			answer "$id" '{"account":{"type":"chatgpt","email":"user@example.com"}}'
+		fi
+		;;
+	model/list)
+		answer "$id" '{"data":[]}'
+		;;
+	thread/start)
+		count=$(grep -c . "$threads" 2>/dev/null || true)
+		thread=$(printf '0190f0e2-6c1e-7b1a-9f00-%012d' $((${count:-0} + 1)))
+		echo "$thread" >>"$threads"
+		answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\"}"
+		;;
+	thread/resume)
+		asked=$(printf '%s' "$line" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p')
+		if grep -qx "$asked" "$threads" 2>/dev/null; then
+			thread=$asked
+			answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\"}"
+		else
+			printf '{"id":%s,"error":{"code":-32600,"message":"no rollout found for thread id %s"}}\n' "$id" "$asked"
+		fi
+		;;
+	turn/start)
+		if [ -n "$FAKE_CODEX_DIES" ] && [ -e "$FAKE_CODEX_DIES" ]; then
+			rm -f "$FAKE_CODEX_DIES"
+			grep -vx "$thread" "$threads" >"$threads.kept" || true
+			mv "$threads.kept" "$threads"
+			exit 1
+		fi
+		turns=$((turns + 1))
+		turn="turn-$turns"
+		answer "$id" "{\"turn\":{\"id\":\"$turn\",\"status\":\"inProgress\"}}"
+		printf '{"method":"turn/started","params":{"threadId":"%s","turn":{"id":"%s","status":"inProgress"}}}\n' "$thread" "$turn"
+		printf '{"method":"item/completed","params":{"threadId":"%s","turnId":"%s","item":{"type":"agentMessage","id":"msg-%s","text":"%s","phase":"final_answer"}}}\n' "$thread" "$turn" "$turns" "$reply"
+		printf '{"method":"turn/completed","params":{"threadId":"%s","turn":{"id":"%s","status":"completed","error":null,"durationMs":1}}}\n' "$thread" "$turn"
+		;;
+	*)
+		answer "$id" '{}'
+		;;
+	esac
+done

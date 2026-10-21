@@ -36,6 +36,8 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: None,
         thinking_level: None,
+        harness: concierge_core::Harness::ClaudeCode,
+        harness_missing: false,
         status: TaskStatus::Idle,
         created: 0,
         last_activity,
@@ -491,4 +493,84 @@ fn a_damaged_layout_file_opens_with_everything_shown(cx: &mut TestAppContext) {
     app.update(cx, AppState::toggle_sidebar);
     cx.run_until_parked();
     assert!(LayoutFile::at(path).load().unwrap().sidebar_hidden());
+}
+
+/// A daemon with Claude Code and Codex installed, Codex the default, that
+/// starts every Task asked for, so the test can read what it was asked.
+fn daemon_with_both_harnesses() -> FakeDaemon {
+    FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("new_task_defaults") => serde_json::json!({"ok": {
+            "type": "new_task_defaults",
+            "defaults": {
+                "access": "full_access",
+                "approval_mode": "ask",
+                "grants": [],
+                "follow_last_choice": true,
+                "harness": "codex",
+            },
+            "models": [],
+            "installed_harnesses": ["claude-code", "codex"],
+        }}),
+        Some("create_task") => serde_json::json!({"ok": {
+            "type": "task",
+            "task": task(1, 0),
+        }}),
+        _ => refused("unsupported", "not in this test"),
+    })
+}
+
+#[gpui::test]
+fn a_new_task_starts_on_the_default_harness_unless_the_user_picks_another(cx: &mut TestAppContext) {
+    let fake = daemon_with_both_harnesses();
+    let (app, _runtime) = connected(&fake, cx);
+    crate::state::fake_daemon::wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
+    });
+
+    app.update(cx, AppState::new_chat);
+    crate::state::fake_daemon::wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
+    app.update(cx, |app, cx| {
+        app.pick_harness(concierge_core::Harness::ClaudeCode, cx);
+    });
+    app.update(cx, AppState::new_chat);
+    crate::state::fake_daemon::wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
+
+    let started = fake.requests("create_task");
+    let harnesses: Vec<&serde_json::Value> = started.iter().map(|sent| &sent["harness"]).collect();
+    assert_eq!(
+        harnesses,
+        [
+            &serde_json::json!("codex"),
+            &serde_json::json!("claude-code")
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_pick_serves_one_new_task_and_the_next_starts_on_the_default(cx: &mut TestAppContext) {
+    let fake = daemon_with_both_harnesses();
+    let (app, _runtime) = connected(&fake, cx);
+    crate::state::fake_daemon::wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
+    });
+
+    app.update(cx, |app, cx| {
+        app.pick_harness(concierge_core::Harness::ClaudeCode, cx);
+    });
+    for _ in 0..2 {
+        app.update(cx, AppState::new_chat);
+        crate::state::fake_daemon::wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| !app.is_creating())
+        });
+    }
+
+    let started = fake.requests("create_task");
+    let harnesses: Vec<&serde_json::Value> = started.iter().map(|sent| &sent["harness"]).collect();
+    assert_eq!(
+        harnesses,
+        [
+            &serde_json::json!("claude-code"),
+            &serde_json::json!("codex")
+        ]
+    );
 }

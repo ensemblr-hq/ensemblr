@@ -93,6 +93,8 @@ impl Actor {
             if message.parent_tool_use_id.is_none() {
                 self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
+                // Taken, so the next start resumes the session.
+                self.resume = true;
                 self.settle_status();
             }
             return;
@@ -234,7 +236,7 @@ impl Actor {
             TurnOutcome::Interrupted
         } else if result.is_error || result.subtype.is_error() {
             TurnOutcome::Failed {
-                message: describe_result(result),
+                message: describe_result(result, self.task.harness().agent()),
             }
         } else {
             TurnOutcome::Completed
@@ -310,14 +312,15 @@ fn text_of(message: &UserMessage) -> String {
     texts.join("\n")
 }
 
-fn describe_result(result: &TurnResult) -> String {
+/// Why `agent`'s turn failed, as its result says.
+fn describe_result(result: &TurnResult, agent: &str) -> String {
     if !result.errors.is_empty() {
         return record::sanitize(&result.errors.join("; "));
     }
     match (result.result.as_deref(), &result.subtype) {
         (Some(text), _) if !text.trim().is_empty() => record::sanitize(text),
-        (_, ResultSubtype::ErrorMaxTurns) => "Claude took as many steps as it may.".to_owned(),
-        (_, ResultSubtype::ErrorMaxBudgetUsd) => "Claude reached its spending limit.".to_owned(),
-        _ => "Claude's turn ended in an error.".to_owned(),
+        (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
+        (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
+        _ => format!("{agent}'s turn ended in an error."),
     }
 }

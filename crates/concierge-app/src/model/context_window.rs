@@ -3,6 +3,7 @@
 //! percentage, and the tokens as `714.8k/1.0M` (ADR 0042).
 
 use concierge_client::ContextWindowUsage;
+use concierge_core::Harness;
 
 /// Past this share of the window the meter changes colour, so the user
 /// sees it coming before Claude Code compacts the conversation.
@@ -82,6 +83,12 @@ fn count(tokens: u64) -> String {
 }
 
 /// `value` to one decimal, so the unit is picked on what is shown:
+/// What the panel says once the window is mostly full: the Harness
+/// compacts the conversation by itself.
+pub(crate) fn nearly_full(harness: Harness) -> String {
+    format!("{harness} compacts the conversation when the window fills up.")
+}
+
 /// 999,960 reads as `1.0M`, not `1000.0k`.
 fn round_tenth(value: f64) -> f64 {
     (value * 10.).round() / 10.
@@ -90,11 +97,24 @@ fn round_tenth(value: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use concierge_client::ContextWindowUsage;
+    use concierge_core::Harness;
 
-    use super::{fraction, is_mostly_full, percent, summary, tokens};
+    use super::{fraction, is_mostly_full, nearly_full, percent, summary, tokens};
 
     fn usage(used: u64, window: u64) -> ContextWindowUsage {
         ContextWindowUsage { used, window }
+    }
+
+    #[test]
+    fn a_nearly_full_window_names_the_harness_that_compacts_it() {
+        assert_eq!(
+            nearly_full(Harness::ClaudeCode),
+            "Claude Code compacts the conversation when the window fills up."
+        );
+        assert_eq!(
+            nearly_full(Harness::Codex),
+            "Codex compacts the conversation when the window fills up."
+        );
     }
 
     #[test]
