@@ -8,7 +8,7 @@ The app never reads, stores or proxies Claude credentials, and it never ships a 
 
 ## Considered options
 
-- **ACP (Agent Client Protocol)** would let other agents plug in later, but Claude reaches it through a TypeScript adapter, which means shipping a Node runtime. Concierge is Claude-only, so that cost buys nothing. The backend trait leaves room to add it if that changes.
+- **ACP (Agent Client Protocol)** would let other agents plug in later, but Claude reaches it through a TypeScript adapter, which means shipping a Node runtime. Concierge is Claude-only, so that cost buys nothing. The backend trait leaves room to add it if that changes. ADR 0087 adds Codex as a second Harness, through its own app-server rather than ACP.
 - **The TypeScript or Python Agent SDK as a sidecar** gives us the official protocol implementation, but it adds a second runtime and a hop for every message, and we want the shortest possible path from summon to first token.
 
 ## Consequences

@@ -56,14 +56,14 @@ _Avoid_: Reference, Tag, Link
 
 **Harness**:
 The agent program a Task's turns run on: Claude Code or Codex. The user picks it when the Task starts, and it never changes after, because one program can't resume the other's session. Each turn runs on the sending Machine's own install of it, so a Machine without it can read the Task but not send in it.
-_Avoid_: Backend, Runtime, Provider, Agent
+_Avoid_: Backend, Runtime, Provider
 
 **Model**:
 The model a Task runs on, one its Harness offers. A new Claude Code Task starts on the model set in Settings, or on Claude Code's default when none is set, and a Codex Task on Codex's default, until the user picks another for it.
 _Avoid_: Engine, LLM
 
 **Thinking level**:
-How long the model thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`, or Codex's reasoning effort, sent with each turn. A new Task starts at the default thinking level from Settings, or at Claude Code's default when none is set. A model that doesn't offer the level gets the closest one it does.
+How long the model thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`, or Codex's reasoning effort, sent with each turn. A new Claude Code Task starts at the default thinking level from Settings, or at Claude Code's default when none is set, and a Codex Task at Codex's default. A model that doesn't offer the level gets the closest one it does.
 _Avoid_: Effort, Reasoning budget
 
 **Context window**:
