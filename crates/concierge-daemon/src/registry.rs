@@ -436,7 +436,8 @@ impl Registry {
     /// chose (ADR 0032, ADR 0040). The model and thinking level are always
     /// the defaults, fitted to what the latest `claude` offers, and only on
     /// Claude Code: they name its models. `harness` left `None` is the
-    /// default for new Tasks (ADR 0087). Grants left
+    /// default for new Tasks, or Claude Code where that isn't installed; one
+    /// named that isn't installed is refused (ADR 0087). Grants left
     /// `None` are the default Grants its level permits; `Some`, even an
     /// empty list, are exactly those. A default level this machine can't
     /// sandbox fails like an explicit one: it is never widened.
@@ -449,7 +450,12 @@ impl Registry {
         grants: Option<Vec<Grant>>,
         harness: Option<Harness>,
     ) -> Result<TaskInfo, Failure> {
-        let harness = remembered::harness_for_new_task(&self.shared.store, harness).await?;
+        let harness = remembered::harness_for_new_task(
+            &self.shared.store,
+            harness,
+            &self.shared.installed_harnesses(),
+        )
+        .await?;
         let (access, approval_mode, grants) =
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
         let access = grants::access_with(access, &grants)?;

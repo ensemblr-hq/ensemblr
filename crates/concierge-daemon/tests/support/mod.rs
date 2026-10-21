@@ -257,7 +257,9 @@ pub(crate) struct Harness {
     probe: bool,
     turn_renewal: Option<Duration>,
     held_retry: Option<Duration>,
-    codex: bool,
+    /// Whether the daemon has the fake `codex`; change it before
+    /// [`Harness::restart`] for a Machine with or without Codex.
+    pub(crate) codex: bool,
     daemon: Option<Daemon>,
 }
 

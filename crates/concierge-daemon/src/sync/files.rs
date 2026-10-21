@@ -229,13 +229,13 @@ async fn bring_down_for_turn(
     shared: &Shared,
     server: &ServerSession,
     task: &Task,
-) -> Result<(), (&'static str, FilesError)> {
+) -> Result<(), (String, FilesError)> {
     scratch::sync(shared, server, task.id(), true)
         .await
-        .map_err(|error| ("the Task's files", error))?;
+        .map_err(|error| ("the Task's files".to_owned(), error))?;
     transcript::prepare(shared, server, task)
         .await
-        .map_err(|error| ("the Task's Claude Code session", error))
+        .map_err(|error| (format!("the Task's {} session", task.harness()), error))
 }
 
 /// Starts fetching the files that events from another Machine name, in the

@@ -36,20 +36,15 @@ async fn a_task_runs_on_claude_code_unless_it_names_a_harness() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_task_keeps_its_harness_and_is_read_only_without_codex() {
-    let harness = harness();
+    let mut harness = with_codex();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+    harness.stop().await;
+    // The same Machine, now without Codex.
+    harness.codex = false;
+    harness.restart();
     let client = harness.client().await;
 
-    let task = client
-        .create_task_on(
-            Some(TaskHarness::Codex),
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Ask),
-            None,
-            Vec::new(),
-            Some(Vec::new()),
-        )
-        .await
-        .unwrap();
     let listed = client
         .list_tasks(false)
         .await
@@ -64,7 +59,7 @@ async fn a_codex_task_keeps_its_harness_and_is_read_only_without_codex() {
 
     assert_eq!(
         (task.harness, task.harness_missing),
-        (TaskHarness::Codex, true)
+        (TaskHarness::Codex, false)
     );
     assert_eq!(
         (listed.harness, listed.harness_missing),
@@ -81,8 +76,26 @@ async fn a_codex_task_keeps_its_harness_and_is_read_only_without_codex() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_codex_task_does_not_take_the_model_default_that_names_a_claude_model() {
+async fn a_task_asked_to_run_on_a_harness_that_isnt_installed_is_refused() {
     let harness = harness();
+    let client = harness.client().await;
+
+    let refused = client
+        .create_task_on(Some(TaskHarness::Codex), None, None, None, Vec::new(), None)
+        .await
+        .unwrap_err();
+
+    let ClientError::Daemon(failure) = refused else {
+        panic!("not a refusal: {refused:?}");
+    };
+    assert_eq!(failure.kind, FailureKind::InvalidRequest);
+    assert_eq!(failure.message, "Codex isn't installed on this computer.");
+    assert_eq!(client.list_tasks(false).await.unwrap(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_does_not_take_the_model_default_that_names_a_claude_model() {
+    let harness = with_codex();
     let client = harness.client().await;
     let defaults = client.new_task_defaults().await.unwrap().defaults;
     client
@@ -108,11 +121,14 @@ async fn a_codex_task_does_not_take_the_model_default_that_names_a_claude_model(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_harness_set_as_the_default_is_what_a_new_task_starts_on() {
-    let harness = harness();
+    let harness = with_codex();
     let client = harness.client().await;
     let answer = client.new_task_defaults().await.unwrap();
     assert_eq!(answer.defaults.harness, None);
-    assert_eq!(answer.installed_harnesses, [TaskHarness::ClaudeCode]);
+    assert_eq!(
+        answer.installed_harnesses,
+        [TaskHarness::ClaudeCode, TaskHarness::Codex]
+    );
 
     let stored = client
         .set_new_task_defaults(concierge_client::NewTaskDefaults {
@@ -128,6 +144,31 @@ async fn the_harness_set_as_the_default_is_what_a_new_task_starts_on() {
 
     assert_eq!(stored.defaults.harness, Some(TaskHarness::Codex));
     assert_eq!(task.harness, TaskHarness::Codex);
+    assert!(!task.harness_missing);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_harness_that_isnt_installed_gives_way_to_claude_code() {
+    let harness = harness();
+    let client = harness.client().await;
+    let defaults = client.new_task_defaults().await.unwrap().defaults;
+    let stored = client
+        .set_new_task_defaults(concierge_client::NewTaskDefaults {
+            harness: Some(TaskHarness::Codex),
+            ..defaults
+        })
+        .await
+        .unwrap();
+
+    let task = client
+        .create_task_with_defaults(None, Vec::new())
+        .await
+        .unwrap();
+
+    // Kept for when Codex is installed, but not what a Task is born on.
+    assert_eq!(stored.defaults.harness, Some(TaskHarness::Codex));
+    assert_eq!(task.harness, TaskHarness::ClaudeCode);
+    assert!(!task.harness_missing);
 }
 
 fn with_codex() -> Harness {
@@ -238,4 +279,36 @@ async fn a_codex_task_that_codex_isnt_signed_in_for_says_how_to_sign_in() {
                 .to_owned()
         }
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_task_whose_thread_cant_be_resumed_fails_instead_of_starting_another() {
+    let mut harness = with_codex();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+    assert_eq!(
+        turn(&client, task.id, "hello").await,
+        TurnOutcome::Completed
+    );
+    assert_eq!(harness.codex_threads().len(), 1);
+    harness.stop().await;
+    // Codex on this Machine no longer has the thread, as when its rollout
+    // wasn't restored here.
+    std::fs::write(harness.directory.path().join("codex-threads"), "").unwrap();
+    harness.restart();
+    let client = harness.client().await;
+
+    let outcome = turn(&client, task.id, "again").await;
+
+    let TurnOutcome::Failed { message } = outcome else {
+        panic!("not a failure: {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Codex couldn't find this Task's conversation on this computer. It may not have synced here yet; send again in a moment."
+    );
+    // No second thread, so the Task is still on the one the other Machines
+    // have.
+    assert_eq!(harness.codex_threads(), Vec::<String>::new());
+    assert_eq!(replies(&client, task.id).await, ["hi"]);
 }

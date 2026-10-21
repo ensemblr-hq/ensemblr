@@ -104,6 +104,7 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
                 | StoredTaskEvent::FolderAttached { .. }
                 | StoredTaskEvent::FolderDetached { .. }
                 | StoredTaskEvent::FolderMapped { .. }
+                | StoredTaskEvent::SessionStarted { .. }
                 | StoredTaskEvent::CollaboratorInvited { .. }
                 | StoredTaskEvent::CollaboratorRemoved { .. }
         ),
@@ -124,7 +125,9 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
 /// ([`belongs_to_the_task`]); its start only when this Machine doesn't know
 /// the Task yet, so a Task can't be started over from outside, and its
 /// invitations, removals and changes to the Folders only when it started
-/// the Task.
+/// the Task, and the thread a Codex Task runs in only for a Codex Task and
+/// not when it is already another Task's, so a Collaborator can't point a
+/// shared Task at a thread this Machine keeps for something else.
 pub(crate) fn admits(
     transaction: &Transaction<'_>,
     machine: Uuid,
@@ -151,6 +154,10 @@ pub(crate) fn admits(
     }
     Ok(match event {
         StoredEvent::Task(StoredTaskEvent::Created { task }) => !known(transaction, task.id)?,
+        StoredEvent::Task(StoredTaskEvent::SessionStarted { task, session }) => {
+            runs_on_codex(transaction, *task)?
+                && !is_another_tasks_session(transaction, *task, *session)?
+        }
         StoredEvent::Task(event) => match owners_only(event) {
             Some(task) => owner(transaction, task)? == Some(account),
             None => true,
@@ -167,6 +174,35 @@ fn known(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> 
                  OR EXISTS (SELECT 1 FROM deleted_tasks WHERE id = ?1)",
         )?
         .query_row(params![key(task)], |row| row.get(0))?)
+}
+
+/// Whether `task` is a Codex Task here. Only Codex picks a session for a
+/// Task after it is created (ADR 0087).
+fn runs_on_codex(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> {
+    Ok(transaction
+        .prepare_cached(
+            "SELECT COALESCE(json_extract(record, '$.harness'), '') = 'codex' FROM tasks WHERE id = ?1",
+        )?
+        .query_row(params![key(task)], |row| row.get::<_, bool>(0))
+        .optional()?
+        .unwrap_or(false))
+}
+
+/// Whether `session` is the session of a Task on this Machine other than
+/// `task`, deleted or not.
+fn is_another_tasks_session(
+    transaction: &Transaction<'_>,
+    task: Uuid,
+    session: Uuid,
+) -> Result<bool, StoreError> {
+    Ok(transaction
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM tasks
+                            WHERE id <> ?1 AND json_extract(record, '$.claude_session') = ?2)
+                 OR EXISTS (SELECT 1 FROM deleted_tasks
+                            WHERE id <> ?1 AND json_extract(record, '$.claude_session') = ?2)",
+        )?
+        .query_row(params![key(task), session.to_string()], |row| row.get(0))?)
 }
 
 /// The Account that started `task`, when it is another Account.

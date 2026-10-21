@@ -14,7 +14,8 @@ mod common;
 
 use common::{folder, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, Grant, Task, TaskId,
+    Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, Grant, Harness,
+    SessionId, Task, TaskId,
 };
 use concierge_event::{
     Author, Event, EventId, Hlc, PermissionOutcome, ProjectEvent, Replicated, TaskActivity,
@@ -327,6 +328,82 @@ fn a_task_another_account_shared_cannot_be_started_over_or_take_over_ones_own() 
     // An invitation from an Account that didn't start the Task changes
     // nothing either.
     assert_eq!(reader.sharing(task_id(1)).unwrap().collaborators, []);
+}
+
+/// Ada's Task 1 on `harness`, shared with Bo.
+fn adas_shared_task_on(ada: &mut Store, harness: Harness) {
+    let mine = task(1);
+    let task = Task::new(
+        mine.id(),
+        mine.session(),
+        Access::new(AccessLevel::FolderAccess),
+        ApprovalMode::Ask,
+    )
+    .with_harness(harness);
+    ada.append(Event::Task(TaskEvent::Created(task))).unwrap();
+    ada.append(invited(task_id(1), BO)).unwrap();
+}
+
+fn session_started(task: TaskId, session: u128) -> Event {
+    Event::Task(TaskEvent::SessionStarted {
+        task,
+        session: SessionId::from_uuid(Uuid::from_u128(session)),
+    })
+}
+
+#[test]
+fn the_thread_a_codex_task_starts_reaches_the_collaborators_copy() {
+    let (_ada_dir, mut ada, _) = store_at(1_000);
+    let (_bo_dir, mut bo, _) = store_at(1_000);
+    adas_shared_task_on(&mut ada, Harness::Codex);
+    bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();
+    ada.append(session_started(task_id(1), 0x900)).unwrap();
+
+    bo.ingest_shared(shared_from(&ada, ADA, 2)).unwrap();
+
+    let theirs = bo.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+    assert_eq!(
+        theirs.task.session(),
+        SessionId::from_uuid(Uuid::from_u128(0x900))
+    );
+    assert_eq!(theirs.task.harness(), Harness::Codex);
+}
+
+#[test]
+fn a_collaborator_cannot_point_a_shared_task_at_a_thread_another_task_keeps() {
+    let (_ada_dir, mut ada, _) = store_at(1_000);
+    let (_bo_dir, mut bo, _) = store_at(1_000);
+    adas_shared_task_on(&mut ada, Harness::Codex);
+    bo.append(Event::Task(TaskEvent::Created(task(2)))).unwrap();
+    bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();
+    // Task 2's session is 0x202, which Ada's Machine now names for Task 1.
+    ada.append(session_started(task_id(1), 0x202)).unwrap();
+
+    bo.ingest_shared(shared_from(&ada, ADA, 2)).unwrap();
+
+    let reader = bo.reader().unwrap();
+    assert_eq!(
+        reader.task(task_id(1)).unwrap().unwrap().task.session(),
+        task(1).session()
+    );
+    assert_eq!(
+        reader.task(task_id(2)).unwrap().unwrap().task.session(),
+        task(2).session()
+    );
+}
+
+#[test]
+fn another_accounts_new_session_is_ignored_for_a_task_not_on_codex() {
+    let (_ada_dir, mut ada, _) = store_at(1_000);
+    let (_bo_dir, mut bo, _) = store_at(1_000);
+    adas_shared_task_on(&mut ada, Harness::ClaudeCode);
+    bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();
+    ada.append(session_started(task_id(1), 0x900)).unwrap();
+
+    bo.ingest_shared(shared_from(&ada, ADA, 2)).unwrap();
+
+    let theirs = bo.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+    assert_eq!(theirs.task.session(), task(1).session());
 }
 
 #[test]

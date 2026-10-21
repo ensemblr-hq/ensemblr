@@ -12,7 +12,7 @@
 //! follow a Task: they change only when the user sets the defaults.
 
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
-use concierge_protocol::{Failure, NewTaskDefaults};
+use concierge_protocol::{Failure, FailureKind, NewTaskDefaults};
 
 use crate::grants;
 use crate::options;
@@ -123,14 +123,33 @@ pub(crate) async fn for_new_task(
 
 /// The Harness a new Task runs on: `requested` where given, the stored
 /// default where not, and Claude Code where nothing is stored either.
+/// `installed` are the Harnesses this Machine has. A stored default it
+/// lacks gives way to Claude Code, so a new Task is never born read-only;
+/// one the request names is refused.
+///
+/// # Errors
+///
+/// [`concierge_protocol::FailureKind::InvalidRequest`] for a requested
+/// Harness that isn't installed.
 pub(crate) async fn harness_for_new_task(
     store: &StoreHandle,
     requested: Option<Harness>,
+    installed: &[Harness],
 ) -> Result<Harness, Failure> {
-    Ok(match requested {
-        Some(harness) => harness,
-        None => stored_harness(store).await?.unwrap_or_default(),
-    })
+    if let Some(harness) = requested {
+        return if installed.contains(&harness) {
+            Ok(harness)
+        } else {
+            Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!("{harness} isn't installed on this computer."),
+            ))
+        };
+    }
+    Ok(stored_harness(store)
+        .await?
+        .filter(|harness| installed.contains(harness))
+        .unwrap_or_default())
 }
 
 /// The Access level and Approval mode a new Task starts with: `access` and

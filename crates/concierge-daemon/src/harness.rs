@@ -16,7 +16,7 @@ use concierge_claude::{
     PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
     SessionStart, SpawnSettings, StartError,
 };
-use concierge_codex::{CodexBackend, CodexSession};
+use concierge_codex::{CodexBackend, CodexSession, thread_not_found};
 use concierge_core::{Harness, SessionId, ThinkingLevel};
 
 use crate::describe::describe;
@@ -79,7 +79,9 @@ impl HarnessBackend {
     /// Starts a session as `start`, and as `fallback` if that exits
     /// straight away: a session the daemon thought was new can already
     /// exist, and one it thought existed can be gone, for example when the
-    /// program died before it wrote anything down.
+    /// program died before it wrote anything down. Codex never falls back
+    /// from a resume: its thread is the Task's conversation, and a second
+    /// one would leave the Task on a thread no other Machine has.
     ///
     /// # Errors
     ///
@@ -94,6 +96,11 @@ impl HarnessBackend {
             Self::ClaudeCode(backend) => start_either(backend, settings, start, fallback)
                 .await
                 .map(HarnessSession::ClaudeCode),
+            Self::Codex(backend) if matches!(start, SessionStart::Resume(_)) => {
+                resume_only(backend, settings, start)
+                    .await
+                    .map(HarnessSession::Codex)
+            }
             Self::Codex(backend) => start_either(backend, settings, start, fallback)
                 .await
                 .map(HarnessSession::Codex),
@@ -143,6 +150,28 @@ async fn start_either<B: Backend>(
         }
         Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),
         Err(error) => Err(Failed::Other(describe(&error))),
+    }
+}
+
+/// Resumes the session `start` names and nothing else: a failure fails the
+/// start, so a thread that is missing or wasn't restored here never moves
+/// the Task to a new one.
+async fn resume_only<B: Backend>(
+    backend: &B,
+    settings: &SpawnSettings,
+    start: SessionStart,
+) -> Result<B::Session, Failed> {
+    match backend.start(settings, start).await {
+        Ok(session) => Ok(session),
+        Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),
+        Err(error) if thread_not_found(&error) => Err(Failed::Other(
+            "Codex couldn't find this Task's conversation on this computer. It may not have synced here yet; send again in a moment."
+                .to_owned(),
+        )),
+        Err(error) => Err(Failed::Other(format!(
+            "Codex couldn't resume this Task's conversation: {}",
+            describe(&error)
+        ))),
     }
 }
 
