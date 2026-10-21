@@ -1,7 +1,8 @@
 //! How events read and write as JSON, and what old or newer records read as.
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, AutomationId, Folder, Grant, Harness, ProjectId, SessionId,
+    Access, AccessLevel, ApprovalMode, AutomationId, Folder, FolderMode, Grant, Harness, ProjectId,
+    SessionId,
     Skill, SkillName, Task, TaskId,
 };
 use uuid::Uuid;
@@ -633,6 +634,104 @@ fn a_folder_mapping_names_the_folder_and_where_it_is_here() {
             r#"{{"group":"task","kind":"folder_mapped","task":"{TASK_JSON}","folder":"/Users/ada/notes","path":null}}"#
         ),
     );
+}
+
+#[test]
+fn a_read_and_write_folder_is_written_as_before_and_a_read_only_one_says_so() {
+    let folder = Folder::new("/home/ada/notes").unwrap();
+    let project = ProjectId::from_uuid(Uuid::from_u128(1));
+    let task = TaskId::from_uuid(Uuid::from_u128(1));
+
+    pins(
+        &Event::Project(ProjectEvent::FolderAttached {
+            project,
+            folder: folder.clone(),
+            mode: FolderMode::ReadAndWrite,
+        }),
+        &format!(
+            r#"{{"group":"project","kind":"folder_attached","project":"{TASK_JSON}","folder":"/home/ada/notes"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::FolderAttached {
+            task,
+            folder: folder.clone(),
+            mode: FolderMode::ReadOnly,
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"folder_attached","task":"{TASK_JSON}","folder":"/home/ada/notes","mode":"read_only"}}"#
+        ),
+    );
+    pins(
+        &Event::Task(TaskEvent::FolderModeChanged {
+            task,
+            folder: folder.clone(),
+            mode: FolderMode::ReadAndWrite,
+        }),
+        &format!(
+            r#"{{"group":"task","kind":"folder_mode_changed","task":"{TASK_JSON}","folder":"/home/ada/notes","mode":"read_and_write"}}"#
+        ),
+    );
+    pins(
+        &Event::Project(ProjectEvent::FolderModeChanged {
+            project,
+            folder,
+            mode: FolderMode::ReadOnly,
+        }),
+        &format!(
+            r#"{{"group":"project","kind":"folder_mode_changed","project":"{TASK_JSON}","folder":"/home/ada/notes","mode":"read_only"}}"#
+        ),
+    );
+}
+
+#[test]
+fn a_folder_mode_a_newer_concierge_wrote_reads_as_read_only() {
+    let json = format!(
+        r#"{{"group":"task","kind":"folder_attached","task":"{TASK_JSON}","folder":"/home/ada/notes","mode":"append_only"}}"#
+    );
+
+    let event = from_json::<StoredEvent>(&json).unwrap().to_event().unwrap();
+
+    assert_eq!(
+        event,
+        Some(Event::Task(TaskEvent::FolderAttached {
+            task: TaskId::from_uuid(Uuid::from_u128(1)),
+            folder: Folder::new("/home/ada/notes").unwrap(),
+            mode: FolderMode::ReadOnly,
+        }))
+    );
+}
+
+#[test]
+fn a_task_and_a_project_keep_their_read_only_folders() {
+    let notes = Folder::new("/home/me/notes").unwrap();
+    let task = task().with_folder_mode(notes.clone(), FolderMode::ReadOnly);
+    let project = concierge_core::Project::new(
+        ProjectId::from_uuid(Uuid::from_u128(3)),
+        concierge_core::Name::new("Taxes").unwrap(),
+    )
+    .with_folder(notes.clone())
+    .with_folder_mode(notes, FolderMode::ReadOnly);
+
+    for event in [
+        Event::Task(TaskEvent::Created(task)),
+        Event::Project(ProjectEvent::Created(project)),
+    ] {
+        assert_eq!(round_trip(&event), Some(event));
+    }
+}
+
+#[test]
+fn a_task_recorded_before_folders_could_be_read_only_reads_every_folder_as_writable() {
+    let json = to_json(&StoredEvent::from_event(&Event::Task(TaskEvent::Created(task())))).unwrap();
+
+    assert!(!json.contains("read_only"));
+    let Some(Event::Task(TaskEvent::Created(read))) =
+        from_json::<StoredEvent>(&json).unwrap().to_event().unwrap()
+    else {
+        panic!("not a created Task");
+    };
+    assert_eq!(read.read_only_marks(), []);
 }
 
 #[test]

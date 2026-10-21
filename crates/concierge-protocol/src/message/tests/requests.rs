@@ -44,12 +44,29 @@ fn every_request_survives_the_wire() {
             approval_mode: Some(ApprovalMode::Ask),
             project: Some(project()),
             folders: vec!["/home/ada/Taxes".into()],
+            read_only: Vec::new(),
             grants: None,
             harness: None,
         },
         Request::AttachFolder {
             task: task(),
             path: "/home/ada/Taxes".into(),
+            read_only: false,
+        },
+        Request::AttachFolder {
+            task: task(),
+            path: "/home/ada/Photos".into(),
+            read_only: true,
+        },
+        Request::SetFolderMode {
+            target: crate::FolderTarget::Task { id: task() },
+            folder: "/home/ada/Taxes".into(),
+            read_only: true,
+        },
+        Request::SetFolderMode {
+            target: crate::FolderTarget::Project { id: project() },
+            folder: "/home/ada/Receipts".into(),
+            read_only: false,
         },
         Request::DetachFolder {
             task: task(),
@@ -61,6 +78,7 @@ fn every_request_survives_the_wire() {
         Request::CreateProject {
             name: "Taxes".to_owned(),
             folders: vec!["/home/ada/Taxes".into()],
+            read_only: Vec::new(),
         },
         Request::RenameProject {
             project: project(),
@@ -69,6 +87,7 @@ fn every_request_survives_the_wire() {
         Request::AttachProjectFolder {
             project: project(),
             path: "/home/ada/Receipts".into(),
+            read_only: false,
         },
         Request::DetachProjectFolder {
             project: project(),

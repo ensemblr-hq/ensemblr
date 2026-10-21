@@ -6,7 +6,7 @@ use std::fmt;
 
 use crate::access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 use crate::approval::ApprovalMode;
-use crate::folder::Folder;
+use crate::folder::{self, Folder, FolderMode};
 use crate::harness::Harness;
 use crate::id::{ProjectId, SessionId, TaskId};
 use crate::model::Model;
@@ -24,6 +24,10 @@ pub struct Task {
     session: SessionId,
     project: Option<ProjectId>,
     folders: Vec<Folder>,
+    /// The Folders it made read only for itself, its own and its
+    /// Project's, each once (ADR 0092). A mark outlives detaching, so
+    /// taking a Folder away never makes one its Project shares writable.
+    read_only: Vec<Folder>,
     access: Access,
     approval_mode: ApprovalMode,
     model: Option<Model>,
@@ -85,6 +89,7 @@ impl Task {
             session,
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             access,
             approval_mode,
             model: None,
@@ -106,6 +111,7 @@ impl Task {
             session: self.session,
             project: None,
             folders: self.folders.clone(),
+            read_only: self.read_only.clone(),
             access: Access::new(AccessLevel::Sandboxed),
             approval_mode: ApprovalMode::Ask,
             model: None,
@@ -140,11 +146,46 @@ impl Task {
     }
 
     /// This Task with `folder` detached. A Folder that comes from the
-    /// Project stays.
+    /// Project stays, and so does the Task's mark on it.
     #[must_use]
     pub fn without_folder(mut self, folder: &Folder) -> Self {
         self.folders.retain(|attached| attached != folder);
         self
+    }
+
+    /// This Task with `folder`, one of its own or of its Project's, set to
+    /// `mode` for itself. A Project's read-only Folder stays read only
+    /// whatever the Task says: see [`Task::folder_mode`].
+    #[must_use]
+    pub fn with_folder_mode(self, folder: Folder, mode: FolderMode) -> Self {
+        Self {
+            read_only: folder::marked(self.read_only, folder, mode),
+            ..self
+        }
+    }
+
+    /// The Folders the Task made read only for itself, its own and its
+    /// Project's, in the order they became so. A Folder may be marked
+    /// that the Task no longer has.
+    #[must_use]
+    pub fn read_only_marks(&self) -> &[Folder] {
+        &self.read_only
+    }
+
+    /// What the Task says about `folder` itself, without its Project.
+    #[must_use]
+    pub fn own_folder_mode(&self, folder: &Folder) -> FolderMode {
+        folder::mode_in(&self.read_only, folder)
+    }
+
+    /// How the Task reaches `folder`: the stricter of what `project`, its
+    /// Project, says about it and what the Task says itself.
+    #[must_use]
+    pub fn folder_mode(&self, folder: &Folder, project: Option<&Project>) -> FolderMode {
+        let shared = project.map_or(FolderMode::ReadAndWrite, |project| {
+            project.folder_mode(folder)
+        });
+        shared.stricter(self.own_folder_mode(folder))
     }
 
     /// This Task in another Approval mode. Unlike the Access level, the mode
@@ -456,7 +497,7 @@ mod tests {
     use super::{AccessLevelChange, Task, TaskKind, WorkingDirectory, WrongProject};
     use crate::access::{Access, AccessLevel, Grant};
     use crate::approval::ApprovalMode;
-    use crate::folder::Folder;
+    use crate::folder::{Folder, FolderMode};
     use crate::harness::Harness;
     use crate::id::{ProjectId, SessionId, TaskId};
     use crate::name::Name;
@@ -635,6 +676,50 @@ mod tests {
                 "{level}"
             );
         }
+    }
+
+    #[test]
+    fn a_task_can_make_a_project_folder_read_only_for_itself() {
+        let project = project(9).with_folder(folder("/home/ada/Taxes"));
+        let task = task_at(AccessLevel::FolderAccess)
+            .in_project(project.id())
+            .with_folder_mode(folder("/home/ada/Taxes"), FolderMode::ReadOnly);
+
+        assert_eq!(
+            task.folder_mode(&folder("/home/ada/Taxes"), Some(&project)),
+            FolderMode::ReadOnly
+        );
+        assert_eq!(project.folder_mode(&folder("/home/ada/Taxes")), FolderMode::ReadAndWrite);
+    }
+
+    #[test]
+    fn a_task_cant_make_a_read_only_project_folder_writable() {
+        let project = project(9)
+            .with_folder(folder("/home/ada/Taxes"))
+            .with_folder_mode(folder("/home/ada/Taxes"), FolderMode::ReadOnly);
+        let task = task_at(AccessLevel::FolderAccess)
+            .in_project(project.id())
+            .with_folder_mode(folder("/home/ada/Taxes"), FolderMode::ReadAndWrite);
+
+        assert_eq!(
+            task.folder_mode(&folder("/home/ada/Taxes"), Some(&project)),
+            FolderMode::ReadOnly
+        );
+    }
+
+    #[test]
+    fn detaching_a_folder_keeps_the_tasks_mark_on_it() {
+        let project = project(9).with_folder(folder("/home/ada/Taxes"));
+        let task = task_at(AccessLevel::FolderAccess)
+            .in_project(project.id())
+            .with_folder(folder("/home/ada/Taxes"))
+            .with_folder_mode(folder("/home/ada/Taxes"), FolderMode::ReadOnly)
+            .without_folder(&folder("/home/ada/Taxes"));
+
+        assert_eq!(
+            task.folder_mode(&folder("/home/ada/Taxes"), Some(&project)),
+            FolderMode::ReadOnly
+        );
     }
 
     #[test]

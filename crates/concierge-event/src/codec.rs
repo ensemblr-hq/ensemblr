@@ -9,7 +9,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, Grant, Harness, Model, Name, OutputChange, Project,
+    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, Model, Name, OutputChange, Project,
     ProjectId, SessionId, Task, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
@@ -81,10 +81,20 @@ pub enum StoredProjectEvent {
     FolderAttached {
         project: Uuid,
         folder: PathBuf,
+        /// Absent from a Folder attached read and write, and from every
+        /// Folder attached before Folders could be read only.
+        #[serde(default, skip_serializing_if = "StoredFolderMode::is_read_and_write")]
+        mode: StoredFolderMode,
     },
     FolderDetached {
         project: Uuid,
         folder: PathBuf,
+    },
+    FolderModeChanged {
+        project: Uuid,
+        /// The Folder as attached.
+        folder: PathBuf,
+        mode: StoredFolderMode,
     },
     Placed {
         project: Uuid,
@@ -140,10 +150,19 @@ pub enum StoredTaskEvent {
     FolderAttached {
         task: Uuid,
         folder: PathBuf,
+        /// As in the Project's.
+        #[serde(default, skip_serializing_if = "StoredFolderMode::is_read_and_write")]
+        mode: StoredFolderMode,
     },
     FolderDetached {
         task: Uuid,
         folder: PathBuf,
+    },
+    FolderModeChanged {
+        task: Uuid,
+        /// The Folder as attached, the Task's own or its Project's.
+        folder: PathBuf,
+        mode: StoredFolderMode,
     },
     FolderMapped {
         task: Uuid,
@@ -310,6 +329,61 @@ pub struct StoredProject {
     pub id: Uuid,
     pub name: String,
     pub folders: Vec<PathBuf>,
+    /// Those of `folders` that are read only (ADR 0092). A list beside
+    /// `folders` rather than a mode in it, so a Concierge from before reads
+    /// the Folders as it always did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only: Vec<PathBuf>,
+}
+
+/// Whether a Folder is read only, as the log keeps it (ADR 0092).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoredFolderMode {
+    #[default]
+    ReadAndWrite,
+    ReadOnly,
+    /// A mode a newer Concierge wrote. It reads as read only, the mode
+    /// that allows least, so a Folder is never writable that the user
+    /// meant to protect.
+    #[serde(other)]
+    Unknown,
+}
+
+impl StoredFolderMode {
+    pub const fn from_mode(mode: FolderMode) -> Self {
+        match mode {
+            FolderMode::ReadAndWrite => Self::ReadAndWrite,
+            FolderMode::ReadOnly => Self::ReadOnly,
+        }
+    }
+
+    pub const fn to_mode(self) -> FolderMode {
+        match self {
+            Self::ReadAndWrite => FolderMode::ReadAndWrite,
+            Self::ReadOnly | Self::Unknown => FolderMode::ReadOnly,
+        }
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
+    const fn is_read_and_write(&self) -> bool {
+        matches!(self, Self::ReadAndWrite)
+    }
+}
+
+/// `marks` with `folder` marked read only for `mode`, or unmarked for read
+/// and write, each Folder once: how a stored record follows a Folder's
+/// mode.
+pub fn mark(marks: &[PathBuf], folder: &Path, mode: StoredFolderMode) -> Vec<PathBuf> {
+    let unmarked = detach(marks, folder);
+    if mode.to_mode().is_read_only() {
+        attach(&unmarked, folder.to_owned())
+    } else {
+        unmarked
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,6 +392,10 @@ pub struct StoredTask {
     pub claude_session: Uuid,
     pub project: Option<Uuid>,
     pub folders: Vec<PathBuf>,
+    /// The Folders the Task made read only for itself, its own and its
+    /// Project's (ADR 0092).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only: Vec<PathBuf>,
     pub access: StoredAccess,
     pub approval_mode: StoredApprovalMode,
     /// Absent from a Task on Claude Code's default, and from every Task
@@ -493,9 +571,23 @@ impl StoredProjectEvent {
                 project: project.uuid(),
                 name: name.as_str().to_owned(),
             },
-            ProjectEvent::FolderAttached { project, folder } => Self::FolderAttached {
+            ProjectEvent::FolderAttached {
+                project,
+                folder,
+                mode,
+            } => Self::FolderAttached {
                 project: project.uuid(),
                 folder: folder.path().to_owned(),
+                mode: StoredFolderMode::from_mode(*mode),
+            },
+            ProjectEvent::FolderModeChanged {
+                project,
+                folder,
+                mode,
+            } => Self::FolderModeChanged {
+                project: project.uuid(),
+                folder: folder.path().to_owned(),
+                mode: StoredFolderMode::from_mode(*mode),
             },
             ProjectEvent::FolderDetached { project, folder } => Self::FolderDetached {
                 project: project.uuid(),
@@ -537,9 +629,20 @@ impl StoredProjectEvent {
             Self::FolderAttached {
                 project: id,
                 folder,
+                mode,
             } => to_folder(folder).map(|folder| ProjectEvent::FolderAttached {
                 project: project(id),
                 folder,
+                mode: mode.to_mode(),
+            }),
+            Self::FolderModeChanged {
+                project: id,
+                folder,
+                mode,
+            } => to_folder(folder).map(|folder| ProjectEvent::FolderModeChanged {
+                project: project(id),
+                folder,
+                mode: mode.to_mode(),
             }),
             Self::FolderDetached {
                 project: id,
@@ -642,14 +745,20 @@ impl StoredProject {
             id: project.id().uuid(),
             name: project.name().as_str().to_owned(),
             folders: folder_paths(project.folders()),
+            read_only: folder_paths(project.read_only_folders()),
         }
     }
 
     pub fn to_project(&self) -> Result<Project, Corrupt> {
         let project = Project::new(ProjectId::from_uuid(self.id), to_name(&self.name)?);
-        Ok(to_folders(&self.folders)?
+        let project = to_folders(&self.folders)?
             .into_iter()
-            .fold(project, Project::with_folder))
+            .fold(project, Project::with_folder);
+        Ok(to_folders(&self.read_only)?
+            .into_iter()
+            .fold(project, |project, folder| {
+                project.with_folder_mode(folder, FolderMode::ReadOnly)
+            }))
     }
 }
 
@@ -660,6 +769,7 @@ impl StoredTask {
             claude_session: task.session().uuid(),
             project: task.project().map(ProjectId::uuid),
             folders: folder_paths(task.own_folders()),
+            read_only: folder_paths(task.read_only_marks()),
             access: StoredAccess::from_access(task.access()),
             approval_mode: StoredApprovalMode::from_mode(task.approval_mode()),
             model: task.model().map(|model| model.as_str().to_owned()),
@@ -684,9 +794,14 @@ impl StoredTask {
         .with_model(to_model(self.model.as_deref())?)
         .with_thinking_level(to_thinking_level(self.thinking_level.as_deref())?)
         .with_harness(to_harness(self.harness.as_deref())?);
-        Ok(to_folders(&self.folders)?
+        let task = to_folders(&self.folders)?
             .into_iter()
-            .fold(task, Task::with_folder))
+            .fold(task, Task::with_folder);
+        Ok(to_folders(&self.read_only)?
+            .into_iter()
+            .fold(task, |task, folder| {
+                task.with_folder_mode(folder, FolderMode::ReadOnly)
+            }))
     }
 }
 

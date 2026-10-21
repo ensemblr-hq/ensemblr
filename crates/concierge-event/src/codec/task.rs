@@ -3,7 +3,8 @@
 
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
-    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredNoticeRemedy, StoredOutputChange,
+    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredFolderMode, StoredNoticeRemedy,
+    StoredOutputChange,
     StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_harness,
     to_mapped_path, to_model, to_name, to_thinking_level,
 };
@@ -35,9 +36,15 @@ impl StoredTaskEvent {
                 task: id,
                 project: project.map(ProjectId::uuid),
             },
-            TaskEvent::FolderAttached { folder, .. } => Self::FolderAttached {
+            TaskEvent::FolderAttached { folder, mode, .. } => Self::FolderAttached {
                 task: id,
                 folder: folder.path().to_owned(),
+                mode: StoredFolderMode::from_mode(*mode),
+            },
+            TaskEvent::FolderModeChanged { folder, mode, .. } => Self::FolderModeChanged {
+                task: id,
+                folder: folder.path().to_owned(),
+                mode: StoredFolderMode::from_mode(*mode),
             },
             TaskEvent::FolderDetached { folder, .. } => Self::FolderDetached {
                 task: id,
@@ -217,12 +224,24 @@ impl StoredTaskEvent {
     fn to_setting_event(&self) -> Option<Result<TaskEvent, Corrupt>> {
         let task = |id: &Uuid| TaskId::from_uuid(*id);
         Some(match self {
-            Self::FolderAttached { task: id, folder } => {
-                to_folder(folder).map(|folder| TaskEvent::FolderAttached {
-                    task: task(id),
-                    folder,
-                })
-            }
+            Self::FolderAttached {
+                task: id,
+                folder,
+                mode,
+            } => to_folder(folder).map(|folder| TaskEvent::FolderAttached {
+                task: task(id),
+                folder,
+                mode: mode.to_mode(),
+            }),
+            Self::FolderModeChanged {
+                task: id,
+                folder,
+                mode,
+            } => to_folder(folder).map(|folder| TaskEvent::FolderModeChanged {
+                task: task(id),
+                folder,
+                mode: mode.to_mode(),
+            }),
             Self::FolderDetached { task: id, folder } => {
                 to_folder(folder).map(|folder| TaskEvent::FolderDetached {
                     task: task(id),

@@ -21,6 +21,7 @@ fn project_and_output_responses_survive_the_wire() {
                 id: project(),
                 name: "Taxes".to_owned(),
                 folders: vec!["/home/ada/Taxes".into()],
+                read_only: Vec::new(),
                 places: Vec::new(),
                 conflicts: Vec::new(),
             }],

@@ -41,6 +41,11 @@ pub struct TaskInfo {
     pub project: Option<ProjectId>,
     /// The Folders attached to the Task itself, without its Project's.
     pub folders: Vec<PathBuf>,
+    /// The Folders the Task made read only for itself, its own and its
+    /// Project's (ADR 0092). A Folder is read only for the Task when it is
+    /// here or its Project's `read_only` names it: the stricter wins.
+    #[serde(default)]
+    pub read_only: Vec<PathBuf>,
     /// Where each of those Folders is on this Machine (ADR 0065), in the
     /// same order.
     #[serde(default)]
@@ -275,6 +280,8 @@ pub enum WaitingChange {
     },
     /// The Task's Connectors changed, none of them to less than it was.
     Connectors,
+    /// A Folder became read and write again (ADR 0092).
+    Writable,
 }
 
 /// A message written here that waits for another Machine's turn in its
@@ -442,6 +449,17 @@ pub enum EntryKind {
     FolderAttached {
         /// The Folder.
         path: PathBuf,
+        /// Whether Claude only reads it (ADR 0092).
+        #[serde(default)]
+        read_only: bool,
+    },
+    /// The Task made a Folder read only for itself, or read and write
+    /// again (ADR 0092).
+    FolderModeChanged {
+        /// The Folder.
+        path: PathBuf,
+        /// Whether Claude only reads it from now on, as the Task says.
+        read_only: bool,
     },
     /// A Folder was detached from the Task.
     FolderDetached {

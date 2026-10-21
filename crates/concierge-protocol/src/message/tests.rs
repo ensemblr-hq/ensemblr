@@ -47,6 +47,7 @@ fn spec() -> AutomationSpec {
         prompt: "Sort the new receipts".to_owned(),
         project: Some(project()),
         folders: Vec::new(),
+        read_only: Vec::new(),
         access: AccessLevel::FolderAccess,
         grants: Vec::new(),
         approval_mode: ApprovalMode::Auto,
@@ -66,6 +67,7 @@ fn a_task_created_without_a_project_or_folders_gets_neither() {
             approval_mode: Some(ApprovalMode::Ask),
             project: None,
             folders: Vec::new(),
+            read_only: Vec::new(),
             grants: None,
             harness: None,
         }
@@ -80,6 +82,7 @@ fn a_task_created_without_an_access_level_or_approval_mode_leaves_both_to_the_da
         approval_mode: None,
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         grants: None,
         harness: None,
     };
@@ -97,6 +100,7 @@ fn a_task_created_with_an_access_level_and_approval_mode_keeps_both() {
         approval_mode: Some(ApprovalMode::Auto),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         grants: None,
         harness: None,
     });
@@ -112,6 +116,7 @@ fn a_tasks_access_level_is_written_as_a_word() {
         approval_mode: Some(ApprovalMode::Ask),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         grants: None,
         harness: None,
     };
@@ -128,6 +133,7 @@ fn a_tasks_project_is_its_id_or_null() {
         approval_mode: Some(ApprovalMode::Auto),
         project: Some(project()),
         folders: Vec::new(),
+        read_only: Vec::new(),
         grants: None,
         harness: None,
     });
@@ -136,6 +142,7 @@ fn a_tasks_project_is_its_id_or_null() {
         approval_mode: Some(ApprovalMode::Auto),
         project: None,
         folders: Vec::new(),
+        read_only: Vec::new(),
         grants: None,
         harness: None,
     });

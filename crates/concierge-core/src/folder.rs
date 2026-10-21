@@ -33,6 +33,77 @@ impl Folder {
     }
 }
 
+/// Whether Claude may change what is in a Folder (ADR 0092).
+///
+/// A Project sets it for each of its Folders, and a Task for its own and
+/// its Project's; the stricter of the two wins, so a Task can make a
+/// Project's Folder read-only for itself but never writable. The order
+/// says which is stricter: `ReadOnly` is the greater.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FolderMode {
+    /// Claude reads and writes the Folder, as long as the Access level
+    /// reaches Folders. Every Folder starts so.
+    #[default]
+    ReadAndWrite,
+    /// Claude reads the Folder and every write fails, through its file
+    /// tools and from a shell, at every Access level including Full access.
+    ReadOnly,
+}
+
+impl FolderMode {
+    /// The mode for a flag that says whether the Folder is read only.
+    #[must_use]
+    pub const fn read_only_if(read_only: bool) -> Self {
+        if read_only {
+            Self::ReadOnly
+        } else {
+            Self::ReadAndWrite
+        }
+    }
+
+    /// Whether Claude can only read the Folder.
+    #[must_use]
+    pub const fn is_read_only(self) -> bool {
+        matches!(self, Self::ReadOnly)
+    }
+
+    /// The stricter of this mode and `other`.
+    #[must_use]
+    pub fn stricter(self, other: Self) -> Self {
+        self.max(other)
+    }
+
+    /// The words the user reads for it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ReadAndWrite => "Read and write",
+            Self::ReadOnly => "Read only",
+        }
+    }
+}
+
+impl fmt::Display for FolderMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
+/// `marks` with `folder` marked read only, or with its mark taken away for
+/// [`FolderMode::ReadAndWrite`]. Each Folder is marked once.
+pub(crate) fn marked(mut marks: Vec<Folder>, folder: Folder, mode: FolderMode) -> Vec<Folder> {
+    marks.retain(|marked| *marked != folder);
+    if mode.is_read_only() {
+        marks.push(folder);
+    }
+    marks
+}
+
+/// The mode `marks` give `folder`.
+pub(crate) fn mode_in(marks: &[Folder], folder: &Folder) -> FolderMode {
+    FolderMode::read_only_if(marks.contains(folder))
+}
+
 /// The private directory every Task gets for the files it makes.
 ///
 /// It isn't a Folder, because the user never granted it. Keeping it a
@@ -94,7 +165,34 @@ pub(crate) fn absolute(path: PathBuf) -> Result<PathBuf, RelativePath> {
 mod tests {
     use std::path::Path;
 
-    use super::{Folder, Scratch};
+    use super::{Folder, FolderMode, Scratch, marked, mode_in};
+
+    #[test]
+    fn a_folder_is_read_and_write_unless_marked_read_only() {
+        let taxes = Folder::new("/home/ada/Taxes").unwrap();
+        let marks = marked(Vec::new(), taxes.clone(), FolderMode::ReadOnly);
+
+        assert_eq!(mode_in(&marks, &taxes), FolderMode::ReadOnly);
+        assert_eq!(
+            mode_in(&marks, &Folder::new("/home/ada/Bank").unwrap()),
+            FolderMode::ReadAndWrite
+        );
+        assert!(marked(marks, taxes, FolderMode::ReadAndWrite).is_empty());
+    }
+
+    #[test]
+    fn read_only_is_the_stricter_mode() {
+        assert_eq!(FolderMode::default(), FolderMode::ReadAndWrite);
+        assert_eq!(
+            FolderMode::ReadAndWrite.stricter(FolderMode::ReadOnly),
+            FolderMode::ReadOnly
+        );
+        assert_eq!(
+            FolderMode::ReadOnly.stricter(FolderMode::ReadAndWrite),
+            FolderMode::ReadOnly
+        );
+        assert_eq!(FolderMode::ReadOnly.to_string(), "Read only");
+    }
 
     #[test]
     fn a_folder_keeps_its_absolute_path() {

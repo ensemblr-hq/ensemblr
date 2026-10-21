@@ -51,6 +51,11 @@ pub enum Request {
         /// Folders to attach to the Task itself, as absolute paths.
         #[serde(default)]
         folders: Vec<PathBuf>,
+        /// The Folders the Task starts with read only, from `folders` or
+        /// its Project's (ADR 0092). Every other Folder is read and write,
+        /// unless its Project made it read only.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        read_only: Vec<PathBuf>,
         /// Grants to switch on from the start. Each needs the Access level
         /// to permit it, or the request fails with
         /// [`FailureKind::GrantNeedsHigherAccess`]. When absent, the
@@ -72,6 +77,10 @@ pub enum Request {
         task: TaskId,
         /// The Folder, as an absolute path to a directory.
         path: PathBuf,
+        /// Whether Claude only reads it (ADR 0092). When absent, it reads
+        /// and writes it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read_only: bool,
     },
     /// Detaches a Folder from a Task. A Folder its Project shares stays in
     /// reach.
@@ -107,6 +116,9 @@ pub enum Request {
         /// The Folders it starts with, as absolute paths.
         #[serde(default)]
         folders: Vec<PathBuf>,
+        /// Those of `folders` its Tasks only read (ADR 0092).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        read_only: Vec<PathBuf>,
     },
     /// Renames a Project. Its directory, and so its Memory, stays where it
     /// is. Answered with [`Response::Project`](crate::Response::Project).
@@ -148,6 +160,10 @@ pub enum Request {
         project: ProjectId,
         /// The Folder, as an absolute path to a directory.
         path: PathBuf,
+        /// Whether its Tasks only read it (ADR 0092). When absent, they
+        /// read and write it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read_only: bool,
     },
     /// Detaches a Folder from a Project. Answered with
     /// [`Response::Project`](crate::Response::Project).
@@ -377,6 +393,22 @@ pub enum Request {
         /// and sends nothing.
         #[serde(default)]
         without_unmapped: bool,
+    },
+    /// Makes a Folder read only, or read and write again (ADR 0092).
+    /// For a Project, one of its Folders, for all its Tasks. For a Task,
+    /// one of its own or of its Project's, for that Task alone: a Task
+    /// can't make a Folder its Project keeps read only writable, which
+    /// fails with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest).
+    /// Read only takes effect at once and stops a turn in progress; read
+    /// and write waits for the turn to end (ADR 0083). Answered with
+    /// [`Response::Done`](crate::Response::Done).
+    SetFolderMode {
+        /// What says it: the Project or the Task.
+        target: FolderTarget,
+        /// The Folder as it was attached.
+        folder: PathBuf,
+        /// Whether Claude only reads it from now on.
+        read_only: bool,
     },
     /// Says where one of a Project's Folders, or of a Task's own, is on
     /// this Machine, or forgets where with `None` (ADR 0065). Answered with
