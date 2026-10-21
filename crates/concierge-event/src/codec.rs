@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, Model, Name,
-    OutputChange, Project, ProjectId, SessionId, Task, TaskId, ThinkingLevel,
+    OutputChange, ProjectId, SessionId, Task, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -18,7 +18,9 @@ use uuid::Uuid;
 mod automation;
 mod connector;
 mod files;
+mod folder;
 mod permission;
+mod project;
 mod question;
 mod skill;
 mod task;
@@ -29,11 +31,13 @@ pub use files::{
     StoredBlobRef, StoredFileContent, StoredFilesEvent, StoredProjectFile, StoredProjectFileRoot,
     StoredScratchFile,
 };
+pub use folder::{StoredFolderMode, attach, detach, mark};
 pub use permission::{StoredAskReason, StoredPermissionOutcome};
+pub use project::{StoredProject, StoredProjectEvent};
 pub use question::StoredAnsweredQuestion;
 pub use skill::StoredSkillEvent;
 
-use crate::event::{Event, NoticeRemedy, ProjectEvent};
+use crate::event::{Event, NoticeRemedy};
 
 /// Stored data that doesn't decode into the domain: bad JSON, or a value
 /// the domain refuses.
@@ -64,59 +68,6 @@ pub enum StoredEvent {
     /// A group this version doesn't know, written by a newer Concierge on
     /// another Machine. It stays in the log and changes nothing here
     /// (ADR 0011). Each group has its own `Unknown` for a new kind.
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum StoredProjectEvent {
-    Created {
-        project: StoredProject,
-    },
-    Renamed {
-        project: Uuid,
-        name: String,
-    },
-    FolderAttached {
-        project: Uuid,
-        folder: PathBuf,
-        /// Absent from a Folder attached read and write, and from every
-        /// Folder attached before Folders could be read only.
-        #[serde(default, skip_serializing_if = "StoredFolderMode::is_read_and_write")]
-        mode: StoredFolderMode,
-    },
-    FolderDetached {
-        project: Uuid,
-        folder: PathBuf,
-    },
-    FolderModeChanged {
-        project: Uuid,
-        /// The Folder as attached.
-        folder: PathBuf,
-        mode: StoredFolderMode,
-    },
-    Placed {
-        project: Uuid,
-        rank: i64,
-    },
-    Deleted {
-        project: Uuid,
-    },
-    ConnectorsChanged {
-        project: Uuid,
-        #[serde(default)]
-        choices: StoredConnectorChoices,
-    },
-    FolderMapped {
-        project: Uuid,
-        /// The Folder as attached.
-        folder: PathBuf,
-        /// Where it is on the Machine that wrote the event, `null` to
-        /// forget the mapping.
-        #[serde(default)]
-        path: Option<PathBuf>,
-    },
     #[serde(other)]
     Unknown,
 }
@@ -325,68 +276,6 @@ pub enum StoredActivity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoredProject {
-    pub id: Uuid,
-    pub name: String,
-    pub folders: Vec<PathBuf>,
-    /// Those of `folders` that are read only (ADR 0093). A list beside
-    /// `folders` rather than a mode in it, so a Concierge from before reads
-    /// the Folders as it always did.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub read_only: Vec<PathBuf>,
-}
-
-/// Whether a Folder is read only, as the log keeps it (ADR 0093).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StoredFolderMode {
-    #[default]
-    ReadAndWrite,
-    ReadOnly,
-    /// A mode a newer Concierge wrote. It reads as read only, the mode
-    /// that allows least, so a Folder is never writable that the user
-    /// meant to protect.
-    #[serde(other)]
-    Unknown,
-}
-
-impl StoredFolderMode {
-    pub const fn from_mode(mode: FolderMode) -> Self {
-        match mode {
-            FolderMode::ReadAndWrite => Self::ReadAndWrite,
-            FolderMode::ReadOnly => Self::ReadOnly,
-        }
-    }
-
-    pub const fn to_mode(self) -> FolderMode {
-        match self {
-            Self::ReadAndWrite => FolderMode::ReadAndWrite,
-            Self::ReadOnly | Self::Unknown => FolderMode::ReadOnly,
-        }
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's skip_serializing_if passes a reference"
-    )]
-    const fn is_read_and_write(&self) -> bool {
-        matches!(self, Self::ReadAndWrite)
-    }
-}
-
-/// `marks` with `folder` marked read only for `mode`, or unmarked for read
-/// and write, each Folder once: how a stored record follows a Folder's
-/// mode.
-pub fn mark(marks: &[PathBuf], folder: &Path, mode: StoredFolderMode) -> Vec<PathBuf> {
-    let unmarked = detach(marks, folder);
-    if mode.to_mode().is_read_only() {
-        attach(&unmarked, folder.to_owned())
-    } else {
-        unmarked
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredTask {
     pub id: Uuid,
     pub claude_session: Uuid,
@@ -561,125 +450,6 @@ impl StoredEvent {
     }
 }
 
-impl StoredProjectEvent {
-    fn from_event(event: &ProjectEvent) -> Self {
-        match event {
-            ProjectEvent::Created(project) => Self::Created {
-                project: StoredProject::from_project(project),
-            },
-            ProjectEvent::Renamed { project, name } => Self::Renamed {
-                project: project.uuid(),
-                name: name.as_str().to_owned(),
-            },
-            ProjectEvent::FolderAttached {
-                project,
-                folder,
-                mode,
-            } => Self::FolderAttached {
-                project: project.uuid(),
-                folder: folder.path().to_owned(),
-                mode: StoredFolderMode::from_mode(*mode),
-            },
-            ProjectEvent::FolderModeChanged {
-                project,
-                folder,
-                mode,
-            } => Self::FolderModeChanged {
-                project: project.uuid(),
-                folder: folder.path().to_owned(),
-                mode: StoredFolderMode::from_mode(*mode),
-            },
-            ProjectEvent::FolderDetached { project, folder } => Self::FolderDetached {
-                project: project.uuid(),
-                folder: folder.path().to_owned(),
-            },
-            ProjectEvent::Placed { project, rank } => Self::Placed {
-                project: project.uuid(),
-                rank: *rank,
-            },
-            ProjectEvent::Deleted { project } => Self::Deleted {
-                project: project.uuid(),
-            },
-            ProjectEvent::ConnectorsChanged { project, choices } => Self::ConnectorsChanged {
-                project: project.uuid(),
-                choices: StoredConnectorChoices::from_choices(choices),
-            },
-            ProjectEvent::FolderMapped {
-                project,
-                folder,
-                path,
-            } => Self::FolderMapped {
-                project: project.uuid(),
-                folder: folder.path().to_owned(),
-                path: path.as_ref().map(|path| path.path().to_owned()),
-            },
-        }
-    }
-
-    fn to_event(&self) -> Result<Option<ProjectEvent>, Corrupt> {
-        let project = |id: &Uuid| ProjectId::from_uuid(*id);
-        match self {
-            Self::Created { project } => project.to_project().map(ProjectEvent::Created),
-            Self::Renamed { project: id, name } => {
-                to_name(name).map(|name| ProjectEvent::Renamed {
-                    project: project(id),
-                    name,
-                })
-            }
-            Self::FolderAttached {
-                project: id,
-                folder,
-                mode,
-            } => to_folder(folder).map(|folder| ProjectEvent::FolderAttached {
-                project: project(id),
-                folder,
-                mode: mode.to_mode(),
-            }),
-            Self::FolderModeChanged {
-                project: id,
-                folder,
-                mode,
-            } => to_folder(folder).map(|folder| ProjectEvent::FolderModeChanged {
-                project: project(id),
-                folder,
-                mode: mode.to_mode(),
-            }),
-            Self::FolderDetached {
-                project: id,
-                folder,
-            } => to_folder(folder).map(|folder| ProjectEvent::FolderDetached {
-                project: project(id),
-                folder,
-            }),
-            Self::Placed { project: id, rank } => Ok(ProjectEvent::Placed {
-                project: project(id),
-                rank: *rank,
-            }),
-            Self::Deleted { project: id } => Ok(ProjectEvent::Deleted {
-                project: project(id),
-            }),
-            Self::ConnectorsChanged {
-                project: id,
-                choices,
-            } => Ok(ProjectEvent::ConnectorsChanged {
-                project: project(id),
-                choices: choices.to_choices(),
-            }),
-            Self::FolderMapped {
-                project: id,
-                folder,
-                path,
-            } => Ok(ProjectEvent::FolderMapped {
-                project: project(id),
-                folder: to_folder(folder)?,
-                path: to_mapped_path(path.as_deref())?,
-            }),
-            Self::Unknown => return Ok(None),
-        }
-        .map(Some)
-    }
-}
-
 fn to_name(name: &str) -> Result<Name, Corrupt> {
     Name::new(name).map_err(corrupt)
 }
@@ -719,47 +489,6 @@ fn folder_paths<'a>(folders: impl IntoIterator<Item = &'a Folder>) -> Vec<PathBu
         .into_iter()
         .map(|folder| folder.path().to_owned())
         .collect()
-}
-
-/// `paths` with `path` added at the end, unless it is already there.
-pub fn attach(paths: &[PathBuf], path: PathBuf) -> Vec<PathBuf> {
-    if paths.contains(&path) {
-        paths.to_vec()
-    } else {
-        paths.iter().cloned().chain([path]).collect()
-    }
-}
-
-/// `paths` without `path`.
-pub fn detach(paths: &[PathBuf], path: &Path) -> Vec<PathBuf> {
-    paths
-        .iter()
-        .filter(|kept| kept.as_path() != path)
-        .cloned()
-        .collect()
-}
-
-impl StoredProject {
-    fn from_project(project: &Project) -> Self {
-        Self {
-            id: project.id().uuid(),
-            name: project.name().as_str().to_owned(),
-            folders: folder_paths(project.folders()),
-            read_only: folder_paths(project.read_only_folders()),
-        }
-    }
-
-    pub fn to_project(&self) -> Result<Project, Corrupt> {
-        let project = Project::new(ProjectId::from_uuid(self.id), to_name(&self.name)?);
-        let project = to_folders(&self.folders)?
-            .into_iter()
-            .fold(project, Project::with_folder);
-        Ok(to_folders(&self.read_only)?
-            .into_iter()
-            .fold(project, |project, folder| {
-                project.with_folder_mode(folder, FolderMode::ReadOnly)
-            }))
-    }
 }
 
 impl StoredTask {
