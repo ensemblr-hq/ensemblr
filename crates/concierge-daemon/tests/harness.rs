@@ -494,6 +494,39 @@ async fn a_pi_task_whose_session_file_is_missing_fails_instead_of_starting_anoth
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_pi_refused_leaves_no_session_to_resume_and_the_next_starts_one() {
+    let mut harness = with_pi();
+    let refuse = harness.directory.path().join("pi-refuse");
+    fs::write(&refuse, "").unwrap();
+    let client = harness.client().await;
+    let task = pi_task(&client).await;
+
+    let refused = turn(&client, task.id, "hello").await;
+    let session = pi_session(&harness);
+    fs::remove_file(&refuse).unwrap();
+    // The history now holds the user's message and the failed turn's
+    // notice, neither of which says Pi kept a session.
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    let again = turn(&client, task.id, "again").await;
+
+    let TurnOutcome::Failed { message } = refused else {
+        panic!("not a failure: {refused:?}");
+    };
+    assert!(message.contains("No API key found"), "{message}");
+    assert_eq!(again, TurnOutcome::Completed);
+    assert_eq!(replies(&client, task.id).await, ["hi"]);
+    // The second Pi started the session anew, under the same id.
+    let starts = harness.pi_starts();
+    assert_eq!(starts.len(), 2, "{starts:?}");
+    assert!(
+        starts[1].contains(&format!("--session-id {session}")),
+        "{starts:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_pi_task_keeps_its_harness_and_is_read_only_without_pi() {
     let mut harness = with_pi();
     let client = harness.client().await;

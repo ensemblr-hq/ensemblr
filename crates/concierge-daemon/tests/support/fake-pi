@@ -19,7 +19,10 @@
 #                         turn first runs `rm -rf /tmp/concierge-x`
 #                         through Concierge's permission dialog, waits
 #                         for the answer, and appends `allow` or `deny`
-#                         to FAKE_PI_DECISIONS.
+#                         to FAKE_PI_DECISIONS. While a file `pi-refuse`
+#                         exists beside FAKE_PI_ASK's, the prompt is
+#                         refused as Pi refuses one it has no API key
+#                         for: an error, and no session file.
 #   anything else         an empty success
 #
 # `--session <file>` resumes the session in that file; `--session-id`
@@ -129,6 +132,10 @@ while IFS= read -r line; do
 		answer "$id" "$kind" '{"commands":[]}'
 		;;
 	prompt)
+		if [ -n "$FAKE_PI_ASK" ] && [ -e "${FAKE_PI_ASK%/*}/pi-refuse" ]; then
+			printf '{"id":"%s","type":"response","command":"prompt","success":false,"error":"No API key found for fake."}\n' "$id"
+			continue
+		fi
 		answer "$id" "$kind" '{"disposition":"started"}'
 		if [ ! -f "$file" ]; then
 			mkdir -p "$(dirname "$file")"

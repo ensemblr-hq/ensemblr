@@ -100,8 +100,9 @@ impl Backend for PiBackend {
     /// Spawns `pi --mode rpc` on the session, reads its models and slash
     /// commands, and moves it off a model of Anthropic's.
     ///
-    /// Pi takes the session id asked for. A new session's directory is
-    /// made first; Pi writes its file there with the first message. A
+    /// Pi takes the session id asked for. The session's directory is made
+    /// first; Pi writes its file there with the first message. A link or a
+    /// file in its place fails as [`StartError::SessionDirectory`]. A
     /// session to resume whose file isn't there fails as
     /// [`StartError::Exited`], as a `claude --resume` of a missing session
     /// does, and [`session_not_found`] tells it apart: it never starts a new
@@ -132,21 +133,21 @@ async fn start_session(
         source,
     })?;
     let id = start.session_id();
-    let sessions = config::session_directory(&backend.pi_home, id);
+    // Refused when a link stands in its place, as a Task below Full access
+    // can write it; made for a new session.
+    let new = matches!(start, SessionStart::New(_));
+    let sessions = config::ensure_session_directory(&backend.pi_home, id, new)
+        .await
+        .map_err(|source| StartError::SessionDirectory {
+            path: config::session_directory(&backend.pi_home, id),
+            source,
+        })?;
     let file = match start {
         // A session the daemon thought was new can exist already, when Pi
         // took a message the daemon never heard of. Pi would start a second
         // file under the same id from another working directory, so the
         // one there is opened instead.
-        SessionStart::New(_) => {
-            tokio::fs::create_dir_all(&sessions)
-                .await
-                .map_err(|source| StartError::Spawn {
-                    program: backend.pi.program().to_owned(),
-                    source,
-                })?;
-            config::session_file(&backend.pi_home, id).await
-        }
+        SessionStart::New(_) => config::session_file(&backend.pi_home, id).await,
         SessionStart::Resume(_) => Some(
             config::session_file(&backend.pi_home, id)
                 .await
@@ -194,8 +195,12 @@ async fn spawn(
         program: backend.pi.program().to_owned(),
         source,
     };
-    let mut environment: Vec<(OsString, OsString)> =
-        vec![("PI_SKIP_VERSION_CHECK".into(), "1".into())];
+    let mut environment: Vec<(OsString, OsString)> = vec![
+        ("PI_SKIP_VERSION_CHECK".into(), "1".into()),
+        // jiti, which compiles the extension, caches in a shared temporary
+        // directory another account could fill first; it compiles afresh.
+        ("JITI_FS_CACHE".into(), "false".into()),
+    ];
     let servers =
         concierge_harness::mcp_servers(&settings.mcp_configs, "Pi", config::pi_server).await;
     if !servers.is_empty() {

@@ -9,6 +9,7 @@ use concierge_protocol::{Failure, FailureKind, Resolution, Update};
 use serde_json::Value;
 
 use super::{Actor, Slot, Waiting, describe};
+use crate::connectors::pi::named_server;
 use crate::task::approval::{self, Context};
 use crate::task::record;
 
@@ -41,6 +42,26 @@ impl Actor {
     /// Decides about `request` as the Task's Approval mode, Access level
     /// and Connectors say: it goes ahead, it is refused, or it asks.
     pub(super) async fn decide_permission(&mut self, request: PermissionRequest) {
+        // A Pi call that reads the resources of a Connector that is Off for
+        // the Task names it in an argument, so `on_permission` can't tell
+        // by the tool's name (ADR 0056, 0089).
+        if let Some(name) = self
+            .connectors
+            .turned_off_for_resources(&request.tool_name, &request.input)
+        {
+            let hint = if named_server(&request.input).is_none() {
+                " A call that names no server reaches every one: name the server you want."
+            } else {
+                ""
+            };
+            let message = format!(
+                "The Connector \"{}\" is off for this Task, so its resources can't be used here.{hint}",
+                name.title()
+            );
+            self.refuse_unasked(&request.id, request.tool_use_id, &message)
+                .await;
+            return;
+        }
         match self.rule(&request.tool_name, &request.input) {
             Ruling::GoAhead => {
                 if let Slot::Running(session) = &mut self.session
@@ -125,7 +146,11 @@ impl Actor {
         let sorted = approval::sort(tool, input, &context);
         // A Connector set to Ask first asks whatever the Approval mode,
         // Never ask included (ADR 0056).
-        if let Some(name) = self.connectors.asks_first(tool) {
+        if let Some(name) = self
+            .connectors
+            .asks_first(tool)
+            .or_else(|| self.connectors.asks_first_for_resources(tool, input))
+        {
             return Ruling::Ask(Asked {
                 why: AskReason::ConnectorAsksFirst,
                 trigger: Some(name.title().to_owned()),

@@ -82,9 +82,10 @@ fn describe(event: &Event) -> String {
 
 fn describe_user(message: &UserMessage) -> String {
     if message.is_replay() {
+        let kept = if message.was_kept() { "" } else { "untaken " };
         return match &message.message.content[..] {
-            [ContentBlock::Text { text, .. }] => format!("replay {text}"),
-            other => format!("replay {other:?}"),
+            [ContentBlock::Text { text, .. }] => format!("{kept}replay {text}"),
+            other => format!("{kept}replay {other:?}"),
         };
     }
     let parent = message
@@ -619,7 +620,7 @@ fn a_turn_codex_refuses_to_start_still_replays_and_ends() {
             Output::Send(_) => None,
         })
         .collect();
-    assert_eq!(shape, ["replay hello", "end failed=true"]);
+    assert_eq!(shape, ["untaken replay hello", "end failed=true"]);
     // The next message starts a turn of its own.
     assert_eq!(translator.user_message("again").len(), 1);
 }

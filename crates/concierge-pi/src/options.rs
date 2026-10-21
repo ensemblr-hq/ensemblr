@@ -10,10 +10,13 @@ use serde_json::{Map, Value};
 /// Where [`ModelOption::thinking_levels`] reads a model's levels.
 const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
 
-/// The thinking levels a reasoning model offers. Pi takes more (`off`,
-/// `minimal`, `xhigh`, `max`) and clamps each to what the model can do;
-/// these three are the ones every reasoning model takes.
-const REASONING_LEVELS: [&str; 3] = ["low", "medium", "high"];
+/// The thinking levels a reasoning model can offer, those Pi has that
+/// Concierge's `ThinkingLevel` names. Pi also has `off` and `minimal`.
+const REASONING_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// The levels a reasoning model takes only when its `thinkingLevelMap`
+/// names them.
+const EXTENDED_LEVELS: [&str; 2] = ["xhigh", "max"];
 
 /// The provider Pi signs in to Claude with.
 const ANTHROPIC: &str = "anthropic";
@@ -72,14 +75,8 @@ pub(crate) fn models(answer: &Value) -> Models {
         if let Some(window) = window(model) {
             models.windows.insert(value.clone(), window);
         }
-        let reasoning = model.get("reasoning").and_then(Value::as_bool) == Some(true);
-        let levels: Vec<Value> = if reasoning {
-            REASONING_LEVELS.into_iter().map(Value::from).collect()
-        } else {
-            Vec::new()
-        };
         let mut extra = Map::new();
-        extra.insert(EFFORT_LEVELS_KEY.to_owned(), Value::Array(levels));
+        extra.insert(EFFORT_LEVELS_KEY.to_owned(), thinking_levels(model));
         for field in ["provider", "contextWindow"] {
             if let Some(field_value) = model.get(field) {
                 extra.insert(field.to_owned(), field_value.clone());
@@ -93,6 +90,27 @@ pub(crate) fn models(answer: &Value) -> Models {
         });
     }
     models
+}
+
+/// The thinking levels `model` takes, as Pi's `getSupportedThinkingLevels`
+/// reads them: none unless it reasons; then each level its
+/// `thinkingLevelMap` doesn't map to `null`, with `xhigh` and `max` only
+/// when it maps them.
+fn thinking_levels(model: &Value) -> Value {
+    if model.get("reasoning").and_then(Value::as_bool) != Some(true) {
+        return Value::Array(Vec::new());
+    }
+    let map = model.get("thinkingLevelMap");
+    let levels = REASONING_LEVELS
+        .into_iter()
+        .filter(|level| match map.and_then(|map| map.get(*level)) {
+            Some(Value::Null) => false,
+            Some(_) => true,
+            None => !EXTENDED_LEVELS.contains(level),
+        })
+        .map(Value::from)
+        .collect();
+    Value::Array(levels)
 }
 
 /// The slash commands in `get_commands`'s answer: extensions' commands,
@@ -134,6 +152,12 @@ mod tests {
         json!({"models": [
             {"id": "gpt-6-luna", "name": "GPT-6 Luna", "provider": "openai-codex",
              "reasoning": true, "contextWindow": 272_000},
+            {"id": "glm-5-2", "name": "GLM 5.2", "provider": "mistral", "reasoning": true,
+             "thinkingLevelMap": {"off": "none", "minimal": null, "low": null, "medium": null,
+                                  "high": "high", "xhigh": null, "max": "max"}},
+            {"id": "gpt-6-sol", "name": "GPT-6 Sol", "provider": "openai-codex",
+             "reasoning": true, "thinkingLevelMap": {"off": "none", "minimal": "low",
+             "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}},
             {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "provider": "anthropic",
              "reasoning": true, "contextWindow": 1_000_000},
             {"id": "anthropic/claude-opus-5", "name": "Opus via a router", "provider": "openrouter",
@@ -145,13 +169,18 @@ mod tests {
     }
 
     #[test]
-    fn models_leave_out_anthropics_and_offer_three_levels_when_they_reason() {
+    fn models_leave_out_anthropics_and_offer_the_levels_pi_says_they_take() {
         let models = models(&listed());
 
         let values: Vec<&str> = models.options.iter().map(|m| m.value.as_str()).collect();
         assert_eq!(
             values,
-            ["openai-codex/gpt-6-luna", "mistral/devstral-medium-latest"]
+            [
+                "openai-codex/gpt-6-luna",
+                "mistral/glm-5-2",
+                "openai-codex/gpt-6-sol",
+                "mistral/devstral-medium-latest"
+            ]
         );
         assert_eq!(models.options[0].display_name, "GPT-6 Luna");
         assert_eq!(models.options[0].description, "openai-codex");
@@ -163,7 +192,15 @@ mod tests {
                 ThinkingLevel::High
             ])
         );
-        assert_eq!(models.options[1].thinking_levels(), Some(Vec::new()));
+        assert_eq!(
+            models.options[1].thinking_levels(),
+            Some(vec![ThinkingLevel::High, ThinkingLevel::Max])
+        );
+        assert_eq!(
+            models.options[2].thinking_levels(),
+            Some(ThinkingLevel::ALL.to_vec())
+        );
+        assert_eq!(models.options[3].thinking_levels(), Some(Vec::new()));
         assert_eq!(models.windows["mistral/devstral-medium-latest"], 128_000);
         assert!(!models.windows.contains_key("anthropic/claude-sonnet-5"));
     }

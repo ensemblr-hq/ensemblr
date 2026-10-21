@@ -6,7 +6,9 @@ use concierge_harness::{
 };
 use serde_json::{Map, Value, json};
 
-pub(super) use concierge_harness::build::{Ending, not_signed_in, partial, replay, result};
+pub(super) use concierge_harness::build::{
+    Ending, not_signed_in, partial, replay, result, untaken_replay,
+};
 
 /// An assistant message of `content` by `model`, under `parent` when a
 /// Subagent wrote it. `used` is how many tokens the conversation took,

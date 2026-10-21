@@ -35,13 +35,19 @@ impl NewTaskHarness {
     /// else the first installed. `None` until the daemon has said which are
     /// installed.
     pub(crate) fn chosen(&self) -> Option<Harness> {
-        let installed = |harness: &Harness| self.installed.contains(harness);
-        self.default
-            .into_iter()
-            .chain([Harness::ClaudeCode])
-            .find(installed)
-            .or_else(|| self.installed.first().copied())
+        chosen_among(self.default, &self.installed)
     }
+}
+
+/// The Harness a new Task starts on, given the `default` and the
+/// `installed` ones: the default, else Claude Code, else the first
+/// installed. Settings shows the same one as the default.
+pub(crate) fn chosen_among(default: Option<Harness>, installed: &[Harness]) -> Option<Harness> {
+    default
+        .into_iter()
+        .chain([Harness::ClaudeCode])
+        .find(|harness| installed.contains(harness))
+        .or_else(|| installed.first().copied())
 }
 
 /// Whether the composer shows the Harness picker: the Task has had no
@@ -168,6 +174,22 @@ mod tests {
         harness.set(vec![Harness::ClaudeCode, Harness::Codex], Some(Harness::Pi));
         assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
         assert_eq!(harness.offered(), [Harness::ClaudeCode, Harness::Codex]);
+    }
+
+    #[test]
+    fn settings_shows_the_harness_a_new_task_starts_on() {
+        let without_claude = [Harness::Codex, Harness::Pi];
+        assert_eq!(chosen_among(None, &without_claude), Some(Harness::Codex));
+        assert_eq!(
+            chosen_among(Some(Harness::ClaudeCode), &without_claude),
+            Some(Harness::Codex)
+        );
+        assert_eq!(
+            chosen_among(Some(Harness::Pi), &without_claude),
+            Some(Harness::Pi)
+        );
+        assert_eq!(chosen_among(None, &Harness::ALL), Some(Harness::ClaudeCode));
+        assert_eq!(chosen_among(None, &[]), None);
     }
 
     #[test]

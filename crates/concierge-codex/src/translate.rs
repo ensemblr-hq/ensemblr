@@ -339,8 +339,9 @@ impl Translator {
                     return;
                 };
                 // The replay says the message was taken, so it doesn't wait
-                // for a turn that never comes.
-                out.push(Output::Event(build::replay(&self.thread, &text)));
+                // for a turn that never comes; Codex never kept it, so it
+                // proves no thread to resume.
+                out.push(Output::Event(build::untaken_replay(&self.thread, &text)));
                 out.push(Output::Event(build::result(
                     &self.thread,
                     build::Ending {

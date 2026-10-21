@@ -153,7 +153,7 @@ test:
     cargo nextest run --workspace --locked --no-tests=pass
     cargo test --workspace --locked --doc
 
-coverage_crates := "concierge-core concierge-claude concierge-store concierge-sandbox"
+coverage_crates := "concierge-core concierge-harness concierge-claude concierge-store concierge-sandbox"
 
 # The release gate (phase 12) holds these crates to 80% of their lines. Runs
 # their own tests once, instrumented, in target/llvm-cov-target, then reports
@@ -187,10 +187,11 @@ test-live-codex:
 
 # Uses the real API on your account, so `check` and CI never run it.
 # Smoke-test concierge-pi against the installed pi and its providers, then a
-# Sandboxed Pi Task through the daemon. CONCIERGE_LIVE_PI_MODEL picks the
-# model as <provider>/<id>.
+# real pi inside a Pi Task's sandbox, then a Sandboxed Pi Task through the
+# daemon. CONCIERGE_LIVE_PI_MODEL picks the model as <provider>/<id>.
 test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-pi --locked --test live --no-capture
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-sandbox --locked --test live_pi --no-capture
     cargo build -p concierge-sandbox --locked --bin concierge-sandbox-init
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test live_pi --no-capture
 

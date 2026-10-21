@@ -247,8 +247,9 @@ pub(crate) const PI_SESSIONS: &str = "sessions";
 /// command every later Pi runs.
 pub(crate) const PI_LOCKS: &[&str] = &["auth.json.lock", "settings.json.lock"];
 
-/// What [`PROJECT_CONFIGURATION`] is for a Pi Task: the directory Pi reads
-/// a project's settings, extensions, skills and prompts from.
+/// What [`PROJECT_CONFIGURATION`] is for Pi: the directory it reads a
+/// project's settings, extensions, skills and prompts from. Protected for a
+/// Task on any harness.
 pub(crate) const PI_PROJECT_CONFIGURATION: &[&str] = &[".pi"];
 
 /// Entries at the top of the Project directory that configure the
@@ -256,8 +257,9 @@ pub(crate) const PI_PROJECT_CONFIGURATION: &[&str] = &[".pi"];
 /// Scratch, those of the Task's later sessions.
 pub(crate) const PROJECT_CONFIGURATION: &[&str] = &[".claude", ".mcp.json"];
 
-/// What [`PROJECT_CONFIGURATION`] is for a Codex Task: the directory Codex
-/// reads project settings, hooks and skills from.
+/// What [`PROJECT_CONFIGURATION`] is for Codex: the directory it reads
+/// project settings, hooks and skills from. Protected for a Task on any
+/// harness.
 pub(crate) const CODEX_PROJECT_CONFIGURATION: &[&str] = &[".codex"];
 
 /// The directory at the top of a Scratch the daemon copies the user's

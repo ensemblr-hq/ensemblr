@@ -7,6 +7,11 @@
 //! | `input` titled `concierge:question`, the Questions in its placeholder | Questions | `{"answers":{<question>:<answer>}}`, or dismissed when declined |
 //! | any other dialog | none | dismissed at once: Concierge has no UI for it |
 //!
+//! A call another tool made, such as one in a `codemode` script, asks like
+//! any other, with its `parentToolCallId` in the placeholder. It has no
+//! `tool_use` in any assistant message, so its request names no call, as
+//! Codex's approvals that match no item don't.
+//!
 //! The extension blocks a call whose dialog is dismissed or answered with
 //! anything else. Pi dismisses a dialog itself when its call is aborted
 //! and says nothing, so a call's end, and the turn's, withdraw what still
@@ -64,28 +69,31 @@ impl Translator {
             return;
         };
         let call = text(asked.get("toolCallId")).to_owned();
+        let nested = asked
+            .get("parentToolCallId")
+            .is_some_and(|parent| !parent.is_null());
+        // The call the request is about, as a `tool_use` the daemon knows.
+        let known = (!call.is_empty() && !nested).then(|| call.clone());
         let permission_id = PermissionRequestId::new(format!("pi-{id}"));
         let event = if title == wire::PERMISSION_TITLE {
             let name = text(asked.get("toolName"));
             let input = asked.get("input").cloned().unwrap_or(json!({}));
-            self.call(&call, name, &input, out);
+            if known.is_some() {
+                self.call(&call, name, &input, out);
+            }
             let (tool, input) = tools::translate(name, &input, &self.paths);
-            Event::PermissionRequest(permission(
-                permission_id.clone(),
-                tool,
-                input,
-                (!call.is_empty()).then(|| call.clone()),
-            ))
+            Event::PermissionRequest(permission(permission_id.clone(), tool, input, known))
         } else {
             let questions = asked.get("questions").cloned().unwrap_or(json!([]));
             let input = json!({"questions": questions});
-            let Some(request) =
-                QuestionRequest::read(permission_id.clone(), &input, Some(call.clone()))
+            let Some(request) = QuestionRequest::read(permission_id.clone(), &input, known.clone())
             else {
                 out.push(Output::Send(wire::dismiss(id)));
                 return;
             };
-            self.call(&call, QUESTION_TOOL, &input, out);
+            if known.is_some() {
+                self.call(&call, QUESTION_TOOL, &input, out);
+            }
             Event::Question(request)
         };
         self.asks.waiting.push(Asked {

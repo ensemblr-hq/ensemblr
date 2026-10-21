@@ -6,15 +6,25 @@
 //!
 //! - A turn starts with an [`Event::Init`] (the run's first `agent_start`),
 //!   then the replay of what the user sent (its user `message_end`).
-//!   Nothing else tells the actor its message was taken.
+//!   Nothing else tells the actor its message was taken. A `prompt` Pi
+//!   refused, or ran as an extension's command without the model, gets an
+//!   untaken replay instead: Pi kept no message, so it may have no session
+//!   file to resume.
 //! - Messages sent while a turn runs wait, and start the next turn
-//!   together, one per line.
+//!   together, one per line. A `prompt` goes out as a follow-up, so one
+//!   that meets a run Pi started by itself joins it instead of failing.
+//! - A run Pi starts while no turn runs, such as one an extension's
+//!   command asks for, is a turn of its own: an [`Event::Init`] with no
+//!   replay, then its [`Event::Result`].
 //! - A tool call is an assistant `tool_use` (the assistant `message_end`)
 //!   before any permission request for it (the extension's
 //!   `concierge:permission` dialog, which Pi sends once the tool starts),
 //!   and its result a user `tool_result` (`tool_execution_end`). Calls the
 //!   turn ended without finishing get a failed result before the turn's
 //!   [`Event::Result`].
+//! - A call another tool made, such as one in a `codemode` script, has a
+//!   `parentToolCallId` and no `tool_use` of its own: its permission
+//!   request names no call, and its start and end say nothing more.
 //! - Every turn ends with exactly one [`Event::Result`]: at
 //!   `agent_settled`, which follows every retry, compaction and queued
 //!   message of the run, or when Pi refuses the `prompt`.
@@ -225,7 +235,8 @@ impl Translator {
             "message_start" => self.message_started(record, out),
             "message_update" => self.message_update(record, out),
             "message_end" => self.message_ended(record, out),
-            "tool_execution_start" => {
+            // A call another tool made has no `tool_use` to start.
+            "tool_execution_start" if record.get("parentToolCallId").is_none() => {
                 let call = text(record.get("toolCallId"));
                 let name = text(record.get("toolName"));
                 let input = record.get("args").cloned().unwrap_or(json!({}));
@@ -286,9 +297,15 @@ impl Translator {
         }
         match outcome {
             // An extension's command ran without the model: the turn is
-            // over as soon as it started.
+            // over as soon as it started. Pi keeps no message for it; a
+            // run the command asks for is a turn of its own.
             Ok(data) if text(data.get("disposition")) == "handled" => {
                 self.run_started(out);
+                if let Turn::Running { unreplayed } = &mut self.turn
+                    && let Some(sent) = unreplayed.take()
+                {
+                    out.push(Output::Event(build::untaken_replay(&self.session, &sent)));
+                }
                 self.settled(false, out);
             }
             Ok(_) => {}
@@ -297,9 +314,10 @@ impl Translator {
                     return;
                 };
                 // The replay says the message was taken, so it doesn't wait
-                // for a turn that never comes.
-                out.push(Output::Event(build::replay(&self.session, &text)));
-                self.signed_out(&error, out);
+                // for a turn that never comes. Pi never kept it: no session
+                // file, so nothing that reads as the model's own, such as a
+                // message saying it isn't signed in, comes with it.
+                out.push(Output::Event(build::untaken_replay(&self.session, &text)));
                 out.push(Output::Event(build::result(
                     &self.session,
                     build::Ending {
@@ -392,7 +410,12 @@ impl Turns for Translator {
     }
 
     fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
-        let (request, command) = self.command("prompt", json!({"message": text}));
+        // A follow-up, so a run Pi started by itself takes it after what
+        // it does instead of refusing it.
+        let (request, command) = self.command(
+            "prompt",
+            json!({"message": text, "streamingBehavior": "followUp"}),
+        );
         self.turn = Turn::Starting { request, text };
         out.push(Output::Send(command));
     }

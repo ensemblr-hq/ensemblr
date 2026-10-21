@@ -8,7 +8,9 @@
  *
  * - Every tool call waits for Concierge. The extension asks through an RPC
  *   `input` dialog titled `concierge:permission`, whose placeholder is the
- *   call as JSON, and runs the call only on `{"behavior":"allow"}`.
+ *   call as JSON, and runs the call only on `{"behavior":"allow"}`. That
+ *   includes a call another tool makes with `ctx.executeTool()`, as a
+ *   `codemode` script does: it carries the caller's `parentToolCallId`.
  * - `AskUserQuestion` asks the user Questions the same way, under
  *   `concierge:question`, with Claude Code's shape, and gives the model the
  *   answers.
@@ -79,12 +81,23 @@ function addMcpServers(pi: ExtensionAPI) {
 
 export default function concierge(pi: ExtensionAPI) {
   addMcpServers(pi);
+  /** The callers of the Questions calls another tool made, by call. */
+  const nestedQuestions = new Map<string, string>();
 
   pi.on("tool_call", async (event, ctx) => {
-    // Questions ask for themselves, and a call another tool makes was
-    // asked about as that tool.
-    if (event.toolName === QUESTION_TOOL || event.parentToolCallId !== undefined) return undefined;
-    const call = JSON.stringify({ toolCallId: event.toolCallId, toolName: event.toolName, input: event.input });
+    // Questions ask for themselves.
+    if (event.toolName === QUESTION_TOOL) {
+      if (event.parentToolCallId !== undefined) nestedQuestions.set(event.toolCallId, event.parentToolCallId);
+      return undefined;
+    }
+    // A call another tool made asks like any other: a script can't run
+    // what the model would have had to ask for.
+    const call = JSON.stringify({
+      toolCallId: event.toolCallId,
+      parentToolCallId: event.parentToolCallId,
+      toolName: event.toolName,
+      input: event.input,
+    });
     const decision = answer(await ctx.ui.input(PERMISSION, call, { signal: ctx.signal }));
     if (decision?.behavior === "allow") return undefined;
     const reason = typeof decision?.message === "string" && decision.message ? decision.message : "The user didn't allow this.";
@@ -99,7 +112,9 @@ export default function concierge(pi: ExtensionAPI) {
     parameters: QuestionsParams,
     executionMode: "sequential",
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
-      const asked = JSON.stringify({ toolCallId, questions: params.questions });
+      const parentToolCallId = nestedQuestions.get(toolCallId);
+      nestedQuestions.delete(toolCallId);
+      const asked = JSON.stringify({ toolCallId, parentToolCallId, questions: params.questions });
       const reply = answer(await ctx.ui.input(QUESTION, asked, { signal }));
       const answers = reply?.answers;
       if (typeof answers !== "object" || answers === null) {

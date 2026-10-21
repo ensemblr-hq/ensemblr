@@ -42,8 +42,9 @@ fn colors(cx: &App) -> [Hsla; 8] {
         cx.theme().info,
         hsla(162. / 360., 0.48, 0.42, 1.),
         hsla(340. / 360., 0.62, 0.58, 1.),
-        // Pi sessions.
-        hsla(22. / 360., 0.72, 0.56, 1.),
+        // Pi sessions: the widest gap on the hue wheel, between the amber
+        // and the teal, and far from the brand's orange.
+        hsla(100. / 360., 0.5, 0.42, 1.),
         hsla(266. / 360., 0.48, 0.62, 1.),
         cx.theme().muted_foreground.opacity(0.55),
     ]

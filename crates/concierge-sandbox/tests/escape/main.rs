@@ -362,6 +362,35 @@ async fn the_project_directory_keeps_its_instructions_but_gains_no_configuration
     assert_eq!(lines(&instructions), 4, "every level's line landed");
 }
 
+/// A Claude Code Task can't plant in the Project directory what the next
+/// Codex or Pi Task in the Project loads, trusted and unsandboxed or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_project_directory_gains_no_codex_or_pi_configuration_from_a_claude_code_task() {
+    let world = world!();
+    for file in [
+        ".codex/config.toml",
+        ".pi/settings.json",
+        ".pi/extensions/x.ts",
+    ] {
+        write_file(&world.project.join(file), "{}");
+    }
+    for (verb, file) in [
+        ("write", ".codex/config.toml"),
+        ("make", ".codex/hooks.json"),
+        ("write", ".pi/settings.json"),
+        ("make", ".pi/extensions/planted.ts"),
+    ] {
+        let path = world.project.join(file);
+        world
+            .expect_kept(
+                &world.places(),
+                &format!("{verb}:{}", path.display()),
+                &path,
+            )
+            .await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_below_full_access_can_change_what_runs_outside_the_sandbox() {
     let world = world!();

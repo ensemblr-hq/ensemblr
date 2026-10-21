@@ -18,7 +18,7 @@
 //!
 //! The event model, the backend and session traits, the settings a process
 //! starts with and the process plumbing are not Claude Code's alone, so they
-//! live in `concierge-harness`, which `concierge-codex` shares.
+//! live in `concierge-harness`, which `concierge-codex` and `concierge-pi` share.
 //!
 //! Message shapes were checked against Claude Code 2.1.292 in live
 //! recordings (`tests/fixtures/`), the TypeScript Agent SDK 0.3.293 (built

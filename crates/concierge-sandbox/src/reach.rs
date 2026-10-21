@@ -152,7 +152,7 @@ impl Reach {
     }
 
     fn build(level: AccessLevel, places: &Places, config: &Config) -> Self {
-        let mut builder = Builder::new(&places.home, places.harness);
+        let mut builder = Builder::new(&places.home);
         builder.system();
         builder.home(level);
         builder.tools(&places.programs);
@@ -365,6 +365,18 @@ pub enum RootKind {
     Home,
 }
 
+/// The entries at the top of a Project directory or a Scratch that
+/// configure the next run of any harness: Claude Code's, Codex's and Pi's.
+/// A Task protects all of them, so one on a harness can't plant what a
+/// later Task on another loads, at Full access too.
+fn project_configuration() -> impl Iterator<Item = &'static str> {
+    PROJECT_CONFIGURATION
+        .iter()
+        .chain(CODEX_PROJECT_CONFIGURATION)
+        .chain(PI_PROJECT_CONFIGURATION)
+        .copied()
+}
+
 /// The directories `level` writes whole: the Scratch, the Project directory
 /// and, from Folder access, the Folders. Home access writes the home
 /// directory too, which [`Builder::home`] shows on its own.
@@ -377,7 +389,6 @@ fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = 
 
 /// Builds a [`Reach`] rule by rule. A later rule for the same path wins.
 struct Builder {
-    harness: Harness,
     home: PathBuf,
     shown: Rules<Show>,
     editable: Rules<bool>,
@@ -386,9 +397,8 @@ struct Builder {
 }
 
 impl Builder {
-    fn new(home: &Path, harness: Harness) -> Self {
+    fn new(home: &Path) -> Self {
         Self {
-            harness,
             home: home.to_owned(),
             shown: Rules::inheriting(Show::Omit, Show::inherited),
             editable: Rules::new(false),
@@ -601,30 +611,9 @@ impl Builder {
         }
         // The next Task in the Project loads them, at Full access too.
         if let Some(project) = &places.project {
-            for name in self.project_configuration() {
+            for name in project_configuration() {
                 self.cover(&project.join(name), Show::Read);
             }
-        }
-    }
-
-    /// The entries at the top of a Project directory or a Scratch that
-    /// configure this harness's next run: Claude Code's, and Codex's or
-    /// Pi's too for a Task on either.
-    fn project_configuration(&self) -> impl Iterator<Item = &'static str> + use<> {
-        PROJECT_CONFIGURATION
-            .iter()
-            .chain(self.harness_project_configuration())
-            .copied()
-    }
-
-    /// [`CODEX_PROJECT_CONFIGURATION`] for a Codex Task,
-    /// [`PI_PROJECT_CONFIGURATION`] for a Pi Task, and nothing for a Claude
-    /// Code Task.
-    fn harness_project_configuration(&self) -> &'static [&'static str] {
-        match self.harness {
-            Harness::ClaudeCode => &[],
-            Harness::Codex => CODEX_PROJECT_CONFIGURATION,
-            Harness::Pi => PI_PROJECT_CONFIGURATION,
         }
     }
 
@@ -647,17 +636,20 @@ impl Builder {
 
     /// Protects the entries of [`PROTECTED`] at the top of each writable
     /// Folder and of the Project directory, a [`GIT`] there that's a file,
-    /// and the Scratch's own Claude Code settings (and Codex's or Pi's, for
-    /// a Task on either) and its [`ATTACHMENTS`], which the daemon makes before the
-    /// sandbox starts.
+    /// and the Scratch's own Claude Code, Codex and Pi settings and its
+    /// [`ATTACHMENTS`], which the daemon makes before the sandbox starts.
+    /// Every harness's, whatever the Task runs on: a Claude Code Task could
+    /// otherwise plant what a later Codex or Pi Task in the Project loads.
     fn protect(&mut self, level: AccessLevel, places: &Places) {
         let folders = places.folders.iter().filter(|_| level.reaches_folders());
         for root in places.project.iter().chain(folders) {
             let Ok(root) = fs::canonicalize(root) else {
                 continue;
             };
-            let harness = self.harness_project_configuration();
-            for relative in PROTECTED.iter().chain(harness) {
+            let harnesses = CODEX_PROJECT_CONFIGURATION
+                .iter()
+                .chain(PI_PROJECT_CONFIGURATION);
+            for relative in PROTECTED.iter().chain(harnesses) {
                 self.protect_entry(root.join(relative));
             }
             let git = root.join(GIT);
@@ -666,7 +658,7 @@ impl Builder {
             }
         }
         if let Ok(scratch) = fs::canonicalize(&places.scratch) {
-            for name in self.project_configuration().chain([ATTACHMENTS]) {
+            for name in project_configuration().chain([ATTACHMENTS]) {
                 self.protect_entry(scratch.join(name));
             }
         }

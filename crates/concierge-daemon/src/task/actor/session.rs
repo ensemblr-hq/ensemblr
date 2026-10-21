@@ -149,10 +149,10 @@ impl Actor {
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
                 self.failed_servers.clear();
-                self.connectors = if self.task.harness() == Harness::ClaudeCode {
-                    connectors
-                } else {
-                    connectors.refusing_denied()
+                self.connectors = match self.task.harness() {
+                    Harness::ClaudeCode => connectors,
+                    Harness::Codex => connectors.refusing_denied(),
+                    Harness::Pi => connectors.refusing_denied().naming_tools_as_pi(),
                 };
                 self.mcp_status = McpStatus::default();
                 for text in mem::take(&mut self.queued) {

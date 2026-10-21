@@ -379,9 +379,15 @@ fn a_codex_task_cannot_gain_project_configuration_either() {
             .contains(&home.home.join("scratch/.codex"))
     );
 
+    // A Claude Code Task can't plant what a later Codex Task loads either.
     let claude = home.reach(AccessLevel::FolderAccess, None);
-    assert_eq!(home.shown(&claude, "project/.codex"), Show::Write);
-    assert!(!claude.protected().contains(&home.folder.join(".codex")));
+    assert_eq!(home.shown(&claude, "project/.codex"), Show::Read);
+    assert!(claude.protected().contains(&home.folder.join(".codex")));
+    assert!(
+        claude
+            .protected()
+            .contains(&home.home.join("scratch/.codex"))
+    );
 }
 
 #[test]

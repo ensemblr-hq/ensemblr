@@ -64,10 +64,10 @@ matter:
 | `just app` | Builds and runs this platform's UI in the foreground. |
 | `just ui-snapshots` | Linux: renders the Main window's states offscreen to `target/ui-snapshots/*.png`, light and dark. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
-| `just coverage` | Line coverage of `concierge-core`, `concierge-claude`, `concierge-store` and `concierge-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
+| `just coverage` | Line coverage of `concierge-core`, `concierge-harness`, `concierge-claude`, `concierge-store` and `concierge-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
 | `just test-live-claude` | `concierge-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just test-live-codex` | `concierge-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
-| `just test-live-pi` | `concierge-pi`'s smoke test against the installed `pi` with a provider set up. Uses that provider's account; CI never runs it. |
+| `just test-live-pi` | `concierge-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
 | `just test-live-dictation` | Linux: `concierge-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors. |

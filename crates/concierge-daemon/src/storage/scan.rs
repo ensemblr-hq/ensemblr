@@ -62,7 +62,7 @@ impl Scan {
 }
 
 /// Whether `task` is live, or deleted with something it made still on
-/// disk: its Scratch, its work folder, a Claude Code or Codex file or an
+/// disk: its Scratch, its work folder, a Claude Code, Codex or Pi file or an
 /// Output.
 fn has_anything_on_disk(task: &TaskStorage) -> bool {
     task.deleted.is_none() || task.items.iter().any(|item| item.exists)

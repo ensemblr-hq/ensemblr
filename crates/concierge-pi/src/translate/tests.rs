@@ -111,9 +111,10 @@ fn describe(event: &Event) -> String {
 
 fn describe_user(message: &UserMessage) -> String {
     if message.is_replay() {
+        let kept = if message.was_kept() { "" } else { "untaken " };
         return match &message.message.content[..] {
-            [ContentBlock::Text { text, .. }] => format!("replay {text}"),
-            other => format!("replay {other:?}"),
+            [ContentBlock::Text { text, .. }] => format!("{kept}replay {text}"),
+            other => format!("{kept}replay {other:?}"),
         };
     }
     let results: Vec<String> = message.message.content.iter().map(describe_block).collect();
@@ -227,7 +228,8 @@ fn tool_calls_and_a_question_ask_first_and_end_with_the_context_window() {
     );
     assert_eq!(
         run.sent[0],
-        json!({"id": "1", "type": "prompt", "message": QUESTION_PROMPT})
+        json!({"id": "1", "type": "prompt", "message": QUESTION_PROMPT,
+               "streamingBehavior": "followUp"})
     );
     let answers: Vec<&str> = run
         .answers()
@@ -362,26 +364,46 @@ fn an_aborted_turn_fails_its_call_drops_what_waited_and_ends_failed() {
 }
 
 #[test]
-fn a_refused_prompt_replays_says_why_and_ends_failed() {
+fn a_refused_prompt_replays_untaken_says_why_and_ends_failed() {
     let run = run(
         include_str!("../../tests/fixtures/refused.jsonl"),
         "Reply with the single word: hi",
         |_| None,
     );
 
-    let shape = run.shape();
-    assert_eq!(shape.len(), 3, "{shape:?}");
-    assert_eq!(shape[0], "replay Reply with the single word: hi");
-    assert!(
-        shape[1].starts_with("error text Pi couldn't sign in to openai-codex: No API key found"),
-        "{}",
-        shape[1]
+    // Pi kept nothing, so nothing says the session exists: no replay of a
+    // kept message, and no message of the model's own.
+    assert_eq!(
+        run.shape(),
+        [
+            "untaken replay Reply with the single word: hi",
+            "end failed=true"
+        ]
     );
-    assert_eq!(shape[2], "end failed=true");
     let Some(Event::Result(result)) = run.events.last() else {
         panic!()
     };
     assert!(result.errors[0].starts_with("Pi couldn't start the turn: No API key found"));
+}
+
+#[test]
+fn the_message_after_a_refused_prompt_starts_a_turn_of_its_own() {
+    let mut translator = translator();
+    translator.user_message("hi");
+    events(
+        &mut translator,
+        &[
+            json!({"id": "1", "type": "response", "command": "prompt", "success": false,
+                 "error": "No API key found for mistral."}),
+        ],
+    );
+
+    let again = translator.user_message("again");
+
+    assert!(
+        matches!(&again[..], [Output::Send(prompt)] if prompt["message"] == "again"),
+        "{again:?}"
+    );
 }
 
 /// Hand-written records for what no recording reached.
@@ -432,20 +454,73 @@ fn messages_sent_during_a_turn_start_the_next_one_together() {
     );
     assert_eq!(
         run.sent,
-        [json!({"id": "2", "type": "prompt", "message": "two\nthree"})]
+        [json!({"id": "2", "type": "prompt", "message": "two\nthree",
+                "streamingBehavior": "followUp"})]
     );
 }
 
 #[test]
-fn a_command_an_extension_handled_is_a_whole_turn() {
+fn a_command_an_extension_handled_is_a_whole_turn_and_a_run_it_asks_for_another() {
     let mut translator = translator();
-    translator.user_message("/claude-bridge");
+    translator.user_message("/review");
 
     let run = events(
         &mut translator,
         &[
             json!({"id": "1", "type": "response", "command": "prompt", "success": true,
                  "data": {"disposition": "handled"}}),
+            // The command's `pi.sendMessage(..., {triggerTurn: true})`.
+            json!({"type": "agent_start"}),
+            json!({"type": "message_end", "message": {"role": "custom", "customType": "review",
+                   "content": "Review the diff."}}),
+            json!({"type": "message_start", "message": {"role": "assistant", "content": []}}),
+            json!({"type": "message_end", "message": {"role": "assistant",
+                   "content": [{"type": "text", "text": "Looks fine."}],
+                   "provider": "mistral", "model": "devstral-medium-latest",
+                   "stopReason": "stop"}}),
+            json!({"type": "agent_settled", "aborted": false}),
+        ],
+    );
+
+    assert_eq!(
+        run.shape(),
+        [
+            // Pi keeps no message for the command it ran itself.
+            format!("init {MODEL}"),
+            "untaken replay /review".to_owned(),
+            "end failed=false".to_owned(),
+            // The run it asked for: a turn nobody here sent a message for.
+            format!("init {MODEL}"),
+            "message start".to_owned(),
+            "text Looks fine.".to_owned(),
+            "end failed=false".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn a_message_sent_as_pi_starts_a_run_by_itself_joins_that_run() {
+    let mut translator = translator();
+    translator.user_message("/review");
+    events(
+        &mut translator,
+        &[
+            json!({"id": "1", "type": "response", "command": "prompt", "success": true,
+                 "data": {"disposition": "handled"}}),
+        ],
+    );
+    // Sent before Pi says it started the command's run, so Pi queues it.
+    translator.user_message("and the tests");
+
+    let run = events(
+        &mut translator,
+        &[
+            json!({"type": "agent_start"}),
+            json!({"id": "2", "type": "response", "command": "prompt", "success": true,
+                   "data": {"disposition": "queued"}}),
+            json!({"type": "message_end", "message": {"role": "user",
+                   "content": "and the tests"}}),
+            json!({"type": "agent_settled", "aborted": false}),
         ],
     );
 
@@ -453,10 +528,114 @@ fn a_command_an_extension_handled_is_a_whole_turn() {
         run.shape(),
         [
             format!("init {MODEL}"),
-            "replay /claude-bridge".to_owned(),
-            "end failed=false".to_owned()
+            "replay and the tests".to_owned(),
+            "end failed=false".to_owned(),
         ]
     );
+}
+
+/// A permission dialog's placeholder, as the extension writes it.
+fn asked(call: &str, parent: Option<&str>, tool: &str, input: &Value) -> String {
+    json!({"toolCallId": call, "parentToolCallId": parent, "toolName": tool, "input": input})
+        .to_string()
+}
+
+#[test]
+fn a_call_another_tool_made_asks_without_a_call_of_its_own() {
+    let mut translator = translator();
+    translator.user_message("run the script");
+    let script = json!({"code": "await bash({command: 'touch /tmp/x'})"});
+    let nested = json!({"command": "touch /tmp/x"});
+    let records = [
+        started(),
+        json!({"type": "agent_start"}),
+        json!({"type": "message_end", "message": {"role": "user", "content": "run the script"}}),
+        json!({"type": "message_end", "message": {"role": "assistant",
+               "content": [{"type": "toolCall", "id": "c1", "name": "codemode",
+                            "arguments": script}],
+               "provider": "mistral", "model": "devstral-medium-latest", "stopReason": "toolUse"}}),
+        json!({"type": "tool_execution_start", "toolCallId": "c1", "toolName": "codemode",
+               "args": script}),
+        json!({"type": "extension_ui_request", "id": "d1", "method": "input",
+               "title": "concierge:permission",
+               "placeholder": asked("c1", None, "codemode", &script)}),
+        json!({"type": "tool_execution_start", "toolCallId": "c1/1", "toolName": "bash",
+               "args": nested, "parentToolCallId": "c1"}),
+        json!({"type": "extension_ui_request", "id": "d2", "method": "input",
+               "title": "concierge:permission",
+               "placeholder": asked("c1/1", Some("c1"), "bash", &nested)}),
+        json!({"type": "tool_execution_end", "toolCallId": "c1/1", "toolName": "bash",
+               "result": {"content": [{"type": "text", "text": "done"}]}, "isError": false,
+               "parentToolCallId": "c1"}),
+        json!({"type": "tool_execution_end", "toolCallId": "c1", "toolName": "codemode",
+               "result": {"content": [{"type": "text", "text": "ok"}]}, "isError": false}),
+        json!({"type": "agent_settled", "aborted": false}),
+    ];
+    let lines: Vec<String> = records.iter().map(Value::to_string).collect();
+    let mut run = Run::default();
+
+    feed(
+        &mut translator,
+        &mut run,
+        &lines.join("\n"),
+        |_| Some(PermissionDecision::allow()),
+        |_, _, _| {},
+    );
+
+    // The nested call asks, names no call, and leaves no stray tool use or
+    // result: its caller reports what it did.
+    assert_eq!(
+        run.shape(),
+        [
+            format!("init {MODEL}"),
+            "replay run the script".to_owned(),
+            "call codemode".to_owned(),
+            "ask codemode c1".to_owned(),
+            "ask Bash -".to_owned(),
+            "result failed=false".to_owned(),
+            "end failed=false".to_owned(),
+        ]
+    );
+    let bash = run.events.iter().find_map(|event| match event {
+        Event::PermissionRequest(request) if request.tool_name == "Bash" => Some(request),
+        _ => None,
+    });
+    assert_eq!(bash.map(|request| &request.input), Some(&nested));
+    let answered: Vec<&str> = run
+        .answers()
+        .iter()
+        .map(|answer| answer["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(answered, ["d1", "d2"]);
+}
+
+#[test]
+fn a_question_another_tool_asked_names_no_call() {
+    let mut translator = translator();
+    translator.user_message("ask from a script");
+    let asked = json!({"toolCallId": "c1/1", "parentToolCallId": "c1", "questions": [
+        {"question": "Red or blue?", "header": "Color", "multiSelect": false,
+         "options": [{"label": "Red", "description": ""}, {"label": "Blue", "description": ""}]}
+    ]});
+
+    let run = events(
+        &mut translator,
+        &[
+            started(),
+            json!({"type": "agent_start"}),
+            json!({"type": "extension_ui_request", "id": "d3", "method": "input",
+                   "title": "concierge:question", "placeholder": asked.to_string()}),
+        ],
+    );
+
+    assert_eq!(
+        run.shape(),
+        [format!("init {MODEL}"), "question Red or blue?".to_owned()]
+    );
+    let Some(Event::Question(question)) = run.events.last() else {
+        panic!()
+    };
+    assert_eq!(question.tool_use_id, None);
 }
 
 #[test]

@@ -6,15 +6,31 @@ use serde_json::{Map, Value, json};
 
 use crate::event::{
     AssistantError, AssistantMessage, ContentBlock, Event, Message, PartialMessage, ResultSubtype,
-    StreamEvent, TurnResult, UserContent, UserMessage,
+    StreamEvent, TurnResult, UNTAKEN, UserContent, UserMessage,
 };
 
 /// The replay that says a Harness took `text`, as `--replay-user-messages`
 /// makes Claude Code say it.
 #[must_use]
 pub fn replay(session: &str, text: &str) -> Event {
-    let mut extra = Map::new();
-    extra.insert("isReplay".to_owned(), Value::Bool(true));
+    replay_marked(session, text, &["isReplay"])
+}
+
+/// The replay that ends the wait for `text` when the Harness refused it or
+/// never put it in its conversation: the daemon treats the message as
+/// taken, but not as proof the Harness keeps a session to resume
+/// ([`UserMessage::was_kept`]).
+#[must_use]
+pub fn untaken_replay(session: &str, text: &str) -> Event {
+    replay_marked(session, text, &["isReplay", UNTAKEN])
+}
+
+/// A replay of `text` with each of `marks` set to `true`.
+fn replay_marked(session: &str, text: &str, marks: &[&str]) -> Event {
+    let extra: Map<String, Value> = marks
+        .iter()
+        .map(|mark| ((*mark).to_owned(), Value::Bool(true)))
+        .collect();
     Event::User(UserMessage {
         message: UserContent {
             content: vec![ContentBlock::text(text)],
@@ -101,4 +117,23 @@ pub fn result(session: &str, ending: Ending<'_>) -> Event {
         local_command: None,
         extra,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{replay, untaken_replay};
+    use crate::event::Event;
+
+    #[test]
+    fn an_untaken_replay_is_a_replay_that_proves_no_session() {
+        let (Event::User(kept), Event::User(untaken)) =
+            (replay("s", "hello"), untaken_replay("s", "hello"))
+        else {
+            panic!("replays are user messages");
+        };
+
+        assert!(kept.is_replay() && kept.was_kept());
+        assert!(untaken.is_replay() && !untaken.was_kept());
+        assert_eq!(kept.message, untaken.message);
+    }
 }

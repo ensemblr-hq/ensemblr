@@ -14,6 +14,7 @@ mod fold;
 mod hosting;
 mod info;
 mod notice;
+pub(crate) mod pi;
 mod plan;
 mod probe;
 
@@ -30,6 +31,7 @@ use concierge_protocol::{
     NamedConnectorSetting,
 };
 use concierge_store::{CatalogEntry, Reader, StoreError, defaults_meta};
+use serde_json::Value;
 
 pub(crate) use fold::Reporter;
 pub(crate) use hosting::host;
@@ -61,6 +63,9 @@ pub(crate) struct Launched {
     /// `mcp_status`, when it runs Programs on the host: their own
     /// definitions never show in its reports.
     pub(crate) probe: Option<PathBuf>,
+    /// Whether it is a Pi: its tools carry the names Pi gives them, and its
+    /// resource tools name their server in an argument (ADR 0089).
+    pub(crate) pi_names: bool,
 }
 
 impl Launched {
@@ -86,6 +91,7 @@ impl Launched {
             decided: plan.decided.clone(),
             turned_off: Vec::new(),
             probe: None,
+            pi_names: false,
         }
     }
 
@@ -103,22 +109,83 @@ impl Launched {
         Self { turned_off, ..self }
     }
 
+    /// This, naming the tools of its Connectors as Pi does: a Pi Task also
+    /// matches its calls by the prefix Pi gives (ADR 0089). Matching both
+    /// forms only ever asks or refuses more.
+    #[must_use]
+    pub(crate) fn naming_tools_as_pi(self) -> Self {
+        Self {
+            pi_names: true,
+            ..self
+        }
+    }
+
     /// The Connector `tool` belongs to, when it is one set to Ask first:
     /// every call to it asks the user, whatever the Approval mode.
     pub(crate) fn asks_first(&self, tool: &str) -> Option<&ConnectorName> {
-        self.ask_first
-            .iter()
-            .find(|(prefix, _)| tool.starts_with(prefix.as_str()))
-            .map(|(_, name)| name)
+        self.owner(&self.ask_first, tool)
     }
 
     /// The Connector `tool` belongs to, when it is one that turned out to
     /// be Off for the Task after its `claude` loaded it.
     pub(crate) fn turned_off(&self, tool: &str) -> Option<&ConnectorName> {
-        self.turned_off
+        self.owner(&self.turned_off, tool)
+    }
+
+    /// The Ask first Connector a Pi call to `tool` with `input` reads the
+    /// resources of: see [`Self::resource_owner`].
+    pub(crate) fn asks_first_for_resources(
+        &self,
+        tool: &str,
+        input: &Value,
+    ) -> Option<&ConnectorName> {
+        self.resource_owner(&self.ask_first, tool, input)
+    }
+
+    /// The Off Connector a Pi call to `tool` with `input` reads the
+    /// resources of: see [`Self::resource_owner`].
+    pub(crate) fn turned_off_for_resources(
+        &self,
+        tool: &str,
+        input: &Value,
+    ) -> Option<&ConnectorName> {
+        self.resource_owner(&self.turned_off, tool, input)
+    }
+
+    /// The Connector of `entries` whose tools `tool` is one of, by the
+    /// prefix Claude Code gives them or, for a Pi, the one Pi does.
+    fn owner<'a>(
+        &self,
+        entries: &'a [(String, ConnectorName)],
+        tool: &str,
+    ) -> Option<&'a ConnectorName> {
+        entries
             .iter()
-            .find(|(prefix, _)| tool.starts_with(prefix.as_str()))
+            .find(|(prefix, name)| {
+                tool.starts_with(prefix.as_str())
+                    || (self.pi_names && tool.starts_with(&pi::tool_prefix(name.as_str())))
+            })
             .map(|(_, name)| name)
+    }
+
+    /// The Connector of `entries` a Pi call to `tool` with `input` reads
+    /// the resources of: Pi's resource tools name the server in `server`,
+    /// not in their own name. A call that names none reaches every server,
+    /// so any Connector of `entries` is one it reaches.
+    fn resource_owner<'a>(
+        &self,
+        entries: &'a [(String, ConnectorName)],
+        tool: &str,
+        input: &Value,
+    ) -> Option<&'a ConnectorName> {
+        if !(self.pi_names && pi::is_resource_tool(tool)) {
+            return None;
+        }
+        let server = pi::named_server(input);
+        entries
+            .iter()
+            .map(|(_, name)| name)
+            .find(|name| server.is_none_or(|server| name.as_str() == server))
     }
 
     /// The servers in `reported` its settings didn't decide about.
@@ -544,6 +611,7 @@ pub(crate) async fn for_plain_chat(shared: &Shared) -> Option<Plan> {
 mod tests {
     use concierge_core::{ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting};
     use concierge_protocol::{ConnectorChangeSpec, FailureKind};
+    use serde_json::json;
 
     use super::{Launched, Plan, changed, changes};
 
@@ -596,6 +664,98 @@ mod tests {
             None
         );
         assert_eq!(launched.asks_first("Bash"), None);
+    }
+
+    #[test]
+    fn a_pi_task_matches_the_tools_of_a_dashed_connector_by_pis_name_too() {
+        let plan = Plan {
+            ask_first: vec![name("brave-search")],
+            denied: vec![name("computer-use")],
+            ..Plan::default()
+        };
+        let launched = Launched::new(&plan, "/work".into(), Vec::new());
+        let pi = launched.clone().refusing_denied().naming_tools_as_pi();
+
+        assert_eq!(
+            pi.asks_first("mcp__brave_search__search"),
+            Some(&name("brave-search"))
+        );
+        assert_eq!(
+            pi.asks_first("mcp__brave-search__search"),
+            Some(&name("brave-search"))
+        );
+        assert_eq!(
+            pi.turned_off("mcp__computer_use__screenshot"),
+            Some(&name("computer-use"))
+        );
+        assert_eq!(pi.asks_first("mcp__brave_search_two__search"), None);
+        // Claude Code's tools keep the dash, so another server's isn't taken
+        // for this one's.
+        assert_eq!(launched.asks_first("mcp__brave_search__search"), None);
+        let codex = launched.refusing_denied();
+        assert_eq!(codex.turned_off("mcp__computer_use__screenshot"), None);
+        assert_eq!(
+            codex.turned_off("mcp__computer-use__screenshot"),
+            Some(&name("computer-use"))
+        );
+    }
+
+    #[test]
+    fn a_pi_task_reaches_a_connectors_resources_through_the_server_argument() {
+        let plan = Plan {
+            ask_first: vec![name("brave-search")],
+            denied: vec![name("linear")],
+            ..Plan::default()
+        };
+        let pi = Launched::new(&plan, "/work".into(), Vec::new())
+            .refusing_denied()
+            .naming_tools_as_pi();
+        let read = |server: &str| json!({ "server": server, "uri": "file:///x" });
+
+        assert_eq!(
+            pi.turned_off_for_resources("read_mcp_resource", &read(" linear\n")),
+            Some(&name("linear"))
+        );
+        assert_eq!(
+            pi.turned_off_for_resources("read_mcp_resource", &read("brave-search")),
+            None
+        );
+        assert_eq!(
+            pi.asks_first_for_resources("read_mcp_resource", &read("brave-search")),
+            Some(&name("brave-search"))
+        );
+        assert_eq!(
+            pi.asks_first_for_resources("read_mcp_resource", &read("rea")),
+            None
+        );
+        // A listing that names no server reaches every one of them, an
+        // Off or Ask first Connector's included.
+        for listing in ["list_mcp_resources", "list_mcp_resource_templates"] {
+            assert!(pi.turned_off_for_resources(listing, &json!({})).is_some());
+            assert!(
+                pi.asks_first_for_resources(listing, &json!({"server": ""}))
+                    .is_some()
+            );
+            assert!(
+                pi.turned_off_for_resources(listing, &json!({"server": "rea"}))
+                    .is_none()
+            );
+        }
+        assert_eq!(pi.turned_off_for_resources("Bash", &json!({})), None);
+    }
+
+    #[test]
+    fn only_a_pi_task_reads_resources_through_the_server_argument() {
+        let plan = Plan {
+            denied: vec![name("linear")],
+            ..Plan::default()
+        };
+        let codex = Launched::new(&plan, "/work".into(), Vec::new()).refusing_denied();
+
+        assert_eq!(
+            codex.turned_off_for_resources("read_mcp_resource", &json!({"server": "linear"})),
+            None
+        );
     }
 
     #[test]

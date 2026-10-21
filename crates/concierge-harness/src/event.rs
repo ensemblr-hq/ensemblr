@@ -244,7 +244,21 @@ impl UserMessage {
     pub fn is_replay(&self) -> bool {
         self.extra.get("isReplay") == Some(&Value::Bool(true))
     }
+
+    /// Whether the Harness kept the message this replays in its session.
+    /// False only for a replay a translator made up so the daemon stops
+    /// waiting for a message the Harness refused or never put in its
+    /// conversation, such as a prompt Pi had no API key for
+    /// ([`build::untaken_replay`](crate::build::untaken_replay)): it ends
+    /// the wait, but proves no session to resume.
+    #[must_use]
+    pub fn was_kept(&self) -> bool {
+        self.extra.get(UNTAKEN) != Some(&Value::Bool(true))
+    }
 }
+
+/// The key that marks a replay of a message the Harness never kept.
+pub(crate) const UNTAKEN: &str = "conciergeUntaken";
 
 /// A piece of an assistant message still being written.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

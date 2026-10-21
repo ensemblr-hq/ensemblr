@@ -84,13 +84,14 @@ impl Pi {
 
     /// Pi's home, where it keeps its settings, sign-ins, extensions and
     /// sessions: the login shell's `PI_CODING_AGENT_DIR` when it sets an
-    /// absolute one, else `.pi/agent` under `user_home`.
+    /// absolute one, or one starting `~` or `~/`, which Pi takes as
+    /// `user_home`; else `.pi/agent` under `user_home`.
     #[must_use]
     pub fn home_directory(&self, user_home: &Path) -> PathBuf {
         self.environment
             .iter()
             .find(|(name, _)| name == HOME_VARIABLE)
-            .map(|(_, value)| PathBuf::from(value))
+            .and_then(|(_, value)| expand_home(Path::new(value), user_home))
             .filter(|home| home.is_absolute())
             .unwrap_or_else(|| user_home.join(DEFAULT_HOME))
     }
@@ -148,6 +149,23 @@ impl Pi {
     }
 }
 
+/// `value` with a leading `~` or `~/` as `user_home`, as Pi expands it;
+/// `None` when it is empty, which Pi ignores.
+fn expand_home(value: &Path, user_home: &Path) -> Option<PathBuf> {
+    if value.as_os_str().is_empty() {
+        return None;
+    }
+    if value == Path::new("~") {
+        return Some(user_home.to_owned());
+    }
+    // Pi expands `~/` only, never `~user`.
+    let rest = value
+        .to_str()
+        .and_then(|text| text.strip_prefix("~/"))
+        .map(|rest| user_home.join(rest));
+    Some(rest.unwrap_or_else(|| value.to_owned()))
+}
+
 /// The version in `pi --version`'s output: its last word.
 fn parse_version(text: &str) -> Option<CliVersion> {
     text.split_whitespace().last()?.parse().ok()
@@ -199,6 +217,19 @@ mod tests {
         assert_eq!(with("/srv/pi").home_directory(user), Path::new("/srv/pi"));
         assert_eq!(
             with("relative/pi").home_directory(user),
+            Path::new("/home/user/.pi/agent")
+        );
+        assert_eq!(
+            with("~/work/pi").home_directory(user),
+            Path::new("/home/user/work/pi")
+        );
+        assert_eq!(with("~").home_directory(user), Path::new("/home/user"));
+        assert_eq!(
+            with("~other/pi").home_directory(user),
+            Path::new("/home/user/.pi/agent")
+        );
+        assert_eq!(
+            with("").home_directory(user),
             Path::new("/home/user/.pi/agent")
         );
     }

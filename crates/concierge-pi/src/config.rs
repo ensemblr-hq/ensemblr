@@ -20,6 +20,7 @@
 //! permission mode, `--add-dir`, `--chrome`, and the state directory.
 
 use std::ffi::OsString;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use concierge_core::SessionId;
@@ -43,24 +44,81 @@ pub fn session_directory(pi_home: &Path, session: SessionId) -> PathBuf {
 /// [`session_directory`], or `None` when there is none yet: Pi writes it
 /// only once the session takes its first message. The newest wins if
 /// there are several.
+///
+/// Only a regular file in a directory that isn't a link counts. A Task
+/// below Full access can write its session's directory, so a link there
+/// could point a later, unsandboxed Pi at any file to append to.
 pub async fn session_file(pi_home: &Path, session: SessionId) -> Option<PathBuf> {
     let suffix = format!("_{session}.jsonl");
-    let mut entries = tokio::fs::read_dir(session_directory(pi_home, session))
-        .await
-        .ok()?;
+    let directory = session_directory(pi_home, session);
+    let metadata = tokio::fs::symlink_metadata(&directory).await.ok()?;
+    if !metadata.is_dir() {
+        return None;
+    }
+    let mut entries = tokio::fs::read_dir(directory).await.ok()?;
     let mut found: Option<PathBuf> = None;
     while let Ok(Some(entry)) = entries.next_entry().await {
         let path = entry.path();
-        let matches = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.ends_with(&suffix));
+        // The entry's own type: a link isn't followed.
+        let regular = entry.file_type().await.is_ok_and(|kind| kind.is_file());
+        let matches = regular
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(&suffix));
         // The timestamp leads the name, so the newest sorts last.
         if matches && found.as_ref().is_none_or(|found| path > *found) {
             found = Some(path);
         }
     }
     found
+}
+
+/// Checks that what is at `session`'s [`session_directory`] is a
+/// directory, not a link a sandboxed Task put in its place, and makes it
+/// when it isn't there and `make` says to. Nothing in the way is followed.
+///
+/// # Errors
+///
+/// [`ErrorKind::InvalidInput`] when a link or a file is in the way, and
+/// whatever stopped the directory being made.
+pub(crate) async fn ensure_session_directory(
+    pi_home: &Path,
+    session: SessionId,
+    make: bool,
+) -> io::Result<PathBuf> {
+    let directory = session_directory(pi_home, session);
+    match tokio::fs::symlink_metadata(&directory).await {
+        Ok(metadata) if metadata.is_dir() => return Ok(directory),
+        Ok(_) => return Err(not_a_directory()),
+        Err(error) if error.kind() == ErrorKind::NotFound && !make => return Ok(directory),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    if let Some(parent) = directory.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    // Only the last step: a link that appears there meanwhile makes this
+    // fail rather than be followed.
+    match tokio::fs::create_dir(&directory).await {
+        Ok(()) => Ok(directory),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            let metadata = tokio::fs::symlink_metadata(&directory).await?;
+            if metadata.is_dir() {
+                Ok(directory)
+            } else {
+                Err(not_a_directory())
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn not_a_directory() -> io::Error {
+    io::Error::new(
+        ErrorKind::InvalidInput,
+        "a link or a file is where the session's directory should be",
+    )
 }
 
 /// Which session a process opens.
@@ -104,7 +162,9 @@ pub(crate) fn arguments(
 }
 
 /// One server of a `--mcp-config` as Pi's `mcp.json` takes it: a program,
-/// or a server reached over streamable HTTP. Pi rejects SSE.
+/// or a server reached over streamable HTTP. Pi rejects SSE. Its tools are
+/// declared to the model (`"exposure": "direct"`), so they don't turn
+/// `codemode` on, as Pi's default exposure does.
 pub(crate) fn pi_server(server: &Value) -> Option<Value> {
     let kind = server.get("type").and_then(Value::as_str);
     let fields: &[&str] = match kind {
@@ -123,6 +183,7 @@ pub(crate) fn pi_server(server: &Value) -> Option<Value> {
                 .get(*field)
                 .map(|value| ((*field).to_owned(), value.clone()))
         })
+        .chain([("exposure".to_owned(), Value::from("direct"))])
         .collect();
     Some(Value::Object(pi))
 }
@@ -136,7 +197,9 @@ mod tests {
     use concierge_harness::SpawnSettings;
     use serde_json::json;
 
-    use super::{Opening, arguments, pi_server, session_directory, session_file};
+    use super::{
+        Opening, arguments, ensure_session_directory, pi_server, session_directory, session_file,
+    };
 
     fn id() -> SessionId {
         "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap()
@@ -164,8 +227,9 @@ mod tests {
         assert_eq!(
             serde_json::Value::Object(servers),
             json!({
-                "computer-use": {"command": "/bin/cu", "args": ["--mcp"], "env": {"K": "v"}},
-                "remote": {"url": "https://x", "headers": {"A": "b"}},
+                "computer-use": {"command": "/bin/cu", "args": ["--mcp"], "env": {"K": "v"},
+                                 "exposure": "direct"},
+                "remote": {"url": "https://x", "headers": {"A": "b"}, "exposure": "direct"},
             })
         );
     }
@@ -242,5 +306,58 @@ mod tests {
         std::fs::write(directory.join("other.jsonl"), "").unwrap();
 
         assert_eq!(session_file(home.path(), id()).await, Some(newer));
+    }
+
+    #[tokio::test]
+    async fn a_link_is_never_a_session_file_nor_its_directory() {
+        let home = tempfile::tempdir().unwrap();
+        let target = home.path().join("shell-profile");
+        std::fs::write(&target, "").unwrap();
+        let directory = session_directory(home.path(), id());
+        std::fs::create_dir_all(&directory).unwrap();
+        let planted = directory.join(format!("2099-01-01T00-00-00-000Z_{}.jsonl", id()));
+        std::os::unix::fs::symlink(&target, &planted).unwrap();
+
+        assert_eq!(session_file(home.path(), id()).await, None);
+
+        std::fs::remove_dir_all(&directory).unwrap();
+        let elsewhere = home.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(
+            elsewhere.join(format!("2026-10-21T12-49-15-932Z_{}.jsonl", id())),
+            "",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &directory).unwrap();
+
+        assert_eq!(session_file(home.path(), id()).await, None);
+        let refused = ensure_session_directory(home.path(), id(), true)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+        let checked = ensure_session_directory(home.path(), id(), false).await;
+        assert!(checked.is_err(), "{checked:?}");
+    }
+
+    #[tokio::test]
+    async fn the_session_directory_is_made_only_when_asked_and_then_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let directory = session_directory(home.path(), id());
+
+        let checked = ensure_session_directory(home.path(), id(), false)
+            .await
+            .unwrap();
+        assert!(!directory.exists());
+        let made = ensure_session_directory(home.path(), id(), true)
+            .await
+            .unwrap();
+        let again = ensure_session_directory(home.path(), id(), true)
+            .await
+            .unwrap();
+
+        assert_eq!(checked, directory);
+        assert_eq!(made, directory);
+        assert_eq!(again, directory);
+        assert!(directory.is_dir());
     }
 }

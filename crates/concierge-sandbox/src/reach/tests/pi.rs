@@ -327,6 +327,9 @@ fn a_pi_task_cannot_gain_project_configuration_either() {
     assert!(pi.protected().contains(&home.folder.join(".pi")));
     assert!(pi.protected().contains(&home.home.join("scratch/.pi")));
 
+    // A Claude Code Task can't plant what a later Pi Task loads either.
     let claude = home.reach(AccessLevel::FolderAccess, None);
-    assert_eq!(home.shown(&claude, "project/.pi"), Show::Write);
+    assert_eq!(home.shown(&claude, "project/.pi"), Show::Read);
+    assert!(claude.protected().contains(&home.folder.join(".pi")));
+    assert!(claude.protected().contains(&home.home.join("scratch/.pi")));
 }

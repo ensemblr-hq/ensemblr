@@ -23,6 +23,17 @@ pub enum StartError {
         #[source]
         source: io::Error,
     },
+    /// The directory the Harness keeps the session in can't be used: it is
+    /// a link or a file, such as one a sandboxed Task left in its place, or
+    /// it couldn't be made.
+    #[error("can't keep the session in {}", path.display())]
+    SessionDirectory {
+        /// The directory.
+        path: PathBuf,
+        /// What was wrong with it.
+        #[source]
+        source: io::Error,
+    },
     /// The program couldn't be run at all.
     #[error("couldn't run {}", program.display())]
     Spawn {
