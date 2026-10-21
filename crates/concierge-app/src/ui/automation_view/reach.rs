@@ -247,7 +247,7 @@ impl AutomationView {
                     chip.render(&self.model, editable, cx)
                 }))
                 .children(draft.folders.iter().enumerate().map(|(index, folder)| {
-                    let modes = FolderModes::of(folder, &draft.read_only, &[]);
+                    let modes = FolderModes::of(folder, &draft.read_only, project_marks);
                     let chip = Chip {
                         ids: ["folder", "folder-mode"],
                         index,

@@ -15,11 +15,12 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use concierge_core::{Folder, FolderMode, Project, ProjectId};
-use concierge_event::TaskEvent;
+use concierge_core::{Folder, FolderMode, Project, ProjectId, Task};
+use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, WaitingChange};
 
-use super::{Actor, Slot};
+use super::remote::read_task;
+use super::{Actor, Command, Slot};
 use crate::folder;
 use crate::registry::internal;
 
@@ -28,34 +29,52 @@ const CHANGE_FOLDERS: &str = "change its Folders";
 
 impl Actor {
     /// Attaches `folder`, `mode`. A Folder the Task has already becomes
-    /// `mode`.
+    /// `mode`. One it reaches through its Project changes its mode for the
+    /// Task as [`Actor::set_folder_mode`] would, and one it doesn't reach
+    /// at all simply starts `mode`.
     pub(super) async fn attach_folder(
         &mut self,
         folder: Folder,
         mode: FolderMode,
     ) -> Result<(), Failure> {
         self.refuse_not_owner(CHANGE_FOLDERS)?;
+        let project = self.project().await?;
         if self.task.own_folders().contains(&folder) {
-            let project = self.project().await?;
             return self
                 .change_folder_mode(folder, mode, project.as_ref())
                 .await;
         }
-        let task = self.task.id();
-        self.record(vec![
-            TaskEvent::FolderAttached {
-                task,
-                folder: folder.clone(),
+        let reached = project
+            .as_ref()
+            .is_some_and(|project| project.folders().contains(&folder));
+        if reached {
+            refuse_writing(
+                project.as_ref(),
+                &folder,
                 mode,
-            }
-            .into(),
-        ])
-        .await?;
-        self.task = self
+                &folder.path().display().to_string(),
+            )?;
+        }
+        let task = self.task.id();
+        let event = TaskEvent::FolderAttached {
+            task,
+            folder: folder.clone(),
+            mode,
+        };
+        let changed = self
             .task
             .clone()
             .with_folder(folder.clone())
-            .with_folder_mode(folder, mode);
+            .with_folder_mode(folder.clone(), mode);
+        if reached {
+            self.record_mode_change(folder, event, changed, project.as_ref())
+                .await?;
+        } else {
+            // A Folder the Task didn't reach has no mode to narrow or widen,
+            // whatever a mark left from an earlier detach says.
+            self.record(vec![event.into()]).await?;
+            self.task = changed;
+        }
         self.folders_changed();
         Ok(())
     }
@@ -86,19 +105,7 @@ impl Actor {
                     format!("{path} isn't one of this Task's Folders, or its Project's."),
                 )
             })?;
-        if let Some(project) = &project
-            && !mode.is_read_only()
-            && project.folder_mode(&folder).is_read_only()
-        {
-            return Err(Failure::new(
-                FailureKind::InvalidRequest,
-                format!(
-                    "{path} is read only in the Project {}, so a Task in it can't write to it. \
-                     Change it in the Project's settings.",
-                    project.name()
-                ),
-            ));
-        }
+        refuse_writing(project.as_ref(), &folder, mode, &path)?;
         self.change_folder_mode(folder, mode, project.as_ref())
             .await
     }
@@ -115,24 +122,39 @@ impl Actor {
         if self.task.own_folder_mode(&folder) == mode {
             return Ok(());
         }
-        let before = self.task.folder_mode(&folder, project);
-        let changed = self.task.clone().with_folder_mode(folder.clone(), mode);
-        let after = changed.folder_mode(&folder, project);
-        let stopped = after > before && self.stop_for_narrowing().await;
         let task = self.task.id();
-        self.record(vec![
-            TaskEvent::FolderModeChanged {
-                task,
-                folder: folder.clone(),
-                mode,
-            }
-            .into(),
-        ])
-        .await?;
+        let event = TaskEvent::FolderModeChanged {
+            task,
+            folder: folder.clone(),
+            mode,
+        };
+        let changed = self.task.clone().with_folder_mode(folder.clone(), mode);
+        self.record_mode_change(folder, event, changed, project)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Records `event`, which makes the Task `changed`, and stops Claude or
+    /// makes the change wait, as that narrows or widens the Task's mode for
+    /// `folder` with `project`'s.
+    async fn record_mode_change(
+        &mut self,
+        folder: Folder,
+        event: TaskEvent,
+        changed: Task,
+        project: Option<&Project>,
+    ) -> Result<(), Failure> {
+        let before = self.task.folder_mode(&folder, project);
+        let after = changed.folder_mode(&folder, project);
+        // Claude stops before the change is recorded. That fails safe: if
+        // recording fails, Claude stopped for nothing, but it never kept
+        // writing to a Folder the user had just made read only.
+        let stopped = after > before && self.stop_for_narrowing().await;
+        self.record(vec![event.into()]).await?;
         self.task = changed;
         self.folder_mode_changed(&folder, before, after, stopped)
             .await;
-        self.changed();
         Ok(())
     }
 
@@ -156,25 +178,74 @@ impl Actor {
         }
     }
 
-    /// `project` made its `folder` `mode`. For a Task in it that doesn't
-    /// keep the Folder read only itself, that narrows or widens what it can
-    /// do.
-    pub(super) async fn project_folder_mode_changed(
-        &mut self,
-        project: ProjectId,
-        folder: &Folder,
-        mode: FolderMode,
-    ) {
+    /// A [`Command::ProjectFolderModeChanged`]: `project`'s `folder` went
+    /// from `before` to `after`. For a Task in it that doesn't keep the
+    /// Folder read only itself, that narrows or widens what it can do.
+    pub(super) async fn project_mode(&mut self, command: Command) {
+        let (project, folder, before, after) = match command {
+            Command::ProjectFolderModeChanged {
+                project,
+                folder,
+                before,
+                after,
+            } => (project, folder, before, after),
+            other => {
+                tracing::error!(task = %self.task.id(), command = ?other, "not a change of a Project Folder's mode; ignored");
+                return;
+            }
+        };
+        let folder = &folder;
         // A Folder the Task keeps read only itself stays read only.
         if self.task.project() != Some(project) || self.task.own_folder_mode(folder).is_read_only()
         {
             return;
         }
-        // The Project records a mode only when it changes.
-        let before = FolderMode::read_only_if(!mode.is_read_only());
-        let stopped = mode > before && self.stop_for_narrowing().await;
-        self.folder_mode_changed(folder, before, mode, stopped)
+        let stopped = after > before && self.stop_for_narrowing().await;
+        self.folder_mode_changed(folder, before, after, stopped)
             .await;
+    }
+
+    /// Another Machine made one of the Task's Folders read only for it, in
+    /// `recorded`, while a turn runs here. That narrows what Claude can do,
+    /// so it can't wait for the turn: Claude stops at once and the Task is
+    /// read again now, as for a change made here (ADR 0083, 0093). Returns
+    /// whether it was. One that widens waits for the turn like any other
+    /// change from elsewhere.
+    pub(super) async fn narrowed_elsewhere(&mut self, recorded: &[Recorded]) -> bool {
+        let folders: Vec<&Folder> = recorded
+            .iter()
+            .filter_map(|recorded| match &recorded.event {
+                Event::Task(
+                    TaskEvent::FolderModeChanged { folder, .. }
+                    | TaskEvent::FolderAttached { folder, .. },
+                ) => Some(folder),
+                _ => None,
+            })
+            .collect();
+        if folders.is_empty() || !self.is_working() {
+            return false;
+        }
+        let Some(fresh) = read_task(&self.shared, self.task.id()).await else {
+            return false;
+        };
+        // A Project that can't be read keeps nothing read only here; the
+        // Task's own marks still count.
+        let project = self.project().await.ok().flatten();
+        let Some(&folder) = folders.iter().find(|folder| {
+            fresh.task.folder_mode(folder, project.as_ref())
+                > self.task.folder_mode(folder, project.as_ref())
+        }) else {
+            return false;
+        };
+        let folder = folder.clone();
+        let before = self.task.folder_mode(&folder, project.as_ref());
+        let after = fresh.task.folder_mode(&folder, project.as_ref());
+        let stopped = self.stop_for_narrowing().await;
+        let reload = self.reload_due.take().unwrap_or_default();
+        self.take_fresh(fresh, reload).await;
+        self.folder_mode_changed(&folder, before, after, stopped)
+            .await;
+        true
     }
 
     /// The Task's Project as the store has it now.
@@ -268,5 +339,28 @@ impl Actor {
         if !matches!(self.session, Slot::Stopped) {
             self.stale.settings = true;
         }
+    }
+}
+
+/// Refuses to make `folder`, written `path`, read and write for a Task when
+/// its `project` keeps it read only: the stricter setting wins (ADR 0093).
+fn refuse_writing(
+    project: Option<&Project>,
+    folder: &Folder,
+    mode: FolderMode,
+    path: &str,
+) -> Result<(), Failure> {
+    match project {
+        Some(project) if !mode.is_read_only() && project.folder_mode(folder).is_read_only() => {
+            Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!(
+                    "{path} is read only in the Project {}, so a Task in it can't write to it. \
+                     Change it in the Project's settings.",
+                    project.name()
+                ),
+            ))
+        }
+        _ => Ok(()),
     }
 }

@@ -752,16 +752,16 @@ impl Registry {
         }
     }
 
-    /// Tells every running Task that `project` made its `folder` `mode`
-    /// (ADR 0093).
+    /// Tells each running Task that `project`'s `folder` went `before` to `after` (ADR 0093).
     pub(crate) async fn project_folder_mode_changed(
         &self,
         project: ProjectId,
         folder: &Folder,
-        mode: FolderMode,
+        before: FolderMode,
+        after: FolderMode,
     ) {
         for handle in self.tasks.lock().await.values() {
-            handle.project_folder_mode_changed(project, folder.clone(), mode);
+            handle.project_folder_mode_changed(project, folder.clone(), before, after);
         }
     }
 

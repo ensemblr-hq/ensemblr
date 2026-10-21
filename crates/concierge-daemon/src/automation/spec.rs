@@ -2,11 +2,11 @@
 //! an Automation made back into what clients see.
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Automation, AutomationId, Folder, FolderMode, Name, RunMachines, Schedule, TaskDefinition,
-    Trigger, WebhookSecret,
+    Automation, AutomationId, Folder, FolderMode, Name, Project, RunMachines, Schedule,
+    TaskDefinition, Trigger, WebhookSecret,
 };
 use concierge_protocol::{
     AutomationInfo, AutomationSpec, Failure, FailureKind, RunMachinesSpec, TriggerSpec, WebhookInfo,
@@ -53,8 +53,15 @@ impl Registry {
         for path in &spec.folders {
             definition = definition.with_folder(folder_at(path, known).await?);
         }
-        for marked in
-            folder::marked_for_task(definition.folders(), project.as_ref(), &spec.read_only).await?
+        let previous_marks =
+            previous.map_or(&[][..], |previous| previous.definition().read_only_marks());
+        for marked in kept_marks(
+            &definition,
+            project.as_ref(),
+            previous_marks,
+            &spec.read_only,
+        )
+        .await?
         {
             definition = definition.with_folder_mode(marked, FolderMode::ReadOnly);
         }
@@ -112,6 +119,34 @@ impl Registry {
             },
         }
     }
+}
+
+/// The Folders among `definition`'s and its `project`'s that `paths` keep
+/// read only (ADR 0093). A path the `previous` definition already marked
+/// but that names neither any more, because the Project detached that
+/// Folder, is dropped quietly, so the Automation stays editable; a new path
+/// that names neither is refused.
+async fn kept_marks(
+    definition: &TaskDefinition,
+    project: Option<&Project>,
+    previous: &[Folder],
+    paths: &[PathBuf],
+) -> Result<Vec<Folder>, Failure> {
+    let (old, new): (Vec<PathBuf>, Vec<PathBuf>) = paths
+        .iter()
+        .cloned()
+        .partition(|path| previous.iter().any(|mark| mark.path() == path));
+    let reachable: Vec<Folder> = definition
+        .folders()
+        .iter()
+        .chain(project.map_or(&[][..], Project::folders))
+        .cloned()
+        .collect();
+    let kept = old
+        .iter()
+        .filter_map(|path| folder::find(&reachable, std::slice::from_ref(path)).cloned());
+    let added = folder::marked_for_task(definition.folders(), project, &new).await?;
+    Ok(kept.chain(added).collect())
 }
 
 /// The Run machines `picked` says, or `otherwise` when it says none.

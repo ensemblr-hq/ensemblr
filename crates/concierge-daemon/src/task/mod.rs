@@ -152,11 +152,12 @@ enum Command {
     ProjectChanged {
         project: ProjectId,
     },
-    /// `project` made its `folder` `mode` (ADR 0093).
+    /// `project`'s `folder` went from `before` to `after` (ADR 0093).
     ProjectFolderModeChanged {
         project: ProjectId,
         folder: Folder,
-        mode: FolderMode,
+        before: FolderMode,
+        after: FolderMode,
     },
     /// Other Machines wrote `recorded` in this Task (ADR 0073). With
     /// `rebuilt`, the store folded the Task's rows again, so clients read
@@ -474,20 +475,23 @@ impl TaskHandle {
         let _ended = self.commands.send(Command::ProjectChanged { project });
     }
 
-    /// Tells the Task that `project` made its `folder` `mode` (ADR 0093).
-    /// A Task in that Project for which this narrows what it can do stops
-    /// Claude at once; one for which it widens waits for the turn.
+    /// Tells the Task that `project`'s `folder` went from `before` to
+    /// `after` (ADR 0093). A Task in that Project for which this narrows
+    /// what it can do stops Claude at once; one for which it widens waits
+    /// for the turn.
     pub(crate) fn project_folder_mode_changed(
         &self,
         project: ProjectId,
         folder: Folder,
-        mode: FolderMode,
+        before: FolderMode,
+        after: FolderMode,
     ) {
         // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::ProjectFolderModeChanged {
             project,
             folder,
-            mode,
+            before,
+            after,
         });
     }
 

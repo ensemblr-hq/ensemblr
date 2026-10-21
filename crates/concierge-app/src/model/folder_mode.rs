@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use concierge_client::ProjectInfo;
 use concierge_core::FolderMode;
 
 use crate::model::grants::HELD_BACK;
@@ -59,6 +60,15 @@ impl FolderModes {
             own: mode_in(marks, folder),
             project: mode_in(project_marks, folder),
         }
+    }
+
+    /// The settings of `folder` in a Task with the read-only `marks`, in
+    /// `project` if it has one. The Project's setting counts whenever the
+    /// Project has the Folder, even one the Task attached itself too: the
+    /// daemon keeps it read only either way (ADR 0093).
+    pub(crate) fn in_task(folder: &Path, marks: &[PathBuf], project: Option<&ProjectInfo>) -> Self {
+        let project_marks = project.map_or(&[][..], |project| project.read_only.as_slice());
+        Self::of(folder, marks, project_marks)
     }
 
     /// What Claude can do in the Folder: the stricter of the two.
@@ -134,7 +144,9 @@ pub(crate) fn attach_choices() -> [ModeChoice; 2] {
 mod tests {
     use std::path::PathBuf;
 
+    use concierge_client::ProjectInfo;
     use concierge_core::FolderMode::{ReadAndWrite, ReadOnly};
+    use concierge_core::ProjectId;
 
     use super::{
         FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, attach_choices, marked, mode_in,
@@ -172,6 +184,29 @@ mod tests {
             FolderModes::of(folder, &[], &marks),
             modes(ReadAndWrite, ReadOnly)
         );
+    }
+
+    #[test]
+    fn a_tasks_own_folder_its_project_keeps_read_only_is_read_only_and_stays_so() {
+        let folder = "/home/ada/Taxes".as_ref();
+        let project = ProjectInfo {
+            id: "0190f0e2-6c1e-7b1a-9f00-000000000101"
+                .parse::<ProjectId>()
+                .unwrap(),
+            name: "Taxes".to_owned(),
+            folders: paths(&["/home/ada/Taxes"]),
+            read_only: paths(&["/home/ada/Taxes"]),
+            conflicts: Vec::new(),
+            places: Vec::new(),
+        };
+
+        let modes = FolderModes::in_task(folder, &[], Some(&project));
+        let [writable, read_only] = modes.choices(false);
+
+        assert_eq!(modes.mode(), ReadOnly);
+        assert!(!writable.enabled && !writable.checked);
+        assert!(read_only.checked);
+        assert_eq!(FolderModes::in_task(folder, &[], None).mode(), ReadAndWrite);
     }
 
     #[test]

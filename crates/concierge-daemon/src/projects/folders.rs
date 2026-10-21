@@ -84,7 +84,7 @@ impl Registry {
             mode,
         })
         .await?;
-        self.project_folder_mode_changed(project, &folder, mode)
+        self.project_folder_mode_changed(project, &folder, current.folder_mode(&folder), mode)
             .await;
         self.shared.publish_projects();
         Ok(self.info(&current.with_folder_mode(folder, mode)).await)

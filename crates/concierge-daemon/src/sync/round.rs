@@ -268,6 +268,15 @@ enum Batch {
 async fn take_in(registry: &Arc<Registry>, events: Batch) -> Result<(), Failed> {
     let registry = Arc::clone(registry);
     let taken = tokio::spawn(async move {
+        // What the Projects said before, for the Folders whose mode the
+        // batch changes (ADR 0093). Only events outside a Task change one.
+        let changes_projects =
+            matches!(&events, Batch::Own(events) if events.iter().any(|event| event.task.is_none()));
+        let before = if changes_projects {
+            apply::projects_now(&registry).await
+        } else {
+            None
+        };
         let store = &registry.shared.store;
         let ingested: Ingested = match events {
             Batch::Own(events) => store.ingest(events).await?,
@@ -282,7 +291,7 @@ async fn take_in(registry: &Arc<Registry>, events: Batch) -> Result<(), Failed> 
         if project_files {
             registry.shared.sync.project_file_arrived();
         }
-        apply::ingested(&registry, ingested).await;
+        apply::ingested(&registry, ingested, before).await;
         Ok::<(), StoreFailure>(())
     })
     .await;

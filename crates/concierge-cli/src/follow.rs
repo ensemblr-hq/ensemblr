@@ -3,7 +3,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use concierge_client::{
@@ -418,22 +418,10 @@ impl<'a> Follow<'a> {
     }
 
     fn show_folder(&mut self, kind: &EntryKind) {
-        let (verb, path) = match kind {
-            EntryKind::FolderAttached {
-                path,
-                read_only: true,
-            } => ("attached, Read only:", path),
-            EntryKind::FolderAttached { path, .. } => ("attached", path),
-            EntryKind::FolderModeChanged {
-                path,
-                read_only: true,
-            } => ("now Read only:", path),
-            EntryKind::FolderModeChanged { path, .. } => ("now Read and write:", path),
-            EntryKind::FolderDetached { path } => ("detached", path),
-            _ => return,
-        };
-        self.end_line();
-        eprintln!("({verb} {})", render::visible(&path.display().to_string()));
+        if let Some(line) = folder_line(kind) {
+            self.end_line();
+            eprintln!("{line}");
+        }
     }
 
     fn text(&mut self, text: &str) {
@@ -759,87 +747,31 @@ fn discard_typed_ahead() {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use concierge_client::{EntryKind, HeldMessage, TaskStatus};
-    use concierge_core::{AccessLevel, Grant};
-
-    use super::{elsewhere_notes, setting_line};
-
-    fn held(text: &str, files: &[&str]) -> HeldMessage {
-        HeldMessage {
-            text: text.to_owned(),
-            attachments: files.iter().map(Into::into).collect(),
+/// A Folder's row in the history as `follow` prints it, for example
+/// "(attached /path, read only)" or "(made /path read and write)".
+fn folder_line(kind: &EntryKind) -> Option<String> {
+    let line = |verb: &str, path: &Path, after: &str| {
+        let path = render::visible(&path.display().to_string());
+        format!("({verb} {path}{after})")
+    };
+    let mode = |read_only: bool| {
+        if read_only {
+            " read only"
+        } else {
+            " read and write"
         }
-    }
-
-    #[test]
-    fn a_task_at_work_elsewhere_says_whose_turn_it_is_and_what_waits_for_it() {
-        let status = TaskStatus::Elsewhere {
-            machine: "desktop".to_owned(),
-            by: None,
-        };
-
-        assert_eq!(
-            elsewhere_notes(
-                &status,
-                &[
-                    held("Next", &[]),
-                    held("More\nlines", &["/scratch/a.pdf"]),
-                    held("", &["/scratch/a.pdf", "/scratch/b.pdf"]),
-                ]
-            ),
-            [
-                "(at work on desktop)",
-                "(waits for desktop to finish: Next)",
-                "(waits for desktop to finish: More [1 file])",
-                "(waits for desktop to finish:  [2 files])",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_collaborators_turn_says_whose_it_is() {
-        let status = TaskStatus::Elsewhere {
-            machine: "Bo's laptop".to_owned(),
-            by: Some("bo@example.com".to_owned()),
-        };
-
-        assert_eq!(
-            elsewhere_notes(&status, &[]),
-            ["(working on bo@example.com's message on Bo's laptop)"]
-        );
-    }
-
-    #[test]
-    fn a_grant_switched_on_says_so_and_a_new_level_names_the_level() {
-        let switched = EntryKind::GrantsChanged {
-            switched_on: vec![Grant::ComputerUse],
-            switched_off: Vec::new(),
-        };
-        let level = EntryKind::AccessChanged {
-            access: AccessLevel::FullAccess,
-            grants: vec![Grant::ComputerUse],
-        };
-
-        assert_eq!(
-            setting_line(&switched).as_deref(),
-            Some("Computer use is now on")
-        );
-        assert_eq!(
-            setting_line(&level).as_deref(),
-            Some("Access level is now Full access, holding Computer use")
-        );
-        assert_eq!(setting_line(&EntryKind::Archived), None);
-    }
-
-    #[test]
-    fn a_task_at_work_here_or_idle_has_nothing_to_say_about_another_machine() {
-        let none = Vec::<String>::new();
-        assert_eq!(
-            elsewhere_notes(&TaskStatus::Working, &[held("Next", &[])]),
-            none
-        );
-        assert_eq!(elsewhere_notes(&TaskStatus::Idle, &[]), none);
-    }
+    };
+    Some(match kind {
+        EntryKind::FolderAttached { path, read_only } => line(
+            "attached",
+            path,
+            if *read_only { ", read only" } else { "" },
+        ),
+        EntryKind::FolderModeChanged { path, read_only } => line("made", path, mode(*read_only)),
+        EntryKind::FolderDetached { path } => line("detached", path, ""),
+        _ => return None,
+    })
 }
+
+#[cfg(test)]
+mod tests;

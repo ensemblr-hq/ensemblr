@@ -209,7 +209,7 @@ pub(crate) fn folder_strip(
                 place: place_of(&project.places, folder),
                 target,
                 detach: None,
-                modes: FolderModes::of(folder, marks, &project.read_only),
+                modes: FolderModes::in_task(folder, marks, Some(project)),
             })
     });
     let own_chips = own.iter().enumerate().map(|(index, folder)| Chip {
@@ -220,7 +220,7 @@ pub(crate) fn folder_strip(
         place: place_of(&info.places, folder),
         target: FolderTarget::Task { id: info.id },
         detach: Some(model),
-        modes: FolderModes::of(folder, marks, &[]),
+        modes: FolderModes::in_task(folder, marks, project),
     });
     let chips: Vec<AnyElement> = project_chips
         .chain(own_chips)

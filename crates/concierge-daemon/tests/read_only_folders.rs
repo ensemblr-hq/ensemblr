@@ -455,3 +455,120 @@ async fn an_automation_keeps_its_read_only_folders_and_its_runs_get_them() {
     );
     assert_eq!(task_info(&client, run.task).await.read_only, [photos]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_stays_editable_after_its_project_detaches_a_folder_it_kept_read_only() {
+    let harness = harness(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let elsewhere = directory(&harness, "Elsewhere");
+    let project = client
+        .create_project("Album", vec![photos.clone()])
+        .await
+        .unwrap();
+    let spec = AutomationSpec {
+        name: "Album".to_owned(),
+        prompt: "Sort the photos".to_owned(),
+        project: Some(project.id),
+        folders: Vec::new(),
+        read_only: vec![photos.clone()],
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Auto,
+        trigger: TriggerSpec::TerminalCommand,
+        machines: None,
+    };
+    let automation = client.create_automation(spec).await.unwrap();
+    client
+        .detach_project_folder(project.id, photos.clone())
+        .await
+        .unwrap();
+
+    let mut edited = client.list_automations().await.unwrap()[0].spec.clone();
+    edited.name = "Albums".to_owned();
+    let saved = client
+        .update_automation(automation.id, edited.clone())
+        .await
+        .unwrap();
+    edited.read_only.push(elsewhere);
+    let refused = client
+        .update_automation(automation.id, edited)
+        .await
+        .unwrap_err();
+
+    assert_eq!(saved.spec.name, "Albums");
+    assert_eq!(saved.spec.read_only, Vec::<PathBuf>::new());
+    assert!(
+        refused_as(&refused, FailureKind::InvalidRequest),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attaching_a_folder_its_project_keeps_read_only_as_the_tasks_own_cannot_make_it_writable() {
+    let harness = harness("");
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let project = client
+        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .await
+        .unwrap();
+    let task = client
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    let refused = client.attach_folder(task.id, &photos).await.unwrap_err();
+
+    assert!(
+        refused_as(&refused, FailureKind::InvalidRequest),
+        "{refused:?}"
+    );
+    assert_eq!(
+        task_info(&client, task.id).await.folders,
+        Vec::<PathBuf>::new()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attaching_a_project_folder_the_task_keeps_read_only_as_writable_waits_for_the_turn() {
+    let gate = Gate::new();
+    let harness = harness(&format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait()));
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let project = client
+        .create_project("Album", vec![photos.clone()])
+        .await
+        .unwrap();
+    let task = client
+        .create_task_reading(
+            None,
+            Some(AccessLevel::FullAccess),
+            Some(ApprovalMode::Auto),
+            Some(project.id),
+            Vec::new(),
+            vec![photos.clone()],
+            None,
+        )
+        .await
+        .unwrap();
+    let mut subscription = start_turn(&client, task.id, "start").await;
+
+    client.attach_folder(task.id, &photos).await.unwrap();
+
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::WaitingChanged { changes } if changes == &[WaitingChange::Writable])
+    })
+    .await;
+    let info = task_info(&client, task.id).await;
+    assert_eq!(info.folders, std::slice::from_ref(&photos));
+    assert_eq!(info.read_only, Vec::<PathBuf>::new());
+    gate.open();
+    updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(harness.started().len(), 1, "claude wasn't stopped");
+}

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use concierge_core::{MachineId, ProjectId, TaskId};
+use concierge_core::{Folder, FolderMode, MachineId, Project, ProjectId, TaskId};
 use concierge_event::{Event, ProjectEvent, Recorded, TaskEvent};
 use concierge_store::{Ingested, Reader};
 
@@ -15,8 +15,13 @@ use crate::task::record;
 
 /// What a batch of events from other Machines changed, for the actors of
 /// the Tasks it touched, the Task list's subscribers, the trigger engine and
-/// the files that sync.
-pub(super) async fn ingested(registry: &Arc<Registry>, ingested: Ingested) {
+/// the files that sync. `before` is every Project as it was before the
+/// batch, or `None` if it wasn't read.
+pub(super) async fn ingested(
+    registry: &Arc<Registry>,
+    ingested: Ingested,
+    before: Option<Vec<Project>>,
+) {
     let shared = &registry.shared;
     if ingested.added > 0 {
         tracing::info!(
@@ -27,52 +32,18 @@ pub(super) async fn ingested(registry: &Arc<Registry>, ingested: Ingested) {
     }
     files::ingested(shared, &ingested.recorded);
 
-    let mut touched: BTreeMap<TaskId, Touch> = BTreeMap::new();
-    let mut projects: BTreeSet<ProjectId> = BTreeSet::new();
-    let mut modes = Vec::new();
-    for recorded in ingested.recorded {
-        if let Event::Project(event) = &recorded.event
-            && let Some(project) = project_of(event)
-        {
-            projects.insert(project);
-        }
-        if let Event::Project(ProjectEvent::FolderModeChanged {
-            project,
-            folder,
-            mode,
-        }) = &recorded.event
-        {
-            modes.push((*project, folder.clone(), *mode));
-        }
-        // What `Files` events carry travels as files; the Task's actor
-        // has nothing to fold from them.
-        if matches!(recorded.event, Event::Files(_)) {
-            continue;
-        }
-        if let Some(task) = recorded.event.task() {
-            touched.entry(task).or_default().recorded.push(recorded);
-        }
-    }
-    for task in ingested.rebuilt_tasks {
-        touched.entry(task).or_default().rebuilt = true;
-    }
-    for (task, touch) in touched {
+    let sorted = Sorted::of(ingested.recorded, ingested.rebuilt_tasks);
+    for (task, touch) in sorted.touched {
         registry
             .remote_events(task, touch.recorded, touch.rebuilt)
             .await;
     }
 
     if ingested.projects_changed {
-        for project in projects {
+        for project in sorted.projects {
             registry.project_changed(project).await;
         }
-        // Another Machine made a Project's Folder read only, or read and
-        // write again: its Tasks here stop or wait as for a change here.
-        for (project, folder, mode) in modes {
-            registry
-                .project_folder_mode_changed(project, &folder, mode)
-                .await;
-        }
+        modes_changed(registry, before.as_deref(), sorted.moded).await;
         shared.publish_projects();
     }
     if ingested.automations_changed || ingested.runs_changed {
@@ -86,6 +57,138 @@ pub(super) async fn ingested(registry: &Arc<Registry>, ingested: Ingested) {
         // Logged there; the next write or start tries again.
         let _ = crate::skills::write_out(shared).await;
     }
+}
+
+/// A batch sorted by what it touched.
+#[derive(Default)]
+struct Sorted {
+    /// What it holds for each Task.
+    touched: BTreeMap<TaskId, Touch>,
+    /// The Projects it changed.
+    projects: BTreeSet<ProjectId>,
+    /// The Project Folders whose mode it may have changed, each once.
+    moded: Vec<(ProjectId, Folder)>,
+}
+
+impl Sorted {
+    /// `recorded` sorted, with `rebuilt`, the Tasks whose rows were folded
+    /// again.
+    fn of(recorded: Vec<Recorded>, rebuilt: Vec<TaskId>) -> Self {
+        let mut sorted = Self::default();
+        for recorded in recorded {
+            sorted.project_event(&recorded.event);
+            // What `Files` events carry travels as files; the Task's actor
+            // has nothing to fold from them.
+            if matches!(recorded.event, Event::Files(_)) {
+                continue;
+            }
+            if let Some(task) = recorded.event.task() {
+                sorted
+                    .touched
+                    .entry(task)
+                    .or_default()
+                    .recorded
+                    .push(recorded);
+            }
+        }
+        for task in rebuilt {
+            sorted.touched.entry(task).or_default().rebuilt = true;
+        }
+        sorted
+    }
+
+    fn project_event(&mut self, event: &Event) {
+        let Event::Project(event) = event else {
+            return;
+        };
+        if let Some(project) = project_of(event) {
+            self.projects.insert(project);
+        }
+        if let ProjectEvent::FolderModeChanged {
+            project, folder, ..
+        }
+        | ProjectEvent::FolderAttached {
+            project, folder, ..
+        } = event
+        {
+            let touched = (*project, folder.clone());
+            if !self.moded.contains(&touched) {
+                self.moded.push(touched);
+            }
+        }
+    }
+}
+
+/// Another Machine made a Project's Folder read only, or read and write
+/// again: its Tasks here stop or wait as for a change here. Only where the
+/// batch leaves each of `moded` counts, against where it was `before`.
+async fn modes_changed(
+    registry: &Registry,
+    before: Option<&[Project]>,
+    moded: Vec<(ProjectId, Folder)>,
+) {
+    if moded.is_empty() {
+        return;
+    }
+    let after = projects_now(registry).await.unwrap_or_default();
+    for (project, folder, before, after) in mode_changes(before, &after, moded) {
+        registry
+            .project_folder_mode_changed(project, &folder, before, after)
+            .await;
+    }
+}
+
+/// Every Project as the store has it now, or `None`, logged, if it can't
+/// be read.
+pub(super) async fn projects_now(registry: &Registry) -> Option<Vec<Project>> {
+    match registry
+        .shared
+        .store
+        .read(|reader: &Reader| reader.projects())
+        .await
+    {
+        Ok(projects) => Some(projects),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read the Projects");
+            None
+        }
+    }
+}
+
+/// A Project's Folder whose mode a batch changed: the Project, the Folder,
+/// its mode before and its mode after.
+type ModeChange = (ProjectId, Folder, FolderMode, FolderMode);
+
+/// The Folders among `touched` whose mode differs between `before` and
+/// `after`, the Projects before and after a batch. A Folder its Project
+/// didn't have on both sides was attached or detached, which isn't a change
+/// of mode. Without `before`, a Folder counts as having been read and
+/// write, so a read-only one still stops a turn.
+fn mode_changes(
+    before: Option<&[Project]>,
+    after: &[Project],
+    touched: Vec<(ProjectId, Folder)>,
+) -> Vec<ModeChange> {
+    touched
+        .into_iter()
+        .filter_map(|(project, folder)| {
+            let was = match before {
+                Some(before) => mode_in(before, project, &folder)?,
+                None => FolderMode::ReadAndWrite,
+            };
+            let is = mode_in(after, project, &folder)?;
+            (was != is).then_some((project, folder, was, is))
+        })
+        .collect()
+}
+
+/// `folder`'s mode in `project` among `projects`, if that Project has it.
+fn mode_in(projects: &[Project], project: ProjectId, folder: &Folder) -> Option<FolderMode> {
+    projects
+        .iter()
+        .find(|candidate| candidate.id() == project)
+        .filter(|found| found.folders().contains(folder))
+        .map(|found| found.folder_mode(folder))
 }
 
 /// What a batch holds for one Task.
@@ -194,11 +297,52 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::{Name, ProjectId};
+    use concierge_core::{Folder, FolderMode, Name, Project, ProjectId};
     use concierge_event::ProjectEvent;
     use uuid::Uuid;
 
-    use super::project_of;
+    use super::{mode_changes, project_of};
+
+    fn album(folders: &[(&Folder, FolderMode)]) -> Project {
+        let id = ProjectId::from_uuid(Uuid::from_u128(7));
+        folders.iter().fold(
+            Project::new(id, Name::new("Album").unwrap()),
+            |project, (folder, mode)| {
+                project
+                    .with_folder((*folder).clone())
+                    .with_folder_mode((*folder).clone(), *mode)
+            },
+        )
+    }
+
+    #[test]
+    fn a_batch_changes_a_folders_mode_only_where_it_leaves_it_against_where_it_was() {
+        let photos = Folder::new("/home/me/Photos").unwrap();
+        let notes = Folder::new("/home/me/Notes").unwrap();
+        let id = ProjectId::from_uuid(Uuid::from_u128(7));
+        let before = [album(&[
+            (&photos, FolderMode::ReadAndWrite),
+            (&notes, FolderMode::ReadAndWrite),
+        ])];
+        // Photos went read only and back; Notes was attached again read only
+        // by another Machine; Taxes is new.
+        let taxes = Folder::new("/home/me/Taxes").unwrap();
+        let after = [album(&[
+            (&photos, FolderMode::ReadAndWrite),
+            (&notes, FolderMode::ReadOnly),
+            (&taxes, FolderMode::ReadOnly),
+        ])];
+        let touched = vec![(id, photos), (id, notes.clone()), (id, taxes)];
+
+        let changes = mode_changes(Some(&before), &after, touched.clone());
+        let unknown = mode_changes(None, &after, touched);
+
+        assert_eq!(
+            changes,
+            [(id, notes, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
+        );
+        assert_eq!(unknown.len(), 2, "{unknown:?}");
+    }
 
     #[test]
     fn a_project_event_names_its_project() {

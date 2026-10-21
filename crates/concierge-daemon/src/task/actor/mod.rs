@@ -667,14 +667,7 @@ impl Actor {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
             }
             Command::ProjectChanged { project } => self.project_changed(project),
-            Command::ProjectFolderModeChanged {
-                project,
-                folder,
-                mode,
-            } => {
-                self.project_folder_mode_changed(project, &folder, mode)
-                    .await;
-            }
+            change @ Command::ProjectFolderModeChanged { .. } => self.project_mode(change).await,
             Command::MapFolder {
                 candidates,
                 path,

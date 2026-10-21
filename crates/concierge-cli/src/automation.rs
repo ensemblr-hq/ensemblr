@@ -11,13 +11,12 @@ use concierge_client::{
     AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunMachinesSpec, RunNow,
     TriggerSpec, run_machines_note, run_now_asked,
 };
-use concierge_core::{
-    AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL, ProjectId,
-};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL};
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
 use crate::{CliError, Level, attach_task, never_ask, out, render};
+use edit::edited_spec;
 
 /// How many Runs `concierge automation runs` shows.
 const RUNS_SHOWN: u32 = 20;
@@ -594,63 +593,6 @@ async fn picked_machines(
     Ok(Some(RunMachinesSpec::Only { machines }))
 }
 
-/// `current` with what the flags name replaced. `project` is the one
-/// `--project` named, already looked up.
-fn edited_spec(
-    current: AutomationSpec,
-    fields: Fields,
-    named_project: Option<ProjectId>,
-    trigger: TriggerArguments,
-    removals: &Removals,
-) -> AutomationSpec {
-    let requested_mode = fields.requested_mode();
-    let project = match (named_project, removals.no_project) {
-        (Some(project), _) => Some(project),
-        (None, true) => None,
-        (None, false) => current.project,
-    };
-    let read_only = if !fields.read_only.is_empty() {
-        fields.read_only
-    } else if removals.no_folders || !fields.folders.is_empty() {
-        // Folders that are gone take their marks with them; a Project
-        // Folder's mark stays.
-        current
-            .read_only
-            .into_iter()
-            .filter(|path| !current.folders.contains(path))
-            .collect()
-    } else {
-        current.read_only
-    };
-    let folders = if removals.no_folders {
-        Vec::new()
-    } else if fields.folders.is_empty() {
-        current.folders
-    } else {
-        fields.folders
-    };
-    let grants = if removals.no_grants {
-        Vec::new()
-    } else if fields.grants.is_empty() {
-        current.grants
-    } else {
-        fields.grants.into_iter().map(Grant::from).collect()
-    };
-    let approval_mode = requested_mode.unwrap_or(current.approval_mode);
-    AutomationSpec {
-        name: fields.name.unwrap_or(current.name),
-        prompt: fields.prompt.unwrap_or(current.prompt),
-        project,
-        folders,
-        read_only,
-        access: fields.access.map_or(current.access, AccessLevel::from),
-        grants,
-        approval_mode,
-        trigger: trigger.named().unwrap_or(current.trigger),
-        machines: current.machines,
-    }
-}
-
 async fn current_info(client: &Client, id: AutomationId) -> Result<AutomationInfo, CliError> {
     client
         .list_automations()
@@ -804,5 +746,6 @@ fn until(at: u64, now: u64) -> String {
     }
 }
 
+mod edit;
 #[cfg(test)]
 mod tests;

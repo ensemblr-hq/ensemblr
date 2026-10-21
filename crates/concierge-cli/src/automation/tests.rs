@@ -498,3 +498,62 @@ fn the_table_lists_an_automations_read_only_folders() {
         "{table}"
     );
 }
+
+#[test]
+fn adding_a_folder_on_an_edit_keeps_the_read_only_mark_of_a_folder_it_keeps() {
+    let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+    current.folders = vec!["/home/me/Receipts".into()];
+    current.read_only = vec!["/home/me/Receipts".into()];
+    let fields = Fields {
+        folders: vec!["/home/me/Receipts".into(), "/home/me/Taxes".into()],
+        ..Fields::default()
+    };
+
+    let edited = edited_spec(
+        current,
+        fields,
+        None,
+        TriggerArguments::default(),
+        &Removals::default(),
+    );
+
+    assert_eq!(edited.read_only, [PathBuf::from("/home/me/Receipts")]);
+}
+
+#[test]
+fn changing_the_project_on_an_edit_drops_the_old_projects_read_only_marks() {
+    let edited_with = |named: Option<ProjectId>, removals: &Removals| {
+        let mut current = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts").spec;
+        current.project = Some(project());
+        current.folders = vec!["/home/me/Receipts".into()];
+        current.read_only = vec!["/home/me/Receipts".into(), "/home/me/Project".into()];
+        edited_spec(
+            current,
+            Fields::default(),
+            named,
+            TriggerArguments::default(),
+            removals,
+        )
+    };
+    let other: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000102".parse().unwrap();
+
+    let same = edited_with(Some(project()), &Removals::default());
+    let moved = edited_with(Some(other), &Removals::default());
+    let none = edited_with(
+        None,
+        &Removals {
+            no_project: true,
+            ..Removals::default()
+        },
+    );
+
+    assert_eq!(
+        same.read_only,
+        [
+            PathBuf::from("/home/me/Receipts"),
+            PathBuf::from("/home/me/Project")
+        ]
+    );
+    assert_eq!(moved.read_only, [PathBuf::from("/home/me/Receipts")]);
+    assert_eq!(none.read_only, [PathBuf::from("/home/me/Receipts")]);
+}
