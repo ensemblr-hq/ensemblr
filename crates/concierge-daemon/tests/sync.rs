@@ -1084,6 +1084,8 @@ async fn an_automation_on_every_machine_runs_now_where_it_is_asked() {
 #[tokio::test(flavor = "multi_thread")]
 async fn run_now_right_after_picking_another_machine_starts_the_run_there() {
     let pair = Pair::start(&quick(), &quick()).await;
+    let automation = pair.ac.create_automation(spec("Receipts")).await.unwrap();
+    on_b(&pair, automation.id).await;
     let on_b_only = AutomationSpec {
         machines: Some(RunMachinesSpec::Only {
             machines: vec![pair.b_id],
@@ -1091,14 +1093,45 @@ async fn run_now_right_after_picking_another_machine_starts_the_run_there() {
         ..spec("Receipts")
     };
 
-    // Asked before B could have heard of the Automation: B catches up first.
+    // Asked before B could have heard of the edit: B catches up first.
+    let picked = pair
+        .ac
+        .update_automation(automation.id, on_b_only)
+        .await
+        .unwrap();
+    assert!(!picked.runs_here);
+    let answer = pair.ac.run_automation_now(automation.id).await.unwrap();
+
+    assert!(
+        matches!(answer, concierge_client::RunNow::Requested { .. }),
+        "A isn't a Run machine any more: {answer:?}"
+    );
+    until("B's claude", || async {
+        (pair.b.started().len() == 1).then_some(())
+    })
+    .await;
+    assert_eq!(pair.a.started(), Vec::<u32>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_right_after_making_an_automation_for_another_machine_starts_it_there() {
+    let pair = Pair::start(&quick(), &quick()).await;
+    let on_b_only = AutomationSpec {
+        machines: Some(RunMachinesSpec::Only {
+            machines: vec![pair.b_id],
+        }),
+        ..spec("Receipts")
+    };
+
+    // Asked as soon as B signed in, before B could have heard of the
+    // Automation: B takes the request in, catches up, then starts it.
     let automation = pair.ac.create_automation(on_b_only).await.unwrap();
     assert!(!automation.runs_here);
     let answer = pair.ac.run_automation_now(automation.id).await.unwrap();
 
     assert!(
         matches!(answer, concierge_client::RunNow::Requested { .. }),
-        "A isn't a Run machine any more: {answer:?}"
+        "A isn't a Run machine: {answer:?}"
     );
     until("B's claude", || async {
         (pair.b.started().len() == 1).then_some(())

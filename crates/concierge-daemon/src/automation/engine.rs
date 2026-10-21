@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
-use concierge_core::{AutomationId, ParsedSchedule, RunCause, Trigger, TriggerKind};
+use concierge_core::{Automation, AutomationId, ParsedSchedule, RunCause, Trigger, TriggerKind};
 use concierge_protocol::FailureKind;
 use concierge_store::Reader;
 use subtle::ConstantTimeEq as _;
@@ -398,6 +398,11 @@ impl Engine {
                 Trigger::LoginOrWake => login_or_wake.push(id),
                 Trigger::LocalWebhook(_) | Trigger::TerminalCommand => {}
             }
+        }
+        let dropped = unfollowed(self.loaded, &self.schedules, &schedules, &automations);
+        if !dropped.is_empty() {
+            self.write(dropped.into_iter().map(forget_checkpoint).collect())
+                .await;
         }
         self.kinds = kinds;
         self.schedules = schedules;
@@ -845,6 +850,28 @@ async fn called(registry: &Registry, automation: AutomationId, token: Option<Str
     start(registry, automation, TriggerKind::LocalWebhook, Vec::new()).await
 }
 
+/// The schedules whose checkpoints this Machine forgets: the ones it stops
+/// following now, and on the first read since the daemon started, every
+/// Automation it doesn't follow. A schedule it follows again, because it is
+/// turned on or this Machine is picked again, then counts from then, even
+/// when the change came in while the daemon was stopped (ADR 0034, 0092).
+fn unfollowed(
+    loaded: bool,
+    before: &HashMap<AutomationId, Scheduled>,
+    after: &HashMap<AutomationId, Scheduled>,
+    automations: &[Automation],
+) -> Vec<AutomationId> {
+    let candidates: Vec<AutomationId> = if loaded {
+        before.keys().copied().collect()
+    } else {
+        automations.iter().map(Automation::id).collect()
+    };
+    candidates
+        .into_iter()
+        .filter(|id| !after.contains_key(id))
+        .collect()
+}
+
 /// Whether another Machine's change just gave this one a schedule, as
 /// `written`, to follow: turned it on, picked this Machine for it, or
 /// rewrote it. `known` is how this Machine followed it until now. Like a
@@ -901,6 +928,24 @@ mod tests {
         ));
         assert!(!taken_up_elsewhere(None, "0 9 * * *", true, true));
         assert!(!taken_up_elsewhere(None, "0 9 * * *", false, false));
+    }
+
+    #[test]
+    fn a_schedule_no_longer_followed_forgets_its_checkpoint() {
+        let scheduled = || Scheduled {
+            cron: Err(String::new()),
+            checked: Utc::now(),
+            written: "0 9 * * *".to_owned(),
+        };
+        let (kept, dropped) = (
+            AutomationId::from_uuid(uuid::Uuid::from_u128(1)),
+            AutomationId::from_uuid(uuid::Uuid::from_u128(2)),
+        );
+        let before = HashMap::from([(kept, scheduled()), (dropped, scheduled())]);
+        let after = HashMap::from([(kept, scheduled())]);
+
+        assert_eq!(unfollowed(true, &before, &after, &[]), [dropped]);
+        assert_eq!(unfollowed(true, &after, &after, &[]), []);
     }
 
     #[test]

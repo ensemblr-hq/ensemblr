@@ -49,6 +49,25 @@ fn a_request_reaches_the_home_machines_socket_and_its_list() {
 }
 
 #[test]
+fn a_request_made_the_moment_a_socket_opens_reaches_it() {
+    let server = TestServer::start();
+    let home = server.machine_token(ADA, machine(1));
+    let asker = server.machine_token(ADA, machine(2));
+    let client = server.client();
+    // A socket the server took in only after the request went out would
+    // hear nothing, so each round opens a new one and asks at once.
+    for round in 0..30 {
+        let mut hears = server.connect_push(home.as_str()).unwrap();
+
+        let requested = server.run(client.request_run(&asker, &ask(1, 7))).unwrap();
+
+        let pushed = server.next_push(&mut hears).unwrap();
+        assert_eq!(pushed["type"], "run_requested", "round {round}");
+        assert_eq!(pushed["request"]["id"], requested.id.to_string());
+    }
+}
+
+#[test]
 fn requests_wait_for_a_home_machine_that_is_offline_oldest_first() {
     let server = TestServer::start();
     let home = server.machine_token(ADA, machine(1));

@@ -119,21 +119,19 @@ pub(super) async fn start_requested(
 }
 
 /// Starts the Run `request` asks for. Returns whether the request is settled:
-/// the Run started, or the request can never start one. A request for an
-/// Automation this Machine doesn't have, or doesn't run, is tried once more
-/// after the log catches up: the asking Machine may have made it, or picked
-/// this Machine for it, in events that haven't come down yet.
+/// the Run started, or the request can never start one. When this Machine
+/// doesn't have the Automation, or doesn't run it, the log catches up first:
+/// the asking Machine may have made it, or picked this Machine for it, in
+/// events that haven't come down yet. Either way one start is tried, so a
+/// request never records two Runs.
 async fn start(registry: &Arc<Registry>, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
-    let start = || registry.start_run(request.automation, RunCause::RunNow, Vec::new());
-    let first = start().await;
-    let started =
-        if first.as_ref().is_err_and(is_permanent) && !placed(registry, request.automation).await {
-            registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
-            start().await
-        } else {
-            first
-        };
+    if !placed(registry, request.automation).await {
+        registry.shared.sync.catch_up(CATCH_UP_PATIENCE).await;
+    }
+    let started = registry
+        .start_run(request.automation, RunCause::RunNow, Vec::new())
+        .await;
     match started {
         Ok(_) => {
             tracing::info!(automation = %request.automation, %asked_by, "started a Run another Machine asked for");
