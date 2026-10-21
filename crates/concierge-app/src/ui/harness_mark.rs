@@ -1,7 +1,7 @@
 //! The marks of the programs a Task runs on (ADR 0087, ADR 0089): Claude's
 //! and Codex's, from Lobe Icons (`assets/icons/LICENSE-LOBE-ICONS`), each
-//! drawn in its brand's colour, and Pi's π, drawn in the text colour around
-//! it.
+//! drawn in its brand's colour, and Pi's, the black-and-white mark pi.dev
+//! uses as its icon, drawn in the text colour around it.
 
 use concierge_core::Harness;
 use gpui::{Hsla, Styled as _, rgb};

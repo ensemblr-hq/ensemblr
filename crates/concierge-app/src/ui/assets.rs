@@ -1,7 +1,8 @@
 //! The icons the views draw: gpui-kit's default bundle, plus the Lucide
 //! file and panel icons it leaves out (ISC licence,
 //! `assets/icons/LICENSE-LUCIDE`), the Claude and Codex marks from Lobe
-//! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), and Pi's own π.
+//! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), and Pi's mark
+//! from pi.dev.
 //!
 //! gpui-kit can also embed the whole Lucide catalog, close to two thousand
 //! icons; the app needs thirty more than the default bundle has.
