@@ -1,4 +1,4 @@
-//! Attaching and detaching a Project's Folders, their modes (ADR 0092)
+//! Attaching and detaching a Project's Folders, their modes (ADR 0093)
 //! and where this Machine has them (ADR 0076).
 
 use std::path::Path;
@@ -36,7 +36,7 @@ impl Registry {
         Ok(self.info(&attached.with_folder_mode(folder, mode)).await)
     }
 
-    /// Makes the Folder attached as `folder` `mode` (ADR 0092): for a
+    /// Makes the Folder attached as `folder` `mode` (ADR 0093): for a
     /// Project, for all its Tasks, and for a Task, for itself.
     pub(crate) async fn set_folder_mode(
         &self,

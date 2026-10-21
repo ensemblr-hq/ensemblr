@@ -57,7 +57,7 @@ pub struct StoredAutomation {
     project: Option<Uuid>,
     folders: Vec<PathBuf>,
     /// The Folders each Run gets read only, its own and its Project's
-    /// (ADR 0092).
+    /// (ADR 0093).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     read_only: Vec<PathBuf>,
     access: StoredAccess,

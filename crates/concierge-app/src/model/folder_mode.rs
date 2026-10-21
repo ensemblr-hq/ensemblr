@@ -1,4 +1,4 @@
-//! Whether Claude reads and writes a Folder or only reads it (ADR 0092):
+//! Whether Claude reads and writes a Folder or only reads it (ADR 0093):
 //! the mode a Task has for each of its Folders, the stricter of its
 //! Project's and its own, and the choices the Folder's menu offers.
 

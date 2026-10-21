@@ -25,7 +25,7 @@ pub(crate) struct Surroundings<'a> {
     /// The Memory of the Task's Project, when it is in one (ADR 0090).
     pub(crate) memory: Option<Memory<'a>>,
     /// The Folders the Task reaches but only reads, at the paths its
-    /// `claude` gets them with `--add-dir` (ADR 0092).
+    /// `claude` gets them with `--add-dir` (ADR 0093).
     pub(crate) read_only: &'a [PathBuf],
 }
 
@@ -189,7 +189,7 @@ fn values(
 }
 
 /// The line that names the Folders the Task only reads, `folders`, and
-/// says where its files go instead (ADR 0092).
+/// says where its files go instead (ADR 0093).
 fn read_only(folders: &[PathBuf]) -> String {
     let folders: Vec<String> = folders
         .iter()

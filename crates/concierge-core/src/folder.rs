@@ -33,7 +33,7 @@ impl Folder {
     }
 }
 
-/// Whether Claude may change what is in a Folder (ADR 0092).
+/// Whether Claude may change what is in a Folder (ADR 0093).
 ///
 /// A Project sets it for each of its Folders, and a Task for its own and
 /// its Project's; the stricter of the two wins, so a Task can make a

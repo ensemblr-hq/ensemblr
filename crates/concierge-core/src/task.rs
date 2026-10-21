@@ -25,7 +25,7 @@ pub struct Task {
     project: Option<ProjectId>,
     folders: Vec<Folder>,
     /// The Folders it made read only for itself, its own and its
-    /// Project's, each once (ADR 0092). A mark outlives detaching, so
+    /// Project's, each once (ADR 0093). A mark outlives detaching, so
     /// taking a Folder away never makes one its Project shares writable.
     read_only: Vec<Folder>,
     access: Access,

@@ -23,7 +23,7 @@
 //!
 //! At Full access a Task with read-only Folders runs under a profile too,
 //! one that allows everything but writing them ([`full_profile`],
-//! ADR 0092).
+//! ADR 0093).
 //!
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
 //! reads and writes it where it lies, in `~/.claude`. So here the sandbox
@@ -262,7 +262,7 @@ pub(crate) fn full_entry(reach: &Reach, _working_directory: &Path) -> sandbox::E
 }
 
 /// The profile at Full access for a Task with read-only Folders
-/// (ADR 0092): everything allowed, as without a sandbox, but writing under
+/// (ADR 0093): everything allowed, as without a sandbox, but writing under
 /// each of [`Reach::read_only`]. No directory above one can be removed or
 /// made again, or renaming a parent would move the Folder out from under
 /// its rule, as with protected entries below Full access.

@@ -8,7 +8,7 @@
 //!
 //! At Full access a Task with read-only Folders runs in `bwrap` too, with
 //! the whole file system bound as it is and only those Folders read-only
-//! ([`full_arguments`], ADR 0092).
+//! ([`full_arguments`], ADR 0093).
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -169,7 +169,7 @@ pub(crate) enum Mount {
 /// The read-only Folders [`Reach::read_only`] names are walked as the
 /// writable directories they were and bound read-only over them later, so
 /// the home directory or Folder around one isn't split into a tmpfs that
-/// would lose the new files made in it (ADR 0018, ADR 0092).
+/// would lose the new files made in it (ADR 0018, ADR 0093).
 pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
     let mut shown = reach.shown().clone();
     for folder in reach.read_only() {
@@ -297,7 +297,7 @@ pub(crate) fn arguments(
 }
 
 /// `bwrap`'s arguments at Full access for a Task with read-only Folders,
-/// which runs in `working_directory` (ADR 0092). `claude` and its arguments
+/// which runs in `working_directory` (ADR 0093). `claude` and its arguments
 /// go after them, with no init: Full access acts as the user, so the
 /// sandbox shows the whole file system as it is, writable, devices
 /// included, shares the machine's network, processes and IPC, and filters

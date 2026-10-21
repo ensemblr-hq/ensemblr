@@ -16,7 +16,7 @@ pub struct Project {
     id: ProjectId,
     name: Name,
     folders: Vec<Folder>,
-    /// Its Folders that are read only, each once (ADR 0092).
+    /// Its Folders that are read only, each once (ADR 0093).
     read_only: Vec<Folder>,
 }
 

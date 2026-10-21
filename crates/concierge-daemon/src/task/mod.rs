@@ -131,7 +131,7 @@ enum Command {
         reply: Reply<()>,
     },
     /// Makes the Folder attached under one of `candidates`, the Task's own
-    /// or its Project's, `mode` for the Task (ADR 0092).
+    /// or its Project's, `mode` for the Task (ADR 0093).
     SetFolderMode {
         candidates: Vec<PathBuf>,
         mode: FolderMode,
@@ -152,7 +152,7 @@ enum Command {
     ProjectChanged {
         project: ProjectId,
     },
-    /// `project` made its `folder` `mode` (ADR 0092).
+    /// `project` made its `folder` `mode` (ADR 0093).
     ProjectFolderModeChanged {
         project: ProjectId,
         folder: Folder,
@@ -433,7 +433,7 @@ impl TaskHandle {
     }
 
     /// Makes the Folder attached under one of `candidates`, the Task's own
-    /// or its Project's, `mode` for the Task (ADR 0092).
+    /// or its Project's, `mode` for the Task (ADR 0093).
     pub(crate) fn set_folder_mode(
         &self,
         candidates: Vec<PathBuf>,
@@ -474,7 +474,7 @@ impl TaskHandle {
         let _ended = self.commands.send(Command::ProjectChanged { project });
     }
 
-    /// Tells the Task that `project` made its `folder` `mode` (ADR 0092).
+    /// Tells the Task that `project` made its `folder` `mode` (ADR 0093).
     /// A Task in that Project for which this narrows what it can do stops
     /// Claude at once; one for which it widens waits for the turn.
     pub(crate) fn project_folder_mode_changed(

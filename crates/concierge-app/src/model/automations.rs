@@ -162,7 +162,7 @@ pub(crate) struct AutomationDraft {
     pub(crate) project: Option<ProjectId>,
     pub(crate) folders: Vec<PathBuf>,
     /// Those of `folders`, or of the Project's, each Run only reads
-    /// (ADR 0092).
+    /// (ADR 0093).
     pub(crate) read_only: Vec<PathBuf>,
     pub(crate) access: AccessLevel,
     pub(crate) approval_mode: ApprovalMode,

@@ -60,7 +60,7 @@ pub struct Places {
     /// The Task's Folders, its Project's and its own. Folder access and up
     /// can write them, but for those in [`Places::read_only`].
     pub folders: Vec<PathBuf>,
-    /// Those of [`Places::folders`] the Task only reads (ADR 0092). Every
+    /// Those of [`Places::folders`] the Task only reads (ADR 0093). Every
     /// level that reaches Folders shows them read-only, and Full access,
     /// which otherwise has no sandbox, gets one that keeps everything as it
     /// is but these.

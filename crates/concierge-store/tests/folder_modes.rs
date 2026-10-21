@@ -1,4 +1,4 @@
-//! Read-only Folders in the projections (ADR 0092): a Project's and a
+//! Read-only Folders in the projections (ADR 0093): a Project's and a
 //! Task's marks follow the log, survive a rebuild, and records from before
 //! Folders could be read only read as read and write.
 

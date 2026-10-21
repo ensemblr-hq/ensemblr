@@ -52,7 +52,7 @@ pub enum Request {
         #[serde(default)]
         folders: Vec<PathBuf>,
         /// The Folders the Task starts with read only, from `folders` or
-        /// its Project's (ADR 0092). Every other Folder is read and write,
+        /// its Project's (ADR 0093). Every other Folder is read and write,
         /// unless its Project made it read only.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         read_only: Vec<PathBuf>,
@@ -77,7 +77,7 @@ pub enum Request {
         task: TaskId,
         /// The Folder, as an absolute path to a directory.
         path: PathBuf,
-        /// Whether Claude only reads it (ADR 0092). When absent, it reads
+        /// Whether Claude only reads it (ADR 0093). When absent, it reads
         /// and writes it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         read_only: bool,
@@ -116,7 +116,7 @@ pub enum Request {
         /// The Folders it starts with, as absolute paths.
         #[serde(default)]
         folders: Vec<PathBuf>,
-        /// Those of `folders` its Tasks only read (ADR 0092).
+        /// Those of `folders` its Tasks only read (ADR 0093).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         read_only: Vec<PathBuf>,
     },
@@ -160,7 +160,7 @@ pub enum Request {
         project: ProjectId,
         /// The Folder, as an absolute path to a directory.
         path: PathBuf,
-        /// Whether its Tasks only read it (ADR 0092). When absent, they
+        /// Whether its Tasks only read it (ADR 0093). When absent, they
         /// read and write it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         read_only: bool,
@@ -394,7 +394,7 @@ pub enum Request {
         #[serde(default)]
         without_unmapped: bool,
     },
-    /// Makes a Folder read only, or read and write again (ADR 0092).
+    /// Makes a Folder read only, or read and write again (ADR 0093).
     /// For a Project, one of its Folders, for all its Tasks. For a Task,
     /// one of its own or of its Project's, for that Task alone: a Task
     /// can't make a Folder its Project keeps read only writable, which

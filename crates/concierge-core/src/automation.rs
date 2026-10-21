@@ -24,7 +24,7 @@ pub struct TaskDefinition {
     project: Option<ProjectId>,
     folders: Vec<Folder>,
     /// The Folders each Run's Task gets read only, its own and its
-    /// Project's, each once (ADR 0092).
+    /// Project's, each once (ADR 0093).
     read_only: Vec<Folder>,
     access: Access,
     approval_mode: ApprovalMode,

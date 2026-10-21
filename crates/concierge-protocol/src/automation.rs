@@ -49,7 +49,7 @@ pub struct AutomationSpec {
     #[serde(default)]
     pub folders: Vec<PathBuf>,
     /// The Folders each Run's Task gets read only, from `folders` or its
-    /// Project's (ADR 0092).
+    /// Project's (ADR 0093).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only: Vec<PathBuf>,
     /// Each Run's Access level.

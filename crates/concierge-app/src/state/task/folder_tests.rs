@@ -1,4 +1,4 @@
-//! Attaching a Folder read only and switching a Folder's mode (ADR 0092).
+//! Attaching a Folder read only and switching a Folder's mode (ADR 0093).
 
 use concierge_core::{FolderMode, TaskId};
 use gpui::TestAppContext;

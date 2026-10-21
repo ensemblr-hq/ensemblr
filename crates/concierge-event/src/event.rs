@@ -72,11 +72,11 @@ pub enum ProjectEvent {
         project: ProjectId,
         /// The Folder.
         folder: Folder,
-        /// Whether its Tasks may write it (ADR 0092).
+        /// Whether its Tasks may write it (ADR 0093).
         mode: FolderMode,
     },
     /// One of the Project's Folders became read only, or read and write
-    /// again (ADR 0092).
+    /// again (ADR 0093).
     FolderModeChanged {
         /// The Project.
         project: ProjectId,
@@ -178,11 +178,11 @@ pub enum TaskEvent {
         task: TaskId,
         /// The Folder.
         folder: Folder,
-        /// Whether the Task may write it (ADR 0092).
+        /// Whether the Task may write it (ADR 0093).
         mode: FolderMode,
     },
     /// The Task made one of its Folders, or of its Project's, read only for
-    /// itself, or read and write again (ADR 0092).
+    /// itself, or read and write again (ADR 0093).
     FolderModeChanged {
         /// The Task.
         task: TaskId,

@@ -125,7 +125,7 @@ impl Client {
     }
 
     /// Makes a Task like [`Client::create_task_on`], with `read_only` naming
-    /// the Folders it only reads: its own, or its Project's (ADR 0092).
+    /// the Folders it only reads: its own, or its Project's (ADR 0093).
     ///
     /// # Errors
     ///

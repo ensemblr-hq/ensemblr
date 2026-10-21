@@ -15,7 +15,7 @@
 //!
 //! A read-only Folder is shown read-only at every level that reaches
 //! Folders, Full access included, where it is the only thing a sandbox
-//! keeps from the Task (ADR 0092).
+//! keeps from the Task (ADR 0093).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -99,7 +99,7 @@ pub struct Reach {
     /// around it rather than shown on its own: at Full access every one;
     /// below it each that was writable and has no rule under it, so a
     /// writable home directory or Folder around it stays whole (ADR 0018,
-    /// ADR 0092). Each is in [`Reach::shown`] as [`Show::Read`] all the same.
+    /// ADR 0093). Each is in [`Reach::shown`] as [`Show::Read`] all the same.
     read_only: Vec<PathBuf>,
     network: NetworkPolicy,
     /// Hosts a Task's Connectors reach on one port each, past an
@@ -115,7 +115,7 @@ impl Reach {
     /// exists: then a reach that keeps everything as Full access has it,
     /// the user's whole file system readable and writable and the network
     /// open with no proxy, but those Folders, which are read-only
-    /// (ADR 0092).
+    /// (ADR 0093).
     ///
     /// It looks at the file system: what exists, what's a link, and the
     /// entries of `~/.claude`.
@@ -236,7 +236,7 @@ impl Reach {
     /// none that exist: everything shown and writable, but those Folders,
     /// with the network open, no proxy, no exceptions and no ports
     /// forwarded. Full access acts as the user, so the sandbox keeps the
-    /// rest as it is (ADR 0092).
+    /// rest as it is (ADR 0093).
     fn full(places: &Places) -> Option<Self> {
         let level = AccessLevel::FullAccess;
         let mut builder = Builder::new(&places.home);
@@ -706,7 +706,7 @@ impl Builder {
     }
 
     /// Shows each read-only Folder that exists read-only, and keeps Claude
-    /// Code's file tools from writing it (ADR 0092). It comes after the
+    /// Code's file tools from writing it (ADR 0093). It comes after the
     /// rules that make the home directory, a Folder or an MCP server's
     /// exception around it writable, so the stricter rule wins. A writable
     /// Folder inside a read-only one keeps its own rule, the deeper one,

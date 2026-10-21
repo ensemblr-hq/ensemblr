@@ -441,7 +441,7 @@ fn apply_task_folders(
             })
         }
         // A detach keeps the Task's mark, so attaching the Folder again
-        // never makes it writable behind the user's back (ADR 0092).
+        // never makes it writable behind the user's back (ADR 0093).
         StoredTaskEvent::FolderDetached { task, folder } => {
             change_task(transaction, *task, at, |stored| StoredTask {
                 folders: detach(&stored.folders, folder),

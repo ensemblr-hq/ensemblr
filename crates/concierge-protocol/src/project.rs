@@ -17,7 +17,7 @@ pub struct ProjectInfo {
     pub name: String,
     /// The Folders every Task in it gets, in the order they were attached.
     pub folders: Vec<PathBuf>,
-    /// Those of `folders` its Tasks only read (ADR 0092). A client that
+    /// Those of `folders` its Tasks only read (ADR 0093). A client that
     /// doesn't know this shows every Folder read and write.
     #[serde(default)]
     pub read_only: Vec<PathBuf>,

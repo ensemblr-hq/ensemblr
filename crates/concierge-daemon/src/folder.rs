@@ -86,7 +86,7 @@ pub(crate) async fn named(
 }
 
 /// The Folders among `attached` that `paths` name: those a new Task,
-/// Project or Automation starts with read only (ADR 0092). A path that
+/// Project or Automation starts with read only (ADR 0093). A path that
 /// names none is refused, as in [`named`].
 pub(crate) async fn marked(
     attached: &[Folder],
@@ -101,7 +101,7 @@ pub(crate) async fn marked(
 }
 
 /// The Folders among a new Task's `own` and its `project`'s that `paths`
-/// name, which it starts with read only (ADR 0092). An Automation's Runs
+/// name, which it starts with read only (ADR 0093). An Automation's Runs
 /// start the same way.
 pub(crate) async fn marked_for_task(
     own: &[Folder],

@@ -8,7 +8,7 @@
 //!
 //! A Folder that becomes read only narrows what the Task can do, so it
 //! stops Claude at once; one that becomes read and write again waits for
-//! the turn (ADR 0083, 0092). What counts is the Task's mode for the
+//! the turn (ADR 0083, 0093). What counts is the Task's mode for the
 //! Folder, the stricter of its Project's and its own.
 
 use std::cmp::Ordering;

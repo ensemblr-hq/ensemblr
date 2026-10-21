@@ -753,7 +753,7 @@ impl Registry {
     }
 
     /// Tells every running Task that `project` made its `folder` `mode`
-    /// (ADR 0092).
+    /// (ADR 0093).
     pub(crate) async fn project_folder_mode_changed(
         &self,
         project: ProjectId,

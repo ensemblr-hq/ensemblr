@@ -1,7 +1,7 @@
 //! The OS sandbox a `claude` runs in below Full access, and the proxy it
 //! reaches the network through. At Full access a Task with read-only
 //! Folders runs in one too, which keeps only those Folders from it and has
-//! no proxy (ADR 0092).
+//! no proxy (ADR 0093).
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -239,7 +239,7 @@ impl Sandbox {
     /// the session directory.
     ///
     /// A Full access `reach`, which only keeps read-only Folders from the
-    /// Task (ADR 0092), starts no proxy and sets none of its variables; the
+    /// Task (ADR 0093), starts no proxy and sets none of its variables; the
     /// sandbox shows the session directory where it is.
     ///
     /// # Errors

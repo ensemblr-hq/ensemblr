@@ -1,4 +1,4 @@
-//! A Folder's mode in the views (ADR 0092): the lock a read-only Folder
+//! A Folder's mode in the views (ADR 0093): the lock a read-only Folder
 //! shows, the menu that picks Read and write or Read only, and the button
 //! that attaches a Folder with that menu.
 

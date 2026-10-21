@@ -329,14 +329,14 @@ pub struct StoredProject {
     pub id: Uuid,
     pub name: String,
     pub folders: Vec<PathBuf>,
-    /// Those of `folders` that are read only (ADR 0092). A list beside
+    /// Those of `folders` that are read only (ADR 0093). A list beside
     /// `folders` rather than a mode in it, so a Concierge from before reads
     /// the Folders as it always did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only: Vec<PathBuf>,
 }
 
-/// Whether a Folder is read only, as the log keeps it (ADR 0092).
+/// Whether a Folder is read only, as the log keeps it (ADR 0093).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StoredFolderMode {
@@ -393,7 +393,7 @@ pub struct StoredTask {
     pub project: Option<Uuid>,
     pub folders: Vec<PathBuf>,
     /// The Folders the Task made read only for itself, its own and its
-    /// Project's (ADR 0092).
+    /// Project's (ADR 0093).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only: Vec<PathBuf>,
     pub access: StoredAccess,

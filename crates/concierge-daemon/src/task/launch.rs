@@ -2,7 +2,7 @@
 //! what it's told about Concierge, the Task and its Scratch, which
 //! Connectors it gets and the sandbox it runs in: below Full access, and at
 //! Full access when it only reads a Folder (ADR 0004, ADR 0006, ADR 0014,
-//! ADR 0036, ADR 0056, ADR 0092).
+//! ADR 0036, ADR 0056, ADR 0093).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -298,7 +298,7 @@ fn unsandboxed(
 /// What `task` at Full access with a Folder it only reads starts with:
 /// what [`unsandboxed`] gives it, in a sandbox that lets everything
 /// through but the Folders `places` names read only, so a shell can't
-/// write them either (ADR 0092). What `plan` leaves out and the Project's
+/// write them either (ADR 0093). What `plan` leaves out and the Project's
 /// Memory go in the sandbox's settings file, under its rules, rather than
 /// inline. Its Programs on this computer start inside the sandbox, which
 /// keeps them from nothing else. The error is a message for the user.
@@ -376,7 +376,7 @@ fn attach_computer_use(
 /// Whether a Task at `level` that only reads the Folders `read_only` runs
 /// in a sandbox. Below Full access it always does; at Full access only
 /// with such a Folder, since nothing else would stop a shell writing it
-/// (ADR 0092). `unavailable` says why this machine has no sandbox, if it
+/// (ADR 0093). `unavailable` says why this machine has no sandbox, if it
 /// has none: a Task that needs one then doesn't start, rather than run
 /// with its read-only Folders writable. The error is a message for the
 /// user.
@@ -636,7 +636,7 @@ struct Places<'a> {
 ///   `--add-dir` at the path this Machine has it (`mapped`; ADR 0076), and
 ///   so does its Scratch when it runs somewhere else. A Folder this Machine
 ///   hasn't mapped is left out. The prompt names those it only reads
-///   (ADR 0092).
+///   (ADR 0093).
 /// - An appended system prompt says it runs in Concierge, what the Task is
 ///   and may do, and names the Scratch, so the files Claude makes land
 ///   where the daemon looks for Outputs. `surroundings` adds the terminal
@@ -719,7 +719,7 @@ fn reached<'a>(
 
 /// Where this Machine has the Folders `task` reaches but only reads: those
 /// its Project or the Task itself keeps read only, the stricter winning
-/// (ADR 0092). The error is a message for the user.
+/// (ADR 0093). The error is a message for the user.
 fn read_only_here(
     task: &Task,
     project: Option<&Project>,

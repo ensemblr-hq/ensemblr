@@ -29,7 +29,7 @@ impl Client {
     }
 
     /// Attaches the Folder at `path` to `task` in `mode`: read and write,
-    /// or read only (ADR 0092).
+    /// or read only (ADR 0093).
     ///
     /// # Errors
     ///
@@ -48,7 +48,7 @@ impl Client {
         .await
     }
 
-    /// Sets `folder`, as it was attached, to `mode` for `target` (ADR 0092):
+    /// Sets `folder`, as it was attached, to `mode` for `target` (ADR 0093):
     /// for a Project, one of its Folders for all its Tasks; for a Task, one
     /// of its own or its Project's for that Task alone. Read only stops a
     /// turn in progress; read and write waits for it to end.
@@ -140,7 +140,7 @@ impl Client {
     }
 
     /// Makes a Project like [`Client::create_project`], with `read_only`,
-    /// some of `folders`, read only for its Tasks (ADR 0092).
+    /// some of `folders`, read only for its Tasks (ADR 0093).
     ///
     /// # Errors
     ///
@@ -216,7 +216,7 @@ impl Client {
     }
 
     /// Attaches the Folder at `path` to `project` in `mode`: read and
-    /// write, or read only for every Task in it (ADR 0092).
+    /// write, or read only for every Task in it (ADR 0093).
     ///
     /// # Errors
     ///

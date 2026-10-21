@@ -9,7 +9,7 @@
 //!
 //! At Full access a Task that only reads a Folder runs in a sandbox too,
 //! with no proxy, that lets everything through but those Folders
-//! (ADR 0092).
+//! (ADR 0093).
 
 use std::env;
 use std::io::ErrorKind;

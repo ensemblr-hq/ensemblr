@@ -1,4 +1,4 @@
-//! Read-only Folders (ADR 0092) driven through `concierge-client` with the
+//! Read-only Folders (ADR 0093) driven through `concierge-client` with the
 //! fake `claude`: a Task's and a Project's Folders can be read only, a Task
 //! can't write what its Project keeps read only, and a Folder that becomes
 //! read only stops a turn while one that becomes writable waits for it

@@ -28,7 +28,7 @@
 //! A read-only Folder is read-only in both layers at every level that
 //! reaches Folders. Full access, which otherwise runs without a sandbox,
 //! gets one whenever a Task has a read-only Folder: it keeps everything as
-//! it is but those Folders, with no proxy and no init (ADR 0092).
+//! it is but those Folders, with no proxy and no init (ADR 0093).
 
 mod config;
 mod lists;

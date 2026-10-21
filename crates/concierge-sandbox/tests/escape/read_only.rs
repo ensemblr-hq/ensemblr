@@ -1,5 +1,5 @@
 //! What a shell can do to a read-only Folder, at every level that reaches
-//! Folders, Full access included (ADR 0092).
+//! Folders, Full access included (ADR 0093).
 
 use std::fs;
 use std::path::{Path, PathBuf};

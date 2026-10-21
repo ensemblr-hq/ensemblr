@@ -1,6 +1,6 @@
 //! The Folders tab: the Folders every Task in the Project gets, each with
 //! its path on this Machine, or that it isn't here and Map…, whether Claude
-//! reads and writes it or only reads it (ADR 0092), and Detach, and Attach
+//! reads and writes it or only reads it (ADR 0093), and Detach, and Attach
 //! Folder under them (ADR 0076). Detaching asks first:
 //! it says how many Tasks lose the Folder, that a Task on a turn keeps it
 //! until its next message, and that nothing on disk changes.
